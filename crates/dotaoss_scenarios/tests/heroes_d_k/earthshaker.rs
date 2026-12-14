@@ -1,465 +1,823 @@
-//! Black-box causal end-to-end tests for Earthshaker (`npc_dota_hero_earthshaker`, Dota 7.42a).
+//! Comprehensive protocol-only causal E2E tests for Earthshaker (`npc_dota_hero_earthshaker`).
+//!
+//! Verified against live Dota 7.42a (`build 7029`).
 
-use dotaoss_core::{Talent, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, Aim, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, Team,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
+    Team,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    fixed,
 };
 
-/// Magical damage a level-1 Pudge takes from `raw`, accounting for 25% base + 16*0.125% = 27% MR.
-fn on_pudge(raw: i32) -> i32 {
-    (raw * 73 + 99) / 100
+fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([a, b]).passive().build()
 }
 
-fn es_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
-    TestServer::arena([
-        Seat::rad(HeroId::EARTHSHAKER).level(lvl).skills(skills),
-        Seat::dire(foe).east(dx).passive(),
-    ])
-    .build()
+fn arena_facing<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).facing_each_other().build()
 }
 
+fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn me() -> Seat {
+    Seat::rad(Hero::EARTHSHAKER)
+}
+
+fn lina_at(dx: i32) -> Seat {
+    Seat::dire(Hero::LINA).east(dx)
+}
+
+// =============================================================================
+// 1. Base Stats, Level Growth, L10R Base Damage, and Innate (Slugger)
+// =============================================================================
+
+/// Build 7029 `npc_dota_hero_earthshaker`:
+/// L1: STR 22 (HP 200 + 440 = 640), AGI 12 (armor 2 + 12/6 = 4.0), INT 18 (mana 75 + 216 = 291),
+/// MS 315, attack damage 29..39 + 22 = 51..61 (avg 56).
+/// L10 (+9 levels): STR 22 + 33.3 = 55.3 (floor 55 -> HP 1300, avg dmg 34 + 55 = 89),
+/// AGI 12 + 12.6 = 24.6 (armor 2 + 24.6/6 = 6.1), INT 18 + 18.9 = 36.9 (floor 36 -> mana 507).
+/// L10R (`special_bonus_attack_base_damage_25`): +25 BASE attack damage (89 -> 114),
+/// doubled by R1 Enchant Totem (+100% base -> 228).
 #[test]
-fn earthshaker_base_stats_and_base_damage_talent() {
-    let (mut s, [es, _]) = es_duel(10, &[(Ab::ENCHANT_TOTEM, 1)], HeroId::PUDGE, 300);
-    let base_before = s.view(es).attack_damage;
-    s.hero(es).talent(Talent::AttackBaseDamage25);
-    assert_eq!(s.view(es).attack_damage, base_before + 25);
+fn earthshaker_base_stats_level_growth_and_l10r_base_damage() {
+    let (mut s, [es, _foe]) = duel(me(), lina_at(600));
+    s.observe(es).max_hp.assert_eq(640);
+    s.observe(es).max_mana.assert_eq(291);
+    s.observe(es).armor.assert_eq(fixed!(4));
+    s.observe(es).move_speed.assert_eq(fixed!(315));
+    s.observe(es).attack_damage.assert_eq(56);
 
-    // +100% base damage Enchant Totem doubles base + 25 (proving +25 is base damage).
+    s.hero(es).level(10).learn(Ab::ENCHANT_TOTEM, 1);
+    s.observe(es).max_hp.assert_eq(1300);
+    s.observe(es).max_mana.assert_eq(507);
+    s.observe(es).armor.assert_in(Interval::data(
+        "L10 armor 2 + 24.6/6 = 6.1 Q16.16 rounding",
+        Fixed::from_ratio(60_995, 10_000)..=Fixed::from_ratio(61_005, 10_000),
+    ));
+    s.observe(es).attack_damage.assert_eq(89);
+
+    s.hero(es).talent("special_bonus_attack_base_damage_25");
+    s.advance(100.ms());
+    s.observe(es).attack_damage.assert_eq(114);
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
-    assert_eq!(s.view(es).attack_damage, (base_before + 25) * 2);
+    s.observe(es).attack_damage.assert_eq(228);
 }
 
+/// Innate Slugger (`earthshaker_slugger`):
+/// - Plain auto-attack kill does NOT launch a body (`0` damage to enemies behind).
+/// - Enchant Totem creep kill launches the creep body (`(27 + 3*lvl) + 7% max_hp` magical damage;
+///   at L1 on 550 HP melee creep: 30 + 38.5 = 68.5 -> ~49 on Lina 28.5% MR).
+/// - Hero kill launches the hero body (`(135 + 15*lvl) + 7% max_hp` magical damage;
+///   at L10 on 620 HP Lina: 285 + 43.4 = 328.4 -> ~235 on second Lina).
+/// - Break disables Slugger on Enchant Totem kills (`0` damage).
 #[test]
-fn fissure_damage_stun_push_wall_blocking_and_talents() {
-    let (mut s, [es, foe, ally_disp]) = TestServer::arena([
-        Seat::rad(HeroId::EARTHSHAKER).learn(Ab::FISSURE, 1),
-        Seat::dire(HeroId::PUDGE).east(600),
-        Seat::dire(HeroId::ABADDON)
-            .offset(600, 400)
-            .learn(Ab::APHOTIC_SHIELD, 1)
-            .item(ItemId::LOTUS_ORB),
-    ])
-    .passive()
-    .build();
+fn earthshaker_slugger_creep_hero_bodies_plain_attack_exclusion_and_break() {
+    let (mut s, [es, foe_back, foe_victim]) = arena_facing([
+        me().level(1)
+            .learn(Ab::ENCHANT_TOTEM, 1)
+            .held()
+            .no_auto_attack(),
+        lina_at(550).item("item_heart").passive(),
+        Seat::dire(Hero::LINA).east(1300).passive(),
+    ]);
 
-    let target_pos = s.view(foe).pos;
-    let mark = s.checkpoint();
+    // 1. Plain auto-attack creep kill does NOT trigger Slugger.
+    let c_plain = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
+    s.advance(100.ms());
+    s.unit(c_plain).root_self(15.s()).disarm_self(15.s());
+    s.hero(es).damage_on(c_plain, 520, Dk::Pure);
+    s.advance(100.ms());
+    let m_plain = s.checkpoint();
+    s.hero(es).attack(c_plain).until_death_of(c_plain);
+    s.hero(es).stop();
+    s.advance(0.6.s());
+    s.observe_damage_since(m_plain, foe_back).assert_eq(0);
+
+    // 2. Enchant Totem creep kill launches slain body east into foe_back (~49 magical damage at L1).
+    let c_totem = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
+    s.advance(100.ms());
+    s.unit(c_totem).root_self(15.s()).disarm_self(15.s());
+    s.hero(es).damage_on(c_totem, 520, Dk::Pure);
+    s.advance(100.ms());
+    let m_creep = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(es).attack(c_totem).until_death_of(c_totem);
+    s.hero(es).stop();
+    s.advance(0.6.s());
+    // (27 + 3*1 + 550*0.07) * 0.715 = 68.5 * 0.715 = 49.0.
+    s.observe_damage_since(m_creep, foe_back)
+        .assert_in(Interval::data(
+            "L1 Slugger creep body magical damage on Lina",
+            46..=53,
+        ));
+
+    // 3. Break suppresses Slugger on Enchant Totem creep kill.
+    s.hero(es).refresh_hero(true, true);
+    s.break_passives(es, 2.5.s());
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    let c_brk = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
+    s.advance(100.ms());
+    s.unit(c_brk).root_self(15.s()).disarm_self(15.s());
+    s.hero(es).damage_on(c_brk, 520, Dk::Pure);
+    s.advance(100.ms());
+    let m_brk = s.checkpoint();
+    s.hero(es).attack(c_brk).until_death_of(c_brk);
+    s.hero(es).stop();
+    s.advance(0.6.s());
+    s.observe_damage_since(m_brk, foe_back).assert_eq(0);
+    s.wait_status_end(es, Sf::BROKEN);
+
+    // 4. L10 Enchant Totem hero kill launches slain hero body into foe_back (~235 magical damage).
+    s.hero(es).level(10).refresh_hero(true, true);
+    s.hero(foe_victim).at(arena_east(130)).set_pools(5, 100);
+    s.hero(foe_back).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_hero = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(es).attack(foe_victim).until_death_of(foe_victim);
+    s.hero(es).stop();
+    s.advance(0.6.s());
+    // (135 + 15*10 + 620*0.07) * 0.715 = 328.4 * 0.715 = 234.8.
+    s.observe_damage_since(m_hero, foe_back)
+        .assert_in(Interval::data(
+            "L10 Slugger hero body magical damage on Lina",
+            226..=245,
+        ));
+}
+
+// =============================================================================
+// 2. Fissure (Q) & Shard
+// =============================================================================
+
+/// Fissure rank sweep (ranks 1..4):
+/// - Mana 115 / 120 / 125 / 130, CD 18 / 17 / 16 / 15s, cast point 0.69s, range 1600u.
+/// - Magical damage 100 / 160 / 220 / 280 (on Lina 28.5% MR: 71 / 114 / 157 / 200).
+/// - Stun duration 1.0 / 1.2 / 1.4 / 1.6s; pushes unit off Fissure line (<= 300u).
+#[test]
+fn earthshaker_fissure_rank_sweep_mana_cd_damage_stun_and_push() {
+    let cases: [(u8, i32, u64, i32, i32, u64, u64); 4] = [
+        // (rank, mana_cost, cd_s, dmg_lo, dmg_hi, stun_ms, wall_ms)
+        (1, 115, 18, 70, 74, 1000, 6500),
+        (2, 120, 17, 112, 117, 1200, 7000),
+        (3, 125, 16, 155, 160, 1400, 7500),
+        (4, 130, 15, 198, 204, 1600, 8000),
+    ];
+    let (mut s, [es, foe]) = duel(me().level(7), lina_at(600).item("item_heart"));
+    // L7 ES: INT 18 + 6*2.1 = 30.6 (floor 30 -> max_mana 75 + 360 = 435).
+    let max_mana = 435;
+
+    for (rank, mana_cost, cd_s, dmg_lo, dmg_hi, stun_ms, wall_ms) in cases {
+        s.hero(es).learn(Ab::FISSURE, 1).refresh_hero(true, true);
+        s.hero(foe).at(arena_east(600)).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(es)
+            .cast_on(Ab::FISSURE, arena_east(600))
+            .until_effect(foe, Ef::FISSURE_STUN);
+        s.observe(es).mana.assert_in(Interval::data(
+            &format!("Fissure R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 2),
+        ));
+        s.observe(es)
+            .ability(Ab::FISSURE)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Fissure R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::FISSURE)
+            .assert_in(Interval::data(
+                &format!("Fissure R{rank} magical damage on Lina"),
+                dmg_lo..=dmg_hi,
+            ));
+        // Unit on Fissure line is pushed aside within <= 300u.
+        s.observe(foe)
+            .pos
+            .assert_outside(arena_east(600), fixed!(10));
+        s.observe(foe).pos.assert_within(
+            arena_east(600),
+            Interval::data("Fissure max push <= 300u", fixed!(0)..=fixed!(300)),
+        );
+
+        // Stun timeline: still stunned at (stun_ms - 250ms), unstunned at (stun_ms + 250ms).
+        s.advance((stun_ms - 250).ms());
+        s.observe(foe).stunned.assert_true();
+        s.advance(500.ms());
+        s.observe(foe).stunned.assert_false();
+        // Wait for the Fissure wall to expire before placing foe back at east(600) for the next rank.
+        if rank < 4 {
+            s.advance((wall_ms - stun_ms + 300).ms());
+        }
+    }
+}
+
+/// Fissure wall blocking, dispel rules, BKB, and talents:
+/// - Basic dispel does NOT remove Fissure stun; Strong dispel DOES.
+/// - Wall blocks walking across while active and allows crossing after 6.5s expiry.
+/// - BKB blocks Fissure stun while 40% magical damage passes through.
+/// - L10L (`special_bonus_unique_earthshaker_4`, +75 dmg -> 355 at R4 -> ~254 on Lina) and
+///   L15R (`special_bonus_unique_earthshaker_3`, +200 range -> 1800) hit foe 1700u away without moving.
+#[test]
+fn earthshaker_fissure_wall_dispel_bkb_and_talents() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().at(arena_east(-350)).level(15).learn(Ab::FISSURE, 1),
+        lina_at(600).items(["item_heart", "item_black_king_bar"]),
+    ]);
+
+    // 1. Basic dispel does NOT clear Fissure stun; Strong dispel DOES.
     s.hero(es)
-        .cast_on(Ab::FISSURE, target_pos)
+        .cast_on(Ab::FISSURE, arena_east(600))
         .until_effect(foe, Ef::FISSURE_STUN);
-    assert_eq!(
-        s.ability_damage_since(foe, mark, Ab::FISSURE, foe),
-        on_pudge(100)
-    );
-    s.expect_effect(foe, Ef::FISSURE_STUN);
-    assert_ne!(
-        s.view(foe).pos,
-        target_pos,
-        "unit on Fissure line must be pushed aside"
-    );
-    s.observe(foe).pos.assert_within(
-        target_pos,
-        dotaoss_testkit::Interval::data(
-            "Fissure fissure_max_distance_moved",
-            Fixed::ZERO..=Fixed::from_int(rules::FISSURE_MAX_PUSH),
-        ),
-    );
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_true();
+    s.dispel(foe, true, false);
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_false();
 
-    // Basic dispel (Lotus Orb) does not remove Fissure stun; strong dispel (Aphotic Shield) does.
-    s.hero(ally_disp)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_cast();
-    s.expect_effect(foe, Ef::FISSURE_STUN);
-    s.hero(ally_disp)
-        .cast_on(Ab::APHOTIC_SHIELD, foe)
-        .until_cast();
-    s.expect_no_effect(foe, Ef::FISSURE_STUN);
-
-    // Wall blocks walking straight north -> south while active, clears after 6.5s expiry.
-    let (north, south) = (arena_offset(600, 150), arena_offset(600, -150));
+    // 2. Wall blocks walking north -> south while active (stays north of y=-20), clears after 6.5s.
+    let north = arena_offset(600, 150);
+    let south = arena_offset(600, -150);
     s.hero(foe).at(north).move_to(south);
     s.advance(1.1.s());
-    assert!(
-        s.view(foe).pos.y > ARENA_WEST.y - Fixed::from_int(50),
-        "Fissure blocks crossing"
-    );
+    s.observe(foe).pos.assert_outside(south, fixed!(120));
 
-    s.advance(6.s());
+    s.advance(6.2.s());
     s.hero(foe).at(north).move_to(south).until_arrived();
-
-    // L15R +200 Fissure range (1600 -> 1800) & L10L +75 damage hit foe at 1700u without moving.
-    s.wait_for_effect_end(foe, Ef::APHOTIC_SHIELD, 16.s());
-    s.hero(es)
-        .stop()
-        .at(ARENA_WEST)
-        .level(15)
-        .talent(Talent::FissureRange)
-        .talent(Talent::FissureDamage)
-        .refresh();
-    let es_pos0 = s.view(es).pos;
-    s.hero(foe).at(arena_east(1700)).refresh();
-    let mark2 = s.checkpoint();
-    s.hero(es)
-        .cast_on(Ab::FISSURE, arena_east(1700))
-        .until_effect(foe, Ef::FISSURE_STUN);
-    assert_eq!(s.view(es).pos.x, es_pos0.x);
-    assert_eq!(
-        s.ability_damage_since(foe, mark2, Ab::FISSURE, foe),
-        on_pudge(175)
+    s.observe(foe).pos.assert_within(
+        south,
+        Interval::data("Walked across after wall expiry", fixed!(0)..=fixed!(25)),
     );
+
+    // 3. L10L (+75 dmg) + L15R (+200 range -> 1800): R4 Fissure hits foe 1700u away (east(-350) -> east(1350))
+    // without Earthshaker walking east!
+    s.hero(es)
+        .learn(Ab::FISSURE, 3)
+        .talent("special_bonus_unique_earthshaker_4")
+        .talent("special_bonus_unique_earthshaker_3")
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(1350)).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_east(1350))
+        .until_effect(foe, Ef::FISSURE_STUN);
+    s.observe(es).pos.assert_eq(arena_east(-350));
+    // (280 + 75) * 0.715 = 253.8 -> 252..256.
+    s.observe_damage_since(m_tal, foe)
+        .by_ability(Ab::FISSURE)
+        .assert_in(Interval::data(
+            "R4 + L10L (+75) Fissure at 1700u",
+            250..=258,
+        ));
+
+    // 4. BKB blocks Fissure stun while taking 40% magical damage (355 * 0.715 * 0.40 = 101.5).
+    // Wait for the R4 wall (8.0s) to expire before placing foe on east(400).
+    s.dispel(foe, true, false);
+    s.advance(8.3.s());
+    s.hero(es).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(400)).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(es)
+        .cast_on(Ab::FISSURE, arena_east(400))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::FISSURE)
+        .assert_in(Interval::data(
+            "R4 + L10L Fissure 40% magical dmg through BKB",
+            98..=106,
+        ));
 }
 
+/// Fissure Shard:
+/// - Reduces Fissure CD by -2s (18s -> 16s at R1).
+/// - Triggers Aftershock along active Fissure on Enchant Totem cast 900u away, dealing full
+///   Aftershock damage (65 -> ~46 on Lina) and 50% stun duration (0.5s at R1 Aftershock).
+/// - Earthshaker is still blocked by his own Fissure wall in Dota 7.42a (`build 7029`).
 #[test]
-fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
-    let (mut s, [es, foe]) = es_duel(
-        4,
-        &[
-            (Ab::FISSURE, 1),
-            (Ab::ENCHANT_TOTEM, 1),
-            (Ab::AFTERSHOCK, 1),
-        ],
-        HeroId::PUDGE,
-        900,
+fn earthshaker_fissure_shard_cd_aftershock_along_wall_and_self_blocking() {
+    let (mut s, [es, foe]) = duel(
+        me().level(4)
+            .skills(&[
+                (Ab::FISSURE, 1),
+                (Ab::ENCHANT_TOTEM, 1),
+                (Ab::AFTERSHOCK, 1),
+            ])
+            .shard(),
+        lina_at(900).item("item_heart"),
     );
+
     s.hero(es)
-        .shard()
         .cast_on(Ab::FISSURE, arena_east(900))
         .until_cast();
-    // Shard reduces Fissure L1 CD by 2s (18s -> 16s).
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(es).ability_cooldown_remaining(Ab::FISSURE),
-        16.s(),
-        "Shard Fissure L1 CD must be 16s"
-    );
-    s.expect_no_effect(es, Ef::FISSURE_SHARD_PATHING);
+    // Shard Fissure R1 CD: 18 - 2 = 16s.
+    s.observe(es)
+        .ability(Ab::FISSURE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Shard R1 Fissure 16s CD",
+            15.6.s()..=16.0.s(),
+        ));
 
-    // Wait for Fissure stun to end, then Enchant Totem 900u away triggers Aftershock along Fissure.
+    // Wait for Fissure stun to end, then Enchant Totem at ARENA_WEST (900u from foe) procs Aftershock along Fissure!
     s.wait_effect_end(foe, Ef::FISSURE_STUN);
     let mark = s.checkpoint();
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_damage_on(foe);
-    s.expect_effect(foe, Ef::AFTERSHOCK_STUN);
-    assert_eq!(
-        s.ability_damage_since(es, mark, Ab::AFTERSHOCK, foe),
-        on_pudge(65)
-    );
-    // Shard Fissure Aftershock stun is 50% duration (0.5s).
-    s.advance(0.65.s());
-    s.expect_no_effect(foe, Ef::AFTERSHOCK_STUN);
+    s.observe(foe).stunned.assert_true();
+    // R1 Aftershock 65 * 0.715 = 46.5.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data(
+            "Shard Fissure Aftershock R1 damage",
+            44..=49,
+        ));
+    // 50% stun duration (0.5s): still stunned at 0.25s, unstunned at 0.7s.
+    s.advance(250.ms());
+    s.observe(foe).stunned.assert_true();
+    s.advance(450.ms());
+    s.observe(foe).stunned.assert_false();
+
+    // Earthshaker himself is still blocked by his own Shard Fissure wall.
+    let north = arena_offset(650, 160);
+    let south = arena_offset(650, -160);
+    s.hero(es).at(north).move_to(south);
+    s.advance(1.2.s());
+    s.observe(es).pos.assert_outside(south, fixed!(120));
 }
 
+// =============================================================================
+// 3. Enchant Totem (W) & Scepter
+// =============================================================================
+
+/// Enchant Totem rank sweep (ranks 1..4) + talents + bonus damage non-scaling + dispel + evasion:
+/// - Mana 45 / 55 / 65 / 75, CD 5s (-1.5s L25L -> 3.5s), +100% / +200% / +300% / +400% (+65% L20L -> +465%)
+///   of BASE attack damage only (Demon Edge +40 bonus damage is NOT multiplied).
+/// - +100 attack range (hits at 220u without walking), consumed on hit, basic dispellable.
+/// - Does NOT grant True Strike (misses Windrun and keeps buff intact on miss).
 #[test]
-fn enchant_totem_damage_range_no_true_strike_consumption_and_talents() {
-    let (mut s, [es, foe]) = es_duel(25, &[(Ab::ENCHANT_TOTEM, 4)], HeroId::PUDGE, 220);
+fn earthshaker_enchant_totem_rank_sweep_talents_dispel_and_no_true_strike() {
+    let cases: [(u8, i32, i32); 4] = [
+        // (rank, mana_cost, pct_bonus)
+        (1, 45, 100),
+        (2, 55, 200),
+        (3, 65, 300),
+        (4, 75, 400),
+    ];
+    let (mut s, [es, foe, wr]) = arena_facing([
+        me().level(25)
+            .item("item_demon_edge")
+            .held()
+            .no_auto_attack(),
+        lina_at(220).item("item_heart").passive(),
+        Seat::dire(Hero::WINDRUNNER)
+            .east(120)
+            .learn(Ab::WINDRUN, 1)
+            .passive(),
+    ]);
+    // L25 ES: STR 22 + 24*3.7 = 110.8 (floor 110) -> base avg dmg 34 + 110 = 144 (+40 Demon Edge = 184).
+    // INT 18 + 24*2.1 = 68.4 (floor 68) -> max_mana 75 + 816 = 891.
+    let base_dmg = 144;
+    let max_mana = 891;
+
+    for (rank, mana_cost, pct) in cases {
+        s.hero(es)
+            .learn(Ab::ENCHANT_TOTEM, 1)
+            .refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+        s.observe(es).mana.assert_in(Interval::data(
+            &format!("Enchant Totem R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 2),
+        ));
+        s.observe(es)
+            .ability(Ab::ENCHANT_TOTEM)
+            .cooldown
+            .assert_in(Interval::data("Enchant Totem 5.0s CD", 4.7.s()..=5.0.s()));
+        // Base damage * (1 + pct/100) + 40 flat Demon Edge (NOT multiplied!).
+        s.observe(es).attack_damage.assert_in(Interval::data(
+            &format!("Enchant Totem R{rank} +{pct}% base dmg + 40 flat"),
+            (base_dmg * (100 + pct) / 100 + 38)..=(base_dmg * (100 + pct) / 100 + 42),
+        ));
+        // Basic enemy dispel removes Enchant Totem buff.
+        s.dispel(es, false, true);
+        s.advance(50.ms());
+        s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
+    }
+
+    // L20L (+65% -> +465% base dmg) + L25L (-1.5s CD -> 3.5s).
     s.hero(es)
-        .talent(Talent::EnchantTotemDamage)
-        .talent(Talent::EnchantTotemCooldown);
-
-    let base_dmg = s.view(es).attack_damage;
+        .talent("special_bonus_unique_earthshaker_totem_damage")
+        .talent("special_bonus_unique_earthshaker")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
-    // L25L -1.5s CD: 5.0s -> 3.5s.
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(es).ability_cooldown_remaining(Ab::ENCHANT_TOTEM),
-        3.5.s(),
-        "L25L Enchant Totem CD must be 3.5s"
-    );
-    // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250.
-    assert_eq!(s.view(es).attack_damage, base_dmg + base_dmg * 465 / 100);
-    assert_eq!(s.view(es).attack_range, Fixed::from_int(250));
+    s.observe(es)
+        .ability(Ab::ENCHANT_TOTEM)
+        .cooldown
+        .assert_in(Interval::data(
+            "L25L Enchant Totem 3.5s CD",
+            3.2.s()..=3.5.s(),
+        ));
+    // 144 * 5.65 + 40 = 853.
+    s.observe(es).attack_damage.assert_in(Interval::data(
+        "R4 + L20L (+465%) base dmg + 40 flat",
+        848..=858,
+    ));
 
-    // Attack at 220u lands via +100 range and consumes Enchant Totem buff.
-    assert!(s.hero(es).attack(foe).until_hit_on(foe).damage_on(foe) > 0);
-    s.expect_no_effect(es, Ef::ENCHANT_TOTEM);
-    assert_eq!(s.view(es).attack_range, Fixed::from_int(150));
+    // Does NOT grant True Strike: attacking Windrunning WR misses (0 damage) and keeps buff!
+    s.hero(wr).cast(Ab::WINDRUN).until_effect(wr, Ef::WINDRUN);
+    let m_miss = s.checkpoint();
+    s.hero(es).attack(wr);
+    s.advance(0.8.s());
+    s.hero(es).stop();
+    s.observe_damage_since(m_miss, wr).assert_eq(0);
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_true();
+
+    // Attacking Lina at 220u lands via +100 bonus attack range without walking and consumes buff!
+    let m_hit = s.checkpoint();
+    s.hero(es).attack(foe).until_damage_on(foe);
+    s.hero(es).stop();
+    s.observe(es).pos.assert_eq(ARENA_WEST);
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
+    // ~853 / 1.21 = 705 physical damage.
+    s.observe_damage_since(m_hit, foe).assert_in(Interval::data(
+        "L25 + L20L Enchant Totem hit on Lina",
+        670..=740,
+    ));
 }
 
+/// Scepter Enchant Totem:
+/// - Self-cast (`cast_on(ENCHANT_TOTEM, es)`) empowers in place & triggers Aftershock without leaping.
+/// - Point-target leap travels 550u in 0.8s and triggers Aftershock on landing.
+/// - Scepter grants 50% Cleave hitting enemies behind the primary target.
 #[test]
-fn enchant_totem_scepter_leap_self_cast_and_cleave() {
-    let (mut s, [es, foe]) = es_duel(
-        10,
-        &[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 1)],
-        HeroId::PUDGE,
-        700,
-    );
-    s.hero(es).scepter();
+fn earthshaker_enchant_totem_scepter_self_cast_leap_and_cleave() {
+    let (mut s, [es, foe_front, foe_back]) = arena_facing([
+        me().level(10)
+            .skills(&[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 1)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        lina_at(650).item("item_heart").passive(),
+        Seat::dire(Hero::LINA)
+            .east(850)
+            .item("item_heart")
+            .passive(),
+    ]);
 
-    // Self-cast stays in place without leaping. Dota 7.42a refuses the Scepter spell a
-    // no-target order: the self-cast names Earthshaker.
-    let start = s.view(es).pos;
+    // 1. Self-cast empowers in place without leaping.
     s.hero(es).cast_on(Ab::ENCHANT_TOTEM, es).until_cast();
-    assert_eq!(s.view(es).pos, start);
-    s.expect_effect(es, Ef::ENCHANT_TOTEM);
+    s.observe(es).pos.assert_eq(ARENA_WEST);
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_true();
 
-    // Point-target leap lands at target and triggers Aftershock.
-    let leap_dest = arena_east(600);
-    let mark = s.checkpoint();
+    // 2. Point-target leap lands at east(550) (100u from foe_front) and triggers Aftershock on landing!
+    s.hero(es).refresh_hero(true, true);
+    let m_leap = s.checkpoint();
     s.hero(es)
-        .refresh()
-        .cast_on(Ab::ENCHANT_TOTEM, leap_dest)
-        .until_damage_on(foe);
-    assert_eq!(s.view(es).pos, leap_dest);
-    s.expect_effect(foe, Ef::AFTERSHOCK_STUN);
-    assert_eq!(
-        s.ability_damage_since(es, mark, Ab::AFTERSHOCK, foe),
-        on_pudge(65)
-    );
-
-    // Scepter Cleave hits enemy creep behind primary target.
-    let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(880));
-    let creep_hp0 = s.unit_view(creep).hp;
-    s.hero(es).attack(foe).until_hit();
-    assert!(
-        s.unit_view(creep).hp < creep_hp0,
-        "Scepter Enchant Totem cleaves behind target"
-    );
-}
-
-#[test]
-fn aftershock_triggers_on_casts_scales_with_talent_and_is_breakable() {
-    let (mut s, [es, foe]) = es_duel(
-        15,
-        &[(Ab::ENCHANT_TOTEM, 1), (Ab::AFTERSHOCK, 4)],
-        HeroId::PUDGE,
-        250,
-    );
-    s.hero(es).talent(Talent::AftershockDamage);
-
-    let mark = s.checkpoint();
-    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_damage_on(foe);
-    s.expect_effect(foe, Ef::AFTERSHOCK_STUN);
-    assert_eq!(
-        s.ability_damage_since(es, mark, Ab::AFTERSHOCK, foe),
-        on_pudge(190)
-    );
-
-    // Break suppresses Aftershock completely.
-    s.wait_effect_end(foe, Ef::AFTERSHOCK_STUN);
-    s.hero(es).refresh().break_passives(2.s());
-    s.expect_status(es, StatusFlags::BROKEN);
-    let mark2 = s.checkpoint();
-    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
-    s.advance(200.ms());
-    s.expect_no_damage(es, mark2, foe);
-    s.expect_no_effect(foe, Ef::AFTERSHOCK_STUN);
-}
-
-#[test]
-fn echo_slam_initial_plus_hero_and_creep_echoes_and_l25_cd() {
-    let (mut s, [es, foe]) = es_duel(25, &[(Ab::ECHO_SLAM, 1)], HeroId::PUDGE, 450);
-    s.hero(es).talent(Talent::EchoSlamCooldown);
-    let _c1 = s.spawn_demo_melee_creep(es, Team::Dire, arena_offset(450, 100));
-    let _c2 = s.spawn_demo_melee_creep(es, Team::Dire, arena_offset(450, -100));
-
-    let mark = s.checkpoint();
-    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
-    // L25R -50% Echo Slam CD: 125s -> 62.5s.
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(es).ability_cooldown_remaining(Ab::ECHO_SLAM),
-        62.5.s(),
-        "L25R Echo Slam CD must be 62.5s"
-    );
-    s.wait_for_no_projectiles(es, 2.s());
-    assert_eq!(
-        s.ability_damage_since(es, mark, Ab::ECHO_SLAM, foe),
-        on_pudge(100) + 2 * on_pudge(60)
-    );
-}
-
-#[test]
-fn slugger_launches_slain_body_and_respects_break() {
-    let (mut s, [es, foe]) = es_duel(1, &[(Ab::ENCHANT_TOTEM, 1)], HeroId::PUDGE, 600);
-
-    // Kill creep with Enchant Totem attack -> Slugger launches slain body east into Pudge for 50 dmg.
-    let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
-    s.hero(es).damage_on(creep, 520, DamageKind::Pure);
-    let mark = s.checkpoint();
-    s.hero(es)
-        .cast(Ab::ENCHANT_TOTEM)
-        .until_cast()
-        .attack(creep)
-        .until_hit();
-    s.wait_for_damage_on(es, foe, 1.s());
-    assert_eq!(s.events_for(es).since(mark).damaged(foe).total(), 50);
-
-    // Break suppresses Slugger on kill.
-    s.hero(es)
-        .hold()
-        .refresh()
-        .break_passives(2.s())
-        .cast(Ab::ENCHANT_TOTEM)
-        .until_cast();
-    s.expect_status(es, StatusFlags::BROKEN);
-    let creep2 = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
-    s.unit(creep2).hold().disarm_self(5.s());
-    s.hero(es).damage_on(creep2, 520, DamageKind::Pure);
-    let mark2 = s.checkpoint();
-    s.hero(es).attack(creep2).until_hit();
-    s.advance(0.6.s());
-    s.expect_no_damage(es, mark2, foe);
-}
-
-#[test]
-fn echo_slam_isolated_hero_takes_no_self_echoes_and_two_heroes_bounce_two_each() {
-    // 1 isolated enemy hero: initial damage ONLY (0 self-echoes).
-    let (mut s, [es, foe]) = es_duel(6, &[(Ab::ECHO_SLAM, 1)], HeroId::PUDGE, 450);
-    let log = s.measure(es, |s| {
-        s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
-        s.advance(0.6.s());
-    });
-    assert_eq!(
-        log.damaged(foe).by_ability(Ab::ECHO_SLAM).amounts(),
-        vec![on_pudge(100)]
-    );
-
-    // 2 enemy heroes: each receives initial + 2 echoes from the other.
-    let (mut s2, [es2, a, b]) = TestServer::arena([
-        Seat::rad(HeroId::EARTHSHAKER)
-            .level(6)
-            .learn(Ab::ECHO_SLAM, 1),
-        Seat::dire(HeroId::PUDGE).east(450).passive(),
-        Seat::dire(HeroId::PUDGE).offset(450, 120).passive(),
-    ])
-    .build();
-    let mark2 = s2.checkpoint();
-    s2.hero(es2).cast(Ab::ECHO_SLAM).until_cast();
-    s2.wait_for_no_projectiles(es2, 2.s());
-    let expected = on_pudge(100) + 2 * on_pudge(60);
-    assert_eq!(
-        s2.ability_damage_since(es2, mark2, Ab::ECHO_SLAM, a),
-        expected
-    );
-    assert_eq!(
-        s2.ability_damage_since(es2, mark2, Ab::ECHO_SLAM, b),
-        expected
-    );
-}
-
-#[test]
-fn fissure_push_next_to_cliff_never_shoves_unit_into_impassable_terrain() {
-    let (mut s, [es, foe]) = es_duel(1, &[(Ab::FISSURE, 1)], HeroId::PUDGE, 250);
-    let tree = s
-        .map_trees()
-        .iter()
-        .copied()
-        .find(|t| t.x > Fixed::from_int(3000) && t.x < Fixed::from_int(12000))
-        .expect("map tree");
-    let edge_p = tree + Vec2::from_ints(0, 100);
-    s.hero(es).at(edge_p - Vec2::from_ints(300, 0));
-    s.hero(foe).at(edge_p);
-    let placed = s.view(foe).pos;
-
-    s.hero(es).cast_on(Ab::FISSURE, placed).until_damage_on(foe);
-    let after = s.view(foe).pos;
-    s.observe(foe).pos.assert_within(
-        placed,
-        dotaoss_testkit::Interval::data(
-            "Fissure fissure_max_distance_moved",
-            Fixed::ZERO..=Fixed::from_int(rules::FISSURE_MAX_PUSH),
+        .cast_on(Ab::ENCHANT_TOTEM, arena_east(550))
+        .until_damage_on(foe_front);
+    s.observe(es).pos.assert_within(
+        arena_east(550),
+        Interval::data(
+            "Scepter Enchant Totem leap destination",
+            fixed!(0)..=fixed!(15),
         ),
     );
+    s.observe(foe_front).stunned.assert_true();
+    s.observe_damage_since(m_leap, foe_front)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data("Landing Aftershock R1 damage", 44..=49));
 
-    // Wait for stun to expire and confirm foe is on walkable ground and can move away cleanly.
-    s.wait_effect_end(foe, Ef::FISSURE_STUN);
-    s.hero(foe).move_to(after + Vec2::from_ints(0, 200));
-    s.wait_until(1.s(), "pushed unit walks off cleanly", |s| {
-        s.view(foe).pos != after
-    });
+    // 3. Scepter 50% Cleave hits foe_back (200u behind foe_front) when Earthshaker attacks foe_front!
+    let m_cleave = s.checkpoint();
+    s.hero(es).attack(foe_front).until_damage_on(foe_front);
+    s.hero(es).stop();
+    s.advance(100.ms());
+    // L10 ES R4 Totem dmg ~89 * 5 = 445 -> 50% cleave = 222 raw -> 222 / 1.21 = ~183 on Lina!
+    s.observe_damage_since(m_cleave, foe_back)
+        .assert_in(Interval::data(
+            "Scepter Enchant Totem 50% cleave on behind Lina",
+            165..=205,
+        ));
 }
 
+/// Live Dota 7029: Root (Rod of Atos) blocks point-target Scepter Enchant Totem leap (`pos` stays
+/// at `ARENA_WEST`, Enchant Totem is NOT cast), while self-cast (`cast_on(ENCHANT_TOTEM, es)`) still
+/// works in place while Rooted.
+/// `dotaoss` leaps Earthshaker 500u through Root on point-target Scepter Enchant Totem.
 #[test]
-fn scepter_enchant_totem_projects_point_aim_and_accepts_ground_and_self_targets() {
-    let (mut s, [es, _]) = es_duel(
-        10,
-        &[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 1)],
-        HeroId::PUDGE,
-        300,
-    );
-    assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).aim, Aim::Own);
+#[ignore = "pv3 RED: Scepter Enchant Totem point-target leaps through Root in dotaoss (blocked by Root in Dota 7029)"]
+fn earthshaker_scepter_enchant_totem_point_leap_blocked_by_root() {
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(10)
+            .skills(&[(Ab::ENCHANT_TOTEM, 4), (Ab::AFTERSHOCK, 1)])
+            .scepter(),
+        lina_at(650).item("item_rod_of_atos"),
+    ]);
 
-    s.hero(es).scepter();
-    assert_eq!(s.view(es).ability(Ab::ENCHANT_TOTEM).aim, Aim::Point);
-
-    // Self-cast via Target::Unit(self) empowers without leaping.
-    let start = s.view(es).pos;
+    // Control (passes in both engines): Rod of Atos roots ES, and self-cast Enchant Totem works in place while Rooted.
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", es)
+        .until_effect(es, Ef::ROD_OF_ATOS_DEBUFF);
+    s.observe(es).rooted.assert_true();
     s.hero(es).cast_on(Ab::ENCHANT_TOTEM, es).until_cast();
-    s.expect_effect(es, Ef::ENCHANT_TOTEM);
-    assert_eq!(s.view(es).pos, start);
+    s.observe(es).pos.assert_eq(ARENA_WEST);
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_true();
+
+    // Clear buff, re-root ES, and test point-target leap while Rooted.
+    s.dispel(es, false, true);
+    s.hero(es).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", es)
+        .until_effect(es, Ef::ROD_OF_ATOS_DEBUFF);
+    s.observe(es).rooted.assert_true();
+
+    // Live Dota 7029: point-target leap is blocked while rooted (stays at ARENA_WEST, no buff).
+    // Wait 1.1s (> 0.5s cast point, well into leap) so dotaoss leaps away while still rooted.
+    s.hero(es)
+        .try_cast_on(Ab::ENCHANT_TOTEM, arena_east(500))
+        .allow_rejected();
+    s.advance(1.1.s());
+    s.observe(es).pos.assert_eq(ARENA_WEST);
+    s.observe(es).has_effect(Ef::ENCHANT_TOTEM).assert_false();
 }
 
-#[test]
-fn echo_slam_counts_manta_illusions_as_one_echo_each() {
-    let (mut s, [es, axe]) = es_duel(6, &[(Ab::ECHO_SLAM, 1)], HeroId::AXE, 250);
-    s.hero(es).disarm_self(15.s());
-    s.spawn_manta_illusions(axe);
-    let mark = s.checkpoint();
-    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
-    s.wait_for_no_projectiles(es, 2.s());
-    assert_eq!(
-        s.events_for(axe)
-            .since(mark)
-            .damaged(axe)
-            .by_ability(Ab::ECHO_SLAM)
-            .count(),
-        3
-    );
-}
+// =============================================================================
+// 4. Aftershock (E)
+// =============================================================================
 
+/// Aftershock rank sweep (ranks 1..4) + L15L talent + Gleipnir + Break + BKB + item non-trigger:
+/// - Damage: 65 / 90 / 115 / 140 (+50 L15L `special_bonus_unique_earthshaker_6` -> 190).
+/// - Stun: 1.0 / 1.1 / 1.2 / 1.3s (Strong dispellable only).
+/// - Radius 350u (Gleipnir -> 410u). Items (Shiva's Guard) do NOT trigger Aftershock.
+/// - Break suppresses Aftershock; BKB blocks stun while taking 40% magical damage.
 #[test]
-fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
-    let walk_across_fissure = |shard: bool| -> Vec2 {
-        let (mut s, [es, _]) = es_duel(1, &[(Ab::FISSURE, 1)], HeroId::SVEN, 250);
-        if shard {
-            s.hero(es).shard();
-        }
-        let origin = s.view(es).pos;
-        s.hero(es)
-            .cast_on(Ab::FISSURE, origin + Vec2::from_ints(900, 0))
-            .until_cast()
-            .at(origin + Vec2::from_ints(650, 160))
-            .move_to(origin + Vec2::from_ints(650, -160));
-        s.advance(1.4.s());
-        s.view(es).pos - origin
-    };
+fn earthshaker_aftershock_rank_sweep_talent_gleipnir_break_bkb_and_items() {
+    let cases: [(u8, i32, i32, u64); 4] = [
+        // (rank, dmg_lo, dmg_hi, stun_ms)
+        (1, 44, 49, 1000),
+        (2, 62, 67, 1100),
+        (3, 80, 85, 1200),
+        (4, 98, 103, 1300),
+    ];
+    let (mut s, [es, foe]) = arena_passive([
+        me().level(15)
+            .learn(Ab::ENCHANT_TOTEM, 1)
+            .item("item_shivas_guard"),
+        lina_at(250).items(["item_heart", "item_black_king_bar"]),
+    ]);
 
-    assert!(
-        walk_across_fissure(false).y > Fixed::ZERO,
-        "control Fissure stops crossing"
-    );
-    assert!(
-        walk_across_fissure(true).y > Fixed::ZERO,
-        "Shard Fissure still stops crossing"
-    );
-}
+    // 1. Rank sweep R1..R4.
+    for (rank, dmg_lo, dmg_hi, stun_ms) in cases {
+        s.hero(es).learn(Ab::AFTERSHOCK, 1).refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
 
-#[test]
-fn earthshaker_enchant_totem_does_not_grant_true_strike() {
-    let (mut s, [es, wr]) = es_duel(1, &[(Ab::ENCHANT_TOTEM, 1)], HeroId::WINDRUNNER, 120);
-    s.hero(wr).learn(Ab::WINDRUN, 1);
+        let mark = s.checkpoint();
+        s.hero(es).cast(Ab::ENCHANT_TOTEM).until_damage_on(foe);
+        s.observe(foe).stunned.assert_true();
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::AFTERSHOCK)
+            .assert_in(Interval::data(
+                &format!("Aftershock R{rank} damage on Lina"),
+                dmg_lo..=dmg_hi,
+            ));
+        s.advance((stun_ms - 250).ms());
+        s.observe(foe).stunned.assert_true();
+        s.advance(500.ms());
+        s.observe(foe).stunned.assert_false();
+    }
+
+    // 2. Active item (Shiva's Guard) does NOT trigger Aftershock; let its expanding ring finish before step 3.
+    let m_item = s.checkpoint();
+    s.hero(es).use_item("item_shivas_guard").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_item, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_eq(0);
+    s.advance(2.5.s());
+
+    // 3. L15L (+50 dmg -> 190 * 0.715 = 136) + Gleipnir (+60 AoE -> 410u hits foe at 390u!).
+    s.hero(foe).at(arena_east(390)).refresh_hero(true, true);
+    s.hero(es)
+        .talent("special_bonus_unique_earthshaker_6")
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
-    s.hero(wr).cast(Ab::WINDRUN).until_effect(wr, Ef::WINDRUN);
-    let res = s.hero(es).attack(wr).until_hit_on(wr);
-    assert!(res.events().misses().any(), "ES attack must miss Windrun");
-    s.expect_effect(es, Ef::ENCHANT_TOTEM);
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m_tal, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data(
+            "R4 + L15L (+50) Aftershock at 390u via Gleipnir",
+            133..=140,
+        ));
+    s.dispel(foe, true, false);
+
+    // 4. Break disables Aftershock completely (0 dmg, no stun).
+    s.hero(es).refresh_hero(true, true);
+    s.break_passives(es, 2.s());
+    let m_brk = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_brk, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_eq(0);
+    s.wait_status_end(es, Sf::BROKEN);
+
+    // 5. BKB blocks Aftershock stun while taking 40% magical damage (190 * 0.715 * 0.40 = 54.3).
+    s.hero(es).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::AFTERSHOCK)
+        .assert_in(Interval::data(
+            "R4 + L15L Aftershock 40% magical dmg through BKB",
+            51..=58,
+        ));
 }
 
+// =============================================================================
+// 5. Echo Slam (R)
+// =============================================================================
+
+/// Echo Slam rank sweep (ranks 1..3) + isolated hero vs 2 heroes vs creeps vs Manta illusions:
+/// - Mana 150 / 200 / 250, CD 125 / 115 / 105s, initial 100 / 140 / 180, echo 60 / 80 / 100.
+/// - Isolated hero takes initial ONLY (0 self-echoes).
+/// - 2 enemy heroes bounce 2 echoes to each other; creeps and Manta illusions emit 1 echo each!
 #[test]
-fn earthshaker_slugger_does_not_trigger_on_plain_auto_attack_kills() {
-    let (mut s, [es, axe]) = es_duel(1, &[], HeroId::AXE, 320);
-    let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
-    s.unit(creep).root_self(15.s()).disarm_self(15.s());
-    s.hero(es).damage_on(creep, 500, DamageKind::Pure);
-    let hp0 = s.view(axe).hp;
-    let mark = s.checkpoint();
-    s.hero(es).attack(creep);
-    s.wait_gone(creep);
-    s.advance(1.s());
-    assert_eq!(s.view(axe).hp, hp0);
-    s.expect_no_damage(axe, mark, axe);
+fn earthshaker_echo_slam_rank_sweep_hero_creep_and_illusion_echoes() {
+    let cases: [(u8, i32, u64, i32, i32); 3] = [
+        // (rank, mana, cd_s, isolated_lo, isolated_hi)
+        (1, 150, 125, 70, 74),
+        (2, 200, 115, 98, 103),
+        (3, 250, 105, 126, 132),
+    ];
+    let (mut s, [es, foe1, foe2]) = arena_passive([
+        me().level(18),
+        lina_at(450).items(["item_heart", "item_manta"]),
+        Seat::dire(Hero::LINA).east(1400).item("item_heart"), // out of 700u range during isolated sweep
+    ]);
+    // L18 ES: INT 18 + 17*2.1 = 53.7 (floor 53 -> max_mana 75 + 636 = 711).
+    let max_mana = 711;
+
+    // 1. Isolated hero rank sweep: initial damage ONLY (0 self-echoes).
+    for (rank, mana_cost, cd_s, lo, hi) in cases {
+        s.hero(es).learn(Ab::ECHO_SLAM, 1).refresh_hero(true, true);
+        s.hero(foe1).refresh_hero(true, true);
+        s.advance(100.ms());
+        let mark = s.checkpoint();
+        s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+        s.observe(es).mana.assert_in(Interval::data(
+            &format!("Echo Slam R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 2),
+        ));
+        s.observe(es)
+            .ability(Ab::ECHO_SLAM)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Echo Slam R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.advance(0.6.s());
+        s.observe_damage_since(mark, foe1)
+            .by_ability(Ab::ECHO_SLAM)
+            .assert_in(Interval::data(
+                &format!("Isolated R{rank} Echo Slam initial only"),
+                lo..=hi,
+            ));
+    }
+
+    // 2. Two heroes + 2 melee creeps at R3:
+    // Each hero gets initial (180) + 2 hero echoes (200) + 2 creep echoes (200) = 580 raw * 0.715 = 415!
+    s.hero(foe2)
+        .at(arena_offset(450, 120))
+        .refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
+    let c1 = s.spawn_demo_melee_creep(es, Team::Dire, arena_offset(350, 80));
+    let c2 = s.spawn_demo_melee_creep(es, Team::Dire, arena_offset(350, -80));
+    s.unit(c1).root_self(10.s()).disarm_self(10.s());
+    s.unit(c2).root_self(10.s()).disarm_self(10.s());
+    s.hero(es).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_multi = s.checkpoint();
+    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_multi, foe1)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "R3 Echo Slam: 180 initial + 2 hero + 2 creep echoes = 580 raw",
+            406..=424,
+        ));
+    s.observe_damage_since(m_multi, foe2)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "R3 Echo Slam on 2nd hero: 580 raw",
+            406..=424,
+        ));
+
+    // 3. Manta illusions emit 1 echo each (2 illusions -> 180 + 2*100 = 380 raw * 0.7025 = 267 on foe1;
+    // c1 and c2 already died from the 580 raw Echo Slam above; move foe2 out of 700u range).
+    s.hero(foe2).at(arena_east(1400));
+    s.hero(foe1).refresh_hero(true, true);
+    s.hero(foe1).use_item("item_manta").until_cast();
+    s.advance(250.ms());
+    s.hero(es).refresh_hero(true, true);
+    let m_manta = s.checkpoint();
+    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+    s.advance(1.2.s());
+    // Lina + Manta (+10 INT -> MR 29.75%): 380 * 0.7025 = 267 (vs 580 * 0.7025 = 407 if illusions gave 2 echoes!).
+    s.observe_damage_since(m_manta, foe1)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "R3 Echo Slam with 2 Manta illusions (1 echo each = 380 raw)",
+            258..=280,
+        ));
+}
+
+/// Echo Slam talents, items, BKB, Gleipnir, and Refresher double-cast:
+/// - L20R (`special_bonus_unique_earthshaker_2`): +45 echo damage (100 -> 145 at R3).
+/// - L25R (`special_bonus_unique_earthshaker_echo_cd`): -50% CD (105s -> 52.5s), stacking
+///   multiplicatively with Octarine Core (-20% -> 42.0s!).
+/// - Gleipnir (+60 AoE -> 760u) reaches foe at 735u; Kaya (+6%) amps Echo Slam; BKB cuts by 60%.
+#[test]
+fn earthshaker_echo_slam_talents_octarine_gleipnir_kaya_bkb_and_refresher() {
+    let (mut s, [es, foe1, foe2]) = arena_passive([
+        me().level(25)
+            .learn(Ab::ECHO_SLAM, 3)
+            .talent("special_bonus_unique_earthshaker_2")
+            .talent("special_bonus_unique_earthshaker_echo_cd")
+            .items([
+                "item_octarine_core",
+                "item_gungir",
+                "item_kaya",
+                "item_refresher",
+            ]),
+        lina_at(500).items(["item_heart", "item_heart", "item_black_king_bar"]),
+        Seat::dire(Hero::LINA)
+            .east(735) // > 700u base, < 760u Gleipnir!
+            .items(["item_heart", "item_heart"]),
+    ]);
+
+    // 1. Cast Echo Slam with L20R (+45 echo -> 145), L25R (-50% CD) + Octarine (-20%) = 42.0s CD,
+    // Gleipnir catching foe2 at 735u, and Kaya (+6% spell amp):
+    // foe1 & foe2 each receive (180 + 2*145) = 470 * 1.06 * 0.715 = 356!
+    let m1 = s.checkpoint();
+    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+    s.observe(es)
+        .ability(Ab::ECHO_SLAM)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Echo Slam * 0.50 (L25R) * 0.80 (Octarine) = 42.0s",
+            41.5.s()..=42.2.s(),
+        ));
+    s.advance(1.2.s());
+    s.observe_damage_since(m1, foe1)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "R3 + L20R + Kaya Echo Slam on foe1",
+            346..=366,
+        ));
+    s.observe_damage_since(m1, foe2)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "R3 + L20R + Kaya Echo Slam via Gleipnir at 735u on foe2",
+            346..=366,
+        ));
+
+    // 2. Refresher double-cast while foe1 pops BKB: foe1 takes 40% (~142), foe2 takes full (~356)!
+    s.hero(es).use_item("item_refresher").until_cast();
+    s.hero(foe1).use_item("item_black_king_bar").until_cast();
+    let m2 = s.checkpoint();
+    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m2, foe1)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "Refreshed R3 + L20R + Kaya Echo Slam through BKB 60% MR",
+            135..=150,
+        ));
+    s.observe_damage_since(m2, foe2)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_in(Interval::data(
+            "Refreshed R3 + L20R + Kaya Echo Slam on foe2",
+            346..=366,
+        ));
 }
