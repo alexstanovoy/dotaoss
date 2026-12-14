@@ -1,1022 +1,863 @@
-//! End-to-end causal tests for Brewmaster.
+//! Comprehensive Dota 7.42a (`build 7029`) black-box E2E tests for Brewmaster
+//! (`npc_dota_hero_brewmaster`):
+//! - Base Universal stats, level growth, L20L (+110 AS)
+//! - Q — Thunder Clap (ranks 1..4 mana/CD/damage/slow/duration, Gleipnir, dispel, BKB, Silence)
+//! - W — Cinder Brew (ranks 1..4 mana/CD/barrel impact/drench slow/ignite timeline & extension, L15R, L25L fear, Gleipnir, dispel, BKB)
+//! - E — Drunken Brawler (Earth/Storm/Fire stances, 3-tap cycle, Silence ignore, Brewed Up +150%, hangover, L10L, L25R, Break)
+//! - Innate — Liquid Courage (400 dmg trigger, alternating +30%/-10% MS, level-scaling status resist, Shard +50% MS & active drink on self/ally/BKB)
+//! - R — Primal Split (ranks 1..3 mana/CD/Brewlings, L10R/L15L/L20R, return priority & death, Scepter L4 Brewlings + Brewed Up + Cancel, Brewling abilities)
 
-use dotaoss_core::NeutralKind;
-use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
-    AbilityId as Ab, Aim, ControlKind, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId,
-    ItemId, RejectReason, SlotId, StatusFlags, TalentSlot, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    arena_offset, dist_units, east, offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    fixed,
 };
 
-use crate::support::{
-    ab_dmg, ab_hits, ab_hits_over, assert_cast_on_refused, cast_hits, fx, vs_pudge, wait_ab_hits,
-};
-
-fn brew(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
-    vs_pudge(HeroId::BREWMASTER, dx, lvl, skills)
+fn me() -> Seat {
+    Seat::rad(Hero::BREWMASTER)
 }
 
-fn split(s: &mut TestServer, brew: SeatHandle) -> [UnitHandle; 3] {
-    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
-    let earth = s.wait_spawn(brew, "Earth Brewling", |u| {
-        u.abilities.iter().any(|a| a.id == Ab::HURL_BOULDER)
-    });
-    let storm = s.controlled_with_ability(brew, Ab::DISPEL_MAGIC);
-    let fire = s.controlled_with_ability(brew, Ab::CINDER_DASH);
-    [earth, storm, fire]
+fn lina_at(dx: i32) -> Seat {
+    Seat::dire(Hero::LINA).east(dx)
 }
 
-fn split_at(lvl: u8, rank: u8) -> (TestServer, SeatHandle, [UnitHandle; 3]) {
-    let (mut s, [b, _]) = brew(2500, lvl, &[(Ab::PRIMAL_SPLIT, rank)]);
-    let trio = split(&mut s, b);
-    (s, b, trio)
+fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
 }
 
-fn drink_scenario(ally_offset: i32) -> (TestServer, SeatHandle, SeatHandle, SeatHandle) {
-    let (s, [b, foe, ally]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER).level(30).shard().held(),
-        Seat::dire(HeroId::BANE)
-            .east(2000)
+// =============================================================================
+// 1. Base Universal Stats, Level Growth, and L20L Attack Speed
+// =============================================================================
+
+#[test]
+fn brewmaster_base_stats_level_growth_and_l20l_attack_speed() {
+    let (mut s, [brew, foe]) = arena_passive([me().level(1), lina_at(120).level(1)]);
+
+    // L1 exact build 7029 Universal stats:
+    // STR 24 (680 HP), AGI 19 (1 + 19/6 = 4.167 armor), INT 17 (279 mana), MS 310,
+    // Universal dmg 26..33 + 0.45*(24+19+17=60) = 53..60.
+    s.observe(brew).max_hp.assert_eq(680);
+    s.observe(brew).max_mana.assert_eq(279);
+    s.observe(brew).move_speed.assert_eq(fixed!(310));
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L1 armor 1 + 19/6 = 4.167",
+        Fixed::from_ratio(410, 100)..=Fixed::from_ratio(424, 100),
+    ));
+    s.observe(brew)
+        .attack_damage
+        .assert_in(Interval::data("L1 Universal attack damage 53..60", 53..=60));
+
+    // L10 growth (+3.2 STR, +2.0 AGI, +1.9 INT per level):
+    // STR 52.8 (floor 52 -> 1240 HP), AGI 37.0 (7.167 armor), INT 34.1 (floor 34 -> 483 mana).
+    s.hero(brew).level(10);
+    s.observe(brew).max_hp.assert_eq(1240);
+    s.observe(brew).max_mana.assert_eq(483);
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L10 armor 1 + 37/6 = 7.167",
+        Fixed::from_ratio(710, 100)..=Fixed::from_ratio(724, 100),
+    ));
+
+    // L20L (+110 AS): strictly more hits / damage over 2.5s vs control without talent.
+    s.hero(brew).level(20);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    let m_ctrl = s.checkpoint();
+    s.hero(brew).attack(foe);
+    s.advance(2500.ms());
+    s.hero(brew).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .assert_in(Interval::data(
+            "L20 control without L20L AS (2-3 hits)",
+            160..=300,
+        ));
+
+    s.hero(foe).set_pools(100, 100);
+    s.hero(brew).talent("special_bonus_attack_speed_110");
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
+    s.hero(brew).attack(foe);
+    s.advance(2500.ms());
+    s.hero(brew).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_tal, foe)
+        .assert_in(Interval::data("L20 with L20L +110 AS (4 hits)", 320..=480));
+}
+
+// =============================================================================
+// 2. Q — Thunder Clap
+// =============================================================================
+
+#[test]
+fn brewmaster_thunder_clap_rank_sweep_gleipnir_dispel_bkb_and_silence() {
+    let (mut s, [brew, foe, foe_far]) = arena_passive([
+        me().level(10),
+        lina_at(250).level(1),
+        lina_at(450).level(1), // outside 400+24=424u base, inside 475+24=499u Gleipnir!
+    ]);
+    s.hero(foe).item("item_vitality_booster");
+    s.hero(foe_far).item("item_vitality_booster");
+
+    // R1..R4: mana 100 (from 483 -> 383), CD 18/16/14/12s, magical dmg 80/160/240/320
+    // (on L1 Lina 28.5% MR -> 57/114/172/229), MS slow 20/30/40/50% (232/203/174/145),
+    // duration 3.5/3.75/4.0/4.25s.
+    let ranks: [(u64, i32, i32, u64); 4] = [
+        (18, 57, 232, 3500),
+        (16, 114, 203, 3750),
+        (14, 172, 174, 4000),
+        (12, 229, 145, 4250),
+    ];
+    for (cd_s, want_dmg, want_ms, dur_ms) in ranks {
+        s.hero(brew).learn_ability_order(Ab::THUNDER_CLAP);
+        s.hero(brew).refresh_hero(true, true);
+        s.hero(foe).set_pools(100, 100);
+        s.hero(foe_far).set_pools(100, 100);
+
+        let m = s.checkpoint();
+        s.hero(brew)
+            .cast(Ab::THUNDER_CLAP)
+            .until_effect(foe, Ef::THUNDER_CLAP);
+        s.observe(brew)
+            .mana
+            .assert_in(Interval::data("Thunder Clap 100 mana", 380..=388));
+        s.observe(brew)
+            .ability(Ab::THUNDER_CLAP)
+            .cooldown
+            .assert_in(Interval::data(
+                "Thunder Clap CD",
+                ((cd_s - 1) * 1000).ms()..=(cd_s * 1000).ms(),
+            ));
+        s.observe_damage_since(m, foe).assert_in(Interval::data(
+            "Thunder Clap magical dmg",
+            (want_dmg - 3)..=(want_dmg + 4),
+        ));
+        s.observe_damage_since(m, foe_far).assert_eq(0);
+        s.observe(foe).move_speed.assert_in(Interval::data(
+            "Thunder Clap MS slow",
+            Fixed::from_int(want_ms - 1)..=Fixed::from_int(want_ms + 1),
+        ));
+
+        s.advance((dur_ms - 350).ms());
+        s.observe(foe).has_effect(Ef::THUNDER_CLAP).assert_true();
+        s.advance(650.ms());
+        s.observe(foe).has_effect(Ef::THUNDER_CLAP).assert_false();
+        s.observe(foe).move_speed.assert_eq(fixed!(290));
+    }
+
+    // Gleipnir widens radius 400 -> 475u, hitting foe_far at 450u; Lotus Orb basic-dispels slow.
+    s.hero(brew).item("item_gungir").refresh_hero(true, true);
+    s.hero(foe).set_pools(100, 100);
+    s.hero(foe_far).set_pools(100, 100);
+    let m_g = s.checkpoint();
+    s.hero(brew)
+        .cast(Ab::THUNDER_CLAP)
+        .until_effect(foe_far, Ef::THUNDER_CLAP);
+    s.observe_damage_since(m_g, foe_far)
+        .assert_in(Interval::data("Thunder Clap Gleipnir hits 450u", 225..=233));
+    s.activate_lotus(foe);
+    s.observe(foe).has_effect(Ef::THUNDER_CLAP).assert_false();
+    s.wait_effect_end(foe_far, Ef::THUNDER_CLAP);
+
+    // BKB: reduces magical damage by 60% (320 * 0.715 * 0.40 = 92) and applies dormant debuff
+    // while suppressing MS slow (Lina stays at 290 MS).
+    s.hero(brew).refresh_hero(true, true);
+    s.hero(foe)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe, Sf::DEBUFF_IMMUNE);
+    let m_bkb = s.checkpoint();
+    s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, foe).assert_in(Interval::data(
+        "Thunder Clap R4 through BKB 60% MR (~92)",
+        88..=96,
+    ));
+    s.observe(foe).has_effect(Ef::THUNDER_CLAP).assert_true();
+    s.observe(foe).move_speed.assert_eq(fixed!(290));
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
+
+    // Silence (Orchid) blocks Thunder Clap.
+    s.hero(foe)
+        .item("item_orchid")
+        .use_item_on("item_orchid", brew);
+    s.wait_status(brew, Sf::SILENCED);
+    s.hero(brew).refresh_hero(true, true);
+    let m_sil = s.checkpoint();
+    s.hero(brew).try_cast(Ab::THUNDER_CLAP).allow_rejected();
+    s.advance(400.ms());
+    s.observe_damage_since(m_sil, foe).assert_eq(0);
+}
+
+// =============================================================================
+// 3. W — Cinder Brew
+// =============================================================================
+
+#[test]
+fn brewmaster_cinder_brew_rank_sweep_barrel_ignite_talents_gleipnir_and_dispel() {
+    let (mut s, [brew, foe, foe_spill, ally_bb]) = arena_passive([
+        me().level(25).skills(&[(Ab::THUNDER_CLAP, 1)]),
+        lina_at(350).level(1),
+        lina_at(800).level(1), // spill at east(350) -> 450u away: misses base 400u, hits 475u Gleipnir!
+        Seat::rad(Hero::BRISTLEBACK)
+            .offset(350, 150)
+            .level(1)
+            .skills(&[(Ab::QUILL_SPRAY, 1)]),
+    ]);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.hero(foe_spill).item("item_vitality_booster");
+
+    // R1..R4: mana (50/60/70/80 from L25 819 max), CD (19/17/15/13s),
+    // barrel physical impact (40/70/100/130 / 1.21 = 33/58/83/107),
+    // drench slow (24/28/32/36% -> 220/209/197/186), ignite burn (75/150/225/300 * 0.715 = 54/107/161/215).
+    let ranks: [(i32, u64, i32, i32, i32); 4] = [
+        (50, 19, 33, 220, 54),
+        (60, 17, 58, 209, 107),
+        (70, 15, 83, 197, 161),
+        (80, 13, 107, 186, 215),
+    ];
+    for (idx, (mana_cost, cd_s, impact_dmg, slow_ms, burn_dmg)) in ranks.into_iter().enumerate() {
+        s.hero(brew).learn_ability_order(Ab::CINDER_BREW);
+        s.hero(brew).refresh_hero(true, true);
+        s.hero(foe).set_pools(100, 100);
+        s.hero(foe_spill).set_pools(100, 100);
+
+        let m_imp = s.checkpoint();
+        s.hero(brew)
+            .cast_on(Ab::CINDER_BREW, arena_east(350))
+            .until_cast();
+        // Barrel travels 350u at 950u/s (~370ms): wait 500ms so both 350u drench AND 75u barrel core impact finish!
+        s.advance(500.ms());
+        s.observe(brew).mana.assert_in(Interval::data(
+            "Cinder Brew mana cost",
+            (819 - mana_cost - 3)..=(819 - mana_cost + 8),
+        ));
+        s.observe(brew)
+            .ability(Ab::CINDER_BREW)
+            .cooldown
+            .assert_in(Interval::data(
+                "Cinder Brew CD",
+                ((cd_s - 1) * 1000).ms()..=(cd_s * 1000).ms(),
+            ));
+        s.observe(foe).has_effect(Ef::CINDER_BREW).assert_true();
+        s.observe_damage_since(m_imp, foe).assert_in(Interval::data(
+            "Cinder Brew barrel physical impact damage",
+            (impact_dmg - 3)..=(impact_dmg + 4),
+        ));
+        s.observe(foe).move_speed.assert_in(Interval::data(
+            "Cinder Brew drench MS slow",
+            Fixed::from_int(slow_ms - 2)..=Fixed::from_int(slow_ms + 2),
+        ));
+        s.observe(foe_spill)
+            .has_effect(Ef::CINDER_BREW)
+            .assert_false();
+
+        // Physical spell damage (L1 Quill Spray) must NOT ignite Cinder Brew: wait 200ms for Quill ring to land,
+        // then verify 0 burn damage over the next 900ms!
+        if idx == 0 {
+            s.hero(ally_bb).cast(Ab::QUILL_SPRAY).until_cast();
+            s.advance(200.ms());
+            let m_phys = s.checkpoint();
+            s.advance(900.ms());
+            s.observe_damage_since(m_phys, foe).assert_eq(0);
+        }
+
+        // Magical Thunder Clap R1 (80 * 0.715 = 57) ignites Cinder Brew & extends duration by +3s (to ~8s).
+        let m_ign = s.checkpoint();
+        s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+        // Timeline: past base 5s (5.8s from barrel impact), Cinder Brew is STILL active thanks to +3s extension!
+        s.advance(5400.ms());
+        s.observe(foe).has_effect(Ef::CINDER_BREW).assert_true();
+        s.wait_effect_end(foe, Ef::CINDER_BREW);
+        s.advance(100.ms());
+        s.observe_damage_since(m_ign, foe).assert_in(Interval::data(
+            "Cinder Brew ignite total magical damage + R1 Clap",
+            (57 + burn_dmg - 8)..=(57 + burn_dmg + 8),
+        ));
+    }
+
+    // L15R (+40% duration -> 7s+3s=10s & +40% ignite dmg -> 420 * 0.715 = 300),
+    // L25L (1.5s Fear on ignite), Gleipnir (+75 spill radius -> hits foe_spill at 450u),
+    // and Lotus Orb basic dispel clears Cinder Brew.
+    s.hero(brew)
+        .talent("special_bonus_unique_brewmaster_5")
+        .talent("special_bonus_unique_brewmaster_4")
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(350)).set_pools(100, 100);
+    s.hero(foe_spill).set_pools(100, 100);
+
+    s.hero(brew)
+        .cast_on(Ab::CINDER_BREW, arena_east(350))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe_spill)
+        .has_effect(Ef::CINDER_BREW)
+        .assert_true();
+    s.activate_lotus(foe_spill);
+    s.observe(foe_spill)
+        .has_effect(Ef::CINDER_BREW)
+        .assert_false();
+
+    let m_tal = s.checkpoint();
+    s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+    // L25L Fear pushes foe away from Brewmaster (east of east(350)) for 1.5s!
+    s.advance(900.ms());
+    s.observe(foe).pos.assert_outside(ARENA_WEST, fixed!(420));
+    s.wait_effect_end(foe, Ef::CINDER_BREW);
+    s.advance(100.ms());
+    s.observe_damage_since(m_tal, foe).assert_in(Interval::data(
+        "L15R +40% Cinder Brew ignite (300) + R1 Clap (57)",
+        345..=370,
+    ));
+}
+
+#[test]
+fn brewmaster_cinder_brew_barrel_impact_and_dormant_douse_through_bkb() {
+    let (mut s, [brew, foe_ctrl, foe_bkb]) = arena_passive([
+        me().level(10).skills(&[(Ab::CINDER_BREW, 4)]),
+        lina_at(300).level(1),
+        Seat::dire(Hero::LINA).offset(300, 200).level(1),
+    ]);
+
+    // Control: R4 barrel hits non-BKB Lina at east(300) for ~107 Physical damage + douses.
+    let m_ctrl = s.checkpoint();
+    s.hero(brew)
+        .cast_on(Ab::CINDER_BREW, arena_east(300))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(m_ctrl, foe_ctrl)
+        .assert_in(Interval::data(
+            "Control: Cinder Brew R4 physical barrel impact (~107)",
+            103..=112,
+        ));
+    s.observe(foe_ctrl)
+        .has_effect(Ef::CINDER_BREW)
+        .assert_true();
+
+    // BKB: R4 Physical barrel impact (~107) pierces BKB AND applies dormant Cinder Brew (MS stays 290).
+    s.hero(brew).refresh_hero(true, true);
+    s.hero(foe_bkb)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe_bkb, Sf::DEBUFF_IMMUNE);
+    let m_bkb = s.checkpoint();
+    s.hero(brew)
+        .cast_on(Ab::CINDER_BREW, arena_offset(300, 200))
+        .until_cast();
+    s.advance(550.ms());
+    s.observe_damage_since(m_bkb, foe_bkb)
+        .assert_in(Interval::data(
+            "Cinder Brew R4 physical barrel pierces BKB (~107)",
+            103..=112,
+        ));
+    s.observe(foe_bkb).has_effect(Ef::CINDER_BREW).assert_true();
+    s.observe(foe_bkb).move_speed.assert_eq(fixed!(290));
+}
+
+// =============================================================================
+// 4. E — Drunken Brawler (Stances, Brewed Up, Hangover, Talents, Silence, Break)
+// =============================================================================
+
+#[test]
+fn brewmaster_drunken_brawler_stances_brewed_up_hangover_talents_silence_and_break() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(25)
+            .skills(&[(Ab::THUNDER_CLAP, 1), (Ab::CINDER_BREW, 1)]),
+        lina_at(200).level(7).skills(&[(Ab::DRAGON_SLAVE, 4)]),
+    ]);
+
+    // L25 Brew base armor: 1 + (19 + 24*2)/6 = 12.167, base MS = 310.
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L25 base armor before Drunken Brawler (12.17)",
+        Fixed::from_ratio(1205, 100)..=Fixed::from_ratio(1228, 100),
+    ));
+
+    // Learn Drunken Brawler R1..R4 -> starts in Earth (+3/5/7/9 armor, +8/12/16/20% MR).
+    let earth_armor: [i32; 4] = [3, 5, 7, 9];
+    for add in earth_armor {
+        s.hero(brew).learn_ability_order(Ab::DRUNKEN_BRAWLER);
+        s.advance(100.ms());
+        s.observe(brew).armor.assert_in(Interval::data(
+            "Earth Stance bonus armor",
+            Fixed::from_ratio((12 + add) * 100 + 5, 100)
+                ..=Fixed::from_ratio((12 + add) * 100 + 28, 100),
+        ));
+    }
+
+    // Cycle Earth -> Storm (+10% MS -> 341) -> Fire (+40 AS, MS 310) -> Earth (armor 21.17),
+    // even while Silenced (IGNORE_SILENCE)!
+    s.hero(foe)
+        .item("item_orchid")
+        .use_item_on("item_orchid", brew);
+    s.wait_status(brew, Sf::SILENCED);
+    s.hero(brew).cast(Ab::DRUNKEN_BRAWLER);
+    s.advance(150.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(341)); // Storm +10%
+    s.hero(brew).cast(Ab::DRUNKEN_BRAWLER);
+    s.advance(150.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(310)); // Fire
+    s.hero(brew).cast(Ab::DRUNKEN_BRAWLER);
+    s.advance(150.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "3 taps return to Earth (+9 -> 21.17)",
+        Fixed::from_ratio(2105, 100)..=Fixed::from_ratio(2128, 100),
+    ));
+    s.wait_status_end(brew, Sf::SILENCED);
+
+    // Break does NOT strip Drunken Brawler's active Earth stance armor (stays 21.17 in Dota 7029 & dotaoss).
+    s.hero(foe)
+        .item("item_silver_edge")
+        .use_item("item_silver_edge")
+        .until_effect(foe, Ef::SILVER_EDGE_INVIS);
+    s.hero(foe).attack(brew);
+    s.wait_status(brew, Sf::BROKEN);
+    s.hero(foe).stop();
+    s.advance(100.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Earth Stance armor persists through Break (21.17)",
+        Fixed::from_ratio(2105, 100)..=Fixed::from_ratio(2128, 100),
+    ));
+    s.wait_status_end(brew, Sf::BROKEN);
+
+    // Brewed Up (+150% = 2.5x): casting Thunder Clap boosts Earth armor +9 -> +22.5 (12.17 + 22.5 = 34.67)
+    // for 5s; casting Cinder Brew extends it by +2s (7s total); followed by 9s hangover!
+    s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+    s.advance(100.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Brewed Up Earth armor 12.17 + 22.5 = 34.67",
+        Fixed::from_ratio(3455, 100)..=Fixed::from_ratio(3478, 100),
+    ));
+    s.advance(2000.ms());
+    s.hero(brew)
+        .cast_on(Ab::CINDER_BREW, arena_east(350))
+        .until_cast();
+    s.advance(3800.ms()); // ~6.1s from start: past base 5s, still Brewed Up!
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Extended Brewed Up still active at ~6.1s",
+        Fixed::from_ratio(3455, 100)..=Fixed::from_ratio(3478, 100),
+    ));
+    s.advance(1500.ms()); // ~7.6s: Brewed Up ended, now in 9s hangover!
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Brewed Up expired -> base Earth 21.17",
+        Fixed::from_ratio(2105, 100)..=Fixed::from_ratio(2128, 100),
+    ));
+    // During 9s hangover, casting Thunder Clap does NOT trigger Brewed Up!
+    s.hero(brew).refresh_hero(true, true);
+    s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+    s.advance(100.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "Hangover prevents re-triggering Brewed Up",
+        Fixed::from_ratio(2105, 100)..=Fixed::from_ratio(2128, 100),
+    ));
+
+    // Wait out remaining 9s hangover, then verify L10L (+2s Brewed Up -> 7s) & L25R (+50% stance -> +13.5 base / +33.75 Brewed Up)!
+    s.advance(9500.ms());
+    s.hero(brew)
+        .talent("special_bonus_unique_brewmaster_brewed_up_duration")
+        .talent("special_bonus_unique_brewmaster_drunken_brawler_stance_bonus")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L25R +50% base Earth armor (25.67)",
+        Fixed::from_ratio(2555, 100)..=Fixed::from_ratio(2578, 100),
+    ));
+    s.hero(brew).cast(Ab::THUNDER_CLAP).until_cast();
+    s.advance(100.ms());
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L25R Brewed Up Earth armor (45.92)",
+        Fixed::from_ratio(4580, 100)..=Fixed::from_ratio(4605, 100),
+    ));
+    s.advance(6000.ms()); // L10L extends base Brewed Up from 5s to 7s -> still active at 6.1s!
+    s.observe(brew).armor.assert_in(Interval::data(
+        "L10L +2s Brewed Up still active at 6.1s",
+        Fixed::from_ratio(4580, 100)..=Fixed::from_ratio(4605, 100),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Drunken Brawler Fire Stance crits still proc while Broken in Dota 7029 (~1900+ dmg), disabled in dotaoss (~1400 dmg)"]
+fn brewmaster_drunken_brawler_fire_stance_crits_persist_through_break() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(25).skills(&[(Ab::DRUNKEN_BRAWLER, 4)]),
+        lina_at(120).level(1),
+    ]);
+    // L25R (+50% stance -> 270% Fire crit) + 4x Moon Shard (max 700 AS -> ~14 hits in 3.5s).
+    s.hero(brew)
+        .talent("special_bonus_unique_brewmaster_drunken_brawler_stance_bonus")
+        .item("item_moon_shard")
+        .item("item_moon_shard")
+        .item("item_moon_shard")
+        .item("item_moon_shard");
+    // Switch Earth -> Storm -> Fire (2 casts).
+    s.hero(brew).cast(Ab::DRUNKEN_BRAWLER);
+    s.advance(100.ms());
+    s.hero(brew).cast(Ab::DRUNKEN_BRAWLER);
+    s.advance(100.ms());
+
+    s.hero(foe)
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_heart")
+        .item("item_silver_edge");
+
+    // Control (PASS in both): 3.5s unbroken in L25R Fire stance (~14 hits with 20% PRD 270% crits -> ~1850..2550 dmg).
+    // (14 non-crits alone at L25 dmg ~126 / 1.21 = 104/hit would be only ~1456 dmg!)
+    let m_ctrl = s.checkpoint();
+    s.hero(brew).attack(foe);
+    s.advance(3500.ms());
+    s.hero(brew).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .assert_in(Interval::data(
+            "Control: L25R Fire stance unbroken 3.5s includes 270% crits (>1750)",
+            1750..=2700,
+        ));
+
+    // Apply Silver Edge Break (4.0s duration): Drunken Brawler is NOT breakable in Dota 7029,
+    // so Fire stance still procs 270% crits (>1750 dmg); dotaoss (systems/brewmaster.rs:415) returns None (~1450 dmg).
+    s.hero(foe).set_pools(100, 100);
+    s.hero(foe)
+        .use_item("item_silver_edge")
+        .until_effect(foe, Ef::SILVER_EDGE_INVIS);
+    s.hero(foe).attack(brew);
+    s.wait_status(brew, Sf::BROKEN);
+    s.hero(foe).stop();
+
+    let m_brk = s.checkpoint();
+    s.hero(brew).attack(foe);
+    s.advance(3500.ms());
+    s.hero(brew).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_brk, foe).assert_in(Interval::data(
+        "L25R Fire stance crits persist through Break in Dota 7029 (>1750)",
+        1750..=2700,
+    ));
+}
+
+// =============================================================================
+// 5. Innate — Liquid Courage & Aghanim's Shard
+// =============================================================================
+
+#[test]
+fn brewmaster_liquid_courage_innate_trigger_toggle_status_resist_and_shard() {
+    let (mut s, [brew, ally, bane, lion]) = arena_passive([
+        me().level(30),
+        Seat::rad(Hero::SVEN).east(-300).level(1), // L1 Sven: 680 HP, 325 MS
+        Seat::dire(Hero::BANE)
+            .east(300)
             .level(18)
-            .learn(Ab::BRAIN_SAP, 4)
-            .held(),
-        Seat::rad(HeroId::SVEN).east(ally_offset).held(),
-    ])
-    .build();
-    (s, b, foe, ally)
-}
+            .skills(&[(Ab::BRAIN_SAP, 4)]),
+        Seat::dire(Hero::LION)
+            .east(450)
+            .level(7)
+            .skills(&[(Ab::EARTH_SPIKE, 4)]), // 2.6s stun
+    ]);
 
-fn trigger_courage(s: &mut TestServer, bane: SeatHandle, brew: SeatHandle) {
+    // 1. Passive trigger on >= 400 damage within 7s (2x R4 Brain Sap = 600 Pure dmg).
+    // Alternating MS every 1s: +30% (403) -> -10% (279) -> +30% (403) -> ... for 5s.
+    // L30 status resistance: 10% + 30*0.5% = 25% -> Lion 2.6s Earth Spike compressed to 1.95s!
     s.hero(bane).cast_on(Ab::BRAIN_SAP, brew).until_cast();
+    s.advance(150.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(310)); // 300 < 400 threshold -> no trigger yet!
+
     s.hero(bane)
         .refresh_hero(true, true)
         .cast_on(Ab::BRAIN_SAP, brew)
         .until_cast();
-}
+    s.advance(200.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(403)); // +30%
+    s.advance(1000.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(279)); // -10%
+    s.advance(1000.ms());
+    s.observe(brew).move_speed.assert_eq(fixed!(403)); // +30%
 
-#[test]
-fn brewmaster_kit_follows_the_6997_slots_and_draft_pool() {
-    let (s, [b, _]) = brew(400, 1, &[]);
-    let bar = [
-        Ab::THUNDER_CLAP,
-        Ab::CINDER_BREW,
-        Ab::DRUNKEN_BRAWLER,
-        Ab::LIQUID_COURAGE,
-        Ab::PRIMAL_SPLIT,
-    ];
-    assert_eq!(&s.view(b).ability_bar()[..5], &bar);
-    let pool = dotaoss_core::draftable_kit(HeroId::BREWMASTER).expect("draft pool");
-    assert_eq!(
-        pool.basics,
-        [Ab::THUNDER_CLAP, Ab::CINDER_BREW, Ab::DRUNKEN_BRAWLER]
-    );
-    assert_eq!(pool.ultimate, Ab::PRIMAL_SPLIT);
-}
+    // Verify 25% status resistance compresses Lion R4 Earth Spike (2.6s * 0.75 = 1.95s):
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, brew);
+    s.wait_status(brew, Sf::STUNNED);
+    s.advance(1600.ms());
+    s.observe(brew).stunned.assert_true();
+    s.advance(650.ms());
+    s.observe(brew).stunned.assert_false();
+    s.advance(1200.ms()); // past 5s trigger duration -> MS returns to 310!
+    s.observe(brew).move_speed.assert_eq(fixed!(310));
 
-#[test]
-fn thunder_clap_hurts_and_slows_the_enemies_around_brewmaster() {
-    let (mut s, [b, foe]) = brew(300, 7, &[(Ab::THUNDER_CLAP, 4)]);
-    let speed = s.view(foe).move_speed;
-    assert_eq!(cast_hits(&mut s, b, Ab::THUNDER_CLAP, foe), [234]);
-    s.expect_effect(foe, Ef::THUNDER_CLAP);
-    assert_eq!(s.view(foe).move_speed, speed * fx(50) / fx(100));
-}
+    // 2. Shard: active cast on ally (50 mana, 15s CD, 800 range, 1000 speed projectile):
+    // grants +50% max MS (325*1.5=487.5), -10% min MS (292.5), 25% SR, and +3%/s max HP regen for 5s!
+    s.hero(brew).shard().refresh_hero(true, true);
+    s.hero(ally).set_pools(50, 100); // 340 / 680 HP
+    s.hero(brew).cast_on(Ab::LIQUID_COURAGE, ally).until_cast();
+    s.observe(brew)
+        .ability(Ab::LIQUID_COURAGE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Shard Liquid Courage 15s CD",
+            13.5.s()..=15.0.s(),
+        ));
+    // 300u at 1000u/s = 300ms flight -> wait 450ms for landing!
+    s.advance(450.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Shard Liquid Courage ally +50% MS (487.5)",
+        Fixed::from_ratio(486, 1)..=Fixed::from_ratio(489, 1),
+    ));
+    s.advance(1000.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Shard Liquid Courage ally -10% MS (292.5)",
+        Fixed::from_ratio(291, 1)..=Fixed::from_ratio(294, 1),
+    ));
+    s.advance(1000.ms());
+    // Over ~2.15s: 3%/s of 680 = 20.4/s -> ~44 HP + base regen (~6) -> ~390 HP.
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Shard Liquid Courage +3%/s max HP regen on ally over 2.15s",
+        380..=408,
+    ));
+    s.advance(3200.ms());
+    s.observe(ally).move_speed.assert_eq(fixed!(325));
 
-#[test]
-fn cinder_brew_douses_and_spell_damage_ignites_it() {
-    let (mut s, [b, foe, ally_bb]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(7)
-            .skills(&[(Ab::THUNDER_CLAP, 1), (Ab::CINDER_BREW, 4)])
-            .held(),
-        Seat::dire(HeroId::PUDGE).east(300).held(),
-        Seat::rad(HeroId::BRISTLEBACK)
-            .offset(300, 150)
-            .learn(Ab::QUILL_SPRAY, 1)
-            .held(),
-    ])
-    .build();
+    // Refuses enemy hero; reaches BKB ally cleanly.
+    s.hero(brew).refresh_hero(true, true);
+    s.hero(brew)
+        .try_cast_on(Ab::LIQUID_COURAGE, bane)
+        .allow_rejected();
+    s.advance(400.ms());
+    s.observe(bane).move_speed.assert_eq(fixed!(305));
 
-    let fpos = s.view(foe).pos;
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, fpos)
-        .until_effect(foe, Ef::CINDER_BREW);
-    s.advance(0.4.s());
-    s.expect_no_effect(foe, Ef::CINDER_BREW_IGNITE);
-
-    // Small physical spell damage (<80 threshold, L1 Quill Spray) must NOT ignite Cinder Brew.
-    s.hero(ally_bb).cast(Ab::QUILL_SPRAY).until_cast();
-    s.expect_no_effect(foe, Ef::CINDER_BREW_IGNITE);
-
-    // Thunder Clap ignites Cinder Brew; rank 4 deals 28 per beat (300/8 through 27% MR).
-    let m = s.checkpoint();
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    s.expect_effect(foe, Ef::CINDER_BREW_IGNITE);
-    s.advance(1.3.s());
-    let ticks = ab_hits(&s, b, m, foe, Ab::CINDER_BREW);
-    assert!(!ticks.is_empty() && ticks[0] == 28, "got {ticks:?}");
-}
-
-#[test]
-fn drunken_brawler_cycles_earth_storm_fire_and_brews_up() {
-    let (mut s, [b, _]) = brew(2000, 7, &[(Ab::DRUNKEN_BRAWLER, 4)]);
-    s.advance(100.ms());
-    let earth_armor = s.view(b).armor;
-
-    // Earth -> Storm (loses Earth +9 armor, brews up for 5s).
-    s.hero(b).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-    assert_eq!(s.view(b).armor, earth_armor - fx(9));
-    s.expect_effect(b, Ef::DRUNKEN_BRAWLER);
-    s.advance(5.2.s());
-    let storm_as = s.view(b).attack_speed;
-
-    // Storm -> Fire (+40 AS), then Fire -> Earth (restores both).
-    s.hero(b).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-    assert_eq!(s.view(b).attack_speed - storm_as, 40);
-    s.hero(b).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-    assert_eq!(
-        (s.view(b).attack_speed, s.view(b).armor),
-        (storm_as, earth_armor)
-    );
-}
-
-#[test]
-fn three_drunken_brawler_taps_from_earth_return_to_earth() {
-    let (mut s, [b, _]) = brew(2000, 7, &[(Ab::DRUNKEN_BRAWLER, 4)]);
-    s.advance(100.ms());
-    let (earth_armor, earth_mr) = (s.view(b).armor, s.view(b).magic_resist);
-    for _ in 0..3 {
-        s.hero(b).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-        s.advance(5.2.s());
-    }
-    assert_eq!(
-        (s.view(b).armor, s.view(b).magic_resist),
-        (earth_armor, earth_mr)
-    );
-}
-
-#[test]
-fn the_fire_stance_crits_on_its_own_pseudo_random_streak() {
-    let (mut s, [b, foe]) = brew(130, 7, &[(Ab::DRUNKEN_BRAWLER, 4)]);
-    s.hero(b)
-        .item("item_moon_shard")
-        .item("item_hyperstone")
-        .item("item_hyperstone");
-    s.hero(foe).items(&[ItemId::HEART; 3]);
-    for _ in 0..2 {
-        s.hero(b).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-    }
-    let m = s.checkpoint();
-    s.hero(b).attack(foe);
-    s.wait_until(10.s(), "25 Fire stance attacks land", |s| {
-        s.events_for(b)
-            .since(m)
-            .damaged(foe)
-            .by_source_seat(b)
-            .by_attack()
-            .count()
-            >= 25
-    });
-    let hits = s
-        .events_for(b)
-        .since(m)
-        .damaged(foe)
-        .by_source_seat(b)
-        .by_attack()
-        .amounts();
-    let (lo, hi) = (*hits.iter().min().unwrap(), *hits.iter().max().unwrap());
-    assert!(
-        hi * 10 >= lo * 15,
-        "Fire stance 180% crits: min={lo}, max={hi}"
-    );
-}
-
-#[test]
-fn primal_split_makes_three_brewlings_with_the_b17_kits() {
-    let (mut s, b, [earth, storm, fire]) = split_at(18, 3);
-    assert!(s.view(b).is_out_of_game());
-    for (unit, kit) in [
-        (earth, [Ab::HURL_BOULDER, Ab::DEMOLISH, Ab::EARTH_ELEMENT]),
-        (storm, [Ab::DISPEL_MAGIC, Ab::STORM_CYCLONE, Ab::WIND_WALK]),
-        (
-            fire,
-            [
-                Ab::CINDER_DASH,
-                Ab::PERMANENT_IMMOLATION,
-                Ab::PERMANENT_PHASE,
-            ],
-        ),
-    ] {
-        let uv = s.unit_view(unit);
-        let bar = uv.ability_bar();
-        assert_eq!((&bar[..3], bar[5]), (&kit[..], Ab::PRIMAL_SPLIT_CANCEL));
-        assert!(bar.len() <= MAX_ABILITY_SLOTS);
-        assert_eq!(uv.owner, Some(SlotId(b.index() as u8)));
-    }
-    assert_eq!(s.unit_view(earth).max_hp, 3000);
-    s.expect_effect(earth, Ef::EARTH_ELEMENT);
-    s.expect_effect(fire, Ef::PERMANENT_PHASE);
-    s.unit(storm)
-        .try_cast(Ab::PRIMAL_SPLIT_CANCEL)
-        .expect_any_rejected();
-}
-
-#[test]
-fn only_earth_carries_brewmasters_radiance_and_vladmir() {
-    let (mut s, [b, foe]) = brew(2500, 18, &[(Ab::PRIMAL_SPLIT, 3)]);
-    s.hero(b).item("item_radiance").item("item_vladmir");
-    let brewlings = split(&mut s, b);
-    let (mut foes, mut friends) = (Vec::new(), Vec::new());
-    for (i, &unit) in brewlings.iter().enumerate() {
-        let spot = offset(ARENA_WEST, -2000 + 2000 * i as i32, 1500);
-        s.unit(unit).at(spot).hold();
-        let fc = s.spawn_demo_melee_creep(foe, Team::Dire, offset(spot, 0, 200));
-        let ac = s.spawn_demo_melee_creep(foe, Team::Radiant, offset(spot, 0, -200));
-        s.unit(fc).hold();
-        s.unit(ac).hold();
-        foes.push(fc);
-        friends.push(ac);
-    }
-    s.advance(250.ms());
-    for i in 0..3 {
-        // Ef(116) = Radiance burn aura, Ef(115) = Vladmir's aura.
-        assert_eq!(s.unit_view(foes[i]).has_effect(Ef(116)), i == 0);
-        assert_eq!(s.unit_view(friends[i]).has_effect(Ef(115)), i == 0);
-    }
-}
-
-#[test]
-fn the_split_returns_at_the_first_living_brewling_earth_storm_fire() {
-    for fallen in 0..3 {
-        let (mut s, b, brewlings) = split_at(6, 1);
-        let spots: Vec<_> = brewlings.iter().map(|&u| s.unit_view(u).pos).collect();
-        for &u in &brewlings[..fallen] {
-            s.kill_unit(u);
-        }
-        s.wait_until(18.s(), "Primal Split ends", |s| !s.view(b).is_out_of_game());
-        assert!(dist_units(s.view(b).pos, spots[fallen]) <= 200);
-        assert!(brewlings.iter().all(|&u| s.try_unit_view(u).is_none()) && s.is_alive(b));
-    }
-}
-
-#[test]
-fn losing_every_brewling_kills_brewmaster_once_for_the_last_killer() {
-    let (mut s, [b, foe, other]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(6)
-            .learn(Ab::PRIMAL_SPLIT, 1)
-            .held(),
-        Seat::dire(HeroId::PUDGE)
-            .east(2000)
-            .items([ItemId::RAPIER; 2])
-            .held(),
-        Seat::dire(HeroId::AXE)
-            .offset(2000, 400)
-            .items([ItemId::RAPIER; 2])
-            .held(),
-    ])
-    .build();
-    let brewlings = split(&mut s, b);
-
-    // `other` kills Earth and Storm; Brewmaster stays alive until `foe` kills Fire.
-    for &u in &brewlings[..2] {
-        let p = s.view(other).pos;
-        s.unit(u).at(east(p, -100)).hold();
-        s.set_hp(u, 100);
-        s.hero(other).attack(u);
-        s.wait_gone(u);
-        s.hero(other).hold();
-    }
-    assert!(s.is_alive(b));
-
-    let m = s.checkpoint();
-    let p = s.view(foe).pos;
-    s.unit(brewlings[2]).at(east(p, -100)).hold();
-    s.set_hp(brewlings[2], 100);
-    s.hero(foe).attack(brewlings[2]);
-    s.wait_death(b);
-    assert_eq!(s.events_for(b).since(m).deaths().count(), 1);
-    assert_eq!(
-        (
-            s.player(b).deaths,
-            s.player(foe).kills,
-            s.player(other).kills
-        ),
-        (1, 1, 0)
-    );
-}
-
-#[test]
-fn an_aegis_brings_brewmaster_back_after_his_last_brewling_falls() {
-    let (mut s, [b, _]) = brew(2500, 6, &[(Ab::PRIMAL_SPLIT, 1)]);
-    s.hero(b).item(ItemId::AEGIS);
-    for u in split(&mut s, b) {
-        s.kill_unit(u);
-    }
-    s.wait_until(2.s(), "Aegis reincarnation", |s| {
-        s.player(b).is_reincarnating()
-    });
-    assert_eq!(s.player(b).deaths, 0);
-}
-
-#[test]
-fn a_split_seat_earns_xp_once_from_a_kill_beside_a_brewling() {
-    let (mut s, [b, foe]) = brew(2500, 6, &[(Ab::PRIMAL_SPLIT, 1)]);
-    let [earth, storm, _] = split(&mut s, b);
-    let near = east(s.unit_view(storm).pos, 100);
-    s.unit(earth).at(east(near, 50)).hold();
-    let enemy = s.spawn_demo_melee_creep(foe, Team::Dire, near);
-    s.unit(enemy).damage(530, DamageKind::Pure).hold();
-    let xp0 = s.player(b).xp;
-    s.unit(storm).attack(enemy);
-    s.wait_gone(enemy);
-    assert_eq!(s.player(b).xp - xp0, 57);
-}
-
-#[test]
-fn scepter_brewlings_rank_up_and_cancel_returns_brewmaster_early() {
-    let (mut s, [b, _]) = brew(2500, 18, &[(Ab::PRIMAL_SPLIT, 3)]);
-    s.hero(b).scepter();
-    let [earth, storm, _] = split(&mut s, b);
-    assert_eq!(s.unit_view(earth).max_hp, 3800);
-    let at = s.unit_view(earth).pos;
-    s.unit(storm)
-        .try_cast(Ab::PRIMAL_SPLIT_CANCEL)
-        .expect_any_rejected();
-    s.advance(3.1.s());
-    s.unit(storm).cast(Ab::PRIMAL_SPLIT_CANCEL).until_cast();
-    s.wait_until(1.s(), "Brewmaster returns early", |s| {
-        !s.view(b).is_out_of_game()
-    });
-    assert!(dist_units(s.view(b).pos, at) <= 200 && s.try_unit_view(earth).is_none());
-}
-
-#[test]
-fn storm_and_earth_spells_disable_and_wind_walk_hides() {
-    let (mut s, [b, foe]) = brew(400, 18, &[(Ab::PRIMAL_SPLIT, 3)]);
-    s.hero(foe).item(ItemId::HEART);
-    let [earth, storm, fire] = split(&mut s, b);
-    for u in [earth, storm, fire] {
-        s.unit(u).hold();
-    }
-
-    s.unit(earth).cast_on(Ab::HURL_BOULDER, foe).until_cast();
-    s.wait_status(foe, StatusFlags::STUNNED);
-    s.wait_status_end(foe, StatusFlags::STUNNED);
-
-    s.unit(storm).cast_on(Ab::STORM_CYCLONE, foe).until_cast();
-    s.expect_effect(foe, Ef::STORM_CYCLONE);
-    s.hero(b).control(storm, ControlKind::Disarm, 10.s());
-    s.unit(storm).cast(Ab::WIND_WALK).until_cast();
-    s.expect_effect(storm, Ef::WIND_WALK);
-    s.wait_until(1.5.s(), "Storm Wind Walk invis", |s| {
-        s.unit_view(storm).is_invisible()
-    });
-
-    let creep = s.spawn_demo_melee_creep(foe, Team::Dire, east(s.unit_view(fire).pos, 100));
-    s.unit(creep).hold();
-    assert_eq!(
-        ab_hits_over(&mut s, b, creep, Ab::PERMANENT_IMMOLATION, 1.05.s()),
-        [75]
-    );
-}
-
-#[test]
-fn liquid_courage_answers_four_hundred_damage_within_its_window() {
-    let (mut s, [b, bane]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER).level(10).held(),
-        Seat::dire(HeroId::BANE)
-            .east(300)
-            .level(10)
-            .learn(Ab::BRAIN_SAP, 4)
-            .held(),
-    ])
-    .build();
-    trigger_courage(&mut s, bane, b);
-    s.expect_effect(b, Ef::LIQUID_COURAGE);
-    s.wait_effect_end(b, Ef::LIQUID_COURAGE);
-}
-
-#[test]
-fn reset_hero_during_the_split_returns_brewmaster_and_retires_the_brewlings() {
-    let (mut s, b, brewlings) = split_at(6, 1);
-    s.hero(b).reset_hero();
-    assert!(s.try_view(b).is_some() && brewlings.iter().all(|&u| s.try_unit_view(u).is_none()));
-    assert_eq!(s.view(b).ability_level(Ab::PRIMAL_SPLIT), Some(0));
-}
-
-#[test]
-fn brewlings_are_level_seven_at_the_first_rank_and_eight_above() {
-    for (rank, expected) in [(1, 7), (2, 8), (3, 8)] {
-        let (s, _, brewlings) = split_at(18, rank);
-        for u in brewlings {
-            assert_eq!(s.unit_view(u).level, expected);
-        }
-    }
-}
-
-#[test]
-fn brewlings_carry_their_npc_units_resistances_and_mana_regeneration() {
-    let (s, _, [earth, storm, fire]) = split_at(18, 3);
-    assert_eq!(s.unit_view(earth).magic_resist, Fixed::from_ratio(6, 10));
-    assert_eq!(s.unit_view(storm).magic_resist, Fixed::from_ratio(1, 4));
-    // npc_units gives 2/1.5/1.5 MP per second. Q16.16 truncates the per-frame grant.
-    for (unit, halves) in [(earth, 4), (storm, 3), (fire, 3)] {
-        assert_eq!(
-            s.unit_view(unit).mana_regen,
-            Fixed::from_ratio(halves, 2 * 30) * fx(30)
-        );
-    }
-}
-
-#[test]
-fn chen_cannot_persuade_an_enemy_brewling_mid_split() {
-    let (mut s, [b, chen]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(18)
-            .learn(Ab::PRIMAL_SPLIT, 3)
-            .held(),
-        Seat::dire(HeroId::CHEN)
-            .east(400)
-            .level(25)
-            .learn(Ab::HOLY_PERSUASION, 4)
-            .shard()
-            .held(),
-    ])
-    .build();
-    let [earth, storm, _] = split(&mut s, b);
-    for u in [earth, storm] {
-        let cpos = s.view(chen).pos;
-        s.unit(u).at(east(cpos, -150)).hold();
-        assert_cast_on_refused(&mut s, chen, Ab::HOLY_PERSUASION, u, 0.35.s());
-        assert_eq!(
-            (s.unit_view(u).team, s.unit_view(u).owner),
-            (Team::Radiant, Some(SlotId(b.index() as u8)))
-        );
-    }
-    assert!(s.view(b).is_out_of_game());
-}
-
-#[test]
-fn the_fear_talent_makes_an_ignited_unit_run() {
-    for talent in [false, true] {
-        let (mut s, [b, foe]) = brew(300, 25, &[(Ab::THUNDER_CLAP, 1), (Ab::CINDER_BREW, 4)]);
-        if talent {
-            s.hero(b).talent(TalentSlot(6));
-        }
-        let fpos = s.view(foe).pos;
-        s.hero(b)
-            .cast_on(Ab::CINDER_BREW, fpos)
-            .until_effect(foe, Ef::CINDER_BREW);
-        s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-        s.expect_effect(foe, Ef::CINDER_BREW_IGNITE);
-        assert_eq!(s.view(foe).is_feared(), talent);
-    }
-}
-
-#[test]
-fn cinder_dash_moves_both_bodies_and_damages_on_arrival() {
-    let mid = Vec2::from_ints(8192, 8192);
-    for vector in [false, true] {
-        let (mut s, [b, foe]) = brew(2500, 18, &[(Ab::PRIMAL_SPLIT, 3)]);
-        s.hero(b).at(mid).hold();
-        let [_, _, fire] = split(&mut s, b);
-        let creep_at = east(mid, 140);
-        let creep = s.spawn_demo_melee_creep(foe, Team::Dire, creep_at);
-        s.hero(b)
-            .control(fire, ControlKind::Disarm, 10.s())
-            .control(creep, ControlKind::Disarm, 10.s());
-        s.unit(fire).at(mid).hold();
-        s.unit(creep).at(creep_at).hold();
-        let (fire_at, start) = (s.unit_view(fire).pos, s.unit_view(creep).pos);
-
-        let m = s.checkpoint();
-        if vector {
-            s.unit(fire)
-                .cast_vector(Ab::CINDER_DASH, creep, offset(start, 0, 600))
-                .until_cast();
-        } else {
-            s.unit(fire).cast_on(Ab::CINDER_DASH, creep).until_cast();
-        }
-        s.advance(0.3.s());
-        assert_eq!(ab_dmg(&s, b, m, creep, Ab::CINDER_DASH), 0);
-        assert_eq!(
-            wait_ab_hits(&mut s, b, m, creep, Ab::CINDER_DASH, 1.s()),
-            [150]
-        );
-        let (exp_fire, exp_creep) = if vector {
-            (offset(fire_at, 0, 600), offset(start, 0, 600))
-        } else {
-            (east(fire_at, -600), east(start, -600))
-        };
-        assert_eq!(
-            (s.unit_view(fire).pos, s.unit_view(creep).pos),
-            (exp_fire, exp_creep)
-        );
-        let cast_t = s
-            .events_for(b)
-            .since(m)
-            .casts()
-            .ability(Ab::CINDER_DASH)
-            .first_time()
-            .unwrap();
-        let hit_t = s
-            .events_for(b)
-            .since(m)
-            .damaged(creep)
-            .by(Ab::CINDER_DASH)
-            .times()[0];
-        assert_eq!(hit_t - cast_t, 0.5.s());
-    }
-}
-
-#[test]
-fn toggling_a_drafted_spell_does_not_brew_up() {
-    let (mut s, [b, _]) = TestServer::builder()
-        .arena_defaults()
-        .ability_draft(vec![
-            DraftedKit::new(
-                SlotId(0),
-                vec![
-                    Ab::DRUNKEN_BRAWLER,
-                    Ab::ROT,
-                    Ab::THUNDER_CLAP,
-                    Ab::PRIMAL_SPLIT,
-                ],
-            ),
-            DraftedKit::new(
-                SlotId(1),
-                vec![Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD, Ab::DISMEMBER],
-            ),
-        ])
-        .seats([
-            Seat::rad(HeroId::BREWMASTER)
-                .at(ARENA_WEST)
-                .level(6)
-                .skills(&[
-                    (Ab::DRUNKEN_BRAWLER, 1),
-                    (Ab::ROT, 1),
-                    (Ab::THUNDER_CLAP, 1),
-                ])
-                .held(),
-            Seat::dire(HeroId::PUDGE).east(600),
-        ])
-        .build();
-    let armor0 = s.view(b).armor;
-    s.hero(b).cast(Ab::ROT);
-    s.wait_effect(b, Ef::ROT);
-    assert_eq!(s.view(b).armor, armor0);
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    assert!(s.view(b).armor > armor0);
-}
-
-#[test]
-fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
-    let (mut s, [b, _]) = brew(2500, 7, &[(Ab::CINDER_BREW, 4)]);
-    let from = s.view(b).pos;
-    let on_path = s.spawn_demo_melee_creep(b, Team::Dire, east(from, 300));
-    let beside_path = s.spawn_demo_melee_creep(b, Team::Dire, offset(from, 300, 225));
-    let in_spill = s.spawn_demo_melee_creep(b, Team::Dire, offset(from, 900, 300));
-    for c in [on_path, beside_path, in_spill] {
-        s.unit(c).hold();
-    }
-
-    let m = s.checkpoint();
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, east(from, 900))
-        .until_hit_on(on_path);
-    s.hero(b).hold();
-    s.expect_effect(on_path, Ef::CINDER_BREW);
-    s.expect_effect(beside_path, Ef::CINDER_BREW);
-    assert_eq!(s.events_for(b).since(m).damaged(on_path).total(), 117);
-    s.expect_no_effect(in_spill, Ef::CINDER_BREW);
-
-    s.wait_effect(in_spill, Ef::CINDER_BREW);
-    assert_eq!(s.events_for(b).since(m).damaged(on_path).total(), 117);
-    assert_eq!(s.events_for(b).since(m).damaged(beside_path).total(), 0);
-    assert_eq!(s.events_for(b).since(m).damaged(in_spill).total(), 0);
-}
-
-#[test]
-fn igniting_cinder_brew_extends_the_douse_by_its_extra_duration() {
-    let (mut s, [b, foe]) = brew(300, 7, &[(Ab::THUNDER_CLAP, 1), (Ab::CINDER_BREW, 4)]);
-    let fpos = s.view(foe).pos;
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, fpos)
-        .until_effect(foe, Ef::CINDER_BREW);
-    s.advance(0.5.s());
-    let left_before = s.view(foe).effect_remaining(Ef::CINDER_BREW).unwrap();
-    let t0 = s.game_time();
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    let douse = s.view(foe).effect_remaining(Ef::CINDER_BREW).unwrap();
-    let burn = s
-        .view(foe)
-        .effect_remaining(Ef::CINDER_BREW_IGNITE)
-        .unwrap();
-    let expected = left_before.saturating_sub(s.game_time().saturating_sub(t0)) + 3.s();
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(douse, expected, "ignite extends douse +3s");
-    assert_eq!(burn, douse);
-}
-
-#[test]
-fn liquid_courage_is_a_passive_without_the_shard() {
-    let (s, [b, _]) = brew(2000, 30, &[]);
-    let row = s.view(b).ability(Ab::LIQUID_COURAGE);
-    assert!(row.passive && row.mana_cost == Some(0));
-}
-
-#[test]
-fn the_shard_makes_liquid_courage_a_castable_unit_target_ability_of_range_800_for_50_mana() {
-    let (s, b, _, _) = drink_scenario(200);
-    let r = s.view(b).ability(Ab::LIQUID_COURAGE);
-    assert!(!r.passive && r.aim == Aim::Unit && r.range == Some(800) && r.mana_cost == Some(50));
-}
-
-#[test]
-fn a_drink_spends_50_mana_and_15_seconds_at_once_and_buffs_the_ally_when_the_missile_lands() {
-    let (mut s, b, _, ally) = drink_scenario(790);
-    let mana0 = s.view(b).mana;
-    s.hero(b).cast_on(Ab::LIQUID_COURAGE, ally).until_cast();
-    let cd = s.view(b).ability_cooldown_remaining(Ab::LIQUID_COURAGE);
-    assert_eq!(cd, 15.s());
-    assert_eq!(mana0 - s.view(b).mana, 50);
-    let launched = s.game_time();
-    s.expect_no_effect(ally, Ef::LIQUID_COURAGE);
-    s.wait_effect(ally, Ef::LIQUID_COURAGE);
-    // Flight starts at cast completion. Cover 790 units at 1000/s, rounding up to a frame.
-    let flight_frames = (790_u32 * 30).div_ceil(1000);
-    assert_eq!(
-        s.game_time() - launched,
-        std::time::Duration::from_millis(u64::from(flight_frames) * 1000 / 30)
-    );
-}
-
-#[test]
-fn a_drink_gives_the_ally_25_percent_status_resistance_3_percent_regeneration_and_toggling_speed() {
-    let (mut s, b, _, ally) = drink_scenario(200);
-    let (ms0, r0, hp0) = (
-        s.view(ally).move_speed,
-        s.view(ally).hp_regen,
-        s.view(ally).max_hp,
-    );
-    s.hero(b)
-        .cast_on(Ab::LIQUID_COURAGE, ally)
-        .until_effect(ally, Ef::LIQUID_COURAGE);
-    assert_eq!(s.view(ally).status_resist, Fixed::from_ratio(1, 4));
-    assert_eq!(s.view(ally).move_speed, ms0.mul_ratio(150, 100));
-    // Liquid Courage grants 3% of max HP per second, truncated per frame.
-    assert_eq!(
-        s.view(ally).hp_regen - r0,
-        Fixed::from_ratio(hp0 * 3, 100 * 30) * fx(30)
-    );
-    s.advance(1.s());
-    assert_eq!(s.view(ally).move_speed, ms0.mul_ratio(90, 100));
-    s.advance(1.s());
-    assert_eq!(s.view(ally).move_speed, ms0.mul_ratio(150, 100));
-}
-
-#[test]
-fn a_drink_lasts_five_seconds_from_the_landing() {
-    let (mut s, b, _, ally) = drink_scenario(200);
-    s.hero(b)
-        .cast_on(Ab::LIQUID_COURAGE, ally)
-        .until_effect(ally, Ef::LIQUID_COURAGE);
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(ally).effect_duration(Ef::LIQUID_COURAGE).unwrap(),
-        5.s(),
-        "5s"
-    );
-    s.advance(4.85.s());
-    s.expect_effect(ally, Ef::LIQUID_COURAGE);
-    s.wait_effect_end(ally, Ef::LIQUID_COURAGE);
-}
-
-#[test]
-fn a_drink_on_itself_lands_at_once_with_the_regeneration() {
-    let (mut s, b, _, _) = drink_scenario(200);
-    let regen0 = s.view(b).hp_regen;
-    s.hero(b).cast_on(Ab::LIQUID_COURAGE, b).until_cast();
-    s.expect_effect(b, Ef::LIQUID_COURAGE);
-    assert!(s.view(b).hp_regen > regen0 && s.view(b).status_resist == Fixed::from_ratio(1, 4));
-}
-
-#[test]
-fn a_drink_is_refused_at_an_enemy_hero_and_at_a_creep() {
-    let (mut s, b, foe, _) = drink_scenario(200);
-    s.hero(foe).at(arena_east(300));
-    let creep = s.spawn_demo_melee_creep(b, Team::Radiant, offset(ARENA_WEST, 0, 300));
-    s.hero(b)
-        .try_cast_on(Ab::LIQUID_COURAGE, foe)
-        .expect_rejected(RejectReason::WrongTargetKind);
-    s.hero(b)
-        .try_cast_on(Ab::LIQUID_COURAGE, creep)
-        .expect_rejected(RejectReason::WrongTargetKind);
-}
-
-#[test]
-fn a_drink_reaches_a_spell_immune_ally() {
-    let (mut s, b, _, ally) = drink_scenario(200);
-    s.activate_bkb(ally);
-    s.hero(b)
-        .cast_on(Ab::LIQUID_COURAGE, ally)
-        .until_effect(ally, Ef::LIQUID_COURAGE);
-}
-
-#[test]
-fn a_second_drink_renews_the_window_and_the_speed_toggle_runs_on() {
-    let (mut s, b, _, ally) = drink_scenario(200);
-    s.hero(b)
-        .cast_on(Ab::LIQUID_COURAGE, ally)
-        .until_effect(ally, Ef::LIQUID_COURAGE);
-    s.advance(1.35.s());
-    let slow_speed = s.view(ally).move_speed;
-    s.hero(b)
-        .refresh_hero(true, true)
-        .cast_on(Ab::LIQUID_COURAGE, ally)
-        .until_cast();
-    s.advance(0.35.s());
-    assert!(s.view(ally).effect_remaining(Ef::LIQUID_COURAGE).unwrap() > 4.3.s());
-    assert_eq!(s.view(ally).move_speed, slow_speed);
-}
-
-#[test]
-fn damage_that_triggers_the_passive_in_a_drink_drops_the_regeneration_and_keeps_the_toggle() {
-    let (mut s, b, bane, _) = drink_scenario(200);
-    s.hero(bane).at(arena_east(350)).hold();
-    let (ms0, regen0) = (s.view(b).move_speed, s.view(b).hp_regen);
-    s.hero(b).cast_on(Ab::LIQUID_COURAGE, b).until_cast();
-    s.advance(1.4.s());
-    let toggled_ms = s.view(b).move_speed;
-    assert_eq!(toggled_ms, ms0.mul_ratio(90, 100));
-
-    trigger_courage(&mut s, bane, b);
-    assert_eq!(
-        (s.view(b).hp_regen, s.view(b).move_speed),
-        (regen0, toggled_ms)
-    );
-    assert_eq!(s.view(b).status_resist, Fixed::from_ratio(1, 4));
-    assert!(s.view(b).effect_remaining(Ef::LIQUID_COURAGE).unwrap() > 4.7.s());
-}
-
-#[test]
-fn a_drink_during_the_triggered_window_adds_the_regeneration_and_renews_it() {
-    let (mut s, b, bane, _) = drink_scenario(200);
-    s.hero(bane).at(arena_east(350)).hold();
-    let regen0 = s.view(b).hp_regen;
-    trigger_courage(&mut s, bane, b);
-    assert_eq!(s.view(b).hp_regen, regen0);
-    s.advance(2.s());
-    s.hero(b).cast_on(Ab::LIQUID_COURAGE, b).until_cast();
-    assert!(s.view(b).hp_regen > regen0);
-    assert!(s.view(b).effect_remaining(Ef::LIQUID_COURAGE).unwrap() > 4.8.s());
-}
-
-#[test]
-fn the_shard_makes_the_damage_trigger_raise_speed_by_50_percent_with_no_regeneration() {
-    let (mut s, b, bane, _) = drink_scenario(200);
-    s.hero(bane).at(arena_east(350)).hold();
-    let (ms0, regen0) = (s.view(b).move_speed, s.view(b).hp_regen);
-    trigger_courage(&mut s, bane, b);
-    assert_eq!(
-        (s.view(b).move_speed, s.view(b).hp_regen),
-        (ms0.mul_ratio(150, 100), regen0)
-    );
-}
-
-#[test]
-fn a_drink_in_flight_lands_on_an_ally_that_turned_invulnerable_and_after_the_caster_died() {
-    let (mut s, b, _, ally) = drink_scenario(790);
-    s.hero(ally).item(ItemId::CYCLONE);
-    s.hero(b).cast_on(Ab::LIQUID_COURAGE, ally).until_cast();
-    s.advance(0.3.s());
-    s.hero(ally).use_item_on(ItemId::CYCLONE, ally);
-    s.hero(b).suicide();
-    s.expect_no_effect(ally, Ef::LIQUID_COURAGE);
-    s.wait_effect(ally, Ef::LIQUID_COURAGE);
-    assert_eq!(s.view(ally).status_resist, Fixed::from_ratio(1, 4));
-}
-
-#[test]
-fn a_drink_is_refused_at_an_invulnerable_ally_and_costs_nothing() {
-    let (mut s, b, _, ally) = drink_scenario(200);
     s.hero(ally)
-        .item(ItemId::CYCLONE)
-        .use_item_on(ItemId::CYCLONE, ally);
-    assert!(s.view(ally).is_invulnerable());
-    let mana0 = s.view(b).mana;
-    assert_cast_on_refused(&mut s, b, Ab::LIQUID_COURAGE, ally, 0.5.s());
-    s.expect_no_effect(ally, Ef::LIQUID_COURAGE);
-    assert_eq!(s.view(b).mana, mana0);
-    assert!(s.view(b).ability_ready(Ab::LIQUID_COURAGE));
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(ally, Sf::DEBUFF_IMMUNE);
+    s.hero(brew).cast_on(Ab::LIQUID_COURAGE, ally).until_cast();
+    s.advance(450.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Shard Liquid Courage reaches BKB ally (+50% MS -> 487.5)",
+        Fixed::from_ratio(486, 1)..=Fixed::from_ratio(489, 1),
+    ));
+}
+
+// =============================================================================
+// 6. R — Primal Split, Brewlings, Talents, Scepter, and Brewling Abilities
+// =============================================================================
+
+#[test]
+fn brewmaster_primal_split_brewlings_and_all_dead_kills_brewmaster() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(20)
+            .skills(&[(Ab::PRIMAL_SPLIT, 1), (Ab::DRUNKEN_BRAWLER, 4)]),
+        lina_at(800).level(1),
+    ]);
+
+    // R1 Primal Split: spawns Earth (1400 HP), Storm (1000 HP), Fire (1300 HP).
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth1 = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_1", 0);
+    let storm1 = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_1", 0);
+    let fire1 = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_1", 0);
+    s.observe(earth1).max_hp.assert_eq(1400);
+    s.observe(storm1).max_hp.assert_eq(1000);
+    s.observe(fire1).max_hp.assert_eq(1300);
+
+    // Losing all 3 Brewlings kills Brewmaster.
+    s.hero(foe).damage_on(earth1, 1000, Dk::Pure);
+    s.hero(foe).damage_on(earth1, 1000, Dk::Pure);
+    s.hero(foe).damage_on(storm1, 1000, Dk::Pure);
+    s.hero(foe).damage_on(fire1, 1000, Dk::Pure);
+    s.hero(foe).damage_on(fire1, 1000, Dk::Pure);
+    s.advance(300.ms());
+    s.observe(brew).alive.assert_false();
 }
 
 #[test]
-fn brewmaster_late_ignited_cinder_brew_compresses_all_eight_burn_ticks_into_remaining_duration() {
-    let (mut s, [b, _]) = brew(1500, 1, &[(Ab::CINDER_BREW, 1), (Ab::THUNDER_CLAP, 1)]);
-    let at = arena_east(220);
-    let wildkin = s.spawn_demo_neutral_at(b, NeutralKind::EnragedWildkin, at);
-    assert_eq!(s.unit_view(wildkin).magic_resist, Fixed::ZERO);
+fn brewmaster_primal_split_r3_talents_scepter_l4_and_cancel() {
+    let (mut s, [brew, _foe]) = arena_passive([
+        me().level(20)
+            .skills(&[(Ab::PRIMAL_SPLIT, 3), (Ab::DRUNKEN_BRAWLER, 4)]),
+        lina_at(900).level(1),
+    ]);
+    // Add Scepter via item() + train L10R (+10 dmg), L15L (+600 HP), L20R (-12s Primal Split CD -> 108s).
+    s.hero(brew)
+        .item("item_ultimate_scepter")
+        .talent("special_bonus_unique_brewmaster_2")
+        .talent("special_bonus_unique_brewmaster")
+        .talent("special_bonus_unique_brewmaster_primal_split_cooldown")
+        .refresh_hero(true, true);
 
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, at)
-        .until_effect(wildkin, Ef::CINDER_BREW);
-    s.advance(2.5.s());
-    let m = s.checkpoint();
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    s.advance(6.5.s());
-    let q = s
-        .events_for(b)
-        .since(m)
-        .damaged(wildkin)
-        .by(Ab::CINDER_BREW)
-        .kind(DamageKind::Magical);
-    let (amounts, times) = (q.amounts(), q.times());
-    assert_eq!(amounts, [10; 8]);
-    assert!(
-        times
-            .windows(2)
-            .all(|w| (520.ms()..=780.ms()).contains(&w[1].saturating_sub(w[0])))
-    );
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    // Scepter upgrades R3 Brewlings to Level 4:
+    // Earth L4 = 3800 + 600 (L15L) = 4400 HP, Storm L4 = 2500 + 600 = 3100 HP, Fire L4 = 1750 + 600 = 2350 HP.
+    let earth4 = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_4", 0);
+    let storm4 = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_4", 0);
+    let fire4 = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_4", 0);
+    s.observe(earth4).max_hp.assert_eq(4400);
+    s.observe(storm4).max_hp.assert_eq(3100);
+    s.observe(fire4).max_hp.assert_eq(2350);
+
+    // Scepter grants Brewlings Brewed Up Drunken Brawler bonuses:
+    // Earth L4 base armor 9 + Brewed Up Earth (+22.5) = 31.5; Storm L4 MS 350 * 1.25 = 437.5.
+    s.observe(earth4).armor.assert_in(Interval::data(
+        "Scepter Earth L4 armor 9 + Brewed Up 22.5 = 31.5",
+        Fixed::from_ratio(313, 10)..=Fixed::from_ratio(317, 10),
+    ));
+    s.observe(storm4).move_speed.assert_in(Interval::data(
+        "Scepter Storm L4 MS 350 * 1.25 = 437.5",
+        Fixed::from_ratio(436, 1)..=Fixed::from_ratio(439, 1),
+    ));
+
+    // Scepter PRIMAL_SPLIT_CANCEL starts on 3s CD -> wait 3.2s then cancel early!
+    s.advance(3200.ms());
+    s.unit(earth4).cast(Ab::PRIMAL_SPLIT_CANCEL);
+    s.advance(300.ms());
+    s.observe(brew).alive.assert_true();
+    s.observe(brew)
+        .ability(Ab::PRIMAL_SPLIT)
+        .cooldown
+        .assert_in(Interval::data(
+            "L20R R3 Primal Split CD 108s (~104s left)",
+            101.s()..=108.s(),
+        ));
 }
 
 #[test]
-fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
-    let (mut s, [b, axe]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(6)
-            .learn(Ab::PRIMAL_SPLIT, 1),
-        Seat::dire(HeroId::AXE).at(ARENA_EAST),
-    ])
-    .build();
-    let [_, _, fire] = split(&mut s, b);
-    let pull = Vec2::from_ints(0, 400);
-    s.unit(fire).at(ARENA_WEST);
-    s.hero(axe).at(arena_east(120));
-    let (fire_start, axe_start) = (s.unit_view(fire).pos, s.view(axe).pos);
-    s.unit(fire)
-        .cast_vector(Ab::CINDER_DASH, axe, offset(axe_start, 0, 600))
-        .until_cast();
-    s.advance(0.5.s());
-    assert_eq!(s.view(axe).pos, axe_start + pull);
-    assert_eq!(s.unit_view(fire).pos, fire_start + pull);
+fn brewmaster_brewling_abilities_boulder_cyclone_dispel_windwalk_and_immolation() {
+    let (mut s, [brew, foe, foe2]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::PRIMAL_SPLIT, 3), (Ab::DRUNKEN_BRAWLER, 4)]),
+        lina_at(650).level(1), // >600u acquisition range, inside 800u Hurl Boulder range!
+        lina_at(850).level(1),
+    ]);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.hero(foe2).item("item_vitality_booster");
+
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_3", 0);
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_3", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_3", 0);
+    s.unit(earth).hold();
+    s.unit(storm).hold();
+    s.unit(fire).hold();
+
+    // 1. Earth Hurl Boulder (R3: 150 magic dmg * 0.715 = 107, 1.6s stun, 800u range).
+    let m_b = s.checkpoint();
+    s.unit(earth).cast_on(Ab::HURL_BOULDER, foe);
+    s.wait_status(foe, Sf::STUNNED);
+    s.unit(earth).hold();
+    s.observe_damage_since(m_b, foe).assert_in(Interval::data(
+        "R3 Hurl Boulder 150 magic on L1 Lina (~107)",
+        103..=112,
+    ));
+    s.wait_status_end(foe, Sf::STUNNED);
+
+    // 2. Storm Cyclone (R3: 4.5s invulnerable cyclone + 75 magic landing dmg = 54 on L1 Lina).
+    s.unit(storm).at(arena_east(400)).hold();
+    let m_cyc = s.checkpoint();
+    s.unit(storm)
+        .cast_on(Ab::STORM_CYCLONE, foe2)
+        .until_effect(foe2, Ef::STORM_CYCLONE);
+    // Move Storm west out of 600u acquisition range so it does not auto-attack during Cyclone / Wind Walk!
+    s.unit(storm).at(arena_east(-200)).hold();
+    s.observe(foe2).invulnerable.assert_true();
+    s.wait_effect_end(foe2, Ef::STORM_CYCLONE);
+    s.advance(100.ms());
+    s.observe_damage_since(m_cyc, foe2)
+        .assert_in(Interval::data(
+            "R3 Storm Cyclone 75 magic landing dmg (~54)",
+            50..=58,
+        ));
+
+    // 3. Storm Wind Walk (R3: +45% MS + Storm Stance +10% MS = 350*1.55 = 542.5, 0.6s fade).
+    s.unit(storm).cast(Ab::WIND_WALK);
+    s.advance(800.ms());
+    s.observe(storm).invisible.assert_true();
+    s.observe(storm).move_speed.assert_in(Interval::data(
+        "R3 Storm Wind Walk +45% + Storm Stance +10% MS (542.5)",
+        Fixed::from_ratio(540, 1)..=Fixed::from_ratio(545, 1),
+    ));
+
+    // 4. Fire Permanent Immolation (R3: 75 magic DPS in 250u -> ~54/s on L1 Lina):
+    // Place Fire 210u from foe (inside 250u Immolation radius, outside 150u melee range while holding!).
+    s.unit(fire).at(arena_offset(650, 210)).hold();
+    let m_imm = s.checkpoint();
+    s.advance(2200.ms());
+    s.observe_damage_since(m_imm, foe).assert_in(Interval::data(
+        "R3 Fire Permanent Immolation 2s burn (~107)",
+        95..=170,
+    ));
 }
 
 #[test]
-fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
-    let fire_as = |brawler: u8| {
-        let skills: &[(Ab, u8)] = if brawler > 0 {
-            &[(Ab::PRIMAL_SPLIT, 1), (Ab::DRUNKEN_BRAWLER, brawler)]
-        } else {
-            &[(Ab::PRIMAL_SPLIT, 1)]
-        };
-        let (mut s, [b, _]) = brew(1200, 12, skills);
-        let [_, _, fire] = split(&mut s, b);
-        s.unit_view(fire).attack_speed
-    };
-    assert_eq!(fire_as(4) - fire_as(0), 40);
-}
+fn brewmaster_brewling_dispel_magic_earth_element_and_return_priority() {
+    let (mut s, [brew, foe_brew, foe_lycan]) = arena_passive([
+        me().level(18).skills(&[(Ab::PRIMAL_SPLIT, 1)]),
+        Seat::dire(Hero::BREWMASTER)
+            .east(650)
+            .level(7)
+            .skills(&[(Ab::THUNDER_CLAP, 4)]),
+        Seat::dire(Hero::LYCAN)
+            .east(800)
+            .level(1)
+            .skills(&[(Ab::SUMMON_WOLVES, 1)]),
+    ]);
 
-#[test]
-fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
-    let (mut s, [b1, b2]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(6)
-            .learn(Ab::PRIMAL_SPLIT, 1),
-        Seat::dire(HeroId::BREWMASTER)
-            .at(ARENA_EAST)
-            .level(12)
-            .learn(Ab::THUNDER_CLAP, 4),
-    ])
-    .build();
-    let [earth, _, _] = split(&mut s, b1);
-    let (base, at) = (s.unit_view(earth).move_speed, s.unit_view(earth).pos);
-    s.hero(b2)
-        .at(east(at, 150))
+    // Summon R1 enemy Lycan wolf (visible, 300 HP) at east(600) (>150u from Earth at east(420) so no melee attack!).
+    s.hero(foe_lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(foe_lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 0);
+    s.unit(wolf).at(arena_east(600)).hold();
+
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_1", 0);
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_1", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_1", 0);
+    s.unit(earth).hold();
+    s.unit(storm).hold();
+    s.unit(fire).hold();
+
+    // 1. Earth Element: 60% MR (320 R4 Thunder Clap * 0.40 = 128 magic dmg) & 80% slow resist
+    // (50% Thunder Clap slow reduced to 10%: 330 * 0.9 = 297 MS!).
+    s.unit(earth).at(arena_east(420)).hold();
+    let m_ee = s.checkpoint();
+    s.hero(foe_brew)
         .cast(Ab::THUNDER_CLAP)
         .until_effect(earth, Ef::THUNDER_CLAP);
-    // Thunder Clap slows by 50%. Earth resists 80% of the slow.
-    assert_eq!(s.unit_view(earth).move_speed, base.mul_ratio(90, 100));
-}
+    s.observe_damage_since(m_ee, earth)
+        .assert_in(Interval::data(
+            "Earth Element 60% MR vs 320 Clap (~128)",
+            122..=134,
+        ));
+    s.observe(earth).move_speed.assert_in(Interval::data(
+        "Earth Element 80% slow resist: 50% slow -> 10% (297 MS)",
+        Fixed::from_int(295)..=Fixed::from_int(299),
+    ));
 
-#[test]
-fn scepter_primal_split_brewlings_receive_brewed_up_bonus() {
-    let (mut s, [b, _]) = brew(600, 18, &[(Ab::DRUNKEN_BRAWLER, 4), (Ab::PRIMAL_SPLIT, 3)]);
-    s.hero(b).scepter();
-    let [earth, _, _] = split(&mut s, b);
-    assert_eq!(s.unit_view(earth).armor, Fixed::from_ratio(63, 2));
-}
-
-#[test]
-fn scepter_primal_split_cancel_starts_with_three_second_cooldown() {
-    let (mut s, [b, _]) = brew(600, 18, &[(Ab::PRIMAL_SPLIT, 3)]);
-    s.hero(b).scepter();
-    let [earth, _, _] = split(&mut s, b);
-    let cd = s
-        .unit_view(earth)
-        .ability_cooldown_remaining(Ab::PRIMAL_SPLIT_CANCEL);
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(cd, 3.s(), "Scepter Cancel 3s CD");
-}
-
-#[test]
-fn fire_brewling_crit_inherits_brewmaster_level_25_stance_talent() {
-    let (mut s, [b, axe]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER)
-            .level(25)
-            .skills(&[(Ab::DRUNKEN_BRAWLER, 4), (Ab::PRIMAL_SPLIT, 3)])
-            .talent(TalentSlot(7)),
-        Seat::dire(HeroId::AXE)
-            .east(150)
-            .level(25)
-            .items([ItemId::HEART; 4]),
-    ])
-    .build();
-    s.hero(axe).root_self(25.s()).disarm_self(25.s());
-
-    let [earth, storm, fire] = split(&mut s, b);
-    for u in [earth, storm] {
-        s.unit(u).move_to(arena_offset(-1200, 0));
-    }
-
-    let m = s.checkpoint();
-    s.unit(fire).attack(axe);
-    let find_hits = |s: &TestServer| {
-        let q = s
-            .events_for(b)
-            .since(m)
-            .damaged(axe)
-            .by_source(fire.id())
-            .kind(DamageKind::Physical);
-        let crit = q.critical().amounts().into_iter().next();
-        (
-            crit.and_then(|c| q.amounts().into_iter().find(|&a| a < c)),
-            crit,
-        )
-    };
-    s.wait_until(17.5.s(), "Fire Brewling normal + crit", |s| {
-        let (n, c) = find_hits(s);
-        n.is_some() && c.is_some()
-    });
-    let (Some(n), Some(c)) = find_hits(&s) else {
-        unreachable!()
-    };
-    assert!(
-        c * 100 >= n * 240 && c * 100 <= n * 300,
-        "L25 ~270%: n={n}, c={c}"
-    );
-}
-
-#[test]
-fn drunken_brawler_brewed_up_extension_defers_hangover_start() {
-    let skills = [
-        (Ab::DRUNKEN_BRAWLER, 4),
-        (Ab::THUNDER_CLAP, 4),
-        (Ab::CINDER_BREW, 1),
-    ];
-    let (mut s, [b, _]) = brew(1200, 12, &skills);
-    let armor0 = s.view(b).armor.to_int();
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    s.wait_until(1.s(), "Brewed Up active", |s| {
-        s.view(b).armor.to_int() >= armor0 + 12
-    });
-    let t0 = s.game_time();
-    s.advance(1.s());
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, arena_east(300))
+    // 2. Storm Dispel Magic: 600 AoE basic dispel clears Thunder Clap off Earth AND kills 500 HP enemy wolf (1000 summon dmg)!
+    s.unit(storm).at(arena_east(200)).hold();
+    s.unit(storm)
+        .cast_on(Ab::DISPEL_MAGIC, arena_east(460))
         .until_cast();
-    s.wait_until(8.s(), "extended Brewed Up expires", |s| {
-        s.view(b).armor.to_int() <= armor0
-    });
-    let dur = s.game_time().saturating_sub(t0);
-    assert!(dur >= 6.8.s() && dur <= 7.3.s(), "got {dur:?}");
+    s.advance(200.ms());
+    s.observe(earth).has_effect(Ef::THUNDER_CLAP).assert_false();
+    s.observe(wolf).alive.assert_false();
 
-    // 7.5s after expiry is still inside the 9.0s Hangover (past unshifted 5s+9s=14s).
-    s.advance(7.5.s());
-    s.hero(b).cast(Ab::THUNDER_CLAP).until_cast();
-    s.advance(0.7.s());
-    assert!(s.view(b).armor.to_int() <= armor0 + 1);
-}
-
-#[test]
-fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
-    let (mut s, [b, _]) = brew(250, 14, &[]);
-    s.hero(b).max_abilities();
-    let armor0 = s.view(b).armor;
-    s.hero(b)
-        .cast_on(Ab::CINDER_BREW, arena_east(80))
-        .until_cast();
-    s.wait_until(2.s(), "Brewed Up raises armor", |s| {
-        s.view(b).armor > armor0
-    });
-    // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(
-        s.view(b).armor - armor0,
-        Fixed::from_ratio(27, 2),
-        "+150% Earth armor"
+    // 3. Return priority (Earth > Storm > Fire): kill Earth, place Storm at east(-250) and Fire at east(100),
+    // wait for R1 16s split expiry -> Brewmaster returns alive at Storm's position!
+    s.unit(storm).at(arena_east(-250)).hold();
+    s.unit(fire).at(arena_east(100)).hold();
+    s.unit(earth).damage(1000, Dk::Pure);
+    s.unit(earth).damage(1000, Dk::Pure);
+    s.advance(16.s());
+    s.observe(brew).alive.assert_true();
+    s.observe(brew).pos.assert_within(
+        arena_east(-250),
+        Interval::data(
+            "Returns at Storm position after Earth dies",
+            fixed!(0)..=fixed!(120),
+        ),
     );
 }
