@@ -1,5 +1,5 @@
-//! A replay file played by a front end's app: framing, records and every
-//! message the app folds in, frame after frame. No file panics the player.
+//! A replay file played into a watching session: framing, records and every
+//! message the session folds in, batch after batch. No file panics the player.
 //! An input with an even first byte follows this build's header, so the
 //! fuzzer spends itself on the records (the header's own refusals are a short
 //! table of unit tests); one whose first byte leaves 1 after division by three follows the magic
@@ -8,13 +8,13 @@
 //! trailer walk and its bounds).
 #![no_main]
 
-use dotaoss_client::{App, ReplayPlayer, Source};
-use dotaoss_replay::reader::ZSTD_MAGIC;
+use dotaoss_client::{Seat, SessionOptions};
 use dotaoss_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
+use dotaoss_replay::reader::{ReplayPlayer, ZSTD_MAGIC};
 use libfuzzer_sys::fuzz_target;
 
-/// Frames played: enough to drain an input of the fuzzer's size.
-const FRAMES: usize = 256;
+/// Batches played: enough to drain an input of the fuzzer's size.
+const BATCHES: usize = 256;
 
 fuzz_target!(|data: &[u8]| {
     let Some((&mode, data)) = data.split_first() else {
@@ -26,14 +26,18 @@ fuzz_target!(|data: &[u8]| {
         _ => stream_of_the_header(),
     };
     bytes.extend_from_slice(data);
-    let player = ReplayPlayer::from_reader(std::io::Cursor::new(bytes));
-    let mut app = App::new(Source::Replay(Box::new(player)));
-    for _ in 0..FRAMES {
-        app.pump(0.25);
-        app.cues.clear();
-        if let Source::Replay(player) = &app.source
-            && (player.finished() || player.error().is_some())
-        {
+    let mut player = ReplayPlayer::from_reader(std::io::Cursor::new(bytes));
+    let mut seat = Seat::watching(SessionOptions::default());
+    for batch in 0..BATCHES {
+        let through = u32::try_from(batch)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(16);
+        for message in player.read_messages_through(through) {
+            if seat.ingest(message, &mut ()).is_err() {
+                return;
+            }
+        }
+        if player.finished() || player.error().is_some() {
             break;
         }
     }

@@ -19,7 +19,6 @@ mod observe;
 mod replay;
 mod server;
 mod shop;
-mod ui;
 mod view;
 pub mod vscript;
 mod world;
@@ -51,7 +50,6 @@ pub use observe::{
 };
 pub use replay::without_handles;
 pub use server::TestServer;
-pub use ui::CapturingLiveLink;
 pub use view::{
     AttackLaunchQuery, CastQuery, CausalEvent, DamageQuery, DeathQuery, DeliveredEvent,
     EventFilter, EventLog, EventQuery, HealQuery, HeroSnap, ItemProcQuery, ItemUseQuery,

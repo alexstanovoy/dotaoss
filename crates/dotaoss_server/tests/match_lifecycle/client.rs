@@ -22,17 +22,17 @@ fn opts() -> ServerOpts {
     }
 }
 
-fn spectator_scenery(app: &mut dotaoss_client::App) {
+fn spectator_scenery(net: &mut dotaoss_client::Net, seat: &mut dotaoss_client::Seat) {
     let until = std::time::Instant::now() + crate::common::IO_GUARD;
     loop {
         assert!(
             std::time::Instant::now() < until,
             "the spectator receives scenery"
         );
-        for message in app.source.poll(0.0) {
+        for message in net.poll() {
             let scenery = matches!(message, ServerMsg::Scenery { .. });
-            app.handle(message);
-            assert!(!app.lost, "valid reconnect messages are accepted");
+            seat.ingest(message, &mut ())
+                .expect("valid reconnect messages are accepted");
             if scenery {
                 return;
             }
@@ -43,7 +43,7 @@ fn spectator_scenery(app: &mut dotaoss_client::App) {
 
 #[test]
 fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated() {
-    use dotaoss_client::{App, Endpoint, Net, Redial, Source};
+    use dotaoss_client::{Endpoint, Net, Redial, Seat, SessionOptions};
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let mut options = opts();
@@ -52,41 +52,42 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     options.mode = TickMode::Realtime;
     options.spectators = Spectators::Open;
     let server = thread::spawn(move || run(listener, options));
-    let connection = || {
-        Source::Live(Box::new(
-            Net::open_with_timeout(
-                Endpoint::parse(&address).expect("an endpoint"),
-                Redial::OFF,
-                crate::common::IO_GUARD,
-            )
-            .expect("connected"),
-        ))
+    let connect = || {
+        Net::open_with_timeout(
+            Endpoint::parse(&address).expect("an endpoint"),
+            Redial::OFF,
+            crate::common::IO_GUARD,
+        )
+        .expect("connected")
     };
-    let mut app = App::new(connection());
+    let mut seat = Seat::watching(SessionOptions::default());
+    let mut net = connect();
     let hello = ClientMsg::hello(
         dotaoss_proto::Role::Spectator,
         "watching",
         None,
         dotaoss_core::WIRE_FINGERPRINT,
     );
-    app.source.send(&hello);
-    spectator_scenery(&mut app);
-    let trees = app.trees().to_vec();
+    net.send(&hello).expect("send first hello");
+    spectator_scenery(&mut net, &mut seat);
+    let trees = seat.scenery().expect("real scenery was received").1.to_vec();
     assert!(!trees.is_empty(), "real scenery was received");
-    app.source = connection();
-    app.source.send(&hello);
-    spectator_scenery(&mut app);
-    assert_eq!(app.trees(), trees);
+    net = connect();
+    net.send(&hello).expect("send reconnect hello");
+    spectator_scenery(&mut net, &mut seat);
+    assert_eq!(seat.scenery().expect("repeated scenery").1, trees.as_slice());
     let (mut driver, _) =
         crate::common::join_seat(&address, "driver", HeroId::SHADOW_FIEND, None).expect("a seat");
     let until = std::time::Instant::now() + crate::common::IO_GUARD;
-    while app.view().is_none() {
+    while seat.session().and_then(|s| s.current()).is_none() {
         assert!(
             std::time::Instant::now() < until,
             "the match starts for the reconnected spectator"
         );
-        app.pump(0.0);
-        assert!(!app.lost, "the match stream remains valid");
+        for message in net.poll() {
+            seat.ingest(message, &mut ())
+                .expect("the match stream remains valid");
+        }
         thread::yield_now();
     }
     driver.send(&ClientMsg::LeaveGame).expect("end the match");

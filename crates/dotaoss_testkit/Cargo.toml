@@ -16,7 +16,7 @@ path = "src/bin/dotaoss_vscript_fuzz.rs"
 doctest = false
 
 [dependencies]
-dotaoss_client = { workspace = true, features = ["ui", "websocket"] }
+dotaoss_client = { workspace = true, features = ["websocket"] }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }

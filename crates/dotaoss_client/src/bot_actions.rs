@@ -832,11 +832,28 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "ui"))]
+#[cfg(test)]
 mod r7_action_tests {
     use super::*;
-    use crate::ui::tests::a_unit;
-    use dotaoss_proto::{ItemSlot, ItemView, SlotId, Vec2};
+    use dotaoss_proto::{Fixed, ItemSlot, ItemView, SlotId, UnitKind, Vec2};
+
+    fn a_unit() -> UnitView {
+        UnitView {
+            pos: Vec2::from_ints(5000, 5000),
+            max_hp: 620,
+            attack_damage: 55,
+            attack_damage_min: 55,
+            attack_damage_max: 55,
+            attack_range: Fixed::from_int(600),
+            attack_point: 500,
+            armor: Fixed::from_int(3),
+            magic_resist: Fixed::from_ratio(25, 100),
+            collision: Fixed::from_int(27),
+            level: 4,
+            items: vec![None; 9],
+            ..crate::session::tests::unit_row(3, UnitKind::Hero, 600)
+        }
+    }
 
     struct StubView {
         tick: u32,

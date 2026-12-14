@@ -1,7 +1,6 @@
-//! Client-core, UI, BotActions, and replay team-projection parity tests driven by real
+//! Client-core, BotActions, and replay team-projection parity tests driven by real
 //! `TestServer` wire snapshots and replays (zero synthetic `WorldView` / `UnitView` stubs).
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::time::Duration;
@@ -12,9 +11,8 @@ use dotaoss_client::bot_actions::{
 use dotaoss_client::courier::CourierCommand;
 use dotaoss_client::order_legality::{UnknownReason, Verdict};
 use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
-use dotaoss_client::ui::{ChannelStops, Intent, Press, Slot, press};
-use dotaoss_client::{BAG_SLOTS, IssuedOrder, Seated, Transport, play};
-use dotaoss_core::{DOTA_ID, map_of};
+use dotaoss_client::{IssuedOrder, Seated, Transport, play};
+use dotaoss_core::{BAG_SLOTS, DOTA_ID, map_of};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, Audience, Body, ClientMsg, EffectId as Ef, EventKind, Fixed,
     Heard, HeroId, Inflictor, ItemId, ItemSlot, Line, MatchStats, Order, Ping, PingAt, PingKind,
@@ -58,16 +56,6 @@ fn has_ability_projectile(v: &WorldView, ability: Ab) -> bool {
     v.projectiles
         .iter()
         .any(|p| p.inflictor == Some(Inflictor::Ability(ability)))
-}
-
-fn sent_orders(sent: &RefCell<Vec<ClientMsg>>) -> Vec<Order> {
-    sent.borrow()
-        .iter()
-        .filter_map(|m| match m {
-            ClientMsg::Order { order, .. } => Some(*order),
-            _ => None,
-        })
-        .collect()
 }
 
 fn find_live_and_replay<T>(
@@ -153,10 +141,11 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
     );
 
     // Fill dead hero's 9 bag slots + 1 stash slot, then move post-fall Circlet onto courier.
-    for _ in 0..=usize::from(BAG_SLOTS) {
+    for _ in 0..=BAG_SLOTS {
         s.hero(axe).buy(ItemId::CIRCLET);
     }
-    s.unit(courier).move_item(ItemSlot(BAG_SLOTS), ItemSlot(0));
+    s.unit(courier)
+        .move_item(ItemSlot(BAG_SLOTS as u8), ItemSlot(0));
     s.wait_until(1.s(), "courier holds Circlet", |s| {
         s.unit_view(courier).has_item(ItemId::CIRCLET)
     });
@@ -264,7 +253,7 @@ fn flying_courier_go_to_secret_shop_uses_740_hidden_offset() {
 }
 
 #[test]
-fn ui_channel_stop_allows_casting_during_pugna_life_drain() {
+fn channel_allows_casting_during_pugna_life_drain() {
     let (mut s, [pugna, victim]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA).level(6).skills(&[
             (Ab::NETHER_BLAST, 1),
@@ -282,21 +271,26 @@ fn ui_channel_stop_allows_casting_during_pugna_life_drain() {
             .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN)
     );
 
-    let (mut app, sent) = s.ui_app(pugna);
-    app.channel_stops = ChannelStops {
-        teleport: false,
-        channels: true,
-    };
     let cast_ward = Order::Cast {
         slot: s.view(pugna).ability_slot(Ab::NETHER_WARD),
         target: Target::Pos(arena_east(120)),
     };
-    app.send_order(cast_ward);
-    assert!(sent_orders(&sent).contains(&cast_ward));
+    assert_eq!(
+        s.assert_exact_parity(pugna, None, cast_ward, false),
+        Verdict::Legal
+    );
+    s.hero(pugna).order(cast_ward);
+    s.advance(100.ms());
+    assert!(
+        s.view(pugna)
+            .channel
+            .is_some_and(|ch| ch.ability == Ab::LIFE_DRAIN),
+        "casting Nether Ward during Pugna Life Drain preserves the channel"
+    );
 }
 
 #[test]
-fn ui_channel_stop_preserves_held_order_on_ignores_channel_mango() {
+fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop() {
     let mango = item("item_enchanted_mango");
     let (mut s, [cm, _]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
@@ -313,32 +307,36 @@ fn ui_channel_stop_preserves_held_order_on_ignores_channel_mango() {
             .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD)
     );
 
-    let (mut app, sent) = s.ui_app(cm);
-    app.channel_stops = ChannelStops {
-        teleport: true,
-        channels: true,
-    };
-    let move_ord = Order::Move {
-        target: Target::Pos(arena_east(300)),
-    };
-    app.send_order(move_ord);
-    assert!(sent.borrow().is_empty(), "Move held while channeling");
-
-    app.send_order(Order::Use {
+    let use_mango = Order::Use {
         slot: s.view(cm).item_slot(mango),
         target: Target::None,
-    });
-    assert_eq!(sent.borrow().len(), 1, "Mango sends during channel");
+    };
+    assert_eq!(
+        s.assert_exact_parity(cm, None, use_mango, false),
+        Verdict::Legal
+    );
+    s.hero(cm).order(use_mango);
+    s.advance(100.ms());
+    assert!(
+        s.view(cm)
+            .channel
+            .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD),
+        "Mango ignores channel"
+    );
 
     s.hero(cm).stop();
     s.wait_for_channel_end(cm, 1.s());
-    s.push_snapshot_to_app(cm, &mut app);
-    let orders = sent_orders(&sent);
-    assert!(orders.contains(&move_ord), "sent={orders:?}");
+    let move_ord = Order::Move {
+        target: Target::Pos(arena_east(300)),
+    };
+    assert_eq!(
+        s.assert_exact_parity(cm, None, move_ord, false),
+        Verdict::Legal
+    );
 }
 
 #[test]
-fn ui_double_tap_blink_self_casts_toward_fountain_and_enemy_or_backpack_items_never_do() {
+fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_refused() {
     let (orchid, dagon) = (item("item_orchid"), item("item_dagon"));
     let (mut s, [am]) = TestServer::arena([Seat::rad(HeroId::ANTIMAGE)
         .level(6)
@@ -357,47 +355,74 @@ fn ui_double_tap_blink_self_casts_toward_fountain_and_enemy_or_backpack_items_ne
         s.hero(am).move_item_to(ItemId::IRON_BRANCH, ItemSlot(6));
     }
 
-    let (mut app, _) = s.ui_app(am);
     let fountain = Target::Pos(s.fountain_pos(Team::Radiant));
-    let hero = s.view(am);
-
     for blink_item in [
         ItemId::SWIFT_BLINK,
         ItemId::OVERWHELMING_BLINK,
         ItemId::BLINK_DAGGER,
     ] {
-        let slot = hero.item_slot(blink_item);
-        app.aiming = Some(Slot::Item(slot.0));
+        let slot = s.view(am).item_slot(blink_item);
         assert_eq!(
-            press(&app, Slot::Item(slot.0), false),
-            Press::Send(Order::Use {
-                slot,
-                target: fountain
-            })
+            s.assert_exact_parity(
+                am,
+                None,
+                Order::Use {
+                    slot,
+                    target: fountain,
+                },
+                false,
+            ),
+            Verdict::Legal
         );
     }
 
-    let blink_ab = hero.ability_slot(Ab::ANTIMAGE_BLINK);
-    app.aiming = Some(Slot::Ability(blink_ab.0));
+    let blink_ab = s.view(am).ability_slot(Ab::ANTIMAGE_BLINK);
     assert_eq!(
-        press(&app, Slot::Ability(blink_ab.0), false),
-        Press::Send(Order::Cast {
-            slot: blink_ab,
-            target: fountain
-        })
+        s.assert_exact_parity(
+            am,
+            None,
+            Order::Cast {
+                slot: blink_ab,
+                target: fountain,
+            },
+            false,
+        ),
+        Verdict::Legal
     );
 
     for enemy_item in [orchid, dagon] {
-        let slot = hero.item_slot(enemy_item).0;
-        app.aiming = Some(Slot::Item(slot));
-        assert_eq!(press(&app, Slot::Item(slot), false), Press::Nothing);
+        let slot = s.view(am).item_slot(enemy_item);
+        assert!(
+            s.assert_exact_parity(
+                am,
+                None,
+                Order::Use {
+                    slot,
+                    target: fountain,
+                },
+                false,
+            )
+            .is_illegal(),
+            "enemy unit-target item {enemy_item:?} must refuse point target"
+        );
     }
-    app.aiming = None;
-    assert_eq!(press(&app, Slot::Item(6), false), Press::Nothing);
+    assert!(
+        s.assert_exact_parity(
+            am,
+            None,
+            Order::Use {
+                slot: ItemSlot(6),
+                target: Target::None,
+            },
+            false,
+        )
+        .is_illegal(),
+        "backpack slot 6 item cannot be used"
+    );
 }
 
 #[test]
-fn play_holds_back_explicit_dead_hero_orders_and_ui_allows_dead_stash_disassemble() {
+fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admitted() {
     let (mut s, [sf]) = TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND).gold(5000)]).build();
     s.hero(sf).buy(ItemId::BRACER);
     let hero_id = s.view(sf).id;
@@ -452,14 +477,12 @@ fn play_holds_back_explicit_dead_hero_orders_and_ui_allows_dead_stash_disassembl
     )));
     assert_eq!(outcome.unsent_while_dead, 1);
 
-    let (mut app, sent) = s.ui_app(sf);
-    app.act(Intent::SelectHero);
-    let stash_slot = BAG_SLOTS;
-    assert!(app.can_disassemble(stash_slot));
-    app.act(Intent::Disassemble(stash_slot));
-    assert!(sent_orders(&sent).contains(&Order::Disassemble {
-        slot: ItemSlot(stash_slot)
-    }));
+    let stash_slot = ItemSlot(BAG_SLOTS as u8);
+    assert_eq!(
+        s.assert_exact_parity(sf, None, Order::Disassemble { slot: stash_slot }, false),
+        Verdict::Legal
+    );
+    s.hero(sf).order(Order::Disassemble { slot: stash_slot });
 }
 
 #[test]

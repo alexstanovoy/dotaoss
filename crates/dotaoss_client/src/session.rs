@@ -41,8 +41,6 @@ use dotaoss_proto::{
 pub use error::{IngestError, SessionError};
 pub use missiles::{LootTrack, MissileTrack};
 pub use neutral::neutral_as_item;
-#[cfg(feature = "ui")]
-pub(crate) use neutral::neutral_in_view;
 pub use scan::ScanSide;
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
@@ -308,11 +306,6 @@ impl ClientSession {
         self.confirmations.through()
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn learning_pending(&self) -> bool {
-        self.pending_learning.is_some()
-    }
-
     /// Folds one server message in.
     pub fn ingest<O: Observer>(
         &mut self,
@@ -520,23 +513,6 @@ impl ClientSession {
         self.recent_team_lines.clear();
         self.scan = scan::ScanFacts::default();
         self.neutral.prune(view, view.viewer);
-    }
-
-    /// Flushes last-seen entity tracks, remembered bodies, missiles, event logs, and scan facts
-    /// when the local POV's fog team changes (`Intent::NextEyes`), and optionally prunes `neutral`
-    /// for a live `ViewAs` spectator switch.
-    #[cfg(feature = "ui")]
-    pub(crate) fn flush_pov_caches(&mut self, prune_neutral_for: Option<Team>) {
-        self.tracks = Tracks::default();
-        self.memory = BodyMemory::default();
-        self.missiles = Missiles::default();
-        self.recent_events.clear();
-        self.recent_team_lines.clear();
-        self.stream.workshop_castability.clear();
-        self.scan = scan::ScanFacts::default();
-        if let (Some(team), Some(view)) = (prune_neutral_for, &self.current) {
-            self.neutral.prune(view, Some(team));
-        }
     }
 
     /// Folds one snapshot in, moving it into the session.

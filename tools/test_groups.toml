@@ -26,7 +26,7 @@ features = ["local-arena"]
 
 [crate.dotaoss_client]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it).
-features = ["ui", "websocket"]
+features = ["replay", "websocket"]
 wasm_only_features = ["web"]
 
 [crate.dotaoss_radovid]
@@ -105,7 +105,7 @@ tests = [{ crate = "dotaoss_lua", features = ["local-arena"] }]
 
 [[group]]
 name = "client"
-about = "what clients share: sessions, sockets, playback adapters, the UI model, and 7.42a client parity"
+about = "what clients share: sessions, sockets, playback adapters, and 7.42a client parity"
 tests = [{ crate = "dotaoss_client" }]
 
 [[group]]

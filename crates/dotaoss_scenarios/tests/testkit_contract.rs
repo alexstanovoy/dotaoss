@@ -876,7 +876,7 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
 }
 
 #[test]
-fn v2_arena_dsl_fountain_duel_and_decoupled_ui_app() {
+fn v2_arena_dsl_fountain_duel_and_decoupled_match_start() {
     let (s, [sven, axe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .level(6)
@@ -896,9 +896,12 @@ fn v2_arena_dsl_fountain_duel_and_decoupled_ui_app() {
     s.expect_no_status(axe, StatusFlags::DISARMED);
     assert!(s.can_see(sven, axe));
 
-    // ui_app() and match_start_msg() work without `.with_replay_parity()`.
-    let _app = s.ui_app(sven);
-    let _start = s.match_start_msg();
+    // match_start_msg() works without `.with_replay_parity()` and primes a watching session.
+    let mut watcher = dotaoss_client::Seat::watching(dotaoss_client::SessionOptions::default());
+    watcher
+        .ingest(s.match_start_msg(), &mut ())
+        .expect("match start ingests cleanly");
+    assert!(watcher.session().is_some());
 
     // TestServer::fountain_duel keeps heroes in their home fountains with fountain aura active.
     let (mut sf, [rad, _dire]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::AXE);

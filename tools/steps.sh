@@ -39,9 +39,7 @@ lint_steps() { # crates
         clippy-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \
         "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings" \
         clippy-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
-        "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings" \
-        clippy-ui "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
-        "cargo clippy -p dotaoss_client --all-targets --features ui -- -D warnings"
+        "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings"
 }
 
 fuzz_matrix() { # the plan's fuzz flag (0 or 1)
@@ -61,7 +59,7 @@ wasm_steps() { # crates
     local crates=$1 unchanged="and what it builds on are unchanged"
     printf '%s\t%s\t%s\t%s\n' \
         wasm "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
-        "cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto --features dotaoss_client/ui" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto" \
         wasm-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
         "cargo check --release --target wasm32-unknown-unknown -p dotaoss_lua --no-default-features" \
         wasm-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \

@@ -112,19 +112,3 @@ fn a_new_generation_uses_its_current_transform_and_the_old_handle_disappears() {
         );
     }
 }
-
-#[cfg(feature = "ui")]
-#[test]
-fn ui_bodies_use_the_same_transforms_at_render_fractions() {
-    let previous = view(1, [100, 200], u16::MAX, 10);
-    let current = view(2, [140, 160], 0, 40);
-    for alpha in [0.0, 0.5, 1.0] {
-        let frame = FrameInterpolator::new(Some(&previous), &current, alpha);
-        let unit = frame.units().next().unwrap();
-        let ui = crate::ui::bodies(&current, Some(&previous), alpha);
-        assert_eq!(ui[0].unit.id, unit.unit.id);
-        assert_eq!([ui[0].x, ui[0].y], unit.pos);
-        assert_eq!(ui[0].facing.to_bits(), unit.facing.to_bits());
-        assert_eq!(ui[0].height.to_bits(), unit.height.to_bits());
-    }
-}

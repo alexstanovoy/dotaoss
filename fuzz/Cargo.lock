@@ -216,8 +216,6 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_core",
  "dotaoss_proto",
- "dotaoss_replay",
- "dotaoss_wire",
 ]
 
 [[package]]
@@ -304,7 +302,6 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_proto",
  "futures-util",
- "getrandom 0.4.3",
  "miniz_oxide",
  "rustls",
  "socket2",

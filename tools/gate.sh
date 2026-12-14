@@ -10,7 +10,7 @@
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), feature-forks (every test build resolves each
 # dependency with the same features), test-groups (every test in exactly one group, every
 # file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
-# clippy-radovid, clippy-lua, clippy-ui, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
+# clippy-radovid, clippy-lua, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes

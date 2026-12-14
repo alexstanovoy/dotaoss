@@ -68,7 +68,7 @@ workspace = true
 
 [dev-dependencies]
 # its tests build the client core and the server with the features their own test builds use (one build of each)
-dotaoss_client = { workspace = true, features = ["ui", "websocket"] }
+dotaoss_client = { workspace = true, features = ["replay", "websocket"] }
 dotaoss_server = { workspace = true, features = ["default", "websocket"] }
 dotaoss_dev_features.workspace = true
 dotaoss_lua = { workspace = true, features = ["native"] }

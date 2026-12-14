@@ -2,9 +2,7 @@
 //! lacks to build one, and whether a purchase fits, all by dotaoss_core's rules, the ones the
 //! server buys by.
 
-#[cfg(feature = "ui")]
 mod quickbuy;
-#[cfg(feature = "ui")]
 pub use quickbuy::{MAX_QUICK_BUY_TARGETS, QuickBuyQueue};
 #[cfg(test)]
 mod tests;
@@ -112,7 +110,6 @@ pub fn price_of(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> (i
 }
 
 /// Starting gold left after paying for each queued purchase in order.
-#[cfg(feature = "ui")]
 pub fn gold_after_queue(
     queued: impl IntoIterator<Item = ItemId>,
     primary: Option<Attribute>,
@@ -127,7 +124,6 @@ pub fn gold_after_queue(
 }
 
 /// Whether a purchase fits the tactical-phase budget and the lobby's catalogue.
-#[cfg(feature = "ui")]
 pub fn tactical_purchase_availability(
     catalogue: Catalogue,
     item: ItemId,

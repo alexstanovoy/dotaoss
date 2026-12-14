@@ -30,19 +30,15 @@ pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
 mod ability_read;
 pub mod bot_actions;
 pub mod candidate_table;
-#[cfg(feature = "ui")]
 mod catalog;
 pub mod chat;
-#[cfg(feature = "ui")]
 mod commands;
 #[cfg(any(feature = "transport", feature = "web"))]
 mod connection;
 pub mod courier;
-#[cfg(feature = "ui")]
 pub mod hero_demo;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::inbox;
-#[cfg(feature = "ui")]
 pub mod interp;
 mod lair;
 pub mod lanes;
@@ -80,8 +76,6 @@ pub use unit_queries::*;
 mod source;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::transport;
-#[cfg(feature = "ui")]
-pub mod ui;
 pub use ability_read::*;
 pub use chat::*;
 #[cfg(feature = "replay")]
@@ -122,8 +116,7 @@ pub type SightGround = dotaoss_replay::sight::SightGround<MatchStatic>;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use dotaoss_wire::WebSocketLink;
-#[cfg(feature = "ui")]
-pub use {catalog::*, commands::*, ui::*};
+pub use {catalog::*, commands::*};
 #[cfg(any(feature = "transport", feature = "web"))]
 pub use {
     connection::lobby::{LobbyEvent, join_seat, wait_for_start},

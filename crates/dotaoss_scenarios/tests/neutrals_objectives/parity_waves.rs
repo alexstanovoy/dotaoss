@@ -1,7 +1,6 @@
 //! Behavioral parity tests (wave 1: hero/neutral/item interactions; wave 2: vision, fog, replay).
 
 use dotaoss_client::order_legality::Verdict;
-use dotaoss_client::ui::{Press, Slot, press};
 use dotaoss_core::{
     CampKind, DOTA_ID, NeutralAbility, NeutralKind, ROSHAN_DAY_PIT, ability_def, effect_def,
     item_by_key, map_of,
@@ -993,22 +992,20 @@ fn walrus_kick_accepts_vector_target_with_scepter() {
 }
 
 #[test]
-fn double_tapping_swift_blink_moves_toward_the_teams_fountain() {
+fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
     let (mut s, [axe, _]) = arena_all([
         Seat::rad(HeroId::AXE).at(ARENA).item("item_swift_blink"),
         Seat::dire(HeroId::VIPER).at(east(200)),
     ]);
     let swift_blink = item_by_key("item_swift_blink").unwrap();
-    let slot = Slot::Item(s.view(axe).slot_of(swift_blink).unwrap().0);
-    let (mut app, _) = s.ui_app(axe);
-    assert_eq!(press(&app, slot, false), Press::Aim(slot));
-    app.aiming = Some(slot);
-
+    let slot = s.view(axe).slot_of(swift_blink).unwrap();
     let from = s.view(axe).pos;
     let home = dotaoss_core::fountain_pos(map_of(DOTA_ID), Team::Radiant);
-    let Press::Send(order) = press(&app, slot, false) else {
-        panic!("second press must produce a blink order");
+    let order = Order::Use {
+        slot,
+        target: Target::Pos(home),
     };
+    assert_eq!(s.assert_exact_parity(axe, None, order, false), Verdict::Legal);
     s.hero(axe).order(order);
     s.advance(400.ms());
     assert!(home.distance_squared(s.view(axe).pos) < home.distance_squared(from));

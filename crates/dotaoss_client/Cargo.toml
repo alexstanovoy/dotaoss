@@ -20,7 +20,6 @@ dotaoss_wire = { workspace = true, optional = true }
 default = []
 transport = ["dep:dotaoss_wire", "dotaoss_wire/native"]
 replay = ["dep:dotaoss_replay", "dotaoss_replay/reader"]
-ui = ["transport", "replay"]
 # WebSocket (ws:// and wss://) for the socket transports.
 websocket = ["transport", "dotaoss_wire/websocket"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.

@@ -3,7 +3,6 @@
 
 use core::convert::Infallible;
 
-use dotaoss_client::ui::{Intent, Slot};
 use dotaoss_client::{
     AckPolicy, AttackLaunchObservation, ClientSession, Inbox, IngestError, IssuedOrder,
     MAX_RECENT_EVENTS, Observer, SessionError, SessionOptions,
@@ -13,7 +12,7 @@ use dotaoss_core::{
     hero_start_pos, map_of, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, AggroView, Angle, Audience, Body, Cheat, ClientMsg, CreepSide, EffectId as Ef,
+    AbilityId as Ab, AggroView, Angle, Audience, Body, Cheat, CreepSide, EffectId as Ef,
     EffectView, EntityId, EventKind, Heard, HeroId, ItemId, Line, LootView, MAX_MODIFIER_TICKS,
     ModifierSpec, ObjectiveKind, ObjectiveSet, Order, ProjectileView, RejectReason as Rj,
     RulePreset, ServerMsg, SkippedTick, SlotId, Speaker, StockView, Target, Team, UnitKind as Uk,
@@ -992,8 +991,8 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
 }
 
 #[test]
-fn client_ui_chat_dead_flag_and_passive_slot_press() {
-    // 1. dead flag matches respawn_left, not unit visibility.
+fn client_session_chat_dead_flag_and_passive_slot_admission() {
+    // 1. dead flag matches respawn_left, not unit visibility, and Session ingests Heard for both.
     let (mut s, [rad, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE),
         Seat::dire(HeroId::AXE).at(arena_east(4000)),
@@ -1005,53 +1004,61 @@ fn client_ui_chat_dead_flag_and_passive_slot_press() {
     assert!(snap.players[0].respawn_left > 0 && snap.players[0].unit.is_some());
     assert!(snap.players[1].respawn_left == 0 && snap.players[1].unit.is_none());
 
-    let (mut app, _) = s.ui_app(rad);
-    for (slot, to, text) in [
-        (SlotId(0), Audience::Team, "dead ally"),
-        (SlotId(1), Audience::All, "alive fogged enemy"),
+    let mut session = s.session(rad).clone();
+    for (slot, to, text, expect_dead) in [
+        (SlotId(0), Audience::Team, "dead ally", true),
+        (SlotId(1), Audience::All, "alive fogged enemy", false),
     ] {
-        app.handle(ServerMsg::Heard(Heard {
+        let msg = ServerMsg::Heard(Heard {
             tick: Some(snap.tick),
             from: Speaker::Seat(slot),
             line: Line {
                 to,
                 body: Body::Text(text.to_string()),
             },
-        }));
+        });
+        assert!(matches!(
+            session.ingest(msg, &mut ()),
+            Ok(dotaoss_client::Ingested::Passed(_))
+        ));
+        let player = session.current().unwrap().player(slot).unwrap();
+        assert_eq!(player.respawn_left > 0, expect_dead);
     }
-    let lines: Vec<_> = app.chat.lines().collect();
-    assert_eq!(
-        (lines.len(), lines[0].dead, lines[1].dead),
-        (2, true, false)
-    );
 
-    // 2. Pressing passive Great Cleave does not emit Cast or clear Storm Hammer aim.
-    let (s2, [sven, _]) = TestServer::arena([
+    // 2. Passive Great Cleave is refused while active Storm Hammer is admitted on the server.
+    let (s2, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
             .level(2)
             .skills(&[(Ab::STORM_BOLT, 1), (Ab::GREAT_CLEAVE, 1)]),
         Seat::dire(HeroId::AXE).east(300),
     ])
     .build();
-    let storm_slot = s2.view(sven).ability_slot(Ab::STORM_BOLT).0;
-    let cleave_slot = s2.view(sven).ability_slot(Ab::GREAT_CLEAVE).0;
+    let storm_slot = s2.view(sven).ability_slot(Ab::STORM_BOLT);
+    let cleave_slot = s2.view(sven).ability_slot(Ab::GREAT_CLEAVE);
     assert!(s2.view(sven).ability(Ab::GREAT_CLEAVE).passive);
-    let (mut app2, sent) = s2.ui_app(sven);
-    app2.act(Intent::Press {
-        slot: Slot::Ability(storm_slot),
-        ctrl: false,
-    });
-    assert_eq!(app2.aiming, Some(Slot::Ability(storm_slot)));
-    sent.borrow_mut().clear();
-    app2.act(Intent::Press {
-        slot: Slot::Ability(cleave_slot),
-        ctrl: false,
-    });
+    let foe_id = s2.entity_of(sven, foe).unwrap();
+    let cast_storm = Order::Cast {
+        slot: storm_slot,
+        target: Target::Unit(foe_id),
+    };
     assert!(
-        !sent
-            .borrow()
-            .iter()
-            .any(|m| matches!(m, ClientMsg::Order { .. }))
+        !s2.session(sven)
+            .order_context()
+            .unwrap()
+            .check(None, cast_storm, false)
+            .is_illegal()
     );
-    assert_eq!(app2.aiming, Some(Slot::Ability(storm_slot)));
+    assert_eq!(s2.server_admission(sven, None, cast_storm, false), Ok(()));
+    assert_eq!(
+        s2.assert_exact_parity(
+            sven,
+            None,
+            Order::Cast {
+                slot: cleave_slot,
+                target: Target::None,
+            },
+            false,
+        ),
+        dotaoss_client::order_legality::Verdict::Illegal(Rj::NotCastable)
+    );
 }

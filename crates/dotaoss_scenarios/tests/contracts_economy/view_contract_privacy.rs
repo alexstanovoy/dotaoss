@@ -688,9 +688,11 @@ fn infest_allied_hero_privacy_and_replay_parity() {
         (Some(ls_id), Some(Inflictor::Ability(Ab::INFEST)))
     );
     assert!(
-        dotaoss_client::ui::bodies(s.view_of(ls).as_view(), None, 1.0)
+        s.view_of(ls)
+            .units
             .iter()
-            .all(|b| b.unit.id != ls_id)
+            .filter(|u| u.has_world_body())
+            .all(|u| u.id != ls_id)
     );
     assert!(s.view_of(foe).player(SlotId(0)).unwrap().unit.is_none());
     assert!(!s.seen_hero(foe, sven).has_effect(Ef::INFEST_EFFECT));
