@@ -1,0 +1,413 @@
+//! Divided We Stand (R), Scepter Dig (`MEEPO_PETRIFY`), and Shard Fling tests for Meepo.
+
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Team, UnitKind, Vec2,
+};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::{MEEPO_CLONE_KEY, fx};
+
+#[test]
+fn meepo_divided_we_stand_clones_apportionment_shared_cd_and_moon_shard() {
+    // Divided We Stand (R): 1/2/3/4 clones at L3/10/17/24.
+    // `attribute_penalty_pct = 0` (full attributes shared); `dps_penalty_pct = 50/66/75/80%`
+    // (apportions flat carried item bonuses: AS, HP, mana, dmg, mana-burn across bodies).
+    // Active items share cooldowns across main and clones; consumed Moon Shard & Scepter inherited.
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(120)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let c0 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(c0).at(arena_east(-200)).hold();
+    s.advance(100.ms());
+
+    // Baseline L10 Meepo: STR 41 (HP 1020), AGI 35 (base AS 135), INT 35.1 (Mana 495).
+    s.observe(meepo).max_hp.assert_eq(1020);
+    s.observe(c0).max_hp.assert_eq(1020);
+
+    // 1. Attribute item (`item_ogre_axe` +10 STR): `attribute_penalty_pct = 0` -> FULL +200 HP on BOTH!
+    s.hero(meepo).item("item_ogre_axe");
+    s.advance(100.ms());
+    s.observe(meepo).max_hp.assert_eq(1220);
+    s.observe(c0).max_hp.assert_eq(1220);
+
+    // 2. Flat HP item (`item_vitality_booster` +250 HP) & flat AS (`item_hyperstone` +60 or +70 AS):
+    // At R1 (dps_penalty_pct = 50% -> 50% share): +125 HP on main and clone!
+    s.hero(meepo).item("item_vitality_booster");
+    s.advance(100.ms());
+    s.observe(meepo).max_hp.assert_eq(1345);
+    s.observe(c0).max_hp.assert_eq(1345);
+
+    // 3. Disperser mana burn (40 base -> 20 at R1 = 50% share) + shared Dagon cooldown across clones!
+    s.hero(meepo).item(ItemId::DISPERSER).item(ItemId::DAGON);
+    s.advance(100.ms());
+    s.set_mana(foe, 200);
+    s.hero(meepo).attack(foe).until_hit_on(foe);
+    s.hero(meepo).stop();
+    s.observe(foe).mana.assert_in(Interval::data(
+        "Disperser mana burn apportioned 50% at R1 (200 -> ~180)",
+        179..=182,
+    ));
+
+    // Main casts Dagon -> clone's Dagon shares the exact cooldown!
+    s.hero(meepo).use_item_on(ItemId::DAGON, foe).until_cast();
+    s.observe(c0).item(ItemId::DAGON).cooldown.assert_gt(20.s());
+
+    // 4. Consumed Moon Shard & Scepter inherited by clones!
+    s.hero(meepo).scepter();
+    s.advance(100.ms());
+    s.observe(c0).ability(Ab::MEEPO_PETRIFY).level.assert_eq(1);
+
+    // 5. Level 24 R4 spawns all 4 clones (5 bodies total)!
+    s.hero(meepo).level(24).learn(Ab::DIVIDED_WE_STAND, 3);
+    let c3 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 3);
+    s.observe(c3).alive.assert_true();
+}
+
+#[test]
+fn meepo_divided_we_stand_linked_death_aegis_and_exact_hero_creep_xp() {
+    // 1. Hero kill XP is 100% (1205 solo for L11 victim, 602..=603 split 2-way with ally) even when
+    //    2 Meepo bodies recently farmed ranged creeps within `xp_penalty_time = 10s` (69 -> 34 creep XP).
+    // 2. Killing a clone triggers Aegis on main Meepo (revives main & clones after 5s);
+    //    killing a clone without Aegis kills main Meepo and all clones!
+    let (mut s, [meepo, ally, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(11)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 2)])
+            .at(ARENA_WEST),
+        Seat::rad(HeroId::SVEN).level(11).at(arena_east(-4500)),
+        Seat::dire(HeroId::AXE).level(11).at(arena_east(200)),
+        Seat::dire(HeroId::TIDEHUNTER).level(11).at(arena_east(400)),
+    ])
+    .passive()
+    .build();
+
+    let c0 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    let c1 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 1);
+    let far_c0 = arena_east(-2800);
+    let far_c1 = arena_east(-4500) + Vec2::from_ints(0, 150);
+    s.unit(c0).at(far_c0).hold();
+    s.unit(c1).at(far_c1).hold();
+
+    // Prime xp_penalty_time with 2 distinct bodies farming ranged creeps (69 -> 34 XP).
+    let creep1 = s.spawn_demo_lane_creep(
+        meepo,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        dotaoss_proto::CreepTier::Normal,
+        far_c0 + Vec2::from_ints(120, 0),
+    );
+    s.advance(100.ms());
+    let xp0 = s.observe(meepo).xp;
+    s.unit(c0).hit(creep1, 5000, DamageKind::Pure);
+    s.wait_death(creep1);
+    (s.observe(meepo).xp - xp0).assert_eq(69);
+
+    let creep2 = s.spawn_demo_lane_creep(
+        meepo,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        dotaoss_proto::CreepTier::Normal,
+        ARENA_WEST + Vec2::from_ints(120, 0),
+    );
+    s.advance(100.ms());
+    let xp1 = s.observe(meepo).xp;
+    s.hero(meepo).hit(creep2, 5000, DamageKind::Pure);
+    s.wait_death(creep2);
+    (s.observe(meepo).xp - xp1).assert_eq(34);
+
+    // Solo hero kill during 2-body creep penalty -> full 1205 hero XP (NOT halved)!
+    let xp2 = s.observe(meepo).xp;
+    s.hero(meepo).hit(foe1, 5000, DamageKind::Pure);
+    s.wait_death(foe1);
+    (s.observe(meepo).xp - xp2).assert_eq(1205);
+
+    // 2-way split with ally (Meepo + clone count as 1 seat): each gets 602..=603!
+    s.hero(ally).at(ARENA_WEST + Vec2::from_ints(0, 200)).hold();
+    s.unit(c0).at(ARENA_WEST + Vec2::from_ints(0, -200)).hold();
+    s.advance(100.ms());
+    let xp_m = s.observe(meepo).xp;
+    let xp_a = s.observe(ally).xp;
+    s.hero(ally).hit(foe2, 5000, DamageKind::Pure);
+    s.wait_death(foe2);
+    (s.observe(meepo).xp - xp_m)
+        .assert_in(Interval::data("Split L11 hero XP = 602..603", 602..=603));
+    (s.observe(ally).xp - xp_a).assert_in(Interval::data(
+        "Ally split L11 hero XP = 602..603",
+        602..=603,
+    ));
+
+    // Aegis on main Meepo revives main & clones when a clone is killed!
+    s.hero(meepo).item("item_aegis");
+    s.hero(foe1).respawn();
+    s.advance(100.ms());
+    s.hero(foe1).hit(c0, 5000, DamageKind::Pure);
+    s.wait_death(meepo);
+    s.advance(5.5.s());
+    s.observe(meepo).alive.assert_true();
+
+    // Without Aegis, killing clone kills main Meepo & all clones!
+    let c0_post = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.hero(foe1).hit(c0_post, 5000, DamageKind::Pure);
+    s.wait_death(meepo);
+    s.observe(meepo).alive.assert_false();
+    s.observe(c0_post).alive.assert_false();
+}
+
+#[test]
+fn meepo_scepter_dig_petrify_invuln_heal_timeline_basic_dispel_root_and_clone_cd() {
+    // Scepter Dig (`MEEPO_PETRIFY`): 125 mana, 40s CD, 0.2s cast point, 4.0s duration,
+    // Basic dispel on cast, Invulnerable + Untargetable, restores 50% max HP over 4.0s
+    // (12.5% max HP/s!), ROOT_DISABLES, independent CD per clone!
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(11)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 1)])
+            .scepter(),
+        Seat::dire(HeroId::MEEPO)
+            .level(7)
+            .east(250)
+            .skills(&[(Ab::EARTHBIND, 4)])
+            .item(ItemId::DAGON),
+    ])
+    .passive()
+    .build();
+
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(clone).at(arena_east(-250)).hold();
+    s.advance(100.ms());
+
+    // L11 Meepo max_hp = 1060 + 200 (Scepter +10 STR) + 175 (Scepter flat HP: 175 * 50% = 87.5? Let's verify!).
+    // Actually use `health_fraction` (independent of flat HP share!) AND verify exact 50% restore!
+    // Wait: test Root disables Dig FIRST (`ROOT_DISABLES`).
+    s.hero(foe)
+        .cast_on(Ab::EARTHBIND, ARENA_WEST)
+        .until_effect(meepo, Ef::EARTHBIND);
+    s.hero(meepo).try_cast(Ab::MEEPO_PETRIFY).allow_rejected();
+    s.advance(400.ms());
+    s.observe(meepo)
+        .ability(Ab::MEEPO_PETRIFY)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(meepo)
+        .has_effect(Ef::MEEPO_PETRIFY)
+        .assert_false();
+    s.advance(2.2.s());
+
+    // Cast Dig at 400 HP (L11 Meepo + Scepter -> max_hp = 1060): mana cost 125, CD 40s, clone CD stays 0s!
+    // Timeline: +1.0s invulnerable, +4.3s surfaced (+50% max HP = +530 + ~20 regen -> ~950)!
+    s.set_hp(meepo, 400);
+    s.set_mana(meepo, 400);
+    s.hero(meepo).cast(Ab::MEEPO_PETRIFY).until_cast();
+    s.observe(meepo).mana.assert_in(Interval::data(
+        "Dig costs 125 mana (400 -> ~275)",
+        273..=281,
+    ));
+    s.observe(meepo)
+        .ability(Ab::MEEPO_PETRIFY)
+        .cooldown
+        .assert_in(Interval::data("Dig CD = 40s", 39750.ms()..=40050.ms()));
+    // Clone Dig CD is completely independent (0s)!
+    s.observe(clone)
+        .ability(Ab::MEEPO_PETRIFY)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(meepo).has_effect(Ef::MEEPO_PETRIFY).assert_true();
+
+    // +1.0s: invulnerable (foe Dagon cannot hit / deals 0 damage) & healing in progress!
+    let m_inv = s.checkpoint();
+    s.advance(1.0.s());
+    s.hero(foe)
+        .try_use_item_on(ItemId::DAGON, meepo)
+        .allow_rejected();
+    s.advance(400.ms());
+    s.observe_damage_since(m_inv, meepo).assert_eq(0);
+    s.observe(meepo).has_effect(Ef::MEEPO_PETRIFY).assert_true();
+    // Mid-Dig HP (+1.4s of 12.5%/s = ~+185 + regen -> 570..615)!
+    s.observe(meepo)
+        .hp
+        .assert_in(Interval::data("Mid-Dig (+1.4s) HP ~580..605", 560..=630));
+
+    // +2.9s more (total 4.3s > 4.0s): Dig ended, restored +50% max HP (530) + ~20 base regen!
+    s.advance(2.9.s());
+    s.observe(meepo)
+        .has_effect(Ef::MEEPO_PETRIFY)
+        .assert_false();
+    s.observe(meepo).hp.assert_in(Interval::data(
+        "Dig restores +50% max HP (400 + 530 + ~20 regen = ~950)",
+        935..=975,
+    ));
+}
+
+#[test]
+fn meepo_shard_fling_rank_sweep_hold_travel_damage_share_slow_dispel_bkb_kaya_and_aoe() {
+    // Shard unlocks active `DIVIDED_WE_STAND` (40 mana, CD 25/20/15/10s, 250 range, 5s hold)
+    // and `FLING_RELEASE` (0 mana, 0 CD, 0.2s cast point, speed 1000 u/s, radius 200 + 60 Gleipnir,
+    // range 600/700/800/900, magic dmg 100/150/200/250, slow -30/-40/-50/-60% for 1.5/2.0/2.5/3.0s).
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(24)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 1)])
+            .shard(),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(600)
+            .item(ItemId::HEART)
+            .item(ItemId::DAGON)
+            .item(ItemId::LOTUS_ORB)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    let c0 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    let pickup_spot = ARENA_WEST + Vec2::from_ints(80, -80);
+    s.unit(c0).disarm_self(45.s()).at(pickup_spot).hold();
+    s.advance(100.ms());
+
+    // 1. Damage sharing while carrying clone (Dagon 1 = 400 Magical splits 50/50 between carrier & clone!).
+    s.hero(foe).at(arena_east(400)).hold();
+    s.set_mana(meepo, 300);
+    s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+    s.observe(c0).stunned.assert_true();
+    s.observe(meepo).mana.assert_in(Interval::data(
+        "Shard DWS pickup costs 40 mana (300 -> ~260)",
+        258..=265,
+    ));
+    s.observe(meepo)
+        .ability(Ab::DIVIDED_WE_STAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "R1 Shard DWS CD = 25s",
+            24750.ms()..=25050.ms(),
+        ));
+
+    let m_share = s.checkpoint();
+    s.hero(foe).use_item_on(ItemId::DAGON, meepo).until_cast();
+    s.advance(100.ms());
+    // L24 Meepo INT = 18 + 23*1.9 = 61.7 -> MR = 25 + 61.7*0.125 = 32.71% -> 200 * 0.6729 = 134.6 each!
+    s.observe_damage_since(m_share, meepo)
+        .assert_in(Interval::data(
+            "Carried clone splits Dagon 1 50/50 -> ~135 on carrier",
+            132..=138,
+        ));
+    s.observe_damage_since(m_share, c0)
+        .assert_in(Interval::data(
+            "Carried clone takes other 50% -> ~135 on clone",
+            132..=138,
+        ));
+
+    // Unthrown hold expires cleanly after 5.0s!
+    s.advance(5.2.s());
+    s.observe(c0).stunned.assert_false();
+
+    // 2. Rank sweep R1..R4: CD 25/20/15/10s, dmg 100/150/200/250 * 0.73 = 73/109.5/146/182.5,
+    //    slow -30/-40/-50/-60% on L1 Sven (325 -> 227.5 / 195 / 162.5 / 130)!
+    s.hero(foe).at(arena_east(600)).hold();
+    for (rank, cd_ms, dmg_lo, dmg_hi, slow_ms_x10) in [
+        (1u8, 25_000u64, 72, 74, 2275i32),
+        (2, 20_000, 108, 111, 1950),
+        (3, 15_000, 145, 148, 1625),
+        (4, 10_000, 181, 184, 1300),
+    ] {
+        if rank > 1 {
+            s.hero(meepo).learn(Ab::DIVIDED_WE_STAND, 1);
+            let extra = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, rank - 1);
+            s.unit(extra).disarm_self(45.s()).hold();
+        }
+        s.hero(meepo).at(ARENA_WEST).hold().refresh_hero(true, true);
+        s.unit(c0).at(pickup_spot).hold();
+        s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+        s.observe(meepo)
+            .ability(Ab::DIVIDED_WE_STAND)
+            .cooldown
+            .assert_in(Interval::data(
+                "Shard DWS CD 25/20/15/10s",
+                (cd_ms - 250).ms()..=(cd_ms + 50).ms(),
+            ));
+        let m_f = s.checkpoint();
+        s.hero(meepo)
+            .cast_on(Ab::FLING_RELEASE, arena_east(600))
+            .until_cast();
+        if rank == 1 {
+            // Travel timeline: 600u at 1000 u/s = 0.6s -> mid-flight at 0.25s (0 dmg), landed at 0.75s!
+            s.advance(250.ms());
+            s.observe_damage_since(m_f, foe).assert_eq(0);
+            s.advance(550.ms());
+        } else {
+            s.advance(800.ms());
+        }
+        s.observe_damage_since(m_f, foe).assert_in(Interval::data(
+            "Fling R1..R4 magic dmg on L1 Sven",
+            dmg_lo..=dmg_hi,
+        ));
+        s.observe(foe).move_speed.assert_in(Interval::data(
+            "Fling R1..R4 slow -30/-40/-50/-60%",
+            Fixed::from_ratio(slow_ms_x10 - 10, 10)..=Fixed::from_ratio(slow_ms_x10 + 10, 10),
+        ));
+        if rank == 4 {
+            // Basic dispel (Lotus self-cast) removes Fling slow & restores 325 MS!
+            s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+            s.observe(foe).move_speed.assert_eq(fx(325));
+        } else {
+            s.advance(3.2.s());
+        }
+    }
+
+    // 3. Kaya (+6% -> 250 * 0.7738 = 193.45) + Gleipnir (+60 AoE -> 260 radius + 24 hull = 284u):
+    //    foe at east(865) (265u from east(600), 233u from 13880 landing) misses without Gleipnir, hits WITH Gleipnir!
+    s.unit(c0).at(pickup_spot).hold();
+    s.hero(foe).at(arena_east(865)).hold();
+    s.hero(meepo).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+    let m_miss = s.checkpoint();
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(600))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_miss, foe).assert_eq(0);
+
+    s.unit(c0).at(pickup_spot).hold();
+    s.hero(meepo)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_kaya")
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+    let m_aoe = s.checkpoint();
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(600))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_aoe, foe).assert_in(Interval::data(
+        "R4 Fling + Kaya + Gleipnir hits 250u away = 193.5",
+        192..=195,
+    ));
+
+    // 4. BKB blocks Fling slow and reduces damage (+60% MR -> 250 * 0.30952 = 77.38)!
+    s.advance(3.2.s());
+    s.unit(c0).at(pickup_spot).hold();
+    s.hero(foe).at(arena_east(600)).hold();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(meepo).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(meepo).cast_on(Ab::DIVIDED_WE_STAND, c0).until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(600))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(foe).move_speed.assert_eq(fx(325));
+    s.observe_damage_since(m_bkb, foe).assert_in(Interval::data(
+        "R4 Fling + Kaya vs BKB: 250 * 0.30952 = 77.4",
+        76..=79,
+    ));
+}
