@@ -122,6 +122,7 @@ fn fixture() -> (LocalTransport, Seated, Arc<Mutex<Vec<Order>>>) {
         tick_rate: 30,
         mode: TickMode::Lockstep,
         hero: Some(HeroId::SHADOW_FIEND),
+        rejoin: None,
     };
     (transport, seated, sent)
 }
@@ -253,6 +254,7 @@ fn a_mixed_match_team_is_rejected_before_any_controller_or_orders() {
                 tick_rate: info.tick_rate,
                 mode: info.mode,
                 hero: Some(HeroId::SHADOW_FIEND),
+                rejoin: None,
             };
             (Opening(stream.into()), seat)
         })

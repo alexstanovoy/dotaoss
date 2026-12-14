@@ -746,11 +746,15 @@ impl ReplayWriter {
                 Ok(mutex) => mutex
                     .into_inner()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
-                Err(shared) => std::mem::take(
-                    &mut *shared
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner),
-                ),
+                Err(shared) => {
+                    debug_assert!(false, "finished ReplayWriter should solely own its buffer");
+                    eprintln!("dotaoss_replay: WARN finished writer buffer still shared");
+                    std::mem::take(
+                        &mut *shared
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    )
+                }
             };
             ReplayBuffers {
                 replay: take(replay),

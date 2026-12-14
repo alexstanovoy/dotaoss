@@ -795,6 +795,7 @@ fn session_tracks_seat_identity() {
         tick_rate: 30,
         mode: TickMode::Lockstep,
         hero: Some(info.picks[0].hero),
+        rejoin: None,
     };
     let mut seated_stream = Seat::new(seated, SessionOptions::default());
     seated_stream
@@ -863,4 +864,51 @@ fn session_tracks_seat_identity() {
         .ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
         .unwrap();
     assert_eq!(seated_stream.seat_identity(SlotId(1)), Some(&bot_id));
+}
+
+#[test]
+fn fuzz_session_ingest_seeds_decode_and_ingest_cleanly() {
+    use dotaoss_proto::{PlayerId, ServerMsg, TickMode, decode_payload};
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds/session_ingest");
+    for name in ["seed-seat", "seed-spectator"] {
+        let data = std::fs::read(root.join(name)).expect("session_ingest seed file exists");
+        let (&mode, mut rest) = data.split_first().expect("non-empty seed");
+        let mut seat = if mode & 1 == 0 {
+            Seat::watching(SessionOptions::default())
+        } else {
+            Seat::new(
+                crate::Seated {
+                    player: PlayerId(1),
+                    slot: SlotId((mode >> 4) & 0x0f),
+                    tick_rate: 30,
+                    mode: if mode & 2 != 0 {
+                        TickMode::Realtime
+                    } else {
+                        TickMode::Lockstep
+                    },
+                    hero: None,
+                    rejoin: None,
+                },
+                SessionOptions::default(),
+            )
+        };
+        let mut frames = 0usize;
+        while let Some((prefix, after)) = rest.split_first_chunk::<2>() {
+            let len = usize::from(u16::from_le_bytes(*prefix));
+            assert!(len <= after.len(), "{name}: truncated frame {frames}");
+            let (frame, tail) = after.split_at(len);
+            rest = tail;
+            let msg: ServerMsg = decode_payload(frame)
+                .unwrap_or_else(|e| panic!("{name} frame {frames} failed to decode: {e}"));
+            seat.ingest(msg, &mut ())
+                .unwrap_or_else(|e| panic!("{name} frame {frames} failed to ingest: {e}"));
+            frames += 1;
+        }
+        assert!(frames >= 2, "{name}: expected non-trivial seed frames");
+        assert!(
+            seat.session().is_some(),
+            "{name}: seed must establish a live session"
+        );
+    }
 }

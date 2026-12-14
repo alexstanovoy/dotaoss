@@ -57,6 +57,11 @@ pub enum LinkEnd {
     WindowAway {
         secs: u32,
     },
+    /// The remote peer's raw 40-byte preamble carried a different `BUILD_ID`.
+    BuildMismatch {
+        ours: [u8; 32],
+        theirs: [u8; 32],
+    },
 }
 
 #[cfg(any(all(feature = "native", not(target_arch = "wasm32")), feature = "web"))]
@@ -89,6 +94,9 @@ impl<B: crate::Build> LiveLink for crate::socket::Net<B> {
     }
 
     fn ending(&self) -> Option<LinkEnd> {
+        if let Some(crate::BuildMismatchError { ours, theirs }) = self.build_mismatch() {
+            return Some(LinkEnd::BuildMismatch { ours, theirs });
+        }
         self.websocket_close_status().map(LinkEnd::websocket_status)
     }
 

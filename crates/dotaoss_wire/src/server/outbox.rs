@@ -262,18 +262,24 @@ impl Outbox {
                 .iter()
                 .position(|queued| matches!(queued, Queued::Tick(tick) if !tick.first))
         {
-            let Some(Queued::Tick(older)) = state.queue.remove(at) else {
-                unreachable!("the position holds a tick");
-            };
-            let older = *older;
-            assert!(older.tick < newer.tick, "ticks are queued in order");
-            newer.skipped = older.skipped;
-            newer.skipped.push(SkippedTick {
-                tick: older.tick,
-                events: older.events,
-            });
-            if newer.skipped.len() > MAX_SKIPPED_TICKS {
-                state.aborted = true;
+            match state.queue.remove(at) {
+                Some(Queued::Tick(older)) if older.tick < newer.tick => {
+                    let older = *older;
+                    newer.skipped = older.skipped;
+                    newer.skipped.push(SkippedTick {
+                        tick: older.tick,
+                        events: older.events,
+                    });
+                    if newer.skipped.len() > MAX_SKIPPED_TICKS {
+                        state.aborted = true;
+                    }
+                }
+                _ => {
+                    state.aborted = true;
+                    drop(state);
+                    self.wake.notify_one();
+                    return;
+                }
             }
         }
         state.queue.push_back(entry);
@@ -531,8 +537,9 @@ fn tick_frames(queued: QueuedTick) -> Option<Vec<u8>> {
         else {
             return None;
         };
-        assert!(view.skipped_ticks.is_empty());
-        assert_eq!(view.tick, queued.tick);
+        if !view.skipped_ticks.is_empty() || view.tick != queued.tick {
+            return None;
+        }
         view.skipped_ticks = queued.skipped;
         bytes = encode_frame_to_vec(&ServerMsg::Snapshot { view }).ok()?;
     }

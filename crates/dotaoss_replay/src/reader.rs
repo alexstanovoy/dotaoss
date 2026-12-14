@@ -43,7 +43,10 @@ const MAX_SCANNED_FRAMES: usize = 1 << 16;
 pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u64)>> {
     let end = reader.seek(SeekFrom::End(0))?.min(MAX_REPLAY_FILE_BYTES);
     if end < PREAMBLE_LEN as u64 {
-        return Ok(Vec::new());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            ReplayRefusal::NoHeader,
+        ));
     }
     reader.seek(SeekFrom::Start(0))?;
     let mut preamble = [0u8; PREAMBLE_LEN];
@@ -538,6 +541,9 @@ impl ReplayStream {
     /// Reads the rest of the file, the magic just read and what was read
     /// ahead of it put back in front, as the stream it is.
     fn unpack(&mut self) {
+        if !matches!(self.reader, SourceReader::Plain(_)) {
+            return;
+        }
         let empty = BudgetedReader {
             reader: Box::new(io::empty()),
             remaining: 0,
@@ -546,7 +552,7 @@ impl ReplayStream {
             &mut self.reader,
             SourceReader::Plain(BufReader::new(Capped::new(empty))),
         ) else {
-            unreachable!("unpack is called only once on a plain reader");
+            return;
         };
         let ahead = [&ZSTD_MAGIC[..], packed.buffer()].concat();
         let file = Cursor::new(ahead).chain(packed.into_inner().into_inner());

@@ -202,6 +202,7 @@ impl ClientConfig {
             tick_rate: welcome.tick_rate,
             mode: welcome.mode,
             hero: Some(hero),
+            rejoin: Some(welcome.rejoin),
         })
     }
 }

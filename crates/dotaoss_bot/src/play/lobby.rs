@@ -504,6 +504,7 @@ mod tests {
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: None,
+            rejoin: None,
         }
     }
 

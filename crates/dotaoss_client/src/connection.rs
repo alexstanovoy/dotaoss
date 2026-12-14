@@ -40,6 +40,20 @@ control, bidi or invisible characters",
     }
 }
 
+fn validate_agent(agent: &str) -> std::io::Result<()> {
+    if dotaoss_proto::valid_version(agent) {
+        Ok(())
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "client agent {agent:?} is unfit: 1 to {} bytes of trimmed printable ASCII",
+                dotaoss_proto::MAX_VERSION_LEN
+            ),
+        ))
+    }
+}
+
 fn greeting(
     role: Role,
     name: &str,
@@ -47,6 +61,9 @@ fn greeting(
     key: Option<SeatKey>,
 ) -> std::io::Result<Greeting> {
     validate_name(name)?;
+    if let Some(agent) = agent {
+        validate_agent(agent)?;
+    }
     Ok(Greeting {
         role,
         name: name.into(),
@@ -116,6 +133,7 @@ pub fn greet_with_agent(
     Ok(Lobby {
         me: Some(welcome.player),
         slot: welcome.slot,
+        rejoin: welcome.slot.map(|_| welcome.rejoin),
         tick_rate: welcome.tick_rate,
         mode: Some(welcome.mode),
         ..Default::default()

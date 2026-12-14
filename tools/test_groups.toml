@@ -144,7 +144,7 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
 paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/debug_assert_audit.py", "tools/feature_forks.py", "tools/crate_graph.py", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
-also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt"]
+also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs"]
 tests = [{ unittest = "tools" }]
 
 # dotaoss_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and
@@ -1060,6 +1060,7 @@ tests = [
     ] },
     { crate = "dotaoss_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
     { crate = "dotaoss_wire" },
+    { crate = "dotaoss_wire", profile = "release", target = "lib", filters = ["server::ws::ws_hang_up_flushes_match_over_before_returning"] },
 ]
 
 [[group]]

@@ -184,8 +184,8 @@ impl ReadySeat<'_> {
     }
 
     /// Transactional order submission without client-side admission refusal or pending-window
-    /// capping, for test harnesses and recorded refeeds that intentionally exercise server
-    /// rejection paths or run without live confirmation settlements.
+    /// capping, for in-process environments (`dotaoss_gym`), test harnesses, and recorded refeeds
+    /// that intentionally exercise server rejection paths or run without live confirmation settlements.
     ///
     /// Still validates `seen` against `(<= latest, lag <= MAX_SEEN_LAG)` and commits only when
     /// `enqueue` returns `Ok(())`.

@@ -9,7 +9,7 @@ use dotaoss_core::rules;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_proto::TickRate;
 use dotaoss_proto::{
-    HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode,
+    HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, SeatKey, ServerMsg, SlotId, TickMode,
 };
 
 pub use dotaoss_proto::Seated;
@@ -127,6 +127,8 @@ pub struct Lobby {
     pub me: Option<PlayerId>,
     /// The seat assigned, if the server assigned one.
     pub slot: Option<SlotId>,
+    /// Server-minted (or reserved) rejoin key for [`Self::slot`]; populated only when seated.
+    pub rejoin: Option<SeatKey>,
     pub tick_rate: u16,
     pub mode: Option<TickMode>,
     pub slots: Vec<LobbySlot>,
@@ -136,8 +138,7 @@ pub struct Lobby {
     pub heroes: Vec<HeroId>,
     /// The selection clock as last told, with the message that told it.
     pub pick: PickPhase,
-    /// The items a match started now would play with, as last told; none until told, or when
-    /// this build does not hold them as told (a server of other items refuses it then).
+    /// The item catalogue of this build (`Some(Catalogue::FULL)` once `LobbyState` is received).
     pub catalogue: Option<Catalogue>,
 }
 
@@ -150,10 +151,11 @@ impl Lobby {
                 slot,
                 tick_rate,
                 mode,
-                ..
+                rejoin,
             } => {
                 self.me = Some(*player_id);
                 self.slot = *slot;
+                self.rejoin = slot.map(|_| *rejoin);
                 self.tick_rate = *tick_rate;
                 self.mode = Some(*mode);
             }
@@ -189,6 +191,7 @@ impl Lobby {
             tick_rate: self.tick_rate,
             mode: self.mode?,
             hero: None,
+            rejoin: self.rejoin,
         })
     }
 }

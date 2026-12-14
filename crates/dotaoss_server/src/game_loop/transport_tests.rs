@@ -98,6 +98,7 @@ fn seated_with_rejoin(msg: &ServerMsg) -> Option<(Seated, SeatKey)> {
                 tick_rate,
                 mode,
                 hero: Some(HERO),
+                rejoin: Some(rejoin),
             },
             rejoin,
         )),

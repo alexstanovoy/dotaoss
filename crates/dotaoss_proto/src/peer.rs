@@ -16,6 +16,10 @@ pub struct Seated {
     /// The hero the seat picked, when it picked on joining; the match start
     /// must then give the seat that hero.
     pub hero: Option<HeroId>,
+    /// The rejoin credential minted (or echoed for reserved seats) by the server
+    /// in [`crate::ServerMsg::Welcome::rejoin`], used to reclaim this seat on a
+    /// fresh connection.
+    pub rejoin: Option<SeatKey>,
 }
 
 /// A connection, as seen by the network layer.

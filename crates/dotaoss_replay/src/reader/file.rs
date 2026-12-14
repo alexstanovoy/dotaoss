@@ -249,18 +249,15 @@ impl<R: Read> UnpackedReplay<R> {
     fn read_preamble(&mut self) -> io::Result<()> {
         if !self.fill(PREAMBLE_LEN)? {
             return Err(io::Error::new(
-                ErrorKind::UnexpectedEof,
-                "the replay is cut short before its 40-byte build preamble",
+                ErrorKind::InvalidData,
+                ReplayRefusal::NoHeader,
             ));
         }
-        let preamble: [u8; PREAMBLE_LEN] =
-            self.staged[..PREAMBLE_LEN].try_into().map_err(|_| {
-                io::Error::new(
-                    ErrorKind::UnexpectedEof,
-                    "the replay is cut short before its 40-byte build preamble",
-                )
-            })?;
-        check_replay_preamble(&preamble).map_err(|refusal| invalid(refusal.to_string()))?;
+        let preamble: [u8; PREAMBLE_LEN] = self.staged[..PREAMBLE_LEN]
+            .try_into()
+            .map_err(|_| io::Error::new(ErrorKind::InvalidData, ReplayRefusal::NoHeader))?;
+        check_replay_preamble(&preamble)
+            .map_err(|refusal| io::Error::new(ErrorKind::InvalidData, refusal))?;
         self.staged_read = 0;
         self.stage = Stage::FrameHeader;
         Ok(())

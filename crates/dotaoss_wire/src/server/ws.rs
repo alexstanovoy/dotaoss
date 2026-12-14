@@ -926,7 +926,7 @@ async fn write_side<S>(
                 break;
             }
             Some(Outbound::HangUp) => {
-                let _ = within(idle_timeout, sink.close()).await;
+                let _ = within(idle_timeout.or(Some(CLOSE_GRACE)), sink.close()).await;
                 break;
             }
             None => break,

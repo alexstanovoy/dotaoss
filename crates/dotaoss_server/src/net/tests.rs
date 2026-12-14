@@ -572,6 +572,73 @@ fn unreserved_seat_mints_server_rejoin_key_and_rejects_client_chosen_key() {
 }
 
 #[test]
+fn join_exposes_server_minted_rejoin_key_that_reclaims_seat_on_fresh_dial() {
+    use dotaoss_client::Transport as _;
+
+    let mut opts = realtime(84);
+    opts.mode = dotaoss_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 600;
+    let addr = start_server(opts);
+    let addr_str = addr.to_string();
+
+    let (mut link1, seated1) = dotaoss_client::Link::join_with_redial(
+        &addr_str,
+        "alpha",
+        HeroId::SHADOW_FIEND,
+        None,
+        Duration::from_secs(5),
+        dotaoss_client::Redial::OFF,
+    )
+    .expect("first join succeeds");
+    assert_eq!(seated1.slot, SlotId(0));
+    let minted = seated1
+        .rejoin
+        .expect("join must expose server-minted Welcome.rejoin key");
+    assert_ne!(minted, dotaoss_proto::SeatKey([0; 32]));
+
+    let (mut c2, _) = join_as_bot(addr, "beta");
+    loop {
+        if matches!(
+            link1.recv().expect("recv"),
+            Some(ServerMsg::Snapshot { view }) if view.tick == 1
+        ) {
+            break;
+        }
+    }
+    assert_eq!(c2.recv_until(snapshot).tick, 1);
+
+    // Drop the first link (new process / fresh dial without in-memory Redial).
+    drop(link1);
+
+    // Fresh dial using the server-minted key returned by join reclaims seat 0.
+    let mut fresh = dotaoss_client::Link::open(
+        dotaoss_client::Endpoint::parse(&addr_str).expect("endpoint"),
+        Duration::from_secs(5),
+    )
+    .expect("fresh dial")
+    .with_redial(dotaoss_client::Redial {
+        attempts: 10,
+        first_wait: Duration::from_millis(10),
+        longest_wait: Duration::from_millis(50),
+    });
+    let lobby = dotaoss_client::greet(&mut fresh, Role::Bot, "alpha", Some(minted))
+        .expect("rejoin greet with key returned by join must reclaim seat");
+    assert_eq!(lobby.slot, Some(SlotId(0)));
+    assert_eq!(lobby.rejoin, Some(minted));
+    assert_eq!(lobby.seated().and_then(|s| s.rejoin), Some(minted));
+
+    c2.send(&ClientMsg::Ack { tick: 1 });
+    loop {
+        if matches!(
+            fresh.recv().expect("recv"),
+            Some(ServerMsg::Snapshot { view }) if view.tick == 2
+        ) {
+            break;
+        }
+    }
+}
+
+#[test]
 fn a_long_name_is_shown_cut_at_a_whole_character() {
     let addr = start_server(realtime(5));
     // Three bytes a character: 32 bytes hold ten whole ones.

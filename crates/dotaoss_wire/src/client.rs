@@ -104,19 +104,17 @@ pub fn decode(frame: &[u8]) -> io::Result<ServerMsg> {
 
 /// Validates a raw 40-byte server build preamble against `expected_build_id`.
 pub(crate) fn verify_server_preamble(raw: &[u8], expected_build_id: [u8; 32]) -> io::Result<()> {
+    const BAD_PREAMBLE: &str =
+        "invalid server build preamble (pre-preamble DotaOSS build, or not a DotaOSS server)";
     let Ok(bytes): Result<&[u8; PREAMBLE_LEN], _> = raw.try_into() else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid server build preamble",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, BAD_PREAMBLE));
     };
     match check_preamble(bytes, WIRE_PREAMBLE_MAGIC, expected_build_id) {
         Ok(()) => Ok(()),
         Err(PreambleError::BuildMismatch { ours, theirs }) => Err(build_mismatch_io(ours, theirs)),
-        Err(PreambleError::BadMagic(_)) => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid server build preamble",
-        )),
+        Err(PreambleError::BadMagic(_)) => {
+            Err(io::Error::new(io::ErrorKind::InvalidData, BAD_PREAMBLE))
+        }
     }
 }
 

@@ -208,6 +208,7 @@ struct Shared {
     io_timeout: Duration,
     state: AtomicU8,
     close_status: std::sync::atomic::AtomicU16,
+    build_mismatch: Mutex<Option<crate::BuildMismatchError>>,
     /// Counted bytes (wire or decoded heap weight) of the messages in the inbox.
     held: Mutex<usize>,
     /// Signalled when the caller takes messages out of the inbox.
@@ -315,6 +316,7 @@ impl Shared {
             io_timeout,
             state: AtomicU8::new(UP),
             close_status: std::sync::atomic::AtomicU16::new(0),
+            build_mismatch: Mutex::new(None),
             held: Mutex::new(0),
             taken: Condvar::new(),
             epoch: Instant::now(),
@@ -666,6 +668,15 @@ impl<B: Build> Net<B> {
         (status != 0).then_some(status)
     }
 
+    /// The build mismatch that terminated the link, if the server's 40-byte preamble disagreed.
+    pub fn build_mismatch(&self) -> Option<crate::BuildMismatchError> {
+        *self
+            .shared
+            .build_mismatch
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Whether the connection broke and is not yet back: being dialed again,
     /// or dialed and not yet answered by the server.
     pub fn is_redialing(&self) -> bool {
@@ -724,6 +735,12 @@ fn read_on(
         match shared.reconnect(endpoint, cause) {
             Ok(fresh) => stream = Some(fresh),
             Err(error) => {
+                if let Some(mismatch) = crate::build_mismatch(&error) {
+                    *shared
+                        .build_mismatch
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(mismatch);
+                }
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "client receiver may already have been dropped before reconnect error"

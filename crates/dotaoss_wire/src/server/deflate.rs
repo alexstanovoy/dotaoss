@@ -1,11 +1,11 @@
 //! The compressed stream of one connection ([`Codec::Deflate`]): raw
 //! DEFLATE with one window for the whole connection, flushed after every
-//! entry the writer sends, so the client unpacks each entry whole as soon as
-//! its last part arrives.
+//! whole frame the writer sends, so every [`ServerMsg::Compressed`] part is
+//! frame-aligned and can never unpack past one frame.
 //!
 //! [`Codec::Deflate`]: dotaoss_proto::Codec::Deflate
 
-use dotaoss_proto::{ServerMsg, encode_frame};
+use dotaoss_proto::{LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg, encode_frame};
 use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
 };
@@ -35,17 +35,39 @@ impl Deflater {
         }
     }
 
-    /// The frames that carry `plain`, whole frames of server messages, as one
-    /// sync-flushed [`ServerMsg::Compressed`] part so a part never ends inside
-    /// a frame; nothing when the compressor failed or the compressed part
-    /// exceeds [`dotaoss_proto::MAX_PAYLOAD_LEN`], which leaves the stream
-    /// unusable.
+    /// Packs one or more whole length-prefixed frames in `plain`, emitting one
+    /// sync-flushed [`ServerMsg::Compressed`] part per frame so parts remain
+    /// frame-aligned and a multi-frame tick (snapshot + Workshop observation +
+    /// events) never exceeds [`dotaoss_proto::MAX_UNPACKED_PART_LEN`]. Returns
+    /// `None` if `plain` is unframed, the compressor fails, or a compressed
+    /// part exceeds [`MAX_PAYLOAD_LEN`], which leaves the stream unusable.
     pub fn pack(&mut self, plain: &[u8]) -> Option<Vec<u8>> {
         if plain.is_empty() {
             return Some(Vec::new());
         }
+        let mut frames = Vec::new();
+        let mut cursor = plain;
+        while !cursor.is_empty() {
+            let prefix = cursor.first_chunk::<LEN_PREFIX>()?;
+            let payload_len = u32::from_le_bytes(*prefix) as usize;
+            if payload_len > MAX_PAYLOAD_LEN {
+                return None;
+            }
+            let frame_len = LEN_PREFIX.checked_add(payload_len)?;
+            if frame_len > cursor.len() {
+                return None;
+            }
+            let (frame, tail) = cursor.split_at(frame_len);
+            cursor = tail;
+            let compressed = self.compress_one(frame)?;
+            encode_frame(&ServerMsg::Compressed(compressed), &mut frames).ok()?;
+        }
+        Some(frames)
+    }
+
+    fn compress_one(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
         let mut compressed = Vec::new();
-        let mut rest = plain;
+        let mut rest = frame;
         loop {
             let (status, used, written) =
                 compress(&mut self.compressor, rest, &mut self.part, TDEFLFlush::Sync);
@@ -54,14 +76,76 @@ impl Deflater {
             }
             rest = &rest[used..];
             compressed.extend_from_slice(&self.part[..written]);
-            if compressed.len() > dotaoss_proto::MAX_PAYLOAD_LEN {
+            if compressed.len() > MAX_PAYLOAD_LEN {
                 return None;
             }
             if rest.is_empty() && written < self.part.len() {
-                let mut frames = Vec::new();
-                encode_frame(&ServerMsg::Compressed(compressed), &mut frames).ok()?;
-                return Some(frames);
+                return Some(compressed);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Unpacker;
+    use dotaoss_proto::{FrameReader, Team, WorkshopCastabilityView, WorldView};
+
+    #[test]
+    fn pack_emits_one_frame_aligned_compressed_part_per_frame() {
+        let messages = [
+            ServerMsg::Snapshot {
+                view: WorldView {
+                    tick: 42,
+                    ..WorldView::default()
+                },
+            },
+            ServerMsg::WorkshopCastability(WorkshopCastabilityView {
+                tick: 42,
+                team: Team::Radiant,
+                units: Vec::new(),
+            }),
+            ServerMsg::Events {
+                tick: 42,
+                events: Vec::new(),
+            },
+        ];
+        let mut plain = Vec::new();
+        for msg in &messages {
+            encode_frame(msg, &mut plain).expect("encode");
+        }
+
+        let mut deflater = Deflater::new();
+        let packed = deflater.pack(&plain).expect("pack");
+
+        let mut wire = FrameReader::new();
+        wire.push(&packed).expect("push");
+        let mut parts = Vec::new();
+        while let Some(msg) = wire.next_message::<ServerMsg>().expect("decode wire") {
+            assert!(
+                matches!(msg, ServerMsg::Compressed(_)),
+                "expected Compressed part"
+            );
+            parts.push(msg);
+        }
+        assert_eq!(
+            parts.len(),
+            3,
+            "a 3-frame tick must emit 3 frame-aligned Compressed parts"
+        );
+
+        let mut unpacker = Unpacker::new();
+        let mut decoded = Vec::new();
+        for part in parts {
+            assert_eq!(unpacker.take(part), Ok(None));
+            let mut in_part = 0;
+            while let Some(msg) = unpacker.next_message().expect("unpack") {
+                decoded.push(msg);
+                in_part += 1;
+            }
+            assert_eq!(in_part, 1, "each Compressed part carries one whole frame");
+        }
+        assert_eq!(decoded, messages);
     }
 }

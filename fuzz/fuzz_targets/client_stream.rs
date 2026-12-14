@@ -45,6 +45,7 @@ fuzz_target!(|data: &[u8]| {
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 hero: (mode & 16 != 0).then_some(HeroId::SHADOW_FIEND),
+                rejoin: None,
             },
             SessionOptions::default(),
         ),

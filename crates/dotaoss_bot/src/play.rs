@@ -559,6 +559,7 @@ mod recording_tests {
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(HeroId::SHADOW_FIEND),
+            rejoin: None,
         };
         let played = drive(
             vec![(transport, seated)],

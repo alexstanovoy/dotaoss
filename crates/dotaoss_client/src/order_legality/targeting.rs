@@ -210,7 +210,7 @@ fn earth_spirit_unit(body: &UnitView, mark: &UnitView, id: AbilityId) -> Verdict
             self_target || (!allied && !petrified) || readiness::has_effect(mark, EffectId::DUEL)
         }
         AbilityId::PETRIFY => mark.kind != UnitKind::Hero,
-        _ => unreachable!(),
+        _ => return Verdict::Unknown(UnknownReason::HiddenState),
     };
     if rejected || (mark.statuses.bits & StatusFlags::INVULNERABLE != 0 && !petrified) {
         Verdict::Illegal(RejectReason::WrongTargetKind)

@@ -224,6 +224,7 @@ pub fn redial<S, T>(
         *spent += 1;
         match dial().and_then(&mut adopt) {
             Ok(adopted) => return Ok(adopted),
+            Err(error) if crate::build_mismatch(&error).is_some() => return Err(error),
             Err(error) => last = Some(error),
         }
     }
@@ -402,6 +403,33 @@ mod faults {
                 [crate::client::encode(&welcomed_hello).unwrap()]
             );
         }
+    }
+
+    #[test]
+    fn redial_short_circuits_immediately_on_build_mismatch_preserving_typed_error() {
+        let ours = [0x11; 32];
+        let theirs = [0x22; 32];
+        let mut attempts = 0;
+        let mut dial_calls = 0;
+        let err = redial::<(), ()>(
+            Redial::DEFAULT,
+            &mut attempts,
+            io::ErrorKind::ConnectionReset.into(),
+            |_| {},
+            || {
+                dial_calls += 1;
+                Err(crate::build_mismatch_io(ours, theirs))
+            },
+            |_| panic!("never adopted"),
+        )
+        .unwrap_err();
+        assert_eq!(dial_calls, 1, "must not retry after a build mismatch");
+        assert_eq!(attempts, 1);
+        assert_eq!(
+            crate::build_mismatch(&err),
+            Some(crate::BuildMismatchError { ours, theirs }),
+            "typed BuildMismatchError must be preserved intact"
+        );
     }
 
     #[test]

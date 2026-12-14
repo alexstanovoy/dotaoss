@@ -350,6 +350,47 @@ fn a_server_of_another_build_is_not_dialed_again() {
     );
 }
 
+#[test]
+fn greeting_rejects_unfit_agent_before_sending() {
+    let overlong = "a".repeat(dotaoss_proto::MAX_VERSION_LEN + 1);
+    for bad in ["", " leading", "trailing ", "bad\nagent", overlong.as_str()] {
+        let err = super::greeting(Role::Bot, "valid", Some(bad), None)
+            .err()
+            .expect("unfit agent must be rejected before sending");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("client agent"), "{err}");
+    }
+    assert!(super::greeting(Role::Bot, "valid", Some("bot/1.0"), None).is_ok());
+    assert!(super::greeting(Role::Bot, "valid", Some("my bot 1.0"), None).is_ok());
+}
+
+#[test]
+fn lobby_observe_records_rejoin_only_when_seated() {
+    use crate::Lobby;
+    let key = SeatKey([0x77; 32]);
+    let mut seated_lobby = Lobby::default();
+    seated_lobby.observe(&ServerMsg::Welcome {
+        player_id: PlayerId(1),
+        slot: Some(SlotId(0)),
+        tick_rate: 30,
+        mode: TickMode::Lockstep,
+        rejoin: key,
+    });
+    assert_eq!(seated_lobby.rejoin, Some(key));
+    assert_eq!(seated_lobby.seated().and_then(|s| s.rejoin), Some(key));
+
+    let mut spectator_lobby = Lobby::default();
+    spectator_lobby.observe(&ServerMsg::Welcome {
+        player_id: PlayerId(2),
+        slot: None,
+        tick_rate: 30,
+        mode: TickMode::Lockstep,
+        rejoin: key,
+    });
+    assert_eq!(spectator_lobby.rejoin, None);
+    assert!(spectator_lobby.seated().is_none());
+}
+
 /// A game link named by an IPv6 address, `wss://[::1]:port`, connects: the server's name for TLS
 /// is the address without its brackets, checked against the certificate's address.
 #[cfg(feature = "websocket")]

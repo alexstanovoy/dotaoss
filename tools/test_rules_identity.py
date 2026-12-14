@@ -68,6 +68,26 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertNotEqual(self.identity(tree)[0], initial[0], "wire limits must move BUILD_ID")
             wire_limits.write_text(wire_source)
 
+            proto_msg = tree / "crates/dotaoss_proto/src/msg.rs"
+            proto_msg_source = proto_msg.read_text()
+            changed_msg = proto_msg_source.replace(
+                "crate::bounded::string::<_, { crate::MAX_ANNOUNCED_NAME_BYTES }>",
+                "crate::bounded::string::<_, { crate::MAX_VERSION_LEN }>",
+                1,
+            )
+            self.assertNotEqual(changed_msg, proto_msg_source, "Hello.name deserialize_with bound exists")
+            proto_msg.write_text(changed_msg)
+            self.assertNotEqual(self.identity(tree)[0], initial[0], "proto deserialize_with bounds must move BUILD_ID")
+            proto_msg.write_text(proto_msg_source)
+
+            wire_codec = tree / "crates/dotaoss_wire/src/unpack.rs"
+            wire_codec_source = wire_codec.read_text()
+            changed_codec = wire_codec_source.replace("const STEP: usize = 16 * 1024;", "const STEP: usize = 8 * 1024;", 1)
+            self.assertNotEqual(changed_codec, wire_codec_source, "unpack STEP constant exists")
+            wire_codec.write_text(changed_codec)
+            self.assertNotEqual(self.identity(tree)[0], initial[0], "transport codec changes must move BUILD_ID")
+            wire_codec.write_text(wire_codec_source)
+
             wire_txt = tree / "crates/dotaoss_proto/registry/wire.txt"
             wire_txt_source = wire_txt.read_text()
             wire_txt.write_text(wire_txt_source + "\nprobe_field: u8\n")
@@ -157,6 +177,14 @@ class RulesIdentityBuildTests(unittest.TestCase):
         for crate in ("dotaoss_core", "dotaoss_proto", "dotaoss_dev_features"):
             shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
         shutil.copytree(ROOT / "crates/dotaoss_server/src", tree / "crates/dotaoss_server/src")
+        for codec_rel in (
+            "crates/dotaoss_wire/src/unpack.rs",
+            "crates/dotaoss_wire/src/frame.rs",
+            "crates/dotaoss_wire/src/server/deflate.rs",
+        ):
+            dst = tree / codec_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / codec_rel, dst)
         map_source = tree / "crates/dotaoss_core/src/map.rs"
         with map_source.open("a") as output:
             output.write(

@@ -10,9 +10,33 @@ use dotaoss_proto::{
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
+    let Some((&mode, rest)) = data.split_first() else {
+        return;
+    };
     let mut preamble = [0u8; PREAMBLE_LEN];
-    let take = data.len().min(PREAMBLE_LEN);
-    preamble[..take].copy_from_slice(&data[..take]);
+    match mode & 0x03 {
+        // Mode 1: splice current BUILD_ID with wire magic so match seeds never go stale.
+        1 => preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID),
+        // Mode 2: splice current BUILD_ID with replay magic so match seeds never go stale.
+        2 => preamble = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID),
+        // Mode 3: near-miss build mismatch derived from current BUILD_ID.
+        3 => {
+            let mut other = dotaoss_core::BUILD_ID;
+            let flip = rest.first().copied().unwrap_or(1).max(1);
+            other[usize::from(mode >> 2) % 32] ^= flip;
+            let magic = if mode & 0x80 != 0 {
+                REPLAY_PREAMBLE_MAGIC
+            } else {
+                WIRE_PREAMBLE_MAGIC
+            };
+            preamble = encode_preamble(magic, other);
+        }
+        // Mode 0: arbitrary raw bytes (bad magic, truncated, random build IDs).
+        _ => {
+            let take = rest.len().min(PREAMBLE_LEN);
+            preamble[..take].copy_from_slice(&rest[..take]);
+        }
+    }
     for magic in [WIRE_PREAMBLE_MAGIC, REPLAY_PREAMBLE_MAGIC] {
         match decode_preamble(&preamble, magic) {
             Ok(id) => {

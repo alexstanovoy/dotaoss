@@ -68,20 +68,25 @@ struct Held {
     seated_waiters: VecDeque<u64>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SharedStanding {
+    Unseated,
+    Seated,
+}
+
 impl Held {
-    fn shared(&mut self, standing: Standing) -> (&mut usize, usize, &mut VecDeque<u64>) {
+    fn shared(&mut self, standing: SharedStanding) -> (&mut usize, usize, &mut VecDeque<u64>) {
         match standing {
-            Standing::Unseated => (
+            SharedStanding::Unseated => (
                 &mut self.unseated,
                 MAX_QUEUED_CLIENT_MESSAGES,
                 &mut self.unseated_waiters,
             ),
-            Standing::Seated => (
+            SharedStanding::Seated => (
                 &mut self.seated,
                 MAX_QUEUED_SEATED_MESSAGES,
                 &mut self.seated_waiters,
             ),
-            Standing::Handshake => unreachable!("handshake uses its per-connection slot"),
         }
     }
 }
@@ -94,19 +99,18 @@ enum Ticket {
 }
 
 impl Ticket {
-    fn for_standing(standing: Standing, id: u64) -> Self {
+    fn for_standing(standing: SharedStanding, id: u64) -> Self {
         match standing {
-            Standing::Unseated => Self::Unseated(id),
-            Standing::Seated => Self::Seated(id),
-            Standing::Handshake => unreachable!("handshake has no shared wait queue"),
+            SharedStanding::Unseated => Self::Unseated(id),
+            SharedStanding::Seated => Self::Seated(id),
         }
     }
 
-    fn standing(self) -> Option<Standing> {
+    fn standing(self) -> Option<SharedStanding> {
         match self {
             Self::None => None,
-            Self::Unseated(_) => Some(Standing::Unseated),
-            Self::Seated(_) => Some(Standing::Seated),
+            Self::Unseated(_) => Some(SharedStanding::Unseated),
+            Self::Seated(_) => Some(SharedStanding::Seated),
         }
     }
 
@@ -122,8 +126,8 @@ impl Ticket {
 fn leave_queue(held: &mut Held, ticket: &mut Ticket, freed: &Condvar) {
     let (standing, id) = match *ticket {
         Ticket::None => return,
-        Ticket::Unseated(id) => (Standing::Unseated, id),
-        Ticket::Seated(id) => (Standing::Seated, id),
+        Ticket::Unseated(id) => (SharedStanding::Unseated, id),
+        Ticket::Seated(id) => (SharedStanding::Seated, id),
     };
     *ticket = Ticket::None;
     let (count, limit, queue) = held.shared(standing);
@@ -137,7 +141,7 @@ fn leave_queue(held: &mut Held, ticket: &mut Ticket, freed: &Condvar) {
 /// earlier waiters). Enqueues a ticket on first wait.
 fn try_take_shared(
     held: &mut Held,
-    standing: Standing,
+    standing: SharedStanding,
     ticket: &mut Ticket,
     freed: &Condvar,
 ) -> bool {
@@ -377,9 +381,24 @@ impl PeerBudget {
                         return Ok(Standing::Handshake);
                     }
                 }
-                Standing::Unseated | Standing::Seated => {
-                    if try_take_shared(&mut held, standing, &mut ticket, &self.shares.freed) {
-                        return Ok(standing);
+                Standing::Unseated => {
+                    if try_take_shared(
+                        &mut held,
+                        SharedStanding::Unseated,
+                        &mut ticket,
+                        &self.shares.freed,
+                    ) {
+                        return Ok(Standing::Unseated);
+                    }
+                }
+                Standing::Seated => {
+                    if try_take_shared(
+                        &mut held,
+                        SharedStanding::Seated,
+                        &mut ticket,
+                        &self.shares.freed,
+                    ) {
+                        return Ok(Standing::Seated);
                     }
                 }
             }
@@ -432,20 +451,32 @@ struct Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        assert!(self.peer.queued.fetch_sub(1, Ordering::AcqRel) > 0);
+        let queued_underflow = self
+            .peer
+            .queued
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .is_err();
         let mut held = self.peer.shares.lock();
-        match self.standing {
-            Standing::Handshake => {}
-            Standing::Unseated => {
-                assert!(held.unseated > 0);
-                held.unseated -= 1;
-            }
-            Standing::Seated => {
-                assert!(held.seated > 0);
-                held.seated -= 1;
-            }
-        }
+        let shared_underflow = match self.standing {
+            Standing::Handshake => false,
+            Standing::Unseated => match held.unseated.checked_sub(1) {
+                Some(next) => {
+                    held.unseated = next;
+                    false
+                }
+                None => true,
+            },
+            Standing::Seated => match held.seated.checked_sub(1) {
+                Some(next) => {
+                    held.seated = next;
+                    false
+                }
+                None => true,
+            },
+        };
         drop(held);
         self.peer.shares.freed.notify_all();
+        debug_assert!(!queued_underflow, "peer inbound reservation underflow");
+        debug_assert!(!shared_underflow, "shared inbound reservation underflow");
     }
 }

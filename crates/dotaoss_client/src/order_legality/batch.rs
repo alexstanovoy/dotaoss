@@ -634,7 +634,7 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
             ..
         } = &self.kind
         else {
-            unreachable!("check_use only called for PreparedKind::Use");
+            return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let ally = def
             .ally

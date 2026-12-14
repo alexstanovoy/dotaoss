@@ -1,7 +1,12 @@
 //! Ordered, bounded game connections. Drivers supply the carrier and clock.
 //! Seat policy and the meaning of game commands belong to the host.
 #![forbid(unsafe_code)]
-#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 #[cfg(all(feature = "server", target_arch = "wasm32"))]
 compile_error!("dotaoss_wire/server is not supported on wasm32");

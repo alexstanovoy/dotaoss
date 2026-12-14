@@ -39,20 +39,47 @@ fn unpacked_replay_validates_raw_40_byte_preamble_before_zstd() {
         .read_to_end(&mut Vec::new())
         .expect_err("wrong build must fail");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.get_ref()
+            .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
+        Some(&super::ReplayRefusal::OtherVersion {
+            recorded: wrong_build,
+            plays: dotaoss_core::BUILD_ID,
+        })
+    );
     assert!(
         err.to_string().contains(&build_id_short_hex(&wrong_build)),
         "{err}"
     );
 
-    let err = UnpackedReplay::new(Cursor::new(body))
+    let err = UnpackedReplay::new(Cursor::new(body.clone()))
         .read_to_end(&mut Vec::new())
         .expect_err("truncated preamble must fail");
-    assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.get_ref()
+            .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
+        Some(&super::ReplayRefusal::NoHeader)
+    );
+
+    let err = crate::reader::scan_keyframes(&mut Cursor::new(body))
+        .expect_err("scan_keyframes on short file must refuse with NoHeader");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.get_ref()
+            .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
+        Some(&super::ReplayRefusal::NoHeader)
+    );
 
     let err = UnpackedReplay::new(Cursor::new(vec![0u8; 64]))
         .read_to_end(&mut Vec::new())
         .expect_err("bad magic must fail");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.get_ref()
+            .and_then(|e| e.downcast_ref::<super::ReplayRefusal>()),
+        Some(&super::ReplayRefusal::NotDotaOSS)
+    );
 }
 
 #[test]

@@ -297,7 +297,7 @@ fn maximum_payload_spans_polls_without_exceeding_byte_or_read_budgets() {
 fn read_call_budget_yields_with_a_partial_payload_and_preserves_tick_gating() {
     let mut record = snapshot(0);
     let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = &mut record else {
-        unreachable!()
+        panic!("expected snapshot record");
     };
     view.felled_trees = vec![1; MAX_READS_PER_POLL * 2];
     let (reader, _, calls) = counted(wire(&[record.clone(), snapshot(1)]), 1);

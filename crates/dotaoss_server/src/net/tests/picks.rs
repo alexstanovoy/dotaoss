@@ -433,6 +433,7 @@ fn read_lobby_until_picked(
                 tick_rate: 30,
                 mode: dotaoss_proto::TickMode::Realtime,
                 hero: None,
+                rejoin: None,
             },
             SessionOptions::default(),
         );

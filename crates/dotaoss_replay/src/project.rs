@@ -5425,7 +5425,7 @@ mod tests {
     fn enemy_item_use_redacts_the_point_and_target_together() {
         let view = event_sight_fixture();
         let [eye, caster, hidden] = view.units.as_slice() else {
-            unreachable!()
+            panic!("expected 3 units in event_sight_fixture");
         };
         let use_item = |caster, at, target| EventKind::ItemUsed {
             caster: Some(caster),
@@ -5531,7 +5531,7 @@ mod tests {
     fn visible_enemy_caster_does_not_disclose_a_fogged_landing() {
         let view = event_sight_fixture();
         let [eye, caster, hidden] = view.units.as_slice() else {
-            unreachable!()
+            panic!("expected 3 units in event_sight_fixture");
         };
         let landed = |caster, at| EventKind::Landed {
             caster: Some(caster),

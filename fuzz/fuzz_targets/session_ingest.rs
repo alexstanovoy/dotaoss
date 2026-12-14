@@ -88,6 +88,7 @@ fuzz_target!(|data: &[u8]| {
                 tick_rate: 30,
                 mode: tick_mode,
                 hero: None,
+                rejoin: None,
             },
             options,
         )

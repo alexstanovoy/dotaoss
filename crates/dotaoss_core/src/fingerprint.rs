@@ -3,7 +3,7 @@
 use dotaoss_proto::build_fingerprint;
 
 /// 256-bit build identity:
-/// `SHA-256("dotaoss-build/v1" || wire.txt || limits || canonical_sources(proto, core, world))`.
+/// `SHA-256("dotaoss-build/v1" || wire.txt || canonical_sources(proto, core, world, wire-codec))`.
 ///
 /// Computed at build time; comments, layout, documentation, pure lint
 /// attributes (`allow`/`expect`/`warn`/`deny`/`forbid`), and test-only items

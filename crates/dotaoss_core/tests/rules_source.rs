@@ -183,6 +183,9 @@ impl Sources {
         sources.write("crates/dotaoss_proto/src/ids.rs", "");
         sources.write("crates/dotaoss_server/src/game/mod.rs", "");
         sources.write("crates/dotaoss_server/src/engine/mod.rs", "");
+        sources.write("crates/dotaoss_wire/src/unpack.rs", "");
+        sources.write("crates/dotaoss_wire/src/frame.rs", "");
+        sources.write("crates/dotaoss_wire/src/server/deflate.rs", "");
         sources
     }
 
@@ -655,25 +658,65 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
 }
 
 #[test]
-fn seat_identity_facts_never_change_the_simulation_identity() {
+fn proto_deserialization_bounds_and_transport_codec_move_build_id() {
     let sources = Sources::new();
-    let initial = sources.identity();
     sources.write(
         "crates/dotaoss_proto/src/lib.rs",
-        "mod ids; mod identity; pub use identity::SeatIdentity;",
+        "mod ids; mod msg; mod identity;",
     );
-    for fact in [
-        "pub struct SeatIdentity;",
-        "pub struct SeatIdentity { pub version: Option<String> }",
-        "pub struct SeatIdentity { pub name: String, pub version: Option<String> } pub fn valid_version(s: &str) -> bool { s.len() <= 32 }",
-    ] {
-        sources.write("crates/dotaoss_proto/src/identity.rs", fact);
-        assert_eq!(
-            sources.identity(),
-            initial,
-            "public identity is transport data"
-        );
-    }
+    sources.write(
+        "crates/dotaoss_proto/src/msg.rs",
+        r#"pub struct Hello { #[serde(deserialize_with = "crate::bounded::string::<_, 64>")] pub name: String }"#,
+    );
+    sources.write(
+        "crates/dotaoss_proto/src/identity.rs",
+        "pub fn valid_version(s: &str) -> bool { s.len() <= 32 }",
+    );
+    sources.write(
+        "crates/dotaoss_wire/src/unpack.rs",
+        "const STEP: usize = 16 * 1024;",
+    );
+    let initial = sources.identity();
+
+    sources.write(
+        "crates/dotaoss_proto/src/msg.rs",
+        r#"pub struct Hello { #[serde(deserialize_with = "crate::bounded::string::<_, 32>")] pub name: String }"#,
+    );
+    assert_ne!(
+        sources.identity(),
+        initial,
+        "proto deserialize_with bounds must move BUILD_ID"
+    );
+    sources.write(
+        "crates/dotaoss_proto/src/msg.rs",
+        r#"pub struct Hello { #[serde(deserialize_with = "crate::bounded::string::<_, 64>")] pub name: String }"#,
+    );
+    assert_eq!(sources.identity(), initial);
+
+    sources.write(
+        "crates/dotaoss_proto/src/identity.rs",
+        "pub fn valid_version(s: &str) -> bool { s.len() <= 16 }",
+    );
+    assert_ne!(
+        sources.identity(),
+        initial,
+        "proto acceptance rules must move BUILD_ID"
+    );
+    sources.write(
+        "crates/dotaoss_proto/src/identity.rs",
+        "pub fn valid_version(s: &str) -> bool { s.len() <= 32 }",
+    );
+    assert_eq!(sources.identity(), initial);
+
+    sources.write(
+        "crates/dotaoss_wire/src/unpack.rs",
+        "const STEP: usize = 8 * 1024;",
+    );
+    assert_ne!(
+        sources.identity(),
+        initial,
+        "transport codec changes must move BUILD_ID"
+    );
 }
 
 #[test]

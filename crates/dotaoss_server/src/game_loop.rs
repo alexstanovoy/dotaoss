@@ -1011,7 +1011,10 @@ fn draw_secrets(seed: Option<u64>, match_id: Option<u64>) -> std::io::Result<Mat
 /// Draws a cryptographically random rejoin token for an unreserved seat.
 fn mint_rejoin_key() -> Result<SeatKey, RejectReason> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| RejectReason::NotAdmitted)?;
+    if let Err(error) = getrandom::fill(&mut bytes) {
+        eprintln!("dotaoss_server: ERROR failed to draw rejoin key from OS RNG: {error}");
+        return Err(RejectReason::NotAdmitted);
+    }
     Ok(SeatKey(bytes))
 }
 

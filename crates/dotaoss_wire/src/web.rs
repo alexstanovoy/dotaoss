@@ -48,6 +48,7 @@ struct Shared {
     open: bool,
     closed: bool,
     close_status: Option<u16>,
+    build_mismatch: Option<crate::BuildMismatchError>,
     controls: Conn,
     waker: Option<Waker>,
     /// When the app last took the messages, and how long it had gone without before that.
@@ -66,6 +67,7 @@ impl Shared {
             open: false,
             closed: false,
             close_status: None,
+            build_mismatch: None,
             controls: Conn::default(),
             waker: None,
             last_poll: None,
@@ -109,11 +111,15 @@ fn on_message_handler(
             .and_then(read_buffer);
         let kept = match bytes {
             Ok(bytes) if !shared.preamble_ok => {
-                if crate::client::verify_server_preamble(&bytes, shared.expected_build_id).is_ok() {
-                    shared.preamble_ok = true;
-                    true
-                } else {
-                    false
+                match crate::client::verify_server_preamble(&bytes, shared.expected_build_id) {
+                    Ok(()) => {
+                        shared.preamble_ok = true;
+                        true
+                    }
+                    Err(error) => {
+                        shared.build_mismatch = crate::build_mismatch(&error);
+                        false
+                    }
                 }
             }
             Ok(bytes) => decode(&bytes).is_ok_and(|message| shared.take(message, &socket)),
@@ -292,10 +298,11 @@ impl LiveLink for WebSocketLink {
     }
 
     fn ending(&self) -> Option<LinkEnd> {
-        self.shared
-            .borrow()
-            .close_status
-            .map(LinkEnd::websocket_status)
+        let shared = self.shared.borrow();
+        if let Some(crate::BuildMismatchError { ours, theirs }) = shared.build_mismatch {
+            return Some(LinkEnd::BuildMismatch { ours, theirs });
+        }
+        shared.close_status.map(LinkEnd::websocket_status)
     }
 
     fn away(&self) -> Option<Duration> {

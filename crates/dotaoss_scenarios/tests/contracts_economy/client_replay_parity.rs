@@ -456,6 +456,7 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
         tick_rate: s.session(sf).statics().metadata().tick_rate,
         mode: TickMode::Lockstep,
         hero: Some(HeroId::SHADOW_FIEND),
+        rejoin: None,
     };
     let outcome = play(&mut transport, seated, &mut (), |_| {
         [IssuedOrder {

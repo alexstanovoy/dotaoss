@@ -24,7 +24,8 @@ pub struct Outcome {
     pub winner: Team,
     /// The last tick the seat was shown.
     pub ticks: u32,
-    /// Orders the server refused.
+    /// Orders refused by client admission or the server (orders dropped on
+    /// `TooManyPending` end the turn without being counted here).
     pub rejections: u32,
     /// Orders for the hero that were not sent because the hero was dead on
     /// the tick they were decided: the server refuses every one of them.
@@ -51,11 +52,7 @@ impl<E: fmt::Display> fmt::Display for PlayError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(f, "connection to the server failed: {error}"),
-            Self::Session(error) => write!(
-                f,
-                "the server's stream broke the protocol ({error}); build the client and the \
-                 server from matching commits"
-            ),
+            Self::Session(error) => write!(f, "session protocol error ({error})"),
             Self::Observer(error) => write!(f, "{error}"),
             Self::Closed => f.write_str("the server closed the connection before the match ended"),
             Self::Aborted(reason) => write!(f, "the match was ended before its end: {reason:?}"),
@@ -451,6 +448,7 @@ mod tests {
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(HeroId::SHADOW_FIEND),
+            rejoin: None,
         };
         let outcome =
             play(&mut transport, seated, &mut (), |_| std::iter::empty()).expect("played");
@@ -500,6 +498,7 @@ mod tests {
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
+            rejoin: None,
         };
         let illegal = IssuedOrder::hero(Order::Use {
             slot: ItemSlot(0),
@@ -565,6 +564,7 @@ mod tests {
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
+            rejoin: None,
         };
         let pending_cap = (dotaoss_proto::MAX_ORDER_DELAY_TICKS as usize + 1)
             * dotaoss_proto::MAX_ORDERS_PER_TICK;

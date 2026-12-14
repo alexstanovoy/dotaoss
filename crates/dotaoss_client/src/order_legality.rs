@@ -647,7 +647,7 @@ impl OrderContext<'_> {
             Order::Cheat { cheat } => self.cheat(cheat, true),
             Order::Glyph => self.glyph(),
             Order::Buyback => self.buyback(Some(body.id)),
-            Order::DebugPause => unreachable!("debug pause has no body"),
+            Order::DebugPause => Verdict::Illegal(RejectReason::NoCheats),
             Order::Scan { .. } => Verdict::Unknown(UnknownReason::HiddenState),
             Order::CraftNeutral {
                 artifact,
@@ -1459,7 +1459,7 @@ impl OrderContext<'_> {
                 .map_or(Verdict::Unknown(UnknownReason::HiddenState), |kit| {
                     Self::learn_in_abilities(&kit.abilities, slot)
                 }),
-            _ => unreachable!("only learning orders reach this check"),
+            _ => Verdict::Unknown(UnknownReason::HiddenState),
         }
     }
 }

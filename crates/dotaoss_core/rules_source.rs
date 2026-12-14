@@ -37,36 +37,10 @@ pub const SIM_ROOTS: [&str; 4] = [
     "crates/dotaoss_server/src/game/mod.rs",
     "crates/dotaoss_server/src/engine/mod.rs",
 ];
-const PROTO_SIM_MODULES: &[&str] = &[
-    "ability_draft",
-    "attrs",
-    "entity_ids",
-    "ids",
-    "game_limits",
-    "limits",
-    "match_rule",
-    "math",
-    "order",
-    "preamble",
-    "status",
-    "talents",
-    "time",
-];
-const PROTO_WIRE_MODULES: &[&str] = &[
-    "identity",
-    "bounded",
-    "chat",
-    "codec",
-    "contract",
-    "event",
-    "fingerprint",
-    "fixed_literal",
-    "msg",
-    "peer",
-    "registry",
-    "report",
-    "unpack",
-    "view",
+const TRANSPORT_CODEC_FILES: &[&str] = &[
+    "crates/dotaoss_wire/src/unpack.rs",
+    "crates/dotaoss_wire/src/frame.rs",
+    "crates/dotaoss_wire/src/server/deflate.rs",
 ];
 const MAX_FILES: usize = 4_096;
 const MAX_DEPTH: usize = 32;
@@ -108,6 +82,7 @@ struct Module {
 pub fn identity(root: &Path) -> Result<Identity, String> {
     let mut pending: Vec<_> = SIM_ROOTS
         .iter()
+        .chain(TRANSPORT_CODEC_FILES)
         .map(|path| Input {
             path: PathBuf::from(path),
             rust: true,
@@ -699,19 +674,6 @@ impl Normalize<'_> {
             && ["fingerprint", "text"].contains(&name.as_str())
         {
             return false;
-        }
-        if root_module
-            && self.name == PROTO_MODULE
-            && let Some(name) = &module
-        {
-            if PROTO_WIRE_MODULES.contains(&name.as_str()) {
-                return false;
-            }
-            if matches!(item, syn::Item::Mod(_)) && !PROTO_SIM_MODULES.contains(&name.as_str()) {
-                self.error = Some(format!(
-                    "classify proto module {name} as a simulation helper or wire plumbing"
-                ));
-            }
         }
         true
     }
