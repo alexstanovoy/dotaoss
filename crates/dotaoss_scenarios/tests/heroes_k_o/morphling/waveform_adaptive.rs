@@ -1,0 +1,389 @@
+//! Waveform (Q) and Adaptive Strike (W) tests for Morphling.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn morphling_waveform_rank_sweep_invuln_l15r_l25r_octarine_kaya_bkb_root_and_aoe() {
+    // Waveform (Q): mana 115, CD 21/18/15/12s (-40% L25R `TalentSlot(7)` = 7.2s, +Octarine -20% = 5.76s),
+    // range 700/775/850/925 (+250 L15R `TalentSlot(3)` = 1175), speed 1250, width 200 (+60 Gleipnir),
+    // Magical damage 75/150/225/300 -> L1 Sven (0.73x): 54.75 / 109.5 / 164.25 / 219.0.
+    // +Kaya (+6%): 300 * 0.7738 = 232.14; vs BKB: 300 * 0.30952 = 92.86.
+    // Invulnerable during dash (disjoints tracking projectiles!), ROOT_DISABLES.
+    let (mut s, [morph, foe, rooter]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(25)
+            .skills(&[(Ab::WAVEFORM, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::MEEPO)
+            .level(7)
+            .offset(0, 250)
+            .skills(&[(Ab::EARTHBIND, 4)]),
+    ])
+    .passive()
+    .build();
+
+    // Rank sweep R1..R4: mana 115, CD 21/18/15/12s, damage 55/110/164/219, travel distance!
+    for (rank, cd_ms, lo, hi) in [
+        (1u8, 21_000u64, 54, 56),
+        (2, 18_000, 108, 111),
+        (3, 15_000, 163, 166),
+        (4, 12_000, 218, 221),
+    ] {
+        if rank > 1 {
+            s.hero(morph).learn(Ab::WAVEFORM, 1);
+        }
+        s.hero(morph).at(ARENA_WEST).hold().refresh_hero(true, true);
+        s.set_mana(morph, 400);
+        let m = s.checkpoint();
+        s.hero(morph)
+            .cast_on(Ab::WAVEFORM, arena_east(650))
+            .until_cast();
+        s.observe(morph).mana.assert_in(Interval::data(
+            "Waveform costs 115 mana (400 -> ~285)",
+            283..=290,
+        ));
+        s.observe(morph)
+            .ability(Ab::WAVEFORM)
+            .cooldown
+            .assert_in(Interval::data(
+                "Waveform CD 21/18/15/12s",
+                (cd_ms - 250).ms()..=(cd_ms + 50).ms(),
+            ));
+        if rank == 1 {
+            // Timeline: 650u / 1250 u/s = 0.52s -> mid-flight at 0.2s (has WAVEFORM, invulnerable),
+            // arrived at 0.7s (near east(650), WAVEFORM ended).
+            s.advance(200.ms());
+            s.observe(morph).has_effect(Ef::WAVEFORM).assert_true();
+            s.advance(550.ms());
+            s.observe(morph).has_effect(Ef::WAVEFORM).assert_false();
+            s.observe(morph).pos.assert_within(
+                arena_east(650),
+                Interval::data("Waveform arrives at ~east(650)", fx(0)..=fx(45)),
+            );
+        } else {
+            s.advance(750.ms());
+        }
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::WAVEFORM)
+            .assert_in(Interval::data("Waveform R1..R4 dmg on L1 Sven", lo..=hi));
+    }
+
+    // L15R (+250 cast range -> overshoot reaches ~1175u!) + L25R (-40% CD -> 7.2s) + Octarine (-20% -> 5.76s)!
+    s.hero(morph)
+        .at(ARENA_WEST)
+        .hold()
+        .talent(TalentSlot(3))
+        .talent(TalentSlot(7))
+        .refresh_hero(true, true);
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(1400))
+        .until_cast();
+    s.observe(morph)
+        .ability(Ab::WAVEFORM)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 + L25R -40% CD = 7.2s",
+            6950.ms()..=7250.ms(),
+        ));
+    s.advance(1.2.s());
+    // With L25 STR (83.2 -> +20.8 Ebb&Flow cast range) + 925 + 250 = ~1195u!
+    s.observe(morph).pos.assert_outside(ARENA_WEST, fx(1100));
+
+    s.hero(morph)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_octarine_core")
+        .item("item_kaya")
+        .refresh_hero(true, true);
+    let m_kaya = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(650))
+        .until_cast();
+    s.observe(morph)
+        .ability(Ab::WAVEFORM)
+        .cooldown
+        .assert_in(Interval::data(
+            "L25R + Octarine (-20%) = 5.76s",
+            5500.ms()..=5820.ms(),
+        ));
+    s.advance(750.ms());
+    s.observe_damage_since(m_kaya, foe)
+        .by_ability(Ab::WAVEFORM)
+        .assert_in(Interval::data("R4 Waveform + Kaya = 232.1", 230..=235));
+
+    // BKB: Waveform deals reduced Magical damage through BKB (300 * 0.30952 = 92.86)!
+    s.hero(morph).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(650))
+        .until_cast();
+    s.advance(750.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::WAVEFORM)
+        .assert_in(Interval::data("R4 Waveform + Kaya vs BKB = 92.9", 91..=95));
+
+    // Root disables Waveform (`ROOT_DISABLES`)!
+    s.hero(morph).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(rooter)
+        .cast_on(Ab::EARTHBIND, ARENA_WEST)
+        .until_effect(morph, Ef::EARTHBIND);
+    s.hero(morph)
+        .try_cast_on(Ab::WAVEFORM, arena_east(650))
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(morph)
+        .ability(Ab::WAVEFORM)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(morph).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Rooted Morphling did not Waveform", fx(0)..=fx(5)),
+    );
+}
+
+#[test]
+fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_bkb_and_disjoint() {
+    // Adaptive Strike (W): mana 40/50/60/70, CD 17/14/11/8s (-3s L20R `TalentSlot(5)` = 5s at R4),
+    // range 600/675/750/825, proj speed 1150 (disjointable), Magical:
+    //   damage_base = 50/70/90/110 + (0.5 .. 1.0/1.5/2.0/2.5) * AGI (ratio AGI/STR in [0.5, 1.5])
+    //   stun = 0.5 .. 1.4/1.8/2.2/2.6s, knockback = 50 .. 350 over 0.5s (ratio STR/AGI in [0.5, 1.5]).
+    // At L20 base: STR = 16 + 19*2.8 = 69.2, AGI = 33 + 19*4.2 = 112.8 -> AGI/STR = 1.63 >= 1.5!
+    //   Full-AGI multiplier at L20 base (no shifting needed!):
+    //   R1: (50 + 1.0*112) * 0.73 = 118.3..119.0
+    //   R2: (70 + 1.5*112) * 0.73 = 173.7..174.6
+    //   R3: (90 + 2.0*112) * 0.73 = 229.2..230.4
+    //   R4: (110 + 2.5*112) * 0.73 = 284.7..286.2
+    //   Stun at AGI/STR >= 1.5 is min = 0.5s; KB is min = 50u!
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(20)
+            .skills(&[(Ab::ADAPTIVE_STRIKE, 1), (Ab::ATTRIBUTE_SHIFT_AGI, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(450)
+            .item(ItemId::HEART)
+            .item(ItemId::LINKENS_SPHERE)
+            .item(ItemId::LOTUS_ORB)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+
+    // 1. Linken's Sphere blocks Adaptive Strike on impact!
+    let m_lk = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_lk, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_eq(0);
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(0.ms());
+    s.hero(foe)
+        .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
+    s.advance(100.ms());
+
+    // 2. Rank sweep R1..R4 at full-AGI ratio (AGI 112.8 / STR 69.2 = 1.63 >= 1.5):
+    //    mana 40/50/60/70, CD 17/14/11/8s, damage 118/174/230/285, min stun 0.5s, min KB 50u!
+    for (rank, mana_cost, cd_ms, lo, hi) in [
+        (1u8, 40, 17_000u64, 117, 121),
+        (2, 50, 14_000, 172, 177),
+        (3, 60, 11_000, 228, 233),
+        (4, 70, 8_000, 283, 289),
+    ] {
+        if rank > 1 {
+            s.hero(morph).learn(Ab::ADAPTIVE_STRIKE, 1);
+        }
+        s.hero(foe).at(arena_east(450)).hold();
+        s.hero(morph).refresh_hero(true, true);
+        s.set_mana(morph, 400);
+        let m = s.checkpoint();
+        s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+        s.observe(morph).mana.assert_in(Interval::data(
+            "Adaptive Strike mana cost 40/50/60/70",
+            (400 - mana_cost - 2)..=(400 - mana_cost + 5),
+        ));
+        s.observe(morph)
+            .ability(Ab::ADAPTIVE_STRIKE)
+            .cooldown
+            .assert_in(Interval::data(
+                "Adaptive Strike CD 17/14/11/8s",
+                (cd_ms - 250).ms()..=(cd_ms + 50).ms(),
+            ));
+        s.advance(600.ms());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::ADAPTIVE_STRIKE)
+            .assert_in(Interval::data(
+                "Adaptive Strike R1..R4 max-AGI dmg",
+                lo..=hi,
+            ));
+        if rank == 4 {
+            // L20 base STR/AGI = 69.2 / 112.8 = 0.613 -> share 0.113 -> KB = 50 + 34 = 84u (~east(534)),
+            // flight 0.39s + 0.5s KB = 0.89s; wait 1.0s total so KB completes cleanly;
+            // stun = 0.5 + 0.113 * 2.1 = 0.74s -> expires by 0.39 + 0.74 = 1.13s (< 1.3s)!
+            s.advance(400.ms());
+            s.observe(foe).pos.assert_within(
+                arena_east(534),
+                Interval::data("L20 base KB pushes ~84u east (450 -> 534)", fx(0)..=fx(20)),
+            );
+            s.advance(350.ms());
+            s.observe(foe).stunned.assert_false();
+        } else {
+            s.advance(1.0.s());
+        }
+    }
+
+    // 3. L20R (`TalentSlot(5)` -3s CD -> 5s at R4) + Lotus Orb reflection onto Morphling!
+    s.hero(foe).at(arena_east(450)).hold();
+    s.hero(morph).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    let m_ref = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.observe(morph)
+        .ability(Ab::ADAPTIVE_STRIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 + L20R -3s CD = 5.0s",
+            4750.ms()..=5050.ms(),
+        ));
+    s.advance(900.ms());
+    s.observe_damage_since(m_ref, morph)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_gt(0);
+
+    // 4. Full-STR shift (shift 60 pts -> STR ~129, AGI ~52 -> STR/AGI = 2.48 >= 1.5!):
+    //    R4 min damage = (110 + 0.5 * 52) * 0.73 = ~99, max stun = 2.6s, max KB = 350u!
+    s.advance(5.5.s()); // wait for Lotus Echo Shell to expire
+    s.hero(morph).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR);
+    s.advance(4.0.s()); // 4s * 16/s = 64 pts shifted -> STR ~133, AGI ~48.8 -> ratio 2.73 >= 1.5!
+    s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR);
+    s.advance(100.ms());
+    s.hero(foe).at(arena_east(450)).hold();
+    let m_str = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    // Proj flight 450/1150 = 0.39s -> lands ~0.4s: check stunned at +1.0s and +2.7s, gone at +3.3s!
+    s.advance(1.0.s());
+    s.observe_damage_since(m_str, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_in(Interval::data(
+            "Full-STR R4 min dmg: (110 + 0.5*49)*0.73 = ~98",
+            92..=104,
+        ));
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).pos.assert_within(
+        arena_east(800),
+        Interval::data("Full-STR max KB pushes 350u (450 -> 800)", fx(0)..=fx(25)),
+    );
+    s.advance(1.7.s());
+    s.observe(foe).stunned.assert_true();
+    s.advance(600.ms());
+    s.observe(foe).stunned.assert_false();
+
+    // 5. Status Resistance (S&Y 16% -> 2.6 * 0.84 = 2.184s): stunned at +1.9s, gone at +2.45s!
+    s.hero(foe)
+        .item("item_sange_and_yasha")
+        .at(arena_east(450))
+        .hold();
+    s.hero(morph).refresh_hero(true, true);
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(2.2.s()); // 0.39s flight + 1.81s stun -> still stunned
+    s.observe(foe).stunned.assert_true();
+    s.advance(550.ms()); // 2.36s after hit > 2.18s -> stun ended!
+    s.observe(foe).stunned.assert_false();
+
+    // 6. BKB: blocks knockback & keeps stun dormant while dealing reduced Magical damage!
+    s.hero(foe).at(arena_east(450)).hold();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(morph).refresh_hero(true, true);
+    let m_bkb = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(700.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe(foe).pos.assert_within(
+        arena_east(450),
+        Interval::data("BKB blocks Adaptive Strike knockback", fx(0)..=fx(5)),
+    );
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_in(Interval::data(
+            "Adaptive Strike vs BKB: ~134 * 0.292 = ~39",
+            36..=43,
+        ));
+
+    // 7. Disjoint via Blink Dagger mid-flight -> 0 damage, not stunned!
+    s.advance(9.2.s());
+    s.hero(foe)
+        .at(arena_east(550))
+        .hold()
+        .item(ItemId::BLINK_DAGGER)
+        .refresh_hero(true, true);
+    s.hero(morph).refresh_hero(true, true);
+    let m_disj = s.checkpoint();
+    s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();
+    s.advance(150.ms());
+    s.hero(foe)
+        .use_item_on(ItemId::BLINK_DAGGER, arena_east(1300))
+        .until_cast();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_disj, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_eq(0);
+    s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Waveform divides width (200) by 2 (radius 100 vs 200), missing y=240 with Gleipnir"]
+fn morphling_waveform_gleipnir_aoe_widens_hit_radius() {
+    // Live Dota 7029 PASS: Waveform `width = 200` is a 200u radius (`affected_by_aoe_increase = 1`);
+    // foe at offset(350, 240) misses without Gleipnir (control: 0 dmg) and is hit for 219 WITH Gleipnir (+60 -> 260u).
+    // dotaoss FAIL: `cast_waveform` halves `width` (`radius = lv_aoe / 2 = 100`, +Gleipnir `130`), dealing 0 at y=240.
+    let (mut s, [morph, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(7)
+            .skills(&[(Ab::WAVEFORM, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .offset(350, 240)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control at y=240: missed without Gleipnir (width 200 -> 200 + 24 = 224 < 240)!
+    let m0 = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(650))
+        .until_cast();
+    s.advance(750.ms());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::WAVEFORM)
+        .assert_eq(0);
+
+    // With Gleipnir (+60 AoE): hits at y=240!
+    s.hero(morph)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(650))
+        .until_cast();
+    s.advance(750.ms());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::WAVEFORM)
+        .assert_in(Interval::data(
+            "Gleipnir widens Waveform to hit y=240 = 219",
+            218..=221,
+        ));
+}
