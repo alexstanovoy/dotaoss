@@ -1,0 +1,182 @@
+//! Exhaustive per-property causal E2E tests for Drow Ranger (`npc_dota_hero_drow_ranger`,
+//! Dota 7.42a build 7029).
+//!
+//! Every scenario runs strictly through protocol orders + `dotaoss_proto::Cheat` via `dotaoss_testkit`
+//! and uses `s.observe(...)` / `s.observe_damage_since(...)` so every assertion exports cleanly to
+//! VScript (`DOTAOSS_EXPORT_VSCRIPT=...`) and is cross-verified against live Dota 2 build 7029.
+
+mod frost_arrows;
+mod glacier_marksmanship;
+mod gust;
+mod multishot;
+
+use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
+
+pub(super) const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
+}
+
+/// Passive 1v1 arena: Radiant Drow Ranger at `ARENA_WEST` vs Dire Sven at `east(dx)`.
+/// L1 Sven has 3.0 exact armor (0 + 18/6), 680 HP, 27% MR (16 INT), no armor-to-STR innate.
+pub(super) fn drow_passive_vs_sven(
+    lvl: u8,
+    skills: &[(Ab, u8)],
+    dx: i32,
+) -> (TestServer, [SeatHandle; 2]) {
+    let mut d = Seat::rad(HeroId::DROW_RANGER);
+    if lvl > 1 {
+        d = d.level(lvl);
+    }
+    if !skills.is_empty() {
+        d = d.skills(skills);
+    }
+    TestServer::arena([d, Seat::dire(HeroId::SVEN).east(dx)])
+        .passive()
+        .build()
+}
+
+// =============================================================================
+// Section A: Base Stats, Level Growth, Precision Aura Innate, L15R +75 Range
+// =============================================================================
+
+#[test]
+fn drow_ranger_base_stats_precision_aura_innate_ally_aura_break_and_l15r_range() {
+    // L1 Drow Ranger (Dota 7.42a build 7029):
+    // AGI primary: STR 16 (+1.9), AGI 24 (+2.8), INT 15 (+1.7), base armor 0, MS 310, range 625.
+    // Attack damage base 27..34 (avg 30.5).
+    // Precision Aura innate (`drow_ranger_trueshot`): 10 + hero_level % AGI -> 11% at L1.
+    // L1 AGI = 24 + floor(24 * 0.11) = 26 -> HP = 520, Mana = 255, attack_damage = 30.5 + 26 = 56..57.
+    let (mut s, [drow, ally_sniper, ally_sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER),
+        Seat::rad(HeroId::SNIPER).east(500),
+        Seat::rad(HeroId::SVEN).east(-300),
+        Seat::dire(HeroId::PUDGE).east(1400),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.observe(drow).max_hp.assert_eq(520);
+    s.observe(drow).max_mana.assert_eq(255);
+    s.observe(drow).move_speed.assert_eq(fx(310));
+    s.observe(drow).attack_damage.assert_in(Interval::data(
+        "L1 Drow + Precision Aura (+2 AGI) avg dmg",
+        56..=57,
+    ));
+
+    // Melee ally Sven L1 base attack damage = 65 (must stay unchanged by Precision Aura!).
+    s.observe(ally_sven).attack_damage.assert_eq(65);
+
+    // Butterfly (+35 AGI in 7.42a -> 59 base AGI -> +floor(59 * 0.11) = +6 -> 65 AGI, +25 bonus dmg -> 119..121)!
+    s.hero(drow).item(ItemId::BUTTERFLY);
+    s.advance(200.ms());
+    s.observe(drow).attack_damage.assert_in(Interval::data(
+        "L1 Drow + Butterfly (+35 AGI, +25 dmg) + Precision Aura",
+        118..=121,
+    ));
+
+    // Level Drow to L15 (+14*2.8 = 63 base AGI + 35 Bfly = 98 AGI; Precision Aura 25% -> +24 self AGI = 122 AGI;
+    // avg dmg = 30.5 + 122 + 25 = 176..178; ranged ally Sniper gets 50% = +12 AGI!).
+    s.hero(drow).level(15);
+    s.advance(300.ms());
+    s.observe(drow).attack_damage.assert_in(Interval::data(
+        "L15 Drow + Bfly + 25% Precision Aura dmg",
+        176..=179,
+    ));
+    // L1 Sniper base avg dmg is 43; +11..12 Precision Aura AGI -> 54..55!
+    s.observe(ally_sniper)
+        .attack_damage
+        .assert_in(Interval::data(
+            "Ranged ally Sniper gets 50% of Drow Precision Aura (~54 dmg)",
+            53..=55,
+        ));
+    // Melee ally Sven gets +0 AGI!
+    s.observe(ally_sven).attack_damage.assert_eq(65);
+
+    // Move ranged ally Sniper outside 1200u (east(1260) — clear of Pudge at east(1400)) -> loses Precision Aura!
+    s.hero(ally_sniper).at(arena_east(1260));
+    s.advance(700.ms());
+    s.observe(ally_sniper).attack_damage.assert_eq(43);
+
+    // Bring Sniper back inside 1200u -> regains Precision Aura; Break suppresses it for BOTH Drow and Sniper!
+    s.hero(ally_sniper).at(arena_east(500));
+    s.advance(300.ms());
+    s.observe(ally_sniper)
+        .attack_damage
+        .assert_in(Interval::data(
+            "Sniper back in 1200u regains Precision Aura (~54 dmg)",
+            53..=55,
+        ));
+    s.hero(drow).break_passives(2.s());
+    s.advance(700.ms());
+    s.observe(drow).attack_damage.assert_in(Interval::data(
+        "L15 Drow Broken drops +24 Precision Aura AGI (~153)",
+        152..=155,
+    ));
+    s.observe(ally_sniper).attack_damage.assert_eq(43);
+
+    // Wait for Break to end, then verify L15R TalentSlot(3) (+75 attack range: 625 -> 700) behaviorally:
+    // Enemy at east(710) is outside 625 + 48 hull = 673 (Drow must walk east >25u) before L15R,
+    // and inside 700 + 48 = 748 (Drow attacks from ARENA_WEST without moving) after L15R!
+    s.advance(1.6.s());
+    s.hero(foe).at(arena_east(710)).item(ItemId::HEART);
+    s.advance(100.ms());
+    s.hero(drow).attack(foe);
+    s.advance(0.6.s());
+    s.hero(drow).hold();
+    s.observe(drow).pos.assert_outside(ARENA_WEST, fx(25));
+
+    s.hero(drow).at(ARENA_WEST).talent(TalentSlot(3));
+    s.advance(200.ms());
+    let m_rng = s.checkpoint();
+    s.hero(drow).attack(foe).until_hit_on(foe);
+    s.hero(drow).hold();
+    s.observe(drow).pos.assert_eq(ARENA_WEST);
+    s.observe_damage_since(m_rng, foe).assert_in(Interval::data(
+        "L15R 700-range attack hits target at 710u",
+        100..=260,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Precision Aura innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
+fn drow_ranger_precision_aura_innate_level_is_1() {
+    // Control: L1 Drow has Precision Aura +2 AGI active in both engines (avg damage 56..=57).
+    // Live Dota 7029 reports innate `drow_ranger_trueshot` level == 1; dotaoss reports 0.
+    let (mut s, [drow, _sven]) = drow_passive_vs_sven(1, &[], 500);
+    s.advance(200.ms());
+    s.observe(drow).attack_damage.assert_in(Interval::data(
+        "L1 Drow Precision Aura active control",
+        56..=57,
+    ));
+    s.observe(drow)
+        .ability(Ab::PRECISION_AURA)
+        .level
+        .assert_eq(1);
+}
+
+#[test]
+#[ignore = "pv3 RED: Precision Aura radius (1200) is widened by Gleipnir in dotaoss but NOT in live Dota 7029 (live Dota 7029: 43 dmg, dotaoss: 52 dmg)"]
+fn drow_ranger_precision_aura_not_widened_by_gleipnir() {
+    // Control: ranged ally Sniper at 1235u east of L18 Drow without Gleipnir has base 43 dmg (outside 1200u).
+    // With Gleipnir (+60 AoE): despite KV `affected_by_aoe_increase = 1`, live Dota 7029 does NOT widen
+    // Precision Aura radius (Sniper stays 43 dmg); dotaoss widens via `allies_in_radius` (Sniper jumps to 52 dmg).
+    let (mut s, [drow, ally_sniper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(18)
+            .at(arena_east(-350)),
+        Seat::rad(HeroId::SNIPER).at(arena_east(885)), // exact 1235u east!
+        Seat::dire(HeroId::PUDGE).at(arena_east(1400)),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    s.observe(ally_sniper).attack_damage.assert_eq(43);
+
+    s.hero(drow).item("item_gungir");
+    s.advance(1.s());
+    s.observe(ally_sniper).attack_damage.assert_eq(43);
+}
