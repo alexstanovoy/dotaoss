@@ -6,8 +6,8 @@ use dotaoss_lua::{
     native::{NativeConfig, NativeTeam, refeed_team},
 };
 use dotaoss_proto::{
-    AbilityId, EventKind, HeroId, ItemId, LobbySlot, MapId, Order, ReplayHeader, ReplayRecord,
-    Role, ServerMsg, SlotId, Team,
+    AbilityId, EventKind, HeroId, ItemId, LobbySlot, MapId, Order, REPLAY_PREAMBLE_MAGIC,
+    ReplayRecord, Role, ServerMsg, SlotId, Team, encode_preamble,
 };
 
 const MAP: MapId = MapId(0);
@@ -345,10 +345,10 @@ fn observe_opening(
     let mut expected = [vec![], vec![]];
     let mut observed = Observed::default();
     for tape in &mut tapes {
-        record(
-            tape,
-            &ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT)),
-        );
+        tape.extend_from_slice(&encode_preamble(
+            REPLAY_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ));
     }
     for frame in 0..=LAST_FRAME {
         fold_streams(&mut sessions, &mut tapes, streams.drain(..), &mut observed);
@@ -557,13 +557,8 @@ fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refee
         same_heroes: lobby.same_heroes,
         heroes: lobby.heroes,
         pick: lobby.pick,
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     };
-    let mut tape = Vec::new();
-    record(
-        &mut tape,
-        &ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT)),
-    );
+    let mut tape = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for _ in 0..2 {
         record(&mut tape, &ReplayRecord::Msg(frame.clone()));
     }

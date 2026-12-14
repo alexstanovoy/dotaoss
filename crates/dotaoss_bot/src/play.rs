@@ -68,9 +68,7 @@ pub fn drive<T: Transport>(
     let mut commands = Commands::for_seats(&seats).map_err(io::Error::other)?;
     let mut recording = recording.map(Recording::new);
     if let Some(writer) = recording.as_mut() {
-        writer.record(&dotaoss_proto::ReplayRecord::Header(
-            dotaoss_proto::ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT),
-        ))?;
+        writer.write_preamble()?;
         for frame in draft_frames {
             writer.record(&dotaoss_proto::ReplayRecord::Msg(frame.clone()))?;
         }
@@ -310,6 +308,22 @@ impl<'a> Recording<'a> {
             max_frames: MAX_RECORDING_FRAMES,
         }
     }
+    fn write_preamble(&mut self) -> io::Result<()> {
+        let preamble = dotaoss_proto::encode_preamble(
+            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        );
+        let bytes = self
+            .bytes
+            .checked_add(preamble.len() as u64)
+            .filter(|&bytes| bytes <= self.max_bytes)
+            .ok_or_else(|| {
+                io::Error::other("recording byte cap reached; recording was not published")
+            })?;
+        self.writer.write_all(&preamble)?;
+        self.bytes = bytes;
+        Ok(())
+    }
     fn record(&mut self, record: &dotaoss_proto::ReplayRecord) -> io::Result<()> {
         if self.frames >= self.max_frames {
             return Err(io::Error::other(
@@ -335,9 +349,7 @@ mod recording_tests {
     use super::*;
     #[test]
     fn recording_limits_stop_before_writing_an_excess_frame_or_byte() {
-        let record = dotaoss_proto::ReplayRecord::Header(dotaoss_proto::ReplayHeader::new(
-            dotaoss_core::WIRE_FINGERPRINT,
-        ));
+        let record = dotaoss_proto::ReplayRecord::Msg(ServerMsg::Ping);
         for byte_cap in [false, true] {
             let mut bytes = Vec::new();
             let size = {
@@ -406,7 +418,7 @@ mod recording_tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,

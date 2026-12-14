@@ -1,5 +1,7 @@
 use crate::session::tests::{test_match_info, view_at};
-use dotaoss_proto::{ReplayHeader, ReplayRecord, ServerMsg, WorldView, encode_frame_to_vec};
+use dotaoss_proto::{
+    REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, WorldView, encode_frame_to_vec, encode_preamble,
+};
 use dotaoss_replay::reader::{ReplayPlayer, ReplayStatus};
 
 fn match_start() -> ReplayRecord {
@@ -22,11 +24,11 @@ fn snapshot(tick: u32) -> ReplayRecord {
 }
 
 fn wire(records: impl IntoIterator<Item = ReplayRecord>) -> Vec<u8> {
-    let header = ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT));
-    std::iter::once(header)
-        .chain(records)
-        .flat_map(|record| encode_frame_to_vec(&record).unwrap())
-        .collect()
+    let mut out = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    for record in records {
+        out.extend(encode_frame_to_vec(&record).unwrap());
+    }
+    out
 }
 
 #[test]

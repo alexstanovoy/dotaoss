@@ -750,7 +750,7 @@ mod tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: true,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,
@@ -940,7 +940,7 @@ mod tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_core::rules_for(MapId(0), RulePreset::SoloMid),
         };
         let total_cells = rules::GRID_CELLS * rules::GRID_CELLS;

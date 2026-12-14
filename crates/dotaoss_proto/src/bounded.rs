@@ -543,7 +543,7 @@ mod tests {
     use crate::{
         CodecError, EffectId, EntityId, EventKind, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS,
         MAX_DECODED_BYTES, MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN, MAX_SKIPPED_TICKS, ServerMsg,
-        SkippedTick, SlotId, Team, WIRE_VERSION, WorldView, decode_payload, encode_frame_to_vec,
+        SkippedTick, SlotId, Team, WorldView, decode_payload, encode_frame_to_vec,
     };
 
     #[test]
@@ -699,8 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn w1_wire_version_and_appended_effect_ids_match_contract() {
-        assert_eq!(WIRE_VERSION, 10);
+    fn appended_effect_ids_match_contract() {
         assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1071));
         assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
     }

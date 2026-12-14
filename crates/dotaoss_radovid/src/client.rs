@@ -450,7 +450,7 @@ impl Client {
         };
         known
             .iter()
-            .filter(|r| r.game == GAME && dotaoss_core::admits_wire(r.game_fingerprint))
+            .filter(|r| r.game == GAME && r.game_fingerprint == crate::fingerprint())
     }
 
     /// The account, once logged in.

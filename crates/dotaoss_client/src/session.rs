@@ -348,10 +348,6 @@ impl ClientSession {
             ServerMsg::Scenery { .. } => {
                 Err(SessionError::Stream("server sent Scenery after MatchStart").into())
             }
-            ServerMsg::WireMismatch { server_fingerprint } => Err(SessionError::WireMismatch {
-                server: server_fingerprint,
-            }
-            .into()),
             ServerMsg::Refused { reason } => Err(SessionError::Refused(reason).into()),
             ServerMsg::LobbyState {
                 ref slots,
@@ -1312,7 +1308,7 @@ pub(crate) mod tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,

@@ -337,7 +337,10 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
 
     let meta = decode(&meta_file).expect("a file");
     assert!(meta.complete && meta.skipped == 0);
-    assert_eq!(meta.header.wire_fingerprint, dotaoss_core::WIRE_FINGERPRINT);
+    assert_eq!(
+        meta.header.wire_fingerprint,
+        dotaoss_core::BUILD_FINGERPRINT
+    );
     assert_eq!(
         meta.header.rules_version, 0,
         "the frozen legacy field is reserved"
@@ -345,7 +348,7 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     assert_eq!(
         meta.records.first(),
         Some(&MetaRecord::RulesIdentity {
-            identity: dotaoss_core::RULES_IDENTITY
+            identity: dotaoss_core::BUILD_FINGERPRINT
         })
     );
     let over = records

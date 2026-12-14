@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_proto::{
-    HeroId, MapId, MatchInfo, Pick, PlayerView, ReplayHeader, ReplayRecord, ServerMsg, SlotId,
-    Team, TickMode, Vec2, WorldView, encode_frame_to_vec,
+    HeroId, MapId, MatchInfo, Pick, PlayerView, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg,
+    SlotId, Team, TickMode, Vec2, WorldView, encode_frame_to_vec, encode_preamble,
 };
 
 pub fn match_start(tick_rate: u16) -> ReplayRecord {
@@ -28,7 +28,7 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 900,
                 shop_range: 0,
@@ -90,11 +90,9 @@ pub fn frames(records: &[ReplayRecord]) -> Vec<u8> {
         .collect()
 }
 
-/// This build's header, framed: what a replay file starts with.
+/// This build's raw 40-byte preamble: what a replay file starts with.
 pub fn header() -> Vec<u8> {
-    frames(&[ReplayRecord::Header(ReplayHeader::new(
-        dotaoss_core::WIRE_FINGERPRINT,
-    ))])
+    encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec()
 }
 
 /// A replay file of the records: this build's header, then the records.
@@ -149,8 +147,7 @@ pub fn message(record: ReplayRecord) -> ServerMsg {
         ReplayRecord::Msg(message) => message,
         ReplayRecord::Orders { tick, orders } => ServerMsg::Orders { tick, orders },
         ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
-        ReplayRecord::Header(_)
-        | ReplayRecord::Leave { .. }
+        ReplayRecord::Leave { .. }
         | ReplayRecord::SeatName { .. }
         | ReplayRecord::Camera { .. }
         | ReplayRecord::Keyframe { .. }

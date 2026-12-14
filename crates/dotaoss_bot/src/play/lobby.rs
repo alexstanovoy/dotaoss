@@ -411,10 +411,6 @@ impl<'a> LiveDraft<'a> {
                 heroes: lobby.heroes.clone(),
                 same_heroes: lobby.same_heroes,
                 pick: lobby.pick.clone(),
-                catalogue: lobby
-                    .catalogue
-                    .unwrap_or(dotaoss_core::Catalogue::FULL)
-                    .prefix(),
             });
         }
         self.frames += 1;
@@ -517,7 +513,6 @@ mod tests {
             heroes,
             same_heroes: false,
             pick,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
         }
     }
 
@@ -537,7 +532,7 @@ mod tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,

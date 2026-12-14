@@ -3,7 +3,7 @@
 use std::io::Result;
 
 use dotaoss_client::{
-    DEFAULT_IO_TIMEOUT, Endpoint, Link, Net, Redial, Seated, greet_on, join_on_with_version,
+    DEFAULT_IO_TIMEOUT, Endpoint, Link, Net, Redial, Seated, greet, join_with_agent,
 };
 use dotaoss_proto::{HeroId, Role};
 use radovid_client::proto::Handoff;
@@ -47,9 +47,8 @@ pub fn connect_net(handoff: &Handoff, tls: &Tls) -> Result<Net> {
 /// reconnect: the server gives the seat back to the ticket's holder.
 pub fn take_seat(handoff: &Handoff, hero: HeroId, tls: &Tls) -> Result<(Link, Seated)> {
     let mut link = connect(handoff, tls)?;
-    let seated = join_on_with_version(
+    let seated = join_with_agent(
         &mut link,
-        handoff.game_fingerprint,
         &seat_name(handoff)?,
         own_seat(handoff).and_then(|seat| seat.version.as_deref()),
         hero,
@@ -63,9 +62,8 @@ pub fn take_seat(handoff: &Handoff, hero: HeroId, tls: &Tls) -> Result<(Link, Se
 /// spectator does.
 pub fn spectate(handoff: &Handoff, tls: &Tls) -> Result<Link> {
     let mut link = connect(handoff, tls)?;
-    greet_on(
+    greet(
         &mut link,
-        handoff.game_fingerprint,
         Role::Spectator,
         &seat_name(handoff)?,
         Some(seat_key(handoff)),

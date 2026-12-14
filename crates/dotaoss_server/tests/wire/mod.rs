@@ -232,7 +232,8 @@ mod adapter {
         }
     }
 
-    /// Client to server: every frame as one binary message.
+    /// Client to server: first the raw 40-byte build preamble, then every frame
+    /// as one binary message.
     async fn up<S>(
         mut from: OwnedReadHalf,
         mut to: SplitSink<WebSocketStream<S>, Message>,
@@ -240,6 +241,27 @@ mod adapter {
     ) where
         S: AsyncRead + AsyncWrite + Unpin,
     {
+        let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+        let mut got = 0usize;
+        while got < preamble.len() {
+            match from.read(&mut preamble[got..]).await {
+                Ok(0) if !ends.aborted() => {
+                    if let Err(err) = to.close().await {
+                        eprintln!("test ws bridge: close failed: {err}");
+                    }
+                    return;
+                }
+                Ok(n) if n > 0 => got += n,
+                _ => return ends.abort(),
+            }
+        }
+        if to
+            .send(Message::Binary(preamble.to_vec().into()))
+            .await
+            .is_err()
+        {
+            return ends.abort();
+        }
         let mut frames = FrameReader::new();
         let mut buf = vec![0u8; 16 * 1024];
         loop {

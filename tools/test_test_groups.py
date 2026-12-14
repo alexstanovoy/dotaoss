@@ -70,7 +70,6 @@ class Routing(unittest.TestCase):
     def test_the_world_runs_server_groups_and_consumers_with_real_matches(self):
         expected = {g.name for g in GROUPS if g.name.startswith(("game_", "server_"))} | {
             "radovid",
-            "admitted_builds",
             "import_items",
             "lua",
             "gym",
@@ -1095,8 +1094,8 @@ class FastIterationTest(unittest.TestCase):
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["core"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["game_combat"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_matches"]))
+        self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_transport"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["radovid"]))
-        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_transport"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_profile"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["game_determinism"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["import_items"]))

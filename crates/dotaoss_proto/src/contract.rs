@@ -706,53 +706,24 @@
 //! library refuses to announce another name, and the server refuses a seat
 //! reservation under one.
 //!
-//! # Wire fingerprint
+//! # Build identity and handshake
 //!
-//! A client sends its build's wire fingerprint in its
-//! [`ClientMsg::Hello`](crate::ClientMsg::Hello): `dotaoss_core::WIRE_FINGERPRINT`,
-//! which folds two numbers into one. The
-//! [`REGISTRY_DIGEST`](crate::REGISTRY_DIGEST) names the wire layout;
-//! `dotaoss_core::RULES_IDENTITY` is derived at build time from the simulation's
-//! module tree: shared rule and math helpers, world systems, validation,
-//! visibility and committed map inputs. Comments, layout and test-only
-//! modules do not count; item data uses catalogue prefix agreement. No
-//! author increments a number or renews a source pin. A build may admit the wires of
-//! earlier builds whose rules it plays unchanged for the items they hold
-//! (`dotaoss_core::ADMITTED_WIRES`, `dotaoss_core::admits_wire`; each backed by a corpus of that
-//! build's replays this build plays alike): their clients, servers and replays meet it on the
-//! shared catalogue. A client speaks such a server's wire, and says that build's items: the
-//! wire a matchmaker's handoff names, or the one a server's [`ServerMsg::WireMismatch`] names,
-//! on a fresh connection. A server built with a fingerprint it does not admit
-//! answers [`ServerMsg::WireMismatch`] with its own and closes the
-//! connection, before anything else could be misread: a server whose
-//! balance moved (a new patch's numbers, a changed table) and a client
-//! built before it part at the hello instead of the client failing in
-//! mid-match on an order its stale rules thought legal.
+//! Before any postcard message is decoded, both peers on a connection exchange
+//! a raw 40-byte preamble: [`WIRE_PREAMBLE_MAGIC`](crate::WIRE_PREAMBLE_MAGIC)
+//! (`b"DOTAOSS1"`) followed by the 32-byte `dotaoss_core::BUILD_ID`
+//! (SHA-256 of the wire layout snapshot, protocol limits, and canonical
+//! simulation sources). On a mismatch both peers close immediately and report
+//! the two builds' 12-hex prefixes without decoding any postcard frame.
 //!
-//! # Catalogue
+//! Once the build preambles match, the client sends [`ClientMsg::Hello`](crate::ClientMsg::Hello)
+//! and the server responds with [`ServerMsg::Welcome`](crate::ServerMsg::Welcome)
+//! (including a server-minted [`SeatKey`](crate::SeatKey) in `rejoin` for
+//! reclaiming the seat on reconnect) or [`ServerMsg::Refused`].
 //!
-//! Items are not part of the fingerprint: adding one leaves old clients and
-//! old replays working. Right after its hello a client says which items it
-//! was built with, as [`ClientMsg::Catalogue`](crate::ClientMsg::Catalogue):
-//! the first so many item ids and a digest of what they are
-//! ([`CataloguePrefix`](crate::CataloguePrefix)). The server refuses one whose
-//! items differ from its own ([`RejectReason::CatalogueMismatch`](crate::RejectReason::CatalogueMismatch)),
-//! and plays the match on the shortest prefix its seats hold, told in
-//! [`MatchInfo::catalogue`](crate::MatchInfo::catalogue): no item past it is
-//! sold, held or told, so the match is the one a build of that prefix plays.
-//! A spectator or a seat coming back must hold at least the match's. A
-//! replay's match start carries the same prefix, and a player of a longer
-//! catalogue that agrees on it plays the replay; a changed number of an item
-//! already in a catalogue changes its digest, and is refused as any other
-//! build is.
-//!
-//! The registries only grow, but postcard reads by position: a build reads
-//! only what a build of its own fingerprint wrote. So what builds of
-//! different wires must still read of each other never grows: the hello with
-//! its [`Role`](crate::Role), the refusal, and a replay's
-//! [`ReplayHeader`](crate::ReplayHeader). A replay starts with that header,
-//! which names the fingerprint it was recorded with, and a player refuses a
-//! replay of another one up front, naming both fingerprints.
+//! Replay files begin with the same raw 40-byte structure using
+//! [`REPLAY_PREAMBLE_MAGIC`](crate::REPLAY_PREAMBLE_MAGIC) (`b"DOTAOSSR"`)
+//! before the Zstandard stream (or plain frames), and are played only by the
+//! exact build that recorded them.
 //!
 //! # Compression
 //!
@@ -837,7 +808,6 @@
 //!
 //! [`ServerMsg::Snapshot`]: crate::ServerMsg::Snapshot
 //! [`ServerMsg::Events`]: crate::ServerMsg::Events
-//! [`ServerMsg::WireMismatch`]: crate::ServerMsg::WireMismatch
 //! [`ServerMsg::Ping`]: crate::ServerMsg::Ping
 //! [`ServerMsg::Refused`]: crate::ServerMsg::Refused
 //! [`ServerMsg::Compressed`]: crate::ServerMsg::Compressed

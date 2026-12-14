@@ -16,9 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, EventKind, FrameReader, HeroId, Line, Order, RejectReason,
-    ReplayHeader, ReplayRecord, Role, ServerMsg, SlotId, Target, Team, Vec2, WorldView,
-    encode_frame_to_vec,
+    Audience, Body, ClientMsg, EventKind, FrameReader, HeroId, Line, Order, PREAMBLE_LEN,
+    RejectReason, ReplayRecord, Role, ServerMsg, SlotId, Target, Team, Vec2, WIRE_PREAMBLE_MAGIC,
+    WorldView, check_preamble, encode_frame_to_vec, encode_preamble,
 };
 
 use crate::game::OrderDelay;
@@ -40,18 +40,55 @@ struct TestClient {
 
 /// What a test client has read and not yet taken: frames off the socket,
 /// compressed parts unpacked as a client library does.
-#[derive(Default)]
 struct Inbox {
+    preamble_buf: [u8; PREAMBLE_LEN],
+    preamble_len: usize,
+    preamble_ok: bool,
     frames: FrameReader,
     unpacker: dotaoss_wire::Unpacker,
 }
 
+impl Default for Inbox {
+    fn default() -> Self {
+        Self {
+            preamble_buf: [0; PREAMBLE_LEN],
+            preamble_len: 0,
+            preamble_ok: false,
+            frames: FrameReader::new(),
+            unpacker: dotaoss_wire::Unpacker::new(),
+        }
+    }
+}
+
 impl Inbox {
     fn push(&mut self, bytes: &[u8]) {
-        self.frames.push(bytes);
+        if self.preamble_ok {
+            self.frames.push(bytes);
+            return;
+        }
+        let need = PREAMBLE_LEN - self.preamble_len;
+        let take = need.min(bytes.len());
+        self.preamble_buf[self.preamble_len..self.preamble_len + take]
+            .copy_from_slice(&bytes[..take]);
+        self.preamble_len += take;
+        if self.preamble_len == PREAMBLE_LEN {
+            check_preamble(
+                &self.preamble_buf,
+                WIRE_PREAMBLE_MAGIC,
+                dotaoss_core::BUILD_ID,
+            )
+            .expect("valid server build preamble");
+            self.preamble_ok = true;
+            if take < bytes.len() {
+                self.frames.push(&bytes[take..]);
+            }
+        }
     }
 
     fn next_message(&mut self) -> Result<Option<ServerMsg>, dotaoss_proto::CodecError> {
+        if !self.preamble_ok {
+            return Ok(None);
+        }
         loop {
             if let Some(msg) = self.unpacker.next_message()? {
                 return Ok(Some(msg));
@@ -67,15 +104,24 @@ impl Inbox {
 }
 
 impl TestClient {
-    fn connect(addr: impl std::net::ToSocketAddrs) -> TestClient {
-        let stream = TcpStream::connect(addr).expect("connect");
+    fn from_stream(mut stream: TcpStream) -> TestClient {
         stream
             .set_read_timeout(Some(HANG_GUARD))
             .expect("set timeout");
+        stream
+            .write_all(&encode_preamble(
+                WIRE_PREAMBLE_MAGIC,
+                dotaoss_core::BUILD_ID,
+            ))
+            .expect("send build preamble");
         TestClient {
             stream,
             reader: Inbox::default(),
         }
+    }
+
+    fn connect(addr: impl std::net::ToSocketAddrs) -> TestClient {
+        Self::from_stream(TcpStream::connect(addr).expect("connect"))
     }
 
     fn send(&mut self, msg: &ClientMsg) {
@@ -358,12 +404,7 @@ fn join_as_bot(addr: std::net::SocketAddr, name: &str) -> (TestClient, Option<Sl
 
 /// Says Hello as a bot on `client`, picks and readies.
 fn hello_as_bot(mut client: TestClient, name: &str) -> (TestClient, Option<SlotId>) {
-    client.send(&ClientMsg::hello(
-        Role::Bot,
-        name,
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    client.send(&ClientMsg::hello(Role::Bot, name, None));
     let slot = client.recv_until(|msg| match msg {
         ServerMsg::Welcome { slot, .. } => Some(slot),
         _ => None,
@@ -448,63 +489,86 @@ fn match_start_picks(msg: ServerMsg) -> Option<usize> {
     }
 }
 
-/// A client of other registries, or of the same registries and other rules
-/// (a balance change), is refused before it could misread anything.
-/// A client of an earlier build whose wire this one admits ([`dotaoss_core::ADMITTED_WIRES`]: its
-/// rules unchanged for every item it holds) is greeted and seated as one of this build's: each wire
-/// it admits, none when it admits none. Other wires are refused
-/// (`a_client_built_with_another_wire_or_other_rules_is_told_so_and_takes_no_seat`).
+/// A client whose raw 40-byte preamble carries a different build ID or bad
+/// magic receives the server's own 40-byte build preamble, is closed before
+/// any postcard frame is decoded, and holds no seat.
 #[test]
-fn a_client_of_an_admitted_earlier_wire_takes_a_seat() {
-    for earlier in dotaoss_core::ADMITTED_WIRES
-        .iter()
-        .map(|admitted| admitted.wire)
-    {
-        assert_ne!(earlier, dotaoss_core::WIRE_FINGERPRINT);
-        let addr = start_server(realtime(5));
-        let mut client = TestClient::connect(addr);
-        client.send(&ClientMsg::hello(Role::Bot, "earlier", None, earlier));
-        let slot = client.recv_until(|msg| match msg {
-            ServerMsg::Welcome { slot, .. } => Some(slot),
-            ServerMsg::WireMismatch { .. } => panic!("an admitted wire is refused"),
-            _ => None,
-        });
-        assert_eq!(slot, Some(SlotId(0)));
-    }
-}
-
-#[test]
-fn a_client_built_with_another_wire_or_other_rules_is_told_so_and_takes_no_seat() {
-    use dotaoss_core::WIRE_FINGERPRINT;
-    // The previous counter-based build, with this registry's wire layout.
-    let other_rules = dotaoss_proto::fnv1a(&[
-        &dotaoss_proto::REGISTRY_DIGEST.to_le_bytes(),
-        &97_u32.to_le_bytes(),
-    ]);
+fn a_client_built_with_another_build_is_closed_at_the_preamble_and_takes_no_seat() {
     let addr = start_server(realtime(5));
-    for theirs in [!WIRE_FINGERPRINT, other_rules, 0x45cf_2104_c342_88aa] {
-        let mut stranger = TestClient::connect(addr);
-        stranger.send(&ClientMsg::Hello {
-            role: Role::Bot,
-            name: "stranger".to_string(),
-            key: None,
-            wire_fingerprint: theirs,
-        });
-        assert_eq!(
-            stranger.recv(),
-            ServerMsg::WireMismatch {
-                server_fingerprint: WIRE_FINGERPRINT
-            }
-        );
-        let mut rest = Vec::new();
+    let expected = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID);
+    let mut wrong_build = dotaoss_core::BUILD_ID;
+    wrong_build[0] ^= 1;
+    let inverted = dotaoss_core::BUILD_ID.map(|byte| !byte);
+    for theirs in [
+        encode_preamble(WIRE_PREAMBLE_MAGIC, wrong_build),
+        encode_preamble(WIRE_PREAMBLE_MAGIC, inverted),
+        encode_preamble(*b"BADMAGIC", dotaoss_core::BUILD_ID),
+    ] {
+        let mut stranger = TcpStream::connect(addr).expect("connect");
         stranger
-            .stream
-            .read_to_end(&mut rest)
+            .set_read_timeout(Some(HANG_GUARD))
+            .expect("set timeout");
+        stranger.write_all(&theirs).expect("send bad preamble");
+        let mut reply = Vec::new();
+        stranger
+            .read_to_end(&mut reply)
             .expect("the server hangs up");
-        assert!(rest.is_empty(), "nothing follows the refusal");
+        assert_eq!(
+            reply.as_slice(),
+            expected.as_slice(),
+            "server must reply with its exact 40-byte build preamble and close"
+        );
     }
     let (_client, slot) = join_as_bot(addr, "native");
     assert_eq!(slot, Some(SlotId(0)), "the refused peers held no seat");
+}
+
+#[test]
+fn unreserved_seat_mints_server_rejoin_key_and_rejects_client_chosen_key() {
+    use dotaoss_proto::SeatKey;
+
+    let mut opts = realtime(83);
+    opts.mode = dotaoss_proto::TickMode::Lockstep;
+    opts.ack_timeout_ticks = 600;
+    let addr = start_server(opts);
+
+    let client_chosen = SeatKey([0x55; 32]);
+    let mut c1 = TestClient::connect(addr);
+    c1.hello(Role::Bot, Some(client_chosen));
+    let (slot, minted) = c1.welcome_with_rejoin();
+    assert_eq!(slot, Some(SlotId(0)));
+    assert_ne!(
+        minted, client_chosen,
+        "server must mint its own rejoin key instead of trusting a client-chosen key"
+    );
+    assert_ne!(minted, SeatKey([0; 32]));
+    c1.send(&ClientMsg::PickHero {
+        hero: HeroId::SHADOW_FIEND,
+    });
+    c1.send(&ClientMsg::SetReady(true));
+
+    let (mut c2, _) = join_as_bot(addr, "beta");
+    c1.match_start();
+    c2.match_start();
+    assert_eq!(c1.recv_until(snapshot).tick, 1);
+    assert_eq!(c2.recv_until(snapshot).tick, 1);
+
+    c1.leave();
+
+    // An impostor presenting the client-chosen key is rejected.
+    let mut impostor = TestClient::connect(addr);
+    impostor.hello(Role::Bot, Some(client_chosen));
+    assert_eq!(impostor.refusal(), RejectReason::NotAdmitted);
+
+    // Presenting the server-minted Welcome.rejoin key reclaims seat 0.
+    let mut rightful = TestClient::connect(addr);
+    rightful.hello(Role::Bot, Some(minted));
+    let (rejoined_slot, rejoined_key) = rightful.welcome_with_rejoin();
+    assert_eq!(rejoined_slot, Some(SlotId(0)));
+    assert_eq!(rejoined_key, minted);
+    rightful.match_start();
+    c2.send(&ClientMsg::Ack { tick: 1 });
+    assert_eq!(rightful.recv_until(snapshot).tick, 2);
 }
 
 #[test]
@@ -559,6 +623,7 @@ fn a_realtime_match_reaches_two_clients() {
     ));
     let mut opts = realtime(7);
     opts.replay = Some(replay_path.clone());
+    opts.empty_after = Some(Duration::ZERO);
     let server = start_ending_server(opts);
     let addr = server.addr;
 
@@ -620,12 +685,6 @@ fn a_realtime_match_reaches_two_clients() {
     }
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    assert_eq!(
-        reader.next_message::<ReplayRecord>(),
-        Ok(Some(ReplayRecord::Header(ReplayHeader::new(
-            dotaoss_core::WIRE_FINGERPRINT
-        ))))
-    );
     assert!(matches!(
         reader.next_message::<ReplayRecord>(),
         Ok(Some(ReplayRecord::Msg(ServerMsg::MatchStart { .. })))
@@ -766,6 +825,10 @@ enum SinkCall {
 struct RecordingSink(mpsc::Sender<SinkCall>);
 
 impl crate::net::FrameSink for RecordingSink {
+    fn send_preamble(&mut self, _bytes: [u8; PREAMBLE_LEN]) -> std::io::Result<()> {
+        Ok(())
+    }
+
     fn send_frames(&mut self, _frames: Vec<u8>) -> std::io::Result<()> {
         Ok(())
     }
@@ -808,7 +871,7 @@ impl Parting {
         let (calls, told) = mpsc::channel();
         let (done, ended) = mpsc::channel();
         thread::spawn(move || {
-            outbox.run_writer(Box::new(RecordingSink(calls)));
+            outbox.run_writer(Box::new(RecordingSink(calls)), dotaoss_core::BUILD_ID);
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "test may drop ended receiver before writer exits"
@@ -923,13 +986,8 @@ fn a_refused_peer_that_talks_on_is_cut_short_for_a_newcomer() {
     let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().expect("an address");
     let elsewhere: std::net::SocketAddr = format!("[::1]:{port}").parse().expect("an address");
     let mut refused = TestClient::connect(addr);
-    refused.send(&ClientMsg::hello(
-        Role::Bot,
-        "old build",
-        None,
-        !dotaoss_core::WIRE_FINGERPRINT,
-    ));
-    refused.recv_until(|msg| matches!(msg, ServerMsg::WireMismatch { .. }).then_some(()));
+    refused.send(&ClientMsg::hello(Role::Referee, "stranger", None));
+    refused.recv_until(|msg| matches!(msg, ServerMsg::Refused { .. }).then_some(()));
     refused.send(&ClientMsg::Pong);
     let (_seated, slot) = hello_as_bot(admitted(elsewhere), "newcomer");
     assert_eq!(slot, Some(SlotId(0)), "the newcomer took the place");
@@ -1076,7 +1134,7 @@ fn a_slow_reader_skips_snapshots_but_no_tick_and_no_event() {
     let outbox = crate::net::Outbox::new(&crate::net::Linger::SERVED);
     let writer = {
         let outbox = std::sync::Arc::clone(&outbox);
-        thread::spawn(move || outbox.run_writer(Box::new(stream)))
+        thread::spawn(move || outbox.run_writer(Box::new(stream), dotaoss_core::BUILD_ID))
     };
     let events = |tick: u32| {
         vec![EventKind::LevelUp {
@@ -1174,12 +1232,7 @@ fn a_reader_that_keeps_up_is_never_skipped_and_a_stalled_one_is_at_once() {
     socket2::SockRef::from(&lagging.stream)
         .set_recv_buffer_size(4 * 1024)
         .expect("receive buffer");
-    lagging.send(&ClientMsg::hello(
-        Role::Bot,
-        "lagging",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    lagging.send(&ClientMsg::hello(Role::Bot, "lagging", None));
     lagging.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
@@ -1239,12 +1292,13 @@ fn seated_websocket(idle: Duration) -> tokio_tungstenite::tungstenite::WebSocket
     use tokio_tungstenite::tungstenite::Message;
 
     let mut link = game_websocket(idle, None);
-    let hello = ClientMsg::hello(
-        Role::Player,
-        "slow browser",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    );
+    link.send(Message::Binary(
+        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+            .to_vec()
+            .into(),
+    ))
+    .expect("send preamble");
+    let hello = ClientMsg::hello(Role::Player, "slow browser", None);
     link.send(Message::Binary(
         encode_frame_to_vec(&hello).expect("a greeting").into(),
     ))
@@ -1261,6 +1315,7 @@ fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
     // Production's thirty seconds are six five-second idle windows. Each
     // window spans three control pings. Count replies instead of timing the test.
     let mut replies = 0;
+    let mut preamble_seen = false;
     let mut seated = false;
     for _ in 0..4096 {
         match link
@@ -1276,6 +1331,14 @@ fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
                 }
             }
             Message::Binary(frame) => {
+                if !preamble_seen {
+                    assert_eq!(
+                        frame.as_ref(),
+                        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).as_slice()
+                    );
+                    preamble_seen = true;
+                    continue;
+                }
                 seated |= matches!(
                     dotaoss_proto::decode_payload::<ServerMsg>(&frame[dotaoss_proto::LEN_PREFIX..]),
                     Ok(ServerMsg::Welcome { slot: Some(_), .. })
@@ -1293,6 +1356,7 @@ fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
 fn a_websocket_transport_that_stops_answering_gets_a_close_reason() {
     let mut link = seated_websocket(Duration::from_millis(300));
     let socket = link.get_mut();
+    let mut preamble_seen = false;
     let mut seated = false;
     let mut replied = false;
 
@@ -1318,6 +1382,14 @@ fn a_websocket_transport_that_stops_answering_gets_a_close_reason() {
             .expect("a complete WebSocket frame");
         match header[0] & 0x0f {
             2 => {
+                if !preamble_seen {
+                    assert_eq!(
+                        frame.as_slice(),
+                        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).as_slice()
+                    );
+                    preamble_seen = true;
+                    continue;
+                }
                 seated |= matches!(
                     dotaoss_proto::decode_payload::<ServerMsg>(&frame[dotaoss_proto::LEN_PREFIX..]),
                     Ok(ServerMsg::Welcome { slot: Some(_), .. })
@@ -1388,29 +1460,27 @@ fn join_lockstep_seat(
     addr: std::net::SocketAddr,
     expected: SlotId,
     key: Option<dotaoss_proto::SeatKey>,
-) -> TestClient {
+) -> (TestClient, dotaoss_proto::SeatKey) {
     let mut client = TestClient::connect(addr);
     client.hello(Role::Bot, key);
-    assert_eq!(client.welcome(), Some(expected));
+    let (slot, rejoin) = client.welcome_with_rejoin();
+    assert_eq!(slot, Some(expected));
     client.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
     client.send(&ClientMsg::SetReady(true));
-    client
+    (client, rejoin)
 }
 
 #[test]
 fn lockstep_future_ack_cannot_bypass_pacing_or_persist_across_reconnect() {
-    use dotaoss_proto::SeatKey;
-
-    let keys = [SeatKey([0x41; 32]), SeatKey([0x42; 32])];
     let mut opts = realtime(81);
     opts.mode = dotaoss_proto::TickMode::Lockstep;
     opts.ack_timeout_ticks = 600;
     let addr = start_server(opts);
 
-    let mut c1 = join_lockstep_seat(addr, SlotId(0), Some(keys[0]));
-    let mut c2 = join_lockstep_seat(addr, SlotId(1), Some(keys[1]));
+    let (mut c1, rejoin0) = join_lockstep_seat(addr, SlotId(0), None);
+    let (mut c2, _) = join_lockstep_seat(addr, SlotId(1), None);
     c1.match_start();
     c2.match_start();
     assert_eq!(c1.recv_until(snapshot).tick, 1);
@@ -1447,7 +1517,7 @@ fn lockstep_future_ack_cannot_bypass_pacing_or_persist_across_reconnect() {
     assert_eq!(c2.recv_until(snapshot).tick, 3);
 
     let mut rejoined = TestClient::connect(addr);
-    rejoined.hello(Role::Bot, Some(keys[0]));
+    rejoined.hello(Role::Bot, Some(rejoin0));
     assert_eq!(rejoined.welcome(), Some(SlotId(0)));
     rejoined.match_start();
     c2.send(&ClientMsg::Ack { tick: 3 });
@@ -1460,7 +1530,7 @@ fn lockstep_future_ack_cannot_bypass_pacing_or_persist_across_reconnect() {
 }
 
 #[test]
-fn mid_match_catalogue_mismatch_preserves_seat_role_and_disconnect_pause_lock() {
+fn mid_match_breach_eviction_preserves_seat_role_and_disconnect_pause_lock() {
     let mut opts = realtime(82);
     opts.players = 3;
     opts.mode = dotaoss_proto::TickMode::Lockstep;
@@ -1469,18 +1539,20 @@ fn mid_match_catalogue_mismatch_preserves_seat_role_and_disconnect_pause_lock() 
     let addr = start_server(opts);
 
     let mut clients: Vec<_> = (0..3u8)
-        .map(|i| join_lockstep_seat(addr, SlotId(i), None))
+        .map(|i| join_lockstep_seat(addr, SlotId(i), None).0)
         .collect();
     for client in &mut clients {
         client.match_start();
         assert_eq!(client.recv_until(snapshot).tick, 1);
     }
 
-    clients[0].send(&ClientMsg::Catalogue(dotaoss_proto::CataloguePrefix {
-        items: 0,
-        digest: 0,
-    }));
-    assert_eq!(clients[0].refusal(), RejectReason::CatalogueMismatch);
+    // Trigger a protocol breach (oversized frame prefix) to evict seat 0 mid-match.
+    let bad_len = (dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN as u32 + 1).to_le_bytes();
+    clients[0]
+        .stream
+        .write_all(&bad_len)
+        .expect("send oversized prefix");
+    clients[0].assert_hung_up();
 
     clients[2].send(&ClientMsg::Pause);
     let pause = clients[2].recv_until(|msg| match msg {
@@ -1489,7 +1561,7 @@ fn mid_match_catalogue_mismatch_preserves_seat_role_and_disconnect_pause_lock() 
     });
     assert!(
         pause.unpause_locked_ticks > 0,
-        "mid-match catalogue eviction must preserve seat.role so disconnect pause lock holds"
+        "mid-match breach eviction must preserve seat.role so disconnect pause lock holds"
     );
 
     let mut watcher = TestClient::connect(addr);

@@ -7,7 +7,8 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, MapId, PlayerId, SeatKey, ServerMsg, TickMode, decode_payload, encode_frame_to_vec,
+    ClientMsg, MapId, PlayerId, SeatKey, ServerMsg, TickMode, WIRE_PREAMBLE_MAGIC, decode_payload,
+    encode_frame_to_vec, encode_preamble,
 };
 use dotaoss_server::game_loop::{MemoryHost, ServerOpts};
 use dotaoss_server::spectators::Spectators;
@@ -117,6 +118,8 @@ fuzz_target!(|data: &[u8]| {
             continue;
         }
         let Ok(peer) = host.connect() else { continue };
+        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID);
+        deliver(&mut host, peer, &preamble);
         deliver(&mut host, peer, &script.lobby);
         match script.playing {
             Some(bytes) => waiting.push((peer, bytes)),

@@ -98,12 +98,13 @@ fn game_clock_shifts_do_not_change_the_match_instant() {
 
 #[test]
 fn welcome_and_match_start_share_the_checked_rate_contract() {
-    use crate::{PlayerId, ServerMsg, TickMode};
+    use crate::{PlayerId, SeatKey, ServerMsg, TickMode};
     let welcome = |tick_rate| ServerMsg::Welcome {
         player_id: PlayerId(1),
         slot: None,
         tick_rate,
         mode: TickMode::Lockstep,
+        rejoin: SeatKey([0; 32]),
     };
     assert_eq!(welcome(0).announced_rate(), Err(TickRateError::TooLow(0)));
     let mut info = match_info();

@@ -47,12 +47,7 @@ pub use socket::*;
 ))]
 fn test_config() -> ClientConfig {
     ClientConfig {
-        wire: 37,
-        full: dotaoss_proto::CataloguePrefix {
-            items: 10,
-            digest: 100,
-        },
-        prefix: |_| None,
+        build_id: [0x25; 32],
     }
 }
 

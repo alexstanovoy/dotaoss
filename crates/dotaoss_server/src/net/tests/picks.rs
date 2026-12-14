@@ -2,7 +2,6 @@
 //! ready with it.
 
 use super::*;
-use dotaoss_core::Catalogue;
 use dotaoss_proto::{MapId, SeatKey};
 
 use crate::lobby::ReservedSeat;
@@ -232,13 +231,10 @@ fn duplicate_lobby_messages_emit_zero_extra_lobby_state_broadcasts() {
     let initial = first_seat_until(&mut client, |slot| !slot.name.is_empty());
     assert_eq!(initial.len(), 1);
 
-    let full_cat = dotaoss_core::Catalogue::FULL.prefix();
     for msg in [
-        ClientMsg::hello(Role::Bot, "dup", None, dotaoss_core::WIRE_FINGERPRINT),
+        ClientMsg::hello(Role::Bot, "dup", None),
         ClientMsg::SetReady(false),
         ClientMsg::SetReady(false),
-        ClientMsg::Catalogue(full_cat),
-        ClientMsg::Catalogue(full_cat),
     ] {
         client.send(&msg);
     }
@@ -255,7 +251,6 @@ fn duplicate_lobby_messages_emit_zero_extra_lobby_state_broadcasts() {
         ClientMsg::PickHero {
             hero: HeroId::PUDGE,
         },
-        ClientMsg::Catalogue(full_cat),
         ClientMsg::SetReady(false),
     ] {
         client.send(&msg);
@@ -267,17 +262,13 @@ fn duplicate_lobby_messages_emit_zero_extra_lobby_state_broadcasts() {
     assert_eq!(
         fiend.iter().map(|s| s.hero).collect::<Vec<_>>(),
         vec![Some(HeroId::SHADOW_FIEND)],
-        "no-op Hello, SetReady(false), Catalogue(same), and PickHero(same) must emit zero extra LobbyState broadcasts"
+        "no-op Hello, SetReady(false), and PickHero(same) must emit zero extra LobbyState broadcasts"
     );
 }
 
 #[test]
 fn pre_hello_non_greeting_frames_close_unauthenticated_connections_immediately() {
     let addr = start_server(realtime(40));
-    let bad_cat = ClientMsg::Catalogue(dotaoss_proto::CataloguePrefix {
-        items: 0,
-        digest: 0,
-    });
     let order = ClientMsg::Order {
         seq: 1,
         unit: None,
@@ -286,7 +277,6 @@ fn pre_hello_non_greeting_frames_close_unauthenticated_connections_immediately()
         queue: false,
     };
     for msg in [
-        bad_cat.clone(),
         ClientMsg::SetReady(true),
         order.clone(),
         ClientMsg::PickHero {
@@ -298,14 +288,14 @@ fn pre_hello_non_greeting_frames_close_unauthenticated_connections_immediately()
         assert_eq!(
             stranger.recv_or_hangup(),
             None,
-            "pre-Hello {msg:?} must drop connection cleanly without CatalogueMismatch or other reply"
+            "pre-Hello {msg:?} must drop connection cleanly without reply"
         );
     }
 
     let (_c1, _) = join_as_bot(addr, "a");
     let (mut c2, _) = join_as_bot(addr, "b");
     let _ = c2.recv_until(snapshot);
-    for msg in [bad_cat, order, ClientMsg::SetReady(true)] {
+    for msg in [order, ClientMsg::SetReady(true)] {
         let mut stranger = TestClient::connect(addr);
         stranger.send(&msg);
         assert_eq!(
@@ -328,39 +318,30 @@ fn lobby_toggle_spam_burst_coalesces_without_overflowing_peer_outbox() {
     assert_eq!(bystander.welcome(), Some(SlotId(1)));
     let _ = first_seat_until(&mut bystander, |slot| !slot.name.is_empty());
 
-    // Send 1,500 alternating SetReady(true)/SetReady(false) frames in bursts of 32 while the
+    // Send 1,550 alternating SetReady(true)/SetReady(false) frames in 50 bursts of 31 while the
     // bystander does not read from its socket at all (> Outbox::QUEUE_LIMIT = 1024 total state
-    // changes). A Probe is answered before the lobby reads what came ahead of it, so each burst
-    // ends with a catalogue change the attacker waits to see broadcast: the lobby has then read
-    // the whole burst, and no more than one is ever queued (MAX_QUEUED_MESSAGES_PER_PEER = 64).
-    let catalogues = [
-        Catalogue::first(Catalogue::FULL.items() - 1).expect("a smaller catalogue"),
-        Catalogue::FULL,
-    ];
-    let mut sent = 0usize;
-    for burst in 0usize.. {
-        if sent == 1500 {
-            break;
-        }
-        let batch = (1500 - sent).min(32);
+    // changes). Each odd-length burst flips attacker's final `ready` bit (safe because no hero is
+    // picked yet, so pick_locked stays false), and waiting for the broadcast guarantees the lobby
+    // processed the whole burst while keeping queued messages well below MAX_QUEUED_MESSAGES_PER_PEER.
+    let mut next_ready = true;
+    for _ in 0..50 {
         let mut payload = Vec::new();
-        for i in 0..batch {
+        let mut end_ready = next_ready;
+        for _ in 0..31 {
             payload.extend(
-                encode_frame_to_vec(&ClientMsg::SetReady((sent + i).is_multiple_of(2)))
-                    .expect("encode SetReady"),
+                encode_frame_to_vec(&ClientMsg::SetReady(next_ready)).expect("encode SetReady"),
             );
+            end_ready = next_ready;
+            next_ready = !next_ready;
         }
-        let told = catalogues[burst % 2].prefix();
-        payload.extend(encode_frame_to_vec(&ClientMsg::Catalogue(told)).expect("encode Catalogue"));
         attacker
             .stream
             .write_all(&payload)
             .expect("send toggle batch");
         attacker.recv_until(|msg| {
-            matches!(msg, ServerMsg::LobbyState { catalogue, .. } if catalogue == told)
+            matches!(msg, ServerMsg::LobbyState { slots, .. } if slots.first().is_some_and(|s| s.ready == end_ready))
                 .then_some(())
         });
-        sent += batch;
     }
     attacker.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,

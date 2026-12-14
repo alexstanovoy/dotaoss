@@ -1,6 +1,6 @@
 # Contributing to DotaOSS
 
-Thank you for your interest in contributing to `DotaOSS`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the crate architecture, protocol contract, `RULES_IDENTITY`, and determinism invariants.
+Thank you for your interest in contributing to `DotaOSS`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the crate architecture, protocol contract, `BUILD_ID`, and determinism invariants.
 
 ## Prerequisites
 
@@ -41,7 +41,7 @@ Use the smallest feedback loop that covers your change:
   python3 tools/feature_forks.py
   ```
 - **Determinism:** Simulation and protocol crates deny floating-point arithmetic (`clippy::float_arithmetic = "deny"`), avoid wall-clock time, and use fixed-point `Fixed` (Q16.16), `u16` brad angles, and `ChaCha8Rng` streams.
-- **Append-only wire & IDs:** Never renumber or reuse IDs in `crates/dotaoss_proto/registry/ids.txt` or enum/struct field positions in `wire.txt`. `dotaoss_core::RULES_IDENTITY` is derived automatically by `dotaoss_core/build.rs`.
+- **Append-only wire & IDs:** Never renumber or reuse IDs in `crates/dotaoss_proto/registry/ids.txt` or enum/struct field positions in `wire.txt`. `dotaoss_core::BUILD_ID` (and its 64-bit `BUILD_FINGERPRINT` prefix) are derived automatically by `dotaoss_core/build.rs`.
 - **Reproduce-first bug fixes:** Include a deterministic test (no wall-clock sleeps) that reproduces the bug before fixing it.
 
 ## Code Checks

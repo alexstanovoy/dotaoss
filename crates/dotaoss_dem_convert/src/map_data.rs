@@ -75,7 +75,7 @@ pub(crate) fn build_match_info(match_id: u64, picks: Vec<Pick>) -> MatchInfo {
     let map: &MapDef = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let data = dota_map_data();
     let rules = dotaoss_core::default_rules(map);
-    let catalogue = dotaoss_core::Catalogue::FULL.prefix();
+    let catalogue = dotaoss_core::Catalogue::FULL.items();
     let shop = dotaoss_core::shop_entries(dotaoss_core::Catalogue::FULL);
     let secret_shops: Vec<ShopZoneView> = map.secret_shops.iter().map(|s| s.view()).collect();
     MatchInfo {

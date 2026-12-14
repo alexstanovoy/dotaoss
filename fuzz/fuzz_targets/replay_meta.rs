@@ -7,10 +7,10 @@
 
 use std::io::Cursor;
 
-use dotaoss_replay::reader::{meta_in_replay, meta_of_replay};
-use dotaoss_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
+use dotaoss_proto::{REPLAY_PREAMBLE_MAGIC, encode_preamble};
 use dotaoss_replay::limits::{END_RESERVE_BYTES, MAX_META_BYTES};
 use dotaoss_replay::meta::{MetaRecord, decode, with_profiles};
+use dotaoss_replay::reader::{meta_in_replay, meta_of_replay};
 use libfuzzer_sys::fuzz_target;
 
 /// Most bytes a metadata file may hold, its reserve for the end included.
@@ -31,10 +31,8 @@ fuzz_target!(|data: &[u8]| {
             }
         }
         _ => {
-            let mut replay = encode_frame_to_vec(&ReplayRecord::Header(ReplayHeader::new(
-                dotaoss_core::WIRE_FINGERPRINT,
-            )))
-            .expect("a header encodes");
+            let mut replay =
+                encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
             replay.extend_from_slice(data);
             if let Ok(meta) = meta_of_replay(Cursor::new(replay)) {
                 let meta = meta.into_bytes();

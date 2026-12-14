@@ -12,7 +12,7 @@ categories.workspace = true
 
 [features]
 default = []
-native = ["dep:getrandom"]
+native = []
 server = ["dep:socket2"]
 tokio = ["server", "dep:futures-util", "dep:rustls", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite"]
 test-support = []
@@ -25,7 +25,6 @@ miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-a
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 socket2 = { version = "=0.6.5", default-features = false, optional = true }
-getrandom = { workspace = true, features = ["sys_rng"], optional = true }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
 webpki-roots = { version = "1.0.9", default-features = false, optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"], optional = true }

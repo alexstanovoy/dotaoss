@@ -7,13 +7,39 @@ use dotaoss_proto::{
     AbilityId, Aim, Attribute, Attributes, DamageKind, EffectId, Fixed, HeroId, ItemId, UnitKind,
 };
 
-use crate::catalogue::Fnv;
 use crate::economy::sold_definition;
 use crate::{
-    ABILITIES, AbilityDef, AllyUse, AttackClass, Behavior, Carried, Catalogue, DisassembleRule,
-    EFFECTS, EffectDef, Growth, HEROES, HeroDef, ITEMS, ItemDef, KindDef, Ms, NEUTRAL_CRAFTING,
-    Pierces, Stock, TargetClass, TargetFilter, UNIT_KINDS, UnitDef,
+    ABILITIES, AbilityDef, AllyUse, AttackClass, Behavior, Buff, Carried, Catalogue, DamageBlock,
+    DisassembleRule, EFFECTS, EffectDef, Growth, HEROES, HeroDef, ITEMS, ItemDef, KindDef, Ms,
+    NEUTRAL_CRAFTING, Odds, Pierces, ProcTargets, Stat, Stock, Strike, TargetClass, TargetFilter,
+    UNIT_KINDS, UnitDef,
 };
+
+#[derive(Clone, Copy)]
+#[must_use]
+struct Fnv(u64);
+
+impl Fnv {
+    const NEW: Fnv = Fnv(0xcbf2_9ce4_8422_2325);
+
+    const fn bytes(self, bytes: &[u8]) -> Fnv {
+        let (mut hash, mut at) = (self.0, 0);
+        while at < bytes.len() {
+            hash ^= bytes[at] as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+            at += 1;
+        }
+        Fnv(hash)
+    }
+
+    const fn u64(self, value: u64) -> Fnv {
+        self.bytes(&value.to_le_bytes())
+    }
+
+    const fn text(self, text: &str) -> Fnv {
+        self.bytes(text.as_bytes()).u64(text.len() as u64)
+    }
+}
 
 pub const DESCRIPTOR_SCHEMA_VERSION: u32 = 1;
 pub const SHOP_BANK: usize = 288;
@@ -460,7 +486,9 @@ digest_scalar!(
     Pierces,
     AttackClass,
     UnitKind,
-    DisassembleRule
+    DisassembleRule,
+    ProcTargets,
+    Stat
 );
 digest_scalar!(HeroId, value => value.0);
 digest_scalar!(AbilityId, value => value.0);
@@ -542,18 +570,258 @@ impl DigestField for TargetFilter {
     }
 }
 
+impl DigestField for Odds {
+    fn digest(&self, hash: Fnv) -> Fnv {
+        hash.u64(u64::from(self.get()))
+    }
+}
+
+impl DigestField for DamageBlock {
+    fn digest(&self, hash: Fnv) -> Fnv {
+        let Self { chance, amount } = self;
+        amount.digest(chance.digest(hash))
+    }
+}
+
+impl DigestField for Buff {
+    fn digest(&self, hash: Fnv) -> Fnv {
+        self.stats
+            .iter()
+            .fold(self.stats.len().digest(hash), |hash, (stat, levels)| {
+                levels.as_slice().digest(stat.digest(hash))
+            })
+    }
+}
+
+impl DigestField for Strike {
+    fn digest(&self, hash: Fnv) -> Fnv {
+        match self {
+            Self::Crit {
+                chance_pct,
+                mult_pct,
+                magic,
+                targets,
+            } => {
+                let hash = chance_pct.digest(hash.u64(1));
+                let hash = mult_pct.as_slice().digest(hash);
+                targets.digest(magic.digest(hash))
+            }
+            Self::Bash {
+                chance_pct,
+                damage,
+                stun_ms,
+                effect,
+                rolls_at,
+                lands_on,
+            } => {
+                let hash = chance_pct.digest(hash.u64(2));
+                let hash = damage.as_slice().digest(hash);
+                let hash = stun_ms.as_slice().digest(hash);
+                lands_on.digest(rolls_at.digest(effect.digest(hash)))
+            }
+            Self::Cleave {
+                hero_pct,
+                creep_pct,
+                start_radius,
+                end_radius,
+                distance,
+            } => {
+                let hash = hero_pct.digest(hash.u64(3));
+                distance.digest(end_radius.digest(start_radius.digest(creep_pct.digest(hash))))
+            }
+            Self::Chain {
+                chance_pct,
+                damage,
+                strikes,
+                radius,
+                delay_ms,
+                wait_ms,
+            } => {
+                let hash = chance_pct.digest(hash.u64(4));
+                wait_ms.digest(delay_ms.digest(radius.digest(strikes.digest(damage.digest(hash)))))
+            }
+            Self::Split {
+                chance_pct,
+                count,
+                range_bonus,
+                angle,
+                base_damage,
+                pct,
+            } => {
+                let hash = chance_pct.digest(hash.u64(5));
+                pct.digest(base_damage.digest(angle.digest(range_bonus.digest(count.digest(hash)))))
+            }
+            Self::Disarm { hits, ms, counter } => {
+                counter.digest(ms.as_slice().digest(hits.digest(hash.u64(6))))
+            }
+            Self::Break { ms } => ms.digest(hash.u64(7)),
+            Self::Lay {
+                buff,
+                effect,
+                hero_ms,
+                other_ms,
+                dps,
+            } => {
+                let hash = effect.digest(buff.digest(hash.u64(8)));
+                dps.as_slice().digest(other_ms.digest(hero_ms.digest(hash)))
+            }
+            Self::Splash { radius, pct } => pct.digest(radius.digest(hash.u64(9))),
+            Self::Petrify {
+                below_pct,
+                ms,
+                dps,
+                effect,
+            } => effect.digest(dps.digest(ms.as_slice().digest(below_pct.digest(hash.u64(10))))),
+        }
+    }
+}
+
 impl DigestField for Carried {
     fn digest(&self, hash: Fnv) -> Fnv {
-        let hash = hash.u64(Fnv::NEW.carried(*self).0);
-        self.damage_blocks
-            .iter()
-            .fold(hash, |hash, block| match block {
-                Some(block) => hash
-                    .u64(1)
-                    .u64(u64::from(block.chance.get()))
-                    .u64(block.amount as u64),
-                None => hash.u64(0),
-            })
+        let Self {
+            attributes,
+            move_speed,
+            lace_speed,
+            flat_move_speed,
+            move_speed_pct,
+            slow_resist_bp,
+            damage,
+            base_damage_pct,
+            attack_speed,
+            base_attack_speed_pct,
+            attack_speed_pct,
+            armor,
+            hp,
+            hp_pct,
+            mana,
+            mana_pct,
+            hp_regen,
+            mana_regen,
+            mana_regen_amp_pct,
+            max_hp_regen_bp,
+            missing_hp_regen_bp,
+            restoration_amp_bp,
+            outgoing_heal_amp_bp,
+            damage_to_creeps,
+            evasion,
+            pierce,
+            pierce_damage,
+            pierce_unique,
+            melee_range,
+            ranged_range,
+            magic_resist_bp,
+            status_resist_bp,
+            knockback_resist_bp,
+            all_knockback_resist_bp,
+            lifesteal_pct,
+            spell_lifesteal_pct,
+            aoe_bonus,
+            aoe_pct,
+            spell_amp_pct,
+            mana_cost_cut_bp,
+            cast_speed_pct,
+            cast_time_reduction_pct,
+            cast_range_bonus,
+            cooldown_cut_bp,
+            night_vision,
+            vision_reduce_pct,
+            attack_heal,
+            attack_return_hero,
+            attack_return_creep,
+            attack_return_pct,
+            roll_count,
+            max_damage,
+            projectile_speed_bonus,
+            kill_stack_cap,
+            bonus_gpm,
+            primary_stat,
+            primary_stat_universal,
+            bonus_potency_pct,
+            debuff_amp_pct,
+            attack_magic_damage,
+            incoming_damage_pct,
+            outgoing_damage_pct,
+            bat_reduce_pct,
+            intelligence_pct,
+            unobstructed,
+            unique,
+            strikes,
+            damage_block,
+            damage_blocks,
+        } = self;
+        let hash = attributes.digest(hash);
+        let hash = [
+            *move_speed,
+            *lace_speed,
+            *flat_move_speed,
+            *move_speed_pct,
+            *slow_resist_bp,
+            *damage,
+            *base_damage_pct,
+            *attack_speed,
+            *base_attack_speed_pct,
+            *attack_speed_pct,
+            *hp,
+            *hp_pct,
+            *mana,
+            *mana_pct,
+            *mana_regen_amp_pct,
+            *max_hp_regen_bp,
+            *missing_hp_regen_bp,
+            *restoration_amp_bp,
+            *outgoing_heal_amp_bp,
+            *damage_to_creeps,
+            *pierce_damage,
+            *melee_range,
+            *ranged_range,
+            *magic_resist_bp,
+            *status_resist_bp,
+            *knockback_resist_bp,
+            *all_knockback_resist_bp,
+            *lifesteal_pct,
+            *spell_lifesteal_pct,
+            *aoe_bonus,
+            *aoe_pct,
+            *spell_amp_pct,
+            *mana_cost_cut_bp,
+            *cast_speed_pct,
+            *cast_time_reduction_pct,
+            *cast_range_bonus,
+            *cooldown_cut_bp,
+            *night_vision,
+            *vision_reduce_pct,
+            *attack_heal,
+            *attack_return_hero,
+            *attack_return_creep,
+            *attack_return_pct,
+            *roll_count,
+            *max_damage,
+            *projectile_speed_bonus,
+            *kill_stack_cap,
+            *bonus_gpm,
+            *primary_stat,
+            *primary_stat_universal,
+            *bonus_potency_pct,
+            *debuff_amp_pct,
+            *attack_magic_damage,
+            *incoming_damage_pct,
+            *outgoing_damage_pct,
+            *bat_reduce_pct,
+            *intelligence_pct,
+        ]
+        .as_slice()
+        .digest(hash);
+        let hash = armor.digest(hash);
+        let hash = hp_regen.digest(hash);
+        let hash = mana_regen.digest(hash);
+        let hash = evasion.digest(hash);
+        let hash = pierce.digest(hash);
+        let hash = pierce_unique.digest(hash);
+        let hash = unobstructed.digest(hash);
+        let hash = unique.digest(hash);
+        let hash = strikes.digest(hash);
+        let hash = damage_block.digest(hash);
+        damage_blocks.as_slice().digest(hash)
     }
 }
 

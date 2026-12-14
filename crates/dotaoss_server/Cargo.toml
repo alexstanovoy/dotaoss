@@ -73,10 +73,6 @@ path = "src/main.rs"
 required-features = ["server"]
 
 [[example]]
-name = "admitted_corpus"
-required-features = ["server"]
-
-[[example]]
 name = "local_match"
 required-features = ["server"]
 

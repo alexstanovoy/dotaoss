@@ -163,12 +163,6 @@ impl Seat {
             ServerMsg::Events { .. } => "server sent Events before MatchStart",
             ServerMsg::OrderRejected { .. } => "server rejected an order before MatchStart",
             ServerMsg::MatchOver { .. } => "server sent MatchOver before MatchStart",
-            ServerMsg::WireMismatch { server_fingerprint } => {
-                return Err(SessionError::WireMismatch {
-                    server: server_fingerprint,
-                }
-                .into());
-            }
             ServerMsg::Refused { reason } => return Err(SessionError::Refused(reason).into()),
             ServerMsg::Compressed(_) => {
                 "a compressed part reached the seat: the transport did not unpack it"

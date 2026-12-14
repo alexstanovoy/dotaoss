@@ -180,8 +180,8 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
 
     use dotaoss_client::{IssuedOrder, Link, Redial, Transport, greet, play};
     use dotaoss_proto::{
-        Cheat, ClientMsg, FrameReader, HeroId, Order, Role, ServerMsg, Target, Team, UnitKind,
-        encode_frame_to_vec,
+        Cheat, ClientMsg, FrameReader, HeroId, Order, PREAMBLE_LEN, Role, ServerMsg, Target, Team,
+        UnitKind, WIRE_PREAMBLE_MAGIC, decode_preamble, encode_frame_to_vec, encode_preamble,
     };
     use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
     use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
@@ -243,13 +243,28 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
         .expect("watcher connects")
         .with_redial(Redial::OFF);
     greet(&mut staying, Role::Spectator, "staying", None).expect("watcher admitted");
-    let stream = TcpStream::connect_timeout(&address, IO_TIMEOUT).expect("second watcher connects");
+    let mut stream =
+        TcpStream::connect_timeout(&address, IO_TIMEOUT).expect("second watcher connects");
     stream
         .set_read_timeout(Some(IO_TIMEOUT))
         .expect("bound socket read");
     stream
         .set_write_timeout(Some(IO_TIMEOUT))
         .expect("bound socket write");
+    stream
+        .write_all(&encode_preamble(
+            WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ))
+        .expect("write client preamble");
+    let mut server_preamble = [0u8; PREAMBLE_LEN];
+    stream
+        .read_exact(&mut server_preamble)
+        .expect("read server preamble");
+    assert_eq!(
+        decode_preamble(&server_preamble, WIRE_PREAMBLE_MAGIC).expect("valid server preamble"),
+        dotaoss_core::BUILD_ID
+    );
     let mut departing = TcpPeer {
         stream,
         frames: FrameReader::new(),

@@ -200,7 +200,7 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
         shop: Vec::new(),
         fountains: [dotaoss_proto::Vec2::ZERO; 2],
         cheats: false,
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+        catalogue: dotaoss_core::Catalogue::FULL.items(),
         secret_shops: Vec::new(),
         neutral_items: true,
         rules,

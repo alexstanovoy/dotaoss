@@ -20,7 +20,7 @@ impl Link {
             connection,
             Self {
                 server,
-                client: Stream::default(),
+                client: Stream::new(terms.build_id),
             },
         ))
     }

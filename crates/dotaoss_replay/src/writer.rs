@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, Tick, TickRate, WorldView,
-    encode_frame,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, Tick, TickRate,
+    WorldView, encode_frame, encode_preamble,
 };
 use zstd::stream::write::Encoder;
 
@@ -209,10 +209,10 @@ pub struct ReplayWriter {
 }
 
 impl ReplayWriter {
-    /// Creates or truncates the file and starts it with this build's
-    /// [`ReplayHeader`]; an error names the path. The file is closed before it grows past
-    /// `max_bytes`, or past [`DEFAULT_REPLAY_MAX_BYTES`] when none is given: every replay stays
-    /// within what a player reads.
+    /// Creates or truncates the file and starts it with this build's raw 40-byte
+    /// replay preamble (`DOTAOSSR || BUILD_ID`); an error names the path. The file is closed before
+    /// it grows past `max_bytes`, or past [`DEFAULT_REPLAY_MAX_BYTES`] when none is given: every
+    /// replay stays within what a player reads.
     pub fn create(path: &Path, max_bytes: Option<u64>) -> std::io::Result<ReplayWriter> {
         ReplayWriter::open(Some(path), max_bytes, None, false)
     }
@@ -287,7 +287,11 @@ impl ReplayWriter {
         let has_replay = replay.is_some();
         if let Some(output) = replay {
             let written = Arc::new(AtomicU64::new(0));
-            let sink = GateSink::new(output, Arc::clone(&written));
+            let mut sink = GateSink::new(output, Arc::clone(&written));
+            sink.commit(&encode_preamble(
+                REPLAY_PREAMBLE_MAGIC,
+                dotaoss_core::BUILD_ID,
+            ))?;
             let mut encoder = Encoder::new(sink, LEVEL)?;
             encoder.window_log(WINDOW_LOG)?;
             encoder.include_checksum(false)?;
@@ -301,9 +305,6 @@ impl ReplayWriter {
             } else {
                 max
             };
-            writer.record(&ReplayRecord::Header(ReplayHeader::new(
-                dotaoss_core::WIRE_FINGERPRINT,
-            )));
         }
         if has_replay || meta.is_some() {
             writer.meta = Some(Meta {
@@ -878,7 +879,7 @@ mod tests {
             shop: Vec::new(),
             fountains: [dotaoss_proto::Vec2::ZERO; 2],
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             secret_shops: Vec::new(),
             neutral_items: false,
             rules,
@@ -886,7 +887,13 @@ mod tests {
     }
 
     fn unpack_zstd_prefix(path: &Path) -> Vec<u8> {
-        let file = File::open(path).expect("file");
+        let mut file = File::open(path).expect("file");
+        let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+        std::io::Read::read_exact(&mut file, &mut preamble).expect("preamble");
+        assert_eq!(
+            preamble,
+            encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+        );
         let mut decoder = zstd::stream::read::Decoder::new(file).expect("decoder");
         let mut out = Vec::new();
         std::io::Read::read_to_end(&mut decoder, &mut out).expect("zstd unpack");

@@ -50,13 +50,7 @@ fn connect_from_source(addr: std::net::SocketAddr, last: u8) -> TestClient {
     socket.bind(&source.into()).expect("a loopback source");
     socket.connect(&addr.into()).expect("connect");
     let stream = TcpStream::from(socket);
-    stream
-        .set_read_timeout(Some(HANG_GUARD))
-        .expect("set timeout");
-    TestClient {
-        stream,
-        reader: Inbox::default(),
-    }
+    TestClient::from_stream(stream)
 }
 
 fn hold_the_lobby(hold: &Hold) {
@@ -153,13 +147,9 @@ fn a_reconnecting_seat_holder_is_heard_and_seated_while_the_shared_queue_is_full
             ..Default::default()
         },
     );
-    let key = dotaoss_proto::SeatKey([9; 32]);
     let mut original = TestClient::connect(addr);
-    original.hello(Role::Bot, Some(key));
-    let slot = original.recv_until(|msg| match msg {
-        ServerMsg::Welcome { slot, .. } => Some(slot),
-        _ => None,
-    });
+    original.hello(Role::Bot, None);
+    let (slot, key) = original.welcome_with_rejoin();
     assert_eq!(slot, Some(SlotId(0)));
     original.leave();
 

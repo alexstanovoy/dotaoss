@@ -29,13 +29,9 @@ pub struct RosterSeat {
     pub late_secs: u32,
     /// A seat nobody holds: ready from the start, its hero stays put and never acts.
     pub dummy: bool,
-    /// The key the holder of an unreserved seat came with, which takes the
+    /// The key minted by the server for an unreserved seat, which takes the
     /// seat back after a lost connection, also mid-match.
     pub claim: Option<SeatKey>,
-    /// The items its holder was built with, as it said
-    /// ([`dotaoss_proto::ClientMsg::Catalogue`]); this server's own until it
-    /// says, and for a seat nobody holds.
-    pub catalogue: dotaoss_core::Catalogue,
     /// Whether this seat needs a one-shot neutral crafting catch-up after rejoining mid-match.
     pub needs_neutral_sync: bool,
 }
@@ -50,7 +46,6 @@ impl RosterSeat {
         self.role = Some(role);
         self.version = version;
         self.ready = false;
-        self.catalogue = dotaoss_core::Catalogue::FULL;
         self.needs_neutral_sync = false;
     }
 }
@@ -138,7 +133,6 @@ impl Roster {
                     late_secs: 0,
                     dummy: false,
                     claim: None,
-                    catalogue: dotaoss_core::Catalogue::FULL,
                     needs_neutral_sync: false,
                 })
                 .collect(),
@@ -230,8 +224,7 @@ impl Roster {
         }
     }
 
-    /// Opens whatever seat a connection held; its pick stays. Nothing of its holder does: the
-    /// seat's catalogue is this server's again, as for a seat nobody holds.
+    /// Opens whatever seat a connection held; its pick stays.
     pub fn release(&mut self, player: PlayerId) {
         if let Some(seat) = self.seat_of_mut(player) {
             seat.player = None;
@@ -239,7 +232,6 @@ impl Roster {
             seat.version = None;
             seat.role = None;
             seat.ready = false;
-            seat.catalogue = dotaoss_core::Catalogue::FULL;
         }
     }
 

@@ -150,6 +150,7 @@ impl Lobby {
                 slot,
                 tick_rate,
                 mode,
+                ..
             } => {
                 self.me = Some(*player_id);
                 self.slot = *slot;
@@ -161,13 +162,12 @@ impl Lobby {
                 same_heroes,
                 pick,
                 heroes,
-                catalogue,
             } => {
                 self.slots.clone_from(slots);
                 self.same_heroes = *same_heroes;
                 self.pick = pick.clone();
                 self.heroes.clone_from(heroes);
-                self.catalogue = Catalogue::agreeing(*catalogue);
+                self.catalogue = Some(Catalogue::FULL);
             }
             _ => {}
         }

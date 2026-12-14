@@ -31,15 +31,26 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .expect("timeout");
+        stream
+            .write_all(&dotaoss_proto::encode_preamble(
+                dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                dotaoss_core::BUILD_ID,
+            ))
+            .expect("send preamble");
         send_msg(
             &mut stream,
-            &ClientMsg::hello(
-                Role::Bot,
-                format!("p_{}", hero.0),
-                None,
-                dotaoss_core::WIRE_FINGERPRINT,
-            ),
+            &ClientMsg::hello(Role::Bot, format!("p_{}", hero.0), None),
         );
+        let mut server_preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+        stream
+            .read_exact(&mut server_preamble)
+            .expect("server preamble");
+        dotaoss_proto::check_preamble(
+            &server_preamble,
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        )
+        .expect("valid server preamble");
         let mut reader = FrameReader::new();
         let mut buf = [0u8; 4096];
         let deadline = Instant::now() + Duration::from_secs(3);

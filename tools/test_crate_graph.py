@@ -95,8 +95,9 @@ class CrateGraph(unittest.TestCase):
                 "web-sys",
             },
         )
-        self.assertEqual(graph.violations("wire", {"native"}, {"getrandom", "socket2"}), {"socket2"})
+        self.assertEqual(graph.violations("wire", {"native"}, {"getrandom", "socket2"}), {"getrandom", "socket2"})
         self.assertEqual(graph.violations("wire", {"server"}, {"socket2", "getrandom"}), {"getrandom"})
+        self.assertEqual(graph.violations("wire", {"websocket"}, {"getrandom", "tungstenite"}), set())
         self.assertEqual(
             graph.violations(
                 "client",
@@ -130,8 +131,12 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("client", {"web"}, {"dotaoss_wire", "web-sys", "miniz_oxide"}), set())
         self.assertEqual(graph.violations("client", {"web"}, {"dotaoss_replay", "ruzstd", "socket2", "getrandom"}), {"dotaoss_replay", "ruzstd", "socket2", "getrandom"})
         self.assertEqual(graph.violations("client", {"websocket"}, {"dotaoss_wire"}), {"websocket requires transport", "dotaoss_wire"})
-        self.assertEqual(graph.violations("client", {"transport"}, {"dotaoss_wire", "miniz_oxide", "getrandom"}), set())
-        self.assertEqual(graph.violations("client", {"transport"}, {"dotaoss_replay", "ruzstd", "socket2", "web-sys"}), {"dotaoss_replay", "ruzstd", "socket2", "web-sys"})
+        self.assertEqual(graph.violations("client", {"transport"}, {"dotaoss_wire", "miniz_oxide"}), set())
+        self.assertEqual(
+            graph.violations("client", {"transport"}, {"dotaoss_replay", "ruzstd", "socket2", "getrandom", "web-sys"}),
+            {"dotaoss_replay", "ruzstd", "socket2", "getrandom", "web-sys"},
+        )
+        self.assertEqual(graph.violations("client", {"transport", "websocket"}, {"dotaoss_wire", "getrandom"}), set())
         self.assertEqual(graph.violations("client", {"replay"}, {"dotaoss_replay", "ruzstd"}), set())
         self.assertEqual(graph.violations("client", {"replay"}, {"dotaoss_wire", "miniz_oxide"}), {"dotaoss_wire", "miniz_oxide"})
         self.assertIn("dotaoss_client normal -> dotaoss_wire must be optional", graph.declarations(self.package("client", "dotaoss_wire", optional=False)))

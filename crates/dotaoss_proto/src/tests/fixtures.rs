@@ -541,10 +541,7 @@ pub fn match_info() -> MatchInfo {
             use_hero_starts: false,
             needs_cheats: false,
         },
-        catalogue: CataloguePrefix {
-            items: 54,
-            digest: 0x0123_4567_89ab_cdef,
-        },
+        catalogue: 54,
         shop: vec![
             ShopEntry {
                 id: ItemId(0),
@@ -1015,18 +1012,12 @@ pub fn all_events() -> Vec<EventKind> {
 /// Every [`ClientMsg`] variant.
 pub fn all_client_msgs() -> Vec<ClientMsg> {
     vec![
-        ClientMsg::hello_with_version(
-            Role::Bot,
-            "engine",
-            None,
-            REGISTRY_DIGEST,
-            Some("v1 (sample)".into()),
-        ),
+        ClientMsg::hello_with_agent(Role::Bot, "engine", None, Some("v1 (sample)".into())),
         ClientMsg::Hello {
             role: Role::Player,
             name: "player-one".to_string(),
             key: Some(SeatKey([7; 32])),
-            wire_fingerprint: REGISTRY_DIGEST,
+            agent: None,
         },
         ClientMsg::PickHero { hero: HeroId(0) },
         ClientMsg::SetReady(true),
@@ -1061,10 +1052,6 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             distance: Fixed::from_int(1200),
         }),
         ClientMsg::Probe { id: 4_000_000_007 },
-        ClientMsg::Catalogue(CataloguePrefix {
-            items: 55,
-            digest: u64::MAX,
-        }),
         ClientMsg::Say(Line {
             to: Audience::Team,
             body: Body::Ping(Ping {
@@ -1116,16 +1103,13 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
             slot: Some(SlotId(0)),
             tick_rate: 30,
             mode: TickMode::Realtime,
+            rejoin: SeatKey([9; 32]),
         },
         ServerMsg::LobbyState {
             slots: vec![lobby_slot()],
             same_heroes: true,
             pick: PickPhase::Selecting { left_ms: 41_500 },
             heroes: Vec::new(),
-            catalogue: CataloguePrefix {
-                items: 53,
-                digest: 0xfedc_ba98_7654_3210,
-            },
         },
         ServerMsg::MatchStart { info: match_info() },
         ServerMsg::Snapshot {
@@ -1190,9 +1174,6 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Orders {
             tick: 5400,
             orders: vec![slot_order(0), slot_order(1)],
-        },
-        ServerMsg::WireMismatch {
-            server_fingerprint: REGISTRY_DIGEST,
         },
         ServerMsg::Ping,
         ServerMsg::Refused {
@@ -1260,7 +1241,6 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                 slot_order(1),
             ],
         },
-        ReplayRecord::Header(ReplayHeader::new(REGISTRY_DIGEST)),
         ReplayRecord::Heard(Heard {
             tick: None,
             from: Speaker::Spectator("watcher".to_string()),
@@ -1303,7 +1283,6 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
 pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
     match msg {
         ClientMsg::Hello { .. } => "Hello",
-        ClientMsg::HelloVersion { .. } => "HelloVersion",
         ClientMsg::PickHero { .. } => "PickHero",
         ClientMsg::SetReady(_) => "SetReady",
         ClientMsg::Order { .. } => "Order",
@@ -1314,7 +1293,6 @@ pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
         ClientMsg::Compress(_) => "Compress",
         ClientMsg::LeaveGame => "LeaveGame",
         ClientMsg::Probe { .. } => "Probe",
-        ClientMsg::Catalogue(_) => "Catalogue",
         ClientMsg::Pause => "Pause",
         ClientMsg::Unpause => "Unpause",
         ClientMsg::SetCaptain { .. } => "SetCaptain",
@@ -1337,7 +1315,6 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::MatchOver { .. } => "MatchOver",
         ServerMsg::ParticipantLeft { .. } => "ParticipantLeft",
         ServerMsg::Orders { .. } => "Orders",
-        ServerMsg::WireMismatch { .. } => "WireMismatch",
         ServerMsg::Ping => "Ping",
         ServerMsg::Refused { .. } => "Refused",
         ServerMsg::Heard(_) => "Heard",

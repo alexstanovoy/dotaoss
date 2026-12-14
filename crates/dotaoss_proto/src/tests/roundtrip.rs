@@ -598,10 +598,6 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
         same_heroes: false,
         pick: PickPhase::Waiting,
         heroes: vec![HeroId(0); 257],
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
     };
     let bytes = postcard::to_allocvec(&oversized_heroes).expect("encode");
     assert!(
@@ -620,10 +616,6 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
         same_heroes: false,
         pick: PickPhase::Waiting,
         heroes: Vec::new(),
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
     };
     let bytes = postcard::to_allocvec(&oversized_name).expect("encode");
     assert!(
@@ -658,10 +650,6 @@ fn captains_mode_state_roundtrips_and_enforces_decode_bounds() {
         same_heroes: false,
         pick: PickPhase::CaptainsMode(valid_cm.clone()),
         heroes: Vec::new(),
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
     };
     assert_eq!(roundtrip(&lobby), lobby);
     assert_eq!(
@@ -780,9 +768,8 @@ fn a_snapshot_ground_zone_list_is_bounded_before_it_is_folded() {
 }
 
 #[test]
-fn pause_controls_keep_their_appended_wire_tags() {
-    for (tag, msg) in [(13, ClientMsg::Pause), (14, ClientMsg::Unpause)] {
-        assert_eq!(postcard::to_allocvec(&msg).unwrap(), [tag]);
+fn pause_controls_roundtrip_and_ability_slot_cap_holds() {
+    for msg in [ClientMsg::Pause, ClientMsg::Unpause] {
         assert_eq!(roundtrip(&msg), msg);
     }
     assert_eq!(MAX_ABILITY_SLOTS, 8);

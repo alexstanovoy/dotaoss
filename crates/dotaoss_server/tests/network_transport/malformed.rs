@@ -112,8 +112,14 @@ over_every_wire!(
 );
 
 fn connect(server: &Server) -> TcpStream {
-    let stream = TcpStream::connect(&server.addr).expect("connect");
+    let mut stream = TcpStream::connect(&server.addr).expect("connect");
     stream.set_read_timeout(Some(WAIT)).expect("timeout");
+    stream
+        .write_all(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ))
+        .expect("send preamble");
     stream
 }
 
@@ -124,10 +130,15 @@ fn send(stream: &mut TcpStream, msg: &ClientMsg) {
 
 /// Waits for the welcome and returns the seat it names.
 fn greet(stream: &mut TcpStream) -> Option<SlotId> {
-    send(
-        stream,
-        &ClientMsg::hello(Role::Bot, "probe", None, dotaoss_core::WIRE_FINGERPRINT),
-    );
+    send(stream, &ClientMsg::hello(Role::Bot, "probe", None));
+    let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+    stream.read_exact(&mut preamble).expect("server preamble");
+    dotaoss_proto::check_preamble(
+        &preamble,
+        dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+        dotaoss_core::BUILD_ID,
+    )
+    .expect("valid server preamble");
     let mut reader = FrameReader::new();
     let mut buf = [0u8; 4096];
     loop {

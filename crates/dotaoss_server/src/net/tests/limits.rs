@@ -157,12 +157,7 @@ fn a_newcomer_takes_a_strangers_place_never_a_greeted_ones() {
     let _others: Vec<TestClient> = (0..3)
         .map(|n| {
             let mut other = TestClient::connect(far);
-            other.send(&ClientMsg::hello(
-                Role::Bot,
-                format!("other{n}"),
-                None,
-                dotaoss_core::WIRE_FINGERPRINT,
-            ));
+            other.send(&ClientMsg::hello(Role::Bot, format!("other{n}"), None));
             other.recv_until(|msg| matches!(msg, ServerMsg::Welcome { .. }).then_some(()));
             other
         })
@@ -209,13 +204,9 @@ fn ten_players_from_one_address_all_join_at_once() {
 fn refused_flood(addr: SocketAddr, threads: usize) -> (Arc<AtomicBool>, Counts) {
     let stop = Arc::new(AtomicBool::new(false));
     let counts = Counts::default();
-    let hello = encode_frame_to_vec(&ClientMsg::hello(
-        Role::Bot,
-        "old build",
-        None,
-        !dotaoss_core::WIRE_FINGERPRINT,
-    ))
-    .expect("encode");
+    let mut wrong_build = dotaoss_core::BUILD_ID;
+    wrong_build[0] ^= 1;
+    let hello = encode_preamble(WIRE_PREAMBLE_MAGIC, wrong_build).to_vec();
     let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("encode");
     for _ in 0..threads {
         let (stop, hello, pong) = (Arc::clone(&stop), hello.clone(), pong.clone());
@@ -295,12 +286,7 @@ fn a_source_redialling_with_refused_hellos_cannot_keep_a_fair_client_out() {
     fair.stream
         .set_read_timeout(Some(FAIR_GUARD))
         .expect("set timeout");
-    fair.send(&ClientMsg::hello(
-        Role::Bot,
-        "fair",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    fair.send(&ClientMsg::hello(Role::Bot, "fair", None));
     let mut buf = [0u8; 65536];
     let welcomed = loop {
         if let Ok(Some(msg)) = fair.reader.next_message() {
@@ -334,12 +320,7 @@ fn players_from_one_address_that_break_off_together_all_join_again() {
             .into_iter()
             .enumerate()
             .map(|(n, mut client)| {
-                client.send(&ClientMsg::hello(
-                    Role::Bot,
-                    format!("{names}{n}"),
-                    None,
-                    dotaoss_core::WIRE_FINGERPRINT,
-                ));
+                client.send(&ClientMsg::hello(Role::Bot, format!("{names}{n}"), None));
                 let slot = client.recv_until(|msg| match msg {
                     ServerMsg::Welcome { slot, .. } => Some(slot),
                     _ => None,
@@ -434,13 +415,7 @@ fn connect_from(local: [u8; 4], server: SocketAddr) -> TestClient {
         .expect("bind the loopback address");
     socket.connect(&server.into()).expect("connect");
     let stream: TcpStream = socket.into();
-    stream
-        .set_read_timeout(Some(HANG_GUARD))
-        .expect("set timeout");
-    TestClient {
-        stream,
-        reader: Default::default(),
-    }
+    TestClient::from_stream(stream)
 }
 
 /// With the strangers' share full of one stranger from each of many addresses, a fair client

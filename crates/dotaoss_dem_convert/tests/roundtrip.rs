@@ -33,7 +33,7 @@ fn projected_snapshot(projector: &mut TeamProjector, view: &WorldView) -> WorldV
 /// Validates a converted `.drp` file end-to-end against every `DotaOSS` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
 /// 2. Snapshot and event validation in the full and team spectator sessions and every seat
-/// 3. `ReplayPlayer::load` + `require_current_wire()` playback to completion
+/// 3. `ReplayPlayer::load` playback to completion
 /// 4. `dotaoss_replay::trailer::find` + `dotaoss_replay::meta::decode` + `meta_of_replay` agreement
 /// 5. Honest per-team `seen_by` visibility (neither trivially all-true nor all-false)
 /// 6. Non-empty real player orders (`ReplayRecord::Orders`)
@@ -48,7 +48,6 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
     let mut rad_proj: Option<TeamProjector> = None;
     let mut dire_proj: Option<TeamProjector> = None;
     let mut prev_team_enemy_level: [BTreeMap<SlotId, u8>; 2] = [BTreeMap::new(), BTreeMap::new()];
-    let mut header_seen = false;
     let mut match_start_seen = false;
     let mut match_over_seen = false;
     let mut snapshots = 0u64;
@@ -116,12 +115,6 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             );
         }
         match record {
-            ReplayRecord::Header(hdr) => {
-                assert!(!header_seen, "Header must appear exactly once");
-                assert_eq!(hdr.magic, dotaoss_proto::ReplayHeader::MAGIC);
-                assert_eq!(hdr.wire_fingerprint, dotaoss_core::WIRE_FINGERPRINT);
-                header_seen = true;
-            }
             ReplayRecord::Msg(ref msg) => {
                 match msg {
                     ServerMsg::MatchStart { info } => {
@@ -577,7 +570,6 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
         }
     }
 
-    assert!(header_seen, "missing ReplayHeader");
     // An 18-minute match is cut into a frame of records every 30 game seconds.
     assert!(
         keyframes > 30,
@@ -643,11 +635,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
         "seen_by must have both visible ({enemy_hero_visible}) and fogged ({enemy_hero_hidden}) enemy hero observations"
     );
 
-    // 2. Verify `ReplayPlayer::load` + `require_current_wire()` plays cleanly to EOF.
+    // 2. Verify `ReplayPlayer::load` plays cleanly to EOF.
     let mut player = ReplayPlayer::load(drp_path).expect("ReplayPlayer::load must succeed");
-    player
-        .require_current_wire()
-        .expect("require_current_wire must succeed");
     for _ in 0..1_000_000 {
         if player.finished() || player.error().is_some() {
             break;

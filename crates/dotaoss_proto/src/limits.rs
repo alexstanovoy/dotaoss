@@ -4,9 +4,8 @@
 //!
 //! A server keeps to these when it builds a message and a client refuses a
 //! message past them, so a legal view is never refused and a hostile stream
-//! never makes a client grow without end. They are part of the wire: the
-//! values are folded into [`REGISTRY_DIGEST`](crate::REGISTRY_DIGEST), so two
-//! builds that disagree on one meet at the hello and not in a refused view.
+//! never makes a client grow without end. They are hashed into `BUILD_ID`, so
+//! two builds that disagree on one part cleanly at the raw preamble.
 //!
 //! A bound that the data fixes (a recipe's parts, the items of the shop) is
 //! checked against the data where the data lives, with a `const` assertion.
@@ -14,15 +13,10 @@
 //! server, lives in the client library and says what margin it keeps over
 //! the ones here.
 
-/// Declares the limits and lists their values, in declaration order, for the
-/// wire digest.
+/// Declares the protocol limits hashed into `BUILD_ID`.
 macro_rules! limits {
     ($($(#[$doc:meta])* $name:ident: $ty:ty = $value:expr;)*) => {
         $($(#[$doc])* pub const $name: $ty = $value;)*
-
-        /// Every limit's value in declaration order: what the wire digest
-        /// folds.
-        pub(crate) const VALUES: &[u64] = &[$($name as u64),*];
     };
 }
 

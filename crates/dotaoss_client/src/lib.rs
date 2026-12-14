@@ -120,15 +120,12 @@ pub use shop::*;
 pub type SightGround = dotaoss_replay::sight::SightGround<MatchStatic>;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-pub use dotaoss_wire::WebSocketLink;
+pub use connection::web::WebSocketLink;
 pub use {catalog::*, commands::*};
 #[cfg(any(feature = "transport", feature = "web"))]
 pub use {
     connection::lobby::{LobbyEvent, join_seat, wait_for_start},
-    connection::{
-        catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
-        join_on_with_version,
-    },
+    connection::{greet, greet_with_agent, join, join_with_agent},
     inbox::{Inbox, InboxOverflow},
     latency::*,
     ping::*,

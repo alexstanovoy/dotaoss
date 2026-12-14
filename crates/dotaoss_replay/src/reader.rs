@@ -6,16 +6,15 @@ use std::io::{self, BufReader, Chain, Cursor, Read, Seek, SeekFrom};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
-use dotaoss_core::WIRE_FINGERPRINT;
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayCamera, ReplayHeader, ReplayRecord, ServerMsg, SideFacts,
-    SlotId, decode_payload, fingerprint_to_hex, limits::MAX_SEATS,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, PREAMBLE_LEN, ReplayCamera, ReplayRecord, ServerMsg, SideFacts,
+    SlotId, build_id_short_hex, decode_payload, limits::MAX_SEATS,
 };
 
 mod file;
 mod meta;
 
-use file::Capped;
+use file::{Capped, check_replay_preamble};
 pub use file::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_INFLATION, MAX_REPLAY_UNPACKED_BYTES, MAX_REPLAY_WINDOW,
     MAX_TRAILER_BYTES, MAX_TRAILER_FRAMES, UnpackedReplay, ZSTD_MAGIC, replay_frames,
@@ -43,8 +42,16 @@ const MAX_SCANNED_FRAMES: usize = 1 << 16;
 /// whose trailer, which lists them, is missing.
 pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u64)>> {
     let end = reader.seek(SeekFrom::End(0))?.min(MAX_REPLAY_FILE_BYTES);
+    if end < PREAMBLE_LEN as u64 {
+        return Ok(Vec::new());
+    }
+    reader.seek(SeekFrom::Start(0))?;
+    let mut preamble = [0u8; PREAMBLE_LEN];
+    reader.read_exact(&mut preamble)?;
+    check_replay_preamble(&preamble)
+        .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
     let mut keyframes = Vec::new();
-    let mut offset = 0u64;
+    let mut offset = PREAMBLE_LEN as u64;
     for frame in 0..MAX_SCANNED_FRAMES {
         if offset + 4 > end {
             break;
@@ -70,7 +77,8 @@ pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u
 
 /// The first record of the Zstandard frame `reader` stands at.
 fn first_record(reader: &mut impl Read) -> io::Result<ReplayRecord> {
-    let mut frame = file::UnpackedReplay::with_reader(reader.take(KEYFRAME_HEAD_BYTES as u64));
+    let mut frame =
+        file::UnpackedReplay::with_reader_at(reader.take(KEYFRAME_HEAD_BYTES as u64), 0);
     let mut prefix = [0u8; LEN_PREFIX];
     frame.read_exact(&mut prefix)?;
     let length = u32::from_le_bytes(prefix) as usize;
@@ -157,6 +165,9 @@ impl Read for SourceReader {
 
 struct ReplayStream {
     reader: SourceReader,
+    preamble: [u8; PREAMBLE_LEN],
+    preamble_read: usize,
+    preamble_ok: bool,
     prefix: [u8; LEN_PREFIX],
     prefix_read: usize,
     payload: Vec<u8>,
@@ -166,8 +177,7 @@ struct ReplayStream {
     /// Whether the file turned out to be a Zstandard stream, now read
     /// unpacked. A stream inside the stream is not unpacked again.
     unpacked: bool,
-    exact_wire: bool,
-    /// Whether the stream starts at a keyframe's Zstandard frame, its header read from the
+    /// Whether the stream starts at a keyframe's Zstandard frame, its preamble read from the
     /// file's start beforehand.
     at_keyframe: bool,
 }
@@ -222,6 +232,9 @@ impl ReplayPlayer {
                         remaining: 0,
                     }),
                 )),
+                preamble: [0; PREAMBLE_LEN],
+                preamble_read: 0,
+                preamble_ok: false,
                 prefix: [0; LEN_PREFIX],
                 prefix_read: 0,
                 payload: Vec::new(),
@@ -229,7 +242,6 @@ impl ReplayPlayer {
                 offset: 0,
                 records: 0,
                 unpacked: false,
-                exact_wire: false,
                 at_keyframe: false,
             },
             pending: None,
@@ -244,37 +256,29 @@ impl ReplayPlayer {
     }
 
     /// Plays the replay from the keyframe whose frame starts at byte `offset` (see
-    /// [`crate::meta::MetaRecord::Keyframe`] and [`scan_keyframes`]): the file's header is read
-    /// from its start first, then everything comes from the keyframe on, its join set
-    /// included, as if the match had been joined at its tick.
+    /// [`crate::meta::MetaRecord::Keyframe`] and [`scan_keyframes`]): the file's raw 40-byte
+    /// preamble is validated from its start first, then everything comes from the keyframe on,
+    /// its join set included, as if the match had been joined at its tick.
     pub fn from_keyframe(
         mut reader: impl Read + Seek + Send + 'static,
         offset: u64,
     ) -> io::Result<Self> {
         reader.seek(SeekFrom::Start(0))?;
-        let mut head = Vec::with_capacity(KEYFRAME_HEAD_BYTES);
-        (&mut reader)
-            .take(KEYFRAME_HEAD_BYTES as u64)
-            .read_to_end(&mut head)?;
-        let mut header = Self::from_bytes(head);
-        while header.stream.records == 0 {
-            header.read_through(0);
-            if header.stream.records > 0 {
-                break;
-            }
-            if let Some(error) = header.error.take() {
-                return Err(error);
-            }
-            if header.eof {
+        let mut preamble = [0u8; PREAMBLE_LEN];
+        if let Err(err) = reader.read_exact(&mut preamble) {
+            if err.kind() == io::ErrorKind::UnexpectedEof {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     ReplayRefusal::NoHeader,
                 ));
             }
+            return Err(err);
         }
+        check_replay_preamble(&preamble)
+            .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
         reader.seek(SeekFrom::Start(offset))?;
         let mut player = Self::from_reader(reader);
-        player.stream.records = 1;
+        player.stream.preamble_ok = true;
         player.stream.at_keyframe = true;
         player.expect_keyframe = true;
         Ok(player)
@@ -288,17 +292,6 @@ impl ReplayPlayer {
     /// The most recent due camera sample for this seat.
     pub fn camera(&self, seat: SlotId) -> Option<ReplayCamera> {
         self.cameras.get(usize::from(seat.0)).copied().flatten()
-    }
-
-    /// Require this build's exact wire before any header has been consumed.
-    pub fn require_current_wire(&mut self) -> io::Result<()> {
-        if self.stream.records != 0 {
-            return Err(io::Error::other(
-                "exact replay policy requires an unread header",
-            ));
-        }
-        self.stream.exact_wire = true;
-        Ok(())
     }
 
     /// Whether clean EOF was reached after all records were played.
@@ -434,9 +427,7 @@ impl ReplayPlayer {
                     due.push(ReplayRecord::Camera { tick, slot, view });
                     continue;
                 }
-                // The stream takes the one header in before any record comes out.
-                ReplayRecord::Header(_)
-                | ReplayRecord::Leave { .. }
+                ReplayRecord::Leave { .. }
                 | ReplayRecord::SeatName { .. }
                 | ReplayRecord::Keyframe { .. } => continue,
             };
@@ -455,14 +446,12 @@ impl ReplayPlayer {
 /// apart with `downcast_ref`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayRefusal {
-    /// The first record is a header of something else.
+    /// The opening magic bytes are not `DOTAOSSR`.
     NotDotaOSS,
-    /// Recorded with another wire fingerprint than this build plays.
-    OtherVersion { recorded: u64, plays: u64 },
-    /// The first record is no header this build reads.
+    /// Recorded with another 256-bit `BUILD_ID` than this build plays.
+    OtherVersion { recorded: [u8; 32], plays: [u8; 32] },
+    /// The file ended before its 40-byte raw preamble.
     NoHeader,
-    /// A header where only the first record may be one.
-    SecondHeader,
 }
 
 impl std::fmt::Display for ReplayRefusal {
@@ -471,15 +460,14 @@ impl std::fmt::Display for ReplayRefusal {
             Self::NotDotaOSS => f.write_str("not a DotaOSS replay"),
             Self::OtherVersion { recorded, plays } => write!(
                 f,
-                "recorded with wire fingerprint {}; this build plays {}",
-                fingerprint_to_hex(*recorded),
-                fingerprint_to_hex(*plays)
+                "recorded with build {}; this build plays {}",
+                build_id_short_hex(recorded),
+                build_id_short_hex(plays)
             ),
             Self::NoHeader => f.write_str(
                 "no replay header this build reads: not a DotaOSS replay, or one recorded before \
                  replays had one",
             ),
-            Self::SecondHeader => f.write_str("a second replay header"),
         }
     }
 }
@@ -498,56 +486,15 @@ fn messages_of(played: Vec<ReplayRecord>) -> Vec<ServerMsg> {
         .collect()
 }
 
-/// Why a record cannot stand where it does: the first must be this build's
-/// header, and no other may be a header.
-fn replay_wire_allowed(wire: u64, exact: bool, admitted: bool) -> bool {
-    wire == WIRE_FINGERPRINT || (!exact && admitted)
-}
-#[cfg(test)]
-#[test]
-fn exact_replay_policy_refuses_even_an_admitted_other_wire() {
-    assert!(replay_wire_allowed(WIRE_FINGERPRINT, true, false));
-    assert!(!replay_wire_allowed(
-        WIRE_FINGERPRINT.wrapping_add(1),
-        true,
-        true
-    ));
-    assert!(replay_wire_allowed(
-        WIRE_FINGERPRINT.wrapping_add(1),
-        false,
-        true
-    ));
-}
-
-fn header_refusal(record: &ReplayRecord, first: bool, exact: bool) -> Option<ReplayRefusal> {
-    match (record, first) {
-        (ReplayRecord::Header(header), true)
-            if header.magic == ReplayHeader::MAGIC
-                && replay_wire_allowed(
-                    header.wire_fingerprint,
-                    exact,
-                    dotaoss_core::admits_wire(header.wire_fingerprint),
-                ) =>
-        {
-            None
-        }
-        (ReplayRecord::Header(header), true) if header.magic != ReplayHeader::MAGIC => {
-            Some(ReplayRefusal::NotDotaOSS)
-        }
-        (ReplayRecord::Header(header), true) => Some(ReplayRefusal::OtherVersion {
-            recorded: header.wire_fingerprint,
-            plays: WIRE_FINGERPRINT,
-        }),
-        (_, true) => Some(ReplayRefusal::NoHeader),
-        (ReplayRecord::Header(_), false) => Some(ReplayRefusal::SecondHeader),
-        (_, false) => None,
-    }
-}
-
 impl ReplayStream {
     fn poll_record(&mut self, budget: &mut ReadBudget) -> io::Result<RecordPoll> {
         for _ in 0..=MAX_READS_PER_POLL {
-            if self.prefix_read == LEN_PREFIX {
+            if !self.preamble_ok && self.preamble_read == PREAMBLE_LEN {
+                check_replay_preamble(&self.preamble)
+                    .map_err(|refusal| io::Error::new(io::ErrorKind::InvalidData, refusal))?;
+                self.preamble_ok = true;
+            }
+            if self.preamble_ok && self.prefix_read == LEN_PREFIX {
                 if (self.records == 0 || self.at_keyframe)
                     && !self.unpacked
                     && self.prefix == ZSTD_MAGIC
@@ -559,25 +506,13 @@ impl ReplayStream {
                     self.prepare_payload()?;
                 }
                 if self.payload_read == self.payload.len() {
-                    let first = self.records == 0;
-                    let record = decode_payload(&self.payload).map_err(|error| {
-                        if first {
-                            io::Error::new(io::ErrorKind::InvalidData, ReplayRefusal::NoHeader)
-                        } else {
-                            self.failure(io::ErrorKind::InvalidData, error)
-                        }
-                    })?;
-                    if let Some(refusal) = header_refusal(&record, first, self.exact_wire) {
-                        return Err(io::Error::new(io::ErrorKind::InvalidData, refusal));
-                    }
+                    let record = decode_payload(&self.payload)
+                        .map_err(|error| self.failure(io::ErrorKind::InvalidData, error))?;
                     self.prefix_read = 0;
                     self.payload.clear();
                     self.payload_read = 0;
                     self.records += 1;
-                    // The header says what the file is; the match follows it.
-                    if !first {
-                        return Ok(RecordPoll::Record(Box::new(record)));
-                    }
+                    return Ok(RecordPoll::Record(Box::new(record)));
                 }
             }
             if budget.bytes == 0 || budget.calls == 0 {
@@ -615,9 +550,14 @@ impl ReplayStream {
         };
         let ahead = [&ZSTD_MAGIC[..], packed.buffer()].concat();
         let file = Cursor::new(ahead).chain(packed.into_inner().into_inner());
+        let base_offset = if self.at_keyframe {
+            0
+        } else {
+            PREAMBLE_LEN as u64
+        };
         self.reader = SourceReader::Unpacked(Box::new(BufReader::with_capacity(
             REPLAY_BUFFER_CAPACITY,
-            UnpackedReplay::with_reader(file),
+            UnpackedReplay::with_reader_at(file, base_offset),
         )));
         self.unpacked = true;
         self.prefix_read = 0;
@@ -641,7 +581,9 @@ impl ReplayStream {
     }
 
     fn read_chunk(&mut self, budget: &mut ReadBudget) -> io::Result<usize> {
-        let (target, progress) = if self.prefix_read < LEN_PREFIX {
+        let (target, progress) = if !self.preamble_ok {
+            (&mut self.preamble[..], &mut self.preamble_read)
+        } else if self.prefix_read < LEN_PREFIX {
             (&mut self.prefix[..], &mut self.prefix_read)
         } else {
             (&mut self.payload[..], &mut self.payload_read)
@@ -658,6 +600,12 @@ impl ReplayStream {
     }
 
     fn end_of_input(&self) -> io::Result<RecordPoll> {
+        if !self.preamble_ok {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                ReplayRefusal::NoHeader,
+            ));
+        }
         if self.prefix_read == 0 {
             if self.records == 0 {
                 return Err(
@@ -682,7 +630,12 @@ impl ReplayStream {
     }
 
     fn failure(&self, kind: io::ErrorKind, detail: impl std::fmt::Display) -> io::Error {
-        let start = self.offset - (self.prefix_read + self.payload_read) as u64;
+        let partial = if !self.preamble_ok {
+            self.preamble_read
+        } else {
+            self.prefix_read + self.payload_read
+        };
+        let start = self.offset - partial as u64;
         io::Error::new(
             kind,
             format!(

@@ -1,7 +1,7 @@
 use crate::support;
 use dotaoss_client::ReplayPlayer;
 use dotaoss_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS, native::refeed};
-use dotaoss_proto::{HeroId, ReplayHeader, ReplayRecord, SlotId, Team};
+use dotaoss_proto::{HeroId, REPLAY_PREAMBLE_MAGIC, ReplayRecord, SlotId, Team, encode_preamble};
 use std::io::Cursor;
 fn keys() -> Keys {
     support::DEFAULT_KEYS
@@ -28,11 +28,7 @@ fn play(measured: bool) -> Played {
 }
 fn play_with(measured: bool, keys: Keys) -> Played {
     let (mut local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let mut bytes = Vec::new();
-    frame(
-        &mut bytes,
-        ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT)),
-    );
+    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for msg in &opening[0] {
         frame(&mut bytes, ReplayRecord::Msg(msg.clone()));
     }
@@ -261,11 +257,7 @@ fn measured_native_turn_reports_exhaustion_on_its_exact_tick() {
 #[test]
 fn fogless_recording_is_rejected_instead_of_granting_hidden_state() {
     let (_, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let mut bytes = Vec::new();
-    frame(
-        &mut bytes,
-        ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT)),
-    );
+    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for mut message in opening[0].clone() {
         if let dotaoss_proto::ServerMsg::Snapshot { view } = &mut message {
             view.viewer = None;
@@ -338,11 +330,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     )
     .unwrap();
     support::fold(&mut session, opening[0].iter().skip(1).cloned());
-    let mut bytes = Vec::new();
-    frame(
-        &mut bytes,
-        ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT)),
-    );
+    let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for message in &opening[0] {
         frame(&mut bytes, ReplayRecord::Msg(message.clone()));
     }

@@ -5,9 +5,16 @@ use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use dotaoss_proto::{ClientMsg, FrameReader, PlayerId, Role, ServerMsg, encode_frame_to_vec};
+use dotaoss_proto::{
+    ClientMsg, FrameReader, PREAMBLE_LEN, PlayerId, Role, SeatKey, ServerMsg, WIRE_PREAMBLE_MAGIC,
+    encode_frame_to_vec, encode_preamble,
+};
 
 use super::*;
+
+fn test_preamble() -> [u8; PREAMBLE_LEN] {
+    encode_preamble(WIRE_PREAMBLE_MAGIC, crate::test_config().build_id)
+}
 
 fn pair(now: Instant) -> (Connection, Conn) {
     Connection::in_memory(
@@ -20,18 +27,28 @@ fn pair(now: Instant) -> (Connection, Conn) {
             world_tick: &Arc::new(AtomicU32::new(7)),
             live: &LiveConnections::default(),
             linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
         },
         now,
     )
     .unwrap()
 }
 
+fn drain_server_preamble(link: &mut Conn, now: Instant) {
+    let preamble = link.poll_transmit(now).unwrap().expect("server preamble");
+    assert_eq!(preamble, test_preamble());
+    let len = preamble.len();
+    link.written(len).unwrap();
+}
+
 #[test]
 fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
     let start = Instant::now();
     let (host, mut link) = pair(start);
-    let hello = ClientMsg::hello(Role::Referee, "observer", None, 37);
-    let bytes = encode_frame_to_vec(&hello).unwrap();
+    drain_server_preamble(&mut link, start);
+    let hello = ClientMsg::hello(Role::Referee, "observer", None);
+    let mut bytes = test_preamble().to_vec();
+    bytes.extend_from_slice(&encode_frame_to_vec(&hello).unwrap());
     let mut fragments = bytes.as_slice();
     let NetEvent::Msg(id, received) = link.receive(start, &mut fragments).unwrap() else {
         panic!("a whole greeting reaches the host")
@@ -70,6 +87,8 @@ fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
 fn an_oversized_prefix_ends_only_its_link_before_payload_arrives() {
     let now = Instant::now();
     let (_host, mut link) = pair(now);
+    let preamble = test_preamble();
+    assert!(link.receive(now, &mut preamble.as_slice()).is_none());
     let len = dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN + 1;
     let prefix = (len as u32).to_le_bytes();
     assert!(link.receive(now, &mut &prefix[..3]).is_none());
@@ -78,6 +97,57 @@ fn an_oversized_prefix_ends_only_its_link_before_payload_arrives() {
     );
     let frame = encode_frame_to_vec(&ClientMsg::Pong).unwrap();
     assert!(link.receive(now, &mut frame.as_slice()).is_none());
+}
+
+#[test]
+fn preamble_mismatch_on_memory_link_reports_both_build_ids() {
+    let now = Instant::now();
+    let server_id = [0x11; 32];
+    let client_id = [0x22; 32];
+    let (_host, mut link) = Connection::in_memory(
+        PlayerId(9),
+        &Terms {
+            events: &mpsc::channel().0,
+            inbound: &InboundBudget::default(),
+            idle_timeout: None,
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &Arc::new(AtomicU32::new(0)),
+            live: &LiveConnections::default(),
+            linger: &Linger::SERVED,
+            build_id: server_id,
+        },
+        now,
+    )
+    .unwrap();
+    // Client sends wrong build preamble -> server breaches with BuildMismatch.
+    let bad = encode_preamble(WIRE_PREAMBLE_MAGIC, client_id);
+    let mut bad_slice = bad.as_slice();
+    assert!(matches!(
+        link.receive(now, &mut bad_slice),
+        Some(NetEvent::Breached(PlayerId(9), Breach::BuildMismatch { theirs })) if theirs == client_id
+    ));
+    // Client reads server's preamble -> gets BuildMismatchError naming both 12-hex prefixes.
+    let mut client = client::Stream::new(client_id);
+    let mut server_bytes = link.poll_transmit(now).unwrap().expect("server preamble");
+    let err = client
+        .next(&mut server_bytes)
+        .expect_err("client must reject mismatched server build");
+    assert_eq!(
+        crate::build_mismatch(&err),
+        Some(crate::BuildMismatchError {
+            ours: client_id,
+            theirs: server_id,
+        })
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains(&dotaoss_proto::build_id_short_hex(&client_id)),
+        "{text}"
+    );
+    assert!(
+        text.contains(&dotaoss_proto::build_id_short_hex(&server_id)),
+        "{text}"
+    );
 }
 
 use crate::client::{self, Delivery};
@@ -105,7 +175,7 @@ impl Network {
     fn new(seed: u64) -> Self {
         let start = Instant::now();
         let (server, link) = pair(start);
-        Self {
+        let mut net = Self {
             seed,
             state: seed,
             budget: 8192,
@@ -114,10 +184,13 @@ impl Network {
             server,
             link,
             client: client::Conn::default(),
-            stream: client::Stream::default(),
+            stream: client::Stream::new(crate::test_config().build_id),
             pending: Vec::new(),
             actions: Vec::new(),
-        }
+        };
+        let preamble = test_preamble();
+        assert!(net.link.receive(start, &mut preamble.as_slice()).is_none());
+        net
     }
 
     fn packet(&mut self) -> usize {
@@ -143,7 +216,6 @@ impl Network {
         };
         let msg = queued.into_message();
         if let Ok(hello) = Greeting::from_message(msg.clone()) {
-            assert_eq!(hello.wire_fingerprint, crate::test_config().wire);
             assert_eq!(hello.role, Role::Bot);
             self.server.seat();
             self.server.send(&ServerMsg::Welcome {
@@ -151,6 +223,7 @@ impl Network {
                 slot: Some(SlotId(1)),
                 tick_rate: 30,
                 mode: TickMode::Realtime,
+                rejoin: SeatKey([0x77; 32]),
             });
         }
         if matches!(msg, ClientMsg::Compress(_)) {
@@ -211,18 +284,13 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             role: Role::Bot,
             name: "bot".into(),
             key: None,
-            version: Some("v1".into()),
-            wire_fingerprint: build.wire,
+            agent: Some("v1".into()),
         };
         let seat = build.join(&mut net, hello, hero).unwrap();
         assert_eq!(seat.slot, SlotId(1), "seed {seed}");
         assert_eq!(
             net.actions[1..],
-            [
-                ClientMsg::Catalogue(build.full),
-                ClientMsg::PickHero { hero },
-                ClientMsg::SetReady(true),
-            ],
+            [ClientMsg::PickHero { hero }, ClientMsg::SetReady(true)],
             "seed {seed}"
         );
         net.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
@@ -267,7 +335,7 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
         assert!(net.client.ping().is_some(), "seed {seed}");
         assert_eq!(
             net.actions.len(),
-            6,
+            5,
             "control frames reached the host, seed {seed}"
         );
         net.server.close_and_wait();
@@ -283,11 +351,19 @@ fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
     let (admitted_host, mut admitted) = pair(start);
     admitted_host.greet();
 
-    let ping = encode_frame_to_vec(&ClientMsg::Pong).unwrap();
+    let mut ping = test_preamble().to_vec();
+    ping.extend_from_slice(&encode_frame_to_vec(&ClientMsg::Pong).unwrap());
+    let pong = encode_frame_to_vec(&ClientMsg::Pong).unwrap();
     for i in 1..10 {
         let now = start + Duration::from_secs(i);
+        let bytes = if i == 1 {
+            ping.as_slice()
+        } else {
+            pong.as_slice()
+        };
         for link in [&mut pending, &mut admitted] {
-            assert!(link.receive(now, &mut ping.as_slice()).is_none());
+            let mut slice = bytes;
+            assert!(link.receive(now, &mut slice).is_none());
         }
     }
     let deadline = start + HELLO_DEADLINE;
@@ -308,6 +384,7 @@ fn coalescing_keeps_castability_with_its_snapshot() {
     use dotaoss_proto::Team;
     let now = Instant::now();
     let (host, mut link) = pair(now);
+    drain_server_preamble(&mut link, now);
     host.seat();
     for tick in 1..=3 {
         let snapshot = ServerMsg::Snapshot {
@@ -350,9 +427,10 @@ fn coalescing_keeps_castability_with_its_snapshot() {
 
 #[test]
 fn a_recorded_peer_preserves_frames_and_reports_a_bad_prefix_after_the_greeting() {
-    let hello = ClientMsg::hello(Role::Bot, "recorded", None, crate::test_config().wire);
+    let hello = ClientMsg::hello(Role::Bot, "recorded", None);
     let ready = ClientMsg::SetReady(true);
-    let mut bytes = encode_frame_to_vec(&hello).unwrap();
+    let mut bytes = test_preamble().to_vec();
+    bytes.extend(encode_frame_to_vec(&hello).unwrap());
     bytes.extend(encode_frame_to_vec(&ready).unwrap());
     let len = dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN + 1;
     bytes.extend((len as u32).to_le_bytes());
@@ -370,4 +448,157 @@ fn a_recorded_peer_preserves_frames_and_reports_a_bad_prefix_after_the_greeting(
     assert!(matches!(link.receive(start, &mut remaining),
         Some(NetEvent::Breached(who, Breach::Oversized { len: reported })) if who == host.id && reported == len));
     host.close_and_wait();
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn tcp_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
+    let server_id = [0xaa; 32];
+    let client_id = [0xbb; 32];
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::default();
+
+    let client_thread = std::thread::spawn(move || {
+        let cfg = crate::ClientConfig {
+            build_id: client_id,
+        };
+        let mut link = crate::Link::open(
+            crate::Endpoint::parse(&addr.to_string()).expect("endpoint"),
+            Duration::from_secs(5),
+            cfg,
+        )
+        .expect("open tcp");
+        cfg.greet(
+            &mut link,
+            Greeting {
+                role: Role::Bot,
+                name: "client".into(),
+                key: None,
+                agent: None,
+            },
+        )
+    });
+
+    let (socket, _) = listener.accept().expect("accept");
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id: server_id,
+    };
+    let conn = Connection::spawn(
+        PlayerId(1),
+        Box::new(socket),
+        &terms,
+        &deadlines,
+        HELLO_DEADLINE,
+    )
+    .expect("spawn");
+    let event = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server event");
+    assert!(
+        matches!(event, NetEvent::Breached(PlayerId(1), Breach::BuildMismatch { theirs }) if theirs == client_id),
+        "expected server BuildMismatch breach"
+    );
+    conn.close();
+
+    let err = client_thread
+        .join()
+        .expect("client thread")
+        .expect_err("client must fail greet on build mismatch");
+    assert!(
+        matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
+        "unexpected client error: {err:?}"
+    );
+    let rendered = err.to_string();
+    assert!(
+        rendered.contains(&dotaoss_proto::build_id_short_hex(&client_id)),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(&dotaoss_proto::build_id_short_hex(&server_id)),
+        "{rendered}"
+    );
+}
+
+#[cfg(all(feature = "native", feature = "websocket", feature = "tokio"))]
+#[test]
+fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
+    let server_id = [0xcc; 32];
+    let client_id = [0xdd; 32];
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::default();
+    let ws_tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ws");
+    let addr = ws_tcp.local_addr().expect("ws addr");
+    let ws_listener = crate::server::WsListener::new(ws_tcp, None);
+    let pending = super::pending::PendingAdmissions::new(deadlines.clone());
+    ws_listener.start(tx.clone(), pending).expect("start ws");
+
+    let client_thread = std::thread::spawn(move || {
+        let cfg = crate::ClientConfig {
+            build_id: client_id,
+        };
+        let mut link = crate::Link::open(
+            crate::Endpoint::parse(&format!("ws://{addr}")).expect("endpoint"),
+            Duration::from_secs(5),
+            cfg,
+        )
+        .expect("open ws");
+        cfg.greet(
+            &mut link,
+            Greeting {
+                role: Role::Bot,
+                name: "ws-client".into(),
+                key: None,
+                agent: None,
+            },
+        )
+    });
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected event");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id: server_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(2), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let event = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server event");
+    assert!(
+        matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
+        "expected server BuildMismatch breach on WS"
+    );
+    conn.close();
+
+    let err = client_thread
+        .join()
+        .expect("client thread")
+        .expect_err("ws client must fail greet on build mismatch");
+    assert!(
+        matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
+        "unexpected ws client error: {err:?}"
+    );
 }

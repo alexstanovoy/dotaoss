@@ -1,5 +1,4 @@
 mod buyback;
-mod catalogue;
 mod jump_visibility;
 mod registry;
 mod text;

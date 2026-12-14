@@ -8,9 +8,7 @@ use dotaoss_proto::limits::{
     MAX_OPAQUE_CELLS, MAX_SEATS, MAX_SHOP_COMPONENTS, MAX_SHOP_RECIPES, MAX_STATIC_TREES,
     MAX_TERRAIN_RUNS,
 };
-use dotaoss_proto::{
-    CataloguePrefix, Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, TickRate, Vec2,
-};
+use dotaoss_proto::{Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, TickRate, Vec2};
 
 /// Maximum number of shop entries, one for each item there is.
 pub const MAX_SHOP_ITEMS: usize = dotaoss_core::ITEMS.len();
@@ -145,7 +143,7 @@ pub enum MatchInfoError {
         limit: usize,
     },
     OtherCatalogue {
-        told: CataloguePrefix,
+        told: u16,
     },
     ShopPastCatalogue(ItemId),
     UnknownRuleKinds {
@@ -349,11 +347,10 @@ fn validate_static_inputs(
     )?;
     check_limit("MatchInfo.shop", info.shop.len(), MAX_SHOP_ITEMS)?;
     validate_shop_zones(info)?;
-    let catalogue = dotaoss_core::Catalogue::agreeing(info.catalogue).ok_or(
-        MatchInfoError::OtherCatalogue {
+    let catalogue =
+        dotaoss_core::Catalogue::first(info.catalogue).ok_or(MatchInfoError::OtherCatalogue {
             told: info.catalogue,
-        },
-    )?;
+        })?;
     if let Some(entry) = info.shop.iter().find(|entry| !catalogue.holds(entry.id)) {
         return Err(MatchInfoError::ShopPastCatalogue(entry.id));
     }

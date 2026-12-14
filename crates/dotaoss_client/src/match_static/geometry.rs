@@ -125,7 +125,7 @@ fn validate_static_inputs(
     check_limit("MatchInfo.shop", info.shop.len(), MAX_SHOP_ITEMS)?;
     validate_shop_zones(info)?;
     let catalogue =
-        dotaoss_core::Catalogue::agreeing(info.catalogue).ok_or(SessionError::OtherCatalogue {
+        dotaoss_core::Catalogue::first(info.catalogue).ok_or(SessionError::OtherCatalogue {
             told: info.catalogue,
         })?;
     if let Some(entry) = info.shop.iter().find(|entry| !catalogue.holds(entry.id)) {

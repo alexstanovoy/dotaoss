@@ -4,7 +4,7 @@
 pub mod lobby;
 
 use dotaoss_core::rules;
-use dotaoss_proto::{ClientMsg, HeroId, Role, SeatKey};
+use dotaoss_proto::{HeroId, Role, SeatKey};
 use dotaoss_wire::{Build, ClientConfig, Greeting, HandshakeError, Transport};
 
 use crate::lobby::{Lobby, Seated};
@@ -21,9 +21,7 @@ pub struct Rules;
 impl Build for Rules {
     fn config() -> ClientConfig {
         ClientConfig {
-            wire: dotaoss_core::WIRE_FINGERPRINT,
-            full: dotaoss_core::Catalogue::FULL.prefix(),
-            prefix: |wire| dotaoss_core::spoken_items(wire).map(|items| items.prefix()),
+            build_id: dotaoss_core::BUILD_ID,
         }
     }
 }
@@ -43,10 +41,9 @@ control, bidi or invisible characters",
 }
 
 fn greeting(
-    wire: u64,
     role: Role,
     name: &str,
-    version: Option<&str>,
+    agent: Option<&str>,
     key: Option<SeatKey>,
 ) -> std::io::Result<Greeting> {
     validate_name(name)?;
@@ -54,16 +51,15 @@ fn greeting(
         role,
         name: name.into(),
         key,
-        version: version.map(str::to_owned),
-        wire_fingerprint: wire,
+        agent: agent.map(str::to_owned),
     })
 }
 
 fn as_session_error(error: HandshakeError) -> std::io::Error {
     match error {
         HandshakeError::Io(err) => err,
-        HandshakeError::WireMismatch(server) => {
-            std::io::Error::other(SessionError::WireMismatch { server })
+        HandshakeError::BuildMismatch { ours, theirs } => {
+            std::io::Error::other(SessionError::BuildMismatch { ours, theirs })
         }
         HandshakeError::Refused(reason) => std::io::Error::other(SessionError::Refused(reason)),
         other => std::io::Error::other(other),
@@ -78,34 +74,19 @@ pub fn join(
     hero: HeroId,
     key: Option<SeatKey>,
 ) -> std::io::Result<Seated> {
-    join_on(transport, dotaoss_core::WIRE_FINGERPRINT, name, hero, key)
+    join_with_agent(transport, name, None, hero, key)
 }
 
-/// As [`join`], speaking `wire` (see [`greet_on`]).
-pub fn join_on(
+/// As [`join`], reporting an optional client `agent` tag.
+pub fn join_with_agent(
     transport: &mut impl Transport,
-    wire: u64,
     name: &str,
-    hero: HeroId,
-    key: Option<SeatKey>,
-) -> std::io::Result<Seated> {
-    join_on_with_version(transport, wire, name, None, hero, key)
-}
-
-pub fn join_on_with_version(
-    transport: &mut impl Transport,
-    wire: u64,
-    name: &str,
-    version: Option<&str>,
+    agent: Option<&str>,
     hero: HeroId,
     key: Option<SeatKey>,
 ) -> std::io::Result<Seated> {
     Rules::config()
-        .join(
-            transport,
-            greeting(wire, Role::Bot, name, version, key)?,
-            hero,
-        )
+        .join(transport, greeting(Role::Bot, name, agent, key)?, hero)
         .map_err(as_session_error)
 }
 
@@ -118,32 +99,19 @@ pub fn greet(
     name: &str,
     key: Option<SeatKey>,
 ) -> std::io::Result<Lobby> {
-    greet_on(transport, dotaoss_core::WIRE_FINGERPRINT, role, name, key)
+    greet_with_agent(transport, role, name, None, key)
 }
 
-/// As [`greet`], speaking `wire`: this build's own, or one it admits
-/// ([`dotaoss_core::ADMITTED_WIRES`], a matchmaker's handoff names the server's),
-/// whose build's items it then says it holds ([`catalogue_after`]).
-pub fn greet_on(
+/// As [`greet`], reporting an optional client `agent` tag.
+pub fn greet_with_agent(
     transport: &mut impl Transport,
-    wire: u64,
     role: Role,
     name: &str,
-    key: Option<SeatKey>,
-) -> std::io::Result<Lobby> {
-    greet_on_with_version(transport, wire, role, name, None, key)
-}
-
-pub fn greet_on_with_version(
-    transport: &mut impl Transport,
-    wire: u64,
-    role: Role,
-    name: &str,
-    version: Option<&str>,
+    agent: Option<&str>,
     key: Option<SeatKey>,
 ) -> std::io::Result<Lobby> {
     let welcome = Rules::config()
-        .greet(transport, greeting(wire, role, name, version, key)?)
+        .greet(transport, greeting(role, name, agent, key)?)
         .map_err(as_session_error)?;
     Ok(Lobby {
         me: Some(welcome.player),
@@ -154,14 +122,59 @@ pub fn greet_on_with_version(
     })
 }
 
-/// The local catalogue for a client sending its own greeting.
-pub fn catalogue() -> ClientMsg {
-    ClientMsg::Catalogue(Rules::config().full)
-}
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub mod web {
+    use std::task::Waker;
+    use std::time::Duration;
 
-/// The catalogue offered on the wire named by a greeting.
-pub fn catalogue_after(hello: &ClientMsg) -> ClientMsg {
-    Rules::config().catalogue_after(hello)
+    use dotaoss_proto::{ClientMsg, ServerMsg};
+    use dotaoss_wire::{LinkEnd, LiveLink};
+
+    /// A live match over a browser WebSocket bound to this build's [`dotaoss_core::BUILD_ID`].
+    pub struct WebSocketLink(dotaoss_wire::WebSocketLink);
+
+    impl WebSocketLink {
+        /// Starts connecting to `url` with this build's raw 40-byte preamble.
+        pub fn connect(url: &str) -> std::io::Result<Self> {
+            dotaoss_wire::WebSocketLink::connect(url, dotaoss_core::BUILD_ID).map(Self)
+        }
+    }
+
+    impl LiveLink for WebSocketLink {
+        fn set_waker(&mut self, waker: Waker) {
+            self.0.set_waker(waker);
+        }
+        fn poll(&mut self) -> Vec<ServerMsg> {
+            self.0.poll()
+        }
+        fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
+            self.0.send(msg)
+        }
+        fn is_closed(&self) -> bool {
+            self.0.is_closed()
+        }
+        fn is_connecting(&self) -> bool {
+            self.0.is_connecting()
+        }
+        fn ending(&self) -> Option<LinkEnd> {
+            self.0.ending()
+        }
+        fn away(&self) -> Option<Duration> {
+            self.0.away()
+        }
+        fn is_redialing(&self) -> bool {
+            self.0.is_redialing()
+        }
+        fn ping(&self) -> Option<Duration> {
+            self.0.ping()
+        }
+        fn pending_orders(&self) -> usize {
+            self.0.pending_orders()
+        }
+        fn order_latency(&self) -> Option<Duration> {
+            self.0.order_latency()
+        }
+    }
 }
 
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]

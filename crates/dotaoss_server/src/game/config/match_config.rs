@@ -266,7 +266,7 @@ impl MatchConfig {
             shop: dotaoss_core::shop_entries(self.catalogue),
             fountains: map.fountains,
             cheats: self.cheats,
-            catalogue: self.catalogue.prefix(),
+            catalogue: self.catalogue.items(),
             secret_shops: map
                 .secret_shops
                 .iter()

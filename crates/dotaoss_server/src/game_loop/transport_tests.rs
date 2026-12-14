@@ -44,7 +44,7 @@ fn peer(server: &mut Server) -> PlayerId {
 }
 
 fn hello(name: &str, key: SeatKey) -> ClientMsg {
-    ClientMsg::hello(Role::Bot, name, Some(key), WIRE_FINGERPRINT)
+    ClientMsg::hello(Role::Bot, name, Some(key))
 }
 
 fn lobby_send(server: &mut Server, id: PlayerId, msg: ClientMsg) {
@@ -71,19 +71,27 @@ fn output(server: &Server, id: PlayerId) -> Vec<ServerMsg> {
 }
 
 fn seated(msg: &ServerMsg) -> Option<Seated> {
+    seated_with_rejoin(msg).map(|(seated, _)| seated)
+}
+
+fn seated_with_rejoin(msg: &ServerMsg) -> Option<(Seated, SeatKey)> {
     match *msg {
         ServerMsg::Welcome {
             player_id,
             slot: Some(slot),
             tick_rate,
             mode,
-        } => Some(Seated {
-            player: player_id,
-            slot,
-            tick_rate,
-            mode,
-            hero: Some(HERO),
-        }),
+            rejoin,
+        } => Some((
+            Seated {
+                player: player_id,
+                slot,
+                tick_rate,
+                mode,
+                hero: Some(HERO),
+            },
+            rejoin,
+        )),
         _ => None,
     }
 }
@@ -451,6 +459,13 @@ struct ControlledSource {
 }
 
 impl FrameSource for ControlledSource {
+    fn read_preamble(&mut self) -> Result<[u8; dotaoss_proto::PREAMBLE_LEN], ReadEnd> {
+        Ok(dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            BUILD_ID,
+        ))
+    }
+
     fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
         loop {
             match self.commands.recv().map_err(|_| ReadEnd::Gone)? {
@@ -477,6 +492,10 @@ impl FrameSource for ControlledSource {
 struct RecordingSink(Sender<Vec<u8>>);
 
 impl FrameSink for RecordingSink {
+    fn send_preamble(&mut self, _bytes: [u8; dotaoss_proto::PREAMBLE_LEN]) -> io::Result<()> {
+        Ok(())
+    }
+
     fn send_frames(&mut self, bytes: Vec<u8>) -> io::Result<()> {
         self.0
             .send(bytes)
@@ -533,7 +552,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
     let returning = server.conns[0].id;
     let event = deliver(&server, &commands, hello("returning", KEYS[0]));
     server.hear_in_lobby(event);
-    let welcome = until(&downstream, seated);
+    let (welcome, rejoin) = until(&downstream, seated_with_rejoin);
     let mut seat = Seat::new(welcome, SessionOptions::default());
     ready(&mut server, returning);
     let watcher = peer(&mut server);
@@ -566,7 +585,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
     let quantum = Duration::from_nanos(1);
     advance(IDLE - quantum);
     let premature = peer(&mut game.server);
-    game.input(premature, hello("returning", KEYS[0]));
+    game.input(premature, hello("returning", rejoin));
     let refused = game
         .server
         .parting
@@ -601,7 +620,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
     ));
 
     let replacement = peer(&mut game.server);
-    game.input(replacement, hello("returning", KEYS[0]));
+    game.input(replacement, hello("returning", rejoin));
     let mut resumed = false;
     for msg in output(&game.server, replacement) {
         resumed |= matches!(seat.ingest(msg, &mut ()).unwrap(), Ingested::Resumed { .. });
@@ -627,14 +646,17 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
 fn lockstep_never_waits_for_the_disconnected_seat_or_a_stale_ack_on_return() {
     let (mut game, [lost, steady]) = Match::two_seats(TickMode::Lockstep, 30);
     game.step();
-    let old = output(&game.server, lost).iter().find_map(seated).unwrap();
+    let (old, rejoin) = output(&game.server, lost)
+        .iter()
+        .find_map(seated_with_rejoin)
+        .unwrap();
     game.input(steady, ClientMsg::Ack { tick: 1 });
     assert!(!game.server.all_acked(1, &game.inbox.acks));
     game.event(NetEvent::Disconnected(lost));
     game.step();
     assert_eq!(ticks(output(&game.server, steady)), [1, 2]);
     let returned = peer(&mut game.server);
-    game.input(returned, hello("player", KEYS[0]));
+    game.input(returned, hello("player", rejoin));
     assert_eq!(
         output(&game.server, returned)
             .iter()

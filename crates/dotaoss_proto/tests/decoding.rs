@@ -195,7 +195,7 @@ fn a_frame_has_one_encoding_so_bytes_after_the_message_are_refused() {
         Err(CodecError::Malformed)
     );
 
-    let hello = ClientMsg::hello(dotaoss_proto::Role::Bot, "bot", None, 0);
+    let hello = ClientMsg::hello(dotaoss_proto::Role::Bot, "bot", None);
     let mut payload = postcard::to_allocvec(&hello).expect("a payload");
     payload.extend_from_slice(&[1, 2, 3]);
     assert_eq!(

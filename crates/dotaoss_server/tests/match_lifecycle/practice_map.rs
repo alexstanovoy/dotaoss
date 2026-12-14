@@ -106,7 +106,6 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
             dotaoss_proto::Role::Spectator,
             "looker",
             None,
-            dotaoss_core::WIRE_FINGERPRINT,
         ))
         .expect("hello");
     let mut lanes = [0usize; 3];
@@ -191,7 +190,6 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
             dotaoss_proto::Role::Spectator,
             "looker",
             None,
-            dotaoss_core::WIRE_FINGERPRINT,
         ))
         .expect("hello");
     let mut seated = None;

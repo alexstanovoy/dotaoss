@@ -14,8 +14,45 @@ use super::{
 
 fn unpack(packed: Vec<u8>) -> std::io::Result<Vec<u8>> {
     let mut unpacked = Vec::new();
-    UnpackedReplay::new(std::io::Cursor::new(packed)).read_to_end(&mut unpacked)?;
+    UnpackedReplay::with_reader_at(std::io::Cursor::new(packed), 0).read_to_end(&mut unpacked)?;
     Ok(unpacked)
+}
+
+#[test]
+fn unpacked_replay_validates_raw_40_byte_preamble_before_zstd() {
+    use dotaoss_proto::{REPLAY_PREAMBLE_MAGIC, build_id_short_hex, encode_preamble};
+
+    let body = compress_to_vec(&b"hello replay"[..], CompressionLevel::Fastest);
+    let mut valid = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    valid.extend_from_slice(&body);
+    let mut out = Vec::new();
+    UnpackedReplay::new(Cursor::new(valid))
+        .read_to_end(&mut out)
+        .expect("valid preamble unpacks");
+    assert_eq!(out, b"hello replay");
+
+    let mut wrong_build = dotaoss_core::BUILD_ID;
+    wrong_build[0] ^= 1;
+    let mut mismatched = encode_preamble(REPLAY_PREAMBLE_MAGIC, wrong_build).to_vec();
+    mismatched.extend_from_slice(&body);
+    let err = UnpackedReplay::new(Cursor::new(mismatched))
+        .read_to_end(&mut Vec::new())
+        .expect_err("wrong build must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert!(
+        err.to_string().contains(&build_id_short_hex(&wrong_build)),
+        "{err}"
+    );
+
+    let err = UnpackedReplay::new(Cursor::new(body))
+        .read_to_end(&mut Vec::new())
+        .expect_err("truncated preamble must fail");
+    assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+
+    let err = UnpackedReplay::new(Cursor::new(vec![0u8; 64]))
+        .read_to_end(&mut Vec::new())
+        .expect_err("bad magic must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -128,7 +165,7 @@ fn drain(packed: Vec<u8>) -> (u64, std::io::Result<()>) {
 }
 
 fn drain_reader(reader: impl Read + 'static) -> (u64, std::io::Result<()>) {
-    let mut replay = UnpackedReplay::new(reader);
+    let mut replay = UnpackedReplay::with_reader_at(reader, 0);
     let mut chunk = vec![0u8; 64 << 10];
     let mut total = 0u64;
     loop {
@@ -488,7 +525,7 @@ fn empty_zstd_blocks_cannot_read_past_the_file_size_ceiling_in_one_read() {
         },
         pulled: Arc::clone(&pulled),
     };
-    let mut replay = UnpackedReplay::new(stream);
+    let mut replay = UnpackedReplay::with_reader_at(stream, 0);
     let mut buf = [0u8; 64];
     let refused = replay
         .read(&mut buf)
@@ -562,7 +599,7 @@ fn packed_replay_distinguishes_a_physical_eof_from_a_transport_error() {
     assert_eq!(cut_short.kind(), ErrorKind::UnexpectedEof);
     assert!(cut_short.to_string().contains("cut short"));
 
-    let mut decoder = UnpackedReplay::new(Cursor::new(packed).chain(BrokenRead));
+    let mut decoder = UnpackedReplay::with_reader_at(Cursor::new(packed).chain(BrokenRead), 0);
     let broken = decoder.read(&mut [0; 8]).unwrap_err();
     assert_eq!(broken.kind(), ErrorKind::InvalidData);
     assert!(broken.to_string().contains("broken transport"));
@@ -582,14 +619,16 @@ fn packed_replay_maps_transport_unexpected_eof_in_header_and_trailer_to_invalid_
     }
 
     // 1. Transport UnexpectedEof inside the Zstd frame header.
-    let mut header_broken = UnpackedReplay::new(Cursor::new(ZSTD_MAGIC.to_vec()).chain(BrokenRead));
+    let mut header_broken =
+        UnpackedReplay::with_reader_at(Cursor::new(ZSTD_MAGIC.to_vec()).chain(BrokenRead), 0);
     let err = header_broken.read(&mut [0; 8]).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
     assert!(err.to_string().contains("broken transport"), "{err}");
 
     // 2. Transport UnexpectedEof right after a complete Zstd stream while probing for a trailer.
     let stream = compress_to_vec(&b"complete stream"[..], CompressionLevel::Fastest);
-    let mut trailer_head = UnpackedReplay::new(Cursor::new(stream.clone()).chain(BrokenRead));
+    let mut trailer_head =
+        UnpackedReplay::with_reader_at(Cursor::new(stream.clone()).chain(BrokenRead), 0);
     let mut out = Vec::new();
     let err = trailer_head.read_to_end(&mut out).unwrap_err();
     assert_eq!(out, b"complete stream");
@@ -600,7 +639,8 @@ fn packed_replay_maps_transport_unexpected_eof_in_header_and_trailer_to_invalid_
     let mut with_trailer_head = stream;
     with_trailer_head.extend(0x184D_2A50u32.to_le_bytes());
     with_trailer_head.extend(16u32.to_le_bytes());
-    let mut trailer_body = UnpackedReplay::new(Cursor::new(with_trailer_head).chain(BrokenRead));
+    let mut trailer_body =
+        UnpackedReplay::with_reader_at(Cursor::new(with_trailer_head).chain(BrokenRead), 0);
     let mut out = Vec::new();
     let err = trailer_body.read_to_end(&mut out).unwrap_err();
     assert_eq!(out, b"complete stream");

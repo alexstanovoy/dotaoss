@@ -116,7 +116,6 @@ fn run(
     startup: Startup,
     mut orders: impl FnMut(u32, &TeamTurn),
 ) -> io::Result<RefeedOutcome> {
-    player.require_current_wire()?;
     let mut run = Refeed {
         session: None,
         host: None,

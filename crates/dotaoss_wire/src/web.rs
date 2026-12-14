@@ -12,7 +12,9 @@ use std::task::Waker;
 use std::time::Duration;
 
 use crate::Unpacker;
-use dotaoss_proto::{ClientMsg, LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg};
+use dotaoss_proto::{
+    ClientMsg, LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_preamble,
+};
 use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -24,7 +26,7 @@ use crate::{LinkEnd, LiveLink};
 
 const MAX_SERVER_FRAME: usize = LEN_PREFIX + MAX_PAYLOAD_LEN;
 
-fn decode_buffer(buffer: js_sys::ArrayBuffer) -> std::io::Result<ServerMsg> {
+fn read_buffer(buffer: js_sys::ArrayBuffer) -> std::io::Result<Vec<u8>> {
     let len = usize::try_from(buffer.byte_length()).unwrap_or(usize::MAX);
     if len > MAX_SERVER_FRAME {
         return Err(std::io::Error::new(
@@ -32,16 +34,16 @@ fn decode_buffer(buffer: js_sys::ArrayBuffer) -> std::io::Result<ServerMsg> {
             format!("WebSocket frame of {len} bytes exceeds {MAX_SERVER_FRAME}"),
         ));
     }
-    let bytes = Uint8Array::new(&buffer).to_vec();
-    decode(&bytes)
+    Ok(Uint8Array::new(&buffer).to_vec())
 }
 
-#[derive(Default)]
 struct Shared {
+    expected_build_id: [u8; 32],
+    preamble_ok: bool,
     /// The connection's compressed parts, unpacked as they come.
     unpacker: Unpacker,
     inbox: Inbox,
-    /// Frames sent before the socket opened.
+    /// Frames sent before the socket opened (starts with the raw 40-byte preamble).
     unopened: Vec<Vec<u8>>,
     open: bool,
     closed: bool,
@@ -51,6 +53,25 @@ struct Shared {
     /// When the app last took the messages, and how long it had gone without before that.
     last_poll: Option<Duration>,
     away: Duration,
+}
+
+impl Shared {
+    fn new(build_id: [u8; 32]) -> Self {
+        Self {
+            expected_build_id: build_id,
+            preamble_ok: false,
+            unpacker: Unpacker::new(),
+            inbox: Inbox::default(),
+            unopened: vec![encode_preamble(WIRE_PREAMBLE_MAGIC, build_id).to_vec()],
+            open: false,
+            closed: false,
+            close_status: None,
+            controls: Conn::default(),
+            waker: None,
+            last_poll: None,
+            away: Duration::ZERO,
+        }
+    }
 }
 
 fn notify(shared: std::cell::RefMut<'_, Shared>) {
@@ -81,12 +102,23 @@ fn on_message_handler(
     Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
         let mut shared = shared.borrow_mut();
         let received = shared.inbox.received();
-        let message = event
+        let bytes = event
             .data()
             .dyn_into::<js_sys::ArrayBuffer>()
             .map_err(|_| std::io::Error::other("a text message"))
-            .and_then(decode_buffer);
-        let kept = message.is_ok_and(|message| shared.take(message, &socket));
+            .and_then(read_buffer);
+        let kept = match bytes {
+            Ok(bytes) if !shared.preamble_ok => {
+                if crate::client::verify_server_preamble(&bytes, shared.expected_build_id).is_ok() {
+                    shared.preamble_ok = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            Ok(bytes) => decode(&bytes).is_ok_and(|message| shared.take(message, &socket)),
+            Err(_) => false,
+        };
         if !kept {
             shared.closed = true;
             let _ = socket.close();
@@ -109,12 +141,13 @@ pub struct WebSocketLink {
 }
 
 impl WebSocketLink {
-    /// Starts connecting to `url`; messages sent meanwhile wait for the
-    /// socket to open.
-    pub fn connect(url: &str) -> std::io::Result<Self> {
+    /// Starts connecting to `url`; sends the raw 40-byte build preamble on
+    /// open before any queued messages, and validates the server's raw 40-byte
+    /// preamble before decoding any server message.
+    pub fn connect(url: &str, build_id: [u8; 32]) -> std::io::Result<Self> {
         let socket = WebSocket::new(url).map_err(js_error)?;
         socket.set_binary_type(BinaryType::Arraybuffer);
-        let shared = Rc::new(RefCell::new(Shared::default()));
+        let shared = Rc::new(RefCell::new(Shared::new(build_id)));
 
         let on_open = {
             let (shared, socket) = (Rc::clone(&shared), socket.clone());

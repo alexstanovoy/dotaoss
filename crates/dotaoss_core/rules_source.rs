@@ -23,7 +23,7 @@ mod neutral_codegen;
 
 const PROTO_DIR: &str = "crates/dotaoss_proto";
 const PROTO_MODULE: &str = "crates/dotaoss_proto/src/lib.rs";
-const PROTO_SRC: &str = "crates/dotaoss_proto/src/";
+const WIRE_LAYOUT: &str = "crates/dotaoss_proto/registry/wire.txt";
 const WORLD_SRC: &str = "crates/dotaoss_server/src/";
 const IDS_MODULE: &str = "crates/dotaoss_proto/src/ids.rs";
 const HEROES_DIR: &str = "crates/dotaoss_core/src/heroes/";
@@ -43,9 +43,11 @@ const PROTO_SIM_MODULES: &[&str] = &[
     "entity_ids",
     "ids",
     "game_limits",
+    "limits",
     "match_rule",
     "math",
     "order",
+    "preamble",
     "status",
     "talents",
     "time",
@@ -59,7 +61,6 @@ const PROTO_WIRE_MODULES: &[&str] = &[
     "event",
     "fingerprint",
     "fixed_literal",
-    "limits",
     "msg",
     "peer",
     "registry",
@@ -71,14 +72,12 @@ const MAX_FILES: usize = 4_096;
 const MAX_DEPTH: usize = 32;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
-const DATA_BOUNDARY: &str = "crates/dotaoss_core/src/data/mod.rs";
 
 pub struct Identity {
-    pub digest: u64,
+    pub build_id: [u8; 32],
     pub files: BTreeSet<String>,
     #[cfg(test)]
     pub modules: BTreeSet<String>,
-    pub item_identifiers: String,
     pub raw_sources: BTreeSet<String>,
     pub generated: BTreeMap<String, String>,
 }
@@ -121,23 +120,14 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
     #[cfg(test)]
     let mut modules = BTreeSet::new();
     let mut total = 0;
-    let mut data_entries = 0;
-    validate_data_sources(
-        root,
-        Path::new("crates/dotaoss_core/src/data"),
-        0,
-        &mut data_entries,
-        &mut files,
-        &mut inputs,
-        &mut total,
-    )?;
+    let wire_layout = normalize_crlf(&read(root, Path::new(WIRE_LAYOUT))?);
+    total += wire_layout.len();
+    if total > MAX_TOTAL_BYTES {
+        return Err(format!("{WIRE_LAYOUT}: rule inputs exceed 64 MiB"));
+    }
+    files.insert(WIRE_LAYOUT.to_owned());
     while let Some(input) = pending.pop() {
         let name = portable(&input.path)?;
-        if name.starts_with("crates/dotaoss_core/src/data/") {
-            return Err(format!(
-                "{name}: private item data must enter through ITEM_ROWS"
-            ));
-        }
         if inputs.contains_key(&(name.clone(), input.rust)) {
             continue;
         }
@@ -201,7 +191,10 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
     files.extend(generation.inputs);
     let mut hash = Sha256::new();
     let mut raw_sources = BTreeSet::new();
-    frame(&mut hash, b"dotaoss-rules/source-v2");
+    frame(&mut hash, b"dotaoss-build/v1");
+    frame(&mut hash, WIRE_LAYOUT.as_bytes());
+    frame(&mut hash, b"wire-layout");
+    frame(&mut hash, &wire_layout);
     for ((name, rust), (raw, bytes)) in inputs {
         if rust && raw {
             raw_sources.insert(name.clone());
@@ -222,13 +215,12 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
         );
         frame(&mut hash, &bytes);
     }
-    let bytes = hash.finalize();
+    let build_id: [u8; 32] = hash.finalize().into();
     Ok(Identity {
-        digest: u64::from_le_bytes(bytes[..8].try_into().expect("eight digest bytes")),
+        build_id,
         files,
         #[cfg(test)]
         modules,
-        item_identifiers: generation.bindings.digests(),
         raw_sources,
         generated: generation.outputs,
     })
@@ -252,310 +244,6 @@ fn warning(name: &str, message: &str) {
         "cargo:warning={name}: {}",
         message.lines().collect::<Vec<_>>().join(" ")
     );
-}
-
-fn data_boundary(file: &syn::File) -> Result<(), String> {
-    let mut rows = 0;
-    for item in file
-        .items
-        .iter()
-        .filter(|item| !test_only(item_attributes(item)))
-    {
-        if let syn::Item::Use(item) = item
-            && !matches!(item.vis, syn::Visibility::Inherited)
-        {
-            let expected = matches!(&item.tree, syn::UseTree::Path(path) if path.ident == "item_mechanics" && matches!(&*path.tree, syn::UseTree::Name(name) if name.ident == "ITEM_ROWS"));
-            if !expected {
-                return Err(format!(
-                    "{DATA_BOUNDARY}: private item data may re-export only ITEM_ROWS"
-                ));
-            }
-            rows += 1;
-        } else if item_visibility(item)
-            .is_some_and(|visibility| !matches!(visibility, syn::Visibility::Inherited))
-        {
-            return Err(format!(
-                "{DATA_BOUNDARY}: private item data may export only ITEM_ROWS"
-            ));
-        }
-    }
-    if rows != 1 {
-        return Err(format!(
-            "{DATA_BOUNDARY}: expected exactly one ITEM_ROWS re-export"
-        ));
-    }
-    Ok(())
-}
-
-type Inputs = BTreeMap<(String, bool), (bool, Vec<u8>)>;
-
-fn validate_data_sources(
-    root: &Path,
-    directory: &Path,
-    depth: usize,
-    entries_seen: &mut usize,
-    files: &mut BTreeSet<String>,
-    raw: &mut Inputs,
-    total: &mut usize,
-) -> Result<(), String> {
-    let name = portable(directory)?;
-    if depth > MAX_DEPTH {
-        return Err(format!(
-            "{name}: item data exceeds directory depth {MAX_DEPTH}"
-        ));
-    }
-    let path = input_path(root, directory)?
-        .ok_or_else(|| format!("{name}: item-data directory not found"))?;
-    let entries = std::fs::read_dir(path).map_err(|error| format!("{name}: {error}"))?;
-    for entry in entries {
-        *entries_seen += 1;
-        if *entries_seen > MAX_FILES || files.len() >= MAX_FILES {
-            return Err(format!("{name}: too many item-data files"));
-        }
-        let entry = entry.map_err(|error| format!("{name}: {error}"))?;
-        let relative = directory.join(entry.file_name());
-        let name = portable(&relative)?;
-        let kind = entry
-            .file_type()
-            .map_err(|error| format!("{name}: {error}"))?;
-        if kind.is_symlink() {
-            return Err(format!("{name}: item data must not be symlinked"));
-        }
-        if kind.is_dir() {
-            validate_data_sources(root, &relative, depth + 1, entries_seen, files, raw, total)?;
-            continue;
-        }
-        if relative
-            .extension()
-            .is_none_or(|extension| extension != "rs")
-        {
-            continue;
-        }
-        files.insert(name.clone());
-        let bytes = normalize_crlf(&read(root, &relative)?);
-        *total += bytes.len();
-        if *total > MAX_TOTAL_BYTES {
-            return Err(format!("{name}: rule inputs exceed 64 MiB"));
-        }
-        let mut syntax = match std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|source| syn::parse_file(source).ok())
-        {
-            Some(file) => file,
-            None => {
-                warning(
-                    &name,
-                    "cannot parse item data; hashing tagged raw source so rustc can report the error",
-                );
-                raw.insert((name, true), (true, bytes));
-                continue;
-            }
-        };
-        let mut fence = DataFence { error: None };
-        fence.visit_file_mut(&mut syntax);
-        if let Some(error) = fence.error {
-            return Err(format!("{name}: {error}"));
-        }
-        if name == DATA_BOUNDARY {
-            data_boundary(&syntax)?;
-        }
-    }
-    if depth == 0 && !files.contains(DATA_BOUNDARY) {
-        return Err(format!("{DATA_BOUNDARY}: item-data fence not found"));
-    }
-    Ok(())
-}
-
-struct DataFence {
-    error: Option<String>,
-}
-
-impl VisitMut for DataFence {
-    fn visit_item_impl_mut(&mut self, _: &mut syn::ItemImpl) {
-        self.error = Some("impl blocks are forbidden in private item data".into());
-    }
-    fn visit_item_extern_crate_mut(&mut self, _: &mut syn::ItemExternCrate) {
-        self.error = Some("extern declarations are forbidden in private item data".into());
-    }
-    fn visit_abi_mut(&mut self, _: &mut syn::Abi) {
-        self.error = Some("extern declarations are forbidden in private item data".into());
-    }
-    fn visit_attribute_mut(&mut self, attribute: &mut syn::Attribute) {
-        if path_is(attribute.path(), "macro_export") {
-            self.error = Some("macro exports are forbidden in private item data".into());
-        }
-        visit_mut::visit_attribute_mut(self, attribute);
-    }
-    fn visit_macro_mut(&mut self, item: &mut syn::Macro) {
-        if ![
-            "assert",
-            "assert_eq",
-            "assert_ne",
-            "debug_assert",
-            "debug_assert_eq",
-            "debug_assert_ne",
-            "matches",
-            "panic",
-            "unreachable",
-        ]
-        .iter()
-        .any(|name| path_is(&item.path, name))
-        {
-            self.error = Some(
-                "macro declarations and non-builtin macros are forbidden in private item data"
-                    .into(),
-            );
-            return;
-        }
-        if let Some(keyword) = escaping_tokens(item.tokens.clone(), 0) {
-            self.error = Some(format!("{keyword} inside item-data macros is forbidden"));
-        }
-    }
-}
-
-fn escaping_tokens(tokens: TokenStream, depth: usize) -> Option<String> {
-    if depth > 128 {
-        return Some("deep macro nesting".into());
-    }
-    for token in tokens {
-        match token {
-            TokenTree::Ident(name)
-                if ["impl", "extern", "macro_rules", "macro_export"]
-                    .iter()
-                    .any(|keyword| name == keyword) =>
-            {
-                return Some(name.to_string());
-            }
-            TokenTree::Group(group) => {
-                if let Some(keyword) = escaping_tokens(group.stream(), depth + 1) {
-                    return Some(keyword);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-#[derive(Default)]
-struct Bindings {
-    values: BTreeMap<u16, BTreeSet<String>>,
-    count: usize,
-    error: Option<String>,
-}
-
-impl Bindings {
-    fn digests(self) -> String {
-        let mut code =
-            String::from("const fn item_identifier_digest(id: u16) -> u64 { match id {\n");
-        for (id, names) in self.values {
-            let mut hash = Sha256::new();
-            // Keep historical hash domain for pinned catalogue prefix digests.
-            frame(&mut hash, b"bota-item-identifiers/v1");
-            frame(&mut hash, &id.to_le_bytes());
-            for name in names {
-                frame(&mut hash, name.as_bytes());
-            }
-            let bytes = hash.finalize();
-            let digest = u64::from_le_bytes(bytes[..8].try_into().expect("eight digest bytes"));
-            code.push_str(&format!("{id} => {digest:#018x},\n"));
-        }
-        code.push_str("_ => 0, } }\n");
-        code
-    }
-}
-
-impl VisitMut for Bindings {
-    fn visit_file_mut(&mut self, file: &mut syn::File) {
-        if !test_only(&file.attrs) {
-            visit_mut::visit_file_mut(self, file);
-        }
-    }
-    fn visit_item_mut(&mut self, item: &mut syn::Item) {
-        if !test_only(item_attributes(item)) {
-            visit_mut::visit_item_mut(self, item);
-        }
-    }
-
-    fn visit_impl_item_mut(&mut self, item: &mut syn::ImplItem) {
-        let attributes: &[syn::Attribute] = match item {
-            syn::ImplItem::Const(item) => &item.attrs,
-            syn::ImplItem::Fn(item) => &item.attrs,
-            syn::ImplItem::Type(item) => &item.attrs,
-            syn::ImplItem::Macro(item) => &item.attrs,
-            _ => &[],
-        };
-        if !test_only(attributes) {
-            visit_mut::visit_impl_item_mut(self, item);
-        }
-    }
-
-    fn visit_trait_item_mut(&mut self, item: &mut syn::TraitItem) {
-        let attributes: &[syn::Attribute] = match item {
-            syn::TraitItem::Const(item) => &item.attrs,
-            syn::TraitItem::Fn(item) => &item.attrs,
-            syn::TraitItem::Type(item) => &item.attrs,
-            syn::TraitItem::Macro(item) => &item.attrs,
-            _ => &[],
-        };
-        if !test_only(attributes) {
-            visit_mut::visit_trait_item_mut(self, item);
-        }
-    }
-
-    fn visit_item_impl_mut(&mut self, item: &mut syn::ItemImpl) {
-        if item.trait_.is_none() && item_type(&item.self_ty) {
-            for item in &item.items {
-                let syn::ImplItem::Const(item) = item else {
-                    continue;
-                };
-                if !item_type(&item.ty) || test_only(&item.attrs) {
-                    continue;
-                }
-                self.count += 1;
-                if self.count > MAX_FILES {
-                    self.error = Some("too many item identifier bindings".into());
-                    return;
-                }
-                let Some(value) = literal_item_id(&item.expr) else {
-                    self.error = Some(format!(
-                        "item identifier {} must be a literal ItemId(u16)",
-                        item.ident
-                    ));
-                    return;
-                };
-                self.values
-                    .entry(value)
-                    .or_default()
-                    .insert(item.ident.to_string());
-            }
-        }
-        visit_mut::visit_item_impl_mut(self, item);
-    }
-}
-
-fn item_type(ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Path(ty) if path_is(&ty.path, "ItemId") || path_is(&ty.path, "Self"))
-}
-
-fn literal_item_id(expression: &syn::Expr) -> Option<u16> {
-    let syn::Expr::Call(call) = expression else {
-        return None;
-    };
-    let syn::Expr::Path(path) = &*call.func else {
-        return None;
-    };
-    if !(path_is(&path.path, "ItemId") || path_is(&path.path, "Self")) || call.args.len() != 1 {
-        return None;
-    }
-    let syn::Expr::Lit(syn::ExprLit {
-        lit: syn::Lit::Int(value),
-        ..
-    }) = &call.args[0]
-    else {
-        return None;
-    };
-    value.base10_parse().ok()
 }
 
 fn frame(hash: &mut Sha256, bytes: &[u8]) {
@@ -770,12 +458,6 @@ fn source_file(
     }
     if let Some(generation) = generation {
         generation.expand(name, &mut file)?;
-        if name.starts_with(PROTO_SRC) {
-            generation.bindings.visit_file_mut(&mut file);
-            if let Some(error) = &generation.bindings.error {
-                return Err(format!("{name}: {error}"));
-            }
-        }
     }
     let mut normalize = Normalize {
         name,
@@ -806,7 +488,6 @@ struct Generation<'a> {
     root: &'a Path,
     ids: Option<id_codegen::Ids>,
     inputs: BTreeSet<String>,
-    bindings: Bindings,
     outputs: BTreeMap<String, String>,
 }
 
@@ -816,7 +497,6 @@ impl<'a> Generation<'a> {
             root,
             ids: None,
             inputs: BTreeSet::new(),
-            bindings: Bindings::default(),
             outputs: BTreeMap::new(),
         }
     }
@@ -1016,20 +696,9 @@ impl Normalize<'_> {
         if root_module
             && self.name == "crates/dotaoss_core/src/lib.rs"
             && let Some(name) = &module
+            && ["fingerprint", "text"].contains(&name.as_str())
         {
-            if name == "data"
-                && let syn::Item::Mod(item) = item
-            {
-                if !matches!(item.vis, syn::Visibility::Inherited) || item.content.is_some() {
-                    self.error = Some("item data must remain a private out-of-line module".into());
-                }
-                if item.attrs.iter().any(path_attribute) {
-                    self.error = Some("production #[path] modules are not supported".into());
-                }
-            }
-            if ["data", "fingerprint", "text"].contains(&name.as_str()) {
-                return false;
-            }
+            return false;
         }
         if root_module
             && self.name == PROTO_MODULE
@@ -1051,7 +720,9 @@ impl Normalize<'_> {
 impl VisitMut for Normalize<'_> {
     fn visit_attributes_mut(&mut self, attributes: &mut Vec<syn::Attribute>) {
         attributes.retain(|attribute| {
-            !attribute.path().is_ident("doc") && !inactive_attribute(attribute)
+            !attribute.path().is_ident("doc")
+                && !lint_attribute(attribute)
+                && !inactive_attribute(attribute)
         });
         for attribute in attributes {
             self.visit_attribute_mut(attribute);
@@ -1105,12 +776,8 @@ impl VisitMut for Normalize<'_> {
     }
 
     fn visit_item_impl_mut(&mut self, item: &mut syn::ItemImpl) {
-        let item_ids =
-            self.name.starts_with(PROTO_SRC) && item.trait_.is_none() && item_type(&item.self_ty);
         item.items.retain(|item| match item {
-            syn::ImplItem::Const(item) => {
-                !(item_ids && item_type(&item.ty)) && !test_only(&item.attrs)
-            }
+            syn::ImplItem::Const(item) => !test_only(&item.attrs),
             syn::ImplItem::Fn(item) => !test_only(&item.attrs),
             syn::ImplItem::Type(item) => !test_only(&item.attrs),
             syn::ImplItem::Macro(item) => !test_only(&item.attrs),
@@ -1228,7 +895,7 @@ impl VisitMut for Normalize<'_> {
 
 fn declaration_macro(source: &str, path: &syn::Path) -> bool {
     (source.strip_prefix(WORLD_SRC) == Some("game/world.rs") && path_is(path, "world_tables"))
-        || (source.strip_prefix(PROTO_SRC) == Some("match_rule.rs") && path_is(path, "kind_set"))
+        || (source == "crates/dotaoss_proto/src/match_rule.rs" && path_is(path, "kind_set"))
 }
 
 fn module_name(name: &syn::Ident) -> String {
@@ -1258,6 +925,32 @@ fn path_attribute(attribute: &syn::Attribute) -> bool {
                     .iter()
                     .skip(1)
                     .any(|meta| meta.path().is_ident("path"))
+            })
+}
+
+fn is_lint_ident(path: &syn::Path) -> bool {
+    path.is_ident("allow")
+        || path.is_ident("expect")
+        || path.is_ident("warn")
+        || path.is_ident("deny")
+        || path.is_ident("forbid")
+}
+
+fn lint_attribute(attribute: &syn::Attribute) -> bool {
+    if is_lint_ident(attribute.path()) {
+        return true;
+    }
+    attribute.path().is_ident("cfg_attr")
+        && attribute
+            .parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            )
+            .is_ok_and(|arguments| {
+                arguments.len() >= 2
+                    && arguments
+                        .iter()
+                        .skip(1)
+                        .all(|meta| is_lint_ident(meta.path()))
             })
 }
 
@@ -1323,32 +1016,10 @@ fn contains_items(expression: &syn::Expr) -> bool {
     items.0
 }
 
-fn item_visibility(item: &syn::Item) -> Option<&syn::Visibility> {
-    match item {
-        syn::Item::Const(item) => Some(&item.vis),
-        syn::Item::Enum(item) => Some(&item.vis),
-        syn::Item::ExternCrate(item) => Some(&item.vis),
-        syn::Item::Fn(item) => Some(&item.vis),
-        syn::Item::Mod(item) => Some(&item.vis),
-        syn::Item::Static(item) => Some(&item.vis),
-        syn::Item::Struct(item) => Some(&item.vis),
-        syn::Item::Trait(item) => Some(&item.vis),
-        syn::Item::TraitAlias(item) => Some(&item.vis),
-        syn::Item::Type(item) => Some(&item.vis),
-        syn::Item::Union(item) => Some(&item.vis),
-        syn::Item::Use(item) => Some(&item.vis),
-        _ => None,
-    }
-}
-
 // Hash the include expression itself, never the value it generates from this hash.
 fn generated_include(name: &str, item: &syn::Macro) -> bool {
-    let file_name = match name {
-        "crates/dotaoss_core/src/fingerprint.rs" => "/rules_identity.rs",
-        "crates/dotaoss_core/src/catalogue.rs" => "/item_identity.rs",
-        _ => return false,
-    };
-    out_dir_include(item).is_some_and(|path| path == file_name)
+    name == "crates/dotaoss_core/src/fingerprint.rs"
+        && out_dir_include(item).is_some_and(|path| path == "/build_id.rs")
 }
 
 fn item_attributes(item: &syn::Item) -> &[syn::Attribute] {
@@ -1469,7 +1140,7 @@ fn macro_declarations(tokens: TokenStream, depth: usize) -> Result<TokenStream, 
                 && group.delimiter() == Delimiter::Bracket
                 && let Ok(meta) = syn::parse2::<syn::Meta>(group.stream())
             {
-                if meta.path().is_ident("doc") {
+                if meta.path().is_ident("doc") || is_lint_ident(meta.path()) {
                     at = bracket + 1;
                     continue;
                 }

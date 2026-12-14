@@ -330,12 +330,7 @@ fn a_match_flooded_with_chat_is_the_same_match() {
 fn a_compressed_link_carries_the_match_in_parts_and_chat_plainly() {
     let addr = start_server(realtime(64));
     let mut packed = TestClient::connect(addr);
-    packed.send(&ClientMsg::hello(
-        Role::Bot,
-        "packed",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    packed.send(&ClientMsg::hello(Role::Bot, "packed", None));
     packed.send(&ClientMsg::Compress(Codec::Deflate));
     packed.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
@@ -347,6 +342,10 @@ fn a_compressed_link_carries_the_match_in_parts_and_chat_plainly() {
 
     // Read the packed client's wire as it is, frame by frame, until the chat line and enough of
     // the match have come, unpacking the parts as they do.
+    let mut preamble = [0u8; PREAMBLE_LEN];
+    packed.stream.read_exact(&mut preamble).expect("preamble");
+    check_preamble(&preamble, WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+        .expect("valid server preamble");
     let mut outer = Vec::new();
     let mut frames = FrameReader::new();
     let mut buf = [0u8; 65536];

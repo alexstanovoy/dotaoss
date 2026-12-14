@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use dotaoss_proto::{
-    ClientMsg, EventKind, MAX_CLIENT_PAYLOAD_LEN, PlayerId, ServerMsg, decode_payload,
-    encode_frame_to_vec,
+    ClientMsg, EventKind, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError, ServerMsg,
+    WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload, encode_frame_to_vec, encode_preamble,
 };
 
 use super::inbound::{PeerBudget, Refused};
@@ -160,6 +160,8 @@ pub struct Terms<'a> {
     pub live: &'a LiveConnections,
     /// How long a peer let go is read on.
     pub linger: &'a Linger,
+    /// Exact 256-bit build identity exchanged in the raw 40-byte wire preamble.
+    pub build_id: [u8; 32],
 }
 
 impl Connection {
@@ -214,9 +216,10 @@ impl Connection {
         let reader_outbox = Arc::clone(&outbox);
         let writer_outbox = Arc::clone(&outbox);
         let writer_hello = Arc::clone(&hello);
+        let build_id = terms.build_id;
         thread::Builder::new().spawn(move || {
             let _held = writer_hello;
-            writer_outbox.run_writer(sink);
+            writer_outbox.run_writer(sink, build_id);
         })?;
         let ticks_sent = Arc::new(AtomicU32::new(0));
         let receiver = Receiver::new(id, terms, opened, &ticks_sent, &budget, reader_outbox);
@@ -234,7 +237,7 @@ impl Connection {
         };
         if let Err(error) = thread::Builder::new().spawn(move || {
             let _held = hello;
-            read_loop(source, events, receiver)
+            read_loop(source, events, receiver, build_id)
         }) {
             connection.abort();
             return Err(error);
@@ -273,12 +276,16 @@ impl Connection {
             receiver,
             writer: Writer::new(now),
             decoder: Decoder::default(),
+            build_id: terms.build_id,
+            preamble: [0; PREAMBLE_LEN],
+            preamble_len: 0,
+            preamble_ok: false,
             idle_timeout: terms.idle_timeout,
             last_read: now,
             now,
             hello: Some(hello),
             hello_deadline,
-            bytes: Vec::new(),
+            bytes: encode_preamble(WIRE_PREAMBLE_MAGIC, terms.build_id).to_vec(),
             written: 0,
             closed: false,
         };
@@ -535,20 +542,38 @@ impl From<FrameError> for ReadEnd {
 /// Once the host stops listening, drain until the peer or linger closes
 /// the stream. Closing with unread bytes could reset the peer before it
 /// gets the last messages.
-fn read_loop(mut source: Box<dyn FrameSource>, events: Sender<NetEvent>, mut receiver: Receiver) {
-    let mut listening = true;
-    let end = loop {
-        let frame = match source.next_frame() {
-            Ok(frame) => frame,
-            Err(end) => break end,
-        };
-        if !listening || receiver.budget.is_closed() {
-            continue;
-        }
-        match receiver.on_frame(&frame, Instant::now, |event| events.send(event).is_ok()) {
-            Ok(active) => listening = active,
-            Err(end) => break end,
-        }
+fn read_loop(
+    mut source: Box<dyn FrameSource>,
+    events: Sender<NetEvent>,
+    mut receiver: Receiver,
+    expected_build_id: [u8; 32],
+) {
+    let end = match source.read_preamble() {
+        Err(end) => end,
+        Ok(raw) => match check_preamble(&raw, WIRE_PREAMBLE_MAGIC, expected_build_id) {
+            Err(PreambleError::BuildMismatch { theirs, .. }) => {
+                ReadEnd::Breach(Breach::BuildMismatch { theirs })
+            }
+            Err(PreambleError::BadMagic(_)) => ReadEnd::Breach(Breach::Unframed),
+            Ok(()) => {
+                let mut listening = true;
+                loop {
+                    let frame = match source.next_frame() {
+                        Ok(frame) => frame,
+                        Err(end) => break end,
+                    };
+                    if !listening || receiver.budget.is_closed() {
+                        continue;
+                    }
+                    match receiver
+                        .on_frame(&frame, Instant::now, |event| events.send(event).is_ok())
+                    {
+                        Ok(active) => listening = active,
+                        Err(end) => break end,
+                    }
+                }
+            }
+        },
     };
     #[expect(
         clippy::let_underscore_must_use,
@@ -564,6 +589,10 @@ pub struct Conn {
     receiver: Receiver,
     writer: Writer,
     decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
+    build_id: [u8; 32],
+    preamble: [u8; PREAMBLE_LEN],
+    preamble_len: usize,
+    preamble_ok: bool,
     idle_timeout: Option<Duration>,
     last_read: Instant,
     now: Instant,
@@ -588,6 +617,29 @@ impl Conn {
             return None;
         }
         self.last_read = now;
+        if !self.preamble_ok {
+            let need = PREAMBLE_LEN - self.preamble_len;
+            let take = need.min(bytes.len());
+            self.preamble[self.preamble_len..self.preamble_len + take]
+                .copy_from_slice(&bytes[..take]);
+            self.preamble_len += take;
+            *bytes = &bytes[take..];
+            if self.preamble_len < PREAMBLE_LEN {
+                return None;
+            }
+            match check_preamble(&self.preamble, WIRE_PREAMBLE_MAGIC, self.build_id) {
+                Ok(()) => self.preamble_ok = true,
+                Err(PreambleError::BuildMismatch { theirs, .. }) => {
+                    return self.end(ReadEnd::Breach(Breach::BuildMismatch { theirs }));
+                }
+                Err(PreambleError::BadMagic(_)) => {
+                    return self.end(ReadEnd::Breach(Breach::Unframed));
+                }
+            }
+            if bytes.is_empty() {
+                return None;
+            }
+        }
         let frame = match self.decoder.next(bytes) {
             Ok(Some(frame)) => frame,
             Ok(None) => return None,
@@ -747,6 +799,7 @@ mod tests {
             world_tick: &Arc::new(AtomicU32::new(0)),
             live: &LiveConnections::default(),
             linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
         };
         let id = PlayerId(1);
         let (_client, socket) = test_socket_pair();

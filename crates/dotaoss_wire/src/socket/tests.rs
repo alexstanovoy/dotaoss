@@ -10,7 +10,7 @@ impl Build for TestBuild {
 }
 
 fn hello() -> ClientMsg {
-    ClientMsg::hello(Role::Bot, "net", None, crate::test_config().wire)
+    ClientMsg::hello(Role::Bot, "net", None)
 }
 
 #[test]

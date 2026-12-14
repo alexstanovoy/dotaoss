@@ -3,22 +3,21 @@
 
 use std::io::{Cursor, ErrorKind};
 
-use dotaoss_proto::{ReplayHeader, ReplayRecord, ServerMsg, encode_frame_to_vec};
+use dotaoss_proto::{
+    REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, encode_frame_to_vec, encode_preamble,
+};
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use super::{ReplayMeta, meta_of_replay};
 
-fn header() -> Vec<u8> {
-    encode_frame_to_vec(&ReplayRecord::Header(ReplayHeader::new(
-        dotaoss_core::WIRE_FINGERPRINT,
-    )))
-    .expect("a header encodes")
+fn preamble() -> Vec<u8> {
+    encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec()
 }
 
-/// Header followed by enough empty event frames to exceed a minimal 1 KiB zstd window, so a
-/// streaming decoder releases the header before reading the next block.
-fn header_past_window() -> Vec<u8> {
-    let mut frames = header();
+/// Enough empty event frames to exceed a minimal 1 KiB zstd window, so a
+/// streaming decoder releases records before reading the next block.
+fn records_past_window() -> Vec<u8> {
+    let mut frames = Vec::new();
     let event = encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Events {
         tick: 0,
         events: Vec::new(),
@@ -30,15 +29,22 @@ fn header_past_window() -> Vec<u8> {
     frames
 }
 
+fn plain(frames: &[u8]) -> Vec<u8> {
+    [preamble(), frames.to_vec()].concat()
+}
+
 fn packed(frames: &[u8]) -> Vec<u8> {
-    compress_to_vec(frames, CompressionLevel::Fastest)
+    [
+        preamble(),
+        compress_to_vec(frames, CompressionLevel::Fastest),
+    ]
+    .concat()
 }
 
 #[test]
 fn an_unpacked_replay_gives_the_metadata_a_packed_one_does() {
-    let frames = header();
-    let from_packed = meta_of_replay(Cursor::new(packed(&frames))).expect("a packed replay");
-    let from_plain = meta_of_replay(Cursor::new(frames)).expect("an unpacked replay");
+    let from_packed = meta_of_replay(Cursor::new(packed(&[]))).expect("a packed replay");
+    let from_plain = meta_of_replay(Cursor::new(plain(&[]))).expect("an unpacked replay");
     assert!(from_packed.is_whole());
     assert!(from_plain.is_whole());
     assert_eq!(from_plain, from_packed);
@@ -46,13 +52,15 @@ fn an_unpacked_replay_gives_the_metadata_a_packed_one_does() {
 
 #[test]
 fn header_only_replay_yields_decodable_metadata_without_a_match_result() {
-    // replay_meta crash-02 selects metadata extraction with no bytes after the replay header.
-    let replay = header();
-    for bytes in [replay.clone(), packed(&replay)] {
-        let recorded = meta_of_replay(Cursor::new(bytes)).expect("valid header-only replay");
+    // replay_meta crash-02 selects metadata extraction with no bytes after the replay preamble.
+    for bytes in [plain(&[]), packed(&[])] {
+        let recorded = meta_of_replay(Cursor::new(bytes)).expect("valid preamble-only replay");
         assert!(recorded.is_whole());
         let meta = crate::meta::decode(recorded.bytes()).expect("recorded metadata must decode");
-        assert_eq!(meta.header.wire_fingerprint, dotaoss_core::WIRE_FINGERPRINT);
+        assert_eq!(
+            meta.header.wire_fingerprint,
+            dotaoss_core::BUILD_FINGERPRINT
+        );
         assert!(!meta.complete);
         assert!(!meta.damaged);
         assert_eq!(meta.skipped, 0);
@@ -64,7 +72,7 @@ fn header_only_replay_yields_decodable_metadata_without_a_match_result() {
 
 #[test]
 fn a_prefix_cut_before_match_start_still_has_a_decodable_metadata_header() {
-    let mut replay = header();
+    let mut replay = preamble();
     replay.extend([10, 0]);
     let recorded = meta_of_replay(Cursor::new(replay)).expect("a cut replay");
     assert!(!recorded.is_whole());
@@ -74,21 +82,8 @@ fn a_prefix_cut_before_match_start_still_has_a_decodable_metadata_header() {
 }
 
 #[test]
-fn metadata_rejects_a_second_replay_header() {
-    let frames = [header(), header()].concat();
-    for file in [packed(&frames), frames] {
-        let error = meta_of_replay(Cursor::new(file)).expect_err("a replay has one header");
-        assert_eq!(error.kind(), ErrorKind::InvalidData);
-        assert_eq!(
-            error.get_ref().and_then(|cause| cause.downcast_ref()),
-            Some(&crate::reader::ReplayRefusal::SecondHeader)
-        );
-    }
-}
-
-#[test]
 fn a_replay_with_bytes_after_its_stream_is_an_error_not_a_shorter_match() {
-    let mut file = packed(&header());
+    let mut file = packed(&[]);
     file.push(0);
     let refused = meta_of_replay(Cursor::new(file)).expect_err("a stray byte after the stream");
     assert_eq!(refused.kind(), ErrorKind::InvalidData);
@@ -107,8 +102,9 @@ fn append_raw_blocks(file: &mut Vec<u8>, bytes: &[u8], max_block: usize) {
 fn a_replay_cut_short_gives_partial_metadata_up_to_there() {
     // A stream with a 1 KiB window holding stored blocks past the window, then a block header
     // promising bytes the file does not have.
-    let frames = header_past_window();
-    let mut file = crate::reader::ZSTD_MAGIC.to_vec();
+    let frames = records_past_window();
+    let mut file = preamble();
+    file.extend(crate::reader::ZSTD_MAGIC);
     // No single segment, no checksum, a window of 2^10 (1024) bytes.
     file.extend([0x00, 0x00]);
     append_raw_blocks(&mut file, &frames, 1024);
@@ -121,7 +117,7 @@ fn a_replay_cut_short_gives_partial_metadata_up_to_there() {
 
 #[test]
 fn an_unpacked_replay_cut_mid_record_gives_partial_metadata_and_corrupt_tail_is_refused() {
-    let frames = header();
+    let frames = preamble();
     let whole = meta_of_replay(Cursor::new(frames.clone())).expect("whole plain replay");
     let whole_bytes = whole.into_bytes();
 
@@ -154,10 +150,11 @@ fn an_unpacked_replay_cut_mid_record_gives_partial_metadata_and_corrupt_tail_is_
 
 #[test]
 fn a_replay_corrupt_mid_stream_is_an_error_not_a_shorter_match() {
-    // Valid blocks past the window so the header is decoded, followed by a reserved block type
+    // Valid blocks past the window so records decode, followed by a reserved block type
     // (kind = 3) with trailing bytes still unread: corrupt, not cut short.
-    let frames = header_past_window();
-    let mut file = crate::reader::ZSTD_MAGIC.to_vec();
+    let frames = records_past_window();
+    let mut file = preamble();
+    file.extend(crate::reader::ZSTD_MAGIC);
     file.extend([0x00, 0x00]);
     append_raw_blocks(&mut file, &frames, 1024);
     // Reserved block type (3 << 1) with extra bytes after it so EOF is not reached.
@@ -172,10 +169,11 @@ fn a_replay_corrupt_mid_stream_is_an_error_not_a_shorter_match() {
 fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
     // Valid blocks past the 1 KiB window, followed by corrupt bytes right at EOF (0 trailing
     // bytes): must be InvalidData, never forgiven as Partial.
-    let frames = header_past_window();
+    let frames = records_past_window();
 
     // Case A: corrupt compressed block (kind = 2, last = true) right at EOF.
-    let mut bad_compressed = crate::reader::ZSTD_MAGIC.to_vec();
+    let mut bad_compressed = preamble();
+    bad_compressed.extend(crate::reader::ZSTD_MAGIC);
     bad_compressed.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_compressed, &frames, 1024);
     let payload = [0xFFu8; 8];
@@ -187,7 +185,8 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
     assert_eq!(refused.kind(), ErrorKind::InvalidData, "{refused}");
 
     // Case B: reserved block (kind = 3, last = true) right at EOF with zero trailing bytes.
-    let mut bad_reserved = crate::reader::ZSTD_MAGIC.to_vec();
+    let mut bad_reserved = preamble();
+    bad_reserved.extend(crate::reader::ZSTD_MAGIC);
     bad_reserved.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_reserved, &frames, 1024);
     bad_reserved.extend((1u32 | (3u32 << 1)).to_le_bytes()[..3].to_vec());
@@ -196,7 +195,8 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
 
     // Case C: compressed block whose literals/sequences are corrupt, delivered right up to EOF
     // through a single-byte reader so the last read reaches EOF cleanly.
-    let mut bad_compressed_nonlast = crate::reader::ZSTD_MAGIC.to_vec();
+    let mut bad_compressed_nonlast = preamble();
+    bad_compressed_nonlast.extend(crate::reader::ZSTD_MAGIC);
     bad_compressed_nonlast.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_compressed_nonlast, &frames, 1024);
     let hdr = (2u32 << 1) | ((payload.len() as u32) << 3);
@@ -208,7 +208,8 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
 
     // Case D: corrupt compressed block whose raw-literals header declares 50 bytes inside a
     // 4-byte block right at EOF: the block is complete in the file, its internals are corrupt.
-    let mut bad_literals = crate::reader::ZSTD_MAGIC.to_vec();
+    let mut bad_literals = preamble();
+    bad_literals.extend(crate::reader::ZSTD_MAGIC);
     bad_literals.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_literals, &frames, 1024);
     // Raw literals block (type 0), 2-byte size format (size_format = 1): regen_size = 50 ->
@@ -232,13 +233,14 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
 
 #[test]
 fn a_packed_replay_cut_at_any_block_boundary_gives_partial_metadata() {
-    let frames = header_past_window();
+    let frames = records_past_window();
     let whole_bytes = meta_of_replay(Cursor::new(packed(&frames)))
         .expect("whole replay")
         .into_bytes();
 
     let base = || {
-        let mut file = crate::reader::ZSTD_MAGIC.to_vec();
+        let mut file = preamble();
+        file.extend(crate::reader::ZSTD_MAGIC);
         file.extend([0x00, 0x00]);
         append_raw_blocks(&mut file, &frames, 1024);
         file
@@ -277,7 +279,8 @@ fn a_packed_replay_cut_at_any_block_boundary_gives_partial_metadata() {
     );
 
     // 5. Cut mid-checksum (checksum flag set, last block complete, only 2 of 4 checksum bytes).
-    let mut cut_checksum = crate::reader::ZSTD_MAGIC.to_vec();
+    let mut cut_checksum = preamble();
+    cut_checksum.extend(crate::reader::ZSTD_MAGIC);
     cut_checksum.extend([0x04, 0x00]);
     let chunks: Vec<&[u8]> = frames.chunks(1024).collect();
     for (idx, chunk) in chunks.iter().enumerate() {
@@ -316,7 +319,7 @@ fn meta_of_replay_rejects_transport_unexpected_eof_in_trailer_instead_of_partial
         }
     }
 
-    let mut file = packed(&header());
+    let mut file = packed(&[]);
     file.extend(0x184D_2A50u32.to_le_bytes());
     file.extend(16u32.to_le_bytes());
     let err = meta_of_replay(Cursor::new(file).chain(BrokenRead))

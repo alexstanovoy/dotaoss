@@ -35,6 +35,7 @@ fn main() {
     profile_seeds();
     neutral_order_seeds();
     session_ingest_seeds();
+    preamble_decode_seeds();
     let at = |x: i32, y: i32| {
         Target::Pos(Vec2 {
             x: Fixed { raw: x << 16 },
@@ -42,26 +43,12 @@ fn main() {
         })
     };
     let script = [
-        (
-            0,
-            ClientMsg::hello(Role::Player, "one", None, dotaoss_core::WIRE_FINGERPRINT),
-        ),
-        (
-            1,
-            ClientMsg::hello(Role::Bot, "two", None, dotaoss_core::WIRE_FINGERPRINT),
-        ),
-        (
-            2,
-            ClientMsg::hello(Role::Spectator, "eyes", None, dotaoss_core::WIRE_FINGERPRINT),
-        ),
+        (0, ClientMsg::hello(Role::Player, "one", None)),
+        (1, ClientMsg::hello(Role::Bot, "two", None)),
+        (2, ClientMsg::hello(Role::Spectator, "eyes", None)),
         (
             3,
-            ClientMsg::hello(
-                Role::Referee,
-                "ref",
-                Some(SeatKey([7; 32])),
-                dotaoss_core::WIRE_FINGERPRINT,
-            ),
+            ClientMsg::hello(Role::Referee, "ref", Some(SeatKey([7; 32]))),
         ),
         (
             0,
@@ -334,8 +321,7 @@ fn profile_seeds() {
 fn session_ingest_seeds() {
     use dotaoss_core::{Catalogue, DEMO_ID, rules_for};
     use dotaoss_proto::{
-        CataloguePrefix, LobbySlot, Pick, PickPhase, RulePreset, SeatIdentity, ServerMsg, Team,
-        TickMode,
+        LobbySlot, Pick, PickPhase, RulePreset, SeatIdentity, ServerMsg, Team, TickMode,
     };
     use dotaoss_server::game::{MatchConfig, OrderDelay};
     use dotaoss_server::local::LocalMatch;
@@ -399,10 +385,6 @@ fn session_ingest_seeds() {
             same_heroes: false,
             pick: PickPhase::Waiting,
             heroes: Vec::new(),
-            catalogue: CataloguePrefix {
-                items: 0,
-                digest: 0,
-            },
         },
         ServerMsg::SeatIdentity(SeatIdentity {
             slot: SlotId(0),
@@ -435,6 +417,38 @@ fn session_ingest_seeds() {
             bytes.push(mode);
             bytes.extend_from_slice(&payload);
             std::fs::write(dir.join(name), bytes).expect("write session_ingest seed");
+        }
+    }
+}
+
+fn preamble_decode_seeds() {
+    use dotaoss_proto::{REPLAY_PREAMBLE_MAGIC, WIRE_PREAMBLE_MAGIC, encode_preamble};
+
+    let mut wrong = dotaoss_core::BUILD_ID;
+    wrong[0] ^= 0xff;
+    let cases = [
+        (
+            "seed-wire-match",
+            encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec(),
+        ),
+        (
+            "seed-wire-mismatch",
+            encode_preamble(WIRE_PREAMBLE_MAGIC, wrong).to_vec(),
+        ),
+        (
+            "seed-replay-match",
+            encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec(),
+        ),
+        ("seed-bad-magic", b"NOTDOTAO".repeat(5)),
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in [
+        root.join("corpus/preamble_decode"),
+        root.join("seeds/preamble_decode"),
+    ] {
+        std::fs::create_dir_all(&dir).expect("preamble_decode seed dir");
+        for (name, bytes) in &cases {
+            std::fs::write(dir.join(name), bytes).expect("write preamble_decode seed");
         }
     }
 }

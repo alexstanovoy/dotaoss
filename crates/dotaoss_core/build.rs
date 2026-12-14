@@ -1,6 +1,5 @@
 mod rules_source;
 
-use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -22,37 +21,28 @@ fn main() {
             identity.raw_sources.len()
         );
     }
-    let mut manifest = String::new();
     for path in &identity.files {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
-        let bytes = rules_source::read(&root, Path::new(path)).expect("validated rules input");
-        record(&mut manifest, path, &bytes);
     }
     let output = std::env::var_os("OUT_DIR").expect("Cargo supplies the output directory");
     let output = Path::new(&output);
     let mut generated = identity.generated;
-    generated.insert(
-        "rules_identity.rs".into(),
-        format!("{:#018x}_u64\n", identity.digest),
-    );
-    generated.insert("item_identity.rs".into(), identity.item_identifiers);
+    generated.insert("build_id.rs".into(), format_build_id(identity.build_id));
     for (path, source) in generated {
         write_generated(&output.join(&path), &source);
-        record(
-            &mut manifest,
-            &format!("generated/{path}"),
-            source.as_bytes(),
-        );
     }
-    // Source preparation packages only these outputs. A stale OUT_DIR is never a valid snapshot.
-    write_generated(&output.join("rules-package.txt"), &manifest);
 }
 
-fn record(manifest: &mut String, path: &str, bytes: &[u8]) {
-    for byte in Sha256::digest(bytes) {
-        write!(manifest, "{byte:02x}").unwrap();
+fn format_build_id(id: [u8; 32]) -> String {
+    let mut out = String::from("[");
+    for (i, byte) in id.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        write!(out, "{byte:#04x}").expect("format build_id byte");
     }
-    writeln!(manifest, " {path}").unwrap();
+    out.push_str("]\n");
+    out
 }
 
 fn write_generated(output: &Path, contents: &str) {

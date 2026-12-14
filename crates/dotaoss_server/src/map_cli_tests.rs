@@ -252,7 +252,7 @@ fn rules_identity_option_does_not_require_a_match_configuration() {
     assert!(args.rules_identity);
     assert!(!args.wire_fingerprint);
     assert_eq!(
-        dotaoss_proto::fingerprint_to_hex(dotaoss_core::RULES_IDENTITY).len(),
+        dotaoss_proto::fingerprint_to_hex(dotaoss_core::BUILD_FINGERPRINT).len(),
         16
     );
 }

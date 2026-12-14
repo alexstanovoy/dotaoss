@@ -8,7 +8,7 @@ use crate::{
 };
 use dotaoss_proto::{
     CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, LobbySlot, Pick, PickPhase, PlayerId,
-    Role, ServerMsg, SlotId, Team, TickMode,
+    Role, SeatKey, ServerMsg, SlotId, Team, TickMode,
 };
 
 struct Script<'a> {
@@ -24,6 +24,7 @@ impl<'a> Script<'a> {
             slot: Some(SlotId(id)),
             tick_rate: 30,
             mode: TickMode::Lockstep,
+            rejoin: SeatKey([0; 32]),
         };
         Self {
             clock,
@@ -72,7 +73,6 @@ fn lobby(pick: PickPhase) -> ServerMsg {
         heroes: vec![HeroId::PUDGE, HeroId::SHADOW_FIEND],
         same_heroes: false,
         pick,
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     }
 }
 
@@ -105,10 +105,7 @@ fn a_draft_uses_the_injected_deadline_and_caps_the_last_frame_wait() {
         let clock = Cell::new(Duration::ZERO);
         let mut link = Script::new(&clock, 0);
         let seat = join_seat(&mut link, Role::Bot, "one", None).unwrap();
-        assert!(matches!(
-            link.sent.as_slice(),
-            [ClientMsg::Hello { .. }, ClientMsg::Catalogue(_)]
-        ));
+        assert!(matches!(link.sent.as_slice(), [ClientMsg::Hello { .. }]));
         link.input.push_back((Duration::ZERO, lobby(pick.clone())));
         let mut decisions = Vec::new();
         let error = wait_for_start(

@@ -53,9 +53,6 @@ pub(super) struct Join {
 impl Join {
     /// Takes in a record written to the stream, `frame` being its encoded bytes.
     pub(super) fn observe(&mut self, record: &ReplayRecord, frame: &[u8]) {
-        if matches!(record, ReplayRecord::Header(_)) {
-            return;
-        }
         if !self.started {
             self.prologue_bytes += frame.len();
             self.overflow |= self.prologue_bytes > MAX_PROLOGUE_BYTES;

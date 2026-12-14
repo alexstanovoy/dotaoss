@@ -89,7 +89,7 @@ fn statics(free_purchases: bool) -> Arc<MatchStatic> {
         secret_shops: vec![shop_zone(4000, 4000)],
         neutral_items: false,
         cheats: false,
-        catalogue: Catalogue::FULL.prefix(),
+        catalogue: Catalogue::FULL.items(),
         rules: MatchRules { ..rules },
     };
     MatchStatic::new(&info).expect("valid match info")

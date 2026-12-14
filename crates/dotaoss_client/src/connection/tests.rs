@@ -10,14 +10,25 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, TickMode,
-    encode_frame_to_vec,
+    ClientMsg, HeroId, PREAMBLE_LEN, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId,
+    TickMode, WIRE_PREAMBLE_MAGIC, build_id_short_hex, encode_frame_to_vec, encode_preamble,
 };
 
 use crate::{Endpoint, Link, Net, Redial, Transport};
 
 fn hello() -> ClientMsg {
-    ClientMsg::hello(Role::Bot, "net", None, dotaoss_core::WIRE_FINGERPRINT)
+    ClientMsg::hello(Role::Bot, "net", None)
+}
+
+fn server_preamble() -> [u8; PREAMBLE_LEN] {
+    encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+}
+
+fn read_client_preamble(peer: &mut std::net::TcpStream) -> [u8; PREAMBLE_LEN] {
+    let mut preamble = [0u8; PREAMBLE_LEN];
+    peer.read_exact(&mut preamble)
+        .expect("client build preamble arrives");
+    preamble
 }
 
 fn wake_events(link: &Net) -> mpsc::Receiver<()> {
@@ -50,7 +61,10 @@ fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
     let (advance, steps) = mpsc::channel();
     let peer = thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
+        let _ = read_client_preamble(&mut peer);
         steps.recv().expect("send after registration");
+        peer.write_all(&server_preamble())
+            .expect("deliver preamble");
         let message = ServerMsg::Refused {
             reason: RejectReason::SeatHeld,
         };
@@ -84,8 +98,9 @@ fn a_clean_close_is_no_message() {
     let addr = listener.local_addr().expect("addr").to_string();
     let server = thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
-        let mut buf = [0u8; 256];
-        let _ = peer.read(&mut buf).expect("the hello arrives");
+        let _ = read_client_preamble(&mut peer);
+        let _ = read_hello(&mut peer);
+        peer.write_all(&server_preamble()).expect("preamble");
     });
     let mut net = Net::connect_with(&addr, Redial::OFF).expect("connect");
     net.send(&hello()).expect("send");
@@ -98,7 +113,8 @@ fn a_reset_connection_is_an_error() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr").to_string();
     let server = thread::spawn(move || {
-        let (peer, _) = listener.accept().expect("accept");
+        let (mut peer, _) = listener.accept().expect("accept");
+        let _ = read_client_preamble(&mut peer);
         // Closing with the hello unread makes the kernel reset the connection: peeking waits
         // for it to be there, and leaves it unread.
         let mut buf = [0u8; 256];
@@ -118,16 +134,19 @@ fn a_redial_lasts_until_the_server_answers_on_the_fresh_connection() {
     let (greeted, hello_again) = mpsc::channel();
     let (answer, go) = mpsc::channel();
     let server = thread::spawn(move || {
-        let (first, _) = listener.accept().expect("accept");
+        let (mut first, _) = listener.accept().expect("accept");
+        let _ = read_client_preamble(&mut first);
         let mut buf = [0u8; 256];
         // Dropped with the hello unread, the connection is reset: a break to dial again after.
         assert!(first.peek(&mut buf).expect("the hello arrives") > 0);
         drop(first);
         let (mut fresh, _) = listener.accept().expect("the client dials again");
-        let _ = fresh.read(&mut buf).expect("the hello arrives again");
+        let _ = read_client_preamble(&mut fresh);
+        let _ = read_hello(&mut fresh);
         // Connected and greeted, but nothing back until the test says so: a black hole.
         greeted.send(()).expect("the test listens");
         go.recv().expect("the test answers");
+        fresh.write_all(&server_preamble()).expect("preamble");
         fresh
             .write_all(&encode_frame_to_vec(&ServerMsg::Ping).expect("encode"))
             .expect("ping");
@@ -171,13 +190,13 @@ fn a_stalled_caller_holds_a_bounded_inbox_of_a_flooding_server() {
         same_heroes: true,
         pick: dotaoss_proto::PickPhase::Waiting,
         heroes: Vec::new(),
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     })
     .expect("encode");
     let server = thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
         peer.set_write_timeout(Some(Duration::from_secs(2)))
             .expect("timeout");
+        peer.write_all(&server_preamble()).expect("preamble");
         let mut written = 0usize;
         while written < 1024 * frame.len() && peer.write_all(&frame).is_ok() {
             written += frame.len();
@@ -203,7 +222,9 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
     let server = thread::spawn(move || {
         let mut buf = [0u8; 4096];
         let (mut first, _) = listener.accept().expect("accept");
-        let _ = first.read(&mut buf).expect("the hello arrives");
+        let _ = read_client_preamble(&mut first);
+        let _ = read_hello(&mut first);
+        first.write_all(&server_preamble()).expect("preamble");
         let held = ServerMsg::Refused {
             reason: RejectReason::SeatHeld,
         };
@@ -212,12 +233,15 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
             .expect("refused");
         drop(first);
         let (mut fresh, _) = listener.accept().expect("the client dials again");
-        let _ = fresh.read(&mut buf).expect("the hello arrives again");
+        let _ = read_client_preamble(&mut fresh);
+        let _ = read_hello(&mut fresh);
+        fresh.write_all(&server_preamble()).expect("preamble");
         let welcome = ServerMsg::Welcome {
             player_id: PlayerId(1),
             slot: Some(SlotId(0)),
             tick_rate: 30,
             mode: TickMode::Lockstep,
+            rejoin: SeatKey([7; 32]),
         };
         fresh
             .write_all(&encode_frame_to_vec(&welcome).expect("encode"))
@@ -246,88 +270,17 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
     server.join().expect("the server side ends");
 }
 
-/// Reads the frames of one hello and the catalogue after it from a fresh connection.
-fn read_greeting(peer: &mut std::net::TcpStream) -> (ClientMsg, ClientMsg) {
+/// Reads the first client frame after the 40-byte preamble from a fresh connection.
+fn read_hello(peer: &mut std::net::TcpStream) -> ClientMsg {
     let mut frames = dotaoss_proto::FrameReader::new();
-    let mut said = Vec::new();
     let mut buf = [0u8; 4096];
-    while said.len() < 2 {
+    loop {
         let read = peer.read(&mut buf).expect("the greeting arrives");
-        assert!(read > 0, "the client closed before its catalogue");
+        assert!(read > 0, "the client closed before its hello");
         frames.push(&buf[..read]);
-        while let Some(msg) = frames.next_message::<ClientMsg>().expect("a client frame") {
-            said.push(msg);
+        if let Some(msg) = frames.next_message::<ClientMsg>().expect("a client frame") {
+            return msg;
         }
-    }
-    (said[0].clone(), said[1].clone())
-}
-
-/// A server of an earlier wire this build admits (`dotaoss_core::ADMITTED_WIRES`) answers this
-/// build's hello with `WireMismatch` naming its own and closes: the client dials again speaking
-/// that wire, says that build's items, and is welcomed: each wire it admits, none when it admits
-/// none. Any other wire stays refused (`a_server_of_a_wire_not_admitted_is_not_dialed_again`).
-#[test]
-fn a_server_of_an_admitted_earlier_wire_is_dialed_again_in_its_wire() {
-    for &earlier in dotaoss_core::ADMITTED_WIRES {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let addr = listener.local_addr().expect("addr").to_string();
-        let server = thread::spawn(move || {
-            let (mut first, _) = listener.accept().expect("accept");
-            let (hello, catalogue) = read_greeting(&mut first);
-            let mismatch = ServerMsg::WireMismatch {
-                server_fingerprint: earlier.wire,
-            };
-            first
-                .write_all(&encode_frame_to_vec(&mismatch).expect("encode"))
-                .expect("mismatch");
-            drop(first);
-            let (mut fresh, _) = listener.accept().expect("the client dials again");
-            let again = read_greeting(&mut fresh);
-            let welcome = ServerMsg::Welcome {
-                player_id: PlayerId(1),
-                slot: Some(SlotId(0)),
-                tick_rate: 30,
-                mode: TickMode::Lockstep,
-            };
-            fresh
-                .write_all(&encode_frame_to_vec(&welcome).expect("encode"))
-                .expect("welcome");
-            let mut buf = [0u8; 4096];
-            while fresh.read(&mut buf).is_ok_and(|read| read > 0) {}
-            ((hello, catalogue), again)
-        });
-        let redial = Redial {
-            attempts: 3,
-            first_wait: Duration::from_millis(1),
-            longest_wait: Duration::from_millis(1),
-        };
-        let endpoint = Endpoint::parse(&addr).expect("an endpoint");
-        let (link, seated) = Link::join_at(
-            endpoint,
-            "net",
-            HeroId::SHADOW_FIEND,
-            None,
-            Duration::from_secs(30),
-            redial,
-        )
-        .expect("a seat on the earlier wire");
-        assert_eq!(seated.slot, SlotId(0));
-        drop(link);
-        let ((hello, catalogue), (hello_again, catalogue_again)) =
-            server.join().expect("the server side ends");
-        let wire = |hello: &ClientMsg| match hello {
-            ClientMsg::Hello {
-                wire_fingerprint, ..
-            } => *wire_fingerprint,
-            other => panic!("a hello first, not {other:?}"),
-        };
-        assert_eq!(wire(&hello), dotaoss_core::WIRE_FINGERPRINT);
-        assert_eq!(
-            catalogue,
-            ClientMsg::Catalogue(dotaoss_core::Catalogue::FULL.prefix())
-        );
-        assert_eq!(wire(&hello_again), earlier.wire);
-        assert_eq!(catalogue_again, ClientMsg::Catalogue(earlier.catalogue));
     }
 }
 
@@ -350,23 +303,6 @@ fn join_once(addr: &str) -> std::io::Result<crate::Seated> {
     .map(|(_, seated)| seated)
 }
 
-/// Answers a connection's greeting with a `WireMismatch` naming `named`, and closes it; the
-/// hello's wire comes back.
-fn mismatch(peer: &mut std::net::TcpStream, named: u64) -> u64 {
-    let (hello, _) = read_greeting(peer);
-    let mismatch = ServerMsg::WireMismatch {
-        server_fingerprint: named,
-    };
-    peer.write_all(&encode_frame_to_vec(&mismatch).expect("encode"))
-        .expect("mismatch");
-    match hello {
-        ClientMsg::Hello {
-            wire_fingerprint, ..
-        } => wire_fingerprint,
-        other => panic!("a hello first, not {other:?}"),
-    }
-}
-
 /// Whether anyone dialed the listener since: checked once the client gave up, so nothing can
 /// come later.
 fn dialed_again(listener: &TcpListener) -> bool {
@@ -378,68 +314,40 @@ fn dialed_again(listener: &TcpListener) -> bool {
     }
 }
 
-/// A server of a wire this build does not admit stays refused: no second dial.
+/// A server of another build replies with its raw 40-byte preamble and closes: the client refuses
+/// immediately with both 12-hex build prefixes and does not dial again.
 #[test]
-fn a_server_of_a_wire_not_admitted_is_not_dialed_again() {
+fn a_server_of_another_build_is_not_dialed_again() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr").to_string();
-    let other = dotaoss_core::WIRE_FINGERPRINT ^ 1;
-    assert!(!dotaoss_core::admits_wire(other));
+    let mut other = dotaoss_core::BUILD_ID;
+    other[0] ^= 1;
     let (gave_up, given_up) = mpsc::channel();
     let server = thread::spawn(move || {
         let (mut first, _) = listener.accept().expect("accept");
-        mismatch(&mut first, other);
+        assert_eq!(read_client_preamble(&mut first), server_preamble());
+        first
+            .write_all(&encode_preamble(WIRE_PREAMBLE_MAGIC, other))
+            .expect("mismatch preamble");
         drop(first);
         given_up.recv().expect("the client gave up");
         dialed_again(&listener)
     });
     let refused = join_once(&addr).expect_err("refused");
     gave_up.send(()).expect("the server waits");
+    let message = refused.to_string();
     assert!(
-        refused.to_string().contains(&format!("{other:016x}")),
-        "{refused}"
+        message.contains(&build_id_short_hex(&other)),
+        "expected server build id in error: {message}"
+    );
+    assert!(
+        message.contains(&build_id_short_hex(&dotaoss_core::BUILD_ID)),
+        "expected client build id in error: {message}"
     );
     assert!(
         !server.join().expect("the server side ends"),
         "dialed again"
     );
-}
-
-/// One fallback a link: a server that, spoken to in the admitted wire it named, names yet another
-/// wire the client admits (here this build's own, which the client began with) is not followed
-/// round; the client stops with the three wires named, and dials no third time. For each wire it
-/// admits, none when it admits none.
-#[test]
-fn a_second_wire_named_after_the_fallback_is_a_hard_failure() {
-    for &earlier in dotaoss_core::ADMITTED_WIRES {
-        let own = dotaoss_core::WIRE_FINGERPRINT;
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let addr = listener.local_addr().expect("addr").to_string();
-        let (gave_up, given_up) = mpsc::channel();
-        let server = thread::spawn(move || {
-            let (mut first, _) = listener.accept().expect("accept");
-            let asked = mismatch(&mut first, earlier.wire);
-            drop(first);
-            let (mut second, _) = listener.accept().expect("the client dials again");
-            let fell_back = mismatch(&mut second, own);
-            drop(second);
-            given_up.recv().expect("the client gave up");
-            (asked, fell_back, dialed_again(&listener))
-        });
-        let refused = join_once(&addr).expect_err("refused");
-        gave_up.send(()).expect("the server waits");
-        let (asked, fell_back, third) = server.join().expect("the server side ends");
-        assert_eq!((asked, fell_back), (own, earlier.wire));
-        assert!(!third, "dialed a third time");
-        assert_eq!(
-            refused.to_string(),
-            format!(
-                "the server named wire {own:016x} after this client had fallen back from {own:016x} \
-to {:016x}, the one fallback a link makes; not dialing again",
-                earlier.wire
-            )
-        );
-    }
 }
 
 /// A game link named by an IPv6 address, `wss://[::1]:port`, connects: the server's name for TLS
@@ -546,17 +454,20 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
 
     let server = thread::spawn(move || {
         // Connection 1: reset right after Hello arrives.
-        let (first, _) = listener.accept().expect("accept 1");
+        let (mut first, _) = listener.accept().expect("accept 1");
+        let _ = read_client_preamble(&mut first);
         let mut peek = [0u8; 256];
         assert!(first.peek(&mut peek).expect("peek hello") > 0);
         drop(first);
 
-        // Connection 2: receive Hello, pause while client queues order_a, then reply SeatHeld.
+        // Connection 2: receive preamble + Hello, pause while client queues order_a, then reply SeatHeld.
         let (mut second, _) = listener.accept().expect("accept 2");
+        let _ = read_client_preamble(&mut second);
         let second_msgs = read_n_client_msgs(&mut second, 1);
         assert!(matches!(second_msgs[0], ClientMsg::Hello { .. }));
         second_ready_tx.send(()).expect("notify second ready");
         send_seat_held_rx.recv().expect("wait to send SeatHeld");
+        second.write_all(&server_preamble()).expect("preamble 2");
         second
             .write_all(
                 &encode_frame_to_vec(&ServerMsg::Refused {
@@ -567,12 +478,14 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
             .expect("write SeatHeld");
         drop(second);
 
-        // Connection 3: greeting must include Hello + order_a; then pause while client queues
+        // Connection 3: preamble + greeting must include Hello + order_a; then pause while client queues
         // order_b, reply Welcome, and receive order_b (flushed on UP) followed by order_c.
         let (mut third, _) = listener.accept().expect("accept 3");
+        let _ = read_client_preamble(&mut third);
         let greeted = read_n_client_msgs(&mut third, 2);
         third_ready_tx.send(()).expect("notify third ready");
         send_welcome_rx.recv().expect("wait to send Welcome");
+        third.write_all(&server_preamble()).expect("preamble 3");
         third
             .write_all(
                 &encode_frame_to_vec(&ServerMsg::Welcome {
@@ -580,6 +493,7 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
                     slot: Some(SlotId(0)),
                     tick_rate: 30,
                     mode: TickMode::Lockstep,
+                    rejoin: SeatKey([0; 32]),
                 })
                 .expect("encode Welcome"),
             )
@@ -636,6 +550,19 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
     use dotaoss_proto::{LEN_PREFIX, Order, decode_payload};
     use tungstenite::Message;
 
+    fn read_ws_preamble(ws: &mut tungstenite::WebSocket<std::net::TcpStream>) {
+        loop {
+            match ws.read().expect("read ws preamble") {
+                Message::Binary(bytes) => {
+                    assert_eq!(bytes.as_ref(), server_preamble().as_slice());
+                    return;
+                }
+                Message::Ping(_) | Message::Pong(_) => {}
+                other => panic!("unexpected ws message: {other:?}"),
+            }
+        }
+    }
+
     fn read_ws_client_msg(ws: &mut tungstenite::WebSocket<std::net::TcpStream>) -> ClientMsg {
         loop {
             match ws.read().expect("read ws frame") {
@@ -678,24 +605,28 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
     };
 
     let server = thread::spawn(move || {
-        // WS #1: read Hello, then drop TCP without close handshake to force REDIALING.
+        // WS #1: read preamble + Hello, then drop TCP without close handshake to force REDIALING.
         let (tcp1, _) = listener.accept().expect("accept ws 1");
         let mut ws1 = tungstenite::accept(tcp1).expect("handshake ws 1");
+        read_ws_preamble(&mut ws1);
         assert!(matches!(
             read_ws_client_msg(&mut ws1),
             ClientMsg::Hello { .. }
         ));
         drop(ws1);
 
-        // WS #2: read Hello, let client send order_1 while REDIALING, then reply SeatHeld.
+        // WS #2: read preamble + Hello, let client send order_1 while REDIALING, then reply SeatHeld.
         let (tcp2, _) = listener.accept().expect("accept ws 2");
         let mut ws2 = tungstenite::accept(tcp2).expect("handshake ws 2");
+        read_ws_preamble(&mut ws2);
         assert!(matches!(
             read_ws_client_msg(&mut ws2),
             ClientMsg::Hello { .. }
         ));
         second_ready_tx.send(()).expect("notify ws 2 ready");
         send_seat_held_rx.recv().expect("wait for SeatHeld");
+        ws2.send(Message::Binary(server_preamble().to_vec().into()))
+            .expect("send preamble 2");
         ws2.send(Message::Binary(
             encode_frame_to_vec(&ServerMsg::Refused {
                 reason: RejectReason::SeatHeld,
@@ -706,19 +637,23 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
         .expect("send SeatHeld");
         drop(ws2);
 
-        // WS #3: greeting carries Hello + order_1; after Welcome, order_2 flushes then order_3.
+        // WS #3: preamble + greeting carries Hello + order_1; after Welcome, order_2 flushes then order_3.
         let (tcp3, _) = listener.accept().expect("accept ws 3");
         let mut ws3 = tungstenite::accept(tcp3).expect("handshake ws 3");
+        read_ws_preamble(&mut ws3);
         let g0 = read_ws_client_msg(&mut ws3);
         let g1 = read_ws_client_msg(&mut ws3);
         third_ready_tx.send(()).expect("notify ws 3 ready");
         send_welcome_rx.recv().expect("wait for Welcome");
+        ws3.send(Message::Binary(server_preamble().to_vec().into()))
+            .expect("send preamble 3");
         ws3.send(Message::Binary(
             encode_frame_to_vec(&ServerMsg::Welcome {
                 player_id: PlayerId(1),
                 slot: Some(SlotId(0)),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
+                rejoin: SeatKey([0; 32]),
             })
             .expect("encode Welcome")
             .into(),
@@ -785,7 +720,7 @@ mod weight {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,

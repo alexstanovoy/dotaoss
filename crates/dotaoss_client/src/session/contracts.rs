@@ -624,19 +624,13 @@ fn issue_sends_and_records_exact_seen() {
 
 #[test]
 fn session_tracks_seat_identity() {
-    use dotaoss_proto::{
-        CataloguePrefix, LobbySlot, PickPhase, PlayerId, Role, SeatIdentity, TickMode,
-    };
+    use dotaoss_proto::{LobbySlot, PickPhase, PlayerId, Role, SeatIdentity, SeatKey, TickMode};
 
     let lobby_msg = |slots| ServerMsg::LobbyState {
         slots,
         same_heroes: false,
         pick: PickPhase::Waiting,
         heroes: Vec::new(),
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
     };
 
     // 1. Watching (spectator) seat: pre-start LobbyState, SeatIdentity, vacated slot, post-start updates & departures.
@@ -852,6 +846,7 @@ fn session_tracks_seat_identity() {
                 slot: Some(SlotId(0)),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
+                rejoin: SeatKey([0; 32]),
             },
             &mut (),
         )

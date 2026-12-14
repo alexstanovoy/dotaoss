@@ -722,7 +722,6 @@ dependencies = [
  "dotaoss_dev_features",
  "dotaoss_proto",
  "futures-util",
- "getrandom 0.4.3",
  "js-sys",
  "miniz_oxide 0.9.1",
  "rustls",

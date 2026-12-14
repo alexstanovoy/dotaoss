@@ -201,7 +201,6 @@ impl LocalLobby {
             heroes: (0..HEROES.len() as u16).map(HeroId).collect(),
             same_heroes: self.same_heroes,
             pick,
-            catalogue: Catalogue::FULL.prefix(),
         }
     }
 

@@ -85,10 +85,10 @@ fn an_open_spectator_borrows_a_sides_fog_but_is_told_no_order() {
 #[test]
 fn the_key_that_claimed_a_seat_watches_it_live_with_its_orders() {
     let addr = start_server(realtime(21));
-    let key = SeatKey([7; 32]);
     let mut c1 = TestClient::connect(addr);
-    c1.hello(Role::Bot, Some(key));
-    assert_eq!(c1.welcome(), Some(SlotId(0)));
+    c1.hello(Role::Bot, None);
+    let (slot, key) = c1.welcome_with_rejoin();
+    assert_eq!(slot, Some(SlotId(0)));
     c1.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
@@ -468,7 +468,7 @@ fn delayed_tick_events(
     (viewer, equipment, events)
 }
 
-fn setup_crafted_lockstep_match(key: SeatKey) -> (std::net::SocketAddr, TestClient, TestClient) {
+fn setup_crafted_lockstep_match() -> (std::net::SocketAddr, TestClient, TestClient, SeatKey) {
     let mut opts = realtime(81);
     opts.mode = dotaoss_proto::TickMode::Lockstep;
     opts.ack_timeout_ticks = 6000;
@@ -477,8 +477,9 @@ fn setup_crafted_lockstep_match(key: SeatKey) -> (std::net::SocketAddr, TestClie
     let addr = start_server(opts);
 
     let mut c1 = TestClient::connect(addr);
-    c1.hello(Role::Bot, Some(key));
-    assert_eq!(c1.welcome(), Some(SlotId(0)));
+    c1.hello(Role::Bot, None);
+    let (slot, rejoin) = c1.welcome_with_rejoin();
+    assert_eq!(slot, Some(SlotId(0)));
     c1.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,
     });
@@ -528,13 +529,12 @@ fn setup_crafted_lockstep_match(key: SeatKey) -> (std::net::SocketAddr, TestClie
     });
     step(&mut c1, &mut c2);
     step(&mut c1, &mut c2);
-    (addr, c1, c2)
+    (addr, c1, c2, rejoin)
 }
 
 #[test]
 fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak() {
-    let key = SeatKey([91; 32]);
-    let (addr, c1, mut c2) = setup_crafted_lockstep_match(key);
+    let (addr, c1, mut c2, key) = setup_crafted_lockstep_match();
 
     c1.leave();
     let mut rejoined = TestClient::connect(addr);

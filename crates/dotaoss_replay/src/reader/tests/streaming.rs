@@ -75,7 +75,11 @@ fn a_packed_replay_plays_as_its_frames_do() {
             },
         }),
     );
-    let packed = compress_to_vec(&wire(&records)[..], CompressionLevel::Fastest);
+    let packed = [
+        header(),
+        compress_to_vec(&frames(&records)[..], CompressionLevel::Fastest),
+    ]
+    .concat();
     for fragment in [1, 7, 4096] {
         let (reader, _, _) = counted(packed.clone(), fragment);
         let mut player = ReplayPlayer::from_reader(reader);
@@ -100,7 +104,11 @@ fn packed_playback_bounds_physical_reads_through_the_trailer() {
     use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     let records: Vec<_> = (0..200).map(snapshot).collect();
-    let stream = compress_to_vec(&wire(&records)[..], CompressionLevel::Fastest);
+    let stream = [
+        header(),
+        compress_to_vec(&frames(&records)[..], CompressionLevel::Fastest),
+    ]
+    .concat();
     assert!(stream.len() > MAX_READS_PER_POLL);
     let payload_len = 3 * MAX_READS_PER_POLL;
     let mut packed = stream;

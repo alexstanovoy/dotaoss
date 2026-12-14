@@ -219,9 +219,9 @@ pub struct MatchInfo {
     /// Whether the match honours cheat orders, as its host set it: a client
     /// and a replay tell a cheat match by it, as Dota marks one.
     pub cheats: bool,
-    /// The items the match plays with: the catalogue every seat holds. No
-    /// id past it is sold, held or told in the match.
-    pub catalogue: CataloguePrefix,
+    /// How many item ids (from `0`) the match plays with. No id at or past
+    /// this count is sold, held or told in the match.
+    pub catalogue: u16,
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
     pub secret_shops: Vec<ShopZoneView>,
     /// Whether neutral item crafting and Madstone are enabled in this match.
@@ -297,9 +297,6 @@ pub enum RejectReason {
     /// [`MAX_ORDERS_PER_TICK`](crate::limits::MAX_ORDERS_PER_TICK) orders that would take effect
     /// on one tick.
     QueueFull,
-    /// A [`ClientMsg::Catalogue`] whose items differ from the server's, or
-    /// one shorter than a match under way plays with.
-    CatalogueMismatch,
     /// A [`Disassemble`](crate::Order::Disassemble) of an item that cannot be
     /// taken apart now: it is built of nothing, its rule is never, or its
     /// rule allows it only within a while of its being combined and that has
@@ -446,39 +443,29 @@ impl OutgoingOrder {
 }
 
 impl ClientMsg {
-    /// The first message on a connection, stamped with the sender's wire
-    /// fingerprint: `dotaoss_core::WIRE_FINGERPRINT`, which folds the rules a
-    /// client checks its orders against into the
-    /// [`REGISTRY_DIGEST`](crate::REGISTRY_DIGEST).
-    pub fn hello(
+    /// The first postcard message on a connection, sent after both peers
+    /// exchange and match the 40-byte raw build preamble.
+    pub fn hello(role: Role, name: impl Into<String>, key: Option<SeatKey>) -> ClientMsg {
+        ClientMsg::Hello {
+            role,
+            name: name.into(),
+            key,
+            agent: None,
+        }
+    }
+
+    /// A [`ClientMsg::Hello`] carrying an optional opaque agent version string.
+    pub fn hello_with_agent(
         role: Role,
         name: impl Into<String>,
         key: Option<SeatKey>,
-        wire_fingerprint: u64,
+        agent: Option<String>,
     ) -> ClientMsg {
         ClientMsg::Hello {
             role,
             name: name.into(),
             key,
-            wire_fingerprint,
-        }
-    }
-    pub fn hello_with_version(
-        role: Role,
-        name: impl Into<String>,
-        key: Option<SeatKey>,
-        wire_fingerprint: u64,
-        version: Option<String>,
-    ) -> ClientMsg {
-        match version {
-            Some(version) => Self::HelloVersion {
-                role,
-                name: name.into(),
-                key,
-                wire_fingerprint,
-                version: Some(version),
-            },
-            None => Self::hello(role, name, key, wire_fingerprint),
+            agent,
         }
     }
 }
@@ -494,14 +481,8 @@ pub struct CameraTarget {
 /// Anything a participant can say to the server.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
-    /// First message on a connection, before anything else is accepted.
-    ///
-    /// Frozen: postcard reads fields by position, so a field added here
-    /// would leave a server without it unable to read the hello of a client
-    /// with it, and the two builds would part without
-    /// [`ServerMsg::WireMismatch`] naming them. What a later build has to
-    /// say first goes into a message of its own after the
-    /// [`ServerMsg::Welcome`].
+    /// First postcard message on a connection after both peers match the raw
+    /// 40-byte build preamble.
     Hello {
         /// Why this connection exists.
         role: Role,
@@ -511,13 +492,14 @@ pub enum ClientMsg {
             deserialize_with = "crate::bounded::string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
         )]
         name: String,
-        /// The key a server with reserved seats asks for.
+        /// The key a server with reserved seats asks for, or the server-minted
+        /// rejoin key returned in [`ServerMsg::Welcome::rejoin`].
         key: Option<SeatKey>,
-        /// The wire fingerprint the sender was built with
-        /// (`dotaoss_core::WIRE_FINGERPRINT`: the registries and the rules). A
-        /// server built with another refuses the connection with
-        /// [`ServerMsg::WireMismatch`]. Last on the wire.
-        wire_fingerprint: u64,
+        /// Optional opaque agent version string (bots and custom clients).
+        #[serde(
+            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+        )]
+        agent: Option<String>,
     },
     /// Choose a hero for the seat this connection holds. A hero the server
     /// does not allow, or any pick once the seat was ready with one, changes
@@ -588,26 +570,6 @@ pub enum ClientMsg {
     /// the answer waits for no tick and nothing of it reaches the match. Allowed on any
     /// connection, `Hello` or not.
     Probe { id: u32 },
-    /// The items the sender was built with, said right after the `Hello`:
-    /// the server plays a match on the catalogue every seat holds, so a
-    /// client built before an item was added plays on, and refuses one whose
-    /// items differ from its own with [`RejectReason::CatalogueMismatch`]. A
-    /// client that says nothing is taken to hold the server's own.
-    Catalogue(CataloguePrefix),
-    /// A hello with an optional opaque bot version. The original hello remains frozen.
-    HelloVersion {
-        role: Role,
-        #[serde(
-            deserialize_with = "crate::bounded::string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
-        )]
-        name: String,
-        key: Option<SeatKey>,
-        wire_fingerprint: u64,
-        #[serde(
-            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
-        )]
-        version: Option<String>,
-    },
     /// Request a match pause from a seated participant.
     Pause,
     /// Request the resume countdown from a seated participant.
@@ -620,18 +582,6 @@ pub enum ClientMsg {
     CmPick { hero: HeroId },
     /// Report the camera for this seat's recording. It never changes the match or another view.
     Camera(CameraTarget),
-}
-
-/// The first `items` item ids of a build's catalogue and a digest of what
-/// they are: every number and rule a match plays them by. Ids only grow, so
-/// two builds agree on the items of the shorter one's prefix exactly when
-/// the longer one's digest of that prefix equals the shorter one's.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CataloguePrefix {
-    /// How many item ids, from the first.
-    pub items: u16,
-    /// The digest of those items (`dotaoss_core`'s).
-    pub digest: u64,
 }
 
 /// How a connection's stream is compressed.
@@ -661,6 +611,9 @@ pub enum ServerMsg {
         tick_rate: u16,
         /// How the server advances ticks.
         mode: TickMode,
+        /// Server-minted key this participant presents in [`ClientMsg::Hello::key`]
+        /// to reclaim its seat after a reconnect.
+        rejoin: SeatKey,
     },
     /// The current state of the lobby, resent whenever it changes.
     LobbyState {
@@ -676,10 +629,6 @@ pub enum ServerMsg {
         /// of one is a forced pick: the server gives it to each seat as it is taken, ready.
         #[serde(deserialize_with = "crate::bounded::seq::<_, _, 256>")]
         heroes: Vec<HeroId>,
-        /// The items the match would play with if it started now: the catalogue its seats share
-        /// ([`MatchInfo::catalogue`] once it starts), what a shop open before the start offers.
-        /// Last on the wire.
-        catalogue: CataloguePrefix,
     },
     /// The match has begun.
     MatchStart {
@@ -741,15 +690,6 @@ pub enum ServerMsg {
         /// Which seat it held. Absent for a spectator. The seat stays in the
         /// match and its hero keeps standing there.
         slot: Option<SlotId>,
-    },
-    /// Refuses a [`ClientMsg::Hello`] built with another wire: the
-    /// connection closes after it. The registries only grow, so every build
-    /// that has this message reads it, whatever else differs. Frozen, as the
-    /// hello is: a client with a field added here could not read the refusal
-    /// of a server without it.
-    WireMismatch {
-        /// The wire fingerprint the server was built with.
-        server_fingerprint: u64,
     },
     /// Sent about once a second on every connection, whatever else is sent,
     /// so a client hears from a live server even in a quiet lobby. A
@@ -871,36 +811,6 @@ pub enum AbortReason {
     Stopped,
 }
 
-/// What a replay file is, and which wire recorded it: its first record.
-///
-/// Frozen: no field is ever added to it, so every build reads the header of
-/// a replay any build wrote, and a player refuses a replay of another wire by
-/// naming both fingerprints rather than failing on some record in its
-/// middle. Whatever a later build has to say about a replay goes into a
-/// record of its own after the header.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ReplayHeader {
-    /// [`ReplayHeader::MAGIC`]: marks the file as a DotaOSS replay.
-    pub magic: [u8; 8],
-    /// The wire fingerprint of the build that recorded it
-    /// (`dotaoss_core::WIRE_FINGERPRINT`).
-    pub wire_fingerprint: u64,
-}
-
-impl ReplayHeader {
-    /// The bytes every replay's header starts with.
-    pub const MAGIC: [u8; 8] = *b"dota.drp";
-
-    /// The header a build of `wire_fingerprint` writes, and the only one it
-    /// plays.
-    pub const fn new(wire_fingerprint: u64) -> ReplayHeader {
-        ReplayHeader {
-            magic: ReplayHeader::MAGIC,
-            wire_fingerprint,
-        }
-    }
-}
-
 /// What the recorder knows about a player's view.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayCamera {
@@ -917,10 +827,11 @@ pub enum ReplayCamera {
 
 /// One frame of a replay file.
 ///
-/// A replay file is a sequence of frames, framed exactly like the socket, each
-/// carrying one record: a [`ReplayRecord::Header`] first, then the match. A
-/// server writes the frames as one Zstandard stream (RFC 8878); a player
-/// takes them so or as they are, telling the two apart by their first bytes
+/// A replay file begins with a raw 40-byte build preamble
+/// (`DOTAOSSR` followed by the 32-byte `BUILD_ID`), followed by a sequence of
+/// frames carrying one record each, framed like the socket. A server writes
+/// the frames as one Zstandard stream (RFC 8878); a player takes them so or
+/// plain, telling the two apart by the bytes immediately after the preamble
 /// (see the [`contract`](crate::contract)).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(
@@ -945,8 +856,6 @@ pub enum ReplayRecord {
         )]
         orders: Vec<SlotOrder>,
     },
-    /// The first record of every replay, and of no other place in it.
-    Header(ReplayHeader),
     /// A line said in the lobby or the match, recorded as the server took it
     /// in, among the records of the tick it stood on.
     Heard(Heard),

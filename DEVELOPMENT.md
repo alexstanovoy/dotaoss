@@ -156,111 +156,57 @@ every wire struct.
   The protocol build generates the Rust ID constants from `ids.txt`. Record Rust spellings that differ from the
   defaults and the item keys that need named constants in `registry/rust-names.txt`.
 
-There is no version negotiation. A client sends `dotaoss_core::WIRE_FINGERPRINT` in its `Hello`: a hash of both
-registries and of `dotaoss_core::RULES_IDENTITY`, a content-derived `u64` computed by `dotaoss_core/build.rs`. A server of another fingerprint answers
-`WireMismatch` and closes, so two builds that disagree, a balance change included, fail at the door instead of in
-mid-match.
+There is no version negotiation and no cross-build admission. Before any postcard frame is decoded, both peers exchange a
+raw 40-byte preamble (`8B b"DOTAOSS1" || 32B dotaoss_core::BUILD_ID`, carried as the first binary message on WebSockets;
+replays begin with `8B b"DOTAOSSR" || 32B BUILD_ID` before the Zstd stream). A mismatch closes immediately on both sides
+and reports both 12-hex build prefixes, so any wire or rule change fails at the door instead of in mid-match.
+`dotaoss_core::BUILD_FINGERPRINT` (`u64::from_le_bytes(BUILD_ID[..8])`, printed by `dotaoss_server --wire-fingerprint`)
+provides the compact 64-bit fingerprint for matchmaker handoffs.
 
-`RULES_IDENTITY` is an identity, never an ordered counter. No author bumps it, checks in generated values, or
-renumbers it after merging another rule change. The build follows production module declarations from
-`dotaoss_core/src/lib.rs`, `dotaoss_server/src/game/mod.rs`, `dotaoss_server/src/engine/mod.rs`, and the simulation helpers
-exported by `dotaoss_proto/src/lib.rs`. It excludes the core's item-data, compatibility and text-only modules;
-server transport, lobby, chat, CLI, profiling and spectator plumbing; and the protocol's message, framing,
-credential and codec modules. New protocol root modules must be classified explicitly as simulation helpers or
-wire plumbing. Decision helpers in the server belong under `game` or `engine`.
+`BUILD_ID` is a content-derived SHA-256 identity (`"dotaoss-build/v1"`), never an ordered counter. No author bumps it,
+checks in generated values, or renumbers it after merging another rule change. `dotaoss_core/build.rs` hashes
+`crates/dotaoss_proto/registry/wire.txt` together with canonicalized production module declarations from
+`dotaoss_core/src/lib.rs` (including `src/data/`), `dotaoss_server/src/game/mod.rs`, `dotaoss_server/src/engine/mod.rs`,
+and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby, chat, CLI, profiling and
+spectator plumbing, as well as protocol framing/codec/credential modules, remain outside `BUILD_ID`. New protocol root
+modules must be classified explicitly as simulation/limit inputs or wire plumbing. Decision helpers in the server belong
+under `game` or `engine`.
 
 The graph includes order validation, per-side visibility/event mapping, map/configuration decisions, and literal
 `include!`, `include_str!` and `include_bytes!` inputs, including qualified standard-library macros. Module bindings
 bring newly declared files into the graph; unreferenced files and `cfg(test)` modules are ignored. Production
 `#[path]` modules are refused explicitly, including conditional path attributes that could be active in production.
 Rust includes may contain inline declarations, but external modules belong in the normal module tree.
-The Roshan data module's visibility is normalized so exporting its tables leaves the identity unchanged. Its
+The Roshan data module's visibility is normalized so exporting its tables leaves `BUILD_ID` unchanged. Its
 declaration and table contents still enter the hash.
-Protocol IDs and generated core hero and neutral declarations enter the hash at their include sites. The rules
-build uses the same generators as the compiler inputs, so changes to an imported value or a manual override
-flow into the relevant identity.
+Protocol IDs and generated core hero and neutral declarations enter the hash at their include sites. The build uses the
+same generators as the compiler inputs, so changes to an imported value or a manual override flow directly into `BUILD_ID`.
 
-Canonicalization uses exact `syn`, `proc-macro2` and `prettyplease` versions. It removes comments, documentation,
-test-only declarations and layout; normalizes optional trailing commas and single-expression match-arm braces;
-and sorts imports. Tuple commas, literal contents, macro punctuation and matchers remain significant. Opaque
-macro fragments are retained conservatively instead of guessing where an item ends. Other production refactors
-can change the identity: this is a source contract, not a proof of semantic equivalence. If parsing fails, the build
-warns and hashes CRLF-normalized raw source under a separate tag, leaving rustc to report the actual source error.
-The real-tree source test requires zero fallback inputs, so new syntax must be supported by the pinned parser
-before it can pass the gate.
-
-The whole private `dotaoss_core/src/data/` directory belongs to `Catalogue` prefix agreement. Its Rust sources are
-parsed and watched as validation inputs, without entering the rules hash. Its `mod.rs` must re-export only
-`ITEM_ROWS`. Impl blocks, extern code, macro declarations/exports and non-builtin macros are refused, including
-nested declarations; use ordinary private constant/function factories. Adding a data helper and an item row
-preserves the identity and older catalogue prefixes. Each row also binds its associated `ItemId` names and literal numeric values,
-found at every AST depth: changing an existing binding cannot bypass agreement, and a constant for an appended id
-leaves older prefixes unchanged. Keep these declarations as literal `ItemId(u16)` values. Match metadata keeps the
-frozen `rules_version: u32` header field, zero for content identities, and appends `MetaRecord::RulesIdentity { identity }`.
+Canonicalization uses exact `syn`, `proc-macro2` and `prettyplease` versions. It removes comments, documentation, pure
+lint attributes (`allow`/`expect`/`warn`/`deny`/`forbid`), test-only declarations and layout; normalizes optional
+trailing commas and single-expression match-arm braces; and sorts imports. Semantic attributes (`#[repr]`, `#[serde]`,
+`#[derive]`, `#[cfg]`, `#[must_use]`), tuple commas, literal contents, macro punctuation and matchers remain significant.
+Opaque macro fragments are retained conservatively instead of guessing where an item ends. Other production refactors
+can change `BUILD_ID`: this is a source contract, not a proof of semantic equivalence. If parsing fails, the build warns
+and hashes CRLF-normalized raw source under a separate tag, leaving rustc to report the actual source error. The
+real-tree source test requires zero fallback inputs, so new syntax must be supported by the pinned parser before it can
+pass the gate.
 
 Hash inputs have sorted repository-relative UTF-8 paths, framed lengths, explicit little-endian encoding and a
 versioned SHA-256 domain. Machine paths, Git history, timestamps, compiler debug output and target settings do not
-enter it. The first eight digest bytes form the identity; the existing 64-bit wire has the same finite
-hash-collision limitation and neither is authentication. Compiler/dependency behavior is checked by determinism tests.
+enter it. Match metadata keeps the frozen `rules_version: u32` header field (zero for content identities) and appends
+`MetaRecord::RulesIdentity { identity: BUILD_FINGERPRINT }`.
 
 The build script reads bounded, regular, repository-contained inputs, follows no symlinks, performs no network
 requests and launches no processes. Dynamic includes are refused. It writes only in Cargo's output directory and
-only if output changes. Cargo watches each traced file individually, the private data validation files, and the build
-helper itself. Editing a test file under `dotaoss_server/src/**/tests` does not rerun the identity builder. Changes to
-an inline test in a traced production file can rerun it while preserving the identity. There are no directory
-watches: adding a production module changes its watched parent declaration; deleting a traced file invalidates its
-watch. A gate-only fence also keeps new manual view impls (such as `ClockShift` behavior) out of the wire view
-module; its existing client read helpers stay wire-only, with no extra build watches. A complete repository
-checkout is required, including the server rule sources even for client builds.
+only if output changes. Cargo watches each traced file individually and the build helper itself. Editing a test file
+under `dotaoss_server/src/**/tests` does not rerun the identity builder. Changes to an inline test in a traced
+production file can rerun it while preserving `BUILD_ID`. There are no directory watches: adding a production module
+changes its watched parent declaration; deleting a traced file invalidates its watch. A gate-only fence also keeps new
+manual view impls (such as `ClockShift` behavior) out of the wire view module; its existing client read helpers stay
+wire-only, with no extra build watches. A complete repository checkout is required, including the server rule sources
+even for client builds.
 Packaging individual crates for crates.io is not supported by this build arrangement; publication policy is separate.
-
-### Admitted wires
-
-A change that only adds items (their rows and the mechanics only they reach) leaves every older build's games as they
-were, and may let the older build's clients, servers and replays in: `dotaoss_core::ADMITTED_WIRES` lists such wires, each
-with the catalogue prefix its build holds. An entry is a claim that the older build's rules are unchanged, and its
-evidence is the wire's corpus, `crates/dotaoss_server/tests/admitted/WIRE/`: replays of the scripted matches of
-`crates/dotaoss_server/tests/admitted/scenarios.rs`, recorded by a build of that wire, and `corpus.txt`, that build's
-count of their records, snapshots and world fingerprints. The matches hold every item of the catalogue, carry each
-into blows on lane creeps, and use every one that has a use to effect (the match tells of the use; a channel runs to
-its end), between heroes that cast, attack, regenerate and slow each other under status resistance. The `admitted`
-test of `dotaoss_server` plays the matches again and fails on the first record that departs, on a wire without a corpus,
-on a corpus of a wire no longer admitted, and on matches that leave an item unused. A finite corpus is evidence, not
-proof: what it does not play, it does not check.
-
-A client speaking to a server of an admitted wire says that wire and that catalogue in its hello: the wire a
-matchmaker's handoff names, or, on a direct connection, the one the server's `WireMismatch` names, the connection
-dialing again speaking it. That fallback happens once in the life of a link; a server naming yet another wire after
-it is a hard failure. A server can thus move a client only to a wire the client's build explicitly admits, backed by
-a corpus, and onto that build's shorter catalogue; it was the authority on the match anyway.
-
-To admit the wire of commit `C` (the commit the change was branched from):
-
-1. `tools/admitted.sh corpus C` exports `C` with `git archive`, lays this tree's corpus programs over it, builds it in
-   release (the radovid checkout beside this repository is linked in, as `dotaoss_radovid`'s manifest names it) and
-   writes the corpus. It refuses a corpus whose matches leave an item unheld or unused.
-2. Add the entry: the wire the script printed and `Catalogue::FULL.prefix()` of `C`. A build-time check refuses a
-   catalogue this build does not hold alike.
-3. Run the `admitted` test. A departure is a rules change: fix it, or drop the entry and its corpus and say so.
-
-When `C` lands under another hash (a restack), update the `commit` line of `corpus.txt` and check that
-`tools/admitted.sh build` still builds the corpus' wire from it; if the wire moved, write the corpus again. A change
-to the scripted matches changes every corpus: write them all again from their commits.
-
-`tools/admitted.sh build` builds the server and a small client (`examples/admitted_peer.rs`) of every corpus' commit;
-`crates/dotaoss_server/tests/network_transport/admitted_builds.rs` plays each against this build both ways. The builds live in
-`admitted/` of Cargo's target directory (`ADMITTED_BUILDS`, an absolute path, names another; the test reads the same
-variable). Every failure of an export, a build or a wire check fails the script and deletes its work directory.
-Retention: only the verified executables of a wire are kept (`WIRE/bin`, with `WIRE/sums`, their SHA-256,
-`WIRE/wire` and `WIRE/stamp`, the commit and programs they were built from); the export and the compilation target
-are deleted after the build. Nothing cached is served unchecked: an entry is reused only when it is a real directory
-whose stamp matches, whose executables are regular files matching their sums, and whose server says the recorded wire;
-any other entry is deleted and built again, so nothing of an earlier build runs after a failed rebuild. The cache
-path must be physical (its plain spelling, no symbolic link in any component; anything else is refused), and runs on
-one cache take turns by a lock on the directory itself, so no lock file is written or followed. In the default cache `build` deletes the entries of wires no corpus names; a cache named
-by `ADMITTED_BUILDS` may be another worktree's and is never pruned. The cache must stay under `ADMITTED_MAX_BYTES` (a
-whole number of bytes, 1 GiB by default; anything else is refused before any work), or the script fails. A build
-takes a minute or two; an unchanged stamp builds nothing.
 
 ## Determinism
 

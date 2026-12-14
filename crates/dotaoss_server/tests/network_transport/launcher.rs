@@ -275,7 +275,10 @@ fn truncated_replay_under_limit(version: &str) {
     assert!(size <= u64::from(limit_kib) << 10, "{size} bytes");
     let records = replay_records(&path);
     std::fs::remove_file(&path).expect("remove temp launcher file");
-    assert!(matches!(records[0], ReplayRecord::Header(_)));
+    assert!(matches!(
+        records[0],
+        ReplayRecord::Msg(ServerMsg::MatchStart { .. })
+    ));
     assert!(
         !records
             .iter()

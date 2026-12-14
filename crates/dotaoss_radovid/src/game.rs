@@ -41,14 +41,12 @@ pub fn hero_demo_server_flags() -> Vec<String> {
     .into()
 }
 
-/// The wire this build speaks, its rules folded in. A ruleset of it, or of
-/// an earlier wire this build admits ([`dotaoss_core::ADMITTED_WIRES`]), is
-/// played with it; the Hello names the handoff's ([`seat_hello`]).
+/// The 64-bit build fingerprint (`BUILD_FINGERPRINT`) that this build speaks.
 pub fn fingerprint() -> u64 {
-    dotaoss_core::WIRE_FINGERPRINT
+    dotaoss_core::BUILD_FINGERPRINT
 }
 
-/// Whether `handoff` is a match of DotaOSS's wire that this build can play.
+/// Whether `handoff` matches this build of DotaOSS.
 pub fn check_handoff(handoff: &Handoff) -> std::io::Result<()> {
     if handoff.game != GAME {
         return Err(std::io::Error::other(format!(
@@ -56,9 +54,9 @@ pub fn check_handoff(handoff: &Handoff) -> std::io::Result<()> {
             handoff.game
         )));
     }
-    if !dotaoss_core::admits_wire(handoff.game_fingerprint) {
+    if handoff.game_fingerprint != fingerprint() {
         return Err(std::io::Error::other(format!(
-            "the match speaks wire {:016x} and this client {:016x}",
+            "the match speaks build {:016x} and this client {:016x}",
             handoff.game_fingerprint,
             fingerprint()
         )));
@@ -132,17 +130,13 @@ pub fn seat_name(handoff: &Handoff) -> std::io::Result<String> {
 
 /// The first message to the game server, for a client that sends its own
 /// (the browser's): the handoff's ticket as the key, `role` Player or Bot to
-/// sit and Spectator to watch, speaking the server's wire as the handoff names
-/// it (this build's, or an earlier one it admits). The client's catalogue
-/// follows it, the items it holds on that wire
-/// (`dotaoss_client::catalogue_after`).
+/// sit and Spectator to watch.
 pub fn seat_hello(handoff: &Handoff, role: Role) -> std::io::Result<ClientMsg> {
     check_handoff(handoff)?;
-    Ok(ClientMsg::hello_with_version(
+    Ok(ClientMsg::hello_with_agent(
         role,
         seat_name(handoff)?,
         Some(seat_key(handoff)),
-        handoff.game_fingerprint,
         own_seat(handoff)
             .filter(|_| role == Role::Bot)
             .and_then(|seat| seat.version.clone()),

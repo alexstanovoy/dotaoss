@@ -302,14 +302,14 @@ fn main() -> ExitCode {
     if args.rules_identity {
         println!(
             "{}",
-            dotaoss_proto::fingerprint_to_hex(dotaoss_core::RULES_IDENTITY)
+            dotaoss_proto::fingerprint_to_hex(dotaoss_core::BUILD_FINGERPRINT)
         );
         return ExitCode::SUCCESS;
     }
     if args.wire_fingerprint {
         println!(
             "{}",
-            dotaoss_proto::fingerprint_to_hex(dotaoss_core::WIRE_FINGERPRINT)
+            dotaoss_proto::fingerprint_to_hex(dotaoss_core::BUILD_FINGERPRINT)
         );
         return ExitCode::SUCCESS;
     }

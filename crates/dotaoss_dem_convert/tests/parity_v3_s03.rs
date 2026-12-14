@@ -21,9 +21,6 @@ fn dem_conversion_caps_buffered_pregame_snapshots_in_playback() {
     };
     let (stats, buffers) = convert_buffered(&input, &options).expect("convert the build-6997 DEM");
     let mut player = ReplayPlayer::from_bytes(buffers.replay);
-    player
-        .require_current_wire()
-        .expect("set exact wire policy");
     let mut snapshots = 0;
     for _ in 0..1_000 {
         snapshots += player

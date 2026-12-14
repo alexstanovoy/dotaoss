@@ -1,5 +1,5 @@
-# Wire version 2. Every position postcard encodes.
-# Subsequent additions append their positions at the end of wire.txt.
+# Reviewed wire layout snapshot. Every position postcard encodes.
+# Hashed into dotaoss_core::BUILD_ID.
 
 newtype AbilityId u16
 newtype AbilitySlot u8
@@ -15,22 +15,38 @@ field AbilityView 8 on: bool
 field AbilityView 9 learnable: Option<bool>
 field AbilityView 10 charges: u8
 field AbilityView 11 charge_restore_left: u32
+field AbilityView 12 visible: bool
+field AbilityView 13 enabled: Option<bool>
+field AbilityView 14 alternate_action: Option<AlternateAction>
+field AbilityView 15 courier_role: Option<CourierAbilityRole>
 variant AbortReason 0 TimeLimit
 variant AbortReason 1 Stopped
 field ActionPhaseView 0 phase: UnitActionPhase
 field ActionPhaseView 1 elapsed: u32
+field ActivityFlags 0 bits: u32
+field ActivityView 0 modifiers: ActivityFlags
+field ActivityView 1 rate_bp: u32
 field AggroView 0 unit: EntityId
 field AggroView 1 target: Option<EntityId>
 field AggroView 2 swing: Option<SwingView>
 field AggroView 3 returning: bool
 field AggroView 4 held_for: Option<u32>
 field AggroView 5 draw_wait: Option<u32>
+field AggroView 6 engaged: bool
+field AggroView 7 aggressive: bool
+field AggroView 8 chasing: bool
 variant Aim 0 Own
 variant Aim 1 Point
 variant Aim 2 Unit
 variant Aim 3 Tree
 variant Aim 4 Building
 variant Aim 5 Vector
+variant AlternateAction 0 NoneTarget
+variant AlternateAction 1 SelfUnit
+variant AlternateAction 2 SelfPosition
+variant AlternateAction 3 Fountain
+variant AlternateAction 4 ToggleAuto
+variant AlternateAction 5 SwitchMode
 field Angle 0 brads: u16
 variant Attribute 0 Strength
 variant Attribute 1 Agility
@@ -43,6 +59,14 @@ variant Audience 1 Team
 variant Audience 2 Spectators
 field BackpackView 0 used: u16
 field BackpackView 1 grace_left: [u8; 3]
+variant BarrierKind 0 Physical
+variant BarrierKind 1 Magical
+variant BarrierKind 2 All
+field BarrierView 0 kind: BarrierKind
+field BarrierView 1 remaining: u32
+field BarrierView 2 maximum: u32
+field BarrierView 3 effect: Option<EffectId>
+field BarrierView 4 inflictor: Option<Inflictor>
 variant Body 0 Text(String)
 variant Body 1 Ping(Ping)
 variant Body 2 Call(TeamCall)
@@ -57,10 +81,30 @@ variant CallObjective 4 PullOrStack
 variant CallObjective 5 Rune
 variant CallObjective 6 ShrineOfWisdom
 variant CallObjective 7 LotusPool
+field CameraTarget 0 position: Vec2
+field CameraTarget 1 height: Fixed
+field CameraTarget 2 distance: Fixed
+variant CaptainsModePhase 0 Intro
+variant CaptainsModePhase 1 CaptainPick
+variant CaptainsModePhase 2 Ban {}
+field CaptainsModePhase::Ban 0 index: u8
+field CaptainsModePhase::Ban 1 team: Team
+variant CaptainsModePhase 3 Pick {}
+field CaptainsModePhase::Pick 0 index: u8
+field CaptainsModePhase::Pick 1 team: Team
+variant CaptainsModePhase 4 HeroAssign
+field CaptainsModeState 0 phase: CaptainsModePhase
+field CaptainsModeState 1 first_pick: Team
+field CaptainsModeState 2 radiant_captain: Option<SlotId>
+field CaptainsModeState 3 dire_captain: Option<SlotId>
+field CaptainsModeState 4 bans: Vec<HeroId>
+field CaptainsModeState 5 radiant_picks: Vec<HeroId>
+field CaptainsModeState 6 dire_picks: Vec<HeroId>
+field CaptainsModeState 7 phase_left_ms: u32
+field CaptainsModeState 8 radiant_reserve_ms: u32
+field CaptainsModeState 9 dire_reserve_ms: u32
 field CastView 0 ability: Option<AbilityId>
 field CastView 1 goes_off_in: u32
-field CataloguePrefix 0 items: u16
-field CataloguePrefix 1 digest: u64
 field ChannelView 0 ability: AbilityId
 field ChannelView 1 elapsed: u32
 variant Cheat 0 Gold {}
@@ -148,14 +192,56 @@ field Cheat::ToggleUpgrade 0 scepter: bool
 variant Cheat 39 RefreshHero {}
 field Cheat::RefreshHero 0 spells: bool
 field Cheat::RefreshHero 1 health: bool
+variant Cheat 40 DemoTowers {}
+field Cheat::DemoTowers 0 on: bool
+variant Cheat 41 DemoSwapTeam
+variant Cheat 42 DemoDummy
+variant Cheat 43 DemoChangeHero {}
+field Cheat::DemoChangeHero 0 hero: HeroId
+variant Cheat 44 DemoCreeps {}
+field Cheat::DemoCreeps 0 on: bool
+variant Cheat 45 DemoRune {}
+field Cheat::DemoRune 0 kind: RuneKind
+variant Cheat 46 DemoSpawnUnit {}
+field Cheat::DemoSpawnUnit 0 unit: DemoUnit
+variant Cheat 47 SetVitals {}
+field Cheat::SetVitals 0 target: Target
+field Cheat::SetVitals 1 hp: Option<i32>
+field Cheat::SetVitals 2 mana: Option<i32>
+variant Cheat 48 SetFacing {}
+field Cheat::SetFacing 0 target: Target
+field Cheat::SetFacing 1 toward: Vec2
+variant Cheat 49 Dispel {}
+field Cheat::Dispel 0 target: Target
+field Cheat::Dispel 1 strong: bool
+field Cheat::Dispel 2 buffs: bool
+variant Cheat 50 EquipNeutral {}
+field Cheat::EquipNeutral 0 tier: u8
+field Cheat::EquipNeutral 1 artifact: ItemId
+field Cheat::EquipNeutral 2 enchantment: Option<ItemId>
+field Cheat::EquipNeutral 3 curio_boost: bool
+variant Cheat 51 Hit {}
+field Cheat::Hit 0 target: Target
+field Cheat::Hit 1 amount: u32
+field Cheat::Hit 2 kind: DamageKind
+field Cheat::Hit 3 attributed: bool
+variant Cheat 52 SpawnUnit {}
+field Cheat::SpawnUnit 0 unit: DemoUnit
+field Cheat::SpawnUnit 1 team: Team
+field Cheat::SpawnUnit 2 at: Vec2
+variant Cheat 53 PlantTree {}
+field Cheat::PlantTree 0 at: Vec2
+variant Cheat 54 ReliableGold {}
+field Cheat::ReliableGold 0 amount: i32
 field CheatSwitches 0 all_vision: bool
 field CheatSwitches 1 creeps: bool
 field CheatSwitches 2 free_spells: bool
+field CheatSwitches 3 towers: bool
 variant ClientMsg 0 Hello {}
 field ClientMsg::Hello 0 role: Role
 field ClientMsg::Hello 1 name: String
 field ClientMsg::Hello 2 key: Option<SeatKey>
-field ClientMsg::Hello 3 wire_fingerprint: u64
+field ClientMsg::Hello 3 agent: Option<String>
 variant ClientMsg 1 PickHero {}
 field ClientMsg::PickHero 0 hero: HeroId
 variant ClientMsg 2 SetReady(bool)
@@ -175,15 +261,15 @@ variant ClientMsg 8 Compress(Codec)
 variant ClientMsg 9 LeaveGame
 variant ClientMsg 10 Probe {}
 field ClientMsg::Probe 0 id: u32
-variant ClientMsg 11 Catalogue(CataloguePrefix)
-variant ClientMsg 12 HelloVersion {}
-field ClientMsg::HelloVersion 0 role: Role
-field ClientMsg::HelloVersion 1 name: String
-field ClientMsg::HelloVersion 2 key: Option<SeatKey>
-field ClientMsg::HelloVersion 3 wire_fingerprint: u64
-field ClientMsg::HelloVersion 4 version: Option<String>
-variant ClientMsg 13 Pause
-variant ClientMsg 14 Unpause
+variant ClientMsg 11 Pause
+variant ClientMsg 12 Unpause
+variant ClientMsg 13 SetCaptain {}
+field ClientMsg::SetCaptain 0 slot: SlotId
+variant ClientMsg 14 CmBan {}
+field ClientMsg::CmBan 0 hero: HeroId
+variant ClientMsg 15 CmPick {}
+field ClientMsg::CmPick 0 hero: HeroId
+variant ClientMsg 16 Camera(CameraTarget)
 field ClockShift 0 game: u32
 field ClockShift 1 day: u32
 variant Codec 0 Deflate
@@ -191,6 +277,20 @@ variant ControlKind 0 Stun
 variant ControlKind 1 Root
 variant ControlKind 2 Disarm
 variant ControlKind 3 Silence
+variant ControlKind 4 Break
+variant ControlKind 5 Mute
+variant ControlKind 6 Hex
+variant ControlKind 7 Ethereal
+variant CourierAbilityRole 0 ReturnToBase
+variant CourierAbilityRole 1 GoToSecretShop
+variant CourierAbilityRole 2 ReturnStash
+variant CourierAbilityRole 3 TakeStash
+variant CourierAbilityRole 4 Deliver
+variant CourierAbilityRole 5 SpeedBurst
+variant CourierAbilityRole 6 Shield
+variant CourierAbilityRole 7 AutoDeliver
+variant CourierAbilityRole 8 RetrieveAndDeliver
+variant CourierAbilityRole 9 TransferToOther
 field CreepScore 0 last_hits: u16
 field CreepScore 1 denies: u16
 variant CreepSide 0 Radiant
@@ -203,6 +303,20 @@ variant CreepTier 2 Mega
 variant DamageKind 0 Physical
 variant DamageKind 1 Magical
 variant DamageKind 2 Pure
+field DeathRecap 0 fell_at: u32
+field DeathRecap 1 killer: RecapKiller
+field DeathRecap 2 rows: Vec<RecapRow>
+field DeathRecap 3 physical: i32
+field DeathRecap 4 magical: i32
+field DeathRecap 5 pure: i32
+field DeathRecap 6 total: i32
+variant DemoUnit 0 LaneCreep {}
+field DemoUnit::LaneCreep 0 kind: UnitKind
+field DemoUnit::LaneCreep 1 tier: CreepTier
+variant DemoUnit 1 Neutral {}
+field DemoUnit::Neutral 0 id: NeutralId
+variant DenyEligibility 0 AnyAlly
+variant DenyEligibility 1 Only(Vec<EntityId>)
 variant Disassembly 0 Always
 variant Disassembly 1 Window {}
 field Disassembly::Window 0 ticks_left: u32
@@ -216,6 +330,7 @@ field EffectView 2 stacks: Option<u32>
 field EffectView 3 caster: Option<EntityId>
 field EffectView 4 inflictor: Option<Inflictor>
 field EffectView 5 ticks_total: Option<u32>
+field EffectView 6 effective_controls: u32
 field EntityId 0 idx: u32
 field EntityId 1 generation: u32
 variant EventKind 0 Damaged {}
@@ -244,9 +359,15 @@ field EventKind::Died 4 bounty: Option<i32>
 field EventKind::Died 5 assists: u16
 field EventKind::Died 6 awards: Option<Vec<GoldAward>>
 field EventKind::Died 7 credited_hero: Option<EntityId>
+field EventKind::Died 8 bounty_gross: Option<u16>
 variant EventKind 4 AbilityCast {}
 field EventKind::AbilityCast 0 caster: EntityId
 field EventKind::AbilityCast 1 ability: AbilityId
+field EventKind::AbilityCast 2 point: Option<Vec2>
+field EventKind::AbilityCast 3 target: Option<EntityId>
+field EventKind::AbilityCast 4 facing: Option<Angle>
+field EventKind::AbilityCast 5 level: Option<u8>
+field EventKind::AbilityCast 6 audience: Option<SceneAudience>
 variant EventKind 5 LevelUp {}
 field EventKind::LevelUp 0 unit: EntityId
 field EventKind::LevelUp 1 level: u8
@@ -313,6 +434,7 @@ field EventKind::LotusPlucked 2 tier: LotusTier
 variant EventKind 21 BossFell {}
 field EventKind::BossFell 0 objective: ObjectiveKind
 field EventKind::BossFell 1 team: Option<Team>
+field EventKind::BossFell 2 killer: Option<EntityId>
 variant EventKind 22 ItemDestroyed {}
 field EventKind::ItemDestroyed 0 item: ItemId
 field EventKind::ItemDestroyed 1 by: Option<SlotId>
@@ -350,12 +472,63 @@ field EventKind::Scan 1 charges: u8
 field EventKind::Scan 2 next_charge_in: Option<u32>
 field EventKind::Scan 3 radars: Vec<RadarView>
 variant EventKind 32 NeutralCrafting(NeutralCraftingView)
+variant EventKind 33 PositionDiscontinuity {}
+field EventKind::PositionDiscontinuity 0 entity: EntityId
+field EventKind::PositionDiscontinuity 1 from: Option<Vec2>
+field EventKind::PositionDiscontinuity 2 to: Option<Vec2>
+field EventKind::PositionDiscontinuity 3 cause: RelocationCause
+field EventKind::PositionDiscontinuity 4 inflictor: Option<Inflictor>
+variant EventKind 34 ProjectileLaunched {}
+field EventKind::ProjectileLaunched 0 missile: EntityId
+field EventKind::ProjectileLaunched 1 team: Team
+field EventKind::ProjectileLaunched 2 source: Option<EntityId>
+field EventKind::ProjectileLaunched 3 target: Option<EntityId>
+field EventKind::ProjectileLaunched 4 inflictor: Option<Inflictor>
+field EventKind::ProjectileLaunched 5 from: Vec2
+field EventKind::ProjectileLaunched 6 facing: Angle
+field EventKind::ProjectileLaunched 7 speed: Fixed
+field EventKind::ProjectileLaunched 8 audience: Option<SceneAudience>
+variant EventKind 35 ProjectileEnded {}
+field EventKind::ProjectileEnded 0 missile: EntityId
+field EventKind::ProjectileEnded 1 team: Team
+field EventKind::ProjectileEnded 2 at: Vec2
+field EventKind::ProjectileEnded 3 target: Option<EntityId>
+field EventKind::ProjectileEnded 4 reason: FlightEnd
+field EventKind::ProjectileEnded 5 audience: Option<SceneAudience>
+variant EventKind 36 UnitSpawned {}
+field EventKind::UnitSpawned 0 unit: EntityId
+field EventKind::UnitSpawned 1 kind: UnitKind
+field EventKind::UnitSpawned 2 hero: Option<HeroId>
+field EventKind::UnitSpawned 3 source: Option<EntityId>
+field EventKind::UnitSpawned 4 inflictor: Option<Inflictor>
+field EventKind::UnitSpawned 5 at: Vec2
+field EventKind::UnitSpawned 6 facing: Angle
+field EventKind::UnitSpawned 7 audience: Option<SceneAudience>
+variant EventKind 37 UnitRespawned {}
+field EventKind::UnitRespawned 0 unit: EntityId
+field EventKind::UnitRespawned 1 at: Vec2
+field EventKind::UnitRespawned 2 facing: Angle
+field EventKind::UnitRespawned 3 audience: Option<SceneAudience>
+variant EventKind 38 UnitDeathPose {}
+field EventKind::UnitDeathPose 0 unit: EntityId
+field EventKind::UnitDeathPose 1 at: Vec2
+field EventKind::UnitDeathPose 2 facing: Angle
+field EventKind::UnitDeathPose 3 audience: Option<SceneAudience>
+variant EventKind 39 ItemProc {}
+field EventKind::ItemProc 0 item: ItemId
+field EventKind::ItemProc 1 carrier: Option<EntityId>
+field EventKind::ItemProc 2 target: Option<EntityId>
 field Fixed 0 raw: i32
+variant FlightEnd 0 Expired
+variant FlightEnd 1 Impact
+variant FlightEnd 2 Disjointed
 variant ForcedPhase 0 Held
 variant ForcedPhase 1 Airborne
+variant ForcedPhase 2 Pushed
 field ForcedView 0 ability: AbilityId
 field ForcedView 1 phase: ForcedPhase
 field ForcedView 2 height: Fixed
+field ForcedView 3 inflictor: Option<Inflictor>
 field GatheringView 0 side: Team
 field GatheringView 1 progress: u32
 field GatheringView 2 ticks: u32
@@ -367,6 +540,7 @@ field GoldAward 0 recipient: SlotId
 field GoldAward 1 team: Team
 field GoldAward 2 kind: GoldAwardKind
 field GoldAward 3 amount: i32
+field GoldAward 4 gross: i32
 variant GoldAwardKind 0 KillBounty
 variant GoldAwardKind 1 FlagbearerBonus
 variant GoldAwardKind 2 AssistGold
@@ -376,6 +550,7 @@ field GroundZoneView 2 team: Team
 field GroundZoneView 3 center: Vec2
 field GroundZoneView 4 radius: i32
 field GroundZoneView 5 remaining_ticks: u32
+field GroundZoneView 6 formation_ticks: u32
 field Heard 0 tick: Option<u32>
 field Heard 1 from: Speaker
 field Heard 2 line: Line
@@ -383,8 +558,11 @@ newtype HeroId u16
 field HeroUpgrades 0 shard: bool
 field HeroUpgrades 1 scepter_blessing: bool
 field HeroUpgrades 2 moon_shard: bool
+field HeroUpgrades 3 scepter_option: u8
+field HeroUpgrades 4 shard_option: u8
 variant Inflictor 0 Ability(AbilityId)
 variant Inflictor 1 Item(ItemId)
+variant Inflictor 2 MapRule(MapRuleSource)
 newtype ItemId u16
 newtype ItemSlot u8
 field ItemView 0 id: ItemId
@@ -403,12 +581,17 @@ field ItemView 12 disassembly: Option<Disassembly>
 field ItemView 13 rune: Option<StoredRune>
 field ItemView 14 expires_in: Option<u32>
 field ItemView 15 level: u8
+field ItemView 16 alternate_action: Option<AlternateAction>
+field ItemView 17 sell_price: Option<i32>
 field Kit 0 abilities: Vec<AbilityView>
 field Kit 1 items: Vec<Option<ItemView>>
 field Kit 2 town_portal: Option<ItemView>
 field Kit 3 sellable_slots: u32
 field Kit 4 reincarnating: bool
 field Kit 5 neutral: Option<NeutralEquipmentView>
+field Kit 6 max_hp: i32
+field Kit 7 max_mana: i32
+field Kit 8 recap: Option<DeathRecap>
 field LairView 0 lair: u8
 field LairView 1 fell_at: Option<u32>
 field LairView 2 alive_known_by: SeenBy
@@ -439,6 +622,11 @@ variant LotusTier 0 Healing
 variant LotusTier 1 Great
 variant LotusTier 2 Greater
 newtype MapId u16
+variant MapRuleSource 0 FountainAura
+variant MapRuleSource 1 TowerGuard
+variant MapRuleSource 2 BackdoorProtection
+variant MapRuleSource 3 Fortified
+variant MapRuleSource 4 OutpostGuard
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
 field MatchInfo 2 tick_rate: u16
@@ -451,7 +639,7 @@ field MatchInfo 8 picks: Vec<Pick>
 field MatchInfo 9 shop: Vec<ShopEntry>
 field MatchInfo 10 fountains: [Vec2; 2]
 field MatchInfo 11 cheats: bool
-field MatchInfo 12 catalogue: CataloguePrefix
+field MatchInfo 12 catalogue: u16
 field MatchInfo 13 secret_shops: Vec<ShopZoneView>
 field MatchInfo 14 neutral_items: bool
 field MatchInfo 15 rules: MatchRules
@@ -478,6 +666,7 @@ field MatchRules 15 fixed_respawn_ticks: Option<u32>
 field MatchRules 16 respawn_where_fell: bool
 field MatchRules 17 use_hero_starts: bool
 field MatchRules 18 needs_cheats: bool
+field MatchRules 19 easy_buy: bool
 field MatchStats 0 duration: u32
 field MatchStats 1 slots: Vec<SlotStats>
 field MatchStats 2 leaves: Vec<MatchLeave>
@@ -517,6 +706,8 @@ variant ObjectiveKind 3 Outposts
 variant ObjectiveKind 4 Shrines
 variant ObjectiveKind 5 LotusPools
 variant ObjectiveKind 6 TwinGates
+field ObjectiveReadiness 0 radiant: bool
+field ObjectiveReadiness 1 dire: bool
 field ObjectiveSet 0 bits: u16
 variant Order 0 Move {}
 field Order::Move 0 target: Target
@@ -569,6 +760,12 @@ variant Order 22 ConsumeEdda {}
 field Order::ConsumeEdda 0 slot: AbilitySlot
 variant Order 23 Patrol {}
 field Order::Patrol 0 to: Vec2
+variant Order 24 EjectFromStash {}
+field Order::EjectFromStash 0 slot: ItemSlot
+variant Order 25 ChooseUpgrade {}
+field Order::ChooseUpgrade 0 upgrade: UpgradeKind
+field Order::ChooseUpgrade 1 option: u8
+variant Order 26 DebugPause
 field OrderDelayView 0 slot: SlotId
 field OrderDelayView 1 ticks: u32
 field OrderDelayView 2 settled: Option<OrderSettlement>
@@ -589,6 +786,7 @@ variant PickPhase 2 Late {}
 field PickPhase::Late 0 left_ms: u32
 variant PickPhase 3 Tactical {}
 field PickPhase::Tactical 0 left_ms: u32
+variant PickPhase 4 CaptainsMode(CaptainsModeState)
 field Ping 0 kind: PingKind
 field Ping 1 at: PingAt
 variant PingAt 0 Spot(Vec2)
@@ -630,6 +828,8 @@ field PlayerView 21 courier_bag: Option<Vec<Option<ItemView>>>
 field PlayerView 22 courier_respawn_left: Option<u32>
 field PlayerView 23 reliable_gold: Option<i32>
 field PlayerView 24 abandoned: bool
+field PlayerView 25 death_cost: Option<i32>
+field PlayerView 26 death_time: Option<u32>
 field PoolView 0 id: EntityId
 field PoolView 1 tier: LotusTier
 field PoolView 2 lotuses: u8
@@ -650,9 +850,24 @@ field ProjectileView 6 inflictor: Option<Inflictor>
 field ProjectileView 7 seen_by: Option<SeenBy>
 field ProjectileView 8 model: Option<ProjectileModel>
 field ProjectileView 9 disjointable: bool
+field ProjectileView 10 homing: bool
 field RadarView 0 at: Vec2
 field RadarView 1 ticks_left: u32
 field RadarView 2 found: bool
+variant RecapAttacker 0 Hero(HeroId)
+variant RecapAttacker 1 Unit {}
+field RecapAttacker::Unit 0 kind: UnitKind
+field RecapAttacker::Unit 1 neutral: Option<NeutralId>
+field RecapAttacker::Unit 2 tier: Option<CreepTier>
+field RecapEntry 0 source: Inflictor
+field RecapEntry 1 damage: i32
+field RecapKiller 0 attacker: RecapAttacker
+field RecapKiller 1 player: Option<SlotId>
+field RecapKiller 2 level: u8
+field RecapRow 0 attacker: RecapAttacker
+field RecapRow 1 attack: i32
+field RecapRow 2 entries: Vec<RecapEntry>
+field RecapRow 3 total: i32
 variant RejectReason 0 HeroDead
 variant RejectReason 1 UnknownTarget
 variant RejectReason 2 WrongTargetKind
@@ -680,38 +895,54 @@ variant RejectReason 23 Unsellable
 variant RejectReason 24 NotAdmitted
 variant RejectReason 25 SeatHeld
 variant RejectReason 26 QueueFull
-variant RejectReason 27 CatalogueMismatch
-variant RejectReason 28 NotDisassemblable
-variant RejectReason 29 CannotLockCombining
-variant RejectReason 30 HoldsRune
-variant RejectReason 31 ItemRestricted
-variant RejectReason 32 NothingToBuy
-variant RejectReason 33 HeroAlive
-variant RejectReason 34 NotAHero
-variant RejectReason 35 BadVersion
-variant RejectReason 36 VersionNotAllowed
-variant RejectReason 37 NoScanCharge
-variant RejectReason 38 NeutralItemsDisabled
-variant RejectReason 39 NeutralTierLocked
-variant RejectReason 40 NotEnoughMadstone
-variant RejectReason 41 InvalidNeutralChoice
+variant RejectReason 27 NotDisassemblable
+variant RejectReason 28 CannotLockCombining
+variant RejectReason 29 HoldsRune
+variant RejectReason 30 ItemRestricted
+variant RejectReason 31 NothingToBuy
+variant RejectReason 32 HeroAlive
+variant RejectReason 33 NotAHero
+variant RejectReason 34 BadVersion
+variant RejectReason 35 VersionNotAllowed
+variant RejectReason 36 NoScanCharge
+variant RejectReason 37 NeutralItemsDisabled
+variant RejectReason 38 NeutralTierLocked
+variant RejectReason 39 NotEnoughMadstone
+variant RejectReason 40 InvalidNeutralChoice
+variant RejectReason 41 NoUpgradeToChoose
+variant RejectReason 42 InvalidUpgradeOption
 field RelocateWarning 0 destination: Vec2
 field RelocateWarning 1 ticks_left: u32
-field ReplayHeader 0 magic: [u8; 8]
-field ReplayHeader 1 wire_fingerprint: u64
+variant RelocationCause 0 Blink
+variant RelocationCause 1 Teleport
+variant RelocationCause 2 Swap
+variant RelocationCause 3 Forced
+variant RelocationCause 4 Placed
+variant ReplayCamera 0 Target(CameraTarget)
+variant ReplayCamera 1 DotaEye {}
+field ReplayCamera::DotaEye 0 eye: Vec2
+field ReplayCamera::DotaEye 1 ground: Fixed
+field ReplayCamera::DotaEye 2 zoom: Fixed
 variant ReplayRecord 0 Msg(ServerMsg)
 variant ReplayRecord 1 Orders {}
 field ReplayRecord::Orders 0 tick: u32
 field ReplayRecord::Orders 1 orders: Vec<SlotOrder>
-variant ReplayRecord 2 Header(ReplayHeader)
-variant ReplayRecord 3 Heard(Heard)
-variant ReplayRecord 4 Leave {}
+variant ReplayRecord 2 Heard(Heard)
+variant ReplayRecord 3 Leave {}
 field ReplayRecord::Leave 0 tick: u32
 field ReplayRecord::Leave 1 slot: SlotId
-variant ReplayRecord 5 SeatName {}
+variant ReplayRecord 4 SeatName {}
 field ReplayRecord::SeatName 0 slot: SlotId
 field ReplayRecord::SeatName 1 name: String
 field ReplayRecord::SeatName 2 bot: bool
+variant ReplayRecord 5 SideFacts(SideFacts)
+variant ReplayRecord 6 Camera {}
+field ReplayRecord::Camera 0 tick: u32
+field ReplayRecord::Camera 1 slot: SlotId
+field ReplayRecord::Camera 2 view: ReplayCamera
+variant ReplayRecord 7 Keyframe {}
+field ReplayRecord::Keyframe 0 tick: u32
+field ReplayRecord::Keyframe 1 records: u32
 variant ResourceCall 0 Buyback
 variant ResourceCall 1 Glyph
 variant ResourceCall 2 Scan
@@ -722,6 +953,7 @@ variant Role 3 Referee
 variant RulePreset 0 Default
 variant RulePreset 1 SoloMid
 variant RulePreset 2 HeroDemo
+variant RulePreset 3 CaptainsMode
 variant RuneKind 0 Water
 variant RuneKind 1 Bounty
 variant RuneKind 2 Haste
@@ -742,6 +974,11 @@ variant SayRefusal 0 TooFast {}
 field SayRefusal::TooFast 0 retry_in_ms: u32
 variant SayRefusal 1 NotAllowed
 variant SayRefusal 2 Unfit
+field SceneAudience 0 event: SeenBy
+field SceneAudience 1 source: SeenBy
+field SceneAudience 2 target: SeenBy
+field SceneAudience 3 point: SeenBy
+field SceneAudience 4 level: SeenBy
 field SeatIdentity 0 slot: SlotId
 field SeatIdentity 1 name: String
 field SeatIdentity 2 bot: bool
@@ -754,12 +991,12 @@ field ServerMsg::Welcome 0 player_id: PlayerId
 field ServerMsg::Welcome 1 slot: Option<SlotId>
 field ServerMsg::Welcome 2 tick_rate: u16
 field ServerMsg::Welcome 3 mode: TickMode
+field ServerMsg::Welcome 4 rejoin: SeatKey
 variant ServerMsg 1 LobbyState {}
 field ServerMsg::LobbyState 0 slots: Vec<LobbySlot>
 field ServerMsg::LobbyState 1 same_heroes: bool
 field ServerMsg::LobbyState 2 pick: PickPhase
 field ServerMsg::LobbyState 3 heroes: Vec<HeroId>
-field ServerMsg::LobbyState 4 catalogue: CataloguePrefix
 variant ServerMsg 2 MatchStart {}
 field ServerMsg::MatchStart 0 info: MatchInfo
 variant ServerMsg 3 Snapshot {}
@@ -779,33 +1016,32 @@ field ServerMsg::MatchOver 1 stats: MatchStats
 variant ServerMsg 8 ParticipantLeft {}
 field ServerMsg::ParticipantLeft 0 player_id: PlayerId
 field ServerMsg::ParticipantLeft 1 slot: Option<SlotId>
-variant ServerMsg 9 WireMismatch {}
-field ServerMsg::WireMismatch 0 server_fingerprint: u64
-variant ServerMsg 10 Ping
-variant ServerMsg 11 Refused {}
+variant ServerMsg 9 Ping
+variant ServerMsg 10 Refused {}
 field ServerMsg::Refused 0 reason: RejectReason
-variant ServerMsg 12 Heard(Heard)
-variant ServerMsg 13 SayRefused {}
+variant ServerMsg 11 Heard(Heard)
+variant ServerMsg 12 SayRefused {}
 field ServerMsg::SayRefused 0 reason: SayRefusal
-variant ServerMsg 14 Compressed(Vec<u8>)
-variant ServerMsg 15 Echo {}
+variant ServerMsg 13 Compressed(Vec<u8>)
+variant ServerMsg 14 Echo {}
 field ServerMsg::Echo 0 id: u32
-variant ServerMsg 16 OrderReceived {}
+variant ServerMsg 15 OrderReceived {}
 field ServerMsg::OrderReceived 0 seq: u32
 field ServerMsg::OrderReceived 1 tick: u32
 field ServerMsg::OrderReceived 2 at_us: u64
-variant ServerMsg 17 Scenery {}
+variant ServerMsg 16 Scenery {}
 field ServerMsg::Scenery 0 map: MapId
 field ServerMsg::Scenery 1 trees: Vec<Vec2>
-variant ServerMsg 18 MatchAborted {}
+variant ServerMsg 17 MatchAborted {}
 field ServerMsg::MatchAborted 0 reason: AbortReason
 field ServerMsg::MatchAborted 1 stats: Option<MatchStats>
-variant ServerMsg 19 TimeLimitNear {}
+variant ServerMsg 18 TimeLimitNear {}
 field ServerMsg::TimeLimitNear 0 remaining_secs: u32
-variant ServerMsg 20 SeatIdentity(SeatIdentity)
-variant ServerMsg 21 PauseChanged {}
+variant ServerMsg 19 SeatIdentity(SeatIdentity)
+variant ServerMsg 20 PauseChanged {}
 field ServerMsg::PauseChanged 0 tick: u32
 field ServerMsg::PauseChanged 1 pause: PauseView
+variant ServerMsg 21 WorkshopCastability(WorkshopCastabilityView)
 field ShopEntry 0 id: ItemId
 field ShopEntry 1 cost: i32
 field ShopEntry 2 components: Vec<ItemId>
@@ -813,6 +1049,9 @@ field ShopEntry 3 alternatives: Vec<Vec<ItemId>>
 field ShopEntry 4 secret_shop: bool
 field ShopZoneView 0 pos: Vec2
 field ShopZoneView 1 corners: Vec<Vec2>
+field SideFacts 0 tick: u32
+field SideFacts 1 images: Vec<[EntityId; 2]>
+field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>
 field SkippedTick 0 tick: u32
 field SkippedTick 1 events: Vec<EventKind>
 newtype SlotId u8
@@ -861,6 +1100,7 @@ field Target::VectorUnit 1 end: Vec2
 variant Team 0 Radiant
 variant Team 1 Dire
 variant Team 2 Neutral
+variant Team 3 Demo
 variant TeamCall 0 AbilityStatus {}
 field TeamCall::AbilityStatus 0 unit: EntityId
 field TeamCall::AbilityStatus 1 slot: AbilitySlot
@@ -939,6 +1179,8 @@ variant UnitKind 21 WardSentry
 variant UnitKind 22 WardCombat
 variant UnitKind 23 CreepHero
 variant UnitKind 24 Summon
+variant UnitKind 25 TargetDummy
+newtype UnitTemplateId u16
 field UnitView 0 id: EntityId
 field UnitView 1 kind: UnitKind
 field UnitView 2 team: Team
@@ -994,8 +1236,24 @@ field UnitView 51 ability_layout_epoch: u32
 field UnitView 52 active_item: Option<ItemSlot>
 field UnitView 53 controllable_by: Option<u16>
 field UnitView 54 neutral: Option<NeutralEquipmentView>
+field UnitView 55 is_illusion: bool
+field UnitView 56 model_team_override: Option<Team>
+field UnitView 57 barriers: Vec<BarrierView>
+field UnitView 58 activity: ActivityView
+field UnitView 59 summoned_by: Option<Inflictor>
+field UnitView 60 control_host: Option<EntityId>
+field UnitView 61 template: Option<UnitTemplateId>
+field UnitView 62 objective_ready: Option<ObjectiveReadiness>
+field UnitView 63 deny: Option<DenyEligibility>
+variant UpgradeKind 0 Scepter
+variant UpgradeKind 1 Shard
 field Vec2 0 x: Fixed
 field Vec2 1 y: Fixed
+field WorkshopCastability 0 abilities: u8
+field WorkshopCastability 1 items: u32
+field WorkshopCastabilityView 0 tick: u32
+field WorkshopCastabilityView 1 team: Team
+field WorkshopCastabilityView 2 units: Vec<(EntityId, WorkshopCastability)>
 field WorldView 0 tick: u32
 field WorldView 1 viewer: Option<Team>
 field WorldView 2 units: Vec<UnitView>
@@ -1023,276 +1281,3 @@ field WorldView 23 ground_zones: Vec<GroundZoneView>
 field WorldView 24 pause: Option<PauseView>
 field WorldView 25 planted_tree_states: Vec<PlantedTreeView>
 field WorldView 26 time_of_day_override: Option<TimeOfDayOverride>
-field ProjectileView 10 homing: bool
-variant ForcedPhase 2 Pushed
-variant ReplayRecord 6 SideFacts(SideFacts)
-field SideFacts 0 tick: u32
-field SideFacts 1 images: Vec<[EntityId; 2]>
-field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>
-variant Order 24 EjectFromStash {}
-field Order::EjectFromStash 0 slot: ItemSlot
-field AggroView 6 engaged: bool
-field MatchRules 19 easy_buy: bool
-field UnitView 55 is_illusion: bool
-variant Order 25 ChooseUpgrade {}
-field Order::ChooseUpgrade 0 upgrade: UpgradeKind
-field Order::ChooseUpgrade 1 option: u8
-variant RejectReason 42 NoUpgradeToChoose
-variant RejectReason 43 InvalidUpgradeOption
-variant UpgradeKind 0 Scepter
-variant UpgradeKind 1 Shard
-field HeroUpgrades 3 scepter_option: u8
-field HeroUpgrades 4 shard_option: u8
-variant Cheat 40 DemoTowers {}
-field Cheat::DemoTowers 0 on: bool
-variant Cheat 41 DemoSwapTeam
-variant Cheat 42 DemoDummy
-variant Cheat 43 DemoChangeHero {}
-field Cheat::DemoChangeHero 0 hero: HeroId
-variant Cheat 44 DemoCreeps {}
-field Cheat::DemoCreeps 0 on: bool
-variant Cheat 45 DemoRune {}
-field Cheat::DemoRune 0 kind: RuneKind
-variant Cheat 46 DemoSpawnUnit {}
-field Cheat::DemoSpawnUnit 0 unit: DemoUnit
-variant DemoUnit 0 LaneCreep {}
-field DemoUnit::LaneCreep 0 kind: UnitKind
-field DemoUnit::LaneCreep 1 tier: CreepTier
-variant DemoUnit 1 Neutral {}
-field DemoUnit::Neutral 0 id: NeutralId
-variant Team 3 Demo
-variant UnitKind 25 TargetDummy
-field CheatSwitches 3 towers: bool
-field UnitView 56 model_team_override: Option<Team>
-variant BarrierKind 0 Physical
-variant BarrierKind 1 Magical
-variant BarrierKind 2 All
-field BarrierView 0 kind: BarrierKind
-field BarrierView 1 remaining: u32
-field BarrierView 2 maximum: u32
-field BarrierView 3 effect: Option<EffectId>
-field BarrierView 4 inflictor: Option<Inflictor>
-field EffectView 6 effective_controls: u32
-variant EventKind 33 PositionDiscontinuity {}
-field EventKind::PositionDiscontinuity 0 entity: EntityId
-field EventKind::PositionDiscontinuity 1 from: Option<Vec2>
-field EventKind::PositionDiscontinuity 2 to: Option<Vec2>
-field EventKind::PositionDiscontinuity 3 cause: RelocationCause
-field EventKind::PositionDiscontinuity 4 inflictor: Option<Inflictor>
-variant RelocationCause 0 Blink
-variant RelocationCause 1 Teleport
-variant RelocationCause 2 Swap
-variant RelocationCause 3 Forced
-variant RelocationCause 4 Placed
-field UnitView 57 barriers: Vec<BarrierView>
-field AbilityView 12 visible: bool
-field AbilityView 13 enabled: Option<bool>
-field AbilityView 14 alternate_action: Option<AlternateAction>
-field ActivityFlags 0 bits: u32
-field ActivityView 0 modifiers: ActivityFlags
-field ActivityView 1 rate_bp: u32
-variant AlternateAction 0 NoneTarget
-variant AlternateAction 1 SelfUnit
-variant AlternateAction 2 SelfPosition
-variant AlternateAction 3 Fountain
-variant AlternateAction 4 ToggleAuto
-variant AlternateAction 5 SwitchMode
-field ItemView 16 alternate_action: Option<AlternateAction>
-field UnitView 58 activity: ActivityView
-field SceneAudience 0 event: SeenBy
-field SceneAudience 1 source: SeenBy
-field SceneAudience 2 target: SeenBy
-field SceneAudience 3 point: SeenBy
-field SceneAudience 4 level: SeenBy
-field EventKind::AbilityCast 2 point: Option<Vec2>
-field EventKind::AbilityCast 3 target: Option<EntityId>
-field EventKind::AbilityCast 4 facing: Option<Angle>
-field EventKind::AbilityCast 5 level: Option<u8>
-field EventKind::AbilityCast 6 audience: Option<SceneAudience>
-variant FlightEnd 0 Expired
-variant FlightEnd 1 Impact
-variant FlightEnd 2 Disjointed
-variant EventKind 34 ProjectileLaunched {}
-field EventKind::ProjectileLaunched 0 missile: EntityId
-field EventKind::ProjectileLaunched 1 team: Team
-field EventKind::ProjectileLaunched 2 source: Option<EntityId>
-field EventKind::ProjectileLaunched 3 target: Option<EntityId>
-field EventKind::ProjectileLaunched 4 inflictor: Option<Inflictor>
-field EventKind::ProjectileLaunched 5 from: Vec2
-field EventKind::ProjectileLaunched 6 facing: Angle
-field EventKind::ProjectileLaunched 7 speed: Fixed
-field EventKind::ProjectileLaunched 8 audience: Option<SceneAudience>
-variant EventKind 35 ProjectileEnded {}
-field EventKind::ProjectileEnded 0 missile: EntityId
-field EventKind::ProjectileEnded 1 team: Team
-field EventKind::ProjectileEnded 2 at: Vec2
-field EventKind::ProjectileEnded 3 target: Option<EntityId>
-field EventKind::ProjectileEnded 4 reason: FlightEnd
-field EventKind::ProjectileEnded 5 audience: Option<SceneAudience>
-variant EventKind 36 UnitSpawned {}
-field EventKind::UnitSpawned 0 unit: EntityId
-field EventKind::UnitSpawned 1 kind: UnitKind
-field EventKind::UnitSpawned 2 hero: Option<HeroId>
-field EventKind::UnitSpawned 3 source: Option<EntityId>
-field EventKind::UnitSpawned 4 inflictor: Option<Inflictor>
-field EventKind::UnitSpawned 5 at: Vec2
-field EventKind::UnitSpawned 6 facing: Angle
-field EventKind::UnitSpawned 7 audience: Option<SceneAudience>
-variant EventKind 37 UnitRespawned {}
-field EventKind::UnitRespawned 0 unit: EntityId
-field EventKind::UnitRespawned 1 at: Vec2
-field EventKind::UnitRespawned 2 facing: Angle
-field EventKind::UnitRespawned 3 audience: Option<SceneAudience>
-variant EventKind 38 UnitDeathPose {}
-field EventKind::UnitDeathPose 0 unit: EntityId
-field EventKind::UnitDeathPose 1 at: Vec2
-field EventKind::UnitDeathPose 2 facing: Angle
-field EventKind::UnitDeathPose 3 audience: Option<SceneAudience>
-field UnitView 59 summoned_by: Option<Inflictor>
-field GroundZoneView 6 formation_ticks: u32
-field UnitView 60 control_host: Option<EntityId>
-newtype UnitTemplateId u16
-field UnitView 61 template: Option<UnitTemplateId>
-field AggroView 7 aggressive: bool
-field AggroView 8 chasing: bool
-field GoldAward 4 gross: i32
-field EventKind::Died 8 bounty_gross: Option<u16>
-field ObjectiveReadiness 0 radiant: bool
-field ObjectiveReadiness 1 dire: bool
-variant DenyEligibility 0 AnyAlly
-variant DenyEligibility 1 Only(Vec<EntityId>)
-field UnitView 62 objective_ready: Option<ObjectiveReadiness>
-field UnitView 63 deny: Option<DenyEligibility>
-variant MapRuleSource 0 FountainAura
-variant MapRuleSource 1 TowerGuard
-variant MapRuleSource 2 BackdoorProtection
-variant MapRuleSource 3 Fortified
-variant MapRuleSource 4 OutpostGuard
-variant Inflictor 2 MapRule(MapRuleSource)
-variant CourierAbilityRole 0 ReturnToBase
-variant CourierAbilityRole 1 GoToSecretShop
-variant CourierAbilityRole 2 ReturnStash
-variant CourierAbilityRole 3 TakeStash
-variant CourierAbilityRole 4 Deliver
-variant CourierAbilityRole 5 SpeedBurst
-variant CourierAbilityRole 6 Shield
-variant CourierAbilityRole 7 AutoDeliver
-variant CourierAbilityRole 8 RetrieveAndDeliver
-variant CourierAbilityRole 9 TransferToOther
-field AbilityView 15 courier_role: Option<CourierAbilityRole>
-field ForcedView 3 inflictor: Option<Inflictor>
-variant EventKind 39 ItemProc {}
-field EventKind::ItemProc 0 item: ItemId
-field EventKind::ItemProc 1 carrier: Option<EntityId>
-field EventKind::ItemProc 2 target: Option<EntityId>
-field DeathRecap 0 fell_at: u32
-field DeathRecap 1 killer: RecapKiller
-field DeathRecap 2 rows: Vec<RecapRow>
-field DeathRecap 3 physical: i32
-field DeathRecap 4 magical: i32
-field DeathRecap 5 pure: i32
-field DeathRecap 6 total: i32
-field Kit 6 max_hp: i32
-field Kit 7 max_mana: i32
-field Kit 8 recap: Option<DeathRecap>
-variant RecapAttacker 0 Hero(HeroId)
-variant RecapAttacker 1 Unit {}
-field RecapAttacker::Unit 0 kind: UnitKind
-field RecapAttacker::Unit 1 neutral: Option<NeutralId>
-field RecapAttacker::Unit 2 tier: Option<CreepTier>
-field RecapEntry 0 source: Inflictor
-field RecapEntry 1 damage: i32
-field RecapKiller 0 attacker: RecapAttacker
-field RecapKiller 1 player: Option<SlotId>
-field RecapKiller 2 level: u8
-field RecapRow 0 attacker: RecapAttacker
-field RecapRow 1 attack: i32
-field RecapRow 2 entries: Vec<RecapEntry>
-field RecapRow 3 total: i32
-field ItemView 17 sell_price: Option<i32>
-field PlayerView 25 death_cost: Option<i32>
-field PlayerView 26 death_time: Option<u32>
-variant ControlKind 4 Break
-variant ControlKind 5 Mute
-variant ControlKind 6 Hex
-variant ControlKind 7 Ethereal
-variant Cheat 47 SetVitals {}
-field Cheat::SetVitals 0 target: Target
-field Cheat::SetVitals 1 hp: Option<i32>
-field Cheat::SetVitals 2 mana: Option<i32>
-variant Cheat 48 SetFacing {}
-field Cheat::SetFacing 0 target: Target
-field Cheat::SetFacing 1 toward: Vec2
-variant Cheat 49 Dispel {}
-field Cheat::Dispel 0 target: Target
-field Cheat::Dispel 1 strong: bool
-field Cheat::Dispel 2 buffs: bool
-variant Cheat 50 EquipNeutral {}
-field Cheat::EquipNeutral 0 tier: u8
-field Cheat::EquipNeutral 1 artifact: ItemId
-field Cheat::EquipNeutral 2 enchantment: Option<ItemId>
-field Cheat::EquipNeutral 3 curio_boost: bool
-variant Cheat 51 Hit {}
-field Cheat::Hit 0 target: Target
-field Cheat::Hit 1 amount: u32
-field Cheat::Hit 2 kind: DamageKind
-field Cheat::Hit 3 attributed: bool
-variant Cheat 52 SpawnUnit {}
-field Cheat::SpawnUnit 0 unit: DemoUnit
-field Cheat::SpawnUnit 1 team: Team
-field Cheat::SpawnUnit 2 at: Vec2
-variant Cheat 53 PlantTree {}
-field Cheat::PlantTree 0 at: Vec2
-variant Cheat 54 ReliableGold {}
-field Cheat::ReliableGold 0 amount: i32
-variant CaptainsModePhase 0 Intro
-variant CaptainsModePhase 1 CaptainPick
-variant CaptainsModePhase 2 Ban {}
-field CaptainsModePhase::Ban 0 index: u8
-field CaptainsModePhase::Ban 1 team: Team
-variant CaptainsModePhase 3 Pick {}
-field CaptainsModePhase::Pick 0 index: u8
-field CaptainsModePhase::Pick 1 team: Team
-variant CaptainsModePhase 4 HeroAssign
-field CaptainsModeState 0 phase: CaptainsModePhase
-field CaptainsModeState 1 first_pick: Team
-field CaptainsModeState 2 radiant_captain: Option<SlotId>
-field CaptainsModeState 3 dire_captain: Option<SlotId>
-field CaptainsModeState 4 bans: Vec<HeroId>
-field CaptainsModeState 5 radiant_picks: Vec<HeroId>
-field CaptainsModeState 6 dire_picks: Vec<HeroId>
-field CaptainsModeState 7 phase_left_ms: u32
-field CaptainsModeState 8 radiant_reserve_ms: u32
-field CaptainsModeState 9 dire_reserve_ms: u32
-variant ClientMsg 15 SetCaptain {}
-field ClientMsg::SetCaptain 0 slot: SlotId
-variant ClientMsg 16 CmBan {}
-field ClientMsg::CmBan 0 hero: HeroId
-variant ClientMsg 17 CmPick {}
-field ClientMsg::CmPick 0 hero: HeroId
-variant PickPhase 4 CaptainsMode(CaptainsModeState)
-variant RulePreset 3 CaptainsMode
-variant ServerMsg 22 WorkshopCastability(WorkshopCastabilityView)
-field WorkshopCastabilityView 0 tick: u32
-field WorkshopCastabilityView 1 team: Team
-field WorkshopCastabilityView 2 units: Vec<(EntityId, WorkshopCastability)>
-field WorkshopCastability 0 abilities: u8
-field WorkshopCastability 1 items: u32
-variant Order 26 DebugPause
-field EventKind::BossFell 2 killer: Option<EntityId>
-field CameraTarget 0 position: Vec2
-field CameraTarget 1 height: Fixed
-field CameraTarget 2 distance: Fixed
-variant ClientMsg 18 Camera(CameraTarget)
-variant ReplayCamera 0 Target(CameraTarget)
-variant ReplayCamera 1 DotaEye {}
-field ReplayCamera::DotaEye 0 eye: Vec2
-field ReplayCamera::DotaEye 1 ground: Fixed
-field ReplayCamera::DotaEye 2 zoom: Fixed
-variant ReplayRecord 7 Camera {}
-field ReplayRecord::Camera 0 tick: u32
-field ReplayRecord::Camera 1 slot: SlotId
-field ReplayRecord::Camera 2 view: ReplayCamera
-variant ReplayRecord 8 Keyframe {}
-field ReplayRecord::Keyframe 0 tick: u32
-field ReplayRecord::Keyframe 1 records: u32

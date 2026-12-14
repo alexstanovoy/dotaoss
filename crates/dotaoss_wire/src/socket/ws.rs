@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
-use dotaoss_proto::{LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg};
+use dotaoss_proto::{LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_preamble};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use tungstenite::client::IntoClientRequest;
@@ -77,12 +77,15 @@ impl TlsConfig {
 pub(crate) struct WsFrames {
     ws: Ws,
     wait: Duration,
+    expected_build_id: [u8; 32],
+    preamble_ok: bool,
 }
 
 impl WsFrames {
     pub fn open(
         url: &str,
         tls: &TlsConfig,
+        build_id: [u8; 32],
         connect_timeout: Duration,
         io_timeout: Duration,
     ) -> std::io::Result<Self> {
@@ -105,7 +108,7 @@ impl WsFrames {
         let config = WebSocketConfig::default()
             .max_message_size(Some(max))
             .max_frame_size(Some(max));
-        let (ws, _) = tungstenite::client::client_with_config(request, stream, Some(config))
+        let (mut ws, _) = tungstenite::client::client_with_config(request, stream, Some(config))
             .map_err(|error| {
                 io_context(
                     &format!("failed to open the WebSocket {url}"),
@@ -118,9 +121,19 @@ impl WsFrames {
                     },
                 )
             })?;
+        ws.write(Message::Binary(
+            encode_preamble(WIRE_PREAMBLE_MAGIC, build_id)
+                .to_vec()
+                .into(),
+        ))
+        .map_err(|error| io_context("failed to send build preamble", ws_error(error)))?;
+        ws.flush()
+            .map_err(|error| io_context("failed to flush build preamble", ws_error(error)))?;
         Ok(Self {
             ws,
             wait: Duration::ZERO,
+            expected_build_id: build_id,
+            preamble_ok: false,
         })
     }
 }
@@ -186,10 +199,19 @@ enum Read {
     Closed(Option<u16>),
 }
 
-fn read_one(ws: &mut Ws) -> std::io::Result<Read> {
+fn read_one(
+    ws: &mut Ws,
+    expected_build_id: [u8; 32],
+    preamble_ok: &mut bool,
+) -> std::io::Result<Read> {
     use tungstenite::Error;
     match ws.read() {
         Ok(Message::Binary(bytes)) => {
+            if !*preamble_ok {
+                crate::client::verify_server_preamble(&bytes, expected_build_id)?;
+                *preamble_ok = true;
+                return Ok(Read::Nothing);
+            }
             crate::client::decode(&bytes).map(|message| Read::Message(Box::new(message)))
         }
         Ok(Message::Close(frame)) => Ok(Read::Closed(frame.map(|frame| frame.code.into()))),
@@ -214,7 +236,7 @@ impl FrameSource for WsFrames {
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
         loop {
             let started = Instant::now();
-            let read = read_one(&mut self.ws);
+            let read = read_one(&mut self.ws, self.expected_build_id, &mut self.preamble_ok);
             self.wait = self.wait.saturating_add(started.elapsed());
             match read? {
                 Read::Message(message) => return Ok(Some(*message)),
@@ -274,6 +296,8 @@ impl FrameStream for WsFrames {
             active: Instant::now(),
             polling: POLL,
             close_status: None,
+            expected_build_id: self.expected_build_id,
+            preamble_ok: self.preamble_ok,
         };
         let sink = WsSink {
             queue,
@@ -297,6 +321,8 @@ struct WsSource {
     /// The socket's current read timeout.
     polling: Duration,
     close_status: Option<u16>,
+    expected_build_id: [u8; 32],
+    preamble_ok: bool,
 }
 
 impl WsSource {
@@ -340,7 +366,7 @@ impl FrameSource for WsSource {
             }
             self.write_queued()?;
             self.pace()?;
-            match read_one(&mut self.ws) {
+            match read_one(&mut self.ws, self.expected_build_id, &mut self.preamble_ok) {
                 Ok(Read::Message(message)) => {
                     self.active = Instant::now();
                     return Ok(Some(*message));

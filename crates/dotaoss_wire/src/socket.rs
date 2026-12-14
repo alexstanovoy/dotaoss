@@ -52,6 +52,7 @@ type Inbound = (std::io::Result<ServerMsg>, usize);
 /// close by the server is the end.
 pub struct Link {
     endpoint: Endpoint,
+    build_id: [u8; 32],
     timeout: Duration,
     redial: Redial,
     rejoin: Rejoin,
@@ -61,18 +62,8 @@ pub struct Link {
     broken: Option<std::io::Error>,
 }
 
-fn rejoin(config: ClientConfig) -> Rejoin {
-    let mut key = [0; 32];
-    Rejoin::new(
-        config,
-        getrandom::fill(&mut key)
-            .ok()
-            .map(|()| dotaoss_proto::SeatKey(key)),
-    )
-}
-
 impl Link {
-    /// Dial the selected carrier with the application's catalogue policy.
+    /// Dial the selected carrier with the application's build identity.
     pub fn open(
         endpoint: Endpoint,
         timeout: Duration,
@@ -82,11 +73,12 @@ impl Link {
             return Err(std::io::Error::other("server I/O timeout must be positive"));
         }
         Ok(Self {
-            stream: endpoint.open(timeout, timeout)?,
+            stream: endpoint.open(config.build_id, timeout, timeout)?,
             endpoint,
+            build_id: config.build_id,
             timeout,
             redial: Redial::DEFAULT,
-            rejoin: rejoin(config),
+            rejoin: Rejoin::new(),
             receive_wait: Duration::ZERO,
             broken: None,
         })
@@ -110,7 +102,7 @@ impl Link {
         if !may_redial(self.redial, &self.rejoin, &cause) {
             return Err(cause);
         }
-        let (endpoint, timeout) = (&self.endpoint, self.timeout);
+        let (endpoint, build_id, timeout) = (&self.endpoint, self.build_id, self.timeout);
         let mut spent = self.rejoin.spent;
         let rejoin = &mut self.rejoin;
         let mut fresh = None;
@@ -119,7 +111,7 @@ impl Link {
             &mut spent,
             cause,
             thread::sleep,
-            || endpoint.open(timeout, timeout),
+            || endpoint.open(build_id, timeout, timeout),
             |mut stream| {
                 stream.send_frames(&rejoin.greeting()?)?;
                 fresh = Some(stream);
@@ -215,6 +207,7 @@ const MAX_PENDING_AFTER_GREET: usize = 64;
 /// reader thread.
 struct Shared {
     out: Mutex<Outgoing>,
+    build_id: [u8; 32],
     io_timeout: Duration,
     state: AtomicU8,
     close_status: std::sync::atomic::AtomicU16,
@@ -282,7 +275,6 @@ impl Outgoing {
                 | ClientMsg::PickHero { .. }
                 | ClientMsg::SetReady(_)
                 | ClientMsg::ViewAs { .. }
-                | ClientMsg::Catalogue(_)
                 | ClientMsg::Compress(_)
         ) {
             if self.pending_after_greet.len() == MAX_PENDING_AFTER_GREET {
@@ -316,12 +308,13 @@ impl Shared {
             out: Mutex::new(Outgoing {
                 sink,
                 redial,
-                rejoin: rejoin(config),
+                rejoin: Rejoin::new(),
                 broken: false,
                 greeted: false,
                 pending_after_greet: VecDeque::new(),
                 closed: false,
             }),
+            build_id: config.build_id,
             io_timeout,
             state: AtomicU8::new(UP),
             close_status: std::sync::atomic::AtomicU16::new(0),
@@ -506,7 +499,7 @@ impl Shared {
             &mut spent,
             cause,
             thread::sleep,
-            || endpoint.open(self.io_timeout, self.io_timeout),
+            || endpoint.open(self.build_id, self.io_timeout, self.io_timeout),
             |mut stream| {
                 let mut out = self.lock();
                 out.drain_pending_to_rejoin();
@@ -583,10 +576,11 @@ impl<B: Build> Net<B> {
         if timeout.is_zero() {
             return Err(std::io::Error::other("server I/O timeout must be positive"));
         }
-        let stream = endpoint.open(timeout, timeout)?;
+        let config = B::config();
+        let stream = endpoint.open(config.build_id, timeout, timeout)?;
         let (reader, sink) = stream.split()?;
         let (tx, inbox) = sync_channel(MAX_INBOX);
-        let shared = Shared::new(sink, redial, timeout, B::config());
+        let shared = Shared::new(sink, redial, timeout, config);
         let thread_shared = Arc::clone(&shared);
         thread::spawn(move || read_on(thread_shared, &endpoint, reader, &tx));
         Ok(Net {

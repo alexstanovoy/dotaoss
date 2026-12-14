@@ -268,19 +268,19 @@ impl Recorder {
         let header = MetaHeader {
             magic: MetaHeader::MAGIC,
             schema: MetaHeader::SCHEMA,
-            wire_fingerprint: dotaoss_core::WIRE_FINGERPRINT,
+            wire_fingerprint: dotaoss_core::BUILD_FINGERPRINT,
             rules_version: 0,
             match_id: match_start.map_or(0, |(info, _, _)| info.match_id),
             map: match_start.map_or(u16::MAX, |(info, _, _)| info.map.0),
             tick_rate: match_start.map_or(0, |(_, rate, _)| rate.per_second()),
             pregame_ticks: match_start.map_or(0, |(_, _, schedule)| schedule.pregame().count()),
-            catalogue_items: match_start.map_or(0, |(info, _, _)| info.catalogue.items),
-            catalogue_digest: match_start.map_or(0, |(info, _, _)| info.catalogue.digest),
+            catalogue_items: match_start.map_or(0, |(info, _, _)| info.catalogue),
+            catalogue_digest: 0,
         };
         self.out.push(&MetaRecord::Header(header), false);
         self.out.push(
             &MetaRecord::RulesIdentity {
-                identity: dotaoss_core::RULES_IDENTITY,
+                identity: dotaoss_core::BUILD_FINGERPRINT,
             },
             false,
         );

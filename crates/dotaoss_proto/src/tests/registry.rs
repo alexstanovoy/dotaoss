@@ -1,4 +1,4 @@
-//! The wire is append-only: what the registries record never changes.
+//! The committed wire layout snapshot matches the live serde types.
 
 use std::collections::HashSet;
 
@@ -9,42 +9,9 @@ use serde_reflection::{
 
 use crate::*;
 
-/// The wire's layout as committed: one line a struct field, tuple element or
-/// enum variant, with its position.
+/// The wire's layout as committed: one line per struct field, tuple element or
+/// enum variant, with its position. Fed directly into `dotaoss_core::BUILD_ID`.
 const WIRE: &str = include_str!("../../registry/wire.txt");
-
-/// The wire's frozen baseline (version 2): never edited or renumbered, so
-/// `wire.txt` can only append new positions after it.
-const FROZEN_WIRE: &str = include_str!("../../registry/wire-baseline.txt");
-
-/// FNV-1a hash of [`FROZEN_WIRE`]: editing the frozen baseline fails the test.
-const FROZEN_WIRE_HASH: u64 = 0x0134_0001_b1bf_d4fe;
-
-fn layout_positions(layout: &str) -> Vec<&str> {
-    layout
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-}
-
-#[test]
-fn the_committed_wire_layout_only_appends_after_the_frozen_baseline() {
-    let hash = FROZEN_WIRE
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-        });
-    assert_eq!(
-        hash, FROZEN_WIRE_HASH,
-        "registry/wire-baseline.txt is frozen and must not be edited"
-    );
-    let frozen = layout_positions(FROZEN_WIRE);
-    let committed = layout_positions(WIRE);
-    assert!(
-        committed.starts_with(&frozen),
-        "registry/wire.txt must keep every baseline position in order and only append new lines"
-    );
-}
 
 #[test]
 fn appended_cheats_keep_their_wire_positions() {
@@ -205,7 +172,7 @@ fn is_dota_key(space: IdSpace, name: &str) -> bool {
 }
 
 #[test]
-fn the_wire_layout_only_grows() {
+fn the_wire_layout_matches_the_committed_snapshot() {
     let live = layout_lines(&trace_wire());
     let live_set: HashSet<&str> = live.iter().map(String::as_str).collect();
     let committed: Vec<&str> = WIRE
@@ -218,77 +185,22 @@ fn the_wire_layout_only_grows() {
         committed.len(),
         "registry/wire.txt repeats a line"
     );
-    let changed: Vec<&str> = committed
+    let stale: Vec<&str> = committed
         .iter()
         .copied()
         .filter(|line| !live_set.contains(line))
         .collect();
-    assert!(
-        changed.is_empty(),
-        "these wire positions changed or disappeared; keep them and retire them instead:\n{}",
-        changed.join("\n")
-    );
-    let unregistered: Vec<&String> = live
-        .iter()
-        .filter(|line| !committed_set.contains(line.as_str()))
-        .collect();
-    assert!(
-        unregistered.is_empty(),
-        "append these to crates/dotaoss_proto/registry/wire.txt:\n{}",
-        unregistered
-            .iter()
-            .map(|line| line.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-}
-
-/// What two builds of different wires still read of each other: a client's
-/// hello with its role, the server's refusal of another wire and a replay's
-/// header. Postcard reads by position, so a field or a role appended to them
-/// would make the build without it fail to read the build with it, and two
-/// builds would part on a decoding error instead of naming both fingerprints.
-#[test]
-fn what_builds_of_other_wires_read_of_each_other_never_grows() {
-    let frozen = [
-        "variant ClientMsg 0 Hello {}",
-        "field ClientMsg::Hello 0 role: Role",
-        "field ClientMsg::Hello 1 name: String",
-        "field ClientMsg::Hello 2 key: Option<SeatKey>",
-        "field ClientMsg::Hello 3 wire_fingerprint: u64",
-        "variant Role 0 Player",
-        "variant Role 1 Bot",
-        "variant Role 2 Spectator",
-        "variant Role 3 Referee",
-        "newtype SeatKey [u8; 32]",
-        "variant ServerMsg 9 WireMismatch {}",
-        "field ServerMsg::WireMismatch 0 server_fingerprint: u64",
-        "variant ReplayRecord 2 Header(ReplayHeader)",
-        "field ReplayHeader 0 magic: [u8; 8]",
-        "field ReplayHeader 1 wire_fingerprint: u64",
-    ];
-    let owners = [
-        "ClientMsg::Hello",
-        "Role",
-        "SeatKey",
-        "ServerMsg::WireMismatch",
-        "ReplayHeader",
-    ];
-    let live = layout_lines(&trace_wire());
-    let owned: Vec<&str> = live
+    let missing: Vec<&str> = live
         .iter()
         .map(String::as_str)
-        .filter(|line| line.split(' ').nth(1).is_some_and(|o| owners.contains(&o)))
-        .collect();
-    let grown: Vec<&str> = owned
-        .iter()
-        .copied()
-        .filter(|line| !frozen.contains(line))
+        .filter(|line| !committed_set.contains(line))
         .collect();
     assert!(
-        grown.is_empty(),
-        "the version handshake is frozen; say this in a message of its own instead:\n{}",
-        grown.join("\n")
+        stale.is_empty() && missing.is_empty() && committed == live,
+        "crates/dotaoss_proto/registry/wire.txt is out of sync with live wire types:\n\
+         stale:\n{}\nmissing:\n{}",
+        stale.join("\n"),
+        missing.join("\n"),
     );
 }
 

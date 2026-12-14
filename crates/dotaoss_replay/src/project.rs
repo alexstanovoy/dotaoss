@@ -2459,8 +2459,7 @@ impl TeamProjector {
                 self.note_side_facts(facts);
                 None
             }
-            ReplayRecord::Header(_)
-            | ReplayRecord::Leave { .. }
+            ReplayRecord::Leave { .. }
             | ReplayRecord::SeatName { .. }
             | ReplayRecord::Camera { .. }
             | ReplayRecord::Keyframe { .. } => None,
@@ -3864,7 +3863,7 @@ mod tests {
             secret_shops: Vec::new(),
             neutral_items: false,
             cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.prefix(),
+            catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
                 pregame_ticks: 0,
                 shop_range: 0,

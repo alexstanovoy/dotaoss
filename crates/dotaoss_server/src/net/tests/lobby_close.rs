@@ -27,12 +27,7 @@ fn a_leave_queued_behind_the_last_readiness_cancels_the_match_instead_of_forfeit
     });
     let (_ready, _) = join_as_bot(addr, "ready");
     let mut leaver = TestClient::connect(addr);
-    leaver.send(&ClientMsg::hello(
-        Role::Bot,
-        "leaves",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    leaver.send(&ClientMsg::hello(Role::Bot, "leaves", None));
     leaver.recv_until(|msg| matches!(msg, ServerMsg::Welcome { .. }).then_some(()));
     leaver.send(&ClientMsg::PickHero {
         hero: HeroId::SHADOW_FIEND,

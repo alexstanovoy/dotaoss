@@ -740,6 +740,7 @@ async fn read_side<S>(
         Arc::new(AtomicU32::new(0)),
         Instant::now(),
     );
+    let mut preamble_seen = false;
     loop {
         let read = match within(idle_timeout, stream.next()).await {
             None => {
@@ -750,14 +751,17 @@ async fn read_side<S>(
                 announce_idle(&outbound).await;
                 Err(ReadEnd::Gone)
             }
-            Some(next) => match frame_of(next, &log) {
+            Some(next) => match frame_of(next, &log, !preamble_seen) {
                 Ok(None) => {
                     if control_allowance.take(Instant::now()) {
                         continue;
                     }
                     Err(ReadEnd::Breach(Breach::Flood))
                 }
-                Ok(Some(frame)) => Ok(frame),
+                Ok(Some(frame)) => {
+                    preamble_seen = true;
+                    Ok(frame)
+                }
                 Err(end) => Err(end),
             },
         };
@@ -788,6 +792,7 @@ async fn announce_idle(outbound: &mpsc::Sender<Outbound>) {
 fn frame_of(
     next: Option<Result<Message, WsError>>,
     log: &SocketLog,
+    expect_preamble: bool,
 ) -> Result<Option<Vec<u8>>, ReadEnd> {
     let message = match next {
         Some(Ok(message)) => message,
@@ -804,6 +809,13 @@ fn frame_of(
         }
     };
     match message {
+        Message::Binary(bytes) if expect_preamble => {
+            if bytes.len() == dotaoss_proto::PREAMBLE_LEN {
+                Ok(Some(Vec::from(bytes)))
+            } else {
+                Err(ReadEnd::Breach(Breach::Unframed))
+            }
+        }
         Message::Binary(bytes) => whole_frame(bytes)
             .map(Some)
             .ok_or(ReadEnd::Breach(Breach::Unframed)),
@@ -968,6 +980,13 @@ async fn within<F: Future>(limit: Option<Duration>, future: F) -> Option<F::Outp
 struct WsSource(mpsc::Receiver<Inbound>);
 
 impl FrameSource for WsSource {
+    fn read_preamble(&mut self) -> Result<[u8; dotaoss_proto::PREAMBLE_LEN], ReadEnd> {
+        let bytes = self.0.blocking_recv().unwrap_or(Err(ReadEnd::Gone))?;
+        bytes
+            .try_into()
+            .map_err(|_| ReadEnd::Breach(Breach::Unframed))
+    }
+
     fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
         self.0.blocking_recv().unwrap_or(Err(ReadEnd::Gone))
     }
@@ -982,6 +1001,12 @@ struct WsSink {
 }
 
 impl FrameSink for WsSink {
+    fn send_preamble(&mut self, preamble: [u8; dotaoss_proto::PREAMBLE_LEN]) -> io::Result<()> {
+        self.outbound
+            .blocking_send(Outbound::Frame(Bytes::copy_from_slice(&preamble)))
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
+    }
+
     fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()> {
         let mut rest = frames.as_slice();
         while !rest.is_empty() {

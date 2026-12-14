@@ -330,8 +330,6 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
             let hello =
                 dotaoss_radovid::seat_hello(handoff, dotaoss_proto::Role::Player).expect("hello");
             link.send(&hello).expect("claim seat");
-            link.send(&dotaoss_client::catalogue_after(&hello))
-                .expect("catalogue");
             links.push(link);
         }
 
@@ -1130,9 +1128,8 @@ fn seat_identities_after_claims(
     let (mut bot_link, _) = take_seat(&bot_handoff, HeroId::SHADOW_FIEND, &env.tls).unwrap();
     // A human client states no version of its own: a hostile one sends a claim anyway.
     let mut human_link = dotaoss_radovid::connect(&human_handoff, &env.tls).unwrap();
-    dotaoss_client::greet_on_with_version(
+    dotaoss_client::greet_with_agent(
         &mut human_link,
-        human_handoff.game_fingerprint,
         dotaoss_proto::Role::Player,
         &dotaoss_radovid::seat_name(&human_handoff).unwrap(),
         Some(human_claim),

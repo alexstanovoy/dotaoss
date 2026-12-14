@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use dotaoss_core::{CaptainsModeConfig, CaptainsModeDraft, Catalogue, WIRE_FINGERPRINT, rules};
+use dotaoss_core::{BUILD_ID, CaptainsModeConfig, CaptainsModeDraft, Catalogue, rules};
 use dotaoss_proto::{
-    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
-    MatchReport, PickPhase, PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey,
-    ServerMsg, SlotId, SlotOrder, Team, TickMode, WorldView, encode_frame_to_vec,
+    AbortReason, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave, MatchReport, PickPhase,
+    PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey, ServerMsg, SlotId, SlotOrder,
+    Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use rand_chacha::rand_core::Rng as _;
 
@@ -1008,6 +1008,13 @@ fn draw_secrets(seed: Option<u64>, match_id: Option<u64>) -> std::io::Result<Mat
     Ok(secrets)
 }
 
+/// Draws a cryptographically random rejoin token for an unreserved seat.
+fn mint_rejoin_key() -> Result<SeatKey, RejectReason> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| RejectReason::NotAdmitted)?;
+    Ok(SeatKey(bytes))
+}
+
 type SideProjection = (
     Team,
     Option<Vec<u8>>,
@@ -1313,18 +1320,7 @@ impl Server {
             same_heroes: self.opts.same_heroes,
             pick,
             heroes: self.allowed_heroes(),
-            catalogue: self.shared_catalogue().prefix(),
         }
-    }
-
-    /// The items every seat holds: what a match started now plays with.
-    fn shared_catalogue(&self) -> Catalogue {
-        self.roster
-            .seats
-            .iter()
-            .fold(Catalogue::FULL, |shared, seat| {
-                shared.shared(seat.catalogue)
-            })
     }
 
     /// Ends a connection the server is done with: what is queued still goes
@@ -1410,25 +1406,19 @@ impl Server {
         self.parting.retain(|c| c.id != id);
         // A connection already refused or dropped was told of then; one that
         // never said hello is nobody's business.
-        self.evict_peer_conn(id, in_match, broken, false);
+        self.evict_peer_conn(id, in_match, broken);
         None
-    }
-
-    /// Evicts a refused peer using phase-aware roster teardown while keeping it
-    /// counted against stranger bounds on close.
-    fn evict_peer(&mut self, id: PlayerId, in_match: bool) {
-        self.evict_peer_conn(id, in_match, false, true);
     }
 
     /// Canonical phase-aware peer teardown: mid-match preserves seat identity
     /// (`role`, `name`, `claim`) via [`Roster::disconnect`], while lobby
     /// eviction reopens the seat via [`Roster::release`].
-    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool, refused: bool) {
+    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool) {
         if self.conn(id).is_none() {
             return;
         }
         let slot = self.roster.seat_of(id).map(|seat| seat.slot);
-        let stranger = refused || !self.greeted(id);
+        let stranger = !self.greeted(id);
         let told = self.told.take(id);
         if in_match {
             self.roster.disconnect(id);
@@ -1530,6 +1520,7 @@ impl Server {
 
     fn connection_terms(&self) -> Terms<'_> {
         Terms {
+            build_id: BUILD_ID,
             inbound: &self.inbound,
             events: &self.tx,
             idle_timeout: self.opts.idle_timeout,
@@ -1641,48 +1632,6 @@ impl Server {
         }
     }
 
-    /// The items a connection was built with, as it said: a seat's holder
-    /// keeps them for the match to start on, the ones its seats share. A peer
-    /// whose items differ from this server's, or one that holds fewer than the
-    /// match under way (`playing`) plays with, is refused and closed.
-    fn hear_catalogue(&mut self, id: PlayerId, told: CataloguePrefix, playing: Option<Catalogue>) {
-        if !self.greeted(id) {
-            return;
-        }
-        let held = Catalogue::agreeing(told)
-            .filter(|held| playing.is_none_or(|playing| held.items() >= playing.items()));
-        let Some(held) = held else {
-            eprintln!(
-                "dotaoss_server: player {} holds {} items that differ from this server's, or fewer than the match plays; closing its connection",
-                id.0, told.items
-            );
-            if let Some(conn) = self.conn(id) {
-                conn.send(&ServerMsg::Refused {
-                    reason: RejectReason::CatalogueMismatch,
-                });
-            }
-            // In the lobby the seat and its claim reopen; mid-match the seat
-            // stays disconnected so identity and disconnect-pause rules hold.
-            if playing.is_none()
-                && let Some(seat) = self.roster.seat_of_mut(id)
-            {
-                seat.claim = None;
-            }
-            self.evict_peer(id, playing.is_some());
-            return;
-        };
-        let Some(seat) = self.roster.seat_of_mut(id) else {
-            return;
-        };
-        if seat.catalogue != held {
-            seat.catalogue = held;
-            // The lobby tells every seat what a match started now plays with.
-            if playing.is_none() {
-                self.broadcast_lobby();
-            }
-        }
-    }
-
     /// A Hello: seats players and bots, registers spectators and referees.
     ///
     /// Returns whether the peer was accepted; one that was not is told why
@@ -1692,20 +1641,9 @@ impl Server {
         if self.greeted(id) {
             return true; // a second Hello changes nothing
         }
-        if let Err(mismatch) = hello.check_wire(WIRE_FINGERPRINT, dotaoss_core::admits_wire) {
-            eprintln!(
-                "dotaoss_server: player {} speaks wire {:016x}, this server {WIRE_FINGERPRINT:016x}; closing its connection",
-                id.0, hello.wire_fingerprint
-            );
-            if let Some(conn) = self.conn(id) {
-                conn.send(&mismatch);
-            }
-            self.drop_conn(id);
-            return false;
-        }
         let admitted = self.admit_greeting(id, hello, info.is_some());
-        let slot = match admitted {
-            Ok(slot) => slot,
+        let (slot, rejoin) = match admitted {
+            Ok(admitted) => admitted,
             Err(reason) => {
                 if let Some(conn) = self.conn(id) {
                     conn.send(&ServerMsg::Refused { reason });
@@ -1750,6 +1688,7 @@ impl Server {
                 slot,
                 tick_rate: rules::TICKS_PER_SECOND as u16,
                 mode: self.opts.mode,
+                rejoin,
             });
             match info {
                 Some(cfg) => conn.send(&ServerMsg::MatchStart { info: cfg.info() }),
@@ -1772,38 +1711,38 @@ impl Server {
         id: PlayerId,
         hello: Greeting,
         started: bool,
-    ) -> Result<Option<SlotId>, RejectReason> {
+    ) -> Result<(Option<SlotId>, SeatKey), RejectReason> {
         let Greeting {
             role,
             name,
             key,
-            version,
-            ..
+            agent: version,
         } = hello;
         match self.admit(role, key.as_ref()) {
             None => Err(RejectReason::NotAdmitted),
             Some(Admission::AnySeat) => self
                 .client_version(role, version)
                 .and_then(|version| self.any_seat(id, role, name, version, key, started))
-                .map(Some),
+                .map(|(slot, rejoin)| (Some(slot), rejoin)),
             Some(Admission::Seat(slot)) => {
                 let reserved = &self.opts.reserved[usize::from(slot.0)];
                 let name = reserved.name.clone();
+                let rejoin = reserved.key;
                 let version = match &reserved.version {
                     crate::lobby::VersionSource::Fixed(version) => Ok(version.clone()),
                     crate::lobby::VersionSource::Client => self.client_version(role, version),
                 };
                 version
                     .and_then(|version| self.take_seat(id, role, slot, name, version))
-                    .map(|()| Some(slot))
+                    .map(|()| (Some(slot), rejoin))
             }
             Some(Admission::Watch(watch)) => self
                 .client_version(role, version)
                 .and_then(|_| self.watch(id, watch, &name))
-                .map(|()| None),
+                .map(|()| (None, SeatKey([0; 32]))),
             Some(Admission::Referee) => self.client_version(role, version).map(|_| {
                 self.referees.push(id);
-                None
+                (None, SeatKey([0; 32]))
             }),
         }
     }
@@ -1825,9 +1764,9 @@ impl Server {
         Ok(version)
     }
 
-    /// An unreserved seat: the one the key claimed before, else in the lobby
-    /// the first open one, which the key, if any, then claims. Seats are not
-    /// handed out mid-match to whoever asks.
+    /// An unreserved seat: the one a server-minted key claimed before, else in
+    /// the lobby the first open one with a fresh server-minted rejoin key.
+    /// Seats are not handed out mid-match to whoever asks.
     fn any_seat(
         &mut self,
         id: PlayerId,
@@ -1836,22 +1775,27 @@ impl Server {
         version: Option<String>,
         key: Option<SeatKey>,
         started: bool,
-    ) -> Result<SlotId, RejectReason> {
-        if let Some(slot) = key.as_ref().and_then(|key| self.roster.seat_for_claim(key)) {
-            return self.take_seat(id, role, slot, name, version).map(|()| slot);
+    ) -> Result<(SlotId, SeatKey), RejectReason> {
+        if let Some(key) = key
+            && let Some(slot) = self.roster.seat_for_claim(&key)
+        {
+            return self
+                .take_seat(id, role, slot, name, version)
+                .map(|()| (slot, key));
         }
         if started {
             return Err(RejectReason::NotAdmitted);
         }
         let forced = self.forced_hero();
+        let rejoin = mint_rejoin_key()?;
         let seat = self
             .roster
             .free_seat_mut()
             .ok_or(RejectReason::NotAdmitted)?;
         seat.hold(id, name, role, version);
-        seat.claim = key;
+        seat.claim = Some(rejoin);
         seat.force(forced);
-        Ok(seat.slot)
+        Ok((seat.slot, rejoin))
     }
 
     /// Registers a spectator, unless the seat its key opens already admitted
@@ -2147,7 +2091,7 @@ impl Server {
             }
         };
         match msg {
-            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
+            ClientMsg::Hello { .. } => unreachable!(),
             ClientMsg::PickHero { hero } => {
                 if self.opts.rules == RulePreset::CaptainsMode {
                     let now = self.clock.now();
@@ -2245,7 +2189,6 @@ impl Server {
             }
             ClientMsg::Say(line) => self.say(id, line, None),
             ClientMsg::Compress(_) => self.compress(id),
-            ClientMsg::Catalogue(told) => self.hear_catalogue(id, told, None),
             // A seat left for good before the match begins: nobody plays it, as Dota cancels a
             // match abandoned during hero selection.
             ClientMsg::LeaveGame => {
@@ -2558,7 +2501,7 @@ impl Server {
             // Trusted local setup only: a served match, a launcher's or a
             // matchmaking service's, never carries an economic event.
             economy_events: Vec::new(),
-            catalogue: self.shared_catalogue(),
+            catalogue: Catalogue::FULL,
             starting_gold_lost: self
                 .roster
                 .seats
@@ -3403,7 +3346,7 @@ impl Server {
             }
         };
         match msg {
-            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
+            ClientMsg::Hello { .. } => unreachable!(),
             ClientMsg::Order {
                 seq,
                 unit,
@@ -3456,7 +3399,6 @@ impl Server {
                     }
                 }
             }
-            ClientMsg::Catalogue(told) => self.hear_catalogue(id, told, Some(cfg.catalogue)),
             ClientMsg::PickHero { .. }
             | ClientMsg::SetReady(_)
             | ClientMsg::SetCaptain { .. }
@@ -4322,7 +4264,6 @@ mod tests {
 
     #[test]
     fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
-        use dotaoss_core::WIRE_FINGERPRINT;
         use dotaoss_proto::{
             ClientMsg, FrameReader, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
         };
@@ -4352,7 +4293,7 @@ mod tests {
             let conn = super::Connection::without_writer(id, &server.connection_terms());
             server.conns.push(conn);
             for msg in [
-                ClientMsg::hello(Role::Bot, "bot", Some(key), WIRE_FINGERPRINT),
+                ClientMsg::hello(Role::Bot, "bot", Some(key)),
                 ClientMsg::PickHero {
                     hero: HeroId::SHADOW_FIEND,
                 },

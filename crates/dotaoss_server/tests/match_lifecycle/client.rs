@@ -62,12 +62,7 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     };
     let mut seat = Seat::watching(SessionOptions::default());
     let mut net = connect();
-    let hello = ClientMsg::hello(
-        dotaoss_proto::Role::Spectator,
-        "watching",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    );
+    let hello = ClientMsg::hello(dotaoss_proto::Role::Spectator, "watching", None);
     net.send(&hello).expect("send first hello");
     spectator_scenery(&mut net, &mut seat);
     let trees = seat

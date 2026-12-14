@@ -35,7 +35,7 @@ pub(super) fn creep_bounty_cases() -> impl Iterator<Item = (String, &'static Uni
 #[ignore = "fixture generator for the previous rules build"]
 fn capture_creep_bounty_fixture() {
     assert_eq!(
-        dotaoss_core::RULES_IDENTITY,
+        dotaoss_core::BUILD_FINGERPRINT,
         0x2ab3_82ef_214f_2eba,
         "base rules identity"
     );

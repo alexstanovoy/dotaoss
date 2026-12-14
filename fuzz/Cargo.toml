@@ -78,3 +78,10 @@ path = "fuzz_targets/session_ingest.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "preamble_decode"
+path = "fuzz_targets/preamble_decode.rs"
+test = false
+doc = false
+bench = false

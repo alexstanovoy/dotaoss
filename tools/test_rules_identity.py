@@ -1,8 +1,7 @@
-"""Build real rule consumers across independent branches and editorial changes."""
+"""Build real BUILD_ID consumers across independent branches and editorial changes."""
 
 import contextlib
 import fcntl
-import json
 import os
 from pathlib import Path
 import re
@@ -41,9 +40,10 @@ class RulesIdentityBuildTests(unittest.TestCase):
         with self.work_tree() as tree:
             self.make_tree(tree)
             initial = self.identity(tree)
+            self.assertEqual(len(initial[0]), 64, "BUILD_ID must be 32 bytes (64 hex chars)")
+            self.assertEqual(len(initial[1]), 16, "BUILD_FINGERPRINT must be 8 bytes (16 hex chars)")
             self.command(tree, "cargo", "fmt", "--all")
-            self.assertEqual(self.identity(tree), initial, "cargo fmt must preserve the rules identity")
-            self.check_package(tree, initial)
+            self.assertEqual(self.identity(tree), initial, "cargo fmt must preserve BUILD_ID")
             self.git(tree, "init", "-q", "-b", "base")
             self.git(tree, "add", ".")
             self.git(tree, "commit", "-qm", "Base rules")
@@ -51,19 +51,28 @@ class RulesIdentityBuildTests(unittest.TestCase):
             server = tree / "crates/dotaoss_server/src/game/systems/illusion.rs"
             original = server.read_text()
             server.write_text(original + "\n// A comment, not a rule.\n")
-            self.assertEqual(self.identity(tree), initial, "comments must not move RULES")
+            self.assertEqual(self.identity(tree), initial, "comments must not move BUILD_ID")
+            server.write_text("#![allow(dead_code)]\n" + original)
+            self.assertEqual(self.identity(tree), initial, "pure lint attributes must not move BUILD_ID")
             server.write_text(original)
 
             plumbing = tree / "crates/dotaoss_server/src/chat.rs"
             plumbing_source = plumbing.read_text()
             plumbing.write_text(plumbing_source + "\nfn identity_transport_probe() {}\n")
-            self.assertEqual(self.identity(tree), initial, "service plumbing is outside simulation identity")
+            self.assertEqual(self.identity(tree), initial, "service plumbing is outside BUILD_ID")
             plumbing.write_text(plumbing_source)
+
             wire_limits = tree / "crates/dotaoss_proto/src/limits.rs"
             wire_source = wire_limits.read_text()
             wire_limits.write_text(wire_source.replace("MAX_CHAT_BYTES: usize = 512;", "MAX_CHAT_BYTES: usize = 513;"))
-            self.assertEqual(self.identity(tree), initial, "wire-only bounds have their own wire fingerprint")
+            self.assertNotEqual(self.identity(tree)[0], initial[0], "wire limits must move BUILD_ID")
             wire_limits.write_text(wire_source)
+
+            wire_txt = tree / "crates/dotaoss_proto/registry/wire.txt"
+            wire_txt_source = wire_txt.read_text()
+            wire_txt.write_text(wire_txt_source + "\nprobe_field: u8\n")
+            self.assertNotEqual(self.identity(tree)[0], initial[0], "wire.txt changes must move BUILD_ID")
+            wire_txt.write_text(wire_txt_source)
 
             data = tree / "crates/dotaoss_core/src/data/items.rs"
             original_data = data.read_text()
@@ -72,39 +81,22 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertEqual(count, 1, "a Bottle price exists in imported data")
             data.write_text(changed)
             item_change = self.identity(tree)
-            self.assertEqual(item_change[0], initial[0], "item data uses catalogue agreement")
-            self.assertNotEqual(item_change[1], initial[1], "an imported rule must change its catalogue identity")
+            self.assertNotEqual(item_change[0], initial[0], "an imported item rule must move BUILD_ID")
             data.write_text(original_data)
 
-            identifiers = tree / "crates/dotaoss_proto/registry/rust-names.txt"
-            original_identifiers = identifiers.read_text()
-            identifiers.write_text(original_identifiers
-                                   .replace("item item_boots\n", "item item_boots CLARITY\n")
-                                   .replace("item item_clarity\n", "item item_clarity BOOTS\n"))
-            binding_change = self.identity(tree)
-            self.assertEqual(binding_change[0], initial[0], "item bindings use catalogue agreement")
-            self.assertNotEqual(binding_change[1], initial[1], "changing an existing item binding must move its catalogue identity")
-            registry = tree / "crates/dotaoss_proto/registry/ids.txt"
-            original_registry = registry.read_text()
-            registry.write_text(original_registry + f"item {initial[2]} live item_future_item\n")
-            identifiers.write_text(original_identifiers + "\nitem item_future_item\n")
-            self.assertEqual(self.identity(tree), initial, "an appended id must preserve older catalogue prefixes")
-            registry.write_text(original_registry)
-            identifiers.write_text(original_identifiers)
-
+            original_identifiers = (tree / "crates/dotaoss_proto/registry/rust-names.txt").read_text()
+            original_registry = (tree / "crates/dotaoss_proto/registry/ids.txt").read_text()
             original_mechanics = (tree / "crates/dotaoss_core/src/data/item_mechanics.rs").read_text()
             self.append_item(tree, int(initial[2]))
-            appended = self.identity(tree, int(initial[2]))
-            self.assertEqual(appended[:2], initial[:2], "a real item, including its private helper, must preserve RULES and the older catalogue")
+            appended = self.identity(tree)
+            self.assertNotEqual(appended[0], initial[0], "appending an item must move BUILD_ID")
             self.assertEqual(int(appended[2]), int(initial[2]) + 1, "the appended row is in the compiled catalogue")
-            self.assertNotEqual(self.identity(tree)[1], initial[1], "the full catalogue includes the appended item")
             data.write_text(original_data)
-            identifiers.write_text(original_identifiers)
+            (tree / "crates/dotaoss_proto/registry/rust-names.txt").write_text(original_identifiers)
             (tree / "crates/dotaoss_core/src/data/item_mechanics.rs").write_text(original_mechanics)
             (tree / "crates/dotaoss_proto/registry/ids.txt").write_text(original_registry)
 
             self.git(tree, "switch", "-qc", "formation")
-            # Formation now uses saturation-safe arithmetic instead of the old unchecked cast.
             spacing = re.compile(r"(let rings = [^;]*count\.saturating_add\()(\d+)(\))")
             changed_server, count = spacing.subn(
                 lambda match: match[1] + str(int(match[2]) + 1) + match[3], original, count=1,
@@ -112,7 +104,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertEqual(count, 1, "illusion ring spacing probe must mutate illusion.rs")
             server.write_text(changed_server)
             formation = self.identity(tree)
-            self.assertNotEqual(formation, initial, "a server rule must automatically move RULES")
+            self.assertNotEqual(formation[0], initial[0], "a server rule must automatically move BUILD_ID")
             self.git(tree, "add", ".")
             self.git(tree, "commit", "-qm", "Change illusion formation")
 
@@ -120,13 +112,13 @@ class RulesIdentityBuildTests(unittest.TestCase):
             map_source = tree / "crates/dotaoss_core/src/map.rs"
             map_source.write_text(map_source.read_text().replace("20 * 60 * rules::TICKS_PER_SECOND", "21 * 60 * rules::TICKS_PER_SECOND"))
             duration = self.identity(tree)
-            self.assertNotEqual(duration, initial, "a core rule must automatically move RULES")
-            self.assertNotEqual(duration, formation, "independent rules must have different identities")
+            self.assertNotEqual(duration[0], initial[0], "a core rule must automatically move BUILD_ID")
+            self.assertNotEqual(duration[0], formation[0], "independent rules must have different BUILD_IDs")
             self.git(tree, "add", ".")
             self.git(tree, "commit", "-qm", "Change match duration")
             self.git(tree, "merge", "-q", "--no-edit", "formation")
             merged = self.identity(tree)
-            self.assertNotIn(merged, (initial, formation, duration), "the merge must derive its own identity")
+            self.assertNotIn(merged[0], (initial[0], formation[0], duration[0]), "the merge must derive its own BUILD_ID")
             self.assertEqual(self.git(tree, "status", "--porcelain"), "", "no version or pin edits after the merge")
 
             with map_source.open("a") as output:
@@ -140,45 +132,6 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertIn("expected expression", result.stderr)
             self.assertIn("map.rs", result.stderr)
             self.assertNotIn("failed to run custom build command", result.stderr)
-
-    def check_package(self, tree, expected):
-        import package_core
-
-        messages = self.command(tree, "cargo", "build", "--offline", "--message-format=json", "-p", "dotaoss_core")
-        output = next(Path(row["out_dir"]) for row in map(json.loads, messages.splitlines())
-                      if row["reason"] == "build-script-executed" and "dotaoss_core" in row["package_id"])
-        with tempfile.TemporaryDirectory(dir=tree) as directory:
-            scratch = Path(directory)
-            package = scratch / "package"
-            world = tree / "crates/dotaoss_server/src/game/mod.rs"
-            before = world.read_bytes()
-            world.write_bytes(before + b"\nconst NEW_RULE: u8 = 7;\n")
-            with self.assertRaisesRegex(ValueError, "stale rules input: crates/dotaoss_server/src/game/mod.rs"):
-                package_core.prepare(tree, output, package)
-            world.write_bytes(before)
-            package_core.prepare(tree, output, package)
-            # The only sibling visible to the prepared build is its Cargo dependency.
-            workspace = tree / "Cargo.toml"
-            previous = workspace.read_text()
-            workspace.write_text(previous + '\n[patch.crates-io]\ndotaoss_proto = { path = "crates/dotaoss_proto" }\n')
-            original = tree / "crates/dotaoss_core"
-            server = tree / "crates/dotaoss_server"
-            original.rename(scratch / "source")
-            server.rename(scratch / "world")
-            package.rename(original)
-            try:
-                self.assertEqual(self.identity(tree), expected)
-                changed = original / "src/map.rs"
-                changed.write_text(changed.read_text() + "\npub const NEW_RULE: u8 = 7;\n")
-                rejected = subprocess.run(["cargo", "build", "--offline", "-p", "dotaoss_core"],
-                                          cwd=tree, env=self.cargo_env(tree), capture_output=True, text=True, timeout=300)
-                self.assertNotEqual(rejected.returncode, 0)
-                self.assertIn("stale rules package: src/map.rs", rejected.stderr)
-            finally:
-                workspace.write_text(previous)
-                original.rename(package)
-                (scratch / "source").rename(original)
-                (scratch / "world").rename(server)
 
     def append_item(self, tree, item_id):
         data = tree / "crates/dotaoss_core/src/data/items.rs"
@@ -204,18 +157,6 @@ class RulesIdentityBuildTests(unittest.TestCase):
         for crate in ("dotaoss_core", "dotaoss_proto", "dotaoss_dev_features"):
             shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
         shutil.copytree(ROOT / "crates/dotaoss_server/src", tree / "crates/dotaoss_server/src")
-        # These probes change catalogue rows on purpose; an admitted earlier wire pins its catalogue at build time
-        # (dotaoss_core::ADMITTED_WIRES, "an admitted build's items are this build's first ones, unchanged") and would
-        # refuse the build. Admission has tests of its own (dotaoss_server --test admitted): the probes run on a tree
-        # admitting none, which is a valid build.
-        fingerprint = tree / "crates/dotaoss_core/src/fingerprint.rs"
-        source = fingerprint.read_text()
-        opening = "pub const ADMITTED_WIRES: &[AdmittedWire] = &["
-        start = source.index(opening) + len(opening)
-        # One line when the list is empty, one entry per line with the closing bracket on a line of its own otherwise.
-        if not source.startswith("];", start):
-            source = source[:start] + source[source.index("\n];", start):]
-        fingerprint.write_text(source)
         map_source = tree / "crates/dotaoss_core/src/map.rs"
         with map_source.open("a") as output:
             output.write(
@@ -235,13 +176,18 @@ class RulesIdentityBuildTests(unittest.TestCase):
             '[dependencies]\ndotaoss_core = { path = "../crates/dotaoss_core" }\n'
         )
         (tree / "probe/src/main.rs").write_text(
-            'fn main() { let catalogue = std::env::args().nth(1).map(|n| dotaoss_core::Catalogue::first(n.parse().unwrap()).unwrap()).unwrap_or(dotaoss_core::Catalogue::FULL); '
-            'println!("{:016x} {:016x} {}", dotaoss_core::RULES_IDENTITY, catalogue.prefix().digest, dotaoss_core::Catalogue::FULL.items()); }\n'
+            'fn main() {\n'
+            '    let mut hex = String::with_capacity(64);\n'
+            '    for byte in dotaoss_core::BUILD_ID {\n'
+            '        use std::fmt::Write;\n'
+            '        let _ = write!(&mut hex, "{byte:02x}");\n'
+            '    }\n'
+            '    println!("{hex} {:016x} {}", dotaoss_core::BUILD_FINGERPRINT, dotaoss_core::Catalogue::FULL.items());\n'
+            '}\n'
         )
 
-    def identity(self, tree, prefix=None):
-        arguments = ("--", str(prefix)) if prefix is not None else ()
-        return tuple(self.command(tree, "cargo", "run", "--offline", "--quiet", "-p", "identity_probe", *arguments).split())
+    def identity(self, tree):
+        return tuple(self.command(tree, "cargo", "run", "--offline", "--quiet", "-p", "identity_probe").split())
 
     def git(self, tree, *arguments):
         return self.command(tree, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", *arguments)

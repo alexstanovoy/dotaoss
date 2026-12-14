@@ -143,7 +143,7 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 [[group]]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
-paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/debug_assert_audit.py", "tools/feature_forks.py", "tools/crate_graph.py", "tools/package_core.py", "tools/packaged_core.rs", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
+paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/debug_assert_audit.py", "tools/feature_forks.py", "tools/crate_graph.py", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
 also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt"]
 tests = [{ unittest = "tools" }]
 
@@ -360,12 +360,10 @@ tests = [{ crate = "dotaoss_server", target = "lib", filters = [
 
 [[group]]
 name = "game_determinism"
-about = "the pins (whole matches replay their fingerprints), the admitted wires' corpora and the dummy bench's digests: any change of the simulation"
+about = "the pins (whole matches replay their fingerprints) and the dummy bench's digests: any change of the simulation"
 paths = [
     "crates/dotaoss_server/src/game/tests/determinism.rs",
     "crates/dotaoss_server/benches/**",
-    "crates/dotaoss_server/tests/network_transport/admitted.rs",
-    "crates/dotaoss_server/tests/admitted/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
 also_paths = [
@@ -375,7 +373,6 @@ also_paths = [
 ]
 tests = [
     { crate = "dotaoss_server", target = "lib", filters = ["game::tests::determinism::"] },
-    { crate = "dotaoss_server", target = "test:network_transport", filters = ["admitted::"] },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
 commands = [["cargo", "bench", "-q", "-p", "dotaoss_server", "--bench", "dummy", "--", "--test"]]
@@ -1011,7 +1008,7 @@ groups = ["game_match", "server_matches"]
 
 [[route]]
 paths = ["crates/dotaoss_server/tests/common/**"]
-groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
+groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism"]
 
 [[route]]
 paths = ["crates/dotaoss_server/tests/proxy/**"]
@@ -1019,7 +1016,7 @@ groups = ["server_transport", "server_matches"]
 
 [[route]]
 paths = ["crates/dotaoss_server/tests/network_transport/main.rs"]
-groups = ["server_launch", "server_transport", "game_determinism", "admitted_builds"]
+groups = ["server_launch", "server_transport", "game_determinism"]
 
 [[route]]
 paths = ["crates/dotaoss_server/tests/match_lifecycle/main.rs"]
@@ -1050,7 +1047,6 @@ name = "server_transport"
 about = "the wire end to end: TCP, WebSocket and TLS links, slow, broken and hostile peers"
 paths = [
     "crates/dotaoss_server/tests/network_transport/malformed.rs",
-    "crates/dotaoss_server/tests/network_transport/replaced_wire.rs",
     "crates/dotaoss_server/tests/network_transport/bad_links.rs",
     "crates/dotaoss_server/tests/wire/**",
     "crates/dotaoss_server/tests/tls/**",
@@ -1063,13 +1059,12 @@ tests = [
         "game_loop::transport_tests::lockstep_never_waits",
     ] },
     { crate = "dotaoss_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
-    { crate = "dotaoss_server", target = "test:network_transport", filters = ["replaced_wire::"], before = [["tools/replaced_client.sh"]] },
     { crate = "dotaoss_wire" },
 ]
 
 [[group]]
 name = "server_matches"
-about = "whole matches against the server binary: solo, NxM, seats, clients, cheats, item catalogues"
+about = "whole matches against the server binary: solo, NxM, seats, clients, cheats"
 paths = [
     "crates/dotaoss_server/tests/match_lifecycle/solo.rs",
     "crates/dotaoss_server/tests/match_lifecycle/nxm.rs",
@@ -1082,7 +1077,6 @@ paths = [
     "crates/dotaoss_server/tests/match_lifecycle/departed_watchers.rs",
     "crates/dotaoss_server/tests/match_lifecycle/client.rs",
     "crates/dotaoss_server/tests/match_lifecycle/victory.rs",
-    "crates/dotaoss_server/tests/match_lifecycle/catalogue.rs",
     "crates/dotaoss_server/tests/match_lifecycle/cheats.rs",
     "crates/dotaoss_server/tests/match_lifecycle/pause.rs",
     "crates/dotaoss_server/tests/match_lifecycle/captains_mode.rs",
@@ -1121,7 +1115,6 @@ tests = [
         "departed_watchers::",
         "client::",
         "victory::",
-        "catalogue::",
         "cheats::",
         "pause::",
         "captains_mode::",
@@ -1159,24 +1152,6 @@ also_paths = [
     "!crates/dotaoss_server/src/game/components/tests/**",
     "!crates/dotaoss_server/src/engine/tests.rs",
 ]
-
-[[group]]
-name = "admitted_builds"
-about = "this build and the builds of the wires it admits playing each other both ways, as separate programs"
-paths = ["crates/dotaoss_server/tests/network_transport/admitted_builds.rs"]
-# what the earlier builds' programs are made of, and what this build's server speaks
-also_paths = [
-    "crates/dotaoss_server/tests/admitted/**",
-    "crates/dotaoss_server/examples/admitted_*.rs",
-    "crates/dotaoss_server/src/game_loop.rs",
-    "crates/dotaoss_server/src/game_loop/**",
-    "crates/dotaoss_server/src/net/**",
-]
-# tools/admitted.sh builds every admitted wire's commit (its corpus names it) once and keeps the verified
-# executables in the target directory's `admitted`, where the test looks (both read ADMITTED_BUILDS alike)
-tests = [{ crate = "dotaoss_server", target = "test:network_transport", filters = ["admitted_builds::"], before = [
-    ["tools/admitted.sh", "build"],
-] }]
 
 [[group]]
 name = "server_practice"

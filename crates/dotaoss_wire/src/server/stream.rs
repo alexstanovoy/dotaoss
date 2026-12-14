@@ -8,7 +8,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpStream};
 use std::time::Duration;
 
-use dotaoss_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN};
+use dotaoss_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, build_id_short_hex};
 
 /// The kernel send buffer of one connection, in bytes: about four Map2 snapshots (3.3-3.8 KB
 /// each).
@@ -28,6 +28,8 @@ pub enum Breach {
     Undecodable,
     /// More messages than the connection's allowance.
     Flood,
+    /// The peer's 40-byte raw wire preamble carried a different `BUILD_ID`.
+    BuildMismatch { theirs: [u8; 32] },
     /// The consumer has not drained this peer's or the server's bounded data queue.
     InputBacklog,
 }
@@ -42,6 +44,9 @@ impl fmt::Display for Breach {
             Breach::Unframed => write!(f, "sent bytes that are no frame"),
             Breach::Undecodable => write!(f, "sent an undecodable message"),
             Breach::Flood => write!(f, "sent more messages than its allowance"),
+            Breach::BuildMismatch { theirs } => {
+                write!(f, "build mismatch: peer {}", build_id_short_hex(theirs))
+            }
             Breach::InputBacklog => write!(f, "reached the queued client message limit"),
         }
     }
@@ -85,6 +90,10 @@ pub struct Split {
 
 /// What a connection's reader thread reads.
 pub trait FrameSource: Send {
+    /// Reads the raw 40-byte wire build preamble (`b"DOTAOSS1" || BUILD_ID`)
+    /// before any length-prefixed postcard frame.
+    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd>;
+
     /// The next frame whole, length prefix included, its payload at most
     /// [`MAX_CLIENT_PAYLOAD_LEN`] bytes long: a longer one is refused on its
     /// announced length, before a byte of it is buffered.
@@ -93,6 +102,8 @@ pub trait FrameSource: Send {
 
 /// What a connection's writer thread writes.
 pub trait FrameSink: Send {
+    /// Sends the server's raw 40-byte wire build preamble before any frame.
+    fn send_preamble(&mut self, preamble: [u8; PREAMBLE_LEN]) -> io::Result<()>;
     /// Sends whole frames, one or more back to back. Fails when the peer took
     /// nothing for the idle timeout or the connection broke.
     fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()>;
@@ -138,6 +149,14 @@ impl FrameStream for TcpStream {
 struct TcpSource(BufReader<TcpStream>);
 
 impl FrameSource for TcpSource {
+    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd> {
+        let mut preamble = [0u8; PREAMBLE_LEN];
+        self.0
+            .read_exact(&mut preamble)
+            .map_err(|_| ReadEnd::Gone)?;
+        Ok(preamble)
+    }
+
     fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
         let mut prefix = [0u8; LEN_PREFIX];
         self.0.read_exact(&mut prefix).map_err(|_| ReadEnd::Gone)?;
@@ -152,6 +171,10 @@ impl FrameSource for TcpSource {
 }
 
 impl FrameSink for TcpStream {
+    fn send_preamble(&mut self, preamble: [u8; PREAMBLE_LEN]) -> io::Result<()> {
+        self.write_all(&preamble)
+    }
+
     fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()> {
         self.write_all(&frames)
     }

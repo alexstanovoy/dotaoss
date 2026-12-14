@@ -1,23 +1,63 @@
-//! Greeting and catalogue exchange. The host decides which wire and
-//! credential to admit. No game catalogue is linked into the transport.
+//! Greeting exchange and build-mismatch error types.
+//!
+//! Both peers exchange and match a raw 40-byte build preamble
+//! (`b"DOTAOSS1" || BUILD_ID`) before any postcard frame is decoded.
+//! No game catalogue is linked into the transport.
+
+use std::fmt;
+use std::io;
 
 use dotaoss_proto::{
-    CataloguePrefix, ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId,
-    TickMode,
+    ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, TickMode,
+    build_id_short_hex,
 };
-use std::io;
 
 use crate::Transport;
 
 const MAX_MESSAGES_BEFORE_WELCOME: usize = 64;
 
-/// The fields shared by both versions of Hello.
+/// Payload attached to an `io::ErrorKind::InvalidData` error when the remote
+/// peer's 40-byte wire preamble carries a different 256-bit `BUILD_ID`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildMismatchError {
+    pub ours: [u8; 32],
+    pub theirs: [u8; 32],
+}
+
+impl fmt::Display for BuildMismatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "build mismatch: client {} vs server {}",
+            build_id_short_hex(&self.ours),
+            build_id_short_hex(&self.theirs)
+        )
+    }
+}
+
+impl std::error::Error for BuildMismatchError {}
+
+/// Extracts a [`BuildMismatchError`] from an [`io::Error`] returned by a transport.
+pub fn build_mismatch(error: &io::Error) -> Option<BuildMismatchError> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<BuildMismatchError>())
+        .copied()
+}
+
+pub(crate) fn build_mismatch_io(ours: [u8; 32], theirs: [u8; 32]) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        BuildMismatchError { ours, theirs },
+    )
+}
+
+/// The fields of [`ClientMsg::Hello`].
 pub struct Greeting {
     pub role: Role,
     pub name: String,
     pub key: Option<SeatKey>,
-    pub wire_fingerprint: u64,
-    pub version: Option<String>,
+    pub agent: Option<String>,
 }
 
 impl Greeting {
@@ -27,63 +67,26 @@ impl Greeting {
                 role,
                 name,
                 key,
-                wire_fingerprint,
+                agent,
             } => Ok(Self {
                 role,
                 name,
                 key,
-                wire_fingerprint,
-                version: None,
-            }),
-            ClientMsg::HelloVersion {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
-            } => Ok(Self {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
+                agent,
             }),
             other => Err(other),
         }
     }
 
-    /// The host supplies its compatibility policy. A rejection names
-    /// the host's fingerprint for the client's single negotiation attempt.
-    pub fn check_wire(
-        &self,
-        server_fingerprint: u64,
-        admits: impl FnOnce(u64) -> bool,
-    ) -> Result<(), Box<ServerMsg>> {
-        if admits(self.wire_fingerprint) {
-            Ok(())
-        } else {
-            Err(Box::new(ServerMsg::WireMismatch { server_fingerprint }))
-        }
-    }
-
     fn message(self) -> ClientMsg {
-        ClientMsg::hello_with_version(
-            self.role,
-            self.name,
-            self.key,
-            self.wire_fingerprint,
-            self.version,
-        )
+        ClientMsg::hello_with_agent(self.role, self.name, self.key, self.agent)
     }
 }
 
-/// The application supplies its own supported wire fingerprints and the
-/// corresponding bounded catalogue prefixes.
-#[derive(Clone, Copy)]
+/// The build identity a client exchanges in its raw 40-byte preamble.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientConfig {
-    pub wire: u64,
-    pub full: CataloguePrefix,
-    pub prefix: fn(u64) -> Option<CataloguePrefix>,
+    pub build_id: [u8; 32],
 }
 
 pub trait Build {
@@ -96,22 +99,28 @@ pub struct Welcome {
     pub slot: Option<SlotId>,
     pub tick_rate: u16,
     pub mode: TickMode,
+    pub rejoin: SeatKey,
 }
 
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum HandshakeError {
     Io(io::Error),
-    WireMismatch(u64),
+    BuildMismatch { ours: [u8; 32], theirs: [u8; 32] },
     Refused(RejectReason),
 }
 
-impl std::fmt::Display for HandshakeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for HandshakeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => error.fmt(f),
             Self::Refused(reason) => write!(f, "greeting refused ({reason:?})"),
-            Self::WireMismatch(wire) => write!(f, "server speaks another wire ({wire:016x})"),
+            Self::BuildMismatch { ours, theirs } => write!(
+                f,
+                "build mismatch: client {} vs server {}",
+                build_id_short_hex(ours),
+                build_id_short_hex(theirs)
+            ),
         }
     }
 }
@@ -127,24 +136,14 @@ impl std::error::Error for HandshakeError {
 
 impl From<io::Error> for HandshakeError {
     fn from(error: io::Error) -> Self {
+        if let Some(BuildMismatchError { ours, theirs }) = build_mismatch(&error) {
+            return Self::BuildMismatch { ours, theirs };
+        }
         Self::Io(error)
     }
 }
 
 impl ClientConfig {
-    pub fn catalogue_after(&self, hello: &ClientMsg) -> ClientMsg {
-        let prefix = match hello {
-            ClientMsg::Hello {
-                wire_fingerprint, ..
-            }
-            | ClientMsg::HelloVersion {
-                wire_fingerprint, ..
-            } => (self.prefix)(*wire_fingerprint),
-            _ => None,
-        };
-        ClientMsg::Catalogue(prefix.unwrap_or(self.full))
-    }
-
     pub fn greet(
         &self,
         link: &mut impl Transport,
@@ -152,7 +151,6 @@ impl ClientConfig {
     ) -> Result<Welcome, HandshakeError> {
         let hello = greeting.message();
         link.send(&hello)?;
-        link.send(&self.catalogue_after(&hello))?;
         for _ in 0..MAX_MESSAGES_BEFORE_WELCOME {
             match link.recv()? {
                 None => {
@@ -165,16 +163,15 @@ impl ClientConfig {
                     slot,
                     tick_rate,
                     mode,
+                    rejoin,
                 }) => {
                     return Ok(Welcome {
                         player: player_id,
                         slot,
                         tick_rate,
                         mode,
+                        rejoin,
                     });
-                }
-                Some(ServerMsg::WireMismatch { server_fingerprint }) => {
-                    return Err(HandshakeError::WireMismatch(server_fingerprint));
                 }
                 Some(ServerMsg::Refused { reason }) => return Err(HandshakeError::Refused(reason)),
                 Some(ServerMsg::Ping) => link.send(&ClientMsg::Pong)?,
@@ -208,4 +205,5 @@ impl ClientConfig {
         })
     }
 }
+
 pub use dotaoss_proto::Seated;

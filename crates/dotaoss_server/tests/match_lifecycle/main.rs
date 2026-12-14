@@ -4,7 +4,6 @@ mod common;
 mod proxy;
 
 mod captains_mode;
-mod catalogue;
 mod cheats;
 mod client;
 mod departed_orders;

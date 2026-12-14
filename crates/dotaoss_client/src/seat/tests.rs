@@ -27,6 +27,7 @@ fn welcome() -> ServerMsg {
         slot: None,
         tick_rate: 30,
         mode: TickMode::Realtime,
+        rejoin: dotaoss_proto::SeatKey([0; 32]),
     }
 }
 
@@ -366,7 +367,6 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
         same_heroes: false,
         pick: PickPhase::Waiting,
         heroes: Vec::new(),
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     };
     let mut seat = Seat::watching(SessionOptions::default());
     assert_eq!(
@@ -505,7 +505,6 @@ fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
         same_heroes: true,
         pick: dotaoss_proto::PickPhase::Waiting,
         heroes: Vec::new(),
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     };
     let crowded = (0..=crate::MAX_SEATS as u8)
         .map(|slot| row(slot, "seat".to_owned()))
@@ -519,7 +518,6 @@ fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
         same_heroes: true,
         pick: dotaoss_proto::PickPhase::Waiting,
         heroes,
-        catalogue: dotaoss_core::Catalogue::FULL.prefix(),
     };
     let every: Vec<_> = (0..dotaoss_core::HEROES.len() as u16).map(HeroId).collect();
     let mut seat = Seat::watching(SessionOptions::default());

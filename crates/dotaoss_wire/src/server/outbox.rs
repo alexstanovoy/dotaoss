@@ -393,8 +393,14 @@ impl Outbox {
     /// once when the outbox is aborted or the sink fails, it shuts the
     /// connection's reading side, so the connection's reader reports the peer
     /// gone.
-    pub fn run_writer(self: &Arc<Outbox>, mut sink: Box<dyn FrameSink>) {
+    pub fn run_writer(self: &Arc<Outbox>, mut sink: Box<dyn FrameSink>, build_id: [u8; 32]) {
         let _sent = SentOnExit(self);
+        let preamble = dotaoss_proto::encode_preamble(dotaoss_proto::WIRE_PREAMBLE_MAGIC, build_id);
+        if sink.send_preamble(preamble).is_err() {
+            self.abort();
+            sink.shut_read();
+            return;
+        }
         let mut writer = Writer::new(Instant::now());
         loop {
             match writer.poll(self, Instant::now()) {

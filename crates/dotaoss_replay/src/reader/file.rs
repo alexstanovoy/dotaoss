@@ -4,8 +4,12 @@
 
 use std::io::{self, ErrorKind, Read};
 
-use dotaoss_proto::MAX_PAYLOAD_LEN;
+use dotaoss_proto::{
+    MAX_PAYLOAD_LEN, PREAMBLE_LEN, PreambleError, REPLAY_PREAMBLE_MAGIC, check_preamble,
+};
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+
+use super::ReplayRefusal;
 
 /// The bytes a Zstandard stream starts with. No replay of plain frames
 /// starts with them: its first frame is a header of a few bytes, and so
@@ -36,6 +40,8 @@ pub const MAX_REPLAY_FILE_BYTES: u64 = crate::limits::DEFAULT_REPLAY_MAX_BYTES;
 /// The frames of a packed replay, unpacked as they are read.
 pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
     file: Capped<R>,
+    /// File byte offset where the Zstandard stream begins (40 after the raw replay preamble).
+    base_offset: u64,
     decoder: FrameDecoder,
     stage: Stage,
     staged: Vec<u8>,
@@ -48,6 +54,7 @@ pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
 }
 
 enum Stage {
+    Preamble,
     FrameHeader,
     Block { checksum: bool },
     Trailer { skip: usize },
@@ -137,7 +144,11 @@ pub(crate) struct Capped<R> {
 
 impl<R> Capped<R> {
     pub(crate) fn new(file: R) -> Self {
-        Self { file, taken: 0 }
+        Self::with_taken(file, 0)
+    }
+
+    pub(crate) fn with_taken(file: R, taken: u64) -> Self {
+        Self { file, taken }
     }
 
     pub(crate) fn into_inner(self) -> R {
@@ -177,19 +188,27 @@ fn read_capped(file: &mut impl Read, taken: &mut u64, buf: &mut [u8]) -> io::Res
 }
 
 impl UnpackedReplay {
-    /// The frames of the stream `file` holds from its first byte on. Nothing
+    /// The frames of the `.drp` replay `file` holds from its first byte on
+    /// (raw 40-byte build preamble followed by its Zstandard stream). Nothing
     /// is read until this is.
     pub fn new(file: impl Read + 'static) -> UnpackedReplay {
-        Self::with_reader(Box::new(file))
+        Self::with_preamble(Box::new(file))
     }
 }
 
 impl<R: Read> UnpackedReplay<R> {
-    pub(crate) fn with_reader(file: R) -> Self {
+    pub(crate) fn with_preamble(file: R) -> Self {
+        let mut unpacked = Self::with_reader_at(file, 0);
+        unpacked.stage = Stage::Preamble;
+        unpacked
+    }
+
+    pub(crate) fn with_reader_at(file: R, base_offset: u64) -> Self {
         let mut decoder = FrameDecoder::new();
         decoder.set_max_window_size(MAX_REPLAY_WINDOW);
         Self {
             file: Capped::new(file),
+            base_offset,
             decoder,
             stage: Stage::FrameHeader,
             staged: Vec::new(),
@@ -225,6 +244,22 @@ impl<R: Read> UnpackedReplay<R> {
             }
         }
         Ok(true)
+    }
+
+    fn read_preamble(&mut self) -> io::Result<()> {
+        if !self.fill(PREAMBLE_LEN)? {
+            return Err(io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "the replay is cut short before its 40-byte build preamble",
+            ));
+        }
+        let preamble: [u8; PREAMBLE_LEN] = self.staged[..PREAMBLE_LEN]
+            .try_into()
+            .expect("preamble bytes");
+        check_replay_preamble(&preamble).map_err(|refusal| invalid(refusal.to_string()))?;
+        self.staged_read = 0;
+        self.stage = Stage::FrameHeader;
+        Ok(())
     }
 
     fn open(&mut self) -> io::Result<()> {
@@ -307,7 +342,8 @@ impl<R: Read> UnpackedReplay<R> {
         }
         if self.staged_read == 4 && self.staged[..4] == ZSTD_MAGIC && self.trailer_frames == 0 {
             // Its magic stays staged: the frame header is read on from it.
-            self.frame_starts.push(self.file.taken - 4);
+            self.frame_starts
+                .push(self.base_offset + self.file.taken - 4);
             self.stage = Stage::FrameHeader;
             return Ok(());
         }
@@ -337,6 +373,7 @@ impl<R: Read> UnpackedReplay<R> {
     fn read_decoded(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.decoder.can_collect() == 0 {
             match self.stage {
+                Stage::Preamble => self.read_preamble()?,
                 Stage::FrameHeader => self.open()?,
                 Stage::Block { checksum } => self.decode_block(checksum)?,
                 Stage::Trailer { skip } => self.read_trailer(skip)?,
@@ -402,15 +439,39 @@ pub(crate) enum ReplayFrames {
     Plain(Capped<Box<dyn Read>>),
 }
 
+pub(crate) fn check_replay_preamble(raw: &[u8; PREAMBLE_LEN]) -> Result<(), ReplayRefusal> {
+    match check_preamble(raw, REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID) {
+        Ok(()) => Ok(()),
+        Err(PreambleError::BadMagic(_)) => Err(ReplayRefusal::NotDotaOSS),
+        Err(PreambleError::BuildMismatch { ours, theirs }) => Err(ReplayRefusal::OtherVersion {
+            recorded: theirs,
+            plays: ours,
+        }),
+    }
+}
+
 impl ReplayFrames {
     pub(crate) fn new(mut file: impl Read + 'static) -> io::Result<Self> {
+        let mut preamble = [0u8; PREAMBLE_LEN];
+        let got = read_up_to(&mut file, &mut preamble)?;
+        if got < PREAMBLE_LEN {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                ReplayRefusal::NoHeader,
+            ));
+        }
+        check_replay_preamble(&preamble)
+            .map_err(|refusal| io::Error::new(ErrorKind::InvalidData, refusal))?;
         let mut magic = [0u8; ZSTD_MAGIC.len()];
         let got = read_up_to(&mut file, &mut magic)?;
         let file: Box<dyn Read> = Box::new(io::Cursor::new(magic[..got].to_vec()).chain(file));
         Ok(if got == ZSTD_MAGIC.len() && magic == ZSTD_MAGIC {
-            Self::Packed(Box::new(UnpackedReplay::with_reader(file)))
+            Self::Packed(Box::new(UnpackedReplay::with_reader_at(
+                file,
+                PREAMBLE_LEN as u64,
+            )))
         } else {
-            Self::Plain(Capped::new(file))
+            Self::Plain(Capped::with_taken(file, PREAMBLE_LEN as u64))
         })
     }
 

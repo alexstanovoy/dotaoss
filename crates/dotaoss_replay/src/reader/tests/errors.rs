@@ -2,18 +2,24 @@ use std::io::{self, Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use dotaoss_core::WIRE_FINGERPRINT;
+use dotaoss_core::BUILD_ID;
 use dotaoss_proto::limits::{MAX_SIDE_BARS, MAX_SIDE_IMAGES};
 use dotaoss_proto::{
-    AbilityId, EntityId, MAX_ABILITY_SLOTS, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg,
-    SideFacts, fingerprint_to_hex,
+    AbilityId, EntityId, MAX_ABILITY_SLOTS, MAX_PAYLOAD_LEN, PREAMBLE_LEN, REPLAY_PREAMBLE_MAGIC,
+    ReplayRecord, ServerMsg, SideFacts, build_id_short_hex, encode_preamble,
 };
 
-use super::fixtures::{counted, frames, snapshot, wire};
+use super::fixtures::{counted, frames, header, snapshot, wire};
 use crate::reader::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
 
 fn assert_rejected(bytes: Vec<u8>, kind: io::ErrorKind, detail: &str) {
-    assert_refused_at(bytes, kind, &format!("replay record 1 at byte 0: {detail}"));
+    let mut full = header();
+    full.extend(bytes);
+    assert_refused_at(
+        full,
+        kind,
+        &format!("replay record 1 at byte {PREAMBLE_LEN}: {detail}"),
+    );
 }
 
 fn assert_refused_at(bytes: Vec<u8>, kind: io::ErrorKind, message: &str) {
@@ -81,20 +87,25 @@ fn every_invalid_framing_is_rejected_with_its_reason() {
     }
 }
 
-/// A replay is played only behind this build's header: one of another wire
-/// is refused up front with both fingerprints named, before any message.
+/// A replay is played only behind this build's raw 40-byte preamble: one of
+/// another build is refused up front with both 12-hex build IDs named, before
+/// any record or Zstandard stream is decoded.
 #[test]
 fn a_replay_without_this_builds_header_is_refused_before_any_message() {
-    let other_wire = ReplayRecord::Header(ReplayHeader {
-        wire_fingerprint: !WIRE_FINGERPRINT,
-        ..ReplayHeader::new(WIRE_FINGERPRINT)
-    });
-    let not_a_replay = ReplayRecord::Header(ReplayHeader {
-        magic: *b"nope.drp",
-        ..ReplayHeader::new(WIRE_FINGERPRINT)
-    });
-    let second = ReplayRecord::Header(ReplayHeader::new(WIRE_FINGERPRINT));
+    let mut other_id = BUILD_ID;
+    other_id[0] ^= 0xff;
+    let mut other_build = encode_preamble(REPLAY_PREAMBLE_MAGIC, other_id).to_vec();
+    other_build.extend(frames(&[snapshot(0)]));
+    let mut not_a_replay = encode_preamble(*b"nope.drp", BUILD_ID).to_vec();
+    not_a_replay.extend(frames(&[snapshot(0)]));
     let cases = [
+        (
+            Vec::new(),
+            ReplayRefusal::NoHeader,
+            "no replay header this build reads: not a DotaOSS replay, or one recorded before \
+             replays had one"
+                .to_string(),
+        ),
         (
             vec![1, 0, 0, 0, 255],
             ReplayRefusal::NoHeader,
@@ -103,38 +114,52 @@ fn a_replay_without_this_builds_header_is_refused_before_any_message() {
                 .to_string(),
         ),
         (
-            frames(&[snapshot(0)]),
-            ReplayRefusal::NoHeader,
-            "no replay header this build reads: not a DotaOSS replay, or one recorded before \
-             replays had one"
-                .to_string(),
-        ),
-        (
-            frames(&[other_wire, snapshot(0)]),
+            other_build.clone(),
             ReplayRefusal::OtherVersion {
-                recorded: !WIRE_FINGERPRINT,
-                plays: WIRE_FINGERPRINT,
+                recorded: other_id,
+                plays: BUILD_ID,
             },
             format!(
-                "recorded with wire fingerprint {}; this build plays {}",
-                fingerprint_to_hex(!WIRE_FINGERPRINT),
-                fingerprint_to_hex(WIRE_FINGERPRINT)
+                "recorded with build {}; this build plays {}",
+                build_id_short_hex(&other_id),
+                build_id_short_hex(&BUILD_ID)
             ),
         ),
         (
-            frames(&[not_a_replay, snapshot(0)]),
+            not_a_replay,
             ReplayRefusal::NotDotaOSS,
             "not a DotaOSS replay".to_string(),
-        ),
-        (
-            wire(&[second, snapshot(0)]),
-            ReplayRefusal::SecondHeader,
-            "a second replay header".to_string(),
         ),
     ];
     for (bytes, refusal, message) in cases {
         assert_refusal(bytes, refusal, &message);
     }
+
+    // Wrong-build replays are also refused by `from_keyframe` and `meta_of_replay` without
+    // decoding any frames or Zstd data.
+    let keyframe_err = ReplayPlayer::from_keyframe(Cursor::new(other_build.clone()), 40)
+        .err()
+        .expect("from_keyframe must refuse wrong build");
+    assert_eq!(
+        keyframe_err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<ReplayRefusal>()),
+        Some(&ReplayRefusal::OtherVersion {
+            recorded: other_id,
+            plays: BUILD_ID,
+        })
+    );
+    let meta_err = crate::reader::meta_of_replay(Cursor::new(other_build))
+        .expect_err("meta_of_replay must refuse wrong build");
+    assert_eq!(
+        meta_err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<ReplayRefusal>()),
+        Some(&ReplayRefusal::OtherVersion {
+            recorded: other_id,
+            plays: BUILD_ID,
+        })
+    );
 }
 
 #[test]
@@ -161,7 +186,7 @@ fn deferred_failure_preserves_prior_messages_and_reports_record_and_offset() {
     assert_eq!(
         error.to_string(),
         format!(
-            "replay record 4 at byte {offset}: truncated length prefix: expected 4 bytes, got 2"
+            "replay record 3 at byte {offset}: truncated length prefix: expected 4 bytes, got 2"
         )
     );
     assert!(!player.finished());
@@ -233,24 +258,6 @@ fn reader_failure_keeps_the_io_kind_and_context() {
         error.to_string(),
         "replay record 1 at byte 0: read crossed the permitted replay prefix"
     );
-}
-
-/// A replay recorded by a build whose wire this one admits ([`dotaoss_core::ADMITTED_WIRES`]: an
-/// earlier build whose rules it plays unchanged) plays as one of this build's: each wire it admits,
-/// none when it admits none. A wire neither its own nor admitted is refused (`OtherVersion`, above).
-#[test]
-fn a_replay_of_an_admitted_earlier_wire_plays() {
-    for earlier in dotaoss_core::ADMITTED_WIRES
-        .iter()
-        .map(|admitted| admitted.wire)
-    {
-        assert_ne!(earlier, WIRE_FINGERPRINT);
-        let header = ReplayRecord::Header(ReplayHeader::new(earlier));
-        let mut player = ReplayPlayer::from_reader(Cursor::new(frames(&[header, snapshot(0)])));
-        let messages = player.read_messages_through(0);
-        assert!(player.error().is_none(), "{:?}", player.error());
-        assert!(matches!(&messages[..], [ServerMsg::Snapshot { view }] if view.tick == 0));
-    }
 }
 
 /// Encodes one valid `ReplayRecord` frame of exact byte length `total_len` (for lengths >= 32).
@@ -327,7 +334,7 @@ impl Read for PlainReplayStream {
 }
 
 fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Arc<AtomicU64>) {
-    let head = frames(&[ReplayRecord::Header(ReplayHeader::new(WIRE_FINGERPRINT))]);
+    let head = header();
     let body = frame_of_exact_len(1 << 20);
     let rem = total - head.len() as u64;
     let body_len = body.len() as u64;
@@ -432,7 +439,7 @@ fn side_facts_past_a_bound_are_refused_naming_their_record_and_offset() {
         assert_eq!(error.kind(), io::ErrorKind::InvalidData, "too many {what}");
         assert_eq!(
             error.to_string(),
-            format!("replay record 3 at byte {offset}: frame payload did not decode"),
+            format!("replay record 2 at byte {offset}: frame payload did not decode"),
             "too many {what}"
         );
         assert!(!player.finished());

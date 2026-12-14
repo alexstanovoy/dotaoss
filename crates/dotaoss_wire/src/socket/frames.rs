@@ -190,18 +190,29 @@ impl Endpoint {
     }
 
     /// Dials within `connect_timeout`; reads and writes are then bounded by
-    /// `io_timeout`.
+    /// `io_timeout`. Sends the client's 40-byte raw build preamble immediately
+    /// and validates the server's 40-byte raw preamble on the first read.
     pub(crate) fn open(
         &self,
+        build_id: [u8; 32],
         connect_timeout: Duration,
         io_timeout: Duration,
     ) -> std::io::Result<Box<dyn FrameStream>> {
         let carrier: Box<dyn FrameStream> = match &self.kind {
-            Kind::Tcp(address) => Box::new(TcpFrames::open(address, connect_timeout, io_timeout)?),
+            Kind::Tcp(address) => Box::new(TcpFrames::open(
+                address,
+                build_id,
+                connect_timeout,
+                io_timeout,
+            )?),
             #[cfg(feature = "websocket")]
-            Kind::Ws { url, tls } => {
-                Box::new(WsFrames::open(url, tls, connect_timeout, io_timeout)?)
-            }
+            Kind::Ws { url, tls } => Box::new(WsFrames::open(
+                url,
+                tls,
+                build_id,
+                connect_timeout,
+                io_timeout,
+            )?),
         };
         Ok(unpacking(carrier))
     }

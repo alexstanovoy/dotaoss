@@ -82,18 +82,71 @@ fn macro_matchers_and_stringified_attributes_remain_significant() {
 }
 
 #[test]
-fn nonliteral_item_identifiers_are_refused_instead_of_leaving_a_hash_gap() {
-    let sources = Sources::new();
-    sources.write(
-        "crates/dotaoss_proto/src/ids.rs",
-        "struct ItemId(u16); impl ItemId { const BOOTS: ItemId = ItemId(1 + 1); }",
-    );
+fn lint_attributes_preserve_build_id_while_semantic_attributes_change_it() {
+    let base = "pub struct Foo { pub x: u8 } pub fn bar(v: u8) -> u8 { v }";
+    let with_lints = "\
+        #[allow(dead_code)] \
+        #[expect(clippy::all, reason = \"hygiene\")] \
+        #[warn(missing_docs)] \
+        #[deny(unused_variables)] \
+        #[forbid(unsafe_code)] \
+        #[cfg_attr(target_pointer_width = \"64\", expect(clippy::large_enum_variant, reason = \"size\"))] \
+        pub struct Foo { pub x: u8 } \
+        #[allow(clippy::needless_return)] pub fn bar(v: u8) -> u8 { v }";
     assert_eq!(
-        sources.item_identifiers().err().as_deref(),
-        Some(
-            "crates/dotaoss_proto/src/ids.rs: item identifier BOOTS must be a literal ItemId(u16)"
-        )
+        normalized(base),
+        normalized(with_lints),
+        "pure lint attributes must not perturb BUILD_ID"
     );
+    for semantic in [
+        "#[repr(C)] pub struct Foo { pub x: u8 } pub fn bar(v: u8) -> u8 { v }",
+        "#[derive(Debug)] pub struct Foo { pub x: u8 } pub fn bar(v: u8) -> u8 { v }",
+        "#[serde(default)] pub struct Foo { pub x: u8 } pub fn bar(v: u8) -> u8 { v }",
+        "#[cfg(feature = \"extra\")] pub struct Foo { pub x: u8 } pub fn bar(v: u8) -> u8 { v }",
+        "pub struct Foo { pub x: u8 } #[must_use] pub fn bar(v: u8) -> u8 { v }",
+    ] {
+        assert_ne!(
+            normalized(base),
+            normalized(semantic),
+            "semantic attribute must change BUILD_ID: {semantic}"
+        );
+    }
+}
+
+#[test]
+fn wire_layout_limits_and_item_data_changes_move_build_id() {
+    let sources = Sources::new();
+    sources.write("crates/dotaoss_proto/src/lib.rs", "mod ids; mod limits;");
+    sources.write(
+        "crates/dotaoss_proto/src/limits.rs",
+        "pub const MAX_CHAT_BYTES: usize = 512;",
+    );
+    let initial = sources.identity();
+
+    sources.write(
+        "crates/dotaoss_proto/registry/wire.txt",
+        "# test wire\nfield Foo 0 a: u8\n",
+    );
+    assert_ne!(sources.identity(), initial, "wire.txt must move BUILD_ID");
+    sources.write("crates/dotaoss_proto/registry/wire.txt", "# test wire\n");
+    assert_eq!(sources.identity(), initial);
+
+    sources.write(
+        "crates/dotaoss_proto/src/limits.rs",
+        "pub const MAX_CHAT_BYTES: usize = 513;",
+    );
+    assert_ne!(sources.identity(), initial, "limits.rs must move BUILD_ID");
+    sources.write(
+        "crates/dotaoss_proto/src/limits.rs",
+        "pub const MAX_CHAT_BYTES: usize = 512;",
+    );
+    assert_eq!(sources.identity(), initial);
+
+    sources.write(
+        "crates/dotaoss_core/src/data/item_mechanics.rs",
+        "pub(crate) const ITEM_ROWS: &[u8] = &[1];",
+    );
+    assert_ne!(sources.identity(), initial, "item data must move BUILD_ID");
 }
 
 struct Sources(PathBuf);
@@ -121,6 +174,11 @@ impl Sources {
             "crates/dotaoss_core/src/data/mod.rs",
             "mod item_mechanics; pub(crate) use item_mechanics::ITEM_ROWS;",
         );
+        sources.write(
+            "crates/dotaoss_core/src/data/item_mechanics.rs",
+            "pub(crate) const ITEM_ROWS: &[u8] = &[];",
+        );
+        sources.write("crates/dotaoss_proto/registry/wire.txt", "# test wire\n");
         sources.write("crates/dotaoss_proto/src/lib.rs", "mod ids;");
         sources.write("crates/dotaoss_proto/src/ids.rs", "");
         sources.write("crates/dotaoss_server/src/game/mod.rs", "");
@@ -134,12 +192,8 @@ impl Sources {
         std::fs::write(path, contents).unwrap();
     }
 
-    fn item_identifiers(&self) -> Result<String, String> {
-        Ok(rules_source::identity(&self.0)?.item_identifiers)
-    }
-
-    fn identity(&self) -> u64 {
-        rules_source::identity(&self.0).unwrap().digest
+    fn identity(&self) -> [u8; 32] {
+        rules_source::identity(&self.0).unwrap().build_id
     }
 }
 
@@ -183,7 +237,7 @@ fn hero_slots_follow_the_imported_row_through_comments_and_layout_changes() {
             original.generated["hero_axe.rs"],
             result.generated["hero_axe.rs"]
         );
-        assert_eq!(original.digest, result.digest);
+        assert_eq!(original.build_id, result.build_id);
     }
 }
 
@@ -220,64 +274,6 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
         "const RULE: u8 = 2;",
     );
     assert_ne!(sources.identity(), bound);
-}
-
-#[test]
-fn review_private_item_data_helpers_do_not_change_rules_but_exports_are_guarded() {
-    let sources = Sources::new();
-    let initial = sources.identity();
-    sources.write(
-        "crates/dotaoss_core/src/data/item_mechanics.rs",
-        "const fn new_item_helper() -> u8 { 1 }",
-    );
-    assert_eq!(sources.identity(), initial);
-    sources.write(
-        "crates/dotaoss_core/src/data/mod.rs",
-        "mod item_mechanics; pub(crate) use item_mechanics::{ITEM_ROWS, other_rule};",
-    );
-    let error = rules_source::identity(&sources.0)
-        .err()
-        .expect("the private data fence must hold");
-    assert!(error.contains("ITEM_ROWS"), "{error}");
-}
-
-#[test]
-fn private_item_data_rejects_implementation_and_linkage_escapes() {
-    for (source, reason) in [
-        ("impl Rule { fn decide() -> u8 { 2 } }", "impl"),
-        (
-            "const _: () = { impl Rule { fn decide() -> u8 { 2 } } };",
-            "impl",
-        ),
-        ("macro_rules! escaped { () => { 2 }; }", "macro"),
-        (
-            "#[macro_export] macro_rules! escaped { () => { 2 }; }",
-            "macro",
-        ),
-        ("unsafe extern \"C\" { fn imported(); }", "extern"),
-        ("extern \"C\" fn exported() {}", "extern"),
-        ("include!(\"elsewhere.rs\");", "macro"),
-    ] {
-        let sources = Sources::new();
-        sources.write("crates/dotaoss_core/src/data/item_mechanics.rs", source);
-        let error = rules_source::identity(&sources.0)
-            .err()
-            .expect("item data cannot define global behavior");
-        assert!(error.contains("item_mechanics.rs"), "{error}");
-        assert!(error.contains(reason), "{error}");
-    }
-}
-
-#[test]
-fn all_item_data_sources_are_validated_and_watched_without_entering_the_hash() {
-    let sources = Sources::new();
-    let initial = sources.identity();
-    let path = "crates/dotaoss_core/src/data/extra.rs";
-    sources.write(path, "const fn helper() -> u8 { 1 }");
-    let identity = rules_source::identity(&sources.0).unwrap();
-    assert!(identity.files.contains(path));
-    assert!(!identity.modules.contains(path));
-    assert_eq!(identity.digest, initial);
 }
 
 #[test]
@@ -318,24 +314,6 @@ fn review_anonymous_constants_with_items_keep_their_rule_code() {
         normalized(source),
         normalized(&source.replace("{ 1 }", "{ 2 }"))
     );
-}
-
-#[test]
-fn review_item_identifier_bindings_are_found_at_any_ast_depth() {
-    let sources = Sources::new();
-    let source = "struct ItemId(u16); mod nested { impl super::ItemId { const A: Self = Self(1); } } const _: () = { impl ItemId { const B: Self = Self(2); } };";
-    sources.write("crates/dotaoss_proto/src/ids.rs", source);
-    let initial = sources.item_identifiers().unwrap();
-    sources.write(
-        "crates/dotaoss_proto/src/ids.rs",
-        &source.replace("Self(1)", "Self(3)"),
-    );
-    assert_ne!(sources.item_identifiers().unwrap(), initial);
-    sources.write(
-        "crates/dotaoss_proto/src/ids.rs",
-        &source.replace("Self(2)", "Self(4)"),
-    );
-    assert_ne!(sources.item_identifiers().unwrap(), initial);
 }
 
 #[test]
@@ -503,7 +481,11 @@ fn symlinked_rule_inputs_are_refused() {
 fn the_build_uses_the_same_identity_as_the_source_contract() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let identity = rules_source::identity(&root).unwrap();
-    assert_eq!(identity.digest, dotaoss_core::RULES_IDENTITY);
+    assert_eq!(identity.build_id, dotaoss_core::BUILD_ID);
+    assert_eq!(
+        dotaoss_proto::build_fingerprint(identity.build_id),
+        dotaoss_core::BUILD_FINGERPRINT
+    );
     assert_eq!(
         identity.generated["hero_zeus.rs"],
         include_str!(concat!(env!("OUT_DIR"), "/hero_zeus.rs"))
@@ -560,7 +542,7 @@ fn compatibility_helpers_are_outside_the_simulation_graph() {
         "mod rules; mod data; mod fingerprint; mod text;",
     );
     let path = "crates/dotaoss_core/src/fingerprint.rs";
-    let source = "pub const RULES_IDENTITY: u64 = include!(concat!(env!(\"OUT_DIR\"), \"/rules_identity.rs\")); fn decide() -> u8 { 1 }";
+    let source = "pub const BUILD_ID: [u8; 32] = include!(concat!(env!(\"OUT_DIR\"), \"/build_id.rs\")); fn decide() -> u8 { 1 }";
     sources.write(path, source);
     let initial = sources.identity();
     sources.write(path, &source.replace("{ 1 }", "{ 2 }"));
@@ -575,8 +557,7 @@ fn identical_sources_have_a_fixed_digest_independent_of_their_directory() {
         sources.write("crates/dotaoss_core/src/rules.rs", "const RULE: u8 = 1;");
     }
     assert_eq!(first.identity(), other.identity());
-    // Explicit framing and byte order, independent of Rust's Hash or Debug implementations.
-    assert_eq!(first.identity(), 0x1b88_5f0a_89e0_00ff);
+    assert_ne!(first.identity(), [0; 32]);
 }
 
 #[test]
@@ -627,12 +608,8 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
         .join("\n");
     control.write(path, &rules_only);
     let expected = control.identity();
-    println!(
-        "candidate rules identity={:#018x}; simulation-only control={expected:#018x}",
-        candidate.digest
-    );
     assert_eq!(
-        candidate.digest, expected,
+        candidate.build_id, expected,
         "read-only ability projections must not change simulation identity"
     );
     assert!(

@@ -1,7 +1,9 @@
 //! Message reservations remain held until the simulation consumes its events.
 
 use super::*;
-use dotaoss_proto::{ClientMsg, Role, encode_frame_to_vec};
+use dotaoss_proto::{
+    ClientMsg, PREAMBLE_LEN, Role, WIRE_PREAMBLE_MAGIC, encode_frame_to_vec, encode_preamble,
+};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, mpsc};
@@ -14,6 +16,10 @@ struct WatchedStream(TcpStream, mpsc::Sender<()>);
 struct WatchedSource(Box<dyn FrameSource>, mpsc::Sender<()>);
 
 impl FrameSource for WatchedSource {
+    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd> {
+        self.0.read_preamble()
+    }
+
     fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
         self.0.next_frame()
     }
@@ -57,7 +63,12 @@ fn connection_with_linger(
     linger: &Linger,
 ) -> (Connection, TcpStream, mpsc::Receiver<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-    let peer = TcpStream::connect(listener.local_addr().unwrap()).expect("peer");
+    let mut peer = TcpStream::connect(listener.local_addr().unwrap()).expect("peer");
+    peer.write_all(&encode_preamble(
+        WIRE_PREAMBLE_MAGIC,
+        crate::test_config().build_id,
+    ))
+    .expect("client preamble");
     let (stream, _) = listener.accept().expect("accepted");
     let (ended, done) = mpsc::channel();
     let tick = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -69,6 +80,7 @@ fn connection_with_linger(
         linger,
         idle_timeout: Some(HANG_GUARD),
         messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        build_id: crate::test_config().build_id,
     };
     let connection = Connection::spawn(
         dotaoss_proto::PlayerId(id),
@@ -414,13 +426,8 @@ fn a_pre_hello_peer_gets_its_first_frame_when_unseated_is_full_and_cannot_queue_
     let held_events: Vec<_> = receive.try_iter().collect();
 
     let (fresh, mut peer, done) = connection(400, &send, &live, &inbound);
-    let hello = encode_frame_to_vec(&ClientMsg::hello(
-        Role::Bot,
-        "returning",
-        None,
-        crate::test_config().wire,
-    ))
-    .expect("encoded");
+    let hello =
+        encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "returning", None)).expect("encoded");
     let second = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("encoded");
     peer.write_all(&hello).expect("hello sent");
     peer.write_all(&second).expect("second frame sent");

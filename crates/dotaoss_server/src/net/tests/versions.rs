@@ -5,11 +5,10 @@ use super::*;
 fn a_direct_game_accepts_a_structured_bot_version_hello() {
     let addr = start_server(realtime(3401));
     let mut client = TestClient::connect(addr);
-    client.send(&ClientMsg::hello_with_version(
+    client.send(&ClientMsg::hello_with_agent(
         Role::Bot,
         "engine",
         None,
-        dotaoss_core::WIRE_FINGERPRINT,
         Some("v1.0.0 (buster)".into()),
     ));
     client.welcome();
@@ -41,11 +40,10 @@ fn a_service_reservation_overrides_any_claimed_version() {
         version: VersionSource::Fixed(Some("v1 (official)".into())),
     }];
     let mut client = TestClient::connect(start_server(opts));
-    client.send(&ClientMsg::hello_with_version(
+    client.send(&ClientMsg::hello_with_agent(
         Role::Bot,
         "spoofed",
         Some(key),
-        dotaoss_core::WIRE_FINGERPRINT,
         Some("bad\nclaim".into()),
     ));
     client.welcome();
@@ -68,11 +66,10 @@ fn direct_versions_refuse_invalid_values_with_the_exact_reason() {
         "v1\u{200b}".into(),
     ] {
         let mut client = TestClient::connect(start_server(realtime(3403)));
-        client.send(&ClientMsg::hello_with_version(
+        client.send(&ClientMsg::hello_with_agent(
             Role::Bot,
             "engine",
             None,
-            dotaoss_core::WIRE_FINGERPRINT,
             Some(version),
         ));
         assert_eq!(
@@ -87,11 +84,10 @@ fn direct_versions_refuse_invalid_values_with_the_exact_reason() {
 #[test]
 fn a_direct_human_cannot_state_a_bot_version() {
     let mut client = TestClient::connect(start_server(realtime(3404)));
-    client.send(&ClientMsg::hello_with_version(
+    client.send(&ClientMsg::hello_with_agent(
         Role::Player,
         "person",
         None,
-        dotaoss_core::WIRE_FINGERPRINT,
         Some("v1".into()),
     ));
     assert_eq!(
@@ -119,11 +115,10 @@ fn a_seat_version_reaches_late_spectators_and_the_recorded_message() {
     opts.replay = Some(path.clone());
     let server = start_ending_server(opts);
     let mut bot = TestClient::connect(server.addr);
-    bot.send(&ClientMsg::hello_with_version(
+    bot.send(&ClientMsg::hello_with_agent(
         Role::Bot,
         "engine",
         None,
-        dotaoss_core::WIRE_FINGERPRINT,
         Some("v1 (recorded)".into()),
     ));
     bot.welcome();
@@ -133,12 +128,7 @@ fn a_seat_version_reaches_late_spectators_and_the_recorded_message() {
     bot.send(&ClientMsg::SetReady(true));
     bot.recv_until(snapshot);
     let mut watcher = TestClient::connect(server.addr);
-    watcher.send(&ClientMsg::hello(
-        Role::Spectator,
-        "watcher",
-        None,
-        dotaoss_core::WIRE_FINGERPRINT,
-    ));
+    watcher.send(&ClientMsg::hello(Role::Spectator, "watcher", None));
     watcher.welcome();
     let identity = watcher.recv_until(|message| match message {
         ServerMsg::SeatIdentity(identity) => Some(identity),

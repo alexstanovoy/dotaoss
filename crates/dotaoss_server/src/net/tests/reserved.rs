@@ -55,12 +55,7 @@ impl TestClient {
     }
 
     pub(super) fn hello(&mut self, role: Role, key: Option<SeatKey>) {
-        self.send(&ClientMsg::hello(
-            role,
-            "ignored",
-            key,
-            dotaoss_core::WIRE_FINGERPRINT,
-        ));
+        self.send(&ClientMsg::hello(role, "ignored", key));
     }
 
     /// Reads on until the server hangs up, within a bound.
@@ -74,13 +69,14 @@ impl TestClient {
     }
 
     pub(super) fn welcome(&mut self) -> Option<SlotId> {
+        self.welcome_with_rejoin().0
+    }
+
+    pub(super) fn welcome_with_rejoin(&mut self) -> (Option<SlotId>, SeatKey) {
         self.recv_until(|msg| match msg {
-            ServerMsg::Welcome { slot, .. } => Some(slot),
+            ServerMsg::Welcome { slot, rejoin, .. } => Some((slot, rejoin)),
             ServerMsg::Refused { reason } => {
                 panic!("unexpected Refused({reason:?}) while awaiting Welcome")
-            }
-            ServerMsg::WireMismatch { server_fingerprint } => {
-                panic!("unexpected WireMismatch({server_fingerprint:016x}) while awaiting Welcome")
             }
             _ => None,
         })
@@ -136,10 +132,14 @@ over_every_wire!(
 );
 
 /// Three seats, so one Radiant seat leaving does not forfeit its team's match.
-fn three_seats(wire: Wire, reserved_seats: bool, started: bool) -> (String, Vec<TestClient>) {
+fn three_seats(
+    wire: Wire,
+    reserved_seats: bool,
+    started: bool,
+) -> (String, Vec<TestClient>, Vec<SeatKey>) {
     let addr = serve_over(three_seat_opts(reserved_seats), wire);
-    let clients = join_three_seats(&addr, started);
-    (addr, clients)
+    let (clients, keys) = join_three_seats(&addr, started);
+    (addr, clients, keys)
 }
 
 fn three_seat_opts(reserved_seats: bool) -> ServerOpts {
@@ -163,39 +163,41 @@ fn three_seat_opts(reserved_seats: bool) -> ServerOpts {
     opts
 }
 
-fn join_three_seats(addr: &str, started: bool) -> Vec<TestClient> {
+fn join_three_seats(addr: &str, started: bool) -> (Vec<TestClient>, Vec<SeatKey>) {
     let mut clients = Vec::new();
+    let mut keys = Vec::new();
     for key in [KEYS[0], KEYS[1], SeatKey([3; 32])] {
         let mut client = TestClient::connect(addr);
         client.hello(Role::Bot, Some(key));
-        client.welcome();
+        let (_, rejoin) = client.welcome_with_rejoin();
         client.send(&ClientMsg::PickHero {
             hero: HeroId::SHADOW_FIEND,
         });
         client.send(&ClientMsg::SetReady(started));
         clients.push(client);
+        keys.push(rejoin);
     }
     if started {
         for client in &mut clients {
             client.match_start();
         }
     }
-    clients
+    (clients, keys)
 }
 
 fn a_seat_that_left_for_good_cannot_rejoin_a_running_match(wire: Wire) {
     for reserved_seats in [true, false] {
-        let (addr, mut clients) = three_seats(wire, reserved_seats, true);
+        let (addr, mut clients, keys) = three_seats(wire, reserved_seats, true);
         let mut leaver = clients.remove(0);
         leaver.send(&ClientMsg::LeaveGame);
         // The close is a barrier: LeaveGame was heard and the old connection released.
         leaver.leave();
         let mut back = TestClient::connect(addr.as_str());
-        back.hello(Role::Bot, Some(KEYS[0]));
+        back.hello(Role::Bot, Some(keys[0]));
         assert_eq!(back.refusal(), RejectReason::NotAdmitted);
         // The client library exposes the final admission refusal to its caller as well.
         let mut link = dotaoss_client::Net::connect(&addr).expect("connected");
-        let error = dotaoss_client::greet(&mut link, Role::Bot, "back", Some(KEYS[0]))
+        let error = dotaoss_client::greet(&mut link, Role::Bot, "back", Some(keys[0]))
             .expect_err("a seat left for good is refused");
         assert!(
             matches!(
@@ -215,21 +217,21 @@ fn a_seat_that_left_for_good_cannot_rejoin_a_running_match(wire: Wire) {
 
 fn a_departed_seat_key_cannot_watch_but_a_disconnected_one_can(wire: Wire) {
     for (reserved_seats, left) in [(true, false), (true, true), (false, false), (false, true)] {
-        let (addr, mut clients) = three_seats(wire, reserved_seats, true);
+        let (addr, mut clients, keys) = three_seats(wire, reserved_seats, true);
         let mut departing = clients.remove(0);
         if left {
             departing.send(&ClientMsg::LeaveGame);
         }
         departing.leave();
         let mut watcher = TestClient::connect(addr.as_str());
-        watcher.hello(Role::Spectator, Some(KEYS[0]));
+        watcher.hello(Role::Spectator, Some(keys[0]));
         if left {
             assert_eq!(watcher.refusal(), RejectReason::NotAdmitted);
         } else {
             assert_eq!(watcher.welcome(), None);
         }
         let mut other = TestClient::connect(addr.as_str());
-        other.hello(Role::Spectator, Some(KEYS[1]));
+        other.hello(Role::Spectator, Some(keys[1]));
         assert_eq!(other.welcome(), None, "another seat's key still watches");
     }
 }
@@ -259,7 +261,7 @@ fn leave_then_order_and_speak(client: &mut TestClient, tick: u32) {
 }
 
 fn a_seat_that_left_for_good_cannot_order_or_speak_on_its_open_connection(wire: Wire) {
-    let (_addr, mut clients) = three_seats(wire, true, true);
+    let (_addr, mut clients, _keys) = three_seats(wire, true, true);
     let first = clients[0].recv_until(snapshot);
     clients[1].recv_until(snapshot);
     let teammate = clients[2].recv_until(snapshot);
@@ -319,7 +321,7 @@ fn an_abandoned_socket_cannot_keep_an_empty_match_alive() {
     let mut opts = three_seat_opts(true);
     opts.empty_after = Some(Duration::ZERO);
     let server = start_ending_server(opts);
-    let mut clients = join_three_seats(&server.addr.to_string(), true);
+    let (mut clients, _keys) = join_three_seats(&server.addr.to_string(), true);
     let first = clients[0].recv_until(snapshot).tick;
     for client in &mut clients[1..] {
         client.recv_until(snapshot);
@@ -387,13 +389,8 @@ fn a_leave_during_picks_cancels_even_with_another_hello_queued() {
     // One write preserves the wire order even when the reader batches both messages.
     let mut frames = encode_frame_to_vec(&ClientMsg::LeaveGame).expect("leave frame");
     frames.extend(
-        encode_frame_to_vec(&ClientMsg::hello(
-            Role::Bot,
-            "back",
-            Some(KEYS[0]),
-            dotaoss_core::WIRE_FINGERPRINT,
-        ))
-        .expect("hello frame"),
+        encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "back", Some(KEYS[0])))
+            .expect("hello frame"),
     );
     leaver.stream.write_all(&frames).expect("leave then hello");
     while let Some(msg) = leaver.recv_or_hangup() {
@@ -423,10 +420,10 @@ fn a_leave_during_picks_cancels_even_with_another_hello_queued() {
 fn a_disconnected_seat_can_rejoin_during_picks_or_a_running_match(wire: Wire) {
     for reserved_seats in [true, false] {
         for started in [false, true] {
-            let (addr, mut clients) = three_seats(wire, reserved_seats, started);
+            let (addr, mut clients, keys) = three_seats(wire, reserved_seats, started);
             clients.remove(0).leave();
             let mut back = TestClient::connect(addr.as_str());
-            back.hello(Role::Bot, Some(KEYS[0]));
+            back.hello(Role::Bot, Some(keys[0]));
             assert_eq!(back.welcome(), Some(SlotId(0)));
             if started {
                 assert_eq!(back.match_start().picks[0].hero, HeroId::SHADOW_FIEND);
@@ -608,18 +605,17 @@ fn a_closed_malformed_link_releases_its_admission_slot() {
     opts.max_connections = Some(4);
     let mut host = crate::game_loop::MemoryHost::new(opts).unwrap();
     let peer = host.connect().unwrap();
+    let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID);
+    assert!(host.input(peer, &mut preamble.as_slice()));
     let prefix = (dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN as u32 + 1).to_le_bytes();
     assert!(!host.input(peer, &mut prefix.as_slice()));
     host.disconnect(peer);
     let next = host.connect().expect("the rejected peer is gone");
     assert_ne!(peer, next);
-    let hello = ClientMsg::hello(
-        Role::Referee,
-        "referee",
-        Some(REFEREE),
-        dotaoss_core::WIRE_FINGERPRINT,
-    );
-    assert!(host.input(next, &mut encode_frame_to_vec(&hello).unwrap().as_slice()));
+    let hello = ClientMsg::hello(Role::Referee, "referee", Some(REFEREE));
+    let mut framed = preamble.to_vec();
+    framed.extend(encode_frame_to_vec(&hello).unwrap());
+    assert!(host.input(next, &mut framed.as_slice()));
     assert!(matches!(
         host.recv(next).unwrap(),
         Some(ServerMsg::Welcome { slot: None, .. })
@@ -636,13 +632,9 @@ fn unjoined_match() -> (crate::game_loop::MemoryHost, PlayerId, u32) {
     opts.start_after = Some(deadline);
     let mut host = MemoryHost::new(opts).expect("seeded match");
     let peer = host.connect().expect("referee link");
-    let hello = ClientMsg::hello(
-        Role::Referee,
-        "referee",
-        Some(REFEREE),
-        dotaoss_core::WIRE_FINGERPRINT,
-    );
-    let frame = encode_frame_to_vec(&hello).unwrap();
+    let hello = ClientMsg::hello(Role::Referee, "referee", Some(REFEREE));
+    let mut frame = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
+    frame.extend(encode_frame_to_vec(&hello).unwrap());
     for byte in &frame {
         assert!(host.input(peer, &mut std::slice::from_ref(byte)));
     }
@@ -750,13 +742,7 @@ fn a_keyed_watcher_from_the_lobby_is_sent_the_first_tick_however_slowly_it_reads
     socket.set_recv_buffer_size(1024).expect("receive buffer");
     socket.connect(&addr.into()).expect("connect");
     let stream = TcpStream::from(socket);
-    stream
-        .set_read_timeout(Some(HANG_GUARD))
-        .expect("set timeout");
-    let mut watcher = TestClient {
-        stream,
-        reader: Inbox::default(),
-    };
+    let mut watcher = TestClient::from_stream(stream);
     watcher.hello(Role::Spectator, Some(KEYS[0]));
     assert_eq!(watcher.welcome(), None);
     let mut seats: Vec<TestClient> = KEYS
@@ -851,17 +837,16 @@ fn more_seats_than_a_match_holds_are_refused_with_the_options() {
     );
 }
 
-/// A match started with a seat its holder left plays with this server's items, never with
-/// those of the client that left.
+/// Releasing a seat clears its holder metadata while preserving its picked hero.
 #[test]
-fn a_released_seat_forgets_its_holders_catalogue_and_keeps_its_pick() {
+fn a_released_seat_clears_its_holder_and_keeps_its_pick() {
     let mut roster = crate::lobby::Roster::new(2, false);
     let holder = dotaoss_proto::PlayerId(7);
     roster.seats[0].hold(holder, "alpha".to_owned(), Role::Player, None);
     roster.seats[0].hero = Some(HeroId::SHADOW_FIEND);
-    roster.seats[0].catalogue = dotaoss_core::Catalogue::first(1).expect("a smaller catalogue");
     roster.release(holder);
-    assert_eq!(roster.seats[0].catalogue, dotaoss_core::Catalogue::FULL);
     assert_eq!(roster.seats[0].player, None);
+    assert!(roster.seats[0].name.is_empty());
+    assert_eq!(roster.seats[0].role, None);
     assert_eq!(roster.seats[0].hero, Some(HeroId::SHADOW_FIEND));
 }

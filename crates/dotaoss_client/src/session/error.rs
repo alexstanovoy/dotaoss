@@ -4,9 +4,8 @@ use core::convert::Infallible;
 use core::fmt;
 use std::error::Error;
 
-use dotaoss_core::WIRE_FINGERPRINT;
 use dotaoss_proto::{
-    CataloguePrefix, EntityId, HeroId, ItemId, MapId, RejectReason, Team, TickMode,
+    EntityId, HeroId, ItemId, MapId, RejectReason, Team, TickMode, build_id_short_hex,
 };
 
 use crate::limits::{MAX_RESTORATION_REPORT, MAX_SEATS, MAX_TERRAIN_AXIS};
@@ -227,18 +226,17 @@ pub enum SessionError {
     },
     /// The server broke the order of its stream; the text says how.
     Stream(&'static str),
-    /// The server was built with another wire and refused the connection.
-    WireMismatch {
-        /// The server's [`WIRE_FINGERPRINT`].
-        server: u64,
+    /// The server runs a different build and refused the connection.
+    BuildMismatch {
+        ours: [u8; 32],
+        theirs: [u8; 32],
     },
     /// The server refused the connection's `Hello`.
     Refused(RejectReason),
-    /// The match plays items this build does not hold, or holds otherwise: a
-    /// server or a replay of a build whose items differ.
+    /// The match plays an item count this build does not hold.
     OtherCatalogue {
-        /// The match's catalogue, as told.
-        told: CataloguePrefix,
+        /// The match's item count, as told.
+        told: u16,
     },
     /// The match's shop lists an item past the match's catalogue.
     ShopPastCatalogue(ItemId),
@@ -583,16 +581,16 @@ impl SessionError {
                 Named(*expected)
             ),
             Self::Stream(text) => f.write_str(text),
-            Self::WireMismatch { server } => write!(
+            Self::BuildMismatch { ours, theirs } => write!(
                 f,
-                "the server speaks wire {server:016x} and this client {WIRE_FINGERPRINT:016x}; \
-                 build both from matching commits"
+                "server build {} does not match client build {}; build both from matching commits",
+                build_id_short_hex(theirs),
+                build_id_short_hex(ours),
             ),
             Self::Refused(reason) => write!(f, "the server refused this client: {reason:?}"),
             Self::OtherCatalogue { told } => write!(
                 f,
-                "the match plays {} items (digest {:016x}) that this build does not hold as told",
-                told.items, told.digest
+                "the match plays {told} items that this build does not hold",
             ),
             Self::ShopPastCatalogue(item) => write!(
                 f,
