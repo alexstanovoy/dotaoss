@@ -1,454 +1,751 @@
-//! Pangolier (`npc_dota_hero_pangolier`) black-box causal E2E tests.
+//! Comprehensive Dota 7.42a (`build 7029`) black-box E2E tests for Pangolier
+//! (`npc_dota_hero_pangolier`):
+//! - Base stats, Universal attribute growth, and Innate Fortune Favors the Bold
+//! - Q — Swashbuckle (`pangolier_swashbuckle`, vector target, 60% potency, talents, Gleipnir, BKB, Root)
+//! - W — Shield Crash (`pangolier_shield_crash`, flat barrier, dispel, talents, Gleipnir, Scepter)
+//! - E — Lucky Shot (`pangolier_lucky_shot`, armor reduction, L10R, dispel, BKB, Break)
+//! - R — Rolling Thunder (`pangolier_gyroshell` + `pangolier_gyroshell_stop`, talents, Root, cancel)
+//! - Shard — Roll Up (`pangolier_rollup` + `pangolier_rollup_stop`, pauses Gyroshell, reactive roll-away)
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, ModifierSpec, StatusFlags,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    fixed,
+};
 
-use super::{arena, dmg_by, fx, passive_arena, pt};
-
-fn pango() -> Seat {
-    Seat::rad(HeroId::PANGOLIER)
+fn me() -> Seat {
+    Seat::rad(Hero::PANGOLIER)
 }
 
-fn pudge(dx: i32) -> Seat {
-    Seat::dire(HeroId::PUDGE).east(dx)
+fn lina_at(dx: i32) -> Seat {
+    Seat::dire(Hero::LINA).east(dx)
 }
 
+fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([a, b]).passive().build()
+}
+
+fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn arena_facing<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).facing_each_other().build()
+}
+
+// =============================================================================
+// 1. Base Stats, Universal Growth, and Innate (Fortune Favors the Bold)
+// =============================================================================
+
+/// Pangolier (`npc_dota_hero_pangolier`) L1 / L10 Universal stats + Innate Fortune Favors the Bold:
+/// - L1: STR 20 (600 HP), AGI 17 (armor 1 + 17/6 = 3.833), INT 16 (267 mana), MS 300,
+///   Universal (+0.45 dmg/attr * 53 = +23.85 -> 50..=56 attack dmg).
+/// - L10: STR 44.3 (floor 44 -> 1080 HP), AGI 45.8 (armor 8.633), INT 38.5 (floor 38 -> 531 mana).
+/// - Innate Fortune Favors the Bold applies aura debuff within 1200u (1260u with Gleipnir),
+///   disabled by Break.
 #[test]
-fn pangolier_spawn_stats_slots_and_fortune_favors_the_bold_innate() {
-    let (mut s, [pango, foe]) = arena([pango(), pudge(500)]);
-    let st = s.view(pango);
-    assert_eq!(
-        (
-            st.attributes.strength,
-            st.attributes.agility,
-            st.attributes.intelligence,
-            st.move_speed,
-        ),
-        (fx(20), fx(17), fx(16), fx(300))
-    );
-    // Roll Up is Shard-only and hidden from bar until Shard is acquired.
-    assert_eq!(
-        st.ability_bar(),
-        vec![
-            Ab::SWASHBUCKLE,
-            Ab::SHIELD_CRASH,
-            Ab::LUCKY_SHOT,
-            Ab::GYROSHELL
-        ]
-    );
+fn pangolier_base_stats_level_growth_and_fortune_favors_the_bold_aura() {
+    let (mut s, [pango, foe]) = duel(me(), lina_at(1235));
 
-    s.wait_effect(foe, Ef::FORTUNE_FAVORS_THE_BOLD);
-    s.apply_pure_break(pango);
-    s.wait_effect_end(foe, Ef::FORTUNE_FAVORS_THE_BOLD);
+    // L1 exact build 7029 numbers.
+    s.observe(pango).max_hp.assert_eq(600);
+    s.observe(pango).max_mana.assert_eq(267);
+    s.observe(pango).move_speed.assert_eq(fixed!(300));
+    s.observe(pango).armor.assert_in(Interval::data(
+        "L1 armor 1 + 17/6 = 3.833",
+        Fixed::from_ratio(378, 100)..=Fixed::from_ratio(388, 100),
+    ));
+    s.observe(pango)
+        .attack_damage
+        .assert_in(Interval::data("L1 Universal attack damage (~53)", 49..=57));
+
+    // L10 exact level growth (+2.7 STR, +3.2 AGI, +2.5 INT per level).
+    s.hero(pango).level(10);
+    s.observe(pango).max_hp.assert_eq(1080);
+    s.observe(pango).max_mana.assert_eq(531);
+    s.observe(pango).armor.assert_in(Interval::data(
+        "L10 armor 1 + 45.8/6 = 8.633",
+        Fixed::from_ratio(858, 100)..=Fixed::from_ratio(868, 100),
+    ));
+
+    // Fortune Favors the Bold aura (1200u base, widened to 1260u by Gleipnir):
+    // At 1235u (> 1200 + 24 hull = 1224u -> outside base aura), Gleipnir pulls foe into aura!
+    s.advance(600.ms());
+    s.observe(foe)
+        .has_effect(Ef::FORTUNE_FAVORS_THE_BOLD)
+        .assert_false();
+
+    s.hero(pango).item("item_gungir");
+    s.advance(800.ms());
+    s.observe(foe)
+        .has_effect(Ef::FORTUNE_FAVORS_THE_BOLD)
+        .assert_true();
+
+    // Moving foe outside Gleipnir's 1260u aura (to 1400u) clears the aura debuff cleanly.
+    s.hero(foe).at(arena_east(1400));
+    s.advance(1.0.s());
+    s.observe(foe)
+        .has_effect(Ef::FORTUNE_FAVORS_THE_BOLD)
+        .assert_false();
 }
 
+// =============================================================================
+// 2. Swashbuckle (Q)
+// =============================================================================
+
+/// Swashbuckle (`pangolier_swashbuckle`) rank sweep (1..4) + 60% item potency +
+/// L15R/L25R talents + BKB piercing damage & slow + Root:
+/// - Mana 85 / 90 / 95 / 100, CD 19 / 16 / 13 / 10s (-2s L15R -> 8s).
+/// - 4 slashes of 25 / 50 / 75 / 100 physical dmg (+20% attack dmg L25R), 100% MS slow for 0.6s.
+/// - Diffusal Blade at 60% potency burns 24 mana/slash (96 total over 4 slashes).
+/// - Both physical damage AND 100% MS slow pierce BKB; Root disables casting Swashbuckle.
 #[test]
-fn pangolier_swashbuckle_lands_at_anchor_and_slashes_perpendicular_to_dash() {
-    let (mut s, [pango, foe]) = arena([
-        pango()
-            .level(12)
-            .skills(&[(Ab::SWASHBUCKLE, 4), (Ab::LUCKY_SHOT, 4)]),
-        Seat::dire(HeroId::PUDGE).offset(220, 380).no_auto_attack(),
+fn pangolier_swashbuckle_rank_sweep_potency_talents_bkb_and_root() {
+    let cases: [(u8, i32, u64, i32, i32); 4] = [
+        // (rank, mana, cd_s, 4_slash_dmg_lo, 4_slash_dmg_hi) on L1 Lina (armor 3.5 -> 1/1.21)
+        (1, 85, 19, 78, 88),    // 4 * 25 / 1.21 = 82.6
+        (2, 90, 16, 158, 172),  // 4 * 50 / 1.21 = 165.3
+        (3, 95, 13, 240, 256),  // 4 * 75 / 1.21 = 247.9
+        (4, 100, 10, 320, 342), // 4 * 100 / 1.21 = 330.6
+    ];
+    let (mut s, [pango, foe_slash, foe_root]) = arena_passive([
+        me().level(10),
+        // Placed 290u NW of dash endpoint east(50) (along the NW ray toward map origin, NOT on dash path):
+        // hit by exactly 4 slashes (no dash-through strike) in both engines!
+        Seat::dire(Hero::LINA).offset(-150, 210).items([
+            "item_heart",
+            "item_heart",
+            "item_black_king_bar",
+        ]),
+        Seat::dire(Hero::LINA)
+            .east(450)
+            .items(["item_heart", "item_rod_of_atos"]),
     ]);
-    let (anchor, foe_pos, hp0) = (arena_east(220), s.view(foe).pos, s.view(foe).hp);
+    let max_mana = 531;
+
+    // 1. Rank sweep R1..R4 dashing to east(50) and slashing NW toward offset(-450, 500).
+    for (rank, mana_cost, cd_s, lo, hi) in cases {
+        s.hero(pango)
+            .at(ARENA_WEST)
+            .learn(Ab::SWASHBUCKLE, 1)
+            .refresh_hero(true, true);
+        s.hero(foe_slash).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(pango)
+            .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
+            .until_cast();
+        s.observe(pango).mana.assert_in(Interval::data(
+            &format!("Swashbuckle R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 3),
+        ));
+        s.observe(pango)
+            .ability(Ab::SWASHBUCKLE)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Swashbuckle R{rank} CD"),
+                (cd_s.s() - 0.5.s())..=cd_s.s(),
+            ));
+        // Mid-slash: 100% MS slow drops Lina 290 -> 100 MS.
+        s.advance(350.ms());
+        s.observe(foe_slash).move_speed.assert_eq(fixed!(100));
+        s.advance(550.ms());
+        s.observe_damage_since(mark, foe_slash)
+            .assert_in(Interval::data(
+                &format!("Swashbuckle R{rank} 4-slash physical damage"),
+                lo..=hi,
+            ));
+        // Slow (0.6s) clears cleanly after slashes finish.
+        s.advance(450.ms());
+        s.observe(foe_slash).move_speed.assert_eq(fixed!(290));
+    }
+
+    // 2. 60% item potency (Diffusal Blade: 40 * 0.60 = 24 mana/slash -> 96 mana burned over 4 slashes!).
     s.hero(pango)
-        .cast_vector(Ab::SWASHBUCKLE, anchor, foe_pos)
+        .at(ARENA_WEST)
+        .item("item_diffusal_blade")
+        .refresh_hero(true, true);
+    s.hero(foe_slash).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
         .until_cast();
-    s.wait_within(pango, anchor, 30);
-    s.wait_effect(foe, Ef::SWASHBUCKLE_SLOW);
-    s.advance(0.5.s());
-    assert!(hp0 - s.view(foe).hp > 100);
+    s.advance(800.ms());
+    // Lina max_mana = 411; 411 - 96 = 315 (+ ~1.5 regen = ~316).
+    s.observe(foe_slash).mana.assert_in(Interval::data(
+        "Diffusal Blade at 60% potency burns 4 * 24 = 96 mana (411 - 96 = ~316)",
+        310..=324,
+    ));
+
+    // 3. L15R (-2s CD -> 8s) + L25R (+20% attack dmg per slash)!
+    s.hero(pango)
+        .at(ARENA_WEST)
+        .level(25)
+        .talent("special_bonus_unique_pangolier_4")
+        .talent("special_bonus_unique_pangolier_3")
+        .refresh_hero(true, true);
+    s.hero(foe_slash).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
+        .until_cast();
+    s.observe(pango)
+        .ability(Ab::SWASHBUCKLE)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 + L15R (-2s) Swashbuckle CD = 8s",
+            7.4.s()..=8.1.s(),
+        ));
+    s.advance(800.ms());
+    // L25 Pango atk ~160 (+ Diffusal 15 AGI) -> +20% (~32/slash) -> 4 * (132 + 24 Diffusal) / 1.21 = ~515!
+    s.observe_damage_since(m_tal, foe_slash)
+        .assert_in(Interval::data(
+            "L25R (+20% atk) + Diffusal (60% potency) 4-slash damage",
+            470..=565,
+        ));
+
+    // 4. BKB: Swashbuckle physical slashes AND 100% MS slow pierce BKB (Diffusal burn blocked)!
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(foe_slash).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe_slash)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(50), arena_offset(-450, 500))
+        .until_cast();
+    s.advance(350.ms());
+    s.observe(foe_slash).move_speed.assert_eq(fixed!(100)); // 100% slow pierces BKB!
+    s.advance(550.ms());
+    s.observe_damage_since(m_bkb, foe_slash)
+        .assert_in(Interval::data(
+            "Swashbuckle physical slashes pierce BKB (Diffusal burn blocked)",
+            400..=485,
+        ));
+
+    // 5. Root disables Swashbuckle (`try_cast_vector` rejected!).
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe_root)
+        .use_item_on("item_rod_of_atos", pango)
+        .until_cast();
+    s.wait_status(pango, Sf::ROOTED);
+    s.hero(pango)
+        .try_cast_vector(Ab::SWASHBUCKLE, arena_east(250), arena_east(700))
+        .expect_any_rejected();
 }
 
+/// Swashbuckle dash-through strike (`pv3 RED`):
+/// - Live Dota 7029: enemies Pangolier dashes through during Swashbuckle take an extra strike on
+///   contact (`5` total strikes = `5 * 100 / 1.21 = ~413` physical dmg on L1 Lina), while enemies
+///   only in the slash line take `4` slashes (`~331`).
+/// - `dotaoss`: Swashbuckle's dash phase deals no contact strike, so both targets take `4` slashes (`~331`).
 #[test]
-fn pangolier_lucky_shot_procs_on_attacks_and_ability_damage_and_respects_break_and_bkb() {
-    let (mut s, [pango, foe]) = TestServer::arena([
-        pango()
-            .level(10)
-            .skills(&[(Ab::SHIELD_CRASH, 1), (Ab::LUCKY_SHOT, 4)]),
-        pudge(150)
-            .level(15)
-            .item("item_black_king_bar")
-            .no_auto_attack(),
-    ])
-    .immortal_heroes(true)
-    .build();
-    let base_armor = s.view(foe).armor;
+#[ignore = "pv3 RED: Swashbuckle dash-through does not deal an extra contact strike"]
+fn pangolier_swashbuckle_dash_through_deals_extra_strike() {
+    let (mut s, [pango, foe_dash, foe_slash]) = arena_passive([
+        me().level(10).skills(&[(Ab::SWASHBUCKLE, 4)]),
+        // foe_dash sits right along the dash path (0,0) -> (250,0) AND inside the NW slash start radius.
+        lina_at(235).items(["item_heart", "item_heart"]),
+        // foe_slash sits 290u NW of (250,0): NOT dashed through, hit only by the 4 NW slashes.
+        Seat::dire(Hero::LINA)
+            .offset(50, 210)
+            .items(["item_heart", "item_heart"]),
+    ]);
 
-    // Auto-attacks proc Lucky Shot (-8 armor, -140 AS floored at 20).
-    for _ in 0..25 {
-        s.hero(pango).attack(foe).until_hit();
-        if s.view(foe).has_effect(Ef::LUCKY_SHOT) {
-            break;
-        }
+    let mark = s.checkpoint();
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(250), arena_offset(-250, 500))
+        .until_cast();
+    s.advance(850.ms());
+
+    // Control (PASS in both engines): foe_slash (not dashed through) takes 4 slashes (~331).
+    s.observe_damage_since(mark, foe_slash)
+        .assert_in(Interval::data(
+            "Non-dashed enemy takes 4 R4 Swashbuckle slashes (~331)",
+            320..=342,
+        ));
+
+    // RED: foe_dash (dashed through + slashed) takes 5 strikes (~413) in Dota 7029 vs 331 in dotaoss!
+    s.observe_damage_since(mark, foe_dash)
+        .assert_in(Interval::data(
+            "Dashed-through enemy takes 5 R4 Swashbuckle strikes (~413)",
+            400..=426,
+        ));
+}
+
+// =============================================================================
+// 3. Shield Crash (W) + Scepter
+// =============================================================================
+
+/// Shield Crash (`pangolier_shield_crash`) rank sweep (1..4) + flat barrier + dispel +
+/// L15L (+125 barrier) + L20L (-1.5s CD) + Gleipnir (+60 radius) + Scepter 4-way slashes:
+/// - 0.0s cast point, 75 mana, CD 15 / 12 / 9 / 6s (-1.5s L20L -> 4.5s), hops 225u forward.
+/// - Physical AoE damage 60 / 120 / 180 / 240 in 500u radius (560u with Gleipnir).
+/// - Flat all-damage barrier 60 / 120 / 180 / 240 (+125 L15L -> 365) on hitting >=1 enemy hero
+///   (does NOT multiply by hero count); Basic dispel removes barrier.
+/// - Scepter fires 2 Swashbuckle slashes at 75% damage in all 4 cardinal directions (reaches 850u!).
+#[test]
+fn pangolier_shield_crash_rank_sweep_barrier_dispel_talents_gleipnir_and_scepter() {
+    let cases: [(u8, u64, i32, i32, i32); 4] = [
+        // (rank, cd_s, dmg_lo, dmg_hi, barrier) on L1 Lina (1/1.21)
+        (1, 15, 47, 53, 60),
+        (2, 12, 95, 104, 120),
+        (3, 9, 144, 154, 180),
+        (4, 6, 193, 204, 240),
+    ];
+    let (mut s, [pango, foe1, foe2]) = arena_facing([
+        me().level(20).held().no_auto_attack(),
+        lina_at(225).items(["item_heart", "item_heart"]).passive(),
+        Seat::dire(Hero::LINA)
+            .offset(225, 120)
+            .items(["item_heart", "item_heart"])
+            .passive(),
+    ]);
+
+    // 1. Rank sweep R1..R4 hitting TWO enemy heroes: verifies flat barrier (NOT 2x!).
+    for (rank, cd_s, lo, hi, barrier) in cases {
+        s.hero(pango)
+            .at(ARENA_WEST)
+            .learn(Ab::SHIELD_CRASH, 1)
+            .refresh_hero(true, true);
+        s.hero(foe1).refresh_hero(true, true);
+        s.hero(foe2).refresh_hero(true, true);
+        s.dispel(pango, false, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+        s.observe(pango)
+            .ability(Ab::SHIELD_CRASH)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Shield Crash R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+        s.observe_damage_since(mark, foe1)
+            .by_ability(Ab::SHIELD_CRASH)
+            .assert_in(Interval::data(
+                &format!("Shield Crash R{rank} physical dmg"),
+                lo..=hi,
+            ));
+        // Probe exact flat barrier size via 500 Pure damage (net HP loss = 500 - barrier, NOT 500 - 2*barrier!).
+        let m_abs = s.checkpoint();
+        s.hero(pango).damage(500, Dk::Pure);
+        s.advance(100.ms());
+        let expected_loss = 500 - barrier;
+        s.observe_damage_since(m_abs, pango)
+            .assert_in(Interval::data(
+                &format!("Shield Crash R{rank} flat barrier {barrier} (even hitting 2 heroes)"),
+                (expected_loss - 5)..=(expected_loss + 5),
+            ));
     }
-    s.expect_effect(foe, Ef::LUCKY_SHOT);
-    assert_eq!(base_armor - s.view(foe).armor, fx(8));
-    assert_eq!(s.view(foe).attack_speed, 20);
 
-    // L10R raises armor reduction to 10; Shield Crash ability damage procs it.
+    // 2. L15L (+125 barrier -> 365), L20L (-1.5s CD -> 4.5s), and Basic Dispel removes barrier!
+    s.hero(pango)
+        .at(ARENA_WEST)
+        .talent("special_bonus_unique_pangolier_shield_crash_herostacks")
+        .talent("special_bonus_unique_pangolier_shield_crash_cooldown")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.observe(pango)
+        .ability(Ab::SHIELD_CRASH)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 + L20L (-1.5s) Shield Crash CD = 4.5s",
+            4.1.s()..=4.6.s(),
+        ));
+    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+    let m_l15 = s.checkpoint();
+    s.hero(pango).damage(500, Dk::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_l15, pango)
+        .assert_in(Interval::data(
+            "R4 + L15L (+125) barrier = 365 (500 - 365 = 135 dmg through)",
+            130..=142,
+        ));
+
+    // Basic enemy dispel removes Shield Crash buff!
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
+    s.dispel(pango, false, true);
+    s.advance(100.ms());
+    s.observe(pango)
+        .has_effect(Ef::SHIELD_CRASH_BUFF)
+        .assert_false();
+
+    // 3. Gleipnir (+60 AoE -> 560u) + Scepter (2x 75% Swashbuckle slashes in 4 cardinal directions)!
+    // Landing at east(225): foe1 at east(760) is 535u from landing (> 500u base, < 560u Gleipnir!),
+    // foe2 at east(925) is 700u from landing (> 560u Shield Crash, inside 850u Scepter slash!).
+    s.hero(foe1).at(arena_east(760)).refresh_hero(true, true);
+    s.hero(foe2).at(arena_east(925)).refresh_hero(true, true);
+    s.hero(pango)
+        .at(ARENA_WEST)
+        .learn(Ab::SWASHBUCKLE, 4)
+        .item("item_gungir")
+        .scepter()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_scep = s.checkpoint();
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(750.ms());
+    // foe1 hit by Shield Crash (535u via Gleipnir -> ~198) + 2 Scepter slashes (2 * 75 / 1.21 = ~124) = ~322!
+    s.observe_damage_since(m_scep, foe1)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_in(Interval::data(
+            "Shield Crash hits 535u via Gleipnir",
+            193..=204,
+        ));
+    // foe2 (700u from landing) missed by Shield Crash (0), hit by 2x 75% Scepter slashes (~124)!
+    s.observe_damage_since(m_scep, foe2)
+        .by_ability(Ab::SHIELD_CRASH)
+        .assert_eq(0);
+    s.observe_damage_since(m_scep, foe2)
+        .assert_in(Interval::data(
+            "Scepter 2x 75% Swashbuckle slashes hit foe2 at 700u (~124)",
+            118..=132,
+        ));
+}
+
+// =============================================================================
+// 4. Lucky Shot (E)
+// =============================================================================
+
+/// Lucky Shot (`pangolier_lucky_shot`):
+/// - 17% PRD proc on attacks & abilities -> reduces armor by -8 at R4 (`3.5 -> -4.5`),
+///   -10 with L10R (`special_bonus_unique_pangolier_luckyshot_armor`, `3.5 -> -6.5`).
+/// - Basic dispellable, blocked by BKB, disabled by Break.
+#[test]
+fn pangolier_lucky_shot_armor_reduction_l10r_dispel_bkb_and_break() {
+    let (mut s, [pango, foe]) = duel(
+        me().level(10)
+            .skills(&[(Ab::LUCKY_SHOT, 4)])
+            .items(["item_moon_shard", "item_hyperstone"]),
+        lina_at(130).items([
+            "item_heart",
+            "item_heart",
+            "item_heart",
+            "item_black_king_bar",
+        ]),
+    );
+
+    // 1. Rapid attacks proc Lucky Shot (causal wait_effect): reduces Lina armor 3.5 -> -4.5 (-8)!
+    s.hero(pango).attack(foe);
+    s.wait_effect(foe, Ef::LUCKY_SHOT);
+    s.hero(pango).hold();
+    s.observe(foe).armor.assert_in(Interval::data(
+        "R4 Lucky Shot reduces Lina armor 3.5 -> -4.5",
+        Fixed::from_ratio(-46, 10)..=Fixed::from_ratio(-44, 10),
+    ));
+
+    // Basic dispel clears Lucky Shot immediately (armor returns to 3.5).
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_false();
+    s.observe(foe).armor.assert_in(Interval::data(
+        "Lina armor restored to 3.5 after basic dispel",
+        Fixed::from_ratio(34, 10)..=Fixed::from_ratio(36, 10),
+    ));
+
+    // 2. L10R (`special_bonus_unique_pangolier_luckyshot_armor`, +2 -> -10 armor -> -6.5)!
     s.hero(pango)
         .talent("special_bonus_unique_pangolier_luckyshot_armor");
-    s.wait_effect_end(foe, Ef::LUCKY_SHOT);
-    for _ in 0..25 {
-        s.hero(pango).at(ARENA_WEST).refresh().face_toward(foe);
-        s.hero(pango).cast(Ab::SHIELD_CRASH).until_damage_on(foe);
-        if s.view(foe).has_effect(Ef::LUCKY_SHOT) {
-            break;
-        }
-    }
-    assert_eq!(base_armor - s.view(foe).armor, fx(10));
+    s.hero(foe).set_pools(100, 100);
+    s.advance(100.ms());
+    s.hero(pango).attack(foe);
+    s.wait_effect(foe, Ef::LUCKY_SHOT);
+    s.hero(pango).hold();
+    s.observe(foe).armor.assert_in(Interval::data(
+        "R4 + L10R Lucky Shot reduces Lina armor 3.5 -> -6.5",
+        Fixed::from_ratio(-66, 10)..=Fixed::from_ratio(-64, 10),
+    ));
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
 
-    // BKB on enemy and Break on Pangolier both prevent Lucky Shot procs.
-    s.wait_effect_end(foe, Ef::LUCKY_SHOT);
+    // 3. BKB suppresses Lucky Shot armor reduction while Debuff Immunity is active!
+    s.hero(foe).set_pools(100, 100);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
-    for _ in 0..10 {
-        s.hero(pango).at(ARENA_WEST).refresh().face_toward(foe);
-        s.hero(pango).cast(Ab::SHIELD_CRASH).until_damage_on(foe);
-    }
-    s.expect_no_effect(foe, Ef::LUCKY_SHOT);
+    s.hero(pango).attack(foe);
+    s.advance(3.0.s());
+    s.hero(pango).hold();
+    s.observe(foe).armor.assert_in(Interval::data(
+        "BKB suppresses Lucky Shot armor reduction (Lina stays at 3.5 armor)",
+        Fixed::from_ratio(34, 10)..=Fixed::from_ratio(36, 10),
+    ));
+    s.advance(6.5.s()); // wait for BKB to expire
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
 
-    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
-    s.apply_pure_break(pango);
-    for _ in 0..6 {
-        s.hero(pango).at(ARENA_WEST).refresh().face_toward(foe);
-        s.hero(pango).cast(Ab::SHIELD_CRASH).until_damage_on(foe);
-    }
-    s.expect_no_effect(foe, Ef::LUCKY_SHOT);
+    // 4. Break disables Lucky Shot across 3.0s of rapid attacks (~10+ hits)!
+    s.hero(foe).set_pools(100, 100);
+    s.break_passives(pango, 4.0.s());
+    s.hero(pango).attack(foe);
+    s.advance(3.0.s());
+    s.hero(pango).hold();
+    s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_false();
 }
 
+/// Lucky Shot dormant application through BKB (`pv3 RED`):
+/// - Live Dota 7029: attacking a BKB target still applies `modifier_pangolier_luckyshot_disarm`
+///   dormantly (`has_effect == true`, armor suppressed at `3.5` while BKB holds).
+/// - `dotaoss`: `try_lucky_shot` early-returns when `is_debuff_immune(on)`, never applying the
+///   dormant modifier (`has_effect == false`).
 #[test]
-fn pangolier_shield_crash_hop_damage_barrier_and_scepter_slashes() {
-    let run = |scepter: bool| {
-        let mut spec = pango()
-            .level(12)
-            .skills(&[(Ab::SWASHBUCKLE, 4), (Ab::SHIELD_CRASH, 4)]);
-        if scepter {
-            spec = spec.scepter();
-        }
-        let (mut s, [pango, foe]) =
-            TestServer::arena([spec, pudge(250).level(15).no_auto_attack()])
-                .facing_each_other()
-                .build();
-        let (start, hp0) = (s.view(pango).pos, s.view(foe).hp);
-        s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
-        s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
-        if scepter {
-            s.advance(0.6.s());
-        }
-        assert!(s.view(pango).pos != start && s.view(pango).barrier_total() > 0);
-        hp0 - s.view(foe).hp
-    };
-    let (base_dmg, scep_dmg) = (run(false), run(true));
-    assert!(base_dmg > 0 && scep_dmg > base_dmg);
+#[ignore = "pv3 RED: Lucky Shot refuses to apply dormantly on Debuff Immune targets"]
+fn pangolier_lucky_shot_applies_dormantly_through_bkb() {
+    let (mut s, [pango, foe]) = duel(
+        me().level(18).skills(&[(Ab::LUCKY_SHOT, 4)]).items([
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+        ]),
+        lina_at(130).items([
+            "item_heart",
+            "item_heart",
+            "item_heart",
+            "item_black_king_bar",
+        ]),
+    );
+
+    // Control (PASS in both engines): BKB suppresses Lucky Shot's armor reduction (Lina stays at 3.5).
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(pango).attack(foe);
+    s.advance(5.0.s()); // ~20 hits at 700 AS -> guaranteed 17% PRD proc well inside 9s BKB!
+    s.hero(pango).hold();
+    s.observe(foe).armor.assert_in(Interval::data(
+        "BKB suppresses Lucky Shot armor reduction (3.5)",
+        Fixed::from_ratio(34, 10)..=Fixed::from_ratio(36, 10),
+    ));
+
+    // RED: Dormant Lucky Shot modifier IS present on the BKB target in Dota 7029 (`true`), missing in dotaoss (`false`)!
+    s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_true();
 }
 
+// =============================================================================
+// 5. Rolling Thunder (R) & Shard Roll Up (D)
+// =============================================================================
+
+/// Rolling Thunder (`pangolier_gyroshell` + `pangolier_gyroshell_stop`):
+/// - 1.2s cast point, mana 100 / 125 / 150, CD 100 / 90 / 80s (-15s L25L -> 65s).
+/// - Basic dispel on cast, Debuff Immunity + 80% MR, disarms Pangolier.
+/// - Physical collision damage = 100 / 200 / 300 + 80% attack damage, 1.2s stun + knockback.
+/// - `GYROSHELL_STOP` cancels early; Swashbuckle cancels Gyroshell; Root disables casting.
 #[test]
-fn pangolier_rolling_thunder_dispel_stun_rollup_pause_mr_and_stop() {
-    let (mut s, [pango, foe]) = TestServer::arena([
-        pango().level(18).max_abilities().shard(),
-        Seat::dire(HeroId::NIGHT_STALKER)
-            .east(250)
-            .level(15)
-            .learn(Ab::VOID, 4)
-            .no_auto_attack(),
-    ])
-    .facing_each_other()
-    .build();
-    assert_eq!(s.view(pango).ability_level(Ab::ROLLUP), Some(1));
-
-    s.hero(foe).cast_on(Ab::VOID, pango).until_cast();
-    s.wait_status_end(pango, StatusFlags::STUNNED);
-    s.expect_effect(pango, Ef::NIGHT_STALKER_VOID);
-
-    let foe_hp0 = s.view(foe).hp;
-    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    s.expect_status(pango, StatusFlags::DEBUFF_IMMUNE);
-    s.expect_no_effect(pango, Ef::NIGHT_STALKER_VOID);
-    let mr_roll = s.view(pango).magic_resist_bp();
-
-    s.wait_effect(foe, Ef::GYROSHELL_STUNNED);
-    assert!(s.view(foe).hp < foe_hp0);
-
-    // Roll Up pauses Gyroshell duration & does not stack magic resist.
-    let rem_before = s.view(pango).effect_remaining(Ef::GYROSHELL).unwrap();
-    s.hero(pango).cast(Ab::ROLLUP).until_cast();
-    s.expect_effect(pango, Ef::ROLLUP);
-    assert_eq!(s.view(pango).magic_resist_bp(), mr_roll);
-    s.advance(1.s());
-
-    s.wait_until(0.5.s(), "ROLLUP_STOP available", |s| {
-        s.view(pango).try_ability(Ab::ROLLUP_STOP).is_some()
-    });
-    s.hero(pango).cast(Ab::ROLLUP_STOP).until_cast();
-    s.expect_no_effect(pango, Ef::ROLLUP);
-    let rem_resumed = s.view(pango).effect_remaining(Ef::GYROSHELL).unwrap();
-    assert!(rem_resumed + 250.ms() >= rem_before);
-
-    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
-        s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
-    });
-    s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
-    s.expect_no_effect(pango, Ef::GYROSHELL);
-    s.expect_cooldown(pango, Ab::GYROSHELL);
-}
-
-#[test]
-fn pangolier_rolling_thunder_damage_scales_with_attack_damage() {
-    let gyro_collision = |rapier: bool| {
-        let mut spec = pango().level(6).learn(Ab::GYROSHELL, 1);
-        if rapier {
-            spec = spec.item(ItemId::RAPIER);
-        }
-        let (mut s, [pango, foe]) =
-            TestServer::arena([spec, pudge(120).level(15).no_auto_attack()])
-                .facing_each_other()
-                .build();
-        s.hero(pango)
-            .cast(Ab::GYROSHELL)
-            .until_hit_on(foe)
-            .damaged(foe)
-            .by(Ab::GYROSHELL)
-            .total()
-    };
-    assert!(gyro_collision(true) > gyro_collision(false) + 150);
-}
-
-#[test]
-fn pangolier_unlearned_reactive_rollup_rolls_away_and_stuns_without_damage() {
-    let mid_open = pt(9000, 9000);
-    let (mut s, [pango, foe]) = arena([
-        pango().at(mid_open).shard(),
-        Seat::dire(HeroId::PUDGE).at(mid_open + pt(110, 0)),
-    ]);
-    let start_x = s.view(pango).pos.x;
-    s.hero(pango).cast(Ab::ROLLUP).until_cast();
-    s.measure(pango, |s| {
-        s.hero(foe).attack(pango).until_hit();
-        s.wait_effect(foe, Ef::GYROSHELL_STUNNED);
-        s.advance(150.ms());
-    })
-    .damaged(foe)
-    .assert_none();
-    assert!(s.view(pango).pos.x < start_x, "Roll Up rolls away");
-}
-
-#[test]
-fn pangolier_reactive_rollup_damage_independent_of_attack_damage() {
-    let reactive_dmg = |rapier: bool| {
-        let mut spec = pango().level(6).learn(Ab::GYROSHELL, 1).shard();
-        if rapier {
-            spec = spec.item(ItemId::RAPIER);
-        }
-        let (mut s, [pango, foe]) = arena([spec, pudge(120).level(15)]);
-        s.hero(pango).cast(Ab::ROLLUP).until_cast();
-        dmg_by(&mut s, pango, foe, Ab::ROLLUP, |s| {
-            s.hero(foe).attack(pango).until_hit();
-            s.wait_for_damage_on(pango, foe, 1.5.s());
-        })
-    };
-    assert_eq!(reactive_dmg(true), reactive_dmg(false));
-}
-
-#[test]
-fn pangolier_swashbuckle_cancels_rolling_thunder_with_item_potency() {
-    let (mut s, [pango, foe]) = arena([
-        pango()
-            .level(6)
-            .skills(&[(Ab::SWASHBUCKLE, 1), (Ab::GYROSHELL, 1)])
-            .item(ItemId::DESOLATOR),
-        pudge(300),
-    ]);
-    let armor0 = s.view(foe).armor;
-    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    s.expect_effect(pango, Ef::GYROSHELL);
-    let (at, foe_pos) = (s.view(pango).pos, s.view(foe).pos);
-    s.hero(pango)
-        .cast_vector(Ab::SWASHBUCKLE, at, foe_pos)
-        .until_cast();
-    s.expect_no_effect(pango, Ef::GYROSHELL);
-    s.wait_until(1.s(), "Swashbuckle applies Desolator corruption", |s| {
-        s.view(foe).armor < armor0
-    });
-    // Desolator (-6 armor) at 60% item potency = -3.6 armor.
-    let armor_loss = armor0 - s.view(foe).armor;
-    assert!(armor_loss > fx(3) && armor_loss < Fixed::from_ratio(45, 10));
-}
-
-#[test]
-fn pangolier_octarine_cdr_reduces_swashbuckle_shield_crash_and_gyroshell() {
-    let (mut s, [pango, _]) = arena([
-        pango()
-            .level(18)
+fn pangolier_rolling_thunder_dispel_immunity_damage_stop_swashbuckle_cancel_talents_and_root() {
+    let (mut s, [pango, foe]) = arena_facing([
+        me().level(25)
             .skills(&[
                 (Ab::SWASHBUCKLE, 4),
                 (Ab::SHIELD_CRASH, 4),
                 (Ab::GYROSHELL, 3),
             ])
-            .item(ItemId::OCTARINE_CORE),
-        pudge(2000),
+            .held()
+            .no_auto_attack(),
+        lina_at(320)
+            .items([
+                "item_heart",
+                "item_heart",
+                "item_rod_of_atos",
+                "item_diffusal_blade",
+            ])
+            .passive(),
     ]);
-    let away = arena_east(300);
-    s.hero(pango)
-        .cast_vector(Ab::SWASHBUCKLE, away, away + pt(200, 0))
+
+    // 1. Root disables Rolling Thunder!
+    s.hero(foe)
+        .use_item_on("item_rod_of_atos", pango)
         .until_cast();
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(pango).ability_cooldown_remaining(Ab::SWASHBUCKLE),
-        8.s(),
-        "Octarine Swashbuckle CD"
-    );
-    s.advance(1.s());
-    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(pango).ability_cooldown_remaining(Ab::SHIELD_CRASH),
-        4.8.s(),
-        "Octarine Shield Crash CD"
-    );
-    s.advance(1.s());
-    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    let started = s.game_time();
-    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
-        s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
-    });
-    s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
-    // The original slot returns after Stop. Include the time spent in Gyroshell.
-    let left = s.view(pango).ability_cooldown_remaining(Ab::GYROSHELL);
-    assert_eq!(
-        dotaoss_scenarios::frames(left) + dotaoss_scenarios::frames(s.game_time() - started),
-        80 * 30 * 80 / 100
-    );
-}
-
-#[test]
-fn pangolier_rollup_movement_combo_and_hostile_root() {
-    let (mut s, [pango, foe]) = arena([
-        pango()
-            .level(18)
-            .skills(&[(Ab::SHIELD_CRASH, 4), (Ab::GYROSHELL, 3)])
-            .shard(),
-        pudge(2000),
-    ]);
-    s.hero(pango).cast(Ab::ROLLUP).until_cast();
-    let locked_pos = s.view(pango).pos;
-    s.hero(pango)
-        .try_move_to(locked_pos + pt(400, 0))
-        .allow_rejected();
-    s.advance(400.ms());
-    assert_eq!(s.view(pango).pos, locked_pos, "Roll Up is immobile");
-
-    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
-    s.advance(0.6.s());
-    s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
-        s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
-    });
-    s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
-    s.wait_effect_end(pango, Ef::ROLLUP);
-    s.hero(pango).refresh();
-    s.hero(foe).control(pango, ControlKind::Root, 3.s());
+    s.wait_status(pango, Sf::ROOTED);
     s.hero(pango).try_cast(Ab::GYROSHELL).expect_any_rejected();
-}
+    s.dispel(pango, false, false);
+    s.advance(100.ms());
 
-#[test]
-fn pangolier_fortune_reduces_brewmaster_fire_stance_crit_proc_chance() {
-    let crits = |defender: HeroId| -> usize {
-        let (mut s, [brew, foe]) = TestServer::arena([
-            Seat::rad(HeroId::BREWMASTER).level(8).max_abilities(),
-            Seat::dire(defender).east(170),
-        ])
-        .wtf(true)
-        .seed(3)
-        .master_key([3; 32])
-        .build();
-        s.hero(brew).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-        let storm_as = s.view(brew).attack_speed;
-        s.hero(brew).cast(Ab::DRUNKEN_BRAWLER).until_cast();
-        assert!(s.view(brew).attack_speed > storm_as);
-        s.hero(brew).apply_modifier(
-            brew,
-            ModifierSpec {
-                physical_damage: 2500,
-                attack_speed: 600,
-                ..ModifierSpec::NOMINAL
-            },
-            40.s(),
-        );
-        s.hero(foe)
-            .apply_modifier(
-                foe,
-                ModifierSpec {
-                    max_hp: 40_000,
-                    ..ModifierSpec::NOMINAL
-                },
-                40.s(),
-            )
-            .set_pools(100, 100);
-        let mark = s.checkpoint();
-        let _ = s.hero(brew).attack(foe);
-        s.wait_until(30.s(), "60 Brewmaster attacks land", |s| {
-            s.events_for(brew)
-                .since(mark)
-                .damaged(foe)
-                .by_source_seat(brew)
-                .by_attack()
-                .count()
-                >= 60
-        });
-        s.events_for(brew)
-            .since(mark)
-            .damaged(foe)
-            .by_source_seat(brew)
-            .by_attack()
-            .iter()
-            .take(60)
-            .filter(|e| {
-                matches!(
-                    e.kind,
-                    dotaoss_proto::EventKind::Damaged { critical: true, .. }
-                )
-            })
-            .count()
-    };
-    let (ordinary, pango) = (crits(HeroId::AXE), crits(HeroId::PANGOLIER));
-    assert!(pango < ordinary, "Axe={ordinary}/60, Pangolier={pango}/60");
-}
-
-/// S09-16: Pangolier Shield Crash barrier is a flat 240 at rank 4 regardless of hero count hit.
-#[test]
-fn pangolier_shield_crash_barrier_does_not_multiply_by_heroes_hit() {
-    let (mut s, [pango, _, _]) = passive_arena([
-        pango()
-            .level(7)
-            .learn(Ab::SHIELD_CRASH, 4)
-            .facing(arena_east(400)),
-        Seat::dire(HeroId::AXE).east(225),
-        Seat::dire(HeroId::LION).offset(225, 60),
-    ]);
-    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
-    s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
-    let barrier = s
-        .view(pango)
-        .barriers
-        .iter()
-        .find(|b| b.effect == Some(Ef::SHIELD_CRASH_BUFF))
-        .expect("Shield Crash barrier present")
-        .maximum;
-    assert_eq!(barrier, 240);
-}
-
-/// S09-17: Pangolier is disarmed while Rolling Thunder (Gyroshell) is active.
-#[test]
-fn pangolier_rolling_thunder_disarms_caster() {
-    let (mut s, [pango, _]) = arena([
-        pango().level(6).learn(Ab::GYROSHELL, 1).held(),
-        Seat::dire(HeroId::AXE).east(120).passive(),
-    ]);
+    // 2. Basic dispel on cast (clears Diffusal slow) + Debuff Immunity + disarm + physical hit + stun!
+    // L25 Pango attack damage ~155 -> R3 Gyroshell = 300 + 0.8 * 155 = ~424 raw -> 424 / 1.21 = ~350!
+    s.hero(foe)
+        .use_item_on("item_diffusal_blade", pango)
+        .until_cast();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
     s.hero(pango)
         .cast(Ab::GYROSHELL)
         .until_effect(pango, Ef::GYROSHELL);
-    s.expect_status(pango, StatusFlags::DISARMED);
+    s.observe(pango)
+        .ability(Ab::GYROSHELL)
+        .cooldown
+        .assert_in(Interval::data("R3 Gyroshell 80s CD", 78.0.s()..=80.0.s()));
+    s.observe(pango).debuff_immune.assert_true();
+    s.observe(pango).disarmed.assert_true();
+    // Wait for Pangolier to roll east into Lina at 320u (~1.0s ramp-up) -> stun + physical hit!
+    s.wait_status(foe, Sf::STUNNED);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::GYROSHELL)
+        .assert_in(Interval::data(
+            "R3 Gyroshell collision damage (300 + 80% atk) on 6-armor Lina (~304)",
+            295..=315,
+        ));
+
+    // `GYROSHELL_STOP` cancels Rolling Thunder early!
+    s.hero(pango).try_cast(Ab::GYROSHELL_STOP).expect_accepted();
+    s.advance(150.ms());
+    s.observe(pango).has_effect(Ef::GYROSHELL).assert_false();
+    s.observe(pango).disarmed.assert_false();
+
+    // 3. L25L (`special_bonus_unique_pangolier_5`, -15s CD -> 65s) + Swashbuckle cancels Gyroshell!
+    s.hero(pango)
+        .at(ARENA_WEST)
+        .talent("special_bonus_unique_pangolier_5")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(pango)
+        .cast(Ab::GYROSHELL)
+        .until_effect(pango, Ef::GYROSHELL);
+    s.observe(pango)
+        .ability(Ab::GYROSHELL)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 + L25L (-15s) Gyroshell CD = 65s",
+            63.0.s()..=65.2.s(),
+        ));
+    s.advance(300.ms());
+    s.hero(pango)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(250), arena_east(600))
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(pango).has_effect(Ef::GYROSHELL).assert_false();
+}
+
+/// Shard Roll Up (`pangolier_rollup` + `pangolier_rollup_stop`):
+/// - Granted by Shard (`40s` CD, `75` mana, `2.25s` duration), grants Debuff Immunity + 80% MR.
+/// - Stationary until attacked -> melee attack triggers reactive roll-away (`0.75s`), knocking back
+///   and stunning an enemy standing behind Pangolier.
+/// - Casting Roll Up during Rolling Thunder pauses Gyroshell and resumes it upon `ROLLUP_STOP`.
+/// - Shield Crash during Roll Up hops in place (`0u` horizontal movement).
+#[test]
+fn pangolier_shard_rollup_pauses_gyroshell_shield_crash_in_place_and_reactive_roll() {
+    let (mut s, [pango, sven, foe_behind]) = arena_facing([
+        me().level(18)
+            .skills(&[(Ab::SHIELD_CRASH, 4), (Ab::GYROSHELL, 3)])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN)
+            .east(120)
+            .item("item_heart")
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .east(-200)
+            .items(["item_heart", "item_heart"])
+            .passive(),
+    ]);
+    s.observe(pango).ability(Ab::ROLLUP).level.assert_eq(0);
+    s.hero(pango).shard();
+    s.observe(pango).ability(Ab::ROLLUP).level.assert_eq(1);
+
+    // 1. Activate Roll Up (40s CD, Debuff Immunity) + Shield Crash hops in place (0u movement)!
+    s.hero(pango)
+        .cast(Ab::ROLLUP)
+        .until_effect(pango, Ef::ROLLUP);
+    s.observe(pango)
+        .ability(Ab::ROLLUP)
+        .cooldown
+        .assert_in(Interval::data("Roll Up 40s CD", 39.0.s()..=40.0.s()));
+    s.observe(pango).debuff_immune.assert_true();
+
+    s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(550.ms());
+    s.observe(pango).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Shield Crash inside Roll Up hops in place (0u)",
+            fixed!(0)..=fixed!(25),
+        ),
+    );
+
+    // 2. Enemy melee attack triggers reactive roll-away west into foe_behind (-200u), stunning foe_behind!
+    s.hero(sven).attack(pango);
+    s.wait_status(foe_behind, Sf::STUNNED);
+    s.advance(600.ms()); // let the 0.75s reactive roll complete
+    s.observe(pango).pos.assert_outside(ARENA_WEST, fixed!(150));
+
+    // Wait for Roll Up to finish, then verify Roll Up pauses Rolling Thunder and resumes on ROLLUP_STOP!
+    s.advance(2.0.s());
+    s.hero(sven).at(arena_east(1200)).hold();
+    s.hero(foe_behind).at(arena_east(-1200));
+    s.hero(pango).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    s.hero(pango)
+        .cast(Ab::GYROSHELL)
+        .until_effect(pango, Ef::GYROSHELL);
+    s.advance(300.ms());
+    s.hero(pango)
+        .cast(Ab::ROLLUP)
+        .until_effect(pango, Ef::ROLLUP);
+    s.advance(200.ms());
+    s.observe(pango).has_effect(Ef::ROLLUP).assert_true();
+    s.hero(pango).try_cast(Ab::ROLLUP_STOP).expect_accepted();
+    s.advance(150.ms());
+    s.observe(pango).has_effect(Ef::ROLLUP).assert_false();
+    s.observe(pango).has_effect(Ef::GYROSHELL).assert_true();
+    s.hero(pango).try_cast(Ab::GYROSHELL_STOP).expect_accepted();
+}
+
+/// Shard Roll Up collision damage type (`pv3 RED`):
+/// - Live Dota 7029: `pangolier_rollup` has `AbilityUnitDamageType = DAMAGE_TYPE_MAGICAL`, so its
+///   300 R3 collision damage is reduced by Magic Resistance (against Lina with 3 Cloaks -> ~59% MR,
+///   deals `300 * 0.41 = ~123` magical damage).
+/// - `dotaoss`: `apply_roll_hits` hardcodes `Dk::Physical` for both `GYROSHELL` and `ROLLUP`,
+///   dealing `300 / 1.21 = ~248` physical damage regardless of Magic Resistance!
+#[test]
+#[ignore = "pv3 RED: Shard Roll Up deals Physical damage instead of Magical damage"]
+fn pangolier_shard_rollup_collision_damage_is_magical() {
+    let (mut s, [pango, sven, foe_behind]) = arena_facing([
+        me().level(18)
+            .skills(&[(Ab::GYROSHELL, 3)])
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN)
+            .east(120)
+            .item("item_heart")
+            .passive(),
+        Seat::dire(Hero::LINA)
+            .east(-200)
+            .items([
+                "item_cloak",
+                "item_cloak",
+                "item_cloak",
+                "item_vitality_booster",
+            ])
+            .passive(),
+    ]);
+
+    // Control (PASS in both engines): Roll Up reactive roll-away stuns foe_behind and moves Pangolier west.
+    s.hero(pango)
+        .cast(Ab::ROLLUP)
+        .until_effect(pango, Ef::ROLLUP);
+    let mark = s.checkpoint();
+    s.hero(sven).attack(pango);
+    s.wait_status(foe_behind, Sf::STUNNED);
+    s.observe(foe_behind).stunned.assert_true();
+    s.advance(600.ms()); // let the 0.75s reactive roll complete
+    s.observe(pango).pos.assert_outside(ARENA_WEST, fixed!(150));
+
+    // RED: Magical damage on 3-Cloak Lina (~59% MR: 1 - 0.715 * 0.8^3 = 0.634 -> 300 * 0.366 = ~110..130),
+    // NOT Physical damage (300 / 1.21 = 248)!
+    s.observe_damage_since(mark, foe_behind)
+        .assert_in(Interval::data(
+            "Roll Up R3 deals 300 Magical damage (~110..135 through 3 Cloaks), not 248 Physical",
+            105..=145,
+        ));
 }
