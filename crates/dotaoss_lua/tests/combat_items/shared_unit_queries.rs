@@ -24,13 +24,12 @@ fn unspent_points_count_one_shared_raze_rank_group() {
             index,
             b"function Think() assert(GetBot():GetAbilityPoints()==1) end",
         );
-        let issued = sessions[index]
-            .issue(dotaoss_client::IssuedOrder::hero(
-                dotaoss_proto::Order::Learn {
-                    slot: dotaoss_proto::AbilitySlot(0),
-                },
-            ))
-            .unwrap();
+        let issued = crate::support::issue(
+            &mut sessions[index],
+            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
+                slot: dotaoss_proto::AbilitySlot(0),
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(issued);
         for (session, stream) in sessions
@@ -151,11 +150,12 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
         .clone();
     let target = creep.id;
     support::face_toward(&mut local, 0, creep.pos);
-    let attack = sessions[0]
-        .issue(IssuedOrder::hero(Order::Attack {
+    let attack = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(target),
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[attack], &[]]).unwrap())
@@ -170,11 +170,12 @@ fn extrapolation_projects_the_received_nonzero_velocity() {
     use dotaoss_proto::{Order, Target, Vec2};
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let at = sessions[0].own_hero().unwrap().pos;
-    let order = sessions[0]
-        .issue(IssuedOrder::hero(Order::Move {
+    let order = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
             target: Target::Pos(at + Vec2::from_ints(1000, 0)),
-        }))
-        .unwrap();
+        }),
+    );
     for tick in 0..60 {
         let commands = if tick == 0 { vec![order] } else { Vec::new() };
         for (session, stream) in sessions

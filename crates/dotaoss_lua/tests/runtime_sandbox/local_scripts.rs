@@ -66,14 +66,15 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[index].issue(order).expect("order"))
+            .map(|&order| crate::support::issue(&mut sessions[index], order))
             .collect();
         sent += orders.len();
-        let opponent = sessions[1 - index]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let opponent = crate::support::issue(
+            &mut sessions[1 - index],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(Vec2::from_ints(9216, 9216)),
-            }))
-            .expect("opponent");
+            }),
+        );
         let mut by_seat = [Vec::new(), Vec::new()];
         by_seat[index] = orders;
         by_seat[1 - index].push(opponent);
@@ -176,9 +177,10 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             let outgoing: Vec<_> = setup
                 .into_iter()
                 .map(|cheat| {
-                    sessions[index]
-                        .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-                        .unwrap()
+                    crate::support::issue(
+                        &mut sessions[index],
+                        IssuedOrder::hero(Order::Cheat { cheat }),
+                    )
                 })
                 .collect();
             let mut commands = [Vec::new(), Vec::new()];
@@ -193,9 +195,10 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 ]
                 .into_iter()
                 .map(|cheat| {
-                    sessions[1 - index]
-                        .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-                        .unwrap()
+                    crate::support::issue(
+                        &mut sessions[1 - index],
+                        IssuedOrder::hero(Order::Cheat { cheat }),
+                    )
                 })
                 .collect();
             }
@@ -276,7 +279,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             let outgoing: Vec<_> = turn.bots[0]
                 .orders
                 .iter()
-                .map(|&order| sessions[index].issue(order).unwrap())
+                .map(|&order| crate::support::issue(&mut sessions[index], order))
                 .collect();
             let scripted = turn.statistics.as_ref().unwrap().api.iter().any(|api| {
                 api.calls > 0

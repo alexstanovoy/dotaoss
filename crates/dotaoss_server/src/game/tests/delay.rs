@@ -243,8 +243,20 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         .ingest_events(world.tick, &[], &mut ())
         .expect("opening tick");
 
+    let issue = |client: &mut ClientSession, order: IssuedOrder| {
+        let mut seat = client.seated().expect("seated");
+        let seen = seat.latest();
+        let mut outgoing = None;
+        seat.issue_unchecked(order, seen, |sent| {
+            outgoing = Some(*sent);
+            Ok::<_, core::convert::Infallible>(())
+        })
+        .expect("issue order");
+        outgoing.expect("enqueued")
+    };
+
     let move_order = IssuedOrder::hero(walk(1));
-    let out_move = client.issue(move_order).expect("issue move");
+    let out_move = issue(&mut client, move_order);
     assert_eq!(
         line.give(
             &world,
@@ -259,7 +271,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         slot: ItemSlot(0),
         target: Target::None,
     });
-    let out_use = client.issue(bad_use).expect("issue use");
+    let out_use = issue(&mut client, bad_use);
     assert_eq!(
         line.give(
             &world,
@@ -279,11 +291,12 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         .expect("ingest rejection");
     assert!(client.ledger().repeats(move_order));
 
-    let out_buy = client
-        .issue(IssuedOrder::hero(Order::Buy {
+    let out_buy = issue(
+        &mut client,
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::MANGO,
-        }))
-        .expect("issue buy");
+        }),
+    );
     assert_eq!(
         line.give(
             &world,
@@ -292,12 +305,13 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         ),
         Ok(())
     );
-    let out_cast = client
-        .issue(IssuedOrder::hero(Order::Cast {
+    let out_cast = issue(
+        &mut client,
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),
             target: Target::Pos(Vec2::from_ints(100, 100)),
-        }))
-        .expect("issue cast");
+        }),
+    );
     assert_eq!(
         line.give(
             &world,

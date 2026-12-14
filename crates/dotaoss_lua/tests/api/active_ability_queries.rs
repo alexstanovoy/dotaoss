@@ -99,11 +99,12 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
                 &mut Vec::new(),
             );
         }
-        let learn = sessions[caster]
-            .issue(IssuedOrder::hero(Order::Learn {
+        let learn = crate::support::issue(
+            &mut sessions[caster],
+            IssuedOrder::hero(Order::Learn {
                 slot: AbilitySlot(0),
-            }))
-            .expect("learn");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[caster].push(learn);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -120,12 +121,13 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             reader(Team::Dire, SlotId(1), caster),
         ];
         think(&mut readers, &sessions, false);
-        let cast = sessions[caster]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[caster],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(0),
                 target: Target::None,
-            }))
-            .expect("cast");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[caster].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -148,11 +150,12 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
                 &mut Vec::new(),
             );
         }
-        let stop = sessions[caster]
-            .issue(IssuedOrder::hero(Order::Move {
+        let stop = crate::support::issue(
+            &mut sessions[caster],
+            IssuedOrder::hero(Order::Move {
                 target: Target::None,
-            }))
-            .expect("cancel cast");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[caster].push(stop);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -192,7 +195,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             .map(|(batch, session)| {
                 batch
                     .iter()
-                    .map(|&order| session.issue(order).expect("query move"))
+                    .map(|&order| crate::support::issue(session, order))
                     .collect()
             })
             .collect();
@@ -409,11 +412,12 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|session| {
-                session
-                    .issue(IssuedOrder::hero(Order::Move {
+                crate::support::issue(
+                    session,
+                    IssuedOrder::hero(Order::Move {
                         target: Target::None,
-                    }))
-                    .expect("stand still")
+                    }),
+                )
             })
             .collect();
         step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
@@ -447,19 +451,21 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             sessions[caster].own_hero().expect("caster").abilities[5].id,
             ultimate
         );
-        let learn = sessions[caster]
-            .issue(IssuedOrder::hero(Order::Learn { slot: ability_slot }))
-            .expect("learn");
+        let learn = crate::support::issue(
+            &mut sessions[caster],
+            IssuedOrder::hero(Order::Learn { slot: ability_slot }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[caster].push(learn);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let observer = 1 - caster;
         let before_hp = sessions[caster].own_hero().expect("caster").hp;
-        let attack = sessions[observer]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let attack = crate::support::issue(
+            &mut sessions[observer],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Unit(victim),
-            }))
-            .expect("attack");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[observer].push(attack);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -475,12 +481,13 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             step(&mut local, &mut sessions, &[&[], &[]]);
         }
         assert!(sessions[caster].own_hero().expect("wounded caster").hp < before_hp);
-        let cast = sessions[caster]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[caster],
+            IssuedOrder::hero(Order::Cast {
                 slot: ability_slot,
                 target: Target::None,
-            }))
-            .expect("cast");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[caster].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -574,9 +581,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 target: Target::Pos(Vec2::from_ints(9218, 9316))
             })]
         );
-        let movement = sessions[observer]
-            .issue(turn.bots[0].orders[0])
-            .expect("query move");
+        let movement = crate::support::issue(&mut sessions[observer], turn.bots[0].orders[0]);
         let mut commands = [Vec::new(), Vec::new()];
         commands[observer].push(movement);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

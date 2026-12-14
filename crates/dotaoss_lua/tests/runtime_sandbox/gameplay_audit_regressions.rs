@@ -91,7 +91,7 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         let dire_orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[1].issue(order).expect("issue"))
+            .map(|&order| crate::support::issue(&mut sessions[1], order))
             .collect();
         step_all(&mut local, &mut sessions, &[&[], &dire_orders]);
         if sessions[1]
@@ -427,7 +427,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
     let outgoing: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&o| sessions[0].issue(o).expect("issue"))
+        .map(|&o| crate::support::issue(&mut sessions[0], o))
         .collect();
     step_all(&mut local, &mut sessions, &[&outgoing, &[], &[], &[]]);
     let courier = sessions[0].own_courier().expect("courier after buy");
@@ -545,12 +545,12 @@ fn solo_mid_native_fallback_is_active_for_non_sf_hero_pair() {
         let ro: Vec<_> = r_turn.bots[0]
             .orders
             .iter()
-            .map(|&o| sessions[0].issue(o).expect("r issue"))
+            .map(|&o| crate::support::issue(&mut sessions[0], o))
             .collect();
         let do_: Vec<_> = d_turn.bots[0]
             .orders
             .iter()
-            .map(|&o| sessions[1].issue(o).expect("d issue"))
+            .map(|&o| crate::support::issue(&mut sessions[1], o))
             .collect();
         step_all(&mut local, &mut sessions, &[&ro, &do_]);
     }
@@ -635,18 +635,20 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
     // Learn Meat Hook (slot 0) and cast it toward Axe.
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
-        }))
-        .expect("learn");
+        }),
+    );
     step_all(&mut local, &mut sessions, &[&[learn], &[]]);
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),
             target: Target::Pos(support::OPEN_MID + Vec2::from_ints(900, 0)),
-        }))
-        .expect("cast");
+        }),
+    );
     step_all(&mut local, &mut sessions, &[&[cast], &[]]);
 
     let mut found_hook = false;
@@ -913,12 +915,13 @@ fn power_treads_stat_uses_valve_cycle_order_str_int_agi() {
         let turn = lua.think(&sessions[0]).expect("think");
         support::assert_ran_clean(&turn);
         if phase < 3 {
-            let order = sessions[0]
-                .issue(IssuedOrder::hero(Order::Use {
+            let order = crate::support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Use {
                     slot: ItemSlot(0),
                     target: Target::None,
-                }))
-                .expect("toggle treads");
+                }),
+            );
             step_all(&mut local, &mut sessions, &[&[order], &[]]);
         }
     }
@@ -961,7 +964,7 @@ fn courier_secret_shop_transitions_report_going_then_at_secret_shop() {
     let orders: Vec<_> = errand.bots[0]
         .orders
         .iter()
-        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     step_all(&mut local, &mut sessions, &[&orders, &[]]);
     let trip = lua.think(&sessions[0]).expect("trip think");
@@ -1021,12 +1024,13 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
     // Radiant hero starts TP to Radiant Mid T1; Dire hero starts BoT to fogged Dire creep.
-    let tp_use = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let tp_use = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot::TOWN_PORTAL,
             target: Target::Pos(tower_pos),
-        }))
-        .expect("radiant tp");
+        }),
+    );
     let dire_bot_slot = sessions[1]
         .own_hero()
         .expect("dire hero")
@@ -1042,12 +1046,13 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
         .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
         .expect("dire fog creep")
         .id;
-    let dire_tp = sessions[1]
-        .issue(IssuedOrder::hero(Order::Use {
+    let dire_tp = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot(dire_bot_slot as u8),
             target: Target::Unit(dire_creep_id),
-        }))
-        .expect("dire bot tp");
+        }),
+    );
     step_all(&mut local, &mut sessions, &[&[tp_use], &[dire_tp]]);
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
@@ -1117,16 +1122,18 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
         .iter()
         .position(|ab| ab.id == AbilityId::POISON_ATTACK)
         .expect("poison slot");
-    let r_learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let r_learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(sf_frenzy_slot as u8),
-        }))
-        .expect("sf learn");
-    let d_learn = sessions[1]
-        .issue(IssuedOrder::hero(Order::Learn {
+        }),
+    );
+    let d_learn = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(viper_poison_slot as u8),
-        }))
-        .expect("viper learn");
+        }),
+    );
     step_all(&mut local, &mut sessions, &[&[r_learn], &[d_learn]]);
 
     let mut sf_bank = ModuleBank::new(Limits::DEFAULT);
@@ -1258,7 +1265,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
                 {
                     return_casts += 1;
                 }
-                all_orders[seat_idx].push(sessions[seat_idx].issue(issued).expect("issue"));
+                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1503,7 +1510,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
                 {
                     hero_structure_attacks += 1;
                 }
-                all_orders[seat_idx].push(sessions[seat_idx].issue(issued).expect("issue"));
+                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1574,7 +1581,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
             for &issued in &bot.orders {
-                all_orders[seat_idx].push(sessions[seat_idx].issue(issued).expect("issue"));
+                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =

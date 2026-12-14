@@ -46,12 +46,12 @@ impl Transport for LocalTransport {
                 {
                     return Ok(());
                 }
-                let order = self
-                    .opponent
-                    .issue(IssuedOrder::hero(Order::Attack {
+                let order = support::issue(
+                    &mut self.opponent,
+                    IssuedOrder::hero(Order::Attack {
                         target: Target::Pos(Vec2::from_ints(9216, 9216)),
-                    }))
-                    .expect("opponent");
+                    }),
+                );
                 let streams = self.local.step(&[&self.pending, &[order]]).expect("step");
                 self.pending.clear();
                 for (index, stream) in streams.into_iter().enumerate() {

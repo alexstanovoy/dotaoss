@@ -11,10 +11,15 @@
 //! fn stop(session: &mut ClientSession, out: &mut Vec<OutgoingOrder>)
 //!     -> Result<u32, SubmitError<()>> {
 //!     let mut seat = session.seated().map_err(SubmitError::Issue)?;
-//!     seat.issue(IssuedOrder::hero(Order::Move { target: Target::None }), |sent| {
-//!         out.push(*sent);
-//!         Ok(())
-//!     })
+//!     let seen = seat.latest();
+//!     seat.issue(
+//!         IssuedOrder::hero(Order::Move { target: Target::None }),
+//!         seen,
+//!         |sent| {
+//!             out.push(*sent);
+//!             Ok(())
+//!         },
+//!     )
 //! }
 //! ```
 //!
@@ -74,8 +79,6 @@ pub use tree_query::TreeQuery;
 pub use unit_queries::*;
 #[cfg(any(feature = "transport", feature = "web"))]
 mod source;
-#[cfg(any(feature = "transport", feature = "web"))]
-use dotaoss_wire::transport;
 pub use ability_read::*;
 pub use chat::*;
 #[cfg(feature = "replay")]
@@ -84,6 +87,8 @@ pub use dotaoss_replay::project::project_view_for_team;
 pub use dotaoss_replay::reader::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
 };
+#[cfg(any(feature = "transport", feature = "web"))]
+use dotaoss_wire::transport;
 /// The catalogue body underlying a received unit, before temporary stat changes.
 pub fn unit_definition(
     map: &dotaoss_core::MapDef,

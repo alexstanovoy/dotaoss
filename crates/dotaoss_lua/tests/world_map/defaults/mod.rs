@@ -160,7 +160,7 @@ fn default_retreat_supersedes_an_unlaunched_once_request() {
     let orders: Vec<_> = first.bots[0]
         .orders
         .iter()
-        .map(|&order| sessions[0].issue(order).expect("order"))
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     for tick in 0..9 {
         let sent = if tick == 0 { orders.as_slice() } else { &[] };
@@ -365,14 +365,15 @@ fn an_unoverridden_sf_bot_plays_to_match_end_through_ordinary_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
         sent += orders.len();
-        let opponent = sessions[1]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let opponent = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(Vec2::from_ints(9216, 9216)),
-            }))
-            .expect("opponent");
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&orders, &[opponent]]).expect("step"))

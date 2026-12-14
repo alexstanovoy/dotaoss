@@ -93,15 +93,16 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
         (ControlKind::Root, 14),
         (ControlKind::Disarm, 15),
     ] {
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Control {
                     target: Target::None,
                     control,
                     ticks: 3,
                 },
-            }))
-            .unwrap();
+            }),
+        );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(
             !streams[0]
@@ -140,15 +141,16 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
         } else {
             support::local(&[Team::Radiant, Team::Dire])
         };
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Control {
                     target: Target::None,
                     control: ControlKind::Silence,
                     ticks,
                 },
-            }))
-            .unwrap();
+            }),
+        );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(streams[0].iter().any(|message|matches!(message,dotaoss_proto::ServerMsg::OrderRejected {reason:got,..} if *got==reason)),"{streams:?}");
         assert_eq!(
@@ -173,22 +175,19 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
         },
     ]
     .into_iter()
-    .map(|cheat| {
-        sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-            .unwrap()
-    })
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
     .collect();
     step(&mut local, &mut sessions, &[commands, vec![]]);
     assert!(dotaoss_client::unit_state::is_silenced(
         sessions[0].own_hero().unwrap()
     ));
-    let use_item = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let use_item = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot(0),
             target: Target::None,
-        }))
-        .unwrap();
+        }),
+    );
     let streams = step(&mut local, &mut sessions, &[vec![use_item], vec![]]);
     assert!(
         !streams[0]
@@ -220,13 +219,12 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         );
         let mut commands = [vec![], vec![]];
         for index in 0..2 {
-            commands[index].push(
-                sessions[index]
-                    .issue(IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at },
-                    }))
-                    .unwrap(),
-            );
+            commands[index].push(crate::support::issue(
+                &mut sessions[index],
+                IssuedOrder::hero(Order::Cheat {
+                    cheat: Cheat::Teleport { at },
+                }),
+            ));
         }
         step(&mut local, &mut sessions, &commands);
         let enemy_id = seen_unit(&sessions[observer], enemy);
@@ -246,13 +244,12 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         ] {
             // The hero start is walkable. The raised fountain itself can reject a teleport.
             let at = dotaoss_core::hero_start_pos(session.map(), session.team());
-            commands.push(
-                session
-                    .issue(IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at },
-                    }))
-                    .unwrap(),
-            );
+            commands.push(crate::support::issue(
+                session,
+                IssuedOrder::hero(Order::Cheat {
+                    cheat: Cheat::Teleport { at },
+                }),
+            ));
         }
         step(&mut a, &mut sa, &ca);
         step(&mut b, &mut sb, &cb);
@@ -260,17 +257,16 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         assert!(sb[observer].current().unwrap().unit(enemy_id).is_none());
         let mut hidden = [vec![], vec![]];
         for control in [ControlKind::Silence, ControlKind::Root, ControlKind::Disarm] {
-            hidden[enemy].push(
-                sb[enemy]
-                    .issue(IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Control {
-                            target: Target::None,
-                            control,
-                            ticks: 300,
-                        },
-                    }))
-                    .unwrap(),
-            );
+            hidden[enemy].push(crate::support::issue(
+                &mut sb[enemy],
+                IssuedOrder::hero(Order::Cheat {
+                    cheat: Cheat::Control {
+                        target: Target::None,
+                        control,
+                        ticks: 300,
+                    },
+                }),
+            ));
         }
         step(&mut a, &mut sa, &[vec![], vec![]]);
         step(&mut b, &mut sb, &hidden);
@@ -294,20 +290,22 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
     use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, StatusFlags, Target};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let give = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let give = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Item {
                 item: ItemId::GHOST_SCEPTER,
             },
-        }))
-        .unwrap();
+        }),
+    );
     step(&mut local, &mut sessions, &[vec![give], vec![]]);
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot(0),
             target: Target::None,
-        }))
-        .unwrap();
+        }),
+    );
     step(&mut local, &mut sessions, &[vec![cast], vec![]]);
     let hero = local.hero_of(0).unwrap();
     assert!(local.world().attack_immune(hero));

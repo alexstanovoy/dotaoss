@@ -43,7 +43,7 @@ fn solo_mid_without_overrides_uses_the_native_stock_policy() {
         issued |= !orders.is_empty();
         let outgoing: Vec<_> = orders
             .into_iter()
-            .map(|o| sessions[0].issue(o).unwrap())
+            .map(|o| crate::support::issue(&mut sessions[0], o))
             .collect();
         let replies = game.step(&[&outgoing, &[]]).unwrap();
         for (session, stream) in sessions.iter_mut().zip(replies) {
@@ -119,7 +119,7 @@ fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
         let mut outgoing = vec![Vec::new(); 10];
         for (slot, order) in orders {
             let seat = usize::from(slot.0);
-            outgoing[seat].push(sessions[seat].issue(order).unwrap());
+            outgoing[seat].push(crate::support::issue(&mut sessions[seat], order));
         }
         let batches: Vec<_> = outgoing.iter().map(Vec::as_slice).collect();
         let streams = game.step(&batches).unwrap();

@@ -18,11 +18,12 @@ fn move_both(local: &mut LocalMatch, sessions: &mut [ClientSession], positions: 
         .iter_mut()
         .zip(positions)
         .map(|(session, position)| {
-            session
-                .issue(IssuedOrder::hero(Order::Move {
+            crate::support::issue(
+                session,
+                IssuedOrder::hero(Order::Move {
                     target: Target::Pos(position),
-                }))
-                .expect("move")
+                }),
+            )
         })
         .collect();
     let streams = local.step(&[&[orders[0]], &[orders[1]]]).expect("step");

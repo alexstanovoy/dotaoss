@@ -108,7 +108,7 @@ mod tests {
             target: Target::Pos(Vec2::from_ints(100, 0)),
         });
         assert_eq!(delivery(session, walk), Delivery::Send);
-        session.issue(walk).expect("issue");
+        crate::test_support::issue(session, walk);
         assert_eq!(delivery(session, walk), Delivery::Repeat);
         let hero = session.own_hero().expect("hero").id;
         // The hero dies: its body leaves the view and the seat's player has none.

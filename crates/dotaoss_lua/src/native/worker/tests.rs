@@ -385,7 +385,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         }
         let orders: Vec<_> = orders
             .into_iter()
-            .map(|order| sessions[0].issue(order).expect("order"))
+            .map(|order| crate::test_support::issue(&mut sessions[0], order))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {

@@ -603,7 +603,17 @@ mod tests {
             },
             queue: false,
         };
-        let sent = session.issue(explicit_tp).unwrap();
+        let mut sent = None;
+        {
+            let mut seat = session.seated().unwrap();
+            let seen = seat.latest();
+            seat.issue(explicit_tp, seen, |outgoing| {
+                sent = Some(*outgoing);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        }
+        let sent = sent.unwrap();
         assert_eq!(sent.unit, Some(hero.id));
         assert_eq!(sent.order, explicit_tp.order);
         assert_eq!(
@@ -639,7 +649,17 @@ mod tests {
             },
             queue: false,
         };
-        let swap = session.issue(explicit_swap).unwrap();
+        let mut swap = None;
+        {
+            let mut seat = session.seated().unwrap();
+            let seen = seat.latest();
+            seat.issue(explicit_swap, seen, |outgoing| {
+                swap = Some(*outgoing);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        }
+        let swap = swap.unwrap();
         assert_eq!(swap.unit, Some(hero.id));
         assert_eq!(session.own_hero().unwrap().items[0], None);
         assert_eq!(session.own_hero().unwrap().town_portal, Some(tp));

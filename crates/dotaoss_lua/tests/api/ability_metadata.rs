@@ -116,18 +116,17 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
             let mut outgoing: Vec<_> = turn.bots[0]
                 .orders
                 .iter()
-                .map(|&order| sessions[index].issue(order).expect("ordinary order"))
+                .map(|&order| crate::support::issue(&mut sessions[index], order))
                 .collect();
             if phase == 2 {
                 let position = sessions[index].own_hero().expect("hero").pos;
-                outgoing.push(
-                    sessions[index]
-                        .issue(IssuedOrder::hero(Order::Put {
-                            slot: ItemSlot(0),
-                            target: Target::Pos(position),
-                        }))
-                        .expect("drop"),
-                );
+                outgoing.push(crate::support::issue(
+                    &mut sessions[index],
+                    IssuedOrder::hero(Order::Put {
+                        slot: ItemSlot(0),
+                        target: Target::Pos(position),
+                    }),
+                ));
             }
             let mut by_seat = [Vec::new(), Vec::new()];
             by_seat[index] = outgoing;

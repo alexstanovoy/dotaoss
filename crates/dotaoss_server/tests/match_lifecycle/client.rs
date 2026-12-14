@@ -70,12 +70,19 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
     );
     net.send(&hello).expect("send first hello");
     spectator_scenery(&mut net, &mut seat);
-    let trees = seat.scenery().expect("real scenery was received").1.to_vec();
+    let trees = seat
+        .scenery()
+        .expect("real scenery was received")
+        .1
+        .to_vec();
     assert!(!trees.is_empty(), "real scenery was received");
     net = connect();
     net.send(&hello).expect("send reconnect hello");
     spectator_scenery(&mut net, &mut seat);
-    assert_eq!(seat.scenery().expect("repeated scenery").1, trees.as_slice());
+    assert_eq!(
+        seat.scenery().expect("repeated scenery").1,
+        trees.as_slice()
+    );
     let (mut driver, _) =
         crate::common::join_seat(&address, "driver", HeroId::SHADOW_FIEND, None).expect("a seat");
     let until = std::time::Instant::now() + crate::common::IO_GUARD;

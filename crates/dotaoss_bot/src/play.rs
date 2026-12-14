@@ -192,10 +192,17 @@ fn send_turn<T: Transport>(
             }
             Delivery::Repeat => continue,
         }
-        let outgoing = session
-            .issue(order)
+        let mut seat = session
+            .seated()
             .map_err(|error| io::Error::other(error.to_string()))?;
-        connection.transport.send(&outgoing.message())?;
+        let seen = seat.latest();
+        seat.issue(order, seen, |outgoing| {
+            connection.transport.send(&outgoing.message())
+        })
+        .map_err(|error| match error {
+            dotaoss_client::SubmitError::Enqueue(err) => err,
+            dotaoss_client::SubmitError::Issue(err) => io::Error::other(err.to_string()),
+        })?;
         result.orders_sent += 1;
     }
     if let Some(tick) = session.end_turn() {
@@ -250,10 +257,15 @@ fn stand(
         if session.ledger().repeats(order) {
             continue;
         }
-        let outgoing = session
-            .issue(order)
+        let mut seat = session
+            .seated()
             .map_err(|error| io::Error::other(error.to_string()))?;
-        transport.send(&outgoing.message())?;
+        let seen = seat.latest();
+        seat.issue(order, seen, |outgoing| transport.send(&outgoing.message()))
+            .map_err(|error| match error {
+                dotaoss_client::SubmitError::Enqueue(err) => err,
+                dotaoss_client::SubmitError::Issue(err) => io::Error::other(err.to_string()),
+            })?;
         result.orders_sent += 1;
     }
     Ok(())

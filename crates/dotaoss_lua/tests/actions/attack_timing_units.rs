@@ -59,13 +59,12 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         let mut orders: Vec<_> = first.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[index].issue(order).expect("query move"))
+            .map(|&order| crate::support::issue(&mut sessions[index], order))
             .collect();
-        orders.push(
-            sessions[index]
-                .issue(IssuedOrder::hero(Order::Buy { item: gloves }))
-                .expect("purchase"),
-        );
+        orders.push(crate::support::issue(
+            &mut sessions[index],
+            IssuedOrder::hero(Order::Buy { item: gloves }),
+        ));
         let mut by_seat = [Vec::new(), Vec::new()];
         by_seat[index] = orders;
         fold_step(&mut local, &mut sessions, &[&by_seat[0], &by_seat[1]]);
@@ -83,7 +82,7 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         let outgoing: Vec<_> = next.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[index].issue(order).expect("second query move"))
+            .map(|&order| crate::support::issue(&mut sessions[index], order))
             .collect();
         let mut by_seat = [Vec::new(), Vec::new()];
         by_seat[index] = outgoing;

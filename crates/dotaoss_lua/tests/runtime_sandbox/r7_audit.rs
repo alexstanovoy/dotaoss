@@ -127,19 +127,21 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 9 },
-        }))
-        .expect("level to 10");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    let learn_t1 = sessions[0]
-        .issue(IssuedOrder::hero(Order::LearnTalent {
+    let learn_t1 = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::LearnTalent {
             talent: TalentSlot(1),
-        }))
-        .expect("learn tier 1 right talent");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn_t1], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -157,40 +159,47 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     support::assert_ran_clean(&check10.think(&sessions[0]).expect("check lvl 10"));
 
     // Raise to level 30 and max all 4 abilities (15 ranks), all 8 talents, and 7 Attribute Bonus ranks.
-    let lvls30 = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls30 = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 20 },
-        }))
-        .expect("level to 30");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls30], &[]]);
     for _ in 0..4 {
         for slot in [0u8, 1, 2] {
-            let order = sessions[0]
-                .issue(IssuedOrder::hero(Order::Learn {
+            let order = crate::support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Learn {
                     slot: AbilitySlot(slot),
-                }))
-                .expect("learn basic");
+                }),
+            );
             support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
         }
     }
     for _ in 0..3 {
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Learn {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Learn {
                 slot: AbilitySlot(3),
-            }))
-            .expect("learn ult");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
     }
     for talent in [0u8, 2, 3, 4, 5, 6, 7] {
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::LearnTalent {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::LearnTalent {
                 talent: TalentSlot(talent),
-            }))
-            .expect("learn talent");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
     }
     for _ in 0..7 {
-        if let Ok(order) = sessions[0].issue(IssuedOrder::hero(Order::LearnAttributeBonus)) {
+        if let Ok(order) = support::try_issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::LearnAttributeBonus),
+        ) {
             let _ = local.step(&[&[order], &[]]);
             support::advance_sessions(&mut local, &mut sessions, 1);
         }
@@ -221,17 +230,19 @@ fn r7_level_ability_on_already_learned_or_locked_talent_emits_no_order() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 9 },
-        }))
-        .expect("level to 10");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
-    let learn_t1 = sessions[0]
-        .issue(IssuedOrder::hero(Order::LearnTalent {
+    let learn_t1 = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::LearnTalent {
             talent: TalentSlot(1),
-        }))
-        .expect("learn tier 1 right");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn_t1], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -285,13 +296,14 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("tusk setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
-    let setup1 = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup1 = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: enemy_at },
-        }))
-        .expect("axe tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -304,12 +316,13 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
         .expect("axe visible")
         .id;
     let snowball_slot = ability_slot_of(&sessions[0], AbilityId::SNOWBALL);
-    let cast_snowball = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_snowball = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: snowball_slot,
             target: Target::Unit(axe_id),
-        }))
-        .expect("cast snowball");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_snowball], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
@@ -327,12 +340,13 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
     support::assert_ran_clean(&windup_lua.think(&sessions[0]).expect("windup think"));
 
     let launch_slot = ability_slot_of(&sessions[0], AbilityId::LAUNCH_SNOWBALL);
-    let cast_launch = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_launch = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: launch_slot,
             target: Target::None,
-        }))
-        .expect("launch snowball");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_launch], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 6);
 
@@ -384,7 +398,7 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("snapfire setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -398,12 +412,13 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
         .expect("allied creep visible")
         .id;
     let gobble_slot = ability_slot_of(&sessions[0], AbilityId::GOBBLE_UP);
-    let cast_gobble = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_gobble = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: gobble_slot,
             target: Target::Unit(creep_id),
-        }))
-        .expect("cast gobble up");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_gobble], &[]]);
     // Gobble Up reaches 150 plus the creep's hull, measured from Snapfire's centre: the creeps
     // stand within it, or she would chase a marching creep she cannot catch. She swallows it
@@ -461,11 +476,12 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(2),
-        }))
-        .expect("learn bristleback");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -481,13 +497,14 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
     );
     support::assert_ran_clean(&noscep_lua.think(&sessions[0]).expect("no scepter think"));
 
-    let scepter = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let scepter = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Item {
                 item: item("item_ultimate_scepter"),
             },
-        }))
-        .expect("give scepter");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[scepter], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -571,7 +588,7 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("puck setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -588,12 +605,13 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
     );
     support::assert_ran_clean(&ready_lua.think(&sessions[0]).expect("puck ready think"));
 
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(1),
             target: Target::Pos(at + Vec2::from_ints(150, 0)),
-        }))
-        .expect("cast waning rift");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 6);
 
@@ -633,15 +651,16 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("sven setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
-    let setup1 = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup1 = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: at + Vec2::from_ints(250, 0),
             },
-        }))
-        .expect("axe tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -667,12 +686,13 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
         .find(|u| u.hero == Some(HeroId::AXE))
         .expect("axe visible")
         .id;
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),
             target: Target::Unit(axe_id),
-        }))
-        .expect("cast storm bolt");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 12);
 
@@ -745,11 +765,12 @@ fn r7_workshop_use_ability_on_unknown_tree_does_not_raise() {
         Vec::new(),
     );
     local.world_mut().seats[0].gold = 5000;
-    let buy = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::TANGO,
-        }))
-        .expect("buy tango");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -799,7 +820,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
         }),
     ]
     .into_iter()
-    .map(|o| sessions[1].issue(o).expect("kill sven"))
+    .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&[], &kill_sven, &[]]);
     for _ in 0..180 {
@@ -866,15 +887,16 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("rad setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
-    let setup_dire = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup_dire = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: at + Vec2::from_ints(200, 0),
             },
-        }))
-        .expect("dire setup");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&setup_rad, &[setup_dire]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
@@ -922,7 +944,7 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
             .orders
             .iter()
             .cloned()
-            .filter_map(|order| sessions[0].issue(order).ok())
+            .filter_map(|order| support::try_issue(&mut sessions[0], order).ok())
             .collect();
         support::step_accepted(&mut local, &mut sessions, &[&frames, &[]]);
     }
@@ -938,13 +960,14 @@ fn r7_action_delay_and_queue_delay_report_delay_type_and_hold_queued_actions() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let tp = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let tp = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: support::OPEN_MID,
             },
-        }))
-        .expect("tp lina");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
 
@@ -989,7 +1012,7 @@ fn r7_action_delay_and_queue_delay_report_delay_type_and_hold_queued_actions() {
             .orders
             .iter()
             .cloned()
-            .filter_map(|order| sessions[0].issue(order).ok())
+            .filter_map(|order| support::try_issue(&mut sessions[0], order).ok())
             .collect();
         support::step_accepted(&mut local, &mut sessions, &[&frames, &[]]);
     }
@@ -1018,7 +1041,7 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("setup bane"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
@@ -1063,7 +1086,7 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
             .orders
             .iter()
             .cloned()
-            .filter_map(|order| sessions[0].issue(order).ok())
+            .filter_map(|order| support::try_issue(&mut sessions[0], order).ok())
             .collect();
         support::step_accepted(&mut local, &mut sessions, &[&frames, &[]]);
     }
@@ -1082,11 +1105,12 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
     );
     local.world_mut().cheats = true;
     let at = support::OPEN_MID;
-    let setup_alch = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup_alch = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at },
-        }))
-        .expect("tp alch");
+        }),
+    );
     let setup_jak: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
@@ -1098,24 +1122,26 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[1].issue(o).expect("setup jak"))
+    .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&[setup_alch], &setup_jak]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let macro_slot = ability_slot_of(&sessions[1], AbilityId::MACROPYRE);
-    let learn_macro = sessions[1]
-        .issue(IssuedOrder::hero(Order::Learn { slot: macro_slot }))
-        .expect("learn macropyre");
+    let learn_macro = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Learn { slot: macro_slot }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[learn_macro]]);
     support::advance_sessions(&mut local, &mut sessions, 1);
 
-    let cast_macro = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_macro = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cast {
             slot: macro_slot,
             target: Target::Pos(at),
-        }))
-        .expect("cast macropyre");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[cast_macro]]);
     support::advance_sessions(&mut local, &mut sessions, 25);
 

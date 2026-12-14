@@ -36,11 +36,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, HeroId::AXE)], Vec::new());
     local.world_mut().cheats = true;
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 5 },
-        }))
-        .expect("level to 6");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
         .own_hero()
@@ -49,9 +50,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
         .len()
         .min(10);
     for s in 0..n_abs {
-        if let Ok(order) = sessions[0].issue(IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(s as u8),
-        })) {
+        if let Ok(order) = support::try_issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot(s as u8),
+            }),
+        ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
             for (sess, st) in sessions.iter_mut().zip(streams) {
                 support::fold(sess, st);
@@ -585,11 +589,12 @@ fn r8_item_get_behavior_does_not_set_spurious_item_bit_256() {
     let setup: Vec<_> = ["item_sheepstick", "item_black_king_bar", "item_armlet"]
         .into_iter()
         .map(|name| {
-            sessions[0]
-                .issue(IssuedOrder::hero(Order::Cheat {
+            crate::support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Cheat {
                     cheat: Cheat::Item { item: item(name) },
-                }))
-                .expect("give item")
+                }),
+            )
         })
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
@@ -624,11 +629,12 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let refresh = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let refresh = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Refresh,
-        }))
-        .expect("refresh tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
         .current()
@@ -638,12 +644,13 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
         .find(|u| u.team == Team::Radiant && u.kind == dotaoss_proto::UnitKind::Tower)
         .expect("radiant tower")
         .pos;
-    let cast_tp = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let cast_tp = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: dotaoss_proto::ItemSlot::TOWN_PORTAL,
             target: Target::Pos(t1_pos),
-        }))
-        .expect("use tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
@@ -672,13 +679,14 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let give_armlet = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let give_armlet = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Item {
                 item: item("item_armlet"),
             },
-        }))
-        .expect("give armlet");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[give_armlet], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -689,12 +697,13 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
         .iter()
         .position(|s| s.is_some_and(|i| i.id == item("item_armlet")))
         .expect("armlet slot");
-    let toggle_on = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let toggle_on = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: dotaoss_proto::ItemSlot(armlet_slot as u8),
             target: Target::None,
-        }))
-        .expect("toggle armlet");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[toggle_on], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
 
@@ -862,11 +871,12 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let refresh = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let refresh = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Refresh,
-        }))
-        .expect("refresh tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
         .current()
@@ -876,12 +886,13 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
         .find(|u| u.team == Team::Radiant && u.kind == dotaoss_proto::UnitKind::Tower)
         .expect("radiant tower")
         .pos;
-    let cast_tp = sessions[0]
-        .issue(IssuedOrder::hero(Order::Use {
+    let cast_tp = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
             slot: dotaoss_proto::ItemSlot::TOWN_PORTAL,
             target: Target::Pos(t1_pos),
-        }))
-        .expect("use tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
@@ -1038,7 +1049,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[1].issue(o).expect("kill sven"))
+    .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&[], &kill_sven, &[]]);
     for _ in 0..180 {
@@ -1131,11 +1142,12 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
     );
     local.world_mut().cheats = true;
     let at = support::OPEN_MID;
-    let setup0 = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup0 = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at },
-        }))
-        .expect("tp alch");
+        }),
+    );
     let setup1: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
@@ -1147,41 +1159,46 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[1].issue(o).expect("setup disruptor"))
+    .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
-    let setup2 = sessions[2]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let setup2 = crate::support::issue(
+        &mut sessions[2],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 120),
             },
-        }))
-        .expect("tp sniper");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[setup0], &setup1, &[setup2]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let storm_slot = ability_slot_of(&sessions[1], AbilityId::STATIC_STORM);
     let shrap_slot = ability_slot_of(&sessions[2], AbilityId::SHRAPNEL);
-    let learn1 = sessions[1]
-        .issue(IssuedOrder::hero(Order::Learn { slot: storm_slot }))
-        .expect("learn static storm");
-    let learn2 = sessions[2]
-        .issue(IssuedOrder::hero(Order::Learn { slot: shrap_slot }))
-        .expect("learn shrapnel");
+    let learn1 = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Learn { slot: storm_slot }),
+    );
+    let learn2 = crate::support::issue(
+        &mut sessions[2],
+        IssuedOrder::hero(Order::Learn { slot: shrap_slot }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[learn1], &[learn2]]);
     support::advance_sessions(&mut local, &mut sessions, 1);
 
-    let cast1 = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast1 = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cast {
             slot: storm_slot,
             target: Target::Pos(at),
-        }))
-        .expect("cast static storm");
-    let cast2 = sessions[2]
-        .issue(IssuedOrder::hero(Order::Cast {
+        }),
+    );
+    let cast2 = crate::support::issue(
+        &mut sessions[2],
+        IssuedOrder::hero(Order::Cast {
             slot: shrap_slot,
             target: Target::Pos(at + Vec2::from_ints(80, 0)),
-        }))
-        .expect("cast shrapnel");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[cast1], &[cast2]]);
     support::advance_sessions(&mut local, &mut sessions, 45);
 
@@ -1217,22 +1234,24 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     // queue (NumQueuedActions() >= 1), whereas DotaOSS bypasses BotActions leaving queue == 0.
     let (mut local, mut sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], DOTA_ID);
     local.world_mut().cheats = true;
-    let start = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let start = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::StartGame,
-        }))
-        .expect("start game");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[start], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
     let rune_pos = local.world().map.rune_spots[2].at;
-    let tp = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let tp = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: rune_pos + Vec2::from_ints(300, 0),
             },
-        }))
-        .expect("tp near bounty rune");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 

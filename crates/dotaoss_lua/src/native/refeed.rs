@@ -275,7 +275,10 @@ impl Refeed {
             .flat_map(|bot| &bot.orders)
         {
             if super::delivery(session, issued) == super::Delivery::Send {
-                session.issue(issued).map_err(failed)?;
+                let mut seat = session.seated().map_err(failed)?;
+                let seen = seat.latest();
+                seat.issue_unchecked(issued, seen, |_| Ok::<_, core::convert::Infallible>(()))
+                    .map_err(failed)?;
             }
         }
         orders(tick, &turn);

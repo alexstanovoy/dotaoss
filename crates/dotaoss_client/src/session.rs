@@ -9,7 +9,7 @@
 mod activity;
 mod confirmations;
 mod submit;
-pub use submit::{IssueError, ReadySeat, SubmitError};
+pub use submit::{IssueError, MAX_SEEN_LAG, ReadySeat, SubmitError};
 #[cfg(test)]
 mod contracts;
 mod damage;
@@ -34,8 +34,9 @@ use std::sync::Arc;
 
 use dotaoss_core::{MapDef, map_of};
 use dotaoss_proto::{
-    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, OutgoingOrder,
-    PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView, WorldView,
+    AbortReason, Body, EntityId, EventKind, Heard, HeroId, LobbySlot, MAX_SEATS, MatchInfo,
+    MatchStats, OutgoingOrder, PlayerView, RejectReason, Role, SeatIdentity, ServerMsg, SlotId,
+    Talents, Team, TickMode, UnitView, WorldView,
 };
 
 pub use error::{IngestError, SessionError};
@@ -224,6 +225,7 @@ pub struct ClientSession {
     ended: Option<SessionEnd>,
     scan: scan::ScanFacts,
     neutral: neutral::NeutralCrafting,
+    seat_identities: [Option<SeatIdentity>; MAX_SEATS],
 }
 
 impl ClientSession {
@@ -292,6 +294,7 @@ impl ClientSession {
             ended: None,
             scan: scan::ScanFacts::default(),
             neutral: neutral::NeutralCrafting::default(),
+            seat_identities: [const { None }; MAX_SEATS],
         }
     }
 
@@ -357,10 +360,12 @@ impl ClientSession {
                 ..
             } => {
                 validate::lobby(slots, heroes, pick)?;
+                self.sync_lobby_identities(slots);
                 Ok(Ingested::Passed(Box::new(msg)))
             }
             ServerMsg::SeatIdentity(ref identity) => {
                 validate::seat_identity(&self.statics, identity)?;
+                self.record_seat_identity(identity.clone());
                 Ok(Ingested::Passed(Box::new(msg)))
             }
             ServerMsg::ParticipantLeft { slot, .. } => {
@@ -501,7 +506,53 @@ impl ClientSession {
             .into_iter()
             .filter(|order| crate::orders::body_alive(self, order.unit))
             .collect();
-        live.into_iter().map(|order| self.issue(order)).collect()
+        let seen = self.tick().ok_or(SessionError::NoSnapshot)?;
+        live.into_iter()
+            .map(|order| {
+                let sent = self
+                    .prepare(order, seen)
+                    .ok_or(SessionError::SequenceExhausted)?;
+                self.commit(sent, order)
+                    .map_err(|_| SessionError::SequenceExhausted)?;
+                Ok(sent)
+            })
+            .collect()
+    }
+
+    /// Last announced public identity for `seat` (from `ServerMsg::SeatIdentity` or
+    /// `ServerMsg::LobbyState`), if known.
+    pub fn seat_identity(&self, seat: SlotId) -> Option<&SeatIdentity> {
+        self.seat_identities
+            .get(usize::from(seat.0))
+            .and_then(Option::as_ref)
+    }
+
+    pub(crate) fn record_seat_identity(&mut self, identity: SeatIdentity) {
+        if let Some(entry) = self.seat_identities.get_mut(usize::from(identity.slot.0)) {
+            *entry = Some(identity);
+        }
+    }
+
+    fn sync_lobby_identities(&mut self, slots: &[LobbySlot]) {
+        for slot in slots {
+            if slot.name.is_empty() || self.statics.pick(slot.slot).is_none() {
+                continue;
+            }
+            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
+                continue;
+            };
+            let bot = slot.role == Some(Role::Bot);
+            let version = entry
+                .as_ref()
+                .filter(|prev| prev.name == slot.name && prev.bot == bot)
+                .and_then(|prev| prev.version.clone());
+            *entry = Some(SeatIdentity {
+                slot: slot.slot,
+                name: slot.name.clone(),
+                bot,
+                version,
+            });
+        }
     }
 
     /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
@@ -724,17 +775,6 @@ impl ClientSession {
             self.own_player().and_then(|player| player.unit),
             self.own_courier().map(|unit| unit.id),
         ]
-    }
-
-    /// Numbers and records an order for a caller that owns admission and delivery.
-    /// Use [`Self::seated`] for checked, fallible submission.
-    pub fn issue(&mut self, order: IssuedOrder) -> Result<OutgoingOrder, SessionError> {
-        let seen = self.tick().ok_or(SessionError::NoSnapshot)?;
-        let sent = self
-            .prepare(order, seen)
-            .ok_or(SessionError::SequenceExhausted)?;
-        self.commit(sent, order);
-        Ok(sent)
     }
 
     /// Under [`AckPolicy::AfterTurn`], the tick to acknowledge now that the
@@ -1531,11 +1571,18 @@ pub(crate) mod tests {
             .ingest_snapshot(view_at(1, vec![hero.clone()]), &mut ())
             .unwrap();
         session.ingest_events(1, &[], &mut ()).unwrap();
-        session
-            .issue(IssuedOrder::hero(Order::Move {
-                target: Target::None,
-            }))
+        {
+            let mut seat = session.seated().unwrap();
+            let seen = seat.latest();
+            seat.issue(
+                IssuedOrder::hero(Order::Move {
+                    target: Target::None,
+                }),
+                seen,
+                |_| Ok::<_, ()>(()),
+            )
             .unwrap();
+        }
         let before = session.clone();
         let mut next = view_at(2, vec![hero]);
         next.order_delays.push(dotaoss_proto::OrderDelayView {
@@ -1636,21 +1683,32 @@ pub(crate) mod tests {
         let mv = Order::Move {
             target: Target::Pos(Vec2::from_ints(700, 700)),
         };
-        session.issue(IssuedOrder::hero(mv)).expect("hero move");
-        session
-            .issue(IssuedOrder {
-                unit: Some(live_summon.id),
-                order: mv,
-                queue: false,
-            })
+        {
+            let mut seat = session.seated().expect("seated");
+            let seen = seat.latest();
+            seat.issue(IssuedOrder::hero(mv), seen, |_| Ok::<_, ()>(()))
+                .expect("hero move");
+            seat.issue(
+                IssuedOrder {
+                    unit: Some(live_summon.id),
+                    order: mv,
+                    queue: false,
+                },
+                seen,
+                |_| Ok::<_, ()>(()),
+            )
             .expect("live summon move");
-        session
-            .issue(IssuedOrder {
-                unit: Some(doomed_summon.id),
-                order: mv,
-                queue: false,
-            })
+            seat.issue(
+                IssuedOrder {
+                    unit: Some(doomed_summon.id),
+                    order: mv,
+                    queue: false,
+                },
+                seen,
+                |_| Ok::<_, ()>(()),
+            )
             .expect("doomed summon move");
+        }
         session
             .ingest_snapshot(view_at(2, vec![hero, live_summon.clone()]), &mut ())
             .expect("snap 2 without doomed summon");

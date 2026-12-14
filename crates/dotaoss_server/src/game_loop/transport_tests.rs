@@ -358,7 +358,16 @@ impl Bot {
                         let order = IssuedOrder::hero(Order::Attack {
                             target: Target::Pos(enemy),
                         });
-                        Some(session.issue(order).unwrap().message())
+                        let mut ready = session.seated().unwrap();
+                        let seen = ready.latest();
+                        let mut outgoing = None;
+                        ready
+                            .issue(order, seen, |sent| {
+                                outgoing = Some(sent.message());
+                                Ok::<_, core::convert::Infallible>(())
+                            })
+                            .unwrap();
+                        outgoing
                     }
                     Ingested::Over { winner, .. } => {
                         self.outcome = Some(winner);

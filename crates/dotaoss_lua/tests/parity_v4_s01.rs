@@ -58,19 +58,21 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
         .iter()
         .position(|ab| ab.id == AbilityId::SACRED_ARROW)
         .expect("fixture: Sacred Arrow slot");
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(u8::try_from(arrow_slot).expect("fixture: ability slot")),
-        }))
-        .expect("fixture: learn order");
+        }),
+    );
     step(&mut local, &mut sessions, &[&[learn], &[]]);
 
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(u8::try_from(arrow_slot).expect("fixture: ability slot")),
             target: Target::Pos(support::OPEN_MID + Vec2::from_ints(1200, 0)),
-        }))
-        .expect("fixture: cast order");
+        }),
+    );
     step(&mut local, &mut sessions, &[&[cast], &[]]);
 
     let mut found_arrow = false;

@@ -521,11 +521,12 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let tree = sessions[0].statics().trees()[0];
-        let command = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let command = crate::test_support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Teleport { at: tree },
-            }))
-            .unwrap();
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[command], &[]]).unwrap())
@@ -686,14 +687,15 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let position = sessions[0].own_hero().unwrap().pos;
-    let command = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Cheat {
+    let command = crate::test_support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Cheat {
             cheat: dotaoss_proto::Cheat::CreateCreeps {
                 enemy: false,
                 at: position,
             },
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[command], &[]]).unwrap())

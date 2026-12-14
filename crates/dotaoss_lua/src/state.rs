@@ -711,9 +711,10 @@ mod tests {
     fn the_opposing_snapshot_never_captures_private_inventory_or_gold() {
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let item = dotaoss_core::item_by_key("item_branches").expect("item");
-        let buy = sessions[0]
-            .issue(IssuedOrder::hero(dotaoss_proto::Order::Buy { item }))
-            .expect("buy");
+        let buy = crate::test_support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(dotaoss_proto::Order::Buy { item }),
+        );
         let streams = local.step(&[&[buy], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);
@@ -753,16 +754,18 @@ mod tests {
         let mut last_seen = None;
         let mut hidden_ticks = 0;
         for _ in 0..2000 {
-            let radiant = sessions[0]
-                .issue(IssuedOrder::hero(Order::Move {
+            let radiant = crate::test_support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Move {
                     target: Target::Pos(if last_seen.is_some() { home } else { middle }),
-                }))
-                .expect("radiant order");
-            let dire = sessions[1]
-                .issue(IssuedOrder::hero(Order::Move {
+                }),
+            );
+            let dire = crate::test_support::issue(
+                &mut sessions[1],
+                IssuedOrder::hero(Order::Move {
                     target: Target::Pos(middle),
-                }))
-                .expect("dire order");
+                }),
+            );
             let streams = local.step(&[&[radiant], &[dire]]).expect("step");
             for (session, stream) in sessions.iter_mut().zip(streams) {
                 support::fold(session, stream);

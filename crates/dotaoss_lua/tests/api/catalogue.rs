@@ -15,13 +15,12 @@ static OPENING: LazyLock<ClientSession> = LazyLock::new(|| {
 /// The Radiant seat after buying one Healing Salve, the item slot each item case rewrites.
 static STOCKED: LazyLock<ClientSession> = LazyLock::new(|| {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let buy = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(
-            dotaoss_proto::Order::Buy {
-                item: dotaoss_proto::ItemId::HEALING_SALVE,
-            },
-        ))
-        .expect("fixture purchase");
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
+            item: dotaoss_proto::ItemId::HEALING_SALVE,
+        }),
+    );
     let streams = local.step(&[&[buy], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);

@@ -318,7 +318,7 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
         },
     ]
     .into_iter()
-    .map(|order| sessions[0].issue(IssuedOrder::hero(order)).expect("setup"))
+    .map(|order| crate::support::issue(&mut sessions[0], IssuedOrder::hero(order)))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -348,21 +348,23 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|order| sessions[0].issue(*order).expect("issue lock"))
+        .map(|order| crate::support::issue(&mut sessions[0], *order))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    let buy_more_tango = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let buy_more_tango = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::TANGO,
-        }))
-        .expect("buy second tango");
-    let buy_more_mango = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+        }),
+    );
+    let buy_more_mango = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::MANGO,
-        }))
-        .expect("buy second mango");
+        }),
+    );
     support::step_accepted(
         &mut local,
         &mut sessions,
@@ -399,19 +401,21 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     );
     local.world_mut().cheats = true;
     local.world_mut().seats[0].gold = 5000;
-    let buy = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::BOOTS,
-        }))
-        .expect("buy boots");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
-    let away = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let away = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: support::OPEN_MID,
             },
-        }))
-        .expect("teleport mid");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -434,7 +438,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
         let issued: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|order| sessions[0].issue(*order).expect("issue sell"))
+            .map(|order| crate::support::issue(&mut sessions[0], *order))
             .collect();
         support::step_accepted(local, sessions, &[&issued, &[]]);
         support::advance_sessions(local, sessions, 2);
@@ -459,11 +463,12 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     );
 
     let fountain = dotaoss_core::fountain_pos(local.world().map, Team::Radiant);
-    let home = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let home = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: fountain },
-        }))
-        .expect("teleport home");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
     assert_eq!(

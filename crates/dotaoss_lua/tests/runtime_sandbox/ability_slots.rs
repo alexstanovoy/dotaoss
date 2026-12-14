@@ -603,16 +603,18 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         local.world_mut().cheats = true;
         local.world_mut().seats[0].gold = 10_000;
         let shard = dotaoss_core::item_by_key("item_aghanims_shard").unwrap();
-        let start = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let start = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::StartGame,
-            }))
-            .expect("start");
-        let time = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+            }),
+        );
+        let time = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::SetGameTime { seconds: 1000 },
-            }))
-            .expect("set game time");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -631,9 +633,10 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
         };
         check_hidden(&sessions, true);
-        let buy = sessions[0]
-            .issue(IssuedOrder::hero(Order::Buy { item: shard }))
-            .expect("buy shard");
+        let buy = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Buy { item: shard }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
         check_hidden(&sessions, false);
@@ -664,20 +667,22 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
         };
         check_hidden(&sessions, true);
-        let buy = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let buy = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Item {
                     item: dotaoss_core::SCEPTER_ITEM,
                 },
-            }))
-            .expect("give scepter");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
         check_hidden(&sessions, false);
 
-        let sell = sessions[0]
-            .issue(IssuedOrder::hero(Order::Sell { slot: ItemSlot(0) }))
-            .expect("sell scepter");
+        let sell = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Sell { slot: ItemSlot(0) }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[sell], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
         check_hidden(&sessions, true);
@@ -693,11 +698,12 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             Vec::new(),
         );
         local.world_mut().cheats = true;
-        let learn = sessions[0]
-            .issue(IssuedOrder::hero(Order::Learn {
+        let learn = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Learn {
                 slot: AbilitySlot(1),
-            }))
-            .expect("learn concoction");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -721,12 +727,13 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         };
         check(&sessions, false, true);
 
-        let cast = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(1),
                 target: Target::None,
-            }))
-            .expect("cast concoction");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 4);
         check(&sessions, true, false);
@@ -771,12 +778,13 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             .iter()
             .position(|a| a.id == dotaoss_proto::AbilityId::SWITCH_DISCIPLINE)
             .expect("switch discipline") as u8;
-        let cast = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(switch_slot),
                 target: Target::None,
-            }))
-            .expect("switch stance");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 3);
         check(&sessions, true, false);
@@ -792,23 +800,26 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             Vec::new(),
         );
         local.world_mut().cheats = true;
-        let lvl = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let lvl = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Levels { count: 10 },
-            }))
-            .expect("levels");
-        let max = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+            }),
+        );
+        let max = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::MaxAbilities,
-            }))
-            .expect("max");
-        let scepter = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat {
+            }),
+        );
+        let scepter = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Item {
                     item: dotaoss_core::SCEPTER_ITEM,
                 },
-            }))
-            .expect("scepter");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -843,12 +854,13 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             .iter()
             .position(|a| a.id == dotaoss_proto::AbilityId::FREEZING_FIELD)
             .expect("ff slot") as u8;
-        let cast = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(ff_slot),
                 target: Target::None,
-            }))
-            .expect("cast ff");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 5);
         check(&sessions, true, false);
@@ -866,12 +878,13 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             .iter()
             .position(|a| a.id == dotaoss_proto::AbilityId::FREEZING_FIELD_STOP)
             .expect("stop slot") as u8;
-        let cancel = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cancel = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(stop_slot),
                 target: Target::None,
-            }))
-            .expect("stop ff");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[cancel], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
         check(&sessions, false, true);

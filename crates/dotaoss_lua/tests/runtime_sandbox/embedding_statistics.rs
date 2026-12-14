@@ -79,7 +79,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
         let outgoing = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect::<Vec<_>>();
         let streams = local.step(&[&outgoing, &[]]).unwrap();
         for msg in &streams[0] {
@@ -367,7 +367,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
         let outgoing: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| session.issue(issued).unwrap())
+            .map(|&issued| crate::support::issue(&mut session, issued))
             .collect();
         let streams = local.step(&[&outgoing, &[]]).unwrap();
         refusals += streams[0]

@@ -283,13 +283,16 @@ fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     assert_eq!(quote(&observer, item), None);
     seat.ingest_snapshot(view.clone(), &mut ()).unwrap();
     let first = quote(&seat, item).unwrap();
-    assert_eq!(
-        first.gold,
-        whole_price(item).unwrap() - whole_price(ItemId::BOOTS).unwrap()
-    );
+    let expected_first =
+        u32::try_from(whole_price(item).unwrap() - whole_price(ItemId::BOOTS).unwrap()).unwrap();
+    assert_eq!(first.gold, expected_first);
+    assert_eq!(first.recipe_gold, expected_first);
     assert!(!first.parts.contains(&ItemId::BOOTS));
     assert!(first.access.base);
     assert!(!first.access.secret);
+    assert_eq!(first.availability, PurchaseAvailability::Available);
+    assert!(!first.owned);
+    assert!(quote(&seat, ItemId::BOOTS).unwrap().owned);
     assert_eq!(quote(&seat, ItemId(u16::MAX)), None);
 
     seat.ingest_events(view.tick, &[], &mut ()).unwrap();
@@ -298,7 +301,10 @@ fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     view.units[0].pos = Vec2::from_ints(5000, 5000);
     seat.ingest_snapshot(view, &mut ()).unwrap();
     let next = quote(&seat, item).unwrap();
-    assert_eq!(next.gold, whole_price(item).unwrap());
+    let expected_next = u32::try_from(whole_price(item).unwrap()).unwrap();
+    assert_eq!(next.gold, expected_next);
+    assert_eq!(next.recipe_gold, expected_next);
     assert!(next.parts.contains(&ItemId::BOOTS));
     assert!(!next.access.base);
+    assert!(!next.owned);
 }

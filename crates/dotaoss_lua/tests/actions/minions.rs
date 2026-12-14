@@ -68,7 +68,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
         turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("ordinary order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect::<Vec<_>>(),
     );
     for _ in 0..30 {
@@ -209,7 +209,7 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
         .orders
         .iter()
         .filter(|order| order.unit == Some(summon))
-        .map(|&order| sessions[0].issue(order).expect("ordinary order"))
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     let streams = local.step(&[&issued, &[]]).expect("step");
     assert!(

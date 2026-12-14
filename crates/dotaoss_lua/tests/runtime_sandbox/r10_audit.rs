@@ -18,11 +18,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     local.world_mut().cheats = true;
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 5 },
-        }))
-        .expect("level to 6");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
         .own_hero()
@@ -31,9 +32,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
         .len()
         .min(10);
     for s in 0..n_abs {
-        if let Ok(order) = sessions[0].issue(IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(s as u8),
-        })) {
+        if let Ok(order) = support::try_issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot(s as u8),
+            }),
+        ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
             for (sess, st) in sessions.iter_mut().zip(streams) {
                 support::fold(sess, st);

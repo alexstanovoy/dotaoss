@@ -43,7 +43,7 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -160,7 +160,7 @@ fn visible_queries_and_casts_use_the_filtered_session_and_real_order_path() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -234,7 +234,7 @@ fn innate_ability_lookup_is_stable_and_never_creates_a_cast_or_learning_slot() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -303,7 +303,7 @@ fn valve_lane_and_tower_ids_select_the_corresponding_core_locations() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -360,7 +360,7 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -477,7 +477,7 @@ fn learned_spells_contribute_to_estimates_and_availability_excludes_cooldowns() 
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {

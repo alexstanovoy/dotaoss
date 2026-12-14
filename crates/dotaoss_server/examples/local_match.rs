@@ -121,8 +121,18 @@ fn main() {
             let order = IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(middle),
             });
-            let due = view.tick <= 1 || view.tick % 600 == 1;
-            let sent = due.then(|| session.issue(order).expect("a snapshot was seen"));
+            let due = (view.tick <= 1 || view.tick % 600 == 1) && session.own_hero().is_some();
+            let sent = due.then(|| {
+                let mut seat = session.seated().expect("a snapshot was seen");
+                let seen = seat.latest();
+                let mut outgoing = None;
+                seat.issue(order, seen, |sent| {
+                    outgoing = Some(*sent);
+                    Ok::<_, core::convert::Infallible>(())
+                })
+                .expect("attack move is legal");
+                outgoing.expect("enqueued")
+            });
             orders.push(sent);
         }
         if let Some(writer) = writer.as_mut() {

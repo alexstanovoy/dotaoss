@@ -53,24 +53,22 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             .2;
         let mut commands = [Vec::new(), Vec::new()];
         for index in 0..2 {
-            commands[index].push(
-                sessions[index]
-                    .issue(IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at: spot },
-                    }))
-                    .unwrap(),
-            );
+            commands[index].push(crate::support::issue(
+                &mut sessions[index],
+                IssuedOrder::hero(Order::Cheat {
+                    cheat: Cheat::Teleport { at: spot },
+                }),
+            ));
         }
-        commands[enemy].push(
-            sessions[enemy]
-                .issue(IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::CreateCreeps {
-                        enemy: false,
-                        at: spot,
-                    },
-                }))
-                .unwrap(),
-        );
+        commands[enemy].push(crate::support::issue(
+            &mut sessions[enemy],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::CreateCreeps {
+                    enemy: false,
+                    at: spot,
+                },
+            }),
+        ));
         step(&mut base, &mut sessions, &commands);
         let mut a = base.clone();
         let mut b = base;
@@ -89,54 +87,50 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             (&mut sa[observer], &mut ca[observer]),
             (&mut sb[observer], &mut cb[observer]),
         ] {
-            commands.push(
-                session
-                    .issue(IssuedOrder::hero(Order::Cheat {
-                        // Use the hero start on open ground below the Dire fountain.
-                        cheat: Cheat::Teleport {
-                            at: dotaoss_core::fountain_landing_aim(
-                                map,
-                                [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire][observer],
-                            ),
-                        },
-                    }))
-                    .unwrap(),
-            );
+            commands.push(crate::support::issue(
+                session,
+                IssuedOrder::hero(Order::Cheat {
+                    // Use the hero start on open ground below the Dire fountain.
+                    cheat: Cheat::Teleport {
+                        at: dotaoss_core::fountain_landing_aim(
+                            map,
+                            [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire][observer],
+                        ),
+                    },
+                }),
+            ));
         }
         let gloves = dotaoss_core::item_by_key("item_gloves").unwrap();
-        cb[enemy].push(
-            sb[enemy]
-                .issue(IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Item { item: gloves },
-                }))
-                .unwrap(),
-        );
+        cb[enemy].push(crate::support::issue(
+            &mut sb[enemy],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item { item: gloves },
+            }),
+        ));
         let destination = map.fountains[enemy];
-        cb[enemy].push(
-            sb[enemy]
-                .issue(IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(destination),
-                }))
-                .unwrap(),
-        );
+        cb[enemy].push(crate::support::issue(
+            &mut sb[enemy],
+            IssuedOrder::hero(Order::Move {
+                target: Target::Pos(destination),
+            }),
+        ));
         let mut queued = IssuedOrder::hero(Order::Move {
             target: Target::Pos(destination + Vec2::from_ints(300, 0)),
         });
         queued.queue = true;
-        cb[enemy].push(sb[enemy].issue(queued).unwrap());
+        cb[enemy].push(crate::support::issue(&mut sb[enemy], queued));
         let courier = sb[enemy].own_courier().unwrap();
         let courier_id = courier.id;
         let courier_at = courier.pos;
-        cb[enemy].push(
-            sb[enemy]
-                .issue(IssuedOrder::courier(
-                    courier_id,
-                    Order::Move {
-                        target: Target::Pos(courier_at + Vec2::from_ints(512, 0)),
-                    },
-                ))
-                .unwrap(),
-        );
+        cb[enemy].push(crate::support::issue(
+            &mut sb[enemy],
+            IssuedOrder::courier(
+                courier_id,
+                Order::Move {
+                    target: Target::Pos(courier_at + Vec2::from_ints(512, 0)),
+                },
+            ),
+        ));
         step(&mut a, &mut sa, &ca);
         step(&mut b, &mut sb, &cb);
         assert_ne!(

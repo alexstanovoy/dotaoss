@@ -36,7 +36,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -129,7 +129,7 @@ fn issued(
     turn.bots[0]
         .orders
         .iter()
-        .map(|&order| session.issue(order).expect("order"))
+        .map(|&order| crate::support::issue(session, order))
         .collect()
 }
 
@@ -274,11 +274,12 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
         .expect("player")
         .unit
         .expect("hero");
-    let old = sessions[0]
-        .issue(IssuedOrder::hero(Order::Attack {
+    let old = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(target),
-        }))
-        .expect("old attack");
+        }),
+    );
     step(&mut local, &mut sessions, &[old]);
     let mut airborne = false;
     for _ in 0..300 {

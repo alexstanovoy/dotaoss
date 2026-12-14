@@ -27,15 +27,16 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("Lua order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
         sent += orders.len();
         let middle = dotaoss_proto::Vec2::from_ints(9216, 9216);
-        let opponent = sessions[1]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let opponent = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(middle),
-            }))
-            .expect("opponent order");
+            }),
+        );
         let streams = local.step(&[&orders, &[opponent]]).expect("real step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             winner = support::fold(session, stream).or(winner);

@@ -10,7 +10,9 @@ use crate::lobby::Seated;
 use crate::observer::Observer;
 use crate::orders::IssuedOrder;
 use crate::seat::Seat;
-use crate::session::{ClientSession, IngestError, Ingested, SessionError, SessionOptions};
+use crate::session::{
+    ClientSession, IngestError, Ingested, IssueError, SessionError, SessionOptions, SubmitError,
+};
 use crate::transport::Transport;
 
 /// How a match ended for the seat that played it.
@@ -250,13 +252,26 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
         if session.ledger().repeats(order) {
             continue;
         }
-        let outgoing = session.issue(order)?;
-        transport.send(&outgoing.message())?;
+        let mut seat = session.seated().map_err(issue_to_play_error)?;
+        let seen = seat.latest();
+        seat.issue(order, seen, |outgoing| transport.send(&outgoing.message()))
+            .map_err(|error| match error {
+                SubmitError::Enqueue(err) => PlayError::Io(err),
+                SubmitError::Issue(err) => issue_to_play_error(err),
+            })?;
     }
     if let Some(tick) = session.end_turn() {
         transport.send(&ClientMsg::Ack { tick })?;
     }
     Ok(unsent)
+}
+
+fn issue_to_play_error<E>(error: IssueError) -> PlayError<E> {
+    match error {
+        IssueError::NoBaseline => PlayError::Session(SessionError::NoSnapshot),
+        IssueError::SeqExhausted => PlayError::Session(SessionError::SequenceExhausted),
+        other => PlayError::Io(std::io::Error::other(other.to_string())),
+    }
 }
 
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]

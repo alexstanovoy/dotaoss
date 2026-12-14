@@ -17,11 +17,12 @@ fn can_ability_be_upgraded_does_not_require_an_unspent_ability_point() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
-        }))
-        .expect("learn storm bolt");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -57,18 +58,21 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
     local.world_mut().cheats = true;
     let dire_fountain =
         dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 9 },
-        }))
-        .expect("levels");
-    let tp0 = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+        }),
+    );
+    let tp0 = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: dire_fountain },
-        }))
-        .expect("tp0");
-    let frail = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+        }),
+    );
+    let frail = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
@@ -77,8 +81,8 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
                 },
                 ticks: 1000,
             },
-        }))
-        .expect("frail");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls, tp0, frail], &[]]);
     for _ in 0..180 {
         support::advance_sessions(&mut local, &mut sessions, 1);
@@ -207,16 +211,18 @@ fn crystal_maiden_freezing_field_without_scepter_does_not_unhide_stop() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let lvl = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvl = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 10 },
-        }))
-        .expect("levels");
-    let max = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+        }),
+    );
+    let max = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::MaxAbilities,
-        }))
-        .expect("max");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvl, max], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -231,12 +237,13 @@ fn crystal_maiden_freezing_field_without_scepter_does_not_unhide_stop() {
         .iter()
         .position(|a| a.id == AbilityId::FREEZING_FIELD)
         .expect("ff slot") as u8;
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(ff_slot),
             target: Target::None,
-        }))
-        .expect("cast ff");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
@@ -282,7 +289,7 @@ fn chaos_knight_armageddon_windup_keeps_flank_end_hidden_until_charge() {
     ];
     let issued: Vec<_> = setup
         .into_iter()
-        .map(|o| sessions[0].issue(o).expect("setup"))
+        .map(|o| crate::support::issue(&mut sessions[0], o))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -294,12 +301,13 @@ fn chaos_knight_armageddon_windup_keeps_flank_end_hidden_until_charge() {
         .iter()
         .position(|a| a.id == AbilityId::PHANTASM)
         .expect("phantasm") as u8;
-    let cast_ph = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_ph = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(ph_slot),
             target: Target::None,
-        }))
-        .expect("cast phantasm");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_ph], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 30);
 
@@ -310,12 +318,13 @@ fn chaos_knight_armageddon_windup_keeps_flank_end_hidden_until_charge() {
         .iter()
         .position(|a| a.id == AbilityId::ARMAGEDDON)
         .expect("armageddon") as u8;
-    let cast_arm = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_arm = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(arm_slot),
             target: Target::Pos(at + Vec2::from_ints(800, 0)),
-        }))
-        .expect("cast armageddon");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_arm], &[]]);
     for _ in 0..45 {
         support::advance_sessions(&mut local, &mut sessions, 1);
@@ -379,15 +388,16 @@ fn windranger_focusfire_cancel_stays_hidden_during_focusfire() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("r"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
-    let d_tp = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let d_tp = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 0),
             },
-        }))
-        .expect("d tp");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&r_orders, &[d_tp]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -406,12 +416,13 @@ fn windranger_focusfire_cancel_stays_hidden_during_focusfire() {
         .iter()
         .position(|a| a.id == AbilityId::FOCUSFIRE)
         .expect("focusfire") as u8;
-    let cast_ff = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_ff = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(ff_slot),
             target: Target::Unit(axe_id),
-        }))
-        .expect("cast focusfire");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_ff], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 10);
 
@@ -440,20 +451,22 @@ fn get_behavior_hidden_bit_stays_static_when_is_hidden_flips_dynamically() {
         ],
         Vec::new(),
     );
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(1),
-        }))
-        .expect("learn concoction");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(1),
             target: Target::None,
-        }))
-        .expect("cast concoction");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 4);
 
@@ -533,7 +546,7 @@ fn puck_ethereal_jaunt_flips_is_activated_while_illusory_orb_is_in_flight() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -556,12 +569,13 @@ fn puck_ethereal_jaunt_flips_is_activated_while_illusory_orb_is_in_flight() {
 
     check(&sessions, false, "before_orb");
 
-    let cast_orb = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast_orb = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),
             target: Target::Pos(at + Vec2::from_ints(1200, 0)),
-        }))
-        .expect("cast orb");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast_orb], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 12);
     check(&sessions, true, "during_orb");
@@ -587,12 +601,13 @@ fn kez_stance_switch_swaps_katana_and_sai_ability_slots() {
         .iter()
         .position(|a| a.id == AbilityId::SWITCH_DISCIPLINE)
         .expect("switch discipline") as u8;
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(switch_slot),
             target: Target::None,
-        }))
-        .expect("switch stance");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
 
@@ -640,7 +655,7 @@ fn invoker_invoked_spell_occupies_slot_three() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -653,20 +668,22 @@ fn invoker_invoked_spell_occupies_slot_three() {
         .position(|a| a.id == AbilityId::INVOKE)
         .expect("invoke slot") as u8;
     for _ in 0..3 {
-        let q = sessions[0]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let q = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(0),
                 target: Target::None,
-            }))
-            .expect("quas");
+            }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[q], &[]]);
     }
-    let inv = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let inv = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(invoke_slot),
             target: Target::None,
-        }))
-        .expect("invoke");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[inv], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
 
@@ -710,7 +727,7 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("r"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     let d_setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -726,17 +743,18 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[1].issue(o).expect("d"))
+    .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&r_setup, &d_setup]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    let spray = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let spray = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),
             target: Target::Pos(at + Vec2::from_ints(200, 0)),
-        }))
-        .expect("acid spray");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[spray]]);
     support::advance_sessions(&mut local, &mut sessions, 15);
 
@@ -755,12 +773,13 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
         .iter()
         .position(|a| a.id == AbilityId::SPELL_STEAL)
         .expect("spell steal") as u8;
-    let steal = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let steal = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(steal_slot),
             target: Target::Unit(alch_id),
-        }))
-        .expect("spell steal");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[steal], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 30);
 
@@ -794,11 +813,12 @@ fn learning_boundless_strike_keeps_monkey_king_mischief_at_level_one() {
         ],
         Vec::new(),
     );
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
-        }))
-        .expect("learn boundless strike");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -873,7 +893,7 @@ fn leveling_parent_abilities_updates_off_wire_companion_levels() {
         let issued: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|o| sessions[0].issue(*o).expect("issue learn"))
+            .map(|o| crate::support::issue(&mut sessions[0], *o))
             .collect();
         support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -961,11 +981,7 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
     local.world_mut().seats[0].gold = 5000;
     let buys: Vec<_> = [ItemId::OBSERVER_WARD, ItemId::SENTRY_WARD]
         .into_iter()
-        .map(|item| {
-            sessions[0]
-                .issue(IssuedOrder::hero(Order::Buy { item }))
-                .expect("buy ward")
-        })
+        .map(|item| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item })))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&buys, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);

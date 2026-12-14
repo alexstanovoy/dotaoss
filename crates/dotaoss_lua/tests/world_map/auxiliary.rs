@@ -48,13 +48,14 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
-        let opponent = sessions[1]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let opponent = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(Vec2::from_ints(9216, 9216)),
-            }))
-            .expect("opponent");
+            }),
+        );
         let mut ended = false;
         for (session, stream) in sessions
             .iter_mut()
@@ -94,11 +95,12 @@ fn explicit_empty_auxiliary_hooks_remain_authoritative() {
 fn default_items_use_ready_carried_regeneration_without_repeating_its_active_effect() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for _ in 0..2 {
-        let buy = sessions[0]
-            .issue(IssuedOrder::hero(Order::Buy {
+        let buy = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Buy {
                 item: dotaoss_proto::ItemId::HEALING_SALVE,
-            }))
-            .expect("buy");
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[buy], &[]]).expect("purchase"))
@@ -106,11 +108,12 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
             support::fold(session, stream);
         }
     }
-    let walk = sessions[0]
-        .issue(IssuedOrder::hero(Order::Move {
+    let walk = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(9216, 9216)),
-        }))
-        .expect("walk");
+        }),
+    );
     for tick in 0..250 {
         let orders = if tick == 0 { &[walk][..] } else { &[] };
         for (session, stream) in sessions
@@ -129,7 +132,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
         .iter()
         .find(|order| matches!(order.order, Order::Use { .. }))
         .expect("regeneration use");
-    let issued = sessions[0].issue(*use_item).expect("use");
+    let issued = crate::support::issue(&mut sessions[0], *use_item);
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[issued], &[]]).expect("use step"))
@@ -181,7 +184,7 @@ fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goal
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -213,9 +216,10 @@ fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goal
 fn upgraded_equipment_satisfies_its_component_goals() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let branch = dotaoss_core::item_by_key("item_branches").expect("branch");
-    let buy = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy { item: branch }))
-        .expect("buy");
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy { item: branch }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[buy], &[]]).expect("step"))

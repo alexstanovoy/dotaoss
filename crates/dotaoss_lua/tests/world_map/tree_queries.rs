@@ -11,13 +11,12 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         let commands = sessions
             .iter_mut()
             .map(|session| {
-                vec![
-                    session
-                        .issue(IssuedOrder::hero(Order::Cheat {
-                            cheat: Cheat::Teleport { at: tree },
-                        }))
-                        .unwrap(),
-                ]
+                vec![crate::support::issue(
+                    session,
+                    IssuedOrder::hero(Order::Cheat {
+                        cheat: Cheat::Teleport { at: tree },
+                    }),
+                )]
             })
             .collect::<Vec<_>>();
         for (session, stream) in sessions
@@ -57,11 +56,12 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
             [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire][1 - index],
         );
         let enemy = 1 - index;
-        let command = sessions[enemy]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let command = crate::support::issue(
+            &mut sessions[enemy],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Teleport { at: far },
-            }))
-            .unwrap();
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[enemy].push(command);
         for (session, stream) in sessions

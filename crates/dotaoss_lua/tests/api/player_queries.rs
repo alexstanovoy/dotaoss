@@ -493,11 +493,12 @@ fn player_id_rejects_an_expired_creep_handle() {
         if sessions[0].entity(target).is_none() {
             break;
         }
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Move {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Move {
                 target: Target::Pos(fountain),
-            }))
-            .expect("move");
+            }),
+        );
         let streams = local.step(&[&[order], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);

@@ -249,11 +249,12 @@ fn linear_projectiles_exclude_attack_missiles_aimed_at_unseen_units() {
         .find(|unit| unit.hero.is_some() && unit.team == Team::Dire)
         .expect("Axe in the Radiant view")
         .id;
-    let attack = sessions[0]
-        .issue(IssuedOrder::hero(Order::Attack {
+    let attack = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(axe),
-        }))
-        .expect("attack");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[attack], &[]]);
     let mut in_flight = false;
     for _ in 0..90 {
@@ -450,7 +451,7 @@ fn courier_state_after_secret_shop_order(ticks: u32) -> TeamTurn {
     let orders: Vec<_> = send.bots[0]
         .orders
         .iter()
-        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
     support::advance_sessions(&mut local, &mut sessions, ticks);
@@ -606,7 +607,7 @@ fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
     let orders: Vec<_> = order.bots[0]
         .orders
         .iter()
-        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     let start = sessions[0].own_hero().expect("hero").pos;
     support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
@@ -981,11 +982,12 @@ fn an_enemy_hero_attacking_the_bot_names_it_as_its_attack_target() {
         .find(|unit| unit.hero.is_some() && unit.team == Team::Radiant)
         .expect("Lina in the Dire view")
         .id;
-    let attack = sessions[1]
-        .issue(IssuedOrder::hero(Order::Attack {
+    let attack = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(lina),
-        }))
-        .expect("attack");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[attack]]);
     let mut lua = workshop_team(
         Team::Radiant,

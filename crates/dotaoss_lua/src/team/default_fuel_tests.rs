@@ -177,11 +177,7 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
         },
     ]
     .into_iter()
-    .map(|order| {
-        sessions[0]
-            .issue(IssuedOrder::hero(order))
-            .expect("setup order")
-    })
+    .map(|order| crate::test_support::issue(&mut sessions[0], IssuedOrder::hero(order)))
     .collect();
     for (session, stream) in sessions
         .iter_mut()

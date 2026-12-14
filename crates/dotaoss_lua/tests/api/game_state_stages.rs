@@ -24,11 +24,12 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
     )
     .unwrap();
     assert!(lua.think(&sessions[0]).unwrap().failures.is_empty());
-    let command = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let command = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::StartGame,
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[command], &[]]).unwrap())

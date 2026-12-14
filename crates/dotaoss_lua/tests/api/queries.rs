@@ -33,7 +33,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).expect("ordinary order"))
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -48,8 +48,8 @@ fn a_session_with_a_visible_moving_opponent() -> dotaoss_client::ClientSession {
         let order = dotaoss_client::IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(9216, 9216)),
         });
-        let radiant = sessions[0].issue(order).expect("order");
-        let dire = sessions[1].issue(order).expect("order");
+        let radiant = crate::support::issue(&mut sessions[0], order);
+        let dire = crate::support::issue(&mut sessions[1], order);
         let streams = local.step(&[&[radiant], &[dire]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);

@@ -544,11 +544,12 @@ fn workshop_constants_expose_missing_dota2_and_legacy_modes() {
 fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_forged_handles_error()
 {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let buy = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Buy {
             item: dotaoss_proto::ItemId::IRON_BRANCH,
-        }))
-        .expect("buy");
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[buy], &[]]).expect("step buy"))
@@ -647,12 +648,13 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
     support::assert_ran_clean(&t1);
 
     // Invalidate both handles: swap item out of slot 0 and drop the enemy tower from the view.
-    let swap = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Swap {
+    let swap = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Swap {
             from: dotaoss_proto::ItemSlot(0),
             to: dotaoss_proto::ItemSlot(1),
-        }))
-        .expect("swap");
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[swap], &[]]).expect("step swap"))

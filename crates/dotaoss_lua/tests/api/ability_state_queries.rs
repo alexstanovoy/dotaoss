@@ -167,12 +167,13 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
     }
-    let order = sessions[1]
-        .issue(IssuedOrder::hero(Order::Use {
+    let order = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot(0),
             target: Target::None,
-        }))
-        .expect("use boots");
+        }),
+    );
     let streams = local
         .step(&[&[], &[order]])
         .expect("use through the ordinary order path");

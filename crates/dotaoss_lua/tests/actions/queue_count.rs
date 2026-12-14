@@ -21,16 +21,17 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     assert!(reader(0).think(&sessions[0]).unwrap().failures.is_empty());
     let position = sessions[0].own_hero().unwrap().pos;
-    let first = sessions[0]
-        .issue(IssuedOrder::hero(Order::Move {
+    let first = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
             target: Target::Pos(position + Vec2::from_ints(1000, 0)),
-        }))
-        .unwrap();
+        }),
+    );
     let mut intent = IssuedOrder::hero(Order::Move {
         target: Target::Pos(position + Vec2::from_ints(0, 1000)),
     });
     intent.queue = true;
-    let second = sessions[0].issue(intent).unwrap();
+    let second = crate::support::issue(&mut sessions[0], intent);
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[first, second], &[]]).unwrap())
@@ -40,11 +41,12 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     assert_eq!(sessions[0].own_hero().unwrap().queue.len(), 1);
     let turn = reader(0).think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
-    let stop = sessions[0]
-        .issue(IssuedOrder::hero(Order::Move {
+    let stop = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
             target: Target::None,
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[stop], &[]]).unwrap())

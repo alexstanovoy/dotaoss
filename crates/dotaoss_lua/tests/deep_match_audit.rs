@@ -185,11 +185,12 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     local.world_mut().kind.insert(ward, UnitKind::Ward);
     local.world_mut().owner.insert(ward, SlotId(0));
     // Buy an iron branch while away from fountain so it lands in stash.
-    let buy = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Buy {
             item: dotaoss_proto::ItemId::IRON_BRANCH,
-        }))
-        .expect("buy");
+        }),
+    );
     let mut orders: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; 10];
     let buy_slice = [buy];
     orders[0] = &buy_slice;
@@ -733,17 +734,19 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         .find(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)
         .expect("enemy creep")
         .id;
-    let learn = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Learn {
             slot: dotaoss_proto::AbilitySlot(hp_slot),
-        }))
-        .expect("learn");
-    let cast = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Cast {
+        }),
+    );
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Cast {
             slot: dotaoss_proto::AbilitySlot(hp_slot),
             target: Target::Unit(harpy_id),
-        }))
-        .expect("cast");
+        }),
+    );
     let mut saw_dominated_neutral_missile = false;
     for tick in 0..90 {
         let mut rad_orders = Vec::new();
@@ -752,13 +755,16 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         } else if tick == 1 {
             rad_orders.push(cast);
         } else if tick == 20
-            && let Ok(atk) = sessions[0].issue(dotaoss_client::IssuedOrder {
-                unit: Some(harpy_id),
-                order: Order::Attack {
-                    target: Target::Unit(enemy_id),
+            && let Ok(atk) = support::try_issue(
+                &mut sessions[0],
+                dotaoss_client::IssuedOrder {
+                    unit: Some(harpy_id),
+                    order: Order::Attack {
+                        target: Target::Unit(enemy_id),
+                    },
+                    queue: false,
                 },
-                queue: false,
-            })
+            )
         {
             rad_orders.push(atk);
         }
@@ -1144,7 +1150,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                         && dotaoss_core::order_waits_for_hero(issued.order, retained_body);
                     if !bodiless
                         && !sessions[seat].ledger().repeats(issued)
-                        && let Ok(out) = sessions[seat].issue(issued)
+                        && let Ok(out) = support::try_issue(&mut sessions[seat], issued)
                     {
                         step_orders_buf[seat].push(out);
                     }

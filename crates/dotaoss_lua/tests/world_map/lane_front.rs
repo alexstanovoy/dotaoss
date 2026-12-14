@@ -41,14 +41,15 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
     for index in 0..2 {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-        let command = sessions[index]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let command = crate::support::issue(
+            &mut sessions[index],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::CreateCreeps {
                     enemy: false,
                     at: Vec2::from_ints(9216, 9216),
                 },
-            }))
-            .unwrap();
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(command);
         for (session, stream) in sessions

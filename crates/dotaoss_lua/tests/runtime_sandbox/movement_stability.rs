@@ -36,7 +36,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
         let outgoing: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| sessions[0].issue(issued).unwrap())
+            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -63,11 +63,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let positions = [at, at + Vec2::from_ints(284, 0)];
         let commands: Vec<_> = (0..2)
             .map(|at| {
-                sessions[at]
-                    .issue(IssuedOrder::hero(Order::Cheat {
+                crate::support::issue(
+                    &mut sessions[at],
+                    IssuedOrder::hero(Order::Cheat {
                         cheat: Cheat::Teleport { at: positions[at] },
-                    }))
-                    .unwrap()
+                    }),
+                )
             })
             .collect();
         for (session, stream) in sessions
@@ -107,12 +108,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let oa: Vec<_> = aa.bots[0]
             .orders
             .iter()
-            .map(|&order| sa[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sa[0], order))
             .collect();
         let ob: Vec<_> = bb.bots[0]
             .orders
             .iter()
-            .map(|&order| sb[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sb[0], order))
             .collect();
         for (session, stream) in sa.iter_mut().zip(a.step(&[&oa, &[]]).unwrap()) {
             support::fold(session, stream);
@@ -122,11 +123,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         }
     }
     for (local, sessions) in [(&mut a, &mut sa), (&mut b, &mut sb)] {
-        let hide = sessions[1]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let hide = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Teleport { at: home },
-            }))
-            .unwrap();
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[], &[hide]]).unwrap())
@@ -145,15 +147,16 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let own_a: Vec<_> = aa.bots[0]
             .orders
             .iter()
-            .map(|&order| sa[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sa[0], order))
             .collect();
         let own_b: Vec<_> = bb.bots[0]
             .orders
             .iter()
-            .map(|&order| sb[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sb[0], order))
             .collect();
-        let hidden = sb[1]
-            .issue(IssuedOrder::hero(Order::Move {
+        let hidden = crate::support::issue(
+            &mut sb[1],
+            IssuedOrder::hero(Order::Move {
                 target: Target::Pos(
                     home + if tick < 20 {
                         Vec2::from_ints(-400, 0)
@@ -161,8 +164,8 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
                         Vec2::from_ints(0, 384)
                     },
                 ),
-            }))
-            .unwrap();
+            }),
+        );
         for (session, stream) in sa.iter_mut().zip(a.step(&[&own_a, &[]]).unwrap()) {
             support::fold(session, stream);
         }
@@ -174,11 +177,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     assert!(hidden_differed, "the hidden movement paths really differ");
     for (local, sessions, lua) in [(&mut a, &mut sa, &mut la), (&mut b, &mut sb, &mut lb)] {
         let near = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(224, 0);
-        let show = sessions[1]
-            .issue(IssuedOrder::hero(Order::Cheat {
+        let show = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Cheat {
                 cheat: Cheat::Teleport { at: near },
-            }))
-            .unwrap();
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[], &[show]]).unwrap())
@@ -205,7 +209,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     ) {
         let outgoing: Vec<_> = orders
             .iter()
-            .map(|&order| sessions[0].issue(order).unwrap())
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -306,9 +310,7 @@ fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_r
     let commands: Vec<_> = [Cheat::Suicide, Cheat::Respawn]
         .into_iter()
         .map(|cheat| {
-            sessions[0]
-                .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-                .unwrap()
+            crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat }))
         })
         .collect();
     for (session, stream) in sessions

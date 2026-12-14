@@ -117,7 +117,7 @@ impl TestServer {
         if let Some(ov) = view.time_of_day_override {
             return ov == TimeOfDayOverride::Night;
         }
-        let schedule = self.sessions[0].statics().geometry().schedule();
+        let schedule = self.sessions[0].statics().schedule();
         dotaoss_core::time_of_day(view.day_tick(), schedule).night
     }
 

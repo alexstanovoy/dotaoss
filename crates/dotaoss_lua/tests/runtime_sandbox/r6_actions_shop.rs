@@ -18,11 +18,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
     local.world_mut().seats[0].gold = 5000;
     let buys: Vec<_> = [ItemId::TANGO, ItemId::MANGO, ItemId::OBSERVER_WARD]
         .into_iter()
-        .map(|item| {
-            sessions[0]
-                .issue(IssuedOrder::hero(Order::Buy { item }))
-                .expect("buy")
-        })
+        .map(|item| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item })))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&buys, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -45,7 +41,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|o| sessions[0].issue(*o).expect("issue lock"))
+        .map(|o| crate::support::issue(&mut sessions[0], *o))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -57,11 +53,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
         ItemId::SENTRY_WARD,
     ]
     .into_iter()
-    .map(|item| {
-        sessions[0]
-            .issue(IssuedOrder::hero(Order::Buy { item }))
-            .expect("buy2")
-    })
+    .map(|item| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item })))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&buys2, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -96,18 +88,20 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     );
     local.world_mut().cheats = true;
     local.world_mut().seats[0].gold = 5000;
-    let buy = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::BOOTS,
-        }))
-        .expect("buy boots");
-    let away = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+        }),
+    );
+    let away = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: support::OPEN_MID,
             },
-        }))
-        .expect("tp mid");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[buy, away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -126,18 +120,19 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|o| sessions[0].issue(*o).expect("issue sell"))
+        .map(|o| crate::support::issue(&mut sessions[0], *o))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let home_spot =
         dotaoss_core::fountain_pos(local.world().map, Team::Radiant) + Vec2::from_ints(300, 300);
-    let home = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let home = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: home_spot },
-        }))
-        .expect("tp home");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
@@ -177,7 +172,7 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
         }),
     ]
     .into_iter()
-    .map(|o| sessions[0].issue(o).expect("setup"))
+    .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -189,12 +184,13 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
         .iter()
         .position(|a| a.id == AbilityId::SACRED_ARROW)
         .expect("arrow slot") as u8;
-    let cast = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(arrow_slot),
             target: Target::Pos(at + Vec2::from_ints(1200, 0)),
-        }))
-        .expect("cast arrow");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
     for _ in 0..30 {
         support::advance_sessions(&mut local, &mut sessions, 1);
@@ -332,11 +328,12 @@ fn actions_accept_off_map_and_nan_locations_without_raising() {
         &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    let learn = sessions[0]
-        .issue(IssuedOrder::hero(Order::Learn {
+    let learn = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
             slot: dotaoss_proto::AbilitySlot(0),
-        }))
-        .expect("learn dragon slave");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 

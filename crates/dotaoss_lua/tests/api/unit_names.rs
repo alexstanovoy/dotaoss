@@ -34,13 +34,12 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let position = sessions[0].map().creep_spawns[0][usize::from(dotaoss_core::rules::LANE_MID)];
     for _ in 0..=sessions[0].statics().metadata().rules.pregame_ticks + 1 {
-        let order = sessions[0]
-            .issue(dotaoss_client::IssuedOrder::hero(
-                dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::Pos(position),
-                },
-            ))
-            .expect("order");
+        let order = crate::support::issue(
+            &mut sessions[0],
+            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+                target: dotaoss_proto::Target::Pos(position),
+            }),
+        );
         let streams = local.step(&[&[order], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);

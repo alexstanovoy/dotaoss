@@ -51,7 +51,10 @@ fn creep_encounter() -> (LocalMatch, Vec<ClientSession>) {
             },
         },
     ] {
-        commands[0].push(sessions[0].issue(IssuedOrder::hero(order)).unwrap());
+        commands[0].push(crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(order),
+        ));
     }
     advance(&mut local, &mut sessions, &commands);
     (local, sessions)
@@ -155,21 +158,19 @@ fn fork_hidden_damage(observer: usize) -> (Vec<ClientSession>, Vec<ClientSession
     let mut sa = sessions.clone();
     let mut sb = sessions;
     let mut commands = [Vec::new(), Vec::new()];
-    commands[enemy].push(
-        sb[enemy]
-            .issue(IssuedOrder::hero(Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(slot as u8),
-            }))
-            .unwrap(),
-    );
-    commands[enemy].push(
-        sb[enemy]
-            .issue(IssuedOrder::hero(Order::Cast {
-                slot: dotaoss_proto::AbilitySlot(slot as u8),
-                target: Target::None,
-            }))
-            .unwrap(),
-    );
+    commands[enemy].push(crate::support::issue(
+        &mut sb[enemy],
+        IssuedOrder::hero(Order::Learn {
+            slot: dotaoss_proto::AbilitySlot(slot as u8),
+        }),
+    ));
+    commands[enemy].push(crate::support::issue(
+        &mut sb[enemy],
+        IssuedOrder::hero(Order::Cast {
+            slot: dotaoss_proto::AbilitySlot(slot as u8),
+            target: Target::None,
+        }),
+    ));
     advance(&mut a, &mut sa, &[Vec::new(), Vec::new()]);
     advance(&mut b, &mut sb, &commands);
     for _ in 0..60 {
@@ -226,11 +227,7 @@ fn observed_tower_hits_update_the_tower_damage_query_only() {
             target: Target::None,
         },
     ]
-    .map(|cheat| {
-        sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-            .unwrap()
-    })
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
     .to_vec();
     advance(&mut local, &mut sessions, &[commands, vec![]]);
     for _ in 0..150 {

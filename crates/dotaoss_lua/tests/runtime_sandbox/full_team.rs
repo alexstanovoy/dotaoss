@@ -312,7 +312,7 @@ impl Observed {
                     self.courier_casts[index] = true;
                 }
                 if !session.ledger().repeats(order) {
-                    pending[index].push(session.issue(order).unwrap());
+                    pending[index].push(crate::support::issue(session, order));
                 }
             }
         }

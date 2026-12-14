@@ -84,13 +84,25 @@ fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     LocalMatch::new(&config, &[OrderDelay::NONE]).expect("a reference match")
 }
 
+fn issue_unchecked(session: &mut ClientSession, order: IssuedOrder) -> OutgoingOrder {
+    let mut seat = session.seated().expect("seated");
+    let seen = seat.latest();
+    let mut sent = None;
+    seat.issue_unchecked(order, seen, |outgoing| {
+        sent = Some(*outgoing);
+        Ok::<_, core::convert::Infallible>(())
+    })
+    .expect("issued");
+    sent.expect("enqueued")
+}
+
 #[test]
 fn a_seats_batch_is_what_the_server_makes_of_the_same_orders_in_one_turn() {
     let (mut game, opening) = Game::<Privileged>::new(&duel(23, 60)).expect("a game");
     let mut client = session(0, &opening[0]);
     let batch: Vec<OutgoingOrder> = turn()
         .into_iter()
-        .map(|order| client.issue(IssuedOrder::hero(order)).expect("issued"))
+        .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
         .collect();
     let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
 
@@ -126,11 +138,12 @@ fn a_batch_over_the_servers_bound_is_refused_whole_before_anything_is_given() {
     let (mut game, opening) = Game::<Privileged>::new(&duel(5, 60)).expect("a game");
     let mut client = session(0, &opening[0]);
     let walk = |client: &mut ClientSession| {
-        client
-            .issue(IssuedOrder::hero(Order::Move {
+        issue_unchecked(
+            client,
+            IssuedOrder::hero(Order::Move {
                 target: Target::Pos(Vec2::from_ints(8_000, 8_000)),
-            }))
-            .expect("issued")
+            }),
+        )
     };
     let too_many: Vec<OutgoingOrder> = (0..=MAX_ORDERS_PER_TICK)
         .map(|_| walk(&mut client))
@@ -189,7 +202,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
     ];
     let batch: Vec<OutgoingOrder> = orders
         .into_iter()
-        .map(|order| client.issue(IssuedOrder::hero(order)).expect("issued"))
+        .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
         .collect();
     let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
     let rejected: Vec<(u32, RejectReason)> = streams[0]
@@ -328,7 +341,7 @@ fn a_game_applies_a_seats_batch_in_the_order_given() {
         let mut client = session(0, &opening[0]);
         let batch: Vec<OutgoingOrder> = orders
             .into_iter()
-            .map(|order| client.issue(IssuedOrder::hero(order)).expect("issued"))
+            .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
             .collect();
         let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
         for message in streams[0].clone() {
@@ -517,7 +530,7 @@ fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
                 target: Target::None,
             });
             action[1] = Some(order);
-            outgoing[1] = Some(wire[1].issue(order).unwrap());
+            outgoing[1] = Some(issue_unchecked(&mut wire[1], order));
         }
         let streams = game.step(&outgoing).unwrap();
         if tick == 0 {
@@ -590,8 +603,8 @@ fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
             .is_none()
     );
 
-    let o0 = ord0.map(|o| legacy_sessions[0].issue(o).unwrap());
-    let o1 = [legacy_sessions[1].issue(ord1).unwrap()];
+    let o0 = ord0.map(|o| issue_unchecked(&mut legacy_sessions[0], o));
+    let o1 = [issue_unchecked(&mut legacy_sessions[1], ord1)];
     legacy
         .advance_with_lines(
             &[&o0, &o1],
@@ -645,8 +658,8 @@ fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
     for (seat, order) in [(1, empty_slot), (0, suicide)] {
         actions.push(seat, order).expect("one order per seat");
     }
-    let radiant = sessions[0].issue(suicide).expect("suicide order");
-    let dire = sessions[1].issue(empty_slot).expect("item order");
+    let radiant = issue_unchecked(&mut sessions[0], suicide);
+    let dire = issue_unchecked(&mut sessions[1], empty_slot);
     let streams = legacy
         .step_batches(&[&[radiant], &[dire]])
         .expect("legacy tick");

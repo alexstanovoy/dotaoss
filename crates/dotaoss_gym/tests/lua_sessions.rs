@@ -131,7 +131,15 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
                 slot: ItemSlot(0),
                 target: Target::None,
             });
-            let issued = wire[1].issue(order).unwrap();
+            let mut seat = wire[1].seated().unwrap();
+            let seen = seat.latest();
+            let mut issued = None;
+            seat.issue_unchecked(order, seen, |outgoing| {
+                issued = Some(*outgoing);
+                Ok::<_, core::convert::Infallible>(())
+            })
+            .unwrap();
+            let issued = issued.unwrap();
             assert_eq!(game.issue(SlotId(1), order).unwrap(), issued.seq);
             issued
         });

@@ -118,8 +118,11 @@ fn play(client: &mut OtherBuild, seat: &mut Seat) -> (Vec<Option<RejectReason>>,
                 }
                 if given.is_none() && answers.len() < orders.len() {
                     let order = IssuedOrder::hero(orders[answers.len()]);
-                    let outgoing = session.issue(order).expect("issued");
-                    client.send(&outgoing.message()).expect("sent");
+                    let mut ready = session.seated().expect("seated");
+                    let seen = ready.latest();
+                    ready
+                        .issue_unchecked(order, seen, |outgoing| client.send(&outgoing.message()))
+                        .expect("issued and sent");
                     given = Some(ticks);
                 }
                 if let Some(tick) = session.end_turn() {

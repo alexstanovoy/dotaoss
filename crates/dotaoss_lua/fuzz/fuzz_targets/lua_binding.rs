@@ -13,11 +13,12 @@ fn fresh() -> ClientSession {
     INITIAL
         .get_or_init(|| {
             let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-            let buy = sessions[0]
-                .issue(IssuedOrder::hero(Order::Buy {
+            let buy = support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Buy {
                     item: ItemId::HEALING_SALVE,
-                }))
-                .expect("fixture purchase");
+                }),
+            );
             let streams = local.step(&[&[buy], &[]]).expect("fixture step");
             for (session, stream) in sessions.iter_mut().zip(streams) {
                 support::fold(session, stream);

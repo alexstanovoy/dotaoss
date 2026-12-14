@@ -465,7 +465,7 @@ impl TestServer {
 
     #[must_use]
     pub fn clock_secs(&self) -> i32 {
-        let schedule = self.sessions[0].statics().geometry().schedule();
+        let schedule = self.sessions[0].statics().schedule();
         let game = self
             .raw_view(0)
             .game_time(schedule.pregame())
@@ -545,9 +545,7 @@ impl TestServer {
 
     #[track_caller]
     pub fn issue(&mut self, seat: SeatHandle, order: IssuedOrder) -> OutgoingOrder {
-        self.sessions[seat.index()]
-            .issue(order)
-            .expect("dotaoss_testkit: ClientSession::issue failed")
+        issue_session_order(&mut self.sessions[seat.index()], order)
     }
 
     #[track_caller]
@@ -1629,10 +1627,8 @@ impl TestServer {
     ) -> Result<(), RejectReason> {
         self.note_raw_read(|| "server admission probe".into());
         let idx = seat.index();
-        let outgoing = self.sessions[idx]
-            .clone()
-            .issue(IssuedOrder { unit, order, queue })
-            .expect("dotaoss_testkit: ClientSession::issue failed during parity probe");
+        let mut cloned = self.sessions[idx].clone();
+        let outgoing = issue_session_order(&mut cloned, IssuedOrder { unit, order, queue });
         let (seq, single) = (outgoing.seq, [outgoing]);
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[idx] = &single;
@@ -1721,7 +1717,7 @@ impl TestServer {
 
     #[must_use]
     pub fn tick_rate(&self) -> TickRate {
-        self.sessions[0].statics().geometry().schedule().tick_rate()
+        self.sessions[0].statics().schedule().tick_rate()
     }
     pub(crate) fn current_tick(&self) -> u32 {
         self.raw_view(0).tick
@@ -1964,9 +1960,8 @@ impl TestServer {
                 (actor_name, actor_view, target_entity, resolved_target)
             });
 
-        let outgoing = self.sessions[seat]
-            .issue(IssuedOrder { unit, order, queue })
-            .expect("dotaoss_testkit: ClientSession::issue failed");
+        let outgoing =
+            issue_session_order(&mut self.sessions[seat], IssuedOrder { unit, order, queue });
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
@@ -2046,15 +2041,16 @@ impl TestServer {
         }
         let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, pos) in placements {
-            let tp = self.sessions[seat]
-                .issue(IssuedOrder {
+            let tp = issue_session_order(
+                &mut self.sessions[seat],
+                IssuedOrder {
                     unit: None,
                     order: Order::Cheat {
                         cheat: Cheat::Teleport { at: pos },
                     },
                     queue: false,
-                })
-                .expect("dotaoss_testkit: ClientSession::issue failed");
+                },
+            );
             per_seat[seat].push(tp);
         }
         let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
@@ -2067,15 +2063,16 @@ impl TestServer {
         }
         let mut stop_per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, _) in placements {
-            let stop = self.sessions[seat]
-                .issue(IssuedOrder {
+            let stop = issue_session_order(
+                &mut self.sessions[seat],
+                IssuedOrder {
                     unit: None,
                     order: Order::Move {
                         target: Target::None,
                     },
                     queue: false,
-                })
-                .expect("dotaoss_testkit: ClientSession::issue failed");
+                },
+            );
             stop_per_seat[seat].push(stop);
         }
         let stop_slices: Vec<&[OutgoingOrder]> = stop_per_seat.iter().map(Vec::as_slice).collect();
@@ -2267,4 +2264,20 @@ impl TestServer {
             .by_attack()
             .total()
     }
+}
+
+#[track_caller]
+fn issue_session_order(session: &mut ClientSession, order: IssuedOrder) -> OutgoingOrder {
+    let mut ready = session
+        .seated()
+        .expect("dotaoss_testkit: ClientSession::seated failed");
+    let seen = ready.latest();
+    let mut outgoing = None;
+    ready
+        .issue_unchecked(order, seen, |sent| {
+            outgoing = Some(*sent);
+            Ok::<_, core::convert::Infallible>(())
+        })
+        .expect("dotaoss_testkit: ReadySeat::issue_unchecked failed");
+    outgoing.expect("dotaoss_testkit: order enqueued")
 }

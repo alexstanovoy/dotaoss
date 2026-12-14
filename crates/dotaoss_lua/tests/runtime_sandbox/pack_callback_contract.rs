@@ -18,7 +18,7 @@ fn advance(
 ) {
     let commands: Vec<_> = orders
         .iter()
-        .map(|&order| sessions[0].issue(order).unwrap())
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     support::step_sessions(local, sessions, &[&commands, &[]]);
 }

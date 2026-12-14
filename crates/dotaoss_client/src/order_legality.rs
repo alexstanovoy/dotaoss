@@ -114,6 +114,13 @@ impl Verdict {
     pub const fn is_illegal(self) -> bool {
         matches!(self, Self::Illegal(_))
     }
+    /// The proven refusal reason, when the verdict is [`Self::Illegal`].
+    pub const fn refusal(self) -> Option<RejectReason> {
+        match self {
+            Self::Illegal(reason) => Some(reason),
+            Self::Legal | Self::Unknown(_) => None,
+        }
+    }
     pub(super) const fn from_check(holds: bool, reason: RejectReason) -> Self {
         if holds {
             Self::Legal

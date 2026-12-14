@@ -78,16 +78,18 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, En
         })
         .expect("visible neutral target")
         .id;
-    let stop = sessions[observer]
-        .issue(IssuedOrder::hero(Order::Move {
+    let stop = crate::support::issue(
+        &mut sessions[observer],
+        IssuedOrder::hero(Order::Move {
             target: Target::None,
-        }))
-        .expect("stop");
-    let attack = sessions[actor]
-        .issue(IssuedOrder::hero(Order::Attack {
+        }),
+    );
+    let attack = crate::support::issue(
+        &mut sessions[actor],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(neutral_id),
-        }))
-        .expect("attack");
+        }),
+    );
     local.world_mut().cheat(
         SlotId(0),
         None,

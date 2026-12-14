@@ -26,11 +26,7 @@ impl Duel {
     fn step(&mut self, orders: &[Order]) {
         let given: Vec<_> = orders
             .iter()
-            .map(|&order| {
-                self.sessions[0]
-                    .issue(IssuedOrder::hero(order))
-                    .expect("an order")
-            })
+            .map(|&order| support::issue(&mut self.sessions[0], IssuedOrder::hero(order)))
             .collect();
         let streams = self.local.step(&[&given, &[]]).expect("a step");
         assert!(

@@ -97,11 +97,12 @@ mod tests {
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
         let (mut local, mut sessions) =
             support::local(&[dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]);
-        let buy = sessions[0]
-            .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
+        let buy = crate::test_support::issue(
+            &mut sessions[0],
+            dotaoss_client::IssuedOrder::hero(Order::Buy {
                 item: ItemId::IRON_BRANCH,
-            }))
-            .expect("buy");
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[buy], &[]]).expect("purchase"))
@@ -149,11 +150,12 @@ mod tests {
     fn component_budget_exhaustion_skips_the_optional_equipment_projection() {
         let (mut local, mut sessions) =
             support::local(&[dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]);
-        let buy = sessions[0]
-            .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
+        let buy = crate::test_support::issue(
+            &mut sessions[0],
+            dotaoss_client::IssuedOrder::hero(Order::Buy {
                 item: ItemId::IRON_BRANCH,
-            }))
-            .expect("buy");
+            }),
+        );
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&[buy], &[]]).expect("purchase"))

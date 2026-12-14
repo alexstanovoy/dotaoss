@@ -22,11 +22,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     local.world_mut().cheats = true;
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 5 },
-        }))
-        .expect("level to 6");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
         .own_hero()
@@ -35,9 +36,12 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
         .len()
         .min(10);
     for s in 0..n_abs {
-        if let Ok(order) = sessions[0].issue(IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(s as u8),
-        })) {
+        if let Ok(order) = support::try_issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot(s as u8),
+            }),
+        ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
             for (sess, st) in sessions.iter_mut().zip(streams) {
                 support::fold(sess, st);
@@ -135,11 +139,12 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         "#,
     );
 
-    let lvls = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let lvls = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 5 },
-        }))
-        .expect("lvl 6");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     run_workshop_on_session(
         &sessions[0],
@@ -154,13 +159,15 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
     // Kill the hero in Dire fountain and advance 90 ticks (3 seconds): GetRespawnTime() stays 26.
     let dire_fountain =
         dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
-    let tp = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let tp = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: dire_fountain },
-        }))
-        .expect("tp");
-    let frail = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+        }),
+    );
+    let frail = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
@@ -169,8 +176,8 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
                 },
                 ticks: 1000,
             },
-        }))
-        .expect("frail");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[tp, frail], &[]]);
     for _ in 0..180 {
         support::advance_sessions(&mut local, &mut sessions, 1);
@@ -294,11 +301,12 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
         Vec::new(),
     );
     local.world_mut().cheats = true;
-    let gold = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let gold = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Gold { amount: 20_000 },
-        }))
-        .expect("gold");
+        }),
+    );
     support::step_accepted(&mut local, &mut sessions, &[&[gold], &[]]);
     for item_key in [
         "item_blink",
@@ -307,9 +315,10 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
         "item_basher",
     ] {
         let item_id = dotaoss_core::item_by_key(item_key).expect("item key");
-        let buy = sessions[0]
-            .issue(IssuedOrder::hero(Order::Buy { item: item_id }))
-            .expect("buy");
+        let buy = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Buy { item: item_id }),
+        );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
     }
     run_workshop_on_session(

@@ -16,11 +16,7 @@ fn team(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
 fn step(local: &mut LocalMatch, sessions: &mut [ClientSession], index: usize, orders: &[Order]) {
     let outgoing: Vec<_> = orders
         .iter()
-        .map(|&order| {
-            sessions[index]
-                .issue(IssuedOrder::hero(order))
-                .expect("order")
-        })
+        .map(|&order| crate::support::issue(&mut sessions[index], IssuedOrder::hero(order)))
         .collect();
     let mut commands = [Vec::new(), Vec::new()];
     commands[index] = outgoing;

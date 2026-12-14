@@ -71,12 +71,13 @@ fn power_treads_attribute_changes_after_real_item_uses() {
             turn.failures
         );
         if phase < 2 {
-            let order = sessions[0]
-                .issue(IssuedOrder::hero(Order::Use {
+            let order = crate::support::issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Use {
                     slot: ItemSlot(0),
                     target: Target::None,
-                }))
-                .unwrap();
+                }),
+            );
             for (session, stream) in sessions
                 .iter_mut()
                 .zip(local.step(&[&[order], &[]]).unwrap())

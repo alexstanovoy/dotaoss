@@ -14,6 +14,35 @@ use dotaoss_server::{
 )]
 pub const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
+#[allow(dead_code, reason = "shared transactional seat issue helper for tests")]
+pub fn try_issue(
+    session: &mut ClientSession,
+    order: dotaoss_client::IssuedOrder,
+) -> Result<dotaoss_proto::OutgoingOrder, dotaoss_client::IssueError> {
+    let mut ready = session.seated()?;
+    let seen = ready.latest();
+    let mut outgoing = None;
+    ready
+        .issue_unchecked(order, seen, |sent| {
+            outgoing = Some(*sent);
+            Ok::<_, core::convert::Infallible>(())
+        })
+        .map_err(|err| match err {
+            dotaoss_client::SubmitError::Issue(issue) => issue,
+            dotaoss_client::SubmitError::Enqueue(never) => match never {},
+        })?;
+    Ok(outgoing.expect("enqueued"))
+}
+
+#[allow(dead_code, reason = "shared transactional seat issue helper for tests")]
+#[track_caller]
+pub fn issue(
+    session: &mut ClientSession,
+    order: dotaoss_client::IssuedOrder,
+) -> dotaoss_proto::OutgoingOrder {
+    try_issue(session, order).expect("issue order")
+}
+
 pub fn opening(teams: &[Team]) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     opening_match(
         &teams
@@ -299,11 +328,12 @@ pub fn durable_creep_encounter(
         Fixed::from_int(800),
     );
     for _ in 0..sessions[0].statics().metadata().rules.pregame_ticks + 1200 {
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Move {
+        let order = issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Move {
                 target: Target::Pos(position),
-            }))
-            .expect("move");
+            }),
+        );
         let streams = local.step(&[&[order], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             fold(session, stream);
@@ -336,11 +366,12 @@ pub fn courier_delivery_setup() -> (LocalMatch, Vec<ClientSession>) {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{ItemId, Order, Target, Vec2};
     let (mut local, mut sessions) = local(&[Team::Radiant, Team::Dire]);
-    let walk = sessions[0]
-        .issue(IssuedOrder::hero(Order::Move {
+    let walk = issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(9216, 9216)),
-        }))
-        .expect("walk");
+        }),
+    );
     for tick in 0..250 {
         let first = [walk];
         let orders = if tick == 0 { &first[..] } else { &[] };
@@ -351,11 +382,12 @@ pub fn courier_delivery_setup() -> (LocalMatch, Vec<ClientSession>) {
             fold(session, stream);
         }
     }
-    let buy = sessions[0]
-        .issue(IssuedOrder::hero(Order::Buy {
+    let buy = issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::IRON_BRANCH,
-        }))
-        .expect("buy");
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[buy], &[]]).expect("stash purchase"))
@@ -505,11 +537,7 @@ pub fn stationary_creep_encounter(
         },
     ]
     .into_iter()
-    .map(|cheat| {
-        sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-            .unwrap()
-    })
+    .map(|cheat| issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
     .collect();
     let streams = local.step(&[&orders, &[]]).unwrap();
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -540,11 +568,10 @@ pub fn stationary_creep_encounter(
                 ticks: 3000,
             },
         ] {
-            orders.push(
-                sessions[0]
-                    .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-                    .unwrap(),
-            );
+            orders.push(issue(
+                &mut sessions[0],
+                IssuedOrder::hero(Order::Cheat { cheat }),
+            ));
         }
     }
     let streams = local.step(&[&orders, &[]]).unwrap();
@@ -661,7 +688,7 @@ pub fn step_issued(
 ) {
     let sent: Vec<_> = orders
         .iter()
-        .map(|&order| sessions[seat].issue(order).expect("issue"))
+        .map(|&order| issue(&mut sessions[seat], order))
         .collect();
     let mut batches: Vec<&[_]> = vec![&[]; sessions.len()];
     batches[seat] = &sent;

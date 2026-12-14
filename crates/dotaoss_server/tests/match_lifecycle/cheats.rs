@@ -162,8 +162,11 @@ fn send_order(
         unit,
         ..IssuedOrder::hero(order)
     };
-    let outgoing = session.issue(issued).expect("issued");
-    link.send(&outgoing.message()).expect("sent");
+    let mut ready = session.seated().expect("seated");
+    let seen = ready.latest();
+    ready
+        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.message()))
+        .expect("issued and sent");
 }
 
 fn probe_departed_hero_orders(
@@ -215,10 +218,15 @@ fn probe_departed_hero_orders(
                         unit: Some(departed),
                         ..IssuedOrder::hero(orders[sent])
                     };
-                    let outgoing = session.issue(issued).expect("issued");
-                    let _ = link.send(&outgoing.message());
-                    sent += 1;
-                    waiting = true;
+                    let mut ready = session.seated().expect("seated");
+                    let seen = ready.latest();
+                    if ready
+                        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.message()))
+                        .is_ok()
+                    {
+                        sent += 1;
+                        waiting = true;
+                    }
                 }
                 if let Some(tick) = session.end_turn() {
                     let _ = link.send(&ClientMsg::Ack { tick });

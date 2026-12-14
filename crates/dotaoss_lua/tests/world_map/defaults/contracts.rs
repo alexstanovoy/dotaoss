@@ -300,7 +300,7 @@ fn native_once_waits_without_respamming_then_recovers_a_rejected_or_dropped_atta
             assert!(first.failures.is_empty());
             let attack=first.bots[0].orders.iter().copied().find(|order|matches!(order.order,Order::Attack{target:Target::Unit(id)} if id==target)).expect("native once");
             if rejected {
-                let issued = session.issue(attack).expect("issued");
+                let issued = crate::support::issue(&mut session, attack);
                 session
                     .ingest(
                         dotaoss_proto::ServerMsg::OrderRejected {

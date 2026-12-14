@@ -79,11 +79,12 @@ fn kill_and_expire(
     index: usize,
     own: EntityId,
 ) {
-    let stop = sessions[index]
-        .issue(IssuedOrder::hero(Order::Move {
+    let stop = crate::support::issue(
+        &mut sessions[index],
+        IssuedOrder::hero(Order::Move {
             target: Target::None,
-        }))
-        .expect("stop");
+        }),
+    );
     let enemy_target = sessions[1 - index]
         .current()
         .expect("opponent view")
@@ -92,11 +93,12 @@ fn kill_and_expire(
         .find(|unit| unit.owner == Some(SlotId(index as u8)) && unit.hero.is_some())
         .expect("visible target")
         .id;
-    let attack = sessions[1 - index]
-        .issue(IssuedOrder::hero(Order::Attack {
+    let attack = crate::support::issue(
+        &mut sessions[1 - index],
+        IssuedOrder::hero(Order::Attack {
             target: Target::Unit(enemy_target),
-        }))
-        .expect("attack");
+        }),
+    );
     let mut commands = [Vec::new(), Vec::new()];
     commands[index].push(stop);
     commands[1 - index].push(attack);
@@ -114,11 +116,12 @@ fn kill_and_expire(
         "the real death leaves enough time for track expiry"
     );
     let home = dotaoss_core::fountain_pos(sessions[1 - index].map(), sessions[1 - index].team());
-    let retreat = sessions[1 - index]
-        .issue(IssuedOrder::hero(Order::Move {
+    let retreat = crate::support::issue(
+        &mut sessions[1 - index],
+        IssuedOrder::hero(Order::Move {
             target: Target::Pos(home),
-        }))
-        .expect("stop the attacker from acquiring a tower");
+        }),
+    );
     let mut commands = [Vec::new(), Vec::new()];
     commands[1 - index].push(retreat);
     step(local, sessions, &[&commands[0], &commands[1]]);
@@ -192,9 +195,7 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
                 item: ItemId::IRON_BRANCH
             })]
         );
-        let buy = sessions[index]
-            .issue(turn.bots[0].orders[0])
-            .expect("purchase intent");
+        let buy = crate::support::issue(&mut sessions[index], turn.bots[0].orders[0]);
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(buy);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

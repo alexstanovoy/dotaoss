@@ -56,30 +56,33 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
 #[test]
 fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let scroll = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
+    let scroll = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Buy {
             item: dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL,
-        }))
-        .expect("buy");
+        }),
+    );
     let streams = local.step(&[&[scroll], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
     }
     for _ in 0..180 {
-        let order = sessions[0]
-            .issue(dotaoss_client::IssuedOrder::hero(Order::Move {
+        let order = crate::support::issue(
+            &mut sessions[0],
+            dotaoss_client::IssuedOrder::hero(Order::Move {
                 target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
-            }))
-            .expect("move");
+            }),
+        );
         let streams = local.step(&[&[order], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);
         }
     }
     let item = dotaoss_core::item_by_key("item_branches").expect("item");
-    let buy = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Buy { item }))
-        .expect("buy into stash");
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Buy { item }),
+    );
     let streams = local.step(&[&[buy], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
@@ -127,7 +130,7 @@ fn purchases_in_one_think_reserve_gold_before_reporting_success() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| sessions[0].issue(issued).expect("order"))
+        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -171,11 +174,10 @@ fn purchases_in_one_think_reserve_the_last_public_stock_unit() {
 fn purchases_in_one_think_reserve_the_last_inventory_space() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let branches = dotaoss_core::item_by_key("item_branches").expect("item");
-    let buy = sessions[0]
-        .issue(dotaoss_client::IssuedOrder::hero(Order::Buy {
-            item: branches,
-        }))
-        .expect("buy");
+    let buy = crate::support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Buy { item: branches }),
+    );
     let streams = local.step(&[&[buy], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
@@ -358,7 +360,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| sessions[0].issue(issued).expect("dead hero purchase order"))
+        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("real server purchase");
     assert!(

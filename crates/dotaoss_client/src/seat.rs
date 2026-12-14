@@ -1,6 +1,8 @@
 //! One connection's way into a match: the lobby, the start, then the session.
 
-use dotaoss_proto::{MAX_SEATS, MapId, RulePreset, ServerMsg, SlotId, Team, Vec2};
+use dotaoss_proto::{
+    LobbySlot, MAX_SEATS, MapId, Role, RulePreset, SeatIdentity, ServerMsg, SlotId, Team, Vec2,
+};
 
 use crate::chat::{Hearer, heard_fits};
 use crate::lobby::Seated;
@@ -54,6 +56,8 @@ pub struct Seat {
     resuming: bool,
     /// The lobby's seats and their sides, as last told, for checking chat.
     lobby_seats: Vec<(SlotId, Team)>,
+    /// Public seat identities announced before `MatchStart`, carried into the session on start.
+    seat_identities: [Option<SeatIdentity>; MAX_SEATS],
     /// The map and trees the server told on joining, which the match start must state again.
     scenery: Option<(MapId, Vec<Vec2>)>,
     scenery_on_connection: bool,
@@ -72,6 +76,7 @@ impl Seat {
             before_start: 0,
             resuming: false,
             lobby_seats: Vec::new(),
+            seat_identities: [const { None }; MAX_SEATS],
             scenery: None,
             scenery_on_connection: false,
             broken: false,
@@ -87,6 +92,7 @@ impl Seat {
             before_start: 0,
             resuming: false,
             lobby_seats: Vec::new(),
+            seat_identities: [const { None }; MAX_SEATS],
             scenery: None,
             scenery_on_connection: false,
             broken: false,
@@ -195,9 +201,13 @@ impl Seat {
             } => {
                 crate::session::validate_lobby(slots, heroes, pick)?;
                 self.lobby_seats = slots.iter().map(|seat| (seat.slot, seat.team)).collect();
+                self.sync_lobby_identities(slots);
             }
             ServerMsg::SeatIdentity(ref identity) => {
                 crate::session::validate_seat_identity_before_start(&self.lobby_seats, identity)?;
+                if let Some(entry) = self.seat_identities.get_mut(usize::from(identity.slot.0)) {
+                    *entry = Some(identity.clone());
+                }
             }
             ServerMsg::ParticipantLeft {
                 slot: Some(slot), ..
@@ -284,16 +294,43 @@ impl Seat {
         {
             return Err(SessionError::Stream("server told another scenery"));
         }
-        let session = match &self.seated {
+        let mut session = match &self.seated {
             Some(seated) => ClientSession::start(seated, info, self.options)?,
             None => ClientSession::spectator(MatchStatic::new(info)?, self.options),
         };
+        for identity in self.seat_identities.iter().flatten() {
+            if session.statics().pick(identity.slot).is_some() {
+                session.record_seat_identity(identity.clone());
+            }
+        }
         let started = Ingested::Started {
             slot: session.slot(),
             team: session.team(),
         };
         self.session = Some(session);
         Ok(started)
+    }
+
+    fn sync_lobby_identities(&mut self, slots: &[LobbySlot]) {
+        for slot in slots {
+            if slot.name.is_empty() {
+                continue;
+            }
+            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
+                continue;
+            };
+            let bot = slot.role == Some(Role::Bot);
+            let version = entry
+                .as_ref()
+                .filter(|prev| prev.name == slot.name && prev.bot == bot)
+                .and_then(|prev| prev.version.clone());
+            *entry = Some(SeatIdentity {
+                slot: slot.slot,
+                name: slot.name.clone(),
+                bot,
+                version,
+            });
+        }
     }
 
     fn remember_scenery(&mut self, map: MapId, trees: &[Vec2]) -> Result<(), SessionError> {
@@ -320,6 +357,17 @@ impl Seat {
     /// The map and trees the server told on joining, until the match starts and states them.
     pub fn scenery(&self) -> Option<(MapId, &[Vec2])> {
         self.scenery.as_ref().map(|(map, trees)| (*map, &trees[..]))
+    }
+
+    /// Last announced public identity for `seat`, before or after `MatchStart`.
+    pub fn seat_identity(&self, seat: SlotId) -> Option<&SeatIdentity> {
+        if let Some(session) = &self.session {
+            session.seat_identity(seat)
+        } else {
+            self.seat_identities
+                .get(usize::from(seat.0))
+                .and_then(Option::as_ref)
+        }
     }
 
     /// The session, once the match has started.

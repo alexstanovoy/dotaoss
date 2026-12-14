@@ -14,7 +14,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         },
     ]
     .into_iter()
-    .map(|order| sessions[0].issue(IssuedOrder::hero(order)).expect("order"))
+    .map(|order| crate::support::issue(&mut sessions[0], IssuedOrder::hero(order)))
     .collect();
     let streams = local.step(&[&orders, &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -96,9 +96,7 @@ fn a_cached_item_cannot_activate_a_replacement_in_its_old_slot() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for name in ["item_clarity", "item_branches"] {
         let item = dotaoss_core::item_by_key(name).expect("item");
-        let order = sessions[0]
-            .issue(IssuedOrder::hero(Order::Buy { item }))
-            .expect("buy");
+        let order = crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item }));
         let streams = local.step(&[&[order], &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);
@@ -107,12 +105,13 @@ fn a_cached_item_cannot_activate_a_replacement_in_its_old_slot() {
     let mut lua = team(&[0]);
     lua.add_script(SlotId(0), ScriptKind::Takeover, "stale_item", b"local item function Think() if item == nil then item=GetBot():GetItemInSlot(0) assert(item~=nil) else GetBot():Action_UseAbility(item) end end").expect("script");
     assert!(lua.think(&sessions[0]).expect("cache").failures.is_empty());
-    let swap = sessions[0]
-        .issue(IssuedOrder::hero(Order::Swap {
+    let swap = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Swap {
             from: ItemSlot(0),
             to: ItemSlot(1),
-        }))
-        .expect("swap");
+        }),
+    );
     let streams = local.step(&[&[swap], &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);

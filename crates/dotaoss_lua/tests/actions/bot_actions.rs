@@ -32,7 +32,7 @@ fn step(
 ) -> Vec<Vec<dotaoss_proto::ServerMsg>> {
     let outgoing: Vec<_> = orders
         .iter()
-        .map(|&order| sessions[0].issue(order).unwrap())
+        .map(|&order| crate::support::issue(&mut sessions[0], order))
         .collect();
     let streams = local.step(&[&outgoing, &[]]).unwrap();
     for (session, stream) in sessions.iter_mut().zip(&streams) {
@@ -265,19 +265,16 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         },
     ]
     .into_iter()
-    .map(|cheat| {
-        sessions[0]
-            .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-            .unwrap()
-    })
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
     .collect();
-    let theirs = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let theirs = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
                 at: tower_at - Vec2::from_ints(450, 0),
             },
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&ours, &[theirs]]).unwrap())
@@ -570,9 +567,10 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
             cheats
                 .into_iter()
                 .map(|cheat| {
-                    sessions[index]
-                        .issue(IssuedOrder::hero(Order::Cheat { cheat }))
-                        .unwrap()
+                    crate::support::issue(
+                        &mut sessions[index],
+                        IssuedOrder::hero(Order::Cheat { cheat }),
+                    )
                 })
                 .collect()
         })
@@ -590,12 +588,13 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     let first = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&first);
     assert_eq!(first.bots[0].orders.len(), 1);
-    let enemy_use = sessions[1]
-        .issue(IssuedOrder::hero(Order::Use {
+    let enemy_use = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Use {
             slot: ItemSlot(0),
             target: Target::None,
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[], &[enemy_use]]).unwrap())
@@ -1277,7 +1276,7 @@ fn item_controller_received_applications_complete_without_locally_numbering_the_
         }
     );
     let mut sender = sessions[0].clone();
-    let outgoing = sender.issue(first.bots[0].orders[0]).unwrap();
+    let outgoing = crate::support::issue(&mut sender, first.bots[0].orders[0]);
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[outgoing], &[]]).unwrap())

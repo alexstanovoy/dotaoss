@@ -66,11 +66,12 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
     use dotaoss_proto::{Cheat, Order};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let command = sessions[0]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let command = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::StartGame,
-        }))
-        .unwrap();
+        }),
+    );
     let streams = local.step(&[&[command], &[]]).unwrap();
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
@@ -107,11 +108,12 @@ fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     let mut sa = sessions.clone();
     let mut sb = sessions;
     let item = dotaoss_core::item_by_key("item_gloves").expect("registered gloves");
-    let command = sb[1]
-        .issue(IssuedOrder::hero(Order::Cheat {
+    let command = crate::support::issue(
+        &mut sb[1],
+        IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Item { item },
-        }))
-        .unwrap();
+        }),
+    );
     for (session, stream) in sa.iter_mut().zip(a.step(&[&[], &[]]).unwrap()) {
         support::fold(session, stream);
     }

@@ -148,11 +148,19 @@ impl<A: Access> Seated<A> {
                 len: self.orders[seat].len() + 1,
             });
         }
-        let sent = self.sessions[seat]
-            .issue(order)
+        let mut seat_ref = self.sessions[seat]
+            .seated()
             .map_err(|e| session_error(seat, e))?;
-        self.orders[seat].push(sent);
-        Ok(sent.seq)
+        let seen = seat_ref.latest();
+        let mut sent = None;
+        let seq = seat_ref
+            .issue_unchecked(order, seen, |outgoing| {
+                sent = Some(*outgoing);
+                Ok::<_, core::convert::Infallible>(())
+            })
+            .map_err(|e| session_error(seat, e))?;
+        self.orders[seat].push(sent.expect("enqueue accepted the order"));
+        Ok(seq)
     }
 
     fn ready(&self) -> Result<(), GymError> {
@@ -326,8 +334,16 @@ impl<A: Access> Seated<A> {
                 let seat = self.position(slot)?;
                 let session = &mut self.sessions[seat];
                 if delivery(session, order) == Delivery::Send {
-                    let sent = session.issue(order).map_err(|e| session_error(seat, e))?;
-                    self.orders[seat].push(sent);
+                    let mut seat_ref = session.seated().map_err(|e| session_error(seat, e))?;
+                    let seen = seat_ref.latest();
+                    let mut sent = None;
+                    seat_ref
+                        .issue_unchecked(order, seen, |outgoing| {
+                            sent = Some(*outgoing);
+                            Ok::<_, core::convert::Infallible>(())
+                        })
+                        .map_err(|e| session_error(seat, e))?;
+                    self.orders[seat].push(sent.expect("enqueue accepted the order"));
                 }
             }
         }

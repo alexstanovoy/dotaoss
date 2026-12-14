@@ -158,11 +158,12 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|session| {
-                session
-                    .issue(IssuedOrder::hero(Order::Move {
+                crate::support::issue(
+                    session,
+                    IssuedOrder::hero(Order::Move {
                         target: Target::None,
-                    }))
-                    .expect("stop")
+                    }),
+                )
             })
             .collect();
         step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
@@ -189,20 +190,22 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         assert_eq!(idle.activity, Activity::Idle);
         assert!(idle.cycle.expect("cycle") > before);
         assert!(query(&sessions[observer], observer, actor, 1500) > idle_query);
-        let learn = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Learn {
+        let learn = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Learn {
                 slot: AbilitySlot(0),
-            }))
-            .expect("learn");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(learn);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        let cast = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(0),
                 target: Target::None,
-            }))
-            .expect("cast");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -249,11 +252,12 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
             .expect("activity");
         assert!(own_cast.cycle.expect("cast cycle") > before);
         assert!(query(&sessions[actor], actor, actor, 1510) > cast_query);
-        let attack = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let attack = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Unit(target),
-            }))
-            .expect("attack");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(attack);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -439,20 +443,22 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             );
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
-        let learn = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Learn {
+        let learn = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Learn {
                 slot: AbilitySlot(5),
-            }))
-            .expect("learn");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(learn);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-        let cast = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Cast {
+        let cast = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Cast {
                 slot: AbilitySlot(5),
                 target: Target::None,
-            }))
-            .expect("cast");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(cast);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
@@ -540,12 +546,13 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
                 .is_some(),
             "scroll in dedicated slot"
         );
-        let use_scroll = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Use {
+        let use_scroll = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::TOWN_PORTAL,
                 target: Target::None,
-            }))
-            .expect("use scroll");
+            }),
+        );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(use_scroll);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

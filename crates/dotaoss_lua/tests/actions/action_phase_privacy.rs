@@ -82,9 +82,7 @@ fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Ve
         .position(|a| a.id == AbilityId::DISMEMBER)
         .expect("dismember slot");
     let slot = AbilitySlot(slot as u8);
-    let learn = sessions[1]
-        .issue(IssuedOrder::hero(Order::Learn { slot }))
-        .expect("learn");
+    let learn = crate::support::issue(&mut sessions[1], IssuedOrder::hero(Order::Learn { slot }));
     step(&mut local, &mut sessions, &[&[], &[learn]]);
     let nid = sessions[1]
         .current()
@@ -94,12 +92,13 @@ fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Ve
         .find(|u| u.neutral_creep.is_some())
         .map(|u| u.id)
         .expect("neutral in view");
-    let cast = sessions[1]
-        .issue(IssuedOrder::hero(Order::Cast {
+    let cast = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Cast {
             slot,
             target: Target::Unit(nid),
-        }))
-        .expect("cast");
+        }),
+    );
     step(&mut local, &mut sessions, &[&[], &[cast]]);
     let pudge = local.world().seats[1].unit.unwrap();
     let pid = dotaoss_server::game::wire_id(pudge);

@@ -56,9 +56,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         let first = active.think(&sessions[index]).expect("ready think");
         support::assert_ran_clean(&first);
         assert_eq!(first.bots[0].orders, vec![IssuedOrder::hero(Order::Glyph)]);
-        let outgoing = sessions[index]
-            .issue(first.bots[0].orders[0])
-            .expect("glyph order");
+        let outgoing = crate::support::issue(&mut sessions[index], first.bots[0].orders[0]);
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(outgoing);
         for (session, stream) in sessions

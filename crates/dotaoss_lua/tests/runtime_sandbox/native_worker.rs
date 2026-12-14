@@ -40,14 +40,15 @@ fn native_worker_plays_shadow_fiend_to_match_over_through_real_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| sessions[0].issue(order).expect("ordinary order"))
+            .map(|&order| crate::support::issue(&mut sessions[0], order))
             .collect();
         sent += orders.len();
-        let opponent = sessions[1]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let opponent = crate::support::issue(
+            &mut sessions[1],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
-            }))
-            .expect("opponent");
+            }),
+        );
         let streams = local.step(&[&orders, &[opponent]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
             winner = support::fold(session, stream).or(winner);

@@ -97,19 +97,22 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|s| {
-                s.issue(IssuedOrder::hero(Order::Move {
-                    target: Target::None,
-                }))
-                .expect("stop")
+                crate::support::issue(
+                    s,
+                    IssuedOrder::hero(Order::Move {
+                        target: Target::None,
+                    }),
+                )
             })
             .collect();
         step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
         let target = seen_unit(&sessions[actor], observer);
-        let attack = sessions[actor]
-            .issue(IssuedOrder::hero(Order::Attack {
+        let attack = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Attack {
                 target: Target::Unit(target),
-            }))
-            .expect("attack");
+            }),
+        );
         let mut orders = [Vec::new(), Vec::new()];
         orders[actor].push(attack);
         step(&mut local, &mut sessions, &[&orders[0], &orders[1]]);
