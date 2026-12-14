@@ -1,0 +1,374 @@
+//! Spawn Spiderlings (R), Spiderlings, Poison Sting, and Spiderites tests for Broodmother.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{DurationExt, Interval, arena_east, arena_offset};
+
+use super::super::support::fx;
+use super::{SPIDERLING_KEY, brood_passive_vs, brood_vs, spawn_single_spiderling};
+
+#[test]
+fn broodmother_spawn_spiderlings_rank_sweep_mana_cd_nuke_slow_and_l10_talent() {
+    // Ranks 1/2/3: mana 100/125/150, CD 9/8/7, damage 220/320/420 (+80 L10R `TalentSlot(1)`),
+    // slow -25/-35/-45% for 4.0s, mark duration 20s.
+    let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 400, 18, &[]);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+
+    let ranks: [(i32, u64, i32, i32, i32); 3] = [
+        (100, 9, 161, 975, 4),
+        (125, 8, 234, 845, 4),
+        (150, 7, 307, 715, 4),
+    ];
+    for (mana_cost, cd_s, dmg_mr, ms_num, ms_den) in ranks {
+        s.hero(b)
+            .learn(Ab::SPAWN_SPIDERLINGS, 1)
+            .refresh_hero(true, true);
+        s.set_mana(b, 300);
+        let m = s.checkpoint();
+        s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+        s.observe(b).mana.assert_in(Interval::data(
+            "300 - mana_cost + ~0.2s cast-point regen",
+            (300 - mana_cost)..=(302 - mana_cost),
+        ));
+        s.observe(b)
+            .ability(Ab::SPAWN_SPIDERLINGS)
+            .cooldown
+            .assert_in(Interval::data(
+                "cooldown right after cast",
+                (cd_s * 1000 - 100).ms()..=cd_s.s(),
+            ));
+        s.wait_for_damage_on(b, foe, 1.5.s());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::SPAWN_SPIDERLINGS)
+            .assert_eq(dmg_mr);
+        s.observe(foe)
+            .has_effect(Ef::SPAWN_SPIDERLINGS)
+            .assert_true();
+        s.observe(foe)
+            .has_effect(Ef::SPAWN_SPIDERLINGS_SLOW)
+            .assert_true();
+        s.observe(foe)
+            .move_speed
+            .assert_ratio(ms_num, ms_den, "Spawn Spiderlings slow");
+        s.wait_effect_end(foe, Ef::SPAWN_SPIDERLINGS_SLOW);
+    }
+
+    // L10R talent (`TalentSlot(1)`): +80 damage -> 500 * 0.7311 = 365.55 (365 floor / 366 round).
+    s.hero(b).talent(TalentSlot(1)).refresh_hero(true, true);
+    let m_tal = s.checkpoint();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.wait_for_damage_on(b, foe, 1.5.s());
+    s.observe_damage_since(m_tal, foe)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_in(Interval::data(
+            "500 * 0.7311 = 365.55 (floor/round)",
+            365..=366,
+        ));
+
+    // Slow duration = 4.0s exact boundary; mark lasts 20s (still present at 4.5s).
+    s.advance(3.6.s());
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS_SLOW)
+        .assert_true();
+    s.advance(700.ms());
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS_SLOW)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_true();
+}
+
+#[test]
+fn broodmother_spawn_spiderlings_count_stats_by_rank_and_l20_hp_talent() {
+    let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 1500, 20, &[(Ab::SPAWN_SPIDERLINGS, 1)]);
+
+    let c1 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(250));
+    s.set_hp(c1, 1);
+    s.unit(c1).hold();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, c1).until_cast();
+    s.wait_for_death(c1, 1.5.s());
+    let mut r1_spiders = Vec::new();
+    for i in 0..4u8 {
+        let sp = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, i);
+        s.observe(sp).max_hp.assert_eq(325);
+        s.observe(sp).move_speed.assert_eq(fx(350));
+        s.observe(sp).armor.assert_eq(fx(0));
+        s.observe(sp)
+            .attack_damage
+            .assert_in(Interval::data("R1 spiderling avg damage 18.5", 18..=19));
+        r1_spiders.push(sp);
+    }
+    for sp in r1_spiders {
+        s.hero(b).destroy(sp);
+    }
+
+    // R3 (+2 levels from R1) + L20L (+350 HP -> 675 HP, 6 spiderlings, avg damage 30.5).
+    s.hero(b)
+        .learn(Ab::SPAWN_SPIDERLINGS, 2)
+        .talent(TalentSlot(4))
+        .refresh_hero(true, true);
+    let c2 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(250));
+    s.set_hp(c2, 1);
+    s.unit(c2).hold();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, c2).until_cast();
+    s.wait_for_death(c2, 1.5.s());
+    for i in 0..6u8 {
+        let sp = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, i);
+        s.observe(sp).max_hp.assert_eq(675);
+        s.observe(sp)
+            .attack_damage
+            .assert_in(Interval::data("R3 spiderling avg damage 30.5", 30..=31));
+    }
+}
+
+#[test]
+fn broodmother_spiderling_poison_sting_slow_duration_and_dispel() {
+    let (mut s, [b, foe]) = brood_vs(HeroId::SVEN, 400, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::LOTUS_ORB);
+    let sp = spawn_single_spiderling(&mut s, b, arena_east(200), 3, 0);
+    s.unit(sp).at(arena_east(320)).hold();
+
+    s.unit(sp).attack(foe).until_hit_on(foe);
+    s.unit(sp).stop();
+    s.observe(foe)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_true();
+    s.observe(foe)
+        .move_speed
+        .assert_ratio(585, 2, "R3 Spiderling Poison Sting -10% on Sven");
+    s.advance(1.6.s());
+    s.observe(foe)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_true();
+    s.advance(700.ms());
+    s.observe(foe)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_false();
+
+    // Basic dispel removes Poison Sting.
+    s.unit(sp).attack(foe).until_hit_on(foe);
+    s.unit(sp).stop();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.observe(foe)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_false();
+
+    // Creep duration = 6.0s.
+    let creep = s.spawn_demo_melee_creep(b, Team::Dire, arena_offset(320, 100));
+    s.unit(creep).hold();
+    s.unit(sp).attack(creep).until_hit_on(creep);
+    s.unit(sp).stop();
+    s.observe(creep)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_true();
+    s.advance(5.2.s());
+    s.observe(creep)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_true();
+    s.advance(1.2.s());
+    s.observe(creep)
+        .has_effect(Ef::SPIDERLING_POISON_STING)
+        .assert_false();
+}
+
+#[test]
+fn broodmother_spiderling_kill_spawns_new_spiderling() {
+    // In Dota 7.42a build 7029, killing a unit marked by Spiderling's passive spawns a new
+    // 325-HP `npc_dota_broodmother_spiderling` (Spiderites were merged into Spiderlings).
+    let (mut s, [b, _]) = brood_vs(HeroId::AXE, 1500, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    let sp = spawn_single_spiderling(&mut s, b, arena_east(200), 3, 0);
+    s.observe(sp).max_hp.assert_eq(325);
+
+    let creep = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(260));
+    s.set_hp(creep, 1);
+    s.unit(creep).hold();
+
+    s.unit(sp).attack(creep);
+    s.wait_for_death(creep, 2.s());
+    s.hero(b).destroy(sp);
+    s.advance(100.ms());
+
+    let baby = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, 0);
+    s.observe(baby).alive.assert_true();
+    s.observe(baby).max_hp.assert_eq(325);
+    s.observe(baby).move_speed.assert_eq(fx(350));
+}
+
+#[test]
+#[ignore = "pv3 RED: Spawn Spiderlings hardcodes MAX_SPIDERS_PER_OWNER = 18 and evicts sp0 on 4th wave (24 spiders) while live Dota 7029 keeps sp0 alive"]
+fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
+    // Spawn 4 waves of R3 Spawn Spiderlings (4 * 6 = 24 spiderlings). Creeps have 200 HP so R3
+    // Spawn Spiderlings (380 magical vs 0% MR creeps) kills each creep on impact without earlier
+    // spiderlings stealing the last hit before the projectile lands.
+    let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 1500, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    let c0 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(200));
+    s.set_hp(c0, 200);
+    s.unit(c0).hold();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, c0).until_cast();
+    s.wait_for_death(c0, 1.5.s());
+    let sp0 = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, 0);
+    s.unit(sp0).at(arena_east(-300)).hold();
+
+    // Control: after 3 waves (18 spiderlings), sp0 is still alive in both engines.
+    for dx in [450, 700] {
+        let c = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(dx));
+        s.set_hp(c, 200);
+        s.unit(c).hold();
+        s.hero(b)
+            .refresh_hero(true, true)
+            .cast_on(Ab::SPAWN_SPIDERLINGS, c)
+            .until_cast();
+        s.wait_for_death(c, 1.5.s());
+    }
+    s.advance(100.ms());
+    s.observe(sp0).alive.assert_true();
+
+    // Wave 4 (spiderlings 19..24): live Dota 7029 keeps sp0 alive (no 18-spider cap);
+    // DotaOSS caps at MAX_SPIDERS_PER_OWNER = 18 and evicts sp0 FIFO.
+    let c3 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(-150));
+    s.set_hp(c3, 200);
+    s.unit(c3).hold();
+    s.hero(b)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, c3)
+        .until_cast();
+    s.wait_for_death(c3, 1.5.s());
+    s.advance(100.ms());
+    s.observe(sp0).alive.assert_true();
+}
+
+#[test]
+fn broodmother_spawn_spiderlings_disjoint_linkens_lotus_and_dispel() {
+    let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 600, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item("item_blink")
+        .item(ItemId::LINKENS_SPHERE)
+        .item(ItemId::LOTUS_ORB);
+
+    // 1. Linken's Sphere blocks Spawn Spiderlings completely.
+    let m1 = s.checkpoint();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_eq(0);
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_false();
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(0.s());
+
+    // 2. Blink Dagger disjoints projectile in flight.
+    s.hero(b).refresh_hero(true, true);
+    let m2 = s.checkpoint();
+    s.hero(b)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, foe)
+        .until_launched();
+    s.hero(foe)
+        .use_item_on("item_blink", arena_east(1200))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_eq(0);
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_false();
+
+    // 3. Lotus Orb reflects Spawn Spiderlings onto L18 Broodmother (288 dmg + mark).
+    s.hero(foe).at(arena_east(500)).hold();
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(b)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, foe)
+        .until_cast();
+    s.advance(800.ms());
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.hero(b).refresh_hero(true, true);
+    let m3 = s.checkpoint();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.wait_for_damage_on(b, b, 1.5.s());
+    s.observe_damage_since(m3, b)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_eq(288);
+    s.observe(b).has_effect(Ef::SPAWN_SPIDERLINGS).assert_true();
+
+    // 4. Basic dispel (Lotus self-cast on foe) removes both mark and slow.
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS_SLOW)
+        .assert_false();
+}
+
+#[test]
+fn broodmother_spawn_spiderlings_bkb_interactions_and_spell_amp_mr_algebra() {
+    let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 500, 18, &[(Ab::SPAWN_SPIDERLINGS, 3)]);
+    s.hero(b).item("item_kaya");
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item("item_cloak")
+        .item("item_black_king_bar");
+    s.advance(100.ms());
+
+    let m1 = s.checkpoint();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.wait_for_damage_on(b, foe, 1.5.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_eq(267);
+    s.wait_effect_end(foe, Ef::SPAWN_SPIDERLINGS_SLOW);
+
+    // BKB active: casts, deals 60%-MR-reduced damage (107), slow suppressed (MS stays 325).
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(b).refresh_hero(true, true);
+    let m2 = s.checkpoint();
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.wait_for_damage_on(b, foe, 1.5.s());
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::SPAWN_SPIDERLINGS)
+        .assert_eq(107);
+    s.observe(foe).move_speed.assert_eq(fx(325));
+}
+
+#[test]
+fn broodmother_spawn_spiderlings_owner_dead_still_spawns_and_mark_expires_at_20s() {
+    // Verify that if Broodmother dies after marking a creep, killing that creep STILL spawns spiderlings.
+    // Also verify mark expires after 20s (present at 19.5s, gone at 20.5s).
+    let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 400, 18, &[(Ab::SPAWN_SPIDERLINGS, 1)]);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+
+    // 1. Mark duration boundary: 20s.
+    s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
+    s.wait_for_effect(foe, Ef::SPAWN_SPIDERLINGS, 1.5.s());
+    s.advance(19.3.s());
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_true();
+    s.advance(1.1.s());
+    s.observe(foe)
+        .has_effect(Ef::SPAWN_SPIDERLINGS)
+        .assert_false();
+
+    // 2. Owner dies while creep is marked -> killing creep still spawns Spiderling!
+    let creep = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(250));
+    s.unit(creep).hold();
+    s.hero(b)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, creep)
+        .until_cast();
+    s.wait_for_unit_effect(creep, Ef::SPAWN_SPIDERLINGS, 1.5.s());
+    s.hero(b).suicide();
+    s.wait_death(b);
+    s.unit(creep).damage(1000, dotaoss_proto::DamageKind::Pure);
+    s.wait_for_death(creep, 1.5.s());
+    let sp = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, 0);
+    s.observe(sp).alive.assert_true();
+    s.observe(sp).max_hp.assert_eq(325);
+}
