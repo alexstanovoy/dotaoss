@@ -274,23 +274,75 @@ fn heavenly_jump_bkb_suppresses_slow_while_debuff_immune_and_reduces_damage() {
 }
 
 /// Live Dota 7.42a (build 7029): Zeus is `phased` (`MODIFIER_STATE_NO_UNIT_COLLISION`) while
-/// airborne during Heavenly Jump's 0.5s hop, and the shock lands upon landing rather than at
-/// frame 0. `dotaoss` does not phase Zeus during `ZEUS_HEAVENLY_JUMP` (`zeus/definition.rs:61`)
-/// and applies shock immediately on cast (`systems/zeus.rs:283`).
+/// airborne during Heavenly Jump's 0.5s hop, and not after landing. `dotaoss` never phases Zeus
+/// during `ZEUS_HEAVENLY_JUMP` (`zeus/definition.rs:61` lays a plain buff).
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump does not phase Zeus mid-hop and shocks immediately on cast instead of landing"]
-fn heavenly_jump_phases_zeus_mid_hop_and_shocks_on_landing() {
+#[ignore = "pv3 RED: Heavenly Jump does not phase Zeus mid-hop"]
+fn heavenly_jump_phases_zeus_mid_hop() {
+    let (mut s, [z, _foe]) = duel(me().level(7).learn(Ab::HEAVENLY_JUMP, 4), target_pudge(350));
+    s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
+    s.advance(200.ms());
+    s.observe(z).phased.assert_true();
+    s.advance(500.ms());
+    s.observe(z).phased.assert_false();
+}
+
+/// Live Dota 7.42a (build 7029): the shock is not dealt on the cast frame and not on landing either:
+/// it lands 3 ticks (`0.1s`) into the hop, at 350u and at 850u alike (`0` at cast, `73` by `0.3s`,
+/// long before the `0.5s` landing). `dotaoss` deals it on the cast frame
+/// (`systems/zeus.rs:283`, `shock_heavenly_jump_targets` runs inside `cast_heavenly_jump`).
+#[test]
+#[ignore = "pv3 RED: Heavenly Jump shock is dealt on the cast frame instead of 0.1s into the hop"]
+fn heavenly_jump_shock_lands_a_tenth_of_a_second_into_the_hop() {
     let (mut s, [z, foe]) = duel(me().level(7).learn(Ab::HEAVENLY_JUMP, 4), target_pudge(350));
     let mark = s.checkpoint();
     s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
-    // Immediately after cast (mid-hop): Zeus is phased and shock has NOT landed yet.
-    s.observe(z).phased.assert_true();
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::HEAVENLY_JUMP)
         .assert_eq(0);
-    // After the 0.5s hop lands: phase ends and shock deals 73 damage.
-    s.advance(550.ms());
-    s.observe(z).phased.assert_false();
+    s.advance(300.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::HEAVENLY_JUMP)
+        .assert_eq(73);
+}
+
+/// Live Dota 7.42a (build 7029): the shock searches its R4 `1000` range from where Zeus is 0.1s
+/// into the hop, not from the cast spot: Zeus at 650 hopping west leaves Pudge at 1600 (950 behind
+/// the cast spot, ~1070 from Zeus at the shock) unshocked. `dotaoss` searches from the cast spot
+/// (`systems/zeus.rs:283`) and deals `73`.
+#[test]
+#[ignore = "pv3 RED: Heavenly Jump shock searches from the cast spot instead of Zeus's mid-hop position"]
+fn heavenly_jump_shock_range_is_measured_from_mid_hop_position() {
+    let (mut s, [z, foe]) = duel(
+        me().level(7)
+            .learn(Ab::HEAVENLY_JUMP, 4)
+            .at(arena_east(650)),
+        target_pudge(1600),
+    );
+    s.hero(z).face_toward(arena_east(0));
+    let mark = s.checkpoint();
+    s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::HEAVENLY_JUMP)
+        .assert_eq(0);
+}
+
+#[test]
+fn heavenly_jump_shocks_enemy_behind_the_hop_within_range() {
+    // Zeus at 800 hops east to 1400; Pudge at 50 is 750 behind the cast spot and ~870 from Zeus
+    // when the shock resolves (inside R4 1000), but 1350 from the landing spot: the shock is
+    // never searched from the landing spot.
+    let (mut s, [z, foe]) = duel(
+        me().level(7)
+            .learn(Ab::HEAVENLY_JUMP, 4)
+            .at(arena_east(800)),
+        target_pudge(50),
+    );
+    s.hero(z).face_toward(arena_east(1500));
+    let mark = s.checkpoint();
+    s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
+    s.advance(700.ms());
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::HEAVENLY_JUMP)
         .assert_eq(73);

@@ -260,19 +260,21 @@ fn arc_lightning_lotus_reflects_back_and_bounces_to_zeus_ally() {
 }
 
 /// Live Dota 7.42a (build 7029): Arc Lightning stops bouncing if Zeus dies mid-chain
-/// (`c1 = 0, c2 = 0`). `dotaoss` uses `ChainLife::Outlives` (`systems/zeus.rs:72`) and deals
+/// (`c1 = 0, c2 = 0`), even while an allied Sven keeps the creeps in sight, so the stop is not
+/// a fog-of-war effect. `dotaoss` uses `ChainLife::Outlives` (`systems/zeus.rs:72`) and deals
 /// `180` to `c1` and `c2` after Zeus's death.
 #[test]
 #[ignore = "pv3 RED: Arc Lightning continues bouncing after Zeus dies (ChainLife::Outlives)"]
 fn arc_lightning_stops_bouncing_when_zeus_dies() {
-    let (mut s, [z, _foe]) = duel(
+    let (mut s, [z, _ally_eyes, _foe]) = arena_passive([
         me().level(7).learn(Ab::ARC_LIGHTNING, 4),
+        Seat::rad(Hero::SVEN).at(dotaoss_testkit::arena_offset(500, 1000)),
         target_pudge(1500),
-    );
+    ]);
     let c0 = s.spawn_demo_melee_creep(z, Team::Dire, arena_east(250));
     let c1 = s.spawn_demo_melee_creep(z, Team::Dire, arena_east(500));
     let c2 = s.spawn_demo_melee_creep(z, Team::Dire, arena_east(750));
-    s.advance(33.ms());
+    s.advance(100.ms());
 
     let mark = s.checkpoint();
     s.hero(z).cast_on(Ab::ARC_LIGHTNING, c0).until_cast();

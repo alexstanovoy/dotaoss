@@ -131,6 +131,93 @@ fn nimbus_does_not_inherit_l25_aoe_lightning_bolt() {
 }
 
 #[test]
+fn nimbus_strike_does_not_trigger_linkens_sphere() {
+    // Nimbus's bolt is no targeted cast: Linken's Sphere stays ready and the bolt lands
+    // (Linken's +16 INT -> 29% MR: 380 * 0.71 = 269.8).
+    let (mut s, [z, foe]) = duel(
+        me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),
+        target_pudge(400).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_sphere",
+        ]),
+    );
+    let mark = s.checkpoint();
+    s.hero(z).cast_on(Ab::NIMBUS, arena_east(400)).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).item("item_sphere").cooldown.assert_eq(0.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.71 = 269.8", 269..=271));
+}
+
+/// Live Dota 7.42a (build 7029): Nimbus's Static Field reads the target's HP AFTER its bolt lands,
+/// unlike a cast Lightning Bolt (which reads it before): L12 Zeus, full 1700 HP Pudge, bolt
+/// `380 * 0.73 = 277.4`, then `4.05% * 1422.6 * 0.73 = 42.06` (Dota reports `41`). `dotaoss`
+/// reuses `strike_lightning_bolt`, which applies Static Field before the bolt
+/// (`systems/zeus.rs:178`): `4.05% * 1700 * 0.73 = 50.26`.
+#[test]
+#[ignore = "pv3 RED: Nimbus Static Field reads target HP before its bolt instead of after"]
+fn nimbus_static_field_reads_target_hp_after_the_bolt() {
+    let (mut s, [z, foe]) = duel(
+        me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),
+        target_pudge(1500).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    );
+    // The cloud's first strike at cast finds nobody; Pudge walks in at full HP for the second.
+    s.hero(z).cast_on(Ab::NIMBUS, arena_east(1000)).until_cast();
+    s.hero(foe).at(arena_east(1150));
+    let mark = s.checkpoint();
+    s.advance(2.8.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.73 = 277.4", 277..=278));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_in(Interval::data(
+            "4.05% * (1700 - 277.4) * 0.73 = 42.06 (Dota 7029: 41)",
+            41..=42,
+        ));
+}
+
+/// Live Dota 7.42a (build 7029): Static Field keeps proccing on Nimbus strikes after Zeus dies
+/// (`41`, read after the bolt as in `nimbus_static_field_reads_target_hp_after_the_bolt`).
+/// `dotaoss` returns early from `apply_static_field` when the caster is dead
+/// (`systems/zeus.rs:23`, `!self.alive(caster)`) and deals `0`.
+#[test]
+#[ignore = "pv3 RED: Static Field stops proccing on Nimbus strikes once Zeus is dead"]
+fn nimbus_static_field_still_procs_after_zeus_dies() {
+    let (mut s, [z, foe]) = duel(
+        me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),
+        target_pudge(1500).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    );
+    s.hero(z).cast_on(Ab::NIMBUS, arena_east(1000)).until_cast();
+    s.hero(z).suicide();
+    s.wait_death(z);
+    s.hero(foe).at(arena_east(1150));
+    let mark = s.checkpoint();
+    s.advance(2.8.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("380 * 0.73 = 277.4", 277..=278));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_in(Interval::data(
+            "4.05% * (1700 - 277.4) * 0.73 = 42.06 (Dota 7029: 41)",
+            41..=42,
+        ));
+}
+
+#[test]
 fn nimbus_strikes_invisible_enemy_and_continues_after_zeus_dies() {
     let (mut s, [z, foe]) = duel(
         me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),

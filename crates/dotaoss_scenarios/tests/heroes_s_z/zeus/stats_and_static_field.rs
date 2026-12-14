@@ -132,6 +132,61 @@ fn static_field_triggers_before_ability_damage_on_current_hp() {
 }
 
 #[test]
+fn arc_lightning_bounce_applies_full_static_field_to_secondary_hero() {
+    // A cast Arc Lightning's bounce shocks the second hero with a full Static Field, read before the
+    // bounce's damage: 4.0% (L11) * 1950 * 0.73 = 56.94 on each Pudge, Arc 180 * 0.73 = 131.4.
+    let (mut s, [z, foe, second]) = arena_passive([
+        me().level(11).learn(Ab::ARC_LIGHTNING, 4),
+        target_pudge(300).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+        Seat::dire(Hero::PUDGE).east(450).passive().items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(z).cast_on(Ab::ARC_LIGHTNING, foe).until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, second)
+        .by_ability(Ab::ARC_LIGHTNING)
+        .assert_in(Interval::data("180 * 0.73 = 131.4", 131..=132));
+    s.observe_damage_since(mark, second)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_in(Interval::data("4.0% of 1950 * 0.73 = 56.94", 56..=57));
+}
+
+#[test]
+fn static_field_does_not_proc_on_missed_attacks() {
+    // Right-click Static Field needs a landed attack: every attack misses Windranger's 100% Windrun
+    // evasion, so neither the attack nor Static Field deals damage (unlike Lightning Hands' Arc,
+    // `lightning_hands_procs_arc_lightning_even_when_attack_misses_evasion`).
+    let (mut s, [z, wr]) = duel(
+        me().level(11),
+        dire(Hero::WINDRUNNER, 300)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .passive(),
+    );
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    let mark = s.checkpoint();
+    let _ = s.hero(z).attack(wr);
+    s.advance(1.2.s());
+    s.hero(z).stop();
+    s.observe_damage_since(mark, wr).by_attack().assert_eq(0);
+    s.observe_damage_since(mark, wr)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_eq(0);
+}
+
+#[test]
 fn static_field_is_disabled_by_break_on_both_attacks_and_abilities() {
     let (mut s, [z, foe]) = duel(
         me().level(11).learn(Ab::ARC_LIGHTNING, 4),

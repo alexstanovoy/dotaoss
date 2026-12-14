@@ -204,18 +204,26 @@ fn lightning_bolt_l25_aoe_ground_cast_hits_and_stuns_all_and_scales_with_gleipni
     s.observe(creep_near).stunned.assert_true();
 }
 
-/// Live Dota 7.42a (build 7029): taking L25R (`special_bonus_unique_zeus_5`, `325 AoE Lightning Bolt`)
-/// converts Lightning Bolt into a ground/AoE spell that refuses `DOTA_UNIT_ORDER_CAST_TARGET`.
-/// `dotaoss` still accepts direct unit-target casts with L25R learned.
+/// Live Dota 7.42a (build 7029): learning L25R (`special_bonus_unique_zeus_5`, `325 AoE Lightning
+/// Bolt`) by a real `TRAIN_ABILITY` order turns Lightning Bolt into a ground/AoE spell that refuses
+/// `DOTA_UNIT_ORDER_CAST_TARGET`; the same L25 Zeus casts it on the unit (`6s` CD) just before the
+/// talent, so neither level 25 nor the harness causes the refusal. `dotaoss` keeps accepting
+/// unit-target casts with L25R learned.
 #[test]
 #[ignore = "pv3 RED: L25R AoE Lightning Bolt still accepts unit-target cast instead of ground-only AoE"]
 fn lightning_bolt_l25_aoe_rejects_unit_target_cast() {
     let (mut s, [z, foe]) = duel(
-        me().level(25)
-            .learn(Ab::LIGHTNING_BOLT, 4)
-            .talent("special_bonus_unique_zeus_5"),
+        me().level(25).learn(Ab::LIGHTNING_BOLT, 4),
         target_pudge(400),
     );
+    s.hero(z).cast_on(Ab::LIGHTNING_BOLT, foe).until_cast();
+    s.observe(z)
+        .ability(Ab::LIGHTNING_BOLT)
+        .cooldown
+        .assert_eq(6.s());
+
+    s.hero(z).talent("special_bonus_unique_zeus_5").refresh();
+    s.advance(500.ms());
     s.hero(z)
         .try_cast_on(Ab::LIGHTNING_BOLT, foe)
         .allow_rejected();
@@ -224,6 +232,30 @@ fn lightning_bolt_l25_aoe_rejects_unit_target_cast() {
         .ability(Ab::LIGHTNING_BOLT)
         .cooldown
         .assert_eq(0.s());
+}
+
+#[test]
+fn lightning_bolt_ground_cast_without_hero_strikes_nearest_creep() {
+    // No hero within 325 of the ground point: the bolt strikes the nearest enemy creep (50u away,
+    // 380 on 0% MR) and not the farther one (250u away).
+    let (mut s, [z, _foe]) = duel(
+        me().level(10).learn(Ab::LIGHTNING_BOLT, 4),
+        target_pudge(1500),
+    );
+    let near = s.spawn_demo_melee_creep(z, Team::Dire, arena_east(350));
+    let far = s.spawn_demo_melee_creep(z, Team::Dire, arena_east(550));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(z)
+        .cast_on(Ab::LIGHTNING_BOLT, arena_east(300))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, near)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_eq(380);
+    s.observe_damage_since(mark, far)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_eq(0);
 }
 
 #[test]

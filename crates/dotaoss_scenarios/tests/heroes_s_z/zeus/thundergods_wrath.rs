@@ -66,9 +66,11 @@ fn thundergods_wrath_hits_all_enemy_heroes_globally() {
         .assert_in(Interval::data("575 * 0.73 = 419.75", 419..=420));
 }
 
-/// Live Dota 7.42a (build 7029): Thundergod's Wrath hits Lone Druid's Spirit Bear (`CreepHero`)
-/// for `575 * 0.75 = 431.25` (`430..=432` on 25% MR). `dotaoss` filters `cast_thundergods_wrath`
-/// with `is_non_illusion_hero` (`systems/zeus.rs:491`), skipping Spirit Bear (`0` damage).
+/// Live Dota 7.42a (build 7029): Thundergod's Wrath hits Lone Druid's Spirit Bear (`CreepHero`,
+/// KV `ConsideredHero 1`) for `575 * 0.75 = 431.25` (`430..=432` on 25% MR). `dotaoss` drops it
+/// twice in `cast_thundergods_wrath`: `.of_kinds(UnitTargets::HERO)` without
+/// `UnitFilter::INCLUDE_CREEP_HEROES` (`systems/zeus.rs:487`) and the `is_non_illusion_hero`
+/// retain (`systems/zeus.rs:491`), so Spirit Bear takes `0`.
 #[test]
 #[ignore = "pv3 RED: Thundergod's Wrath skips Lone Druid Spirit Bear (CreepHero)"]
 fn thundergods_wrath_hits_lone_druid_spirit_bear() {

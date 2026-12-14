@@ -113,6 +113,45 @@ fn lightning_hands_triggers_single_static_field_not_double() {
         ));
 }
 
+/// Live Dota 7.42a (build 7029): a Lightning Hands Arc that bounces onto a second hero deals its
+/// 50% Arc damage (`90 * 0.73 = 65.7`) AND a halved Static Field there
+/// (`50% * 4.0% * 1950 * 0.73 = 28.47`, Dota reports `29`); a cast Arc Lightning's bounce deals the
+/// full `56.94` (`arc_lightning_bounce_applies_full_static_field_to_secondary_hero`). `dotaoss`
+/// applies a full Static Field on every Arc leap (`systems/spell_tick.rs:90`): `57`.
+#[test]
+#[ignore = "pv3 RED: Lightning Hands Arc bounce applies full Static Field instead of 50%"]
+fn lightning_hands_arc_bounce_applies_half_static_field() {
+    let (mut s, [z, foe, second]) = arena_passive([
+        me().level(11).learn(Ab::ARC_LIGHTNING, 4).shard(),
+        target_pudge(300).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+        Seat::dire(Hero::PUDGE).east(450).passive().items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(z).attack(foe).until_hit().stop();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, second)
+        .by_ability(Ab::ARC_LIGHTNING)
+        .assert_in(Interval::data("90 * 0.73 = 65.7", 65..=66));
+    s.observe_damage_since(mark, second)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_in(Interval::data(
+            "50% * 4.0% * 1950 * 0.73 = 28.47 (Dota 7029: 29)",
+            28..=29,
+        ));
+}
+
 #[test]
 fn lightning_hands_ignores_silence_and_works_while_broken() {
     // DOTA_ABILITY_BEHAVIOR_IGNORE_SILENCE: can toggle AND proc while silenced.
