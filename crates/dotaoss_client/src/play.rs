@@ -119,7 +119,11 @@ where
         {
             return Ok(outcome);
         }
-        let session = stream.session_mut().expect("a tick comes after the start");
+        let Some(session) = stream.session_mut() else {
+            return Err(PlayError::Session(SessionError::Stream(
+                "tick arrived before MatchStart",
+            )));
+        };
         let (unsent, refused) = take_turn(transport, session, &mut decide)?;
         stream.withheld(unsent);
         stream.refused(refused);
@@ -216,9 +220,18 @@ impl TurnStream {
                 },
                 Ingested::Aborted { reason, .. } => return Err(PlayError::Aborted(reason)),
                 Ingested::Over { winner, .. } => {
-                    let session = self.seat.session().expect("the end comes after the start");
+                    let Some(session) = self.seat.session() else {
+                        return Err(PlayError::Session(SessionError::Stream(
+                            "MatchOver arrived before MatchStart",
+                        )));
+                    };
+                    let Some(slot) = session.slot() else {
+                        return Err(PlayError::Session(SessionError::Stream(
+                            "joined match has no seat slot",
+                        )));
+                    };
                     return Ok(Some(Outcome {
-                        slot: session.slot().expect("joined seat"),
+                        slot,
                         team: session.team(),
                         winner,
                         ticks: session.current().map_or(0, |view| view.tick),

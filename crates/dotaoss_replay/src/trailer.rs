@@ -47,8 +47,8 @@ pub fn find(replay: &mut (impl Read + Seek)) -> std::io::Result<Option<Vec<u8>>>
     replay.seek(SeekFrom::Start(end - TAIL as u64))?;
     let mut tail = [0u8; TAIL];
     replay.read_exact(&mut tail)?;
-    let (len, magic) = tail.split_at(4);
-    let len = u32::from_le_bytes(len.try_into().expect("four bytes")) as usize;
+    let len = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]) as usize;
+    let magic = &tail[4..];
     if magic != MAGIC || len > MAX_META_BYTES + END_RESERVE_BYTES {
         return Ok(None);
     }
@@ -59,7 +59,7 @@ pub fn find(replay: &mut (impl Read + Seek)) -> std::io::Result<Option<Vec<u8>>>
     replay.seek(SeekFrom::Start(start))?;
     let mut head = [0u8; 8];
     replay.read_exact(&mut head)?;
-    let declared = u32::from_le_bytes(head[4..].try_into().expect("four bytes")) as usize;
+    let declared = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
     if head[..4] != FRAME_MAGIC.to_le_bytes() || declared != len + TAIL {
         return Ok(None);
     }

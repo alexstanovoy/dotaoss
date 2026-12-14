@@ -189,7 +189,7 @@ fn a_frame_has_one_encoding_so_bytes_after_the_message_are_refused() {
     longer.push(0);
     let length = (payload.len() + 1) as u32;
     longer[..dotaoss_proto::LEN_PREFIX].copy_from_slice(&length.to_le_bytes());
-    stream.push(&longer);
+    stream.push(&longer).expect("push");
     assert_eq!(
         stream.next_message::<ServerMsg>(),
         Err(CodecError::Malformed)

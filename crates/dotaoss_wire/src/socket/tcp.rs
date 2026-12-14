@@ -60,8 +60,13 @@ impl FrameSource for TcpFrames {
             {
                 return Ok(Some(message));
             }
+            let limit = if self.preamble_ok {
+                READ_BUFFER_LEN.min(self.reader.remaining_room())
+            } else {
+                READ_BUFFER_LEN
+            };
             let started = Instant::now();
-            let read = self.stream.read(&mut self.buffer);
+            let read = self.stream.read(&mut self.buffer[..limit]);
             self.wait = self.wait.saturating_add(started.elapsed());
             let read = match read {
                 Ok(0) => {
@@ -89,10 +94,14 @@ impl FrameSource for TcpFrames {
                 crate::client::verify_server_preamble(&self.preamble_buf, self.expected_build_id)?;
                 self.preamble_ok = true;
                 if take < read {
-                    self.reader.push(&self.buffer[take..read]);
+                    self.reader
+                        .push(&self.buffer[take..read])
+                        .map_err(undecodable)?;
                 }
             } else {
-                self.reader.push(&self.buffer[..read]);
+                self.reader
+                    .push(&self.buffer[..read])
+                    .map_err(undecodable)?;
             }
         }
     }

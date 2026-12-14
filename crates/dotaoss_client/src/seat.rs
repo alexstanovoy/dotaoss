@@ -168,9 +168,18 @@ impl Seat {
                 "a compressed part reached the seat: the transport did not unpack it"
             }
             ServerMsg::Heard(_) | ServerMsg::SayRefused { .. } => {
-                unreachable!("chat was passed on above")
+                return Ok(Ingested::Passed(Box::new(msg)));
             }
-            other => return Ok(self.pass_before_start(other)?),
+            ServerMsg::Welcome { .. }
+            | ServerMsg::Scenery { .. }
+            | ServerMsg::LobbyState { .. }
+            | ServerMsg::SeatIdentity(_)
+            | ServerMsg::ParticipantLeft { .. }
+            | ServerMsg::Orders { .. }
+            | ServerMsg::Echo { .. }
+            | ServerMsg::OrderReceived { .. }
+            | ServerMsg::TimeLimitNear { .. }
+            | ServerMsg::Ping => return Ok(self.pass_before_start(msg)?),
         };
         Err(SessionError::Stream(refused).into())
     }
@@ -217,7 +226,9 @@ impl Seat {
             | ServerMsg::OrderReceived { .. }
             | ServerMsg::TimeLimitNear { .. }
             | ServerMsg::Ping => {}
-            _ => unreachable!("handled by ingest_before_start"),
+            _ => {
+                return Err(SessionError::Stream("unexpected message before MatchStart"));
+            }
         }
         Ok(Ingested::Passed(Box::new(msg)))
     }
@@ -229,7 +240,9 @@ impl Seat {
         msg: ServerMsg,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        let session = self.session.as_mut().expect("the match has started");
+        let Some(session) = self.session.as_mut() else {
+            return Err(SessionError::Stream("server message arrived before MatchStart").into());
+        };
         match msg {
             ServerMsg::Welcome {
                 player_id, slot, ..

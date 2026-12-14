@@ -105,15 +105,22 @@ impl TestServer {
     #[track_caller]
     pub fn replay_records(&mut self) -> Vec<ReplayRecord> {
         let bytes = self.replay_bytes();
-        let mut raw = Vec::new();
-        UnpackedReplay::new(std::io::Cursor::new(bytes))
-            .read_to_end(&mut raw)
-            .expect("unpack recorded replay");
+        let mut unpacked = UnpackedReplay::new(std::io::Cursor::new(bytes));
         let mut reader = FrameReader::new();
-        reader.push(&raw);
+        let mut chunk = vec![0u8; 64 * 1024];
         let mut out = Vec::new();
-        while let Some(record) = reader.next_message().expect("decode replay record") {
-            out.push(record);
+        loop {
+            while let Some(record) = reader.next_message().expect("decode replay record") {
+                out.push(record);
+            }
+            let limit = chunk.len().min(reader.remaining_room());
+            let read = unpacked
+                .read(&mut chunk[..limit])
+                .expect("unpack recorded replay");
+            if read == 0 {
+                break;
+            }
+            reader.push(&chunk[..read]).expect("push replay bytes");
         }
         out
     }
@@ -160,7 +167,7 @@ impl TestServer {
         let mut reader = FrameReader::new();
         for record in &self.recorded_tape {
             let frame = encode_frame_to_vec(record).expect("encode replay record");
-            reader.push(&frame);
+            reader.push(&frame).expect("push replay frame");
             let decoded: ReplayRecord = reader
                 .next_message()
                 .expect("decode replay record")

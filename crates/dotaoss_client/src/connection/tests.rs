@@ -277,7 +277,7 @@ fn read_hello(peer: &mut std::net::TcpStream) -> ClientMsg {
     loop {
         let read = peer.read(&mut buf).expect("the greeting arrives");
         assert!(read > 0, "the client closed before its hello");
-        frames.push(&buf[..read]);
+        frames.push(&buf[..read]).expect("push");
         if let Some(msg) = frames.next_message::<ClientMsg>().expect("a client frame") {
             return msg;
         }
@@ -415,7 +415,7 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
                 n > 0,
                 "unexpected EOF waiting for {count} msgs, got {out:?}"
             );
-            reader.push(&buf[..n]);
+            reader.push(&buf[..n]).expect("push");
             while let Some(msg) = reader.next_message::<ClientMsg>().expect("valid frame") {
                 out.push(msg);
             }

@@ -27,6 +27,7 @@
 //! `web` for the browser's WebSocket.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use dotaoss_core::roshan_data;
 

@@ -253,9 +253,13 @@ impl<R: Read> UnpackedReplay<R> {
                 "the replay is cut short before its 40-byte build preamble",
             ));
         }
-        let preamble: [u8; PREAMBLE_LEN] = self.staged[..PREAMBLE_LEN]
-            .try_into()
-            .expect("preamble bytes");
+        let preamble: [u8; PREAMBLE_LEN] =
+            self.staged[..PREAMBLE_LEN].try_into().map_err(|_| {
+                io::Error::new(
+                    ErrorKind::UnexpectedEof,
+                    "the replay is cut short before its 40-byte build preamble",
+                )
+            })?;
         check_replay_preamble(&preamble).map_err(|refusal| invalid(refusal.to_string()))?;
         self.staged_read = 0;
         self.stage = Stage::FrameHeader;
@@ -348,8 +352,16 @@ impl<R: Read> UnpackedReplay<R> {
             return Ok(());
         }
         self.fill(8)?;
-        let magic = u32::from_le_bytes(self.staged[..4].try_into().expect("four bytes"));
-        if self.staged_read < 8 || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
+        if self.staged_read < 8 {
+            return Err(bad("not a skippable frame"));
+        }
+        let magic = u32::from_le_bytes([
+            self.staged[0],
+            self.staged[1],
+            self.staged[2],
+            self.staged[3],
+        ]);
+        if magic & 0xFFFF_FFF0 != 0x184D_2A50 {
             return Err(bad("not a skippable frame"));
         }
         if self.trailer_frames == MAX_TRAILER_FRAMES {
@@ -357,7 +369,12 @@ impl<R: Read> UnpackedReplay<R> {
                 "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
             )));
         }
-        let size = u32::from_le_bytes(self.staged[4..8].try_into().expect("four bytes")) as usize;
+        let size = u32::from_le_bytes([
+            self.staged[4],
+            self.staged[5],
+            self.staged[6],
+            self.staged[7],
+        ]) as usize;
         if size > MAX_TRAILER_BYTES - self.trailer_bytes {
             return Err(bad(&format!(
                 "the trailer holds more than {MAX_TRAILER_BYTES} bytes"

@@ -10,7 +10,7 @@ where
 {
     let frame = encode_frame_to_vec(value).expect("encode");
     let mut reader = FrameReader::new();
-    reader.push(&frame);
+    reader.push(&frame).expect("push");
     reader
         .next_message::<T>()
         .expect("decode")
@@ -231,7 +231,7 @@ fn secret_shop_sequences_are_bounded_before_decoding() {
         let bytes = encode_frame_to_vec(&ServerMsg::MatchStart { info })
             .expect("encode invalid server data");
         let mut reader = FrameReader::new();
-        reader.push(&bytes);
+        reader.push(&bytes).expect("push");
         assert!(
             matches!(
                 reader.next_message::<ServerMsg>(),
@@ -267,7 +267,7 @@ fn death_gold_awards_are_bounded_before_decoding() {
     let bytes =
         encode_frame_to_vec(&death(MAX_DEATH_GOLD_AWARDS + 1)).expect("encode invalid award list");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).expect("push");
     assert!(matches!(
         reader.next_message::<EventKind>(),
         Err(CodecError::Malformed)
@@ -335,7 +335,7 @@ fn death_gold_awards_hold_each_component_for_every_seat() {
     }
     let bytes = encode_frame_to_vec(&oversized).expect("encode excess awards");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).expect("push");
     assert!(
         matches!(
             reader.next_message::<EventKind>(),
@@ -459,7 +459,7 @@ fn a_snapshot_lair_list_is_bounded_before_it_is_folded() {
     view.lairs.push(lair);
     let frame = encode_frame_to_vec(&view).expect("small encoded frame");
     let mut reader = FrameReader::new();
-    reader.push(&frame);
+    reader.push(&frame).expect("push");
     assert_eq!(
         reader.next_message::<WorldView>(),
         Err(CodecError::Malformed)
@@ -760,7 +760,7 @@ fn a_snapshot_ground_zone_list_is_bounded_before_it_is_folded() {
     view.ground_zones.push(zone);
     let frame = encode_frame_to_vec(&view).expect("small encoded frame");
     let mut reader = FrameReader::new();
-    reader.push(&frame);
+    reader.push(&frame).expect("push");
     assert_eq!(
         reader.next_message::<WorldView>(),
         Err(CodecError::Malformed)
@@ -773,4 +773,54 @@ fn pause_controls_roundtrip_and_ability_slot_cap_holds() {
         assert_eq!(roundtrip(&msg), msg);
     }
     assert_eq!(MAX_ABILITY_SLOTS, 8);
+}
+
+#[test]
+fn hello_fields_and_compressed_payload_enforce_wire_decode_bounds() {
+    let ok_hello = ClientMsg::Hello {
+        role: Role::Bot,
+        name: "n".repeat(MAX_ANNOUNCED_NAME_BYTES),
+        key: None,
+        agent: Some("v".repeat(MAX_VERSION_LEN)),
+    };
+    assert_eq!(roundtrip(&ok_hello), ok_hello);
+
+    let oversized_name = ClientMsg::Hello {
+        role: Role::Player,
+        name: "n".repeat(MAX_ANNOUNCED_NAME_BYTES + 1),
+        key: None,
+        agent: None,
+    };
+    let name_bytes = postcard::to_allocvec(&oversized_name).expect("encode oversized name");
+    assert_eq!(
+        decode_payload::<ClientMsg>(&name_bytes),
+        Err(CodecError::Malformed),
+        "Hello.name above MAX_ANNOUNCED_NAME_BYTES must be rejected on decode"
+    );
+
+    let oversized_agent = ClientMsg::Hello {
+        role: Role::Bot,
+        name: "bot".into(),
+        key: None,
+        agent: Some("v".repeat(MAX_VERSION_LEN + 1)),
+    };
+    let agent_bytes = postcard::to_allocvec(&oversized_agent).expect("encode oversized agent");
+    assert_eq!(
+        decode_payload::<ClientMsg>(&agent_bytes),
+        Err(CodecError::Malformed),
+        "Hello.agent above MAX_VERSION_LEN must be rejected on decode"
+    );
+
+    let ok_compressed = ServerMsg::Compressed(vec![1, 2, 3, 4]);
+    assert_eq!(roundtrip(&ok_compressed), ok_compressed);
+
+    // Synthesize a ServerMsg::Compressed payload whose byte slice exceeds MAX_PAYLOAD_LEN.
+    let oversized_compressed = ServerMsg::Compressed(vec![0u8; MAX_PAYLOAD_LEN + 1]);
+    let compressed_bytes =
+        postcard::to_allocvec(&oversized_compressed).expect("encode oversized compressed");
+    assert_eq!(
+        decode_payload::<ServerMsg>(&compressed_bytes),
+        Err(CodecError::Malformed),
+        "ServerMsg::Compressed above MAX_PAYLOAD_LEN must be rejected on decode"
+    );
 }

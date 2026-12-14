@@ -329,8 +329,7 @@ pub fn ability_damage_projection_with(
         AbilityId::DISMEMBER => {
             let at = rank.min(rules::DISMEMBER_DAMAGE_PER_SECOND.len() - 1);
             let channel = rules::DISMEMBER_CHANNEL_VALUE.at(at).secs();
-            let bites = u32::try_from(rules::DISMEMBER_BITES_VALUE.at(at).int())
-                .expect("a dismember bites a handful of times");
+            let bites = u32::try_from(rules::DISMEMBER_BITES_VALUE.at(at).int()).unwrap_or(0);
             let landed = (0..bites)
                 .filter(|&bite| {
                     f64::from(dotaoss_core::heroes::pudge::dismember_bite_tick(

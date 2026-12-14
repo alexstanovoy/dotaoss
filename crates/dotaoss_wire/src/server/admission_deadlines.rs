@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
@@ -37,7 +37,7 @@ impl Drop for Owner {
         self.schedule
             .state
             .lock()
-            .expect("admission timer lock")
+            .unwrap_or_else(PoisonError::into_inner)
             .stopped = true;
         self.schedule.wake.notify_one();
     }
@@ -55,7 +55,7 @@ impl AdmissionDeadline {
         let removed = schedule
             .state
             .lock()
-            .expect("admission timer lock")
+            .unwrap_or_else(PoisonError::into_inner)
             .actions
             .remove(&self.key);
         if removed.is_some() {
@@ -86,7 +86,10 @@ impl AdmissionDeadlines {
         cleanup: impl FnOnce() + Send + 'static,
     ) -> AdmissionDeadline {
         let schedule = &self.owner.schedule;
-        let mut state = schedule.state.lock().expect("admission timer lock");
+        let mut state = schedule
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let key = (due, state.next);
         state.next = state.next.wrapping_add(1);
         state.actions.insert(key, Box::new(cleanup));
@@ -129,21 +132,24 @@ impl State {
 
 impl Schedule {
     fn run(&self) {
-        let mut state = self.state.lock().expect("admission timer lock");
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         while !state.stopped {
             let now = Instant::now();
             if let Some(action) = state.take_due(now) {
                 drop(state);
                 action();
-                state = self.state.lock().expect("admission timer lock");
+                state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             } else if let Some(due) = state.next_due() {
                 state = self
                     .wake
                     .wait_timeout(state, due - now)
-                    .expect("admission timer lock")
+                    .unwrap_or_else(PoisonError::into_inner)
                     .0;
             } else {
-                state = self.wake.wait(state).expect("admission timer lock");
+                state = self
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
             }
         }
     }

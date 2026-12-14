@@ -130,7 +130,10 @@ impl Drop for HelloWindow {
 }
 
 fn close_unwelcomed(socket: &Mutex<Option<TcpStream>>) {
-    let socket = socket.lock().expect("connection socket lock").take();
+    let socket = socket
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     if let Some(socket) = socket
         && let Err(err) = socket.shutdown(Shutdown::Both)
         && !matches!(
@@ -293,6 +296,7 @@ impl Connection {
     }
 
     #[cfg(any(test, feature = "test-support"))]
+    #[expect(clippy::expect_used, reason = "test-support helper")]
     pub fn without_writer(id: PlayerId, terms: &Terms<'_>) -> Self {
         Self::in_memory(id, terms, Instant::now())
             .expect("test connection")
@@ -300,6 +304,7 @@ impl Connection {
     }
 
     #[cfg(any(test, feature = "test-support"))]
+    #[expect(clippy::expect_used, reason = "test-support helper")]
     pub fn test_input(&self, msg: ClientMsg) -> NetEvent {
         NetEvent::Msg(
             self.id,
@@ -385,7 +390,7 @@ impl Connection {
         if self
             .socket
             .lock()
-            .expect("connection socket lock")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_some()
         {
             self.outbox.wait_sent();
@@ -406,7 +411,10 @@ impl Connection {
     /// server ended it.
     pub fn abort(&self) {
         self.budget.close();
-        let socket = self.socket.lock().expect("connection socket lock");
+        let socket = self
+            .socket
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(socket) = socket.as_ref() {
             if let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
                 && !matches!(
@@ -775,6 +783,7 @@ pub(super) fn accept_pending(
 
 /// For test transports that carry their data in memory but need a socket for the abort handle.
 #[cfg(any(test, feature = "test-support"))]
+#[expect(clippy::expect_used, reason = "test-support helper")]
 pub fn test_socket_pair() -> (TcpStream, TcpStream) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");

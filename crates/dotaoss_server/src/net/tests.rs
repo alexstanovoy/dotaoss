@@ -63,7 +63,7 @@ impl Default for Inbox {
 impl Inbox {
     fn push(&mut self, bytes: &[u8]) {
         if self.preamble_ok {
-            self.frames.push(bytes);
+            self.frames.push(bytes).expect("push");
             return;
         }
         let need = PREAMBLE_LEN - self.preamble_len;
@@ -80,7 +80,7 @@ impl Inbox {
             .expect("valid server build preamble");
             self.preamble_ok = true;
             if take < bytes.len() {
-                self.frames.push(&bytes[take..]);
+                self.frames.push(&bytes[take..]).expect("push");
             }
         }
     }
@@ -684,7 +684,8 @@ fn a_realtime_match_reaches_two_clients() {
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
     }
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    let take = bytes.len().min(reader.remaining_room());
+    reader.push(&bytes[..take]).expect("push");
     assert!(matches!(
         reader.next_message::<ReplayRecord>(),
         Ok(Some(ReplayRecord::Msg(ServerMsg::MatchStart { .. })))

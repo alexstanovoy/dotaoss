@@ -8,10 +8,8 @@ use std::time::Duration;
 use dotaoss_client::{IssuedOrder, Link, Transport, join, play};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
-    ClientMsg, FrameReader, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team,
-    Vec2,
+    ClientMsg, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team, Vec2,
 };
-use dotaoss_replay::reader::UnpackedReplay;
 use dotaoss_server::game::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 use dotaoss_server::lobby::ReservedSeat;
@@ -173,24 +171,9 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
         "precondition: the seat sent its three orders after it left"
     );
 
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut UnpackedReplay::new(std::fs::File::open(&replay).expect("replay")),
-        &mut bytes,
-    )
-    .expect("the replay unpacks");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes);
     let (mut before, mut after): (u32, Vec<u32>) = (0, Vec::new());
     let mut raw: Vec<u32> = Vec::new();
-    let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-    while let Some(record) = reader
-        .next_message::<ReplayRecord>()
-        .expect("a whole record")
-    {
-        if !join.admits(&record) {
-            continue;
-        }
+    for record in crate::common::replay_records(&replay) {
         if let ReplayRecord::Orders { tick, orders } = record {
             for order in orders.iter().filter(|order| order.slot == SlotId(0)) {
                 if tick <= left {

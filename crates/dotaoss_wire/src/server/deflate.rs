@@ -35,11 +35,16 @@ impl Deflater {
         }
     }
 
-    /// The frames that carry `plain`, whole frames of server messages, as
-    /// parts of the stream flushed at its end; nothing when the compressor
-    /// failed, which leaves the stream unusable.
+    /// The frames that carry `plain`, whole frames of server messages, as one
+    /// sync-flushed [`ServerMsg::Compressed`] part so a part never ends inside
+    /// a frame; nothing when the compressor failed or the compressed part
+    /// exceeds [`dotaoss_proto::MAX_PAYLOAD_LEN`], which leaves the stream
+    /// unusable.
     pub fn pack(&mut self, plain: &[u8]) -> Option<Vec<u8>> {
-        let mut frames = Vec::new();
+        if plain.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut compressed = Vec::new();
         let mut rest = plain;
         loop {
             let (status, used, written) =
@@ -48,11 +53,13 @@ impl Deflater {
                 return None;
             }
             rest = &rest[used..];
-            if written > 0 {
-                let part = ServerMsg::Compressed(self.part[..written].to_vec());
-                encode_frame(&part, &mut frames).ok()?;
+            compressed.extend_from_slice(&self.part[..written]);
+            if compressed.len() > dotaoss_proto::MAX_PAYLOAD_LEN {
+                return None;
             }
             if rest.is_empty() && written < self.part.len() {
+                let mut frames = Vec::new();
+                encode_frame(&ServerMsg::Compressed(compressed), &mut frames).ok()?;
                 return Some(frames);
             }
         }

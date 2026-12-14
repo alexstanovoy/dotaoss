@@ -158,6 +158,10 @@ impl AreaTargets {
 impl Drop for AreaTargets {
     fn drop(&mut self) {
         let mut buffer = self.buffer.take().expect("checked-out area buffer");
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "thread-local pool may already be torn down during thread exit"
+        )]
         let _ = AREA_POOL.try_with(|pool| {
             let mut pool = pool.borrow_mut();
             buffer.entities.clear();

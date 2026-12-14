@@ -872,11 +872,12 @@ fn convert_and_decode(dem_bytes: Vec<u8>) -> ConvertedReplay {
             }
             continue;
         }
-        let n = unpacked.read(&mut buf).expect("decompress replay");
+        let limit = buf.len().min(reader.remaining_room());
+        let n = unpacked.read(&mut buf[..limit]).expect("decompress replay");
         if n == 0 {
             break;
         }
-        reader.push(&buf[..n]);
+        reader.push(&buf[..n]).expect("push");
     }
 
     ConvertedReplay {

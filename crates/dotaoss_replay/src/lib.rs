@@ -12,6 +12,7 @@
 //! playback and metadata recovery on native and wasm32 targets, or `writer` for native recording.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod keyframes;
 pub mod limits;

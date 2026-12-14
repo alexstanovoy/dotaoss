@@ -210,20 +210,20 @@ pub(crate) fn seat_held() -> std::io::Error {
 /// break, handing each fresh stream to `adopt` (which greets the server on
 /// it) until one is adopted; the error says why the connection broke and why
 /// it could not be made again.
-pub fn redial<S>(
+pub fn redial<S, T>(
     policy: Redial,
     spent: &mut u32,
     cause: std::io::Error,
     mut wait: impl FnMut(Duration),
     mut dial: impl FnMut() -> std::io::Result<S>,
-    mut adopt: impl FnMut(S) -> std::io::Result<()>,
-) -> std::io::Result<()> {
+    mut adopt: impl FnMut(S) -> std::io::Result<T>,
+) -> std::io::Result<T> {
     let mut last = None;
     while *spent < policy.attempts {
         wait(policy.wait(*spent));
         *spent += 1;
         match dial().and_then(&mut adopt) {
-            Ok(()) => return Ok(()),
+            Ok(adopted) => return Ok(adopted),
             Err(error) => last = Some(error),
         }
     }
@@ -248,7 +248,7 @@ mod tests {
         let mut reader = FrameReader::new();
         let mut delivered = Vec::new();
         for frame in join.greeting().unwrap() {
-            reader.push(&frame);
+            reader.push(&frame).unwrap();
             while let Some(msg) = reader.next_message::<ClientMsg>().expect("valid frame") {
                 delivered.push(msg);
             }
@@ -408,7 +408,7 @@ mod faults {
     fn a_permanently_broken_link_exhausts_its_retry_budget() {
         let mut attempts = 0;
         let mut waits = Vec::new();
-        let result = redial::<()>(
+        let result = redial::<(), ()>(
             Redial::DEFAULT,
             &mut attempts,
             io::ErrorKind::ConnectionReset.into(),

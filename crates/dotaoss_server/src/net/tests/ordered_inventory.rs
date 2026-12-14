@@ -26,16 +26,21 @@ fn replay_directory() -> std::path::PathBuf {
 fn replay_orders(path: &std::path::Path, tick: u32) -> Vec<SlotOrder> {
     let bytes = read_replay(path).expect("finished replay");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
     let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-    while let Some(record) = reader.next_message::<ReplayRecord>().expect("valid replay") {
-        if !join.admits(&record) {
-            continue;
-        }
-        if let ReplayRecord::Orders { tick: at, orders } = record
-            && at == tick
-        {
-            return orders;
+    let mut rest = bytes.as_slice();
+    while !rest.is_empty() {
+        let take = rest.len().min(reader.remaining_room());
+        reader.push(&rest[..take]).expect("push");
+        rest = &rest[take..];
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("valid replay") {
+            if !join.admits(&record) {
+                continue;
+            }
+            if let ReplayRecord::Orders { tick: at, orders } = record
+                && at == tick
+            {
+                return orders;
+            }
         }
     }
     panic!("the replay records tick {tick}");

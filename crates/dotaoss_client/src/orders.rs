@@ -164,8 +164,9 @@ pub(crate) fn upsert_bounded_body<T: Default>(
             bodies.remove(index);
         }
     }
+    let index = bodies.len();
     bodies.push((selector, T::default()));
-    &mut bodies.last_mut().expect("just pushed").1
+    &mut bodies[index].1
 }
 
 impl OrderLedger {
@@ -390,7 +391,7 @@ pub fn reconcile_directive(
     };
     // A truncated view cannot prove a visibility loss: the session owns the
     // complete validated snapshot, sorted by full-generation handle.
-    let current = session.current().expect("a snapshot");
+    let current = session.current()?;
     if current.unit(target).is_some_and(unit_alive)
         || current
             .loot

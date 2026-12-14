@@ -103,18 +103,21 @@ pub fn decode_payload<T: DeserializeOwned>(payload: &[u8]) -> Result<T, CodecErr
 /// encode_frame(&7u16, &mut wire).unwrap();
 ///
 /// let mut reader = FrameReader::new();
-/// reader.push(&wire[..1]);
+/// reader.push(&wire[..1]).unwrap();
 /// assert_eq!(reader.next_message::<u16>().unwrap(), None);
-/// reader.push(&wire[1..]);
+/// reader.push(&wire[1..]).unwrap();
 /// assert_eq!(reader.next_message::<u16>().unwrap(), Some(7));
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct FrameReader {
     buf: Vec<u8>,
     /// Where the frame at the front starts: the bytes before it were taken.
     /// Taking a frame only moves this, so a push of many small frames costs
     /// what its bytes do.
     start: usize,
+    /// Largest frame payload this reader accepts; unread buffered bytes are
+    /// capped at `LEN_PREFIX + max_payload` inside [`FrameReader::push`].
+    max_payload: usize,
     /// Bytes moved to the front of `buf`, all told: the tests hold it to the
     /// bytes pushed, which a reader that shifts its buffer for every frame
     /// exceeds many times over.
@@ -122,27 +125,71 @@ pub struct FrameReader {
     pub(crate) moved: usize,
 }
 
+impl Default for FrameReader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FrameReader {
-    /// A reader holding no bytes.
+    /// A reader holding no bytes, bounded to [`MAX_PAYLOAD_LEN`].
     pub fn new() -> Self {
-        Self::default()
+        Self::with_limit(MAX_PAYLOAD_LEN)
     }
 
-    /// Add bytes that just arrived.
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.compact();
+    /// A reader holding no bytes, refusing frames and buffered unread bytes
+    /// past `LEN_PREFIX + max_payload` (clamped at [`MAX_PAYLOAD_LEN`]).
+    pub fn with_limit(max_payload: usize) -> Self {
+        Self {
+            buf: Vec::new(),
+            start: 0,
+            max_payload: max_payload.min(MAX_PAYLOAD_LEN),
+            #[cfg(test)]
+            moved: 0,
+        }
+    }
+
+    /// Maximum unread bytes [`Self::push`] accepts before refusing (`LEN_PREFIX + max_payload`).
+    pub fn max_buffered(&self) -> usize {
+        LEN_PREFIX.saturating_add(self.max_payload)
+    }
+
+    /// Unread bytes currently held in the buffer.
+    pub fn buffered_len(&self) -> usize {
+        self.buf.len() - self.start
+    }
+
+    /// Remaining room before [`Self::push`] refuses more bytes without draining.
+    pub fn remaining_room(&self) -> usize {
+        self.max_buffered().saturating_sub(self.buffered_len())
+    }
+
+    /// Add bytes that just arrived, refusing before reserving if unread bytes
+    /// would exceed `LEN_PREFIX + max_payload`.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), CodecError> {
+        let next_unread = self.buffered_len().saturating_add(bytes.len());
+        if next_unread > self.max_buffered() {
+            return Err(CodecError::TooLarge {
+                len: next_unread.saturating_sub(LEN_PREFIX),
+            });
+        }
+        self.compact(bytes.len());
         self.buf.extend_from_slice(bytes);
+        Ok(())
     }
 
     /// Drops the bytes taken, once they are at least as many as the bytes
-    /// kept: each byte is moved at most once for every byte taken before
-    /// it, so a hostile stream cannot make the moving quadratic, and the
-    /// buffer holds at most twice what waits.
-    fn compact(&mut self) {
+    /// kept or when keeping them would push `buf` past `max_buffered`: each
+    /// byte is moved at most once for every byte taken before it, so a hostile
+    /// stream cannot make the moving quadratic, and `buf` never grows past
+    /// `LEN_PREFIX + max_payload`.
+    fn compact(&mut self, incoming: usize) {
         if self.start == self.buf.len() {
             self.buf.clear();
             self.start = 0;
-        } else if self.start >= self.buf.len() - self.start {
+        } else if self.start >= self.buf.len() - self.start
+            || self.buf.len().saturating_add(incoming) > self.max_buffered()
+        {
             #[cfg(test)]
             {
                 self.moved += self.buf.len() - self.start;
@@ -189,7 +236,7 @@ impl FrameReader {
             return Ok(None);
         };
         let len = u32::from_le_bytes(*prefix) as usize;
-        if len > MAX_PAYLOAD_LEN {
+        if len > self.max_payload {
             return Err(CodecError::TooLarge { len });
         }
         let end = LEN_PREFIX + len;

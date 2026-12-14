@@ -1,5 +1,8 @@
 # The client's state is a function of the messages it was given: no hash
 # order, no clock.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a sorted Vec or an array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a sorted Vec or a bit set" },

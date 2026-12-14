@@ -4158,31 +4158,38 @@ mod tests {
         }
         let (stats, buffers) = replay.finish_buffered();
         assert!(!stats.truncated, "the recording is whole");
-        let mut bytes = Vec::new();
-        dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+        let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
             buffers.expect("buffers").replay,
-        ))
-        .read_to_end(&mut bytes)
-        .expect("a readable replay");
+        ));
         let mut reader = FrameReader::new();
-        reader.push(&bytes);
+        let mut chunk = vec![0u8; 64 * 1024];
         let mut recorded = Vec::new();
         let mut facts_of = None;
         let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
-            if !join.admits(&record) {
-                continue;
-            }
-            match record {
-                ReplayRecord::SideFacts(facts) => {
-                    assert!(!facts.is_empty(), "empty facts are not written");
-                    assert_eq!(facts_of.replace(facts.tick), None, "one set a tick");
+        loop {
+            while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+                if !join.admits(&record) {
+                    continue;
                 }
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
-                    recorded.push((view.tick, facts_of.take() == Some(view.tick)));
+                match record {
+                    ReplayRecord::SideFacts(facts) => {
+                        assert!(!facts.is_empty(), "empty facts are not written");
+                        assert_eq!(facts_of.replace(facts.tick), None, "one set a tick");
+                    }
+                    ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
+                        recorded.push((view.tick, facts_of.take() == Some(view.tick)));
+                    }
+                    _ => assert_eq!(facts_of, None, "facts are followed by their snapshot"),
                 }
-                _ => assert_eq!(facts_of, None, "facts are followed by their snapshot"),
             }
+            let limit = chunk.len().min(reader.remaining_room());
+            let read = unpacked
+                .read(&mut chunk[..limit])
+                .expect("a readable replay");
+            if read == 0 {
+                break;
+            }
+            reader.push(&chunk[..read]).expect("push");
         }
         assert_eq!(recorded, with_illusion);
         assert!(recorded.iter().any(|&(_, facts)| facts), "illusions stood");
@@ -4409,30 +4416,34 @@ mod tests {
         assert_eq!(inbox.acks.acked(SlotId(1)), 2);
 
         let (_stats, buffers) = replay.finish_buffered();
-        let mut unpacked = Vec::new();
-        std::io::Read::read_to_end(
-            &mut dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
-                buffers.expect("replay buffers").replay,
-            )),
-            &mut unpacked,
-        )
-        .expect("unpack replay");
+        let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+            buffers.expect("replay buffers").replay,
+        ));
         let mut reader = FrameReader::new();
-        reader.push(&unpacked);
+        let mut chunk = vec![0u8; 64 * 1024];
         let mut tick2_order_applied = false;
         let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        while let Some(record) = reader
-            .next_message::<dotaoss_proto::ReplayRecord>()
-            .expect("valid replay record")
-        {
-            if !join.admits(&record) {
-                continue;
+        loop {
+            while let Some(record) = reader
+                .next_message::<dotaoss_proto::ReplayRecord>()
+                .expect("valid replay record")
+            {
+                if !join.admits(&record) {
+                    continue;
+                }
+                if let dotaoss_proto::ReplayRecord::Orders { tick: 2, orders } = record {
+                    tick2_order_applied = orders
+                        .iter()
+                        .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
+                }
             }
-            if let dotaoss_proto::ReplayRecord::Orders { tick: 2, orders } = record {
-                tick2_order_applied = orders
-                    .iter()
-                    .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
+            let limit = chunk.len().min(reader.remaining_room());
+            let read =
+                std::io::Read::read(&mut unpacked, &mut chunk[..limit]).expect("unpack replay");
+            if read == 0 {
+                break;
             }
+            reader.push(&chunk[..read]).expect("push");
         }
         assert!(
             tick2_order_applied,

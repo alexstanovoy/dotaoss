@@ -2,7 +2,7 @@ use super::*;
 
 fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
     let mut reader = dotaoss_proto::FrameReader::new();
-    reader.push(bytes);
+    reader.push(bytes).expect("push");
     std::iter::from_fn(|| reader.next_message().expect("valid metadata frame")).collect()
 }
 

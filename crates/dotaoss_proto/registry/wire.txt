@@ -1022,7 +1022,7 @@ field ServerMsg::Refused 0 reason: RejectReason
 variant ServerMsg 11 Heard(Heard)
 variant ServerMsg 12 SayRefused {}
 field ServerMsg::SayRefused 0 reason: SayRefusal
-variant ServerMsg 13 Compressed(Vec<u8>)
+variant ServerMsg 13 Compressed(bytes)
 variant ServerMsg 14 Echo {}
 field ServerMsg::Echo 0 id: u32
 variant ServerMsg 15 OrderReceived {}

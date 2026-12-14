@@ -15,10 +15,9 @@ use std::time::Duration;
 use dotaoss_client::{ClientSession, IssuedOrder, Link, Outcome, Transport};
 use dotaoss_core::{creep_spawn_pos, map_of, rules};
 use dotaoss_proto::{
-    Cheat, ClientMsg, CreepTier, EntityId, EventKind, FrameReader, HeroId, MapId, Order,
-    ReplayRecord, SeatKey, ServerMsg, Target, Team, UnitKind, Vec2,
+    Cheat, ClientMsg, CreepTier, EntityId, EventKind, HeroId, MapId, Order, ReplayRecord, SeatKey,
+    ServerMsg, Target, Team, UnitKind, Vec2,
 };
-use dotaoss_replay::reader::UnpackedReplay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, check_opts, run};
 use dotaoss_server::lobby::ReservedSeat;
 
@@ -301,11 +300,6 @@ struct Replayed {
 const SUPER_MELEE_HP: i32 = 700;
 
 fn replayed(path: &std::path::Path) -> Replayed {
-    let file = std::fs::File::open(path).expect("the replay");
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut UnpackedReplay::new(file), &mut bytes).expect("unpacked");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes);
     let mut at: HashMap<EntityId, (UnitKind, Vec2)> = HashMap::new();
     let mut out = Replayed {
         fell: Vec::new(),
@@ -314,11 +308,7 @@ fn replayed(path: &std::path::Path) -> Replayed {
         winner: None,
         mega_announcements: Vec::new(),
     };
-    let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-    while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
-        if !join.admits(&record) {
-            continue;
-        }
+    for record in crate::common::replay_records(path) {
         match record {
             ReplayRecord::Msg(ServerMsg::Snapshot { view, .. }) => {
                 let rax_down = out

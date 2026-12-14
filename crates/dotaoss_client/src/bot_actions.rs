@@ -263,7 +263,7 @@ impl BotActions {
         if self.current.is_some() || self.len == 0 {
             return None;
         }
-        let Waiting { action, .. } = self.waiting[0].take().expect("occupied waiting head");
+        let Waiting { action, .. } = self.waiting[0].take()?;
         self.waiting.copy_within(1..self.len, 0);
         self.len -= 1;
         self.waiting[self.len] = None;
@@ -475,7 +475,7 @@ impl BotActions {
             if next.action.kind == BotActionType::Delay || next.server_queued {
                 return None;
             }
-            let order = order.expect("non-delay waiting action starts");
+            let order = order?;
             if self.invalid_target(view, next.action) {
                 self.complete();
                 continue;

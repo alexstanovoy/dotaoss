@@ -61,10 +61,10 @@ fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
     link.written(1).unwrap();
     let due = start + PING_INTERVAL;
     let mut reader = FrameReader::new();
-    reader.push(&[first]);
+    reader.push(&[first]).unwrap();
     for expected in [ServerMsg::Echo { id: 29 }, ServerMsg::Ping] {
         let rest = link.poll_transmit(due).unwrap().unwrap();
-        reader.push(rest);
+        reader.push(rest).unwrap();
         let len = rest.len();
         link.written(len).unwrap();
         assert_eq!(reader.next_message::<ServerMsg>().unwrap(), Some(expected));
@@ -410,7 +410,7 @@ fn coalescing_keeps_castability_with_its_snapshot() {
         let mut reader = FrameReader::new();
         let frame = link.poll_transmit(now).unwrap().expect("queued tick");
         let len = frame.len();
-        reader.push(frame);
+        reader.push(frame).unwrap();
         link.written(len).unwrap();
         let messages: [Option<ServerMsg>; 4] =
             core::array::from_fn(|_| reader.next_message().expect("decodable frame"));

@@ -1010,7 +1010,7 @@ impl FrameSink for WsSink {
     fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()> {
         let mut rest = frames.as_slice();
         while !rest.is_empty() {
-            let (frame, tail) = rest.split_at(frame_len(rest));
+            let (frame, tail) = rest.split_at(frame_len(rest)?);
             self.outbound
                 .blocking_send(Outbound::Frame(Bytes::copy_from_slice(frame)))
                 .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
@@ -1047,13 +1047,21 @@ impl FrameSink for WsSink {
 
 /// The length of the frame at the front of `frames`, which the server
 /// encoded whole.
-fn frame_len(frames: &[u8]) -> usize {
-    let prefix = frames
-        .first_chunk::<LEN_PREFIX>()
-        .expect("frames are whole");
+fn frame_len(frames: &[u8]) -> io::Result<usize> {
+    let Some(prefix) = frames.first_chunk::<LEN_PREFIX>() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "outbound frame is shorter than length prefix",
+        ));
+    };
     let len = LEN_PREFIX + u32::from_le_bytes(*prefix) as usize;
-    assert!(len <= frames.len(), "frames are whole");
-    len
+    if len > frames.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "outbound frame length exceeds buffer",
+        ));
+    }
+    Ok(len)
 }
 
 #[cfg(test)]

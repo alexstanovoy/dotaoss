@@ -1667,11 +1667,12 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     let mut join = dotaoss_replay::keyframes::JoinSkip::default();
     loop {
         let Some(record) = reader.next_message::<ReplayRecord>().expect("decode") else {
-            let n = unpacked.read(&mut chunk).expect("decompress");
+            let limit = chunk.len().min(reader.remaining_room());
+            let n = unpacked.read(&mut chunk[..limit]).expect("decompress");
             if n == 0 {
                 break;
             }
-            reader.push(&chunk[..n]);
+            reader.push(&chunk[..n]).expect("push");
             continue;
         };
         if !join.admits(&record) {

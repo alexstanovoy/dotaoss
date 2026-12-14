@@ -3,7 +3,7 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -66,7 +66,10 @@ impl PendingAdmission {
         let pending = Arc::clone(&stream);
         let due = now + PENDING_TIMEOUT;
         let deadline = self.deadlines.arm(due, move || {
-            let expired = pending.lock().expect("pending transport lock").take();
+            let expired = pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
             drop(expired);
         });
         PendingStream {
@@ -98,7 +101,7 @@ struct PendingStream {
 impl PendingStream {
     fn take(&self, now: impl FnOnce() -> Instant) -> io::Result<Box<dyn FrameStream>> {
         let (stream, in_time) = {
-            let mut slot = self.stream.lock().expect("pending transport lock");
+            let mut slot = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
             (slot.take(), now() < self.due)
         };
         match stream {

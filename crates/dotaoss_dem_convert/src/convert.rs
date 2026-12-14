@@ -9486,11 +9486,12 @@ mod tests {
                     }
                 }
             }
-            let n = std::io::Read::read(&mut unpacker, &mut chunk).expect("read");
+            let limit = chunk.len().min(reader.remaining_room());
+            let n = std::io::Read::read(&mut unpacker, &mut chunk[..limit]).expect("read");
             if n == 0 {
                 break;
             }
-            reader.push(&chunk[..n]);
+            reader.push(&chunk[..n]).expect("push");
         }
         std::fs::remove_file(&path).expect("remove temp drp");
         assert_eq!(pauses.len(), 2, "must flush both pause entry and exit");

@@ -12,11 +12,9 @@ use std::path::{Path, PathBuf};
 
 use dotaoss_client::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
-    Cheat, FrameReader, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Target, Team,
-    UnitKind, Vec2,
+    Cheat, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_replay::meta::{MetaRecord, Who, decode, stat};
-use dotaoss_replay::reader::UnpackedReplay;
 use dotaoss_server::game_loop::{ServerOpts, run};
 use dotaoss_server::spectators::Spectators;
 
@@ -100,18 +98,7 @@ struct Left {
 
 /// The records of a finished replay file, header first.
 fn records(path: &Path) -> Vec<ReplayRecord> {
-    let file = std::fs::File::open(path).expect("the file exists");
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut UnpackedReplay::new(file), &mut bytes)
-        .expect("a finished stream, a trailer after it skipped");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes);
-    {
-        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
-            .filter(|record| join.admits(record))
-            .collect()
-    }
+    crate::common::replay_records(path)
 }
 
 const BOUGHT: [ItemId; 3] = [ItemId::CLARITY, ItemId::TANGO, ItemId::HEALING_SALVE];

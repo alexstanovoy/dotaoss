@@ -59,7 +59,6 @@ fn a_service_reservation_overrides_any_claimed_version() {
 fn direct_versions_refuse_invalid_values_with_the_exact_reason() {
     for version in [
         String::new(),
-        "x".repeat(33),
         " v1".into(),
         "v1 ".into(),
         "v1\nline".into(),
@@ -78,6 +77,34 @@ fn direct_versions_refuse_invalid_values_with_the_exact_reason() {
                 reason: RejectReason::BadVersion
             }
         );
+    }
+
+    // An agent string longer than MAX_VERSION_LEN (32 B) is refused at the wire decoder before
+    // admission, so the server closes the connection without sending Welcome or Refused.
+    let mut oversized = TestClient::connect(start_server(realtime(3403)));
+    oversized.send(&ClientMsg::hello_with_agent(
+        Role::Bot,
+        "engine",
+        None,
+        Some("x".repeat(dotaoss_proto::MAX_VERSION_LEN + 1)),
+    ));
+    let mut buf = [0u8; 4096];
+    loop {
+        match oversized.stream.read(&mut buf) {
+            Ok(0) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => break,
+            Ok(n) => {
+                oversized.reader.push(&buf[..n]);
+                while let Some(msg) = oversized.reader.next_message().expect("decode") {
+                    assert_eq!(
+                        msg,
+                        ServerMsg::Ping,
+                        "oversized Hello.agent must be closed at the wire decoder without Welcome or Refused"
+                    );
+                }
+            }
+            Err(error) => panic!("unexpected read error after oversized Hello.agent: {error}"),
+        }
     }
 }
 
@@ -140,11 +167,16 @@ fn a_seat_version_reaches_late_spectators_and_the_recorded_message() {
     server.end();
     let bytes = read_replay(&path).expect("completed recording");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
     let mut found = None;
-    while let Some(record) = reader.next_message::<ReplayRecord>().expect("record frame") {
-        if let ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) = record {
-            found = Some(identity);
+    let mut rest = bytes.as_slice();
+    while !rest.is_empty() {
+        let take = rest.len().min(reader.remaining_room());
+        reader.push(&rest[..take]).expect("push");
+        rest = &rest[take..];
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("record frame") {
+            if let ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) = record {
+                found = Some(identity);
+            }
         }
     }
     assert_eq!(found, Some(identity));

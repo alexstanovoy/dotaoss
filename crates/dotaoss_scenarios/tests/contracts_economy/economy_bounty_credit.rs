@@ -864,7 +864,7 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
     let message = ServerMsg::Events { tick: 1, events };
     let frame = encode_frame_to_vec(&message).expect("ten-hero budget fits a frame");
     let mut reader = FrameReader::new();
-    reader.push(&frame);
+    reader.push(&frame).expect("push");
     assert_eq!(reader.next_message::<ServerMsg>().unwrap(), Some(message));
 }
 

@@ -265,7 +265,8 @@ mod adapter {
         let mut frames = FrameReader::new();
         let mut buf = vec![0u8; 16 * 1024];
         loop {
-            let n = match from.read(&mut buf).await {
+            let limit = buf.len().min(frames.remaining_room());
+            let n = match from.read(&mut buf[..limit]).await {
                 Ok(0) if !ends.aborted() => {
                     if let Err(err) = to.close().await {
                         eprintln!("test ws bridge: close failed: {err}");
@@ -275,7 +276,9 @@ mod adapter {
                 Ok(n) if n > 0 => n,
                 _ => return ends.abort(),
             };
-            frames.push(&buf[..n]);
+            if frames.push(&buf[..n]).is_err() {
+                return ends.abort();
+            }
             loop {
                 let frame = match frames.next_frame() {
                     Ok(Some(frame)) => frame,

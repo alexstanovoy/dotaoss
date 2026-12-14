@@ -120,10 +120,11 @@ impl Ticket {
 
 /// Removes `ticket` from its shared wait queue if present, waking the next waiter if room exists.
 fn leave_queue(held: &mut Held, ticket: &mut Ticket, freed: &Condvar) {
-    let Some(standing) = ticket.standing() else {
-        return;
+    let (standing, id) = match *ticket {
+        Ticket::None => return,
+        Ticket::Unseated(id) => (Standing::Unseated, id),
+        Ticket::Seated(id) => (Standing::Seated, id),
     };
-    let id = ticket.id().expect("ticket id");
     *ticket = Ticket::None;
     let (count, limit, queue) = held.shared(standing);
     queue.retain(|&queued| queued != id);

@@ -32,7 +32,8 @@ pub use ws::*;
 
 #[cfg(test)]
 mod inbound_tests;
-#[cfg(all(test, feature = "tokio"))]
+#[cfg(test)]
+#[cfg(feature = "tokio")]
 mod pending_tests;
 #[cfg(test)]
 mod tests;

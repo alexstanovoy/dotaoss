@@ -20,7 +20,8 @@ mod memory;
 pub use item_uses::ItemUseRefusal;
 mod missiles;
 mod neutral;
-#[cfg(all(test, feature = "replay"))]
+#[cfg(test)]
+#[cfg(feature = "replay")]
 mod replay;
 mod scan;
 pub use activity::{
@@ -164,17 +165,21 @@ pub enum SessionEnd {
 #[derive(Clone, Debug)]
 pub struct SharedTeamView {
     statics: Arc<MatchStatic>,
+    team: Team,
     view: Arc<WorldView>,
 }
 
 impl SharedTeamView {
     /// Validates an authoritative team projection for sessions that share this match descriptor.
     pub fn new(statics: &Arc<MatchStatic>, view: Arc<WorldView>) -> Result<Self, SessionError> {
-        if !matches!(view.viewer, Some(Team::Radiant | Team::Dire)) {
-            return Err(SessionError::Stream(
-                "a shared view requires a playable team",
-            ));
-        }
+        let team = match view.viewer {
+            Some(team @ (Team::Radiant | Team::Dire)) => team,
+            _ => {
+                return Err(SessionError::Stream(
+                    "a shared view requires a playable team",
+                ));
+            }
+        };
         let expect = validate::Expect {
             statics,
             owner: None,
@@ -185,13 +190,14 @@ impl SharedTeamView {
         validate::snapshot(&expect, &view)?;
         Ok(Self {
             statics: Arc::clone(statics),
+            team,
             view,
         })
     }
 
     /// The team entitled to this projection.
     pub fn team(&self) -> Team {
-        self.view.viewer.expect("a validated team view")
+        self.team
     }
 
     /// The tick of the projection.

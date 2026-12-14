@@ -279,13 +279,13 @@ impl Tracks {
 
     /// Hands each entity what the snapshot tells of its fight and counts who is set on it.
     fn update_fights(&mut self, view: &WorldView, viewer: Option<Team>) {
-        let index_of = |entities: &[EntityTrack], id| {
-            entities
-                .binary_search_by_key(&id, |entity: &EntityTrack| entity.id)
-                .expect("validated aggro names visible, hence tracked, units")
-        };
         for entry in &view.aggro {
-            let attacker = index_of(&self.entities, entry.unit);
+            let Ok(attacker) = self
+                .entities
+                .binary_search_by_key(&entry.unit, |entity| entity.id)
+            else {
+                continue;
+            };
             self.entities[attacker].fight = Some(*entry);
             let side = usize::from(Some(self.entities[attacker].unit.team) != viewer);
             // Loot can be attacked but has no unit threat counter of its own.
@@ -639,21 +639,16 @@ fn update_entity(entity: &mut EntityTrack, tick: u32, unit: &UnitView) {
     let previous_tick = entity.last_seen_tick;
     entity.previous_seen_tick = previous_tick;
     entity.last_seen_tick = tick;
-    entity.velocity = Some(VelocityEstimate {
-        delta: Vec2 {
-            x: unit
-                .pos
-                .x
-                .checked_sub(previous_pos.x)
-                .expect("position delta was validated"),
-            y: unit
-                .pos
-                .y
-                .checked_sub(previous_pos.y)
-                .expect("position delta was validated"),
-        },
-        elapsed_ticks: tick - previous_tick,
-    });
+    entity.velocity = match (
+        unit.pos.x.checked_sub(previous_pos.x),
+        unit.pos.y.checked_sub(previous_pos.y),
+    ) {
+        (Some(x), Some(y)) => Some(VelocityEstimate {
+            delta: Vec2 { x, y },
+            elapsed_ticks: tick - previous_tick,
+        }),
+        _ => None,
+    };
     entity.hp_delta = i64::from(unit.hp) - i64::from(entity.unit.hp);
     entity.mana_delta = i64::from(unit.mana) - i64::from(entity.unit.mana);
     // Unseen units lose it at the end of every snapshot, so what is held here

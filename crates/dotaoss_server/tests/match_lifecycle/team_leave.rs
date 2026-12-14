@@ -134,11 +134,12 @@ fn recorded_leaves(path: &std::path::Path) -> Vec<dotaoss_proto::MatchLeave> {
     let mut last_snapshot = 0;
     let mut leaves = Vec::new();
     loop {
-        let count = stream.read(&mut buffer).expect("replay stream");
+        let limit = buffer.len().min(reader.remaining_room());
+        let count = stream.read(&mut buffer[..limit]).expect("replay stream");
         if count == 0 {
             break;
         }
-        reader.push(&buffer[..count]);
+        reader.push(&buffer[..count]).expect("push");
         let mut join = dotaoss_replay::keyframes::JoinSkip::default();
         while let Some(record) = reader
             .next_message::<dotaoss_proto::ReplayRecord>()

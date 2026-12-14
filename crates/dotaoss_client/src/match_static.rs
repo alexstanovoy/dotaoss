@@ -153,8 +153,9 @@ impl MatchStatic {
                 rules: info.rules,
             },
             geometry,
-            tree_index: dotaoss_core::TreeIndex::new(&info.trees)
-                .expect("validated static tree count"),
+            tree_index: dotaoss_core::TreeIndex::new(&info.trees).ok_or(SessionError::Stream(
+                "static tree count exceeds index bound",
+            ))?,
             shop: info.shop.clone(),
             secret_shops: info.secret_shops.clone(),
             fountains: info.fountains,

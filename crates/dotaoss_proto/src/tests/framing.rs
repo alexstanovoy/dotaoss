@@ -17,7 +17,7 @@ fn nothing_is_yielded_before_a_whole_frame_arrives() {
     assert_eq!(reader.next_message::<ClientMsg>().unwrap(), None);
 
     let bytes = wire(&all_client_msgs()[..1]);
-    reader.push(&bytes[..LEN_PREFIX]);
+    reader.push(&bytes[..LEN_PREFIX]).unwrap();
     assert_eq!(reader.next_message::<ClientMsg>().unwrap(), None);
 }
 
@@ -29,7 +29,7 @@ fn one_byte_at_a_time() {
     let mut reader = FrameReader::new();
     let mut got = Vec::new();
     for byte in &bytes {
-        reader.push(std::slice::from_ref(byte));
+        reader.push(std::slice::from_ref(byte)).unwrap();
         while let Some(msg) = reader.next_message::<ClientMsg>().unwrap() {
             got.push(msg);
         }
@@ -44,7 +44,7 @@ fn many_frames_in_one_push() {
     let bytes = wire(&msgs);
 
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).unwrap();
 
     let mut got = Vec::new();
     while let Some(msg) = reader.next_message::<ClientMsg>().unwrap() {
@@ -61,7 +61,7 @@ fn a_trailing_partial_frame_is_kept() {
     let cut = bytes.len() - 1;
 
     let mut reader = FrameReader::new();
-    reader.push(&bytes[..cut]);
+    reader.push(&bytes[..cut]).unwrap();
 
     let mut got = 0;
     while reader.next_message::<ClientMsg>().unwrap().is_some() {
@@ -69,7 +69,7 @@ fn a_trailing_partial_frame_is_kept() {
     }
     assert_eq!(got, msgs.len() - 1, "the last frame is incomplete");
 
-    reader.push(&bytes[cut..]);
+    reader.push(&bytes[cut..]).unwrap();
     assert_eq!(
         reader.next_message::<ClientMsg>().unwrap(),
         Some(msgs[msgs.len() - 1].clone()),
@@ -84,7 +84,7 @@ fn an_oversized_length_is_rejected_before_any_payload_arrives() {
     bytes.push(0);
 
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).unwrap();
 
     assert_eq!(
         reader.next_message::<ClientMsg>(),
@@ -100,7 +100,7 @@ fn a_garbage_payload_is_malformed() {
     bytes.extend_from_slice(&payload);
 
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).unwrap();
 
     assert_eq!(
         reader.next_message::<ClientMsg>(),
@@ -123,7 +123,7 @@ fn a_truncated_payload_is_malformed_not_a_wait() {
     bytes.extend_from_slice(&frame[LEN_PREFIX..LEN_PREFIX + payload_len - 4]);
 
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).unwrap();
     assert_eq!(
         reader.next_message::<ClientMsg>(),
         Err(CodecError::Malformed)
@@ -139,7 +139,7 @@ fn decoding_as_the_wrong_message_type_fails() {
     .unwrap();
 
     let mut reader = FrameReader::new();
-    reader.push(&frame);
+    reader.push(&frame).unwrap();
     assert!(reader.next_message::<ClientMsg>().is_err());
 }
 
@@ -163,11 +163,11 @@ fn a_frame_is_a_prefix_plus_its_payload() {
 fn frames_are_handed_out_whole_and_an_oversized_one_refused() {
     let mut reader = FrameReader::new();
     let small = encode_frame_to_vec(&1u16).unwrap();
-    reader.push(&small);
+    reader.push(&small).unwrap();
     assert_eq!(reader.next_frame(), Ok(Some(small)));
     assert_eq!(reader.next_frame(), Ok(None));
     let claimed = MAX_PAYLOAD_LEN + 1;
-    reader.push(&(claimed as u32).to_le_bytes());
+    reader.push(&(claimed as u32).to_le_bytes()).unwrap();
     assert_eq!(
         reader.next_frame(),
         Err(CodecError::TooLarge { len: claimed })
@@ -188,7 +188,7 @@ fn a_push_of_tiny_frames_is_read_with_work_linear_in_its_bytes() {
         .take(ping.len() * 800_000)
         .collect();
     let mut reader = FrameReader::new();
-    reader.push(&wire);
+    reader.push(&wire).unwrap();
     let mut pings = 0;
     while let Some(ServerMsg::Ping) = reader.next_message().unwrap() {
         pings += 1;
@@ -217,7 +217,7 @@ fn pieces_of_tiny_frames_are_read_with_work_linear_in_their_bytes() {
     let mut reader = FrameReader::new();
     let mut pings = 0;
     for piece in wire.chunks(ping.len() * 3 + 2) {
-        reader.push(piece);
+        reader.push(piece).unwrap();
         while let Some(ServerMsg::Ping) = reader.next_message().unwrap() {
             pings += 1;
         }
@@ -241,7 +241,7 @@ fn a_full_part_of_pings_has_linear_frame_reader_cost() {
     let mut reader = FrameReader::new();
     let mut pings = 0;
     for bytes in plain.chunks(16 * 1024) {
-        reader.push(bytes);
+        reader.push(bytes).unwrap();
         while let Some(ServerMsg::Ping) = reader.next_message().unwrap() {
             pings += 1;
         }
@@ -265,7 +265,7 @@ fn frames_taken_in_between_pushes_come_out_whole_and_in_order() {
     let mut reader = FrameReader::new();
     let mut got = Vec::new();
     for chunk in wire.chunks(97) {
-        reader.push(chunk);
+        reader.push(chunk).unwrap();
         // Take only some, so the taken prefix and the kept tail both grow.
         for _ in 0..2 {
             got.extend(reader.next_frame().unwrap());
@@ -276,4 +276,49 @@ fn frames_taken_in_between_pushes_come_out_whole_and_in_order() {
     }
     assert_eq!(got, frames);
     assert!(reader.is_empty());
+}
+
+#[test]
+fn frame_reader_with_limit_caps_push_before_reserving_and_caps_frame_length() {
+    let mut reader = FrameReader::with_limit(32);
+    assert_eq!(reader.max_buffered(), LEN_PREFIX + 32);
+    assert_eq!(reader.remaining_room(), LEN_PREFIX + 32);
+
+    // Oversized single push is refused before reserving any buffer memory.
+    let too_big = vec![0u8; LEN_PREFIX + 33];
+    assert_eq!(reader.push(&too_big), Err(CodecError::TooLarge { len: 33 }));
+    assert!(reader.is_empty());
+    assert_eq!(reader.buffered_len(), 0);
+    assert_eq!(reader.remaining_room(), LEN_PREFIX + 32);
+
+    // Pushing up to the limit succeeds; pushing 1 byte more without draining fails cleanly.
+    let exact = [0u8; LEN_PREFIX + 32];
+    let mut partial = FrameReader::with_limit(32);
+    assert_eq!(partial.push(&exact[..20]), Ok(()));
+    assert_eq!(partial.remaining_room(), LEN_PREFIX + 12);
+    assert_eq!(partial.push(&exact[20..36]), Ok(()));
+    assert_eq!(partial.remaining_room(), 0);
+    assert_eq!(partial.push(&[0u8]), Err(CodecError::TooLarge { len: 33 }));
+    assert_eq!(partial.buffered_len(), LEN_PREFIX + 32);
+
+    // A frame prefix claiming more than the custom limit is rejected on next_message/next_frame.
+    let mut prefix_reader = FrameReader::with_limit(16);
+    prefix_reader.push(&(17u32).to_le_bytes()).unwrap();
+    assert_eq!(
+        prefix_reader.next_message::<ClientMsg>(),
+        Err(CodecError::TooLarge { len: 17 })
+    );
+
+    // After draining a valid frame, space is reclaimed so back-to-back max-limit frames work.
+    let frame = encode_frame_to_vec(&vec![7u8; 24]).unwrap();
+    assert!(frame.len() <= LEN_PREFIX + 32);
+    let mut streaming = FrameReader::with_limit(32);
+    for _ in 0..8 {
+        streaming.push(&frame).unwrap();
+        assert_eq!(
+            streaming.next_message::<Vec<u8>>().unwrap(),
+            Some(vec![7u8; 24])
+        );
+    }
+    assert!(streaming.is_empty());
 }

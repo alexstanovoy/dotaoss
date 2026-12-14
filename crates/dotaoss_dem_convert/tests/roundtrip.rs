@@ -89,12 +89,15 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             .next_message::<ReplayRecord>()
             .expect("decode ReplayRecord")
         else {
-            let count = decoded.read(&mut chunk).expect("decompress replay");
+            let limit = chunk.len().min(reader.remaining_room());
+            let count = decoded
+                .read(&mut chunk[..limit])
+                .expect("decompress replay");
             if count == 0 {
                 assert!(reader.is_empty(), "truncated replay frame");
                 break;
             }
-            reader.push(&chunk[..count]);
+            reader.push(&chunk[..count]).expect("push");
             continue;
         };
         keyframes += usize::from(matches!(record, ReplayRecord::Keyframe { .. }));

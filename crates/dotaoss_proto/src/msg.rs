@@ -489,7 +489,7 @@ pub enum ClientMsg {
         /// Display name for the lobby and the scoreboard, cut to 32 bytes
         /// (see the [`contract`](crate::contract)).
         #[serde(
-            deserialize_with = "crate::bounded::string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+            deserialize_with = "crate::bounded::string::<_, { crate::MAX_ANNOUNCED_NAME_BYTES }>"
         )]
         name: String,
         /// The key a server with reserved seats asks for, or the server-minted
@@ -497,7 +497,7 @@ pub enum ClientMsg {
         key: Option<SeatKey>,
         /// Optional opaque agent version string (bots and custom clients).
         #[serde(
-            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_CLIENT_PAYLOAD_LEN }>"
+            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_VERSION_LEN }>"
         )]
         agent: Option<String>,
     },
@@ -710,7 +710,10 @@ pub enum ServerMsg {
     /// server messages, the way the connection itself carries them, and the
     /// stream is flushed at the end of each part, so a part never ends inside
     /// a frame of the next (see the [`contract`](crate::contract)).
-    Compressed(Vec<u8>),
+    Compressed(
+        #[serde(deserialize_with = "crate::bounded::bytes::<_, { crate::MAX_PAYLOAD_LEN }>")]
+        Vec<u8>,
+    ),
     /// The answer to a [`ClientMsg::Probe`], carrying its `id`. Sent ahead of anything still
     /// queued for the connection, but behind a frame already going out.
     Echo { id: u32 },
@@ -834,12 +837,9 @@ pub enum ReplayCamera {
 /// plain, telling the two apart by the bytes immediately after the preamble
 /// (see the [`contract`](crate::contract)).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::large_enum_variant,
-        reason = "a reader holds one record at a time, and every replay reader matches on the unboxed message"
-    )
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a reader holds one record at a time, and every replay reader matches on the unboxed message"
 )]
 pub enum ReplayRecord {
     /// A message from the recorded match, usually of the fogless spectator stream.

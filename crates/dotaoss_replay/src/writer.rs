@@ -106,7 +106,7 @@ impl Write for Output {
             Self::Memory(output) => {
                 output
                     .lock()
-                    .expect("writer owns buffer")
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .extend_from_slice(bytes);
                 Ok(bytes.len())
             }
@@ -530,7 +530,12 @@ impl ReplayWriter {
     /// Ends the open Zstandard frame and opens the next one, its header already on disk so the
     /// frame is whole however soon the stream is closed; the byte it starts at.
     fn start_frame(&mut self) -> std::io::Result<u64> {
-        let encoder = self.out.take().expect("open");
+        let Some(encoder) = self.out.take() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "replay stream is closed",
+            ));
+        };
         let sink = encoder.finish()?;
         let offset = self.written.load(Ordering::Relaxed);
         let mut encoder = Encoder::new(sink, LEVEL)?;
@@ -614,7 +619,9 @@ impl ReplayWriter {
     }
 
     fn write_fast(&mut self, parts: &[&[u8]], next_bytes: u64) -> Result<(), String> {
-        let out = self.out.as_mut().expect("open");
+        let Some(out) = self.out.as_mut() else {
+            return Err("replay stream is closed".to_owned());
+        };
         for part in parts {
             out.write_all(part).map_err(|error| error.to_string())?;
         }
@@ -627,7 +634,7 @@ impl ReplayWriter {
     /// through the live encoder into a staging buffer, and commits them only if the exact
     /// on-disk size plus closing block stays within [`Self::max_bytes`].
     fn write_staged(&mut self, parts: &[&[u8]], next_bytes: u64) -> Option<Result<(), String>> {
-        let out = self.out.as_mut().expect("open");
+        let out = self.out.as_mut()?;
         if self.buffered_unpacked > 0 {
             if let Err(error) = out.flush() {
                 return Some(Err(error.to_string()));
@@ -735,11 +742,15 @@ impl ReplayWriter {
         self.end();
         let stats = self.stats();
         let buffers = self.buffers.take().map(|(replay, meta)| {
-            let take = |buffer: SharedBytes| {
-                Arc::into_inner(buffer)
-                    .expect("finished writer owns buffer")
+            let take = |buffer: SharedBytes| match Arc::try_unwrap(buffer) {
+                Ok(mutex) => mutex
                     .into_inner()
-                    .expect("writer owns buffer")
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                Err(shared) => std::mem::take(
+                    &mut *shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                ),
             };
             ReplayBuffers {
                 replay: take(replay),
@@ -770,7 +781,9 @@ impl ReplayWriter {
                 }
             }
             Some((bytes, Some(MetaTarget::Memory(target)))) => {
-                *target.lock().expect("writer owns buffer") = bytes;
+                *target
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = bytes;
             }
             _ => {}
         }

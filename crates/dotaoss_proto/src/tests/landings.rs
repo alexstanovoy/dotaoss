@@ -20,7 +20,7 @@ fn a_landing_roundtrips_its_optional_missile_identity() {
         let expected = landing(missile);
         let bytes = encode_frame_to_vec(&expected).expect("a landing encodes");
         let mut reader = FrameReader::new();
-        reader.push(&bytes);
+        reader.push(&bytes).expect("push");
         assert_eq!(
             reader
                 .next_message::<EventKind>()

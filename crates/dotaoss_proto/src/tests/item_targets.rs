@@ -21,7 +21,7 @@ fn an_item_use_roundtrips_its_optional_unit_target() {
         let expected = item_use(target);
         let bytes = encode_frame_to_vec(&expected).expect("an item use encodes");
         let mut reader = FrameReader::new();
-        reader.push(&bytes);
+        reader.push(&bytes).expect("push");
         assert_eq!(
             reader
                 .next_message::<EventKind>()

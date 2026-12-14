@@ -339,14 +339,6 @@ impl fmt::Display for SessionError {
                 extent.minimum(),
                 extent.maximum()
             ),
-            _ => self.fmt_snapshot(f),
-        }
-    }
-}
-
-impl SessionError {
-    fn fmt_snapshot(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::WrongViewer(actual, expected) => write!(
                 f,
                 "snapshot viewer {actual:?} differs from tracker team {expected:?}"
@@ -397,12 +389,6 @@ impl SessionError {
                 Id(*first),
                 Id(*second)
             ),
-            _ => self.fmt_roster(f),
-        }
-    }
-
-    fn fmt_roster(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::DuplicateUnit(id) => write!(f, "snapshot units repeats {}", Id(*id)),
             Self::DuplicateProjectile(id) => write!(f, "snapshot projectiles repeats {}", Id(*id)),
             Self::DuplicateLoot(id) => write!(f, "snapshot loot repeats {}", Id(*id)),
@@ -459,12 +445,6 @@ impl SessionError {
                 Named(*actual),
                 Named(*expected)
             ),
-            _ => self.fmt_stream(f),
-        }
-    }
-
-    fn fmt_stream(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::RestorationReport { channel, amount } => write!(
                 f,
                 "Healed {channel} report {amount} is outside 0..={MAX_RESTORATION_REPORT}"
@@ -547,12 +527,6 @@ impl SessionError {
                 f,
                 "event batch tick {incoming} must be greater than last event tick {previous}"
             ),
-            _ => self.fmt_order(f),
-        }
-    }
-
-    fn fmt_order(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::OrderSequence { incoming, previous } => write!(
                 f,
                 "order sequence {incoming} must be greater than last sent sequence {previous}"
@@ -601,7 +575,6 @@ impl SessionError {
                 Err(message) => f.write_str(&message),
                 Ok(def) => write!(f, "unexpected map id {} ({})", map.0, def.name),
             },
-            _ => unreachable!("every SessionError variant has a message"),
         }
     }
 }

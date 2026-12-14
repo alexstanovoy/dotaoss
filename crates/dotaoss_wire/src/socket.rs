@@ -105,7 +105,6 @@ impl Link {
         let (endpoint, build_id, timeout) = (&self.endpoint, self.build_id, self.timeout);
         let mut spent = self.rejoin.spent;
         let rejoin = &mut self.rejoin;
-        let mut fresh = None;
         let dialed = redial(
             self.redial,
             &mut spent,
@@ -114,13 +113,11 @@ impl Link {
             || endpoint.open(build_id, timeout, timeout),
             |mut stream| {
                 stream.send_frames(&rejoin.greeting()?)?;
-                fresh = Some(stream);
-                Ok(())
+                Ok(stream)
             },
         );
         self.rejoin.spent = spent;
-        dialed?;
-        self.stream = fresh.expect("redial adopted a stream");
+        self.stream = dialed?;
         Ok(())
     }
 }
@@ -329,7 +326,9 @@ impl Shared {
     }
 
     fn lock(&self) -> MutexGuard<'_, Outgoing> {
-        self.out.lock().expect("net lock")
+        self.out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The server answers on the fresh connection: the redial is over. A
@@ -347,7 +346,7 @@ impl Shared {
             drop(
                 self.taken
                     .wait_timeout(held, INBOX_RECHECK)
-                    .expect("inbox lock"),
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
             );
         })
     }
@@ -363,7 +362,10 @@ impl Shared {
         let bytes = message_weight(&msg);
         let mut last_word = now();
         loop {
-            let mut held = self.held.lock().expect("inbox lock");
+            let mut held = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if *held == 0 || *held + bytes <= MAX_INBOX_BYTES {
                 // Counted before it can be taken, so that the caller's release never runs ahead.
                 *held += bytes;
@@ -374,9 +376,13 @@ impl Shared {
                         return true;
                     }
                     Err(TrySendError::Disconnected(_)) => return false,
-                    Err(TrySendError::Full((kept, _))) => {
+                    Err(TrySendError::Full((Ok(kept), _))) => {
                         *held -= bytes;
-                        msg = kept.expect("a message was handed over");
+                        msg = kept;
+                    }
+                    Err(TrySendError::Full((Err(_), _))) => {
+                        *held -= bytes;
+                        return false;
                     }
                 }
             }
@@ -403,7 +409,11 @@ impl Shared {
     }
 
     fn wake(&self) {
-        let waker = self.waker.lock().expect("waker lock").clone();
+        let waker = self
+            .waker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -412,7 +422,10 @@ impl Shared {
     /// The caller took messages of `bytes` payload bytes out of the inbox.
     fn release(&self, bytes: usize) {
         if bytes > 0 {
-            *self.held.lock().expect("inbox lock") -= bytes;
+            *self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) -= bytes;
             self.taken.notify_one();
         }
     }
@@ -441,7 +454,11 @@ impl Shared {
 
     fn elapsed(&self) -> Duration {
         #[cfg(test)]
-        if let Some(elapsed) = *self.test_elapsed.lock().expect("clock lock") {
+        if let Some(elapsed) = *self
+            .test_elapsed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             return elapsed;
         }
         self.epoch.elapsed()
@@ -459,7 +476,9 @@ impl Shared {
     }
 
     fn controls(&self) -> MutexGuard<'_, Conn> {
-        self.controls.lock().expect("connection control lock")
+        self.controls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Sends a `Pong`; false, with the connection marked broken, when it cannot.
@@ -493,7 +512,6 @@ impl Shared {
         if self.state.swap(REDIALING, Ordering::AcqRel) != REDIALING {
             self.wake();
         }
-        let mut fresh = None;
         let dialed = redial(
             policy,
             &mut spent,
@@ -507,13 +525,11 @@ impl Shared {
                 let (reader, sink) = stream.split()?;
                 out.sink = sink;
                 out.greeted = true;
-                fresh = Some(reader);
-                Ok(())
+                Ok(reader)
             },
         );
         self.lock().rejoin.spent = spent;
-        dialed?;
-        Ok(fresh.expect("redial adopted a stream"))
+        dialed
     }
 }
 
@@ -594,7 +610,11 @@ impl<B: Build> Net<B> {
     /// Replace the notification target. Wakes once at registration and when a message
     /// arrives or the connection state changes. The caller can then drain [`Self::poll`].
     pub fn set_waker(&self, waker: Waker) {
-        *self.shared.waker.lock().expect("waker lock") = Some(waker.clone());
+        *self
+            .shared
+            .waker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(waker.clone());
         waker.wake();
     }
 
@@ -664,8 +684,7 @@ fn read_on(
 ) {
     let caller_gone = |shared: &Arc<Shared>| Arc::strong_count(shared) == 1;
     let mut stream = Some(stream);
-    loop {
-        let mut active = stream.take().expect("active stream");
+    while let Some(mut active) = stream.take() {
         let (mut gone, mut held) = (false, false);
         let read = read_messages(&mut *active, |stream, msg| {
             let delivery = shared.controls().on_message(shared.elapsed(), &msg);

@@ -35,7 +35,7 @@ const MAX_OUTGOING: usize = 4096;
 /// certificate of a development server.
 #[derive(Clone)]
 pub struct TlsConfig {
-    config: Arc<rustls::ClientConfig>,
+    config: Result<Arc<rustls::ClientConfig>, rustls::Error>,
 }
 
 impl TlsConfig {
@@ -44,7 +44,9 @@ impl TlsConfig {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
         };
-        Self::with_roots(roots)
+        TlsConfig {
+            config: Self::build_config(roots),
+        }
     }
 
     /// Trusts exactly the certificates in `pem`: a development server's own.
@@ -57,19 +59,19 @@ impl TlsConfig {
         if roots.is_empty() {
             return Err(std::io::Error::other("no certificate in the pem"));
         }
-        Ok(Self::with_roots(roots))
+        let config = Self::build_config(roots).map_err(std::io::Error::other)?;
+        Ok(TlsConfig { config: Ok(config) })
     }
 
-    fn with_roots(roots: rustls::RootCertStore) -> TlsConfig {
+    fn build_config(
+        roots: rustls::RootCertStore,
+    ) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .expect("TLS 1.3 is supported by the ring provider")
+            .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        TlsConfig {
-            config: Arc::new(config),
-        }
+        Ok(Arc::new(config))
     }
 }
 
@@ -156,8 +158,12 @@ fn tls_over(
             format!("{host} is neither a DNS name nor an IP address"),
         )
     })?;
-    let connection = rustls::ClientConnection::new(Arc::clone(&tls.config), name)
-        .map_err(std::io::Error::other)?;
+    let config = tls
+        .config
+        .as_ref()
+        .map(Arc::clone)
+        .map_err(|err| std::io::Error::other(err.clone()))?;
+    let connection = rustls::ClientConnection::new(config, name).map_err(std::io::Error::other)?;
     Ok(MaybeTlsStream::Rustls(rustls::StreamOwned::new(
         connection, stream,
     )))

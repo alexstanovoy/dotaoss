@@ -189,7 +189,9 @@ fn assert_linear(fold: Duration, yardstick: Duration) {
 /// decoded, as a server sends it and a client reads it.
 fn over_the_wire(message: &ServerMsg) -> ServerMsg {
     let mut reader = dotaoss_proto::FrameReader::new();
-    reader.push(&dotaoss_proto::encode_frame_to_vec(message).expect("a frame"));
+    reader
+        .push(&dotaoss_proto::encode_frame_to_vec(message).expect("a frame"))
+        .expect("push");
     reader
         .next_message()
         .expect("a frame that decodes")

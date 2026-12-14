@@ -164,8 +164,11 @@ impl Stream {
                 if next.is_some() || input.is_empty() {
                     return Ok(next);
                 }
-                let n = input.len().min(64 * 1024);
-                self.decoder.push(&input[..n]);
+                let n = input
+                    .len()
+                    .min(64 * 1024)
+                    .min(self.decoder.remaining_room());
+                self.decoder.push(&input[..n]).map_err(undecodable)?;
                 *input = &input[n..];
             }
         })

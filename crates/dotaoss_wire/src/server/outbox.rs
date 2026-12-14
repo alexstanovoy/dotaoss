@@ -46,7 +46,7 @@ pub struct LingerSwitch(Arc<Mutex<Vec<std::sync::Weak<Outbox>>>>);
 impl LingerSwitch {
     /// Ends the linger of every outbox held under it.
     pub fn fire(&self) {
-        let held = self.0.lock().expect("switch lock");
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         for outbox in held.iter().filter_map(std::sync::Weak::upgrade) {
             outbox.lock().linger_over = true;
             outbox.parting.notify_all();
@@ -181,7 +181,7 @@ impl Outbox {
             switch
                 .0
                 .lock()
-                .expect("switch lock")
+                .unwrap_or_else(PoisonError::into_inner)
                 .push(Arc::downgrade(&outbox));
         }
         outbox
@@ -305,7 +305,10 @@ impl Outbox {
     pub fn wait_sent(&self) {
         let mut state = self.lock();
         while !state.sent {
-            state = self.parting.wait(state).expect("outbox lock");
+            state = self
+                .parting
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -323,6 +326,8 @@ impl Outbox {
 
     /// Takes one entry from the real queue when a simulated wire has room for it.
     #[cfg(any(test, feature = "test-support"))]
+    #[expect(clippy::expect_used, reason = "test-support helper")]
+    #[expect(clippy::panic, reason = "test-support helper")]
     pub(crate) fn take_for_test(&self) -> Option<Vec<u8>> {
         let mut state = self.lock();
         assert!(!state.aborted, "the simulated transport was aborted");
@@ -339,7 +344,7 @@ impl Outbox {
     }
 
     fn lock(&self) -> MutexGuard<'_, OutboxState> {
-        self.state.lock().expect("outbox lock")
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Wait only in the socket driver. The queue and its deadlines use the
@@ -354,7 +359,11 @@ impl Outbox {
             return;
         }
         let left = due.saturating_duration_since(Instant::now());
-        drop(self.wake.wait_timeout(state, left).expect("outbox lock"));
+        drop(
+            self.wake
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner),
+        );
     }
 
     /// Marks the writer done sending, and wakes whoever waits for it. A lock
@@ -379,10 +388,13 @@ impl Outbox {
                     };
                     self.parting
                         .wait_timeout(state, left)
-                        .expect("outbox lock")
+                        .unwrap_or_else(PoisonError::into_inner)
                         .0
                 }
-                None => self.parting.wait(state).expect("outbox lock"),
+                None => self
+                    .parting
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner),
             };
         }
     }

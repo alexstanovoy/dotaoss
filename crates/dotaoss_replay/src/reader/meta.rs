@@ -54,9 +54,12 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
     let mut chunk = vec![0u8; 64 * 1024];
     let mut cut_short = false;
     loop {
-        match unpacked.read(&mut chunk) {
+        let limit = chunk.len().min(frames.remaining_room());
+        match unpacked.read(&mut chunk[..limit]) {
             Ok(0) => break,
-            Ok(n) => frames.push(&chunk[..n]),
+            Ok(n) => frames
+                .push(&chunk[..n])
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                 cut_short = true;
                 break;

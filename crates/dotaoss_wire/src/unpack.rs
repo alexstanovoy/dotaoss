@@ -4,7 +4,7 @@
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
 
-use dotaoss_proto::{CodecError, FrameReader, MAX_UNPACKED_PART_LEN, ServerMsg};
+use dotaoss_proto::{CodecError, FrameReader, LEN_PREFIX, MAX_UNPACKED_PART_LEN, ServerMsg};
 
 /// Bytes unpacked at a time: what is unpacked waits only while no whole
 /// frame is, so a part never takes more memory than a frame and this.
@@ -45,19 +45,19 @@ impl Unpacker {
 
     /// Takes in the next message off the wire: a plain one is handed back,
     /// a [`ServerMsg::Compressed`] part is kept for
-    /// [`Unpacker::next_message`]. A plain message must not stand inside a
-    /// frame the parts before it began, and a part must not come while the
-    /// one before has messages left.
+    /// [`Unpacker::next_message`]. Neither a plain message nor a subsequent
+    /// compressed part may arrive while a prior part still has unread or
+    /// incomplete frame bytes, and an empty compressed part is refused.
     pub fn take(&mut self, msg: ServerMsg) -> Result<Option<ServerMsg>, CodecError> {
-        if self.used < self.part.len() || self.pending {
+        if self.used < self.part.len() || self.pending || !self.frames.is_empty() {
             return Err(CodecError::Malformed);
         }
         let ServerMsg::Compressed(part) = msg else {
-            return match self.frames.is_empty() {
-                true => Ok(Some(msg)),
-                false => Err(CodecError::Malformed),
-            };
+            return Ok(Some(msg));
         };
+        if part.is_empty() {
+            return Err(CodecError::Malformed);
+        }
         if self.state.is_none() {
             self.state = Some(InflateState::new_boxed(DataFormat::Raw));
             self.step = vec![0; STEP];
@@ -83,11 +83,18 @@ impl Unpacker {
                 None if !self.pending => return Ok(None),
                 None => {}
             }
+            let room = self.frames.remaining_room();
+            if room == 0 {
+                return Err(CodecError::TooLarge {
+                    len: self.frames.buffered_len().saturating_sub(LEN_PREFIX),
+                });
+            }
+            let out_len = self.step.len().min(room);
             let state = self.state.as_mut().ok_or(CodecError::Malformed)?;
             let result = inflate(
                 state,
                 &self.part[self.used..],
-                &mut self.step,
+                &mut self.step[..out_len],
                 MZFlush::None,
             );
             self.used += result.bytes_consumed;
@@ -95,9 +102,9 @@ impl Unpacker {
             if self.unpacked > MAX_UNPACKED_PART_LEN {
                 return Err(CodecError::Unpacked { len: self.unpacked });
             }
-            self.frames.push(&self.step[..result.bytes_written]);
+            self.frames.push(&self.step[..result.bytes_written])?;
             let stuck = result.bytes_written == 0 && result.bytes_consumed == 0;
-            self.pending = self.used < self.part.len() || result.bytes_written == STEP;
+            self.pending = self.used < self.part.len() || result.bytes_written == out_len;
             // The server's stream never ends, and it flushes at the end of
             // every part: a part that stops making progress before its end
             // is broken.
@@ -110,6 +117,9 @@ impl Unpacker {
                     return Err(CodecError::Malformed);
                 }
                 self.pending = false;
+            }
+            if !self.pending && self.unpacked == 0 {
+                return Err(CodecError::Malformed);
             }
         }
     }
@@ -184,5 +194,57 @@ mod tests {
         // one inflate buffer for the part, not one zeroed for every ping
         assert_eq!(unpacker.zeroed, STEP);
         assert_eq!(unpacker.unpacked, plain.len());
+    }
+
+    #[test]
+    fn a_compressed_part_cannot_continue_a_partial_frame_from_the_previous_part() {
+        use miniz_oxide::deflate::core::{
+            CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
+        };
+        let ping = encode_frame_to_vec(&ServerMsg::Ping).unwrap();
+        assert!(ping.len() >= 2);
+        let mut compressor = CompressorOxide::new(create_comp_flags_from_zip_params(6, -15, 0));
+        let mut pack = |chunk: &[u8]| {
+            let mut out = vec![0u8; 1024];
+            let (status, used, written) =
+                compress(&mut compressor, chunk, &mut out, TDEFLFlush::Sync);
+            assert_eq!((status, used), (TDEFLStatus::Okay, chunk.len()));
+            out.truncate(written);
+            out
+        };
+        let first_part = pack(&ping[..2]);
+        let second_part = pack(&ping[2..]);
+
+        let mut unpacker = Unpacker::new();
+        assert_eq!(unpacker.take(ServerMsg::Compressed(first_part)), Ok(None));
+        assert_eq!(unpacker.next_message(), Ok(None));
+        assert_eq!(
+            unpacker.take(ServerMsg::Compressed(second_part)),
+            Err(CodecError::Malformed),
+            "a subsequent Compressed part must be refused while a partial frame remains buffered"
+        );
+    }
+
+    #[test]
+    fn empty_and_zero_output_compressed_parts_are_refused() {
+        let mut unpacker = Unpacker::new();
+        assert_eq!(
+            unpacker.take(ServerMsg::Compressed(Vec::new())),
+            Err(CodecError::Malformed),
+            "an empty Compressed part must be refused immediately"
+        );
+
+        let zero_output_deflate = sync_flushed(&[]);
+        assert!(!zero_output_deflate.is_empty());
+        let mut unpacker = Unpacker::new();
+        assert_eq!(
+            unpacker.take(ServerMsg::Compressed(zero_output_deflate)),
+            Ok(None)
+        );
+        assert_eq!(
+            unpacker.next_message(),
+            Err(CodecError::Malformed),
+            "a Compressed part that decompresses to zero bytes must be refused"
+        );
     }
 }

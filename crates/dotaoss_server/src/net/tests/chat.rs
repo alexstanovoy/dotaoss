@@ -113,13 +113,20 @@ fn everyone_in(addr: std::net::SocketAddr) -> [TestClient; 4] {
 fn replay_records(path: &std::path::Path) -> Vec<ReplayRecord> {
     let bytes = read_replay(path).expect("the server finished the replay");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
-    {
-        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
-            .filter(|record| join.admits(record))
-            .collect()
+    let mut join = dotaoss_replay::keyframes::JoinSkip::default();
+    let mut out = Vec::new();
+    let mut rest = bytes.as_slice();
+    while !rest.is_empty() {
+        let take = rest.len().min(reader.remaining_room());
+        reader.push(&rest[..take]).expect("push");
+        rest = &rest[take..];
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+            if join.admits(&record) {
+                out.push(record);
+            }
+        }
     }
+    out
 }
 
 /// The latest tick any line among `messages` was said on.
@@ -356,7 +363,7 @@ fn a_compressed_link_carries_the_match_in_parts_and_chat_plainly() {
     while views.len() <= 10 || !chatted {
         let n = packed.stream.read(&mut buf).expect("read");
         assert!(n > 0, "the server hung up");
-        frames.push(&buf[..n]);
+        frames.push(&buf[..n]).expect("push");
         while let Some(msg) = frames.next_message::<ServerMsg>().expect("a frame") {
             if let ServerMsg::Compressed(part) = &msg {
                 parts += 1;

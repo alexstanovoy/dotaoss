@@ -58,7 +58,9 @@ fuzz_target!(|data: &[u8]| {
     }
     let mut reader = FrameReader::new();
     for piece in dotaoss_fuzz::frames(data) {
-        reader.push(piece);
+        if reader.push(piece).is_err() {
+            break;
+        }
         while let Ok(Some(_)) = reader.next_message::<ServerMsg>() {}
     }
     // Every piece a compressed part, until the stream breaks.

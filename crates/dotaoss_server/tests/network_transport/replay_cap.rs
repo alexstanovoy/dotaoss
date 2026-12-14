@@ -55,27 +55,31 @@ fn a_replay_over_its_cap_is_closed_whole_and_the_match_is_played_on() {
 
     let size = std::fs::metadata(&path).expect("the replay").len();
     assert!(size <= CAP, "{size} bytes under the cap of {CAP}");
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut UnpackedReplay::new(std::fs::File::open(&path).expect("the replay")),
-        &mut bytes,
-    )
-    .expect("a stream closed whole unpacks to its end");
-    std::fs::remove_file(&path).expect("remove temp replay_cap file");
+    let mut unpacked = UnpackedReplay::new(std::fs::File::open(&path).expect("the replay"));
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    let mut chunk = vec![0u8; 64 * 1024];
     let (mut records, mut over) = (0, false);
     let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-    while let Some(record) = reader
-        .next_message::<ReplayRecord>()
-        .expect("a whole record")
-    {
-        if !join.admits(&record) {
-            continue;
+    loop {
+        while let Some(record) = reader
+            .next_message::<ReplayRecord>()
+            .expect("a whole record")
+        {
+            if !join.admits(&record) {
+                continue;
+            }
+            records += 1;
+            over |= matches!(record, ReplayRecord::Msg(ServerMsg::MatchOver { .. }));
         }
-        records += 1;
-        over |= matches!(record, ReplayRecord::Msg(ServerMsg::MatchOver { .. }));
+        let limit = chunk.len().min(reader.remaining_room());
+        let read = std::io::Read::read(&mut unpacked, &mut chunk[..limit])
+            .expect("a stream closed whole unpacks to its end");
+        if read == 0 {
+            break;
+        }
+        reader.push(&chunk[..read]).expect("push");
     }
+    std::fs::remove_file(&path).expect("remove temp replay_cap file");
     assert!(records > 1, "the replay holds the match's opening");
     assert!(!over, "the match went on past the end of the replay");
 }

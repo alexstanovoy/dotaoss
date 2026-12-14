@@ -180,7 +180,7 @@ pub mod web {
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 pub mod socket {
     use super::*;
-    use dotaoss_proto::ServerMsg;
+    use dotaoss_proto::{ClientMsg, ServerMsg};
     use dotaoss_wire::{DEFAULT_IO_TIMEOUT, Redial};
     use std::io;
     use std::time::Duration;
@@ -271,5 +271,6 @@ pub mod socket {
     }
 }
 
-#[cfg(all(test, feature = "transport", not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 mod tests;

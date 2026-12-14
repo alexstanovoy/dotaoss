@@ -152,7 +152,7 @@ fn greet(stream: &mut TcpStream) -> Option<SlotId> {
         }
         let n = stream.read(&mut buf).expect("read");
         assert!(n > 0, "the server hung up before it welcomed");
-        reader.push(&buf[..n]);
+        reader.push(&buf[..n]).expect("push");
     }
 }
 

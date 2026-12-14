@@ -11,10 +11,8 @@ use std::time::{Duration, Instant};
 
 use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
 use dotaoss_proto::{
-    Cheat, ClientMsg, EventKind, FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target, Team,
-    UnitKind,
+    Cheat, ClientMsg, EventKind, HeroId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind,
 };
-use dotaoss_replay::reader::UnpackedReplay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
 
@@ -79,18 +77,7 @@ fn deciding(decider: Decider) -> impl FnMut(&ClientSession) -> Vec<IssuedOrder> 
 
 /// The records of a finished replay file, header first.
 fn records(path: &Path) -> Vec<ReplayRecord> {
-    let file = std::fs::File::open(path).expect("the replay exists");
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut UnpackedReplay::new(file), &mut bytes)
-        .expect("a finished stream");
-    let mut reader = FrameReader::new();
-    reader.push(&bytes);
-    {
-        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
-            .filter(|record| join.admits(record))
-            .collect()
-    }
+    crate::common::replay_records(path)
 }
 
 /// Every building the replay tells of falling: its tick, kind and side, in the replay's order.

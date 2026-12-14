@@ -386,6 +386,10 @@ impl World {
             }
             Order::ChooseUpgrade { upgrade, option } => {
                 // Refused when the order was checked; a change since leaves the upgrade pending.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "deferred upgrade choice may already have been resolved before execution"
+                )]
                 let _ = self.choose_upgrade(unit, upgrade, option);
             }
             Order::Swap { from, to } => {

@@ -59,8 +59,17 @@ fn ready(server: &mut Server, id: PlayerId) {
 
 fn messages(bytes: &[u8]) -> Vec<ServerMsg> {
     let mut reader = FrameReader::new();
-    reader.push(bytes);
-    std::iter::from_fn(|| reader.next_message().expect("a complete frame")).collect()
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let take = rest.len().min(reader.remaining_room());
+        reader.push(&rest[..take]).expect("push");
+        rest = &rest[take..];
+        while let Some(msg) = reader.next_message().expect("a complete frame") {
+            out.push(msg);
+        }
+    }
+    out
 }
 
 fn output(server: &Server, id: PlayerId) -> Vec<ServerMsg> {

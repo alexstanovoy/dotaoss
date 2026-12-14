@@ -58,7 +58,7 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
             if let Ok(n) = stream.read(&mut buf)
                 && n > 0
             {
-                reader.push(&buf[..n]);
+                reader.push(&buf[..n]).expect("push");
                 while let Ok(Some(msg)) = reader.next_message::<ServerMsg>() {
                     if matches!(msg, ServerMsg::Welcome { .. }) {
                         send_msg(&mut stream, &ClientMsg::PickHero { hero });
@@ -81,7 +81,7 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
             if let Ok(n) = stream.read(&mut buf)
                 && n > 0
             {
-                reader.push(&buf[..n]);
+                reader.push(&buf[..n]).expect("push");
                 while let Ok(Some(msg)) = reader.next_message::<ServerMsg>() {
                     if matches!(
                         msg,
@@ -108,7 +108,7 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
         if let Ok(n) = c0.read(&mut buf)
             && n > 0
         {
-            r0.push(&buf[..n]);
+            r0.push(&buf[..n]).expect("push");
             while let Ok(Some(msg)) = r0.next_message::<ServerMsg>() {
                 if let ServerMsg::PauseChanged { pause, .. } = msg {
                     paused_notice = Some(pause);

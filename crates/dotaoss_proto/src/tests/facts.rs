@@ -29,7 +29,7 @@ fn jump(from: Option<Vec2>, to: Option<Vec2>) -> EventKind {
 fn roundtrip<T: serde::Serialize + for<'de> serde::Deserialize<'de>>(value: &T) -> Option<T> {
     let bytes = encode_frame_to_vec(value).expect("a fact encodes");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).expect("push");
     reader.next_message::<T>().expect("a fact decodes")
 }
 
@@ -56,7 +56,7 @@ fn a_units_barriers_are_bounded_before_they_are_decoded() {
     unit.barriers.push(barrier(BarrierKind::All, 1));
     let bytes = encode_frame_to_vec(&unit).expect("a unit encodes");
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
+    reader.push(&bytes).expect("push");
     assert_eq!(
         reader.next_message::<UnitView>(),
         Err(CodecError::Malformed)

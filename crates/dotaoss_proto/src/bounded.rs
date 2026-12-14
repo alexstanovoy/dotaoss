@@ -18,6 +18,51 @@ use serde::de::{Deserialize, DeserializeSeed, Deserializer, Error, MapAccess, Se
 /// a reader allocate before a single element has been read.
 const RESERVE_BYTES: usize = 4096;
 
+/// Reads a byte vector of at most `MAX` bytes, rejecting an oversized slice or sequence
+/// before allocating past the bound.
+pub(crate) fn bytes<'de, D: Deserializer<'de>, const MAX: usize>(
+    deserializer: D,
+) -> Result<Vec<u8>, D::Error> {
+    struct BoundedBytes<const MAX: usize>;
+    impl<'de, const MAX: usize> Visitor<'de> for BoundedBytes<MAX> {
+        type Value = Vec<u8>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "at most {MAX} bytes")
+        }
+        fn visit_bytes<E: Error>(self, value: &[u8]) -> Result<Vec<u8>, E> {
+            if value.len() > MAX {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_vec())
+        }
+        fn visit_byte_buf<E: Error>(self, value: Vec<u8>) -> Result<Vec<u8>, E> {
+            if value.len() > MAX {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<u8>, A::Error> {
+            let declared = seq.size_hint();
+            if let Some(len) = declared.filter(|len| *len > MAX) {
+                return Err(A::Error::invalid_length(len, &self));
+            }
+            let mut out = Vec::with_capacity(declared.unwrap_or(0).min(RESERVE_BYTES));
+            while let Some(byte) = seq.next_element::<u8>()? {
+                if out.len() == MAX {
+                    return Err(A::Error::invalid_length(MAX + 1, &self));
+                }
+                if out.len() == out.capacity() {
+                    let room = out.capacity().max(1).saturating_mul(2).min(MAX);
+                    out.reserve_exact(room - out.len());
+                }
+                out.push(byte);
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_bytes(BoundedBytes::<MAX>)
+}
+
 /// Reads a UTF-8 string of at most `MAX` bytes, rejecting an oversized borrowed string before copying it.
 pub(crate) fn string<'de, D: Deserializer<'de>, const MAX: usize>(
     deserializer: D,

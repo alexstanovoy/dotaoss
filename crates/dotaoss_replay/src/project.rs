@@ -950,9 +950,7 @@ fn project_view_inner(
             if oracle.sees_point(st.pos) {
                 let local_id = *mem.planted_raw_to_local.entry(st.id).or_insert_with(|| {
                     let id = *mem.next_planted_id;
-                    *mem.next_planted_id = id
-                        .checked_add(1)
-                        .expect("viewer planted tree IDs exhausted");
+                    *mem.next_planted_id = id.saturating_add(1);
                     id
                 });
                 let mut local_st = *st;
@@ -2100,17 +2098,13 @@ impl TeamProjector {
         }
         for raw in fresh {
             let idx = self.next_local;
-            self.next_local = idx
-                .checked_add(1)
-                .expect("a match tells a side of fewer than 2^32 entities");
+            self.next_local = idx.saturating_add(1);
             self.raw_to_local.insert(raw, idx);
         }
         visit(&mut |id: &mut EntityId| {
-            let idx = *self
-                .raw_to_local
-                .get(id)
-                .expect("every visited id was assigned above");
-            *id = EntityId { idx, generation: 0 };
+            if let Some(&idx) = self.raw_to_local.get(id) {
+                *id = EntityId { idx, generation: 0 };
+            }
         });
     }
 

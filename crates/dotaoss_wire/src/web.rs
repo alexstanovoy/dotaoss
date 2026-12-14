@@ -121,6 +121,10 @@ fn on_message_handler(
         };
         if !kept {
             shared.closed = true;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "browser WebSocket may already be closed when rejecting a bad frame"
+            )]
             let _ = socket.close();
         }
         if !kept || shared.inbox.received() != received {
@@ -243,7 +247,10 @@ impl LiveLink for WebSocketLink {
     fn poll(&mut self) -> Vec<ServerMsg> {
         let probe = self.shared.borrow_mut().controls.probe(now());
         if let Some(probe) = probe {
-            // A failed send marks the link closed, which the app reports.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a failed probe send marks the link closed, which the app reports on poll"
+            )]
             let _ = self.send(&probe);
         }
         let mut shared = self.shared.borrow_mut();
@@ -314,6 +321,10 @@ impl Drop for WebSocketLink {
         self.socket.set_onmessage(None);
         self.socket.set_onclose(None);
         self.socket.set_onerror(None);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort browser WebSocket close during Drop"
+        )]
         let _ = self.socket.close();
     }
 }

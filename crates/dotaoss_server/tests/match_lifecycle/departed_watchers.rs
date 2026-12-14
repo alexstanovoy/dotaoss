@@ -207,11 +207,14 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
                 if let Some(message) = self.frames.next_message().map_err(io::Error::other)? {
                     return Ok(Some(message));
                 }
-                let read = self.stream.read(&mut buffer)?;
+                let limit = buffer.len().min(self.frames.remaining_room());
+                let read = self.stream.read(&mut buffer[..limit])?;
                 if read == 0 {
                     return Ok(None);
                 }
-                self.frames.push(&buffer[..read]);
+                self.frames
+                    .push(&buffer[..read])
+                    .map_err(io::Error::other)?;
             }
         }
     }

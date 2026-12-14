@@ -146,17 +146,26 @@ pub fn serve_result(
 /// Reads all framed [`ReplayRecord`]s from a finished replay file.
 pub fn replay_records(path: &Path) -> Vec<ReplayRecord> {
     let file = std::fs::File::open(path).expect("the replay exists");
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut UnpackedReplay::new(file), &mut bytes)
-        .expect("the replay is finished");
+    let mut unpacked = UnpackedReplay::new(file);
     let mut reader = FrameReader::new();
-    reader.push(&bytes);
-    {
-        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
-        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
-            .filter(|record| join.admits(record))
-            .collect()
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut join = dotaoss_replay::keyframes::JoinSkip::default();
+    let mut out = Vec::new();
+    loop {
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+            if join.admits(&record) {
+                out.push(record);
+            }
+        }
+        let limit = chunk.len().min(reader.remaining_room());
+        let read = std::io::Read::read(&mut unpacked, &mut chunk[..limit])
+            .expect("the replay is finished");
+        if read == 0 {
+            break;
+        }
+        reader.push(&chunk[..read]).expect("push");
     }
+    out
 }
 
 /// Builds a reserved seat for tests that configure matchmaking-style lobbies.

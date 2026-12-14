@@ -9,10 +9,6 @@
 
 pub mod chat;
 pub mod engine;
-// Temporary wire-compatibility shield for W2: `game/` is hashed into `RULES_IDENTITY` /
-// `WIRE_FINGERPRINT` and contains two non-test `let _ =` discards (`area_scratch.rs:161`
-// and `match_world.rs:389`). Remove once `BUILD_ID` flips in W3.
-#[allow(clippy::let_underscore_must_use)]
 pub mod game;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod game_loop;
