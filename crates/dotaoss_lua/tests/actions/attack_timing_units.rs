@@ -17,7 +17,7 @@ fn assert_query_move(turn: &dotaoss_lua::TeamTurn, attack_speed: i32) {
 }
 
 fn fold_step(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [ClientSession],
     by_seat: &[&[dotaoss_proto::OutgoingOrder]],
 ) {

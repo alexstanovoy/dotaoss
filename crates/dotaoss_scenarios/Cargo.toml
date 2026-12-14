@@ -17,7 +17,7 @@ dotaoss_core.workspace = true
 dotaoss_dev_features.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
-dotaoss_testkit.workspace = true
+dotaoss_testkit = { workspace = true, features = ["parity"] }
 
 [lints]
 workspace = true

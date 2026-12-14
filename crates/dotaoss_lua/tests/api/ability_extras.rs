@@ -5,17 +5,19 @@ fn run(source: &[u8]) {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     for index in 0..2 {
-        for item in [ItemId::POWER_TREADS, ItemId::TANGO] {
-            local.world_mut().cheat(
-                SlotId(index as u8),
-                None,
-                Cheat::Item { item },
-                &mut Vec::new(),
-            );
-        }
-    }
-    for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {
-        support::fold(session, stream);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            index,
+            &[
+                Cheat::Item {
+                    item: ItemId::POWER_TREADS,
+                },
+                Cheat::Item {
+                    item: ItemId::TANGO,
+                },
+            ],
+        );
     }
     for (index, session) in sessions.iter().enumerate() {
         let slot = SlotId(index as u8);
@@ -44,17 +46,14 @@ fn power_treads_attribute_changes_after_real_item_uses() {
     use dotaoss_proto::{ItemSlot, Order, Target};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::Item {
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Item {
             item: ItemId::POWER_TREADS,
-        },
-        &mut Vec::new(),
+        }],
     );
-    for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {
-        support::fold(session, stream);
-    }
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),

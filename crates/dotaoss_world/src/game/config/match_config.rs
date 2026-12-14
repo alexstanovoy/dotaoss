@@ -14,8 +14,6 @@ use crate::game::{
 pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = dotaoss_core::rules::MAX_DEATH_LIMIT;
 /// Upper bound on [`MatchConfig::fixed_respawn_override`] and [`MatchRules::fixed_respawn_ticks`].
 pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = dotaoss_core::rules::MAX_FIXED_RESPAWN_TICKS;
-/// Upper bound on [`MatchRules::pregame_ticks`].
-pub const MAX_PREGAME_TICKS: u32 = dotaoss_core::rules::MAX_PREGAME_TICKS;
 
 /// Why a match description was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

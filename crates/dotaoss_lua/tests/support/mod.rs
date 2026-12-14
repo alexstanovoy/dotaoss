@@ -1,10 +1,8 @@
 use dotaoss_client::{AckPolicy, ClientSession, Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
-use dotaoss_server::{
-    game::{MatchConfig, OrderDelay},
-    local::LocalMatch,
-};
+use dotaoss_world::local::LocalMatch;
+use dotaoss_world::{MatchConfig, OrderDelay, SpawnModifier};
 
 /// Dry, open mid lane ground on the Radiant side of the river: the map's centre is river water on
 /// the 7.42 ground, where a scene staged by teleports does not stand as it was written.
@@ -62,15 +60,24 @@ pub fn opening(teams: &[Team]) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
 )]
 pub fn opening_heroes(
     heroes: &[(Team, HeroId)],
-    spawn_modifiers: Vec<dotaoss_server::game::SpawnModifier>,
+    spawn_modifiers: Vec<SpawnModifier>,
     map_id: MapId,
 ) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     opening_match(heroes, spawn_modifiers, map_id, RulePreset::Default, false)
 }
 
+#[allow(dead_code, reason = "shared cheat-enabled opening fixture")]
+pub fn opening_heroes_with_cheats(
+    heroes: &[(Team, HeroId)],
+    spawn_modifiers: Vec<SpawnModifier>,
+    map_id: MapId,
+) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
+    opening_match(heroes, spawn_modifiers, map_id, RulePreset::Default, true)
+}
+
 fn opening_match(
     heroes: &[(Team, HeroId)],
-    spawn_modifiers: Vec<dotaoss_server::game::SpawnModifier>,
+    spawn_modifiers: Vec<SpawnModifier>,
     map_id: MapId,
     preset: RulePreset,
     cheats: bool,
@@ -126,9 +133,9 @@ pub fn local(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
 )]
 pub fn local_with_modifiers(
     heroes: &[(Team, HeroId)],
-    modifiers: Vec<dotaoss_server::game::SpawnModifier>,
+    modifiers: Vec<SpawnModifier>,
 ) -> (LocalMatch, Vec<ClientSession>) {
-    let (local, opening) = opening_match(heroes, modifiers, DOTA_ID, RulePreset::SoloMid, false);
+    let (local, opening) = opening_match(heroes, modifiers, DOTA_ID, RulePreset::SoloMid, true);
     (
         local,
         sessions(
@@ -294,7 +301,7 @@ pub fn durable_creep_encounter(
 ) -> (LocalMatch, Vec<ClientSession>, dotaoss_proto::EntityId) {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{Fixed, ModifierSpec, Order, Target};
-    use dotaoss_server::game::{
+    use dotaoss_world::{
         ModifierDuration, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
     };
     let modifiers = vec![SpawnModifier {
@@ -695,17 +702,97 @@ pub fn step_issued(
     step_accepted(local, sessions, &batches);
 }
 
-/// Turns the hero of `seat` to face a spot at once: a test of what a script sees of an order means
-/// the order, not also the turn from the spawn's heading (`turning.rs` of `dotaoss_server` pins turns).
+/// Turns the hero of `seat` to face a spot at once via `Cheat::SetFacing`.
 #[allow(dead_code, reason = "shared among the tests that stage heroes")]
-pub fn face_toward(local: &mut LocalMatch, seat: usize, toward: Vec2) {
-    let hero = local.hero_of(seat).expect("the seat has a hero");
-    let body = local
-        .world_mut()
-        .transform
-        .get_mut(hero)
-        .expect("the hero to turn stands");
-    body.facing = dotaoss_core::facing_towards(body.pos, toward);
+pub fn face_toward(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    seat: usize,
+    toward: Vec2,
+) {
+    apply_cheats(
+        local,
+        sessions,
+        seat,
+        &[dotaoss_proto::Cheat::SetFacing {
+            target: dotaoss_proto::Target::None,
+            toward,
+        }],
+    );
+}
+
+#[allow(dead_code, reason = "shared protocol cheat batch helper")]
+pub fn apply_cheats(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    seat: usize,
+    cheats: &[dotaoss_proto::Cheat],
+) {
+    let orders: Vec<_> = cheats
+        .iter()
+        .map(|&cheat| dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Cheat { cheat }))
+        .collect();
+    step_issued(local, sessions, seat, &orders);
+}
+
+#[allow(dead_code, reason = "shared gold staging helper")]
+pub fn set_gold(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    seat: usize,
+    target_gold: i32,
+) {
+    let current = sessions[seat]
+        .own_player()
+        .and_then(|p| p.gold)
+        .unwrap_or(0);
+    let delta = target_gold - current;
+    if delta != 0 {
+        apply_cheats(
+            local,
+            sessions,
+            seat,
+            &[dotaoss_proto::Cheat::Gold { amount: delta }],
+        );
+    }
+}
+
+#[allow(dead_code, reason = "shared courier teleport + stop staging helper")]
+pub fn teleport_courier(
+    local: &mut LocalMatch,
+    sessions: &mut [ClientSession],
+    seat: usize,
+    at: Vec2,
+) {
+    let courier = sessions[seat].own_courier().expect("seat courier").id;
+    let orders = [
+        dotaoss_client::IssuedOrder::courier(
+            courier,
+            dotaoss_proto::Order::Cheat {
+                cheat: dotaoss_proto::Cheat::Teleport { at },
+            },
+        ),
+        dotaoss_client::IssuedOrder::courier(
+            courier,
+            dotaoss_proto::Order::Move {
+                target: dotaoss_proto::Target::None,
+            },
+        ),
+    ];
+    step_issued(local, sessions, seat, &orders);
+}
+
+#[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
+pub fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize, at: Vec2) {
+    let orders = [
+        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Cheat {
+            cheat: dotaoss_proto::Cheat::Teleport { at },
+        }),
+        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
+            target: dotaoss_proto::Target::None,
+        }),
+    ];
+    step_issued(local, sessions, seat, &orders);
 }
 
 #[allow(dead_code, reason = "shared no-order tick advance helper")]

@@ -10,7 +10,7 @@ use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
     ClientMsg, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team, Vec2,
 };
-use dotaoss_server::game::OrderDelay;
+use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 use dotaoss_server::lobby::ReservedSeat;
 

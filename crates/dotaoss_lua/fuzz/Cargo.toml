@@ -17,7 +17,7 @@ dotaoss_lua = { path = ".." }
 dotaoss_client = { path = "../../dotaoss_client" }
 dotaoss_core = { path = "../../dotaoss_core" }
 dotaoss_proto = { path = "../../dotaoss_proto" }
-dotaoss_server = { path = "../../dotaoss_server" }
+dotaoss_world = { path = "../../dotaoss_world" }
 luagee = { version = "1.0.0", default-features = false }
 libfuzzer-sys = "0.4"
 

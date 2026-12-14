@@ -33,7 +33,7 @@ mod vision;
 mod world;
 mod world_tables;
 
-pub use crate::engine::{Entity, EntityAllocator, Fnv, Generation, Index, Table};
+pub use crate::engine::{Entity, EntityAllocator, Fnv, Index, Table};
 
 pub use ability_draft::*;
 pub use area::*;

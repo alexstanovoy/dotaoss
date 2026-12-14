@@ -323,8 +323,8 @@ fn session_ingest_seeds() {
     use dotaoss_proto::{
         LobbySlot, Pick, PickPhase, RulePreset, SeatIdentity, ServerMsg, Team, TickMode,
     };
-    use dotaoss_server::game::{MatchConfig, OrderDelay};
-    use dotaoss_server::local::LocalMatch;
+    use dotaoss_world::local::LocalMatch;
+    use dotaoss_world::{MatchConfig, OrderDelay};
 
     let mut rules = rules_for(DEMO_ID, RulePreset::HeroDemo);
     rules.pregame_ticks = 0;

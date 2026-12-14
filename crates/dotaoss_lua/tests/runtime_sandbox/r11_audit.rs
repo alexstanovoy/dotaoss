@@ -16,7 +16,6 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     };
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {

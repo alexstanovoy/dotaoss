@@ -7,7 +7,7 @@ use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_core::DEMO_ID;
 use dotaoss_lua::{Limits, ScriptKind, TeamTurn};
 use dotaoss_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Team};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 
 const COOLDOWN_SECONDS: f64 = 480.0;
 

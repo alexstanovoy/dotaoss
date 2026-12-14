@@ -11,7 +11,7 @@ use dotaoss_proto::{
     FrameReader, HeroId, MapId, Pick, ReplayRecord, RulePreset, SeatKey, SlotId, Team, TickMode,
 };
 use dotaoss_replay::reader::UnpackedReplay;
-use dotaoss_server::game::MatchConfig;
+use dotaoss_server::MatchConfig;
 use dotaoss_server::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
 use dotaoss_server::lobby::{ReservedSeat, VersionSource};
 use dotaoss_server::net::DEFAULT_MESSAGES_PER_SEC;
@@ -177,44 +177,4 @@ pub fn reserved_seat(key: u8, name: &str, team: Team) -> ReservedSeat {
         team,
         kind: None,
     }
-}
-
-/// Turns a unit to face a spot at once: a test of how long an ability or an item takes means its
-/// own time, not also the turn from the spawn's heading (`turning.rs` pins the turns).
-pub fn face_toward(
-    world: &mut dotaoss_server::game::World,
-    unit: dotaoss_server::game::Entity,
-    toward: dotaoss_proto::Vec2,
-) {
-    let body = world
-        .transform
-        .get_mut(unit)
-        .expect("the unit to turn stands");
-    body.facing = dotaoss_core::facing_towards(body.pos, toward);
-}
-
-/// [`face_toward`] for the hero of a seat.
-pub fn face_hero(
-    game: &mut dotaoss_server::local::LocalMatch,
-    seat: usize,
-    toward: dotaoss_proto::Vec2,
-) {
-    let hero = game.hero_of(seat).expect("the seat has a hero");
-    face_toward(game.world_mut(), hero, toward);
-}
-
-/// [`face_hero`] towards the hero of another seat.
-pub fn face_hero_toward_hero(
-    game: &mut dotaoss_server::local::LocalMatch,
-    seat: usize,
-    other: usize,
-) {
-    let other = game.hero_of(other).expect("the other seat has a hero");
-    let toward = game
-        .world()
-        .transform
-        .get(other)
-        .expect("the other hero stands")
-        .pos;
-    face_hero(game, seat, toward);
 }

@@ -11,15 +11,15 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["simulation"]
+default = ["world"]
 # Matches themselves: Game, MatchSpec, Seated, SeatEpisode. Without it the crate is the
 # simulator-free plumbing: seeding, opponent pools, workers, drivers and pinning.
-simulation = [
+world = [
     "dep:dotaoss_bot",
     "dep:dotaoss_client",
     "dep:dotaoss_core",
     "dep:dotaoss_replay",
-    "dep:dotaoss_server",
+    "dep:dotaoss_world",
 ]
 
 [dependencies]
@@ -28,7 +28,7 @@ dotaoss_client = { workspace = true, optional = true }
 dotaoss_core = { workspace = true, optional = true }
 dotaoss_proto = { workspace = true }
 dotaoss_replay = { workspace = true, optional = true }
-dotaoss_server = { workspace = true, optional = true }
+dotaoss_world = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pins worker threads to a cache domain without unsafe code.
@@ -36,40 +36,39 @@ rustix = { version = "1", default-features = false, features = ["thread"] }
 
 [[example]]
 name = "random_duel"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[example]]
 name = "privileged_read"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[example]]
 name = "dotaoss_arena"
 test = true
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[test]]
 name = "e2e"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[test]]
 name = "batches"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[test]]
 name = "bots"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [[test]]
 name = "lua_sessions"
-required-features = ["simulation"]
+required-features = ["world"]
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-# its tests build the client core and the server with the features their own test builds use (one build of each)
+# its tests build the client core with the features its own test builds use (one build of each)
 dotaoss_client = { workspace = true, features = ["replay", "websocket"] }
-dotaoss_server = { workspace = true, features = ["websocket"] }
 dotaoss_dev_features.workspace = true
 dotaoss_lua = { workspace = true, features = ["native"] }
 serde = { workspace = true, features = ["derive"] }

@@ -89,8 +89,8 @@ impl Measurements {
             team.orders_rejected = facts.rejected;
             team.towers = facts.towers;
         }
-        let world = game.truth().world();
-        let stats = world.match_stats();
+        let truth = game.truth();
+        let stats = truth.stats();
         for (index, side) in TEAMS.into_iter().enumerate() {
             let team = &mut self.teams[index];
             for (pick, seat) in info
@@ -107,14 +107,15 @@ impl Measurements {
         }
         let tick = game.tick();
         let ticks_per_minute = u128::from(info.tick_rate) * 60;
-        let status = self.terminal_status(world.victor(), &info.rules);
+        let victor = truth.victor();
+        let status = self.terminal_status(victor, &info.rules);
         let mut deterministic = json!({
             "status": status,
             "final_tick": tick,
             "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks)), ticks_per_minute),
             "simulation_minutes": ratio(u128::from(tick), ticks_per_minute),
-            "winner": world.victor().map(team_name),
-            "world_fingerprint": format!("{:016x}", world.hash()),
+            "winner": victor.map(team_name),
+            "world_fingerprint": format!("{:016x}", truth.hash()),
             "map": info.map.0,
             "seed": options.seed,
             "radiant_hash_keys": options.hash[0],

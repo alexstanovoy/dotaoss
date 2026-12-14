@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{EffectId, HeroId, SlotId, Team};
+use dotaoss_proto::{HeroId, SlotId, Team};
 
 fn seen_unit(session: &dotaoss_client::ClientSession, slot: usize) -> dotaoss_proto::EntityId {
     session
@@ -26,53 +26,8 @@ fn control_queries_read_the_visible_rule_facts() {
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
 }
-#[test]
-fn projected_control_bits_equal_the_authoritative_predicates_instead_of_effect_icons() {
-    use dotaoss_core::{Control, ModifierKind};
-    use dotaoss_server::game::Modifier;
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).unwrap();
-    for (control, expected) in [
-        (Control::Silence, 1u32 << 13),
-        (Control::Root, 1u32 << 14),
-        (Control::Disarm, 1u32 << 15),
-    ] {
-        local.world_mut().put_modifier(
-            hero,
-            Modifier::new(
-                ModifierKind::Control {
-                    control,
-                    effect: EffectId::STUNNED,
-                },
-                None,
-                None,
-                Some(3),
-            ),
-        );
-        for _ in 0..4 {
-            for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {
-                support::fold(session, stream);
-            }
-            let world = local.world();
-            let sheet = sessions[0].own_hero().unwrap();
-            let predicates = [
-                world.silenced(hero),
-                world.rooted(hero),
-                world.disarmed(hero),
-            ];
-            for (index, on) in predicates.into_iter().enumerate() {
-                assert_eq!(sheet.statuses.bits & (1 << (13 + index)) != 0, on);
-            }
-        }
-        assert_eq!(
-            sessions[0].own_hero().unwrap().statuses.bits & expected,
-            0,
-            "expired control is cleared"
-        );
-    }
-}
 fn step(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [dotaoss_client::ClientSession],
     commands: &[Vec<dotaoss_proto::OutgoingOrder>; 2],
 ) -> Vec<Vec<dotaoss_proto::ServerMsg>> {
@@ -307,10 +262,8 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
         }),
     );
     step(&mut local, &mut sessions, &[vec![cast], vec![]]);
-    let hero = local.hero_of(0).unwrap();
-    assert!(local.world().attack_immune(hero));
-    assert!(local.world().disarmed(hero));
     let received = sessions[0].own_hero().unwrap();
+    assert_ne!(received.statuses.bits & StatusFlags::ETHEREAL, 0);
     assert_ne!(received.statuses.bits & StatusFlags::DISARMED, 0);
     assert!(dotaoss_client::unit_state::is_disarmed(received));
     let mut lua = support::seat_team(

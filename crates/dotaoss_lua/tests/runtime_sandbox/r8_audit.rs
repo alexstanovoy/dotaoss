@@ -10,7 +10,7 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, HeroId, ItemId, MapId, ModifierSpec, Order, RulePreset,
     ServerMsg, SlotId, Target, Team, Vec2,
 };
-use dotaoss_server::local::LocalLobby;
+use dotaoss_world::local::LocalLobby;
 
 fn hero(key: &str) -> HeroId {
     dotaoss_core::hero_by_key(key).expect("hero key")
@@ -35,7 +35,6 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     let h = hero(hero_key);
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, HeroId::AXE)], Vec::new());
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -585,7 +584,6 @@ fn r8_item_get_behavior_does_not_set_spurious_item_bit_256() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let setup: Vec<_> = ["item_sheepstick", "item_black_king_bar", "item_armlet"]
         .into_iter()
         .map(|name| {
@@ -628,7 +626,6 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let refresh = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -678,7 +675,6 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let give_armlet = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -870,7 +866,6 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let refresh = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -975,21 +970,14 @@ fn r8_dead_courier_purchase_item_returns_status_instead_of_raising() {
         end
         "#,
     );
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(
-        SlotId(0),
-        None,
-        Cheat::Gold { amount: 2000 },
-        &mut Vec::new(),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Gold { amount: 2000 }, Cheat::StartGame],
     );
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    let courier = world.seats[0].courier.expect("radiant courier");
-    let dire = world.seats[1].unit.expect("dire hero");
-    let at = world.transform.get(dire).expect("dire pos").pos + Vec2::from_ints(100, 0);
-    world.transform.get_mut(courier).expect("courier pos").pos = at;
-    world.forget_walk(courier);
-    world.settle();
+    let at = sessions[1].own_hero().expect("dire hero").pos + Vec2::from_ints(100, 0);
+    support::teleport_courier(&mut local, &mut sessions, 0, at);
     support::advance_sessions(&mut local, &mut sessions, 2);
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("alive think"));
 
@@ -1008,7 +996,7 @@ fn r8_dead_courier_purchase_item_returns_status_instead_of_raising() {
     let mut fell = false;
     for _ in 0..300 {
         support::advance_sessions(&mut local, &mut sessions, 1);
-        if local.world_mut().seats[0].courier_left > 0 {
+        if sessions[0].own_courier().is_none() {
             fell = true;
             support::assert_ran_clean(&lua.think(&sessions[0]).expect("dead courier buy think"));
             break;
@@ -1030,9 +1018,8 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let dire_fountain =
-        dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
+        dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: dire_fountain },
@@ -1140,7 +1127,6 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup0 = crate::support::issue(
         &mut sessions[0],
@@ -1232,8 +1218,8 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
 fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     // Dota 7.42a: queueing ActionQueue_PickUpRune behind an active Move enters the bot action
     // queue (NumQueuedActions() >= 1), whereas DotaOSS bypasses BotActions leaving queue == 0.
-    let (mut local, mut sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], DOTA_ID);
-    local.world_mut().cheats = true;
+    let (mut local, mut sessions) =
+        support::local_with_cheats(&[Team::Radiant, Team::Dire], DOTA_ID);
     let start = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -1243,7 +1229,7 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     support::step_accepted(&mut local, &mut sessions, &[&[start], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
-    let rune_pos = local.world().map.rune_spots[2].at;
+    let rune_pos = sessions[0].map().rune_spots[2].at;
     let tp = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {

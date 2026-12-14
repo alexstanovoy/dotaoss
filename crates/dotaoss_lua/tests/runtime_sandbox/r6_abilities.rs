@@ -55,9 +55,8 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let dire_fountain =
-        dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
+        dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -210,7 +209,6 @@ fn crystal_maiden_freezing_field_without_scepter_does_not_unhide_stop() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let lvl = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -274,7 +272,6 @@ fn chaos_knight_armageddon_windup_keeps_flank_end_hidden_until_charge() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup = [
         IssuedOrder::hero(Order::Cheat {
@@ -374,7 +371,6 @@ fn windranger_focusfire_cancel_stays_hidden_during_focusfire() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let r_orders: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -535,7 +531,6 @@ fn puck_ethereal_jaunt_flips_is_activated_while_illusory_orb_is_in_flight() {
         &[(Team::Radiant, HeroId::PUCK), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Learn {
@@ -645,7 +640,6 @@ fn invoker_invoked_spell_occupies_slot_three() {
         &[(Team::Radiant, HeroId::INVOKER), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 5 },
@@ -713,7 +707,6 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let r_setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -978,7 +971,7 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let buys: Vec<_> = [ItemId::OBSERVER_WARD, ItemId::SENTRY_WARD]
         .into_iter()
         .map(|item| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item })))

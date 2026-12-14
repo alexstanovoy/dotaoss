@@ -21,7 +21,7 @@ use dotaoss_proto::{
     WorldView, check_preamble, encode_frame_to_vec, encode_preamble,
 };
 
-use crate::game::OrderDelay;
+use crate::OrderDelay;
 use crate::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, HELLO_DEADLINE, MatchEnd, ServerOpts, run};
 use crate::net::{DEFAULT_MESSAGES_PER_SEC, Listeners};
 use crate::spectators::Spectators;

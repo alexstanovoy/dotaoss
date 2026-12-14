@@ -225,20 +225,40 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     let hero = sessions[0].own_hero().unwrap();
     let home = hero.pos;
     let radius = hero.bound;
-    let (from, to) = sessions[0]
-        .statics()
-        .trees()
+    let terrain = dotaoss_core::map::Terrain::of(dotaoss_core::DOTA_ID).expect("dota terrain");
+    let trees = sessions[0].statics().trees();
+    let units = &sessions[0].current().expect("view").units;
+    let point_clear = |p: Vec2| {
+        let r = radius.to_int() + 16;
+        let offsets = [
+            (0, 0),
+            (r, 0),
+            (-r, 0),
+            (0, r),
+            (0, -r),
+            (r, r),
+            (-r, r),
+            (r, -r),
+            (-r, -r),
+        ];
+        offsets
+            .into_iter()
+            .all(|(dx, dy)| terrain.walkable(p + Vec2::from_ints(dx, dy)))
+            && trees
+                .iter()
+                .all(|t| !p.within(*t, radius + Fixed::from_int(48)))
+            && units
+                .iter()
+                .all(|u| !p.within(u.pos, u.bound + radius + Fixed::from_int(32)))
+    };
+    let (from, to) = trees
         .iter()
         .copied()
         .filter(|tree| home.within(*tree, Fixed::from_int(2000)))
         .find_map(|tree| {
             let from = tree - Vec2::from_ints(160, 0);
             let to = tree + Vec2::from_ints(160, 0);
-            let clearance = &local.world().clearance;
-            (clearance.point_clear(from, radius)
-                && clearance.point_clear(to, radius)
-                && !clearance.capsule_clear(from, to, radius))
-            .then_some((from, to))
+            (point_clear(from) && point_clear(to)).then_some((from, to))
         })
         .expect("nearby tree with walkable endpoints and a blocked straight segment");
     let teleport = crate::support::issue(

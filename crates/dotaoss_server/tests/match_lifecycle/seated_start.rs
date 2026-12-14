@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use dotaoss_client::{Link, Lobby, Transport, greet};
 use dotaoss_proto::{ClientMsg, HeroId, MapId, Role, ServerMsg};
-use dotaoss_server::game::OrderDelay;
+use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::ServerOpts;
 
 fn opts(map: MapId, rules: dotaoss_proto::RulePreset) -> ServerOpts {

@@ -1,3 +1,10 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a BTreeMap or sorted Vec" },
+    { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a BTreeSet or sorted Vec" },
+    { path = "std::time::Instant", reason = "replay code must not depend on wall-clock time" },
+    { path = "std::time::SystemTime", reason = "replay code must not depend on wall-clock time" },
+]

@@ -15,7 +15,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let buys: Vec<_> = [ItemId::TANGO, ItemId::MANGO, ItemId::OBSERVER_WARD]
         .into_iter()
         .map(|item| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Buy { item })))
@@ -86,8 +86,7 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let buy = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Buy {
@@ -126,7 +125,7 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let home_spot =
-        dotaoss_core::fountain_pos(local.world().map, Team::Radiant) + Vec2::from_ints(300, 300);
+        dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant) + Vec2::from_ints(300, 300);
     let home = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -158,7 +157,6 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
         &[(Team::Radiant, HeroId::MIRANA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -277,20 +275,14 @@ fn dead_allied_courier_reports_numeric_secret_shop_and_fountain_distances() {
         end
         "#,
     );
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(
-        SlotId(0),
-        None,
-        dotaoss_proto::Cheat::StartGame,
-        &mut Vec::new(),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[dotaoss_proto::Cheat::StartGame],
     );
-    let courier = world.seats[0].courier.expect("radiant courier");
-    let dire = world.seats[1].unit.expect("dire hero");
-    let at = world.transform.get(dire).expect("dire pos").pos + Vec2::from_ints(100, 0);
-    world.transform.get_mut(courier).expect("courier pos").pos = at;
-    world.forget_walk(courier);
-    world.settle();
+    let at = sessions[1].own_hero().expect("dire hero").pos + Vec2::from_ints(100, 0);
+    support::teleport_courier(&mut local, &mut sessions, 0, at);
     support::advance_sessions(&mut local, &mut sessions, 2);
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("alive think"));
 
@@ -309,7 +301,7 @@ fn dead_allied_courier_reports_numeric_secret_shop_and_fountain_distances() {
     let mut fell = false;
     for _ in 0..300 {
         support::advance_sessions(&mut local, &mut sessions, 1);
-        if local.world_mut().seats[0].courier_left > 0 {
+        if sessions[0].own_courier().is_none() {
             fell = true;
             support::assert_ran_clean(&lua.think(&sessions[0]).expect("dead think"));
             break;

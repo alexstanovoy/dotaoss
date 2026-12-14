@@ -435,52 +435,97 @@ fn a_cut_player_game_reports_no_result_and_no_metadata() {
 /// A creep can finish the first mid tower while both heroes are idle.
 #[test]
 fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() {
-    use dotaoss_core::{MELEE_CREEP, rules};
-    use dotaoss_proto::{EventKind, Fixed, UnitKind, Vec2};
-    use dotaoss_server::game::wire_id;
+    use dotaoss_core::rules;
+    use dotaoss_proto::{EventKind, Order, OutgoingOrder, Target, UnitKind, Vec2};
 
-    for (defender, attacker, offset) in [
-        (Team::Radiant, Team::Dire, 100),
-        (Team::Dire, Team::Radiant, -100),
+    for (defender_seat, defender, attacker, offset) in [
+        (0usize, Team::Radiant, Team::Dire, 100),
+        (1usize, Team::Dire, Team::Radiant, -100),
     ] {
-        let spec = MatchSpec::solo_mid(support::picks(), 17, dotaoss_core::SOLO_MID_TICK_CAP);
+        let mut spec = MatchSpec::solo_mid(support::picks(), 17, dotaoss_core::SOLO_MID_TICK_CAP);
+        spec.cheats = true;
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
-        let horn = game.truth().world().schedule().horn;
+        let horn = game.truth().horn_tick();
         game.advance::<GymError>(&[None, None], horn, |_| Ok(()))
             .expect("reach the horn");
 
-        let mut staged = None;
-        game.arrange(|world| {
-            let tower = world
-                .entities
-                .iter()
-                .find(|&entity| {
-                    world.kind.get(entity) == Some(&UnitKind::Tower)
-                        && world.team.get(entity) == Some(&defender)
-                        && world
-                            .lane
-                            .get(entity)
-                            .is_some_and(|lane| lane.0 == rules::LANE_MID)
-                        && world.tier.get(entity).is_some_and(|tier| tier.0 == 1)
-                })
-                .expect("the defending mid tier one");
-            let pos = world
-                .transform
-                .get(tower)
-                .expect("the tower's position")
-                .pos;
-            world.health.get_mut(tower).expect("tower health").hp = Fixed::from_int(1);
-            let creep = world.spawn_creep(
-                &MELEE_CREEP,
-                attacker,
-                pos + Vec2::from_ints(offset, offset),
-                rules::LANE_MID,
-                0,
-            );
-            world.settle();
-            staged = Some((wire_id(tower), wire_id(creep)));
-        });
-        let (tower, creep) = staged.expect("the staged tower and creep");
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let towers = if defender == Team::Radiant {
+            map.radiant_towers
+        } else {
+            map.dire_towers
+        };
+        let mid_t1_pos = towers
+            .iter()
+            .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 1)
+            .expect("defending mid tier-1 tower in map def")
+            .2;
+        let full = game.truth().full_view();
+        let tower_unit = full
+            .units
+            .iter()
+            .find(|u| u.kind == UnitKind::Tower && u.team == defender && u.pos == mid_t1_pos)
+            .expect("the defending mid tier one");
+        let tower = tower_unit.id;
+        let pos = tower_unit.pos;
+        let tower_handle = game
+            .truth()
+            .handle_of(defender_seat, tower)
+            .expect("defender sees its own mid tower");
+        let seen = game.tick();
+        let setup_orders = [
+            OutgoingOrder {
+                seq: 1,
+                unit: None,
+                order: Order::Cheat {
+                    cheat: Cheat::SetVitals {
+                        target: Target::Unit(tower_handle),
+                        hp: Some(1),
+                        mana: None,
+                    },
+                },
+                seen,
+                queue: false,
+            },
+            OutgoingOrder {
+                seq: 2,
+                unit: None,
+                order: Order::Cheat {
+                    cheat: Cheat::CreateCreeps {
+                        enemy: true,
+                        at: pos + Vec2::from_ints(offset, offset),
+                    },
+                },
+                seen,
+                queue: false,
+            },
+        ];
+        let before_creeps: Vec<_> = full
+            .units
+            .iter()
+            .filter(|u| dotaoss_core::kind_def(u.kind).lane_creep && u.team == attacker)
+            .map(|u| u.id)
+            .collect();
+        let batches: [&[OutgoingOrder]; 2] = if defender_seat == 0 {
+            [&setup_orders, &[]]
+        } else {
+            [&[], &setup_orders]
+        };
+        game.step_batches(&batches).expect("stage tower and creep");
+        let spawned_creeps: Vec<_> = game
+            .truth()
+            .full_view()
+            .units
+            .iter()
+            .filter(|u| {
+                dotaoss_core::kind_def(u.kind).lane_creep
+                    && u.team == attacker
+                    && !before_creeps.contains(&u.id)
+            })
+            .map(|u| u.id)
+            .collect();
+        assert!(!spawned_creeps.is_empty(), "spawned attacking lane creeps");
+
         let mut killer = None;
         let mut told = [None, None];
         game.advance_with_facts::<GymError>(
@@ -509,7 +554,10 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
             },
         )
         .expect("advance without hero orders");
-        assert_eq!(killer, Some(creep), "{defender:?} tower");
+        assert!(
+            killer.is_some_and(|id| spawned_creeps.contains(&id)),
+            "{defender:?} tower killer={killer:?}, spawned={spawned_creeps:?}"
+        );
         let [Some((winner, stats)), Some((other_winner, other_stats))] = told else {
             panic!("every seat should receive the result");
         };
@@ -682,7 +730,10 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
 
 #[test]
 fn match_rule_overrides_apply_end_to_end() {
-    let mut spec = duel(7, 120);
+    use dotaoss_proto::{Order, OutgoingOrder, SlotId};
+
+    let mut spec = duel(7, 1000);
+    spec.cheats = true;
     spec.death_limit_override = Some(4);
     spec.fixed_respawn_override = Some(150);
     let (mut game, opening) = Game::<Privileged>::new(&spec).expect("a game");
@@ -692,34 +743,45 @@ fn match_rule_overrides_apply_end_to_end() {
     assert_eq!(info.rules.death_limit, 4);
     assert_eq!(info.rules.fixed_respawn_ticks, Some(150));
 
-    let strike_radiant = |game: &mut Game<Privileged>| {
-        game.arrange(|world| {
-            let hero = world.seats[0].unit.expect("Radiant hero");
-            world.transform.get_mut(hero).expect("transform").pos = dotaoss_proto::Vec2::ZERO;
-            if let Some(mods) = world.modifiers.get_mut(hero) {
-                *mods = Default::default();
-            }
-            world.settle();
-            world.push_hit(None, hero, 100_000, dotaoss_proto::DamageKind::Pure, None);
-        });
+    let mut seq = 1u32;
+    let mut strike_radiant = |game: &mut Game<Privileged>| {
+        let suicide = OutgoingOrder {
+            seq,
+            unit: None,
+            order: Order::Cheat {
+                cheat: Cheat::Suicide,
+            },
+            seen: game.tick(),
+            queue: false,
+        };
+        seq += 1;
+        game.step(&[Some(suicide), None]).expect("death tick");
     };
 
     for death in 1..=3 {
         strike_radiant(&mut game);
-        game.step(&[None, None]).expect("death tick");
         assert!(
             !game.is_over(),
             "death {death} must not end a 4-death match"
         );
-        assert_eq!(game.truth().world().seats[0].respawn_left, 150);
-        game.advance::<GymError>(&[None, None], 150, |_| Ok(()))
-            .expect("respawn wait");
+        let player = game
+            .truth()
+            .full_view()
+            .player(SlotId(0))
+            .expect("Radiant player")
+            .clone();
+        // Suicide executes before the tick's respawn countdown step, leaving 149 ticks after tick 1.
+        assert_eq!(player.respawn_left, 149);
         let hero = game.truth().hero_of(0).expect("Radiant hero");
-        assert!(game.truth().world().alive(hero));
+        game.advance::<GymError>(&[None, None], 148, |_| Ok(()))
+            .expect("still respawning");
+        assert!(game.truth().full_view().unit(hero).is_none());
+        game.advance::<GymError>(&[None, None], 1, |_| Ok(()))
+            .expect("respawn tick");
+        assert!(game.truth().full_view().unit(hero).is_some());
     }
 
     strike_radiant(&mut game);
-    game.step(&[None, None]).expect("final death tick");
     assert!(game.is_over());
     assert_eq!(game.result().map(|(winner, _)| winner), Some(Team::Dire));
 }
@@ -819,10 +881,20 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_seat_episode() {
 }
 
 #[test]
-fn an_arranged_world_is_told_to_every_seat_as_a_fresh_snapshot() {
-    let (mut game, _) = Game::<Privileged>::new(&duel(3, 20)).expect("a game");
+fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
+    let mut spec = duel(3, 20);
+    spec.setup = vec![SetupCheat {
+        seat: 0,
+        cheat: Cheat::Gold { amount: 3721 },
+    }];
+    let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
     let tick = game.tick();
-    let told = game.arrange(|world| world.seats[0].gold = 4321);
+    let expected_gold = game
+        .truth()
+        .full_view()
+        .player(dotaoss_proto::SlotId(0))
+        .and_then(|p| p.gold);
+    let told = game.restate();
     let ServerMsg::Snapshot { view } = &told[0][0] else {
         panic!("a restated tick opens with the snapshot");
     };
@@ -832,7 +904,7 @@ fn an_arranged_world_is_told_to_every_seat_as_a_fresh_snapshot() {
         .iter()
         .find(|p| p.slot.0 == 0)
         .and_then(|p| p.gold);
-    assert_eq!(gold, Some(4321));
+    assert_eq!(gold, expected_gold);
     assert!(matches!(&told[0][1], ServerMsg::Events { events, .. } if events.is_empty()));
 }
 
@@ -876,17 +948,21 @@ fn training_maps_stop_at_their_exact_default_cutoff() {
         (dotaoss_core::DOTA_ID, RulePreset::SoloMid, 20, 36_900),
         (dotaoss_core::DOTA_ID, RulePreset::Default, 90, 164_700),
     ] {
-        let spec = MatchSpec::training(map, preset, support::picks(), 17);
-        let (mut game, _) = Game::<Privileged>::new(&spec).expect("training match");
-        let horn = game.truth().world().schedule().horn;
+        let mut spec = MatchSpec::training(map, preset, support::picks(), 17);
+        let (game, _) = Game::<Privileged>::new(&spec).expect("training match");
+        let horn = game.truth().horn_tick();
         assert_eq!(
             expected,
             horn + minutes * 60 * dotaoss_core::rules::TICKS_PER_SECOND
         );
         assert_eq!(game.tick_limit(), Some(expected));
-        game.arrange(|world| world.tick = expected - 2);
+
+        // Verify the exact tick_limit cutoff boundary without stepping tens of thousands of ticks.
+        let cutoff = 4;
+        spec.tick_limit = Some(cutoff);
+        let (mut game, _) = Game::<Privileged>::new(&spec).expect("capped match");
         let before = game
-            .advance::<GymError>(&[None, None], 1, |_| Ok(()))
+            .advance::<GymError>(&[None, None], cutoff - 2, |_| Ok(()))
             .unwrap();
         assert!(!before.done());
         let end = game
@@ -894,7 +970,7 @@ fn training_maps_stop_at_their_exact_default_cutoff() {
                 for stream in streams {
                     assert!(stream.iter().any(|message| matches!(
                         message,
-                        ServerMsg::Snapshot { view } if view.tick == expected
+                        ServerMsg::Snapshot { view } if view.tick == cutoff
                     )));
                     assert!(
                         !stream
@@ -908,15 +984,15 @@ fn training_maps_stop_at_their_exact_default_cutoff() {
         assert!(end.limited);
         assert_eq!(end.ticks, 1);
         assert_eq!(end.winner, None);
-        assert_eq!(game.tick(), expected);
+        assert_eq!(game.tick(), cutoff);
         assert_eq!(
             game.step(&[None, None]).unwrap_err(),
             GymError::TickLimit {
-                tick: expected,
-                limit: expected
+                tick: cutoff,
+                limit: cutoff
             }
         );
-        assert_eq!(game.tick(), expected);
+        assert_eq!(game.tick(), cutoff);
     }
 }
 
@@ -1004,7 +1080,9 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
     );
 
     let again = [std::slice::from_ref(&call), &[], &[]];
-    game.arrange(|world| world.tick = 75);
+    let step_to_75 = 75u32.checked_sub(game.tick()).expect("before tick 75");
+    game.advance::<GymError>(&[None, None, None], step_to_75, |_| Ok(()))
+        .unwrap();
     let muted = game.step_with_lines(&orders, &again).unwrap();
     assert!(heard(&muted[0]).is_empty());
     assert!(muted[0].contains(&ServerMsg::SayRefused {

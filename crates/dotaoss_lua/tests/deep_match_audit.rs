@@ -22,19 +22,17 @@ use dotaoss_core::{Catalogue, rules_for};
 #[cfg(feature = "native")]
 use dotaoss_lua::SCRIPT_LIMITS;
 use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
+use dotaoss_proto::{
+    Cheat, CreepTier, DemoUnit, HeroId, ItemId, ItemSlot as ProtoItemSlot, Order, ProjectileModel,
+    ServerMsg, SlotId, Target, Team, UnitKind, Vec2,
+};
 #[cfg(feature = "native")]
 use dotaoss_proto::{
     EntityId, EventKind, Fixed, ItemSlot, LobbySlot, Pick, RejectReason, Role, RulePreset,
     StatusFlags, TickMode,
 };
-use dotaoss_proto::{
-    HeroId, Order, ProjectileModel, ServerMsg, SlotId, Target, Team, UnitKind, Vec2,
-};
 #[cfg(feature = "native")]
-use dotaoss_server::{
-    game::{Event as GameEvent, MatchConfig, OrderDelay},
-    local::LocalMatch,
-};
+use dotaoss_world::{Event as GameEvent, MatchConfig, OrderDelay, local::LocalMatch};
 
 const KEYS: Keys = support::DEFAULT_KEYS;
 
@@ -147,7 +145,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
         (Team::Dire, HeroId::LION),
         (Team::Dire, HeroId::SNIPER),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let hero_ids: Vec<HeroId> = heroes.iter().map(|&(_, h)| h).collect();
     let mut sessions = sessions_from_opening(opening, &hero_ids);
     // Advance past horn and move Radiant seat 0 away from fountain with an item in stash so
@@ -162,42 +160,85 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
             }
         }
     }
-    let hero0 = local.world().seats[0].unit.expect("hero0");
-    let mid_pos = Vec2::from_ints(9216, 9216);
-    local.world_mut().transform.get_mut(hero0).unwrap().pos = mid_pos;
-    // Spawn a real owned summon and an owned ward so MinionThink runs on actual minions
-    // (never on the courier!) and we also verify ward:IsMinion() == true (Dota 7.42a Suite C).
-    let summon = local.world_mut().spawn_creep(
-        &dotaoss_core::MELEE_CREEP,
-        Team::Radiant,
-        mid_pos + Vec2::from_ints(120, 0),
+    let mid_pos = support::OPEN_MID;
+    // Teleport away from fountain, grant Manta Style (owned illusions) + Observer Ward (owned ward),
+    // so MinionThink runs on actual minions (never on the courier!) and we verify ward:IsMinion() == true.
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
         0,
-        0,
+        &[
+            Cheat::Teleport { at: mid_pos },
+            Cheat::Item {
+                item: ItemId::MANTA,
+            },
+            Cheat::Item {
+                item: ItemId::OBSERVER_WARD,
+            },
+        ],
     );
-    local.world_mut().owner.insert(summon, SlotId(0));
-    let ward = local.world_mut().spawn_creep(
-        &dotaoss_core::MELEE_CREEP,
-        Team::Radiant,
-        mid_pos + Vec2::from_ints(-120, 0),
-        0,
-        0,
+    let place_ward = support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Use {
+            slot: ProtoItemSlot(1),
+            target: Target::Pos(mid_pos + Vec2::from_ints(-120, 0)),
+        }),
     );
-    local.world_mut().kind.insert(ward, UnitKind::Ward);
-    local.world_mut().owner.insert(ward, SlotId(0));
+    let mut orders: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; 10];
+    let ward_slice = [place_ward];
+    orders[0] = &ward_slice;
+    let streams = local.step(&orders).expect("step ward");
+    for (s, msgs) in sessions.iter_mut().zip(streams) {
+        for m in msgs {
+            s.ingest(m, &mut ()).expect("ingest");
+        }
+    }
+    for _ in 0..20 {
+        if sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::Ward && u.owner == Some(SlotId(0)))
+        {
+            break;
+        }
+        let streams = local.step(&empty).expect("step wait ward");
+        for (s, msgs) in sessions.iter_mut().zip(streams) {
+            for m in msgs {
+                s.ingest(m, &mut ()).expect("ingest");
+            }
+        }
+    }
+    let use_manta = support::issue(
+        &mut sessions[0],
+        dotaoss_client::IssuedOrder::hero(Order::Use {
+            slot: ProtoItemSlot(0),
+            target: Target::None,
+        }),
+    );
     // Buy an iron branch while away from fountain so it lands in stash.
     let buy = crate::support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Buy {
-            item: dotaoss_proto::ItemId::IRON_BRANCH,
+            item: ItemId::IRON_BRANCH,
         }),
     );
     let mut orders: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; 10];
-    let buy_slice = [buy];
-    orders[0] = &buy_slice;
-    let streams = local.step(&orders).expect("step buy");
+    let action_slice = [use_manta, buy];
+    orders[0] = &action_slice;
+    let streams = local.step(&orders).expect("step manta+buy");
     for (s, msgs) in sessions.iter_mut().zip(streams) {
         for m in msgs {
             s.ingest(m, &mut ()).expect("ingest");
+        }
+    }
+    for _ in 0..10 {
+        let streams = local.step(&empty).expect("step settle illusions");
+        for (s, msgs) in sessions.iter_mut().zip(streams) {
+            for m in msgs {
+                s.ingest(m, &mut ()).expect("ingest");
+            }
         }
     }
     let seats: Vec<BotSeat> = (0..5)
@@ -376,7 +417,7 @@ fn stale_distance_returns_dota_zero() {
         (Team::Radiant, HeroId::SHADOW_FIEND),
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let mut sessions: Vec<ClientSession> = opening
         .into_iter()
         .enumerate()
@@ -400,19 +441,28 @@ fn stale_distance_returns_dota_zero() {
             s
         })
         .collect();
-    let creep = local.world_mut().spawn_creep(
-        &dotaoss_core::MELEE_CREEP,
-        Team::Radiant,
-        sessions[0].own_hero().unwrap().pos,
+    let hero_pos = sessions[0].own_hero().unwrap().pos;
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
         0,
-        0,
+        &[Cheat::SpawnUnit {
+            unit: DemoUnit::LaneCreep {
+                kind: UnitKind::CreepMelee,
+                tier: CreepTier::Normal,
+            },
+            team: Team::Radiant,
+            at: hero_pos,
+        }],
     );
-    let streams = local.step(&[&[], &[]]).expect("step");
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest");
-        }
-    }
+    let creep = sessions[0]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .expect("spawned creep")
+        .id;
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     bank.insert(
@@ -440,13 +490,14 @@ fn stale_distance_returns_dota_zero() {
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
-    local.world_mut().despawn(creep);
-    let streams = local.step(&[&[], &[]]).unwrap();
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest");
-        }
-    }
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Destroy {
+            target: Target::Unit(creep),
+        }],
+    );
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
 }
 
@@ -624,19 +675,17 @@ fn fow_enemy_hero_is_null_invalid_and_zero_distance_matching_dota_742a() {
         (Team::Radiant, HeroId::SHADOW_FIEND),
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let mut sessions =
         sessions_from_opening(opening, &[HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND]);
     let rad_pos = sessions[0].own_hero().unwrap().pos;
     let dire_pos = sessions[1].own_hero().unwrap().pos;
-    let dire_ent = local.world().seats[1].unit.expect("dire entity");
-    local.world_mut().transform.get_mut(dire_ent).unwrap().pos = rad_pos + Vec2::from_ints(200, 0);
-    let streams = local.step(&[&[], &[]]).expect("step");
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest");
-        }
-    }
+    support::teleport(
+        &mut local,
+        &mut sessions,
+        1,
+        rad_pos + Vec2::from_ints(200, 0),
+    );
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     bank.insert(
@@ -668,13 +717,7 @@ fn fow_enemy_hero_is_null_invalid_and_zero_distance_matching_dota_742a() {
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
-    local.world_mut().transform.get_mut(dire_ent).unwrap().pos = dire_pos;
-    let streams = local.step(&[&[], &[]]).expect("step");
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest");
-        }
-    }
+    support::teleport(&mut local, &mut sessions, 1, dire_pos);
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
 }
 
@@ -687,28 +730,33 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         (Team::Radiant, HeroId::CHEN),
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let mut sessions = sessions_from_opening(opening, &[HeroId::CHEN, HeroId::SHADOW_FIEND]);
-    let chen_pos = sessions[0].own_hero().unwrap().pos;
-    let _harpy = local.world_mut().spawn_neutral(
-        dotaoss_core::NeutralKind::HarpyScout,
-        chen_pos + Vec2::from_ints(150, 0),
+    // Stage Chen in open mid so Radiant's fountain turret does not kill the Dire melee creep.
+    let chen_pos = support::OPEN_MID;
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
         0,
-        0,
+        &[
+            Cheat::Teleport { at: chen_pos },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::Neutral {
+                    id: dotaoss_core::NeutralKind::HarpyScout.id(),
+                },
+                team: Team::Neutral,
+                at: chen_pos + Vec2::from_ints(150, 0),
+            },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: CreepTier::Normal,
+                },
+                team: Team::Dire,
+                at: chen_pos + Vec2::from_ints(350, 0),
+            },
+        ],
     );
-    let _enemy = local.world_mut().spawn_creep(
-        &dotaoss_core::MELEE_CREEP,
-        Team::Dire,
-        chen_pos + Vec2::from_ints(350, 0),
-        0,
-        0,
-    );
-    let streams = local.step(&[&[], &[]]).expect("step0");
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest0");
-        }
-    }
     let hp_slot = sessions[0]
         .own_hero()
         .unwrap()
@@ -831,26 +879,45 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
         (Team::Radiant, HeroId::BROODMOTHER),
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let mut sessions = sessions_from_opening(opening, &[HeroId::BROODMOTHER, HeroId::SHADOW_FIEND]);
     let pos = sessions[0].own_hero().unwrap().pos;
-    // Spawn 36 owned minions (exceeding even the raised MINION_BODIES = 32 cap).
-    for i in 0..36 {
-        let m = local.world_mut().spawn_creep(
-            &dotaoss_core::MELEE_CREEP,
-            Team::Radiant,
-            pos + Vec2::from_ints(100 + i * 15, 0),
-            0,
-            0,
-        );
-        local.world_mut().owner.insert(m, SlotId(0));
-    }
-    let streams = local.step(&[&[], &[]]).expect("step");
-    for (s, msgs) in sessions.iter_mut().zip(streams) {
-        for m in msgs {
-            s.ingest(m, &mut ()).expect("ingest");
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::SpawnUnit {
+            unit: DemoUnit::LaneCreep {
+                kind: UnitKind::CreepMelee,
+                tier: CreepTier::Normal,
+            },
+            team: Team::Radiant,
+            at: pos + Vec2::from_ints(100, 0),
+        }],
+    );
+    let template = sessions[0]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|u| u.team == Team::Radiant && u.kind == UnitKind::CreepMelee)
+        .expect("template creep")
+        .clone();
+    // Present 36 owned minions in view (exceeding even the raised MINION_BODIES = 32 cap).
+    support::advance(&mut sessions[0], |view| {
+        view.units.retain(|u| u.id != template.id);
+        for i in 0..36u32 {
+            let mut m = template.clone();
+            m.id = dotaoss_proto::EntityId {
+                idx: 50_000 + i,
+                generation: 1,
+            };
+            m.pos = pos + Vec2::from_ints(100 + (i as i32) * 15, 0);
+            m.owner = Some(SlotId(0));
+            view.units.push(m);
         }
-    }
+        view.units.sort_by_key(|u| u.id);
+    });
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     bank.insert(
@@ -1070,7 +1137,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
     let mut step_orders_buf: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
 
     for tick in 0..max_ticks {
-        if local.world().victor().is_some() {
+        if local.victor().is_some() {
             break;
         }
 
@@ -1244,7 +1311,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
 
         // Mid-match 12.5m post-horn snapshot (directly comparable to live Dota 7.42a 12.5m run)
         if tick == horn + 22_500 {
-            let st12 = local.world().match_stats();
+            let st12 = local.stats();
             let (rk, rd, rlh, rnw): (u32, u32, u32, i64) = (0..5).fold((0, 0, 0, 0), |a, i| {
                 let s = &st12.slots[i];
                 (
@@ -1399,13 +1466,13 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
     }
 
     // Print comprehensive forensic summary!
-    let stats = local.world().match_stats();
+    let stats = local.stats();
     let game_min = local.tick().saturating_sub(horn) as f64 / 1800.0;
     eprintln!("\n======================================================================");
     eprintln!(
         "DEEP AUDIT [{label}] ticks={} ({game_min:.2}m) victor={:?}",
         local.tick(),
-        local.world().victor()
+        local.victor()
     );
     for side in 0..2 {
         let sname = if side == 0 { "RADIANT" } else { "DIRE" };

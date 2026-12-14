@@ -462,10 +462,11 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
 
 #[test]
 fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
-    use dotaoss_proto::{ItemId, Order, OutgoingOrder, SlotId, Team};
-    use dotaoss_server::{game::OrderDelay, local::LocalMatch};
+    use dotaoss_proto::{Cheat, ItemId, Order, OutgoingOrder, SlotId, Team};
+    use dotaoss_server::{OrderDelay, local::LocalMatch};
 
-    let cfg = crate::common::solo_mid_config(&[Team::Radiant]);
+    let mut cfg = crate::common::solo_mid_config(&[Team::Radiant]);
+    cfg.cheats = true;
     let (mut game, mut opening) =
         LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("recorded match");
     let mut first = opening.remove(0).into_iter();
@@ -482,11 +483,28 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     for message in first {
         client.ingest(message, &mut ()).expect("opening stream");
     }
+    // Jump the game clock to 20:00 past the horn (past the 20-minute solo mid cap) via Cheat.
+    let jump = OutgoingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Cheat {
+            cheat: Cheat::SetGameTime { seconds: 20 * 60 },
+        },
+        seen: game.tick(),
+        queue: false,
+    };
+    for message in game.step(&[&[jump]]).expect("clock jump tick").remove(0) {
+        client.ingest(message, &mut ()).expect("clock jump stream");
+    }
     game.take_records();
     let tick = game.tick();
-    let gold = game.world().seats[0].gold;
-    let hero = game.hero_of(0).expect("hero");
-    game.world_mut().clock_shift.game = dotaoss_core::SOLO_MID_TICK_CAP - tick;
+    let gold_before = client
+        .current()
+        .expect("latest view")
+        .player(SlotId(0))
+        .expect("seat 0")
+        .gold
+        .expect("own gold");
     let buy = OutgoingOrder {
         seq: tick * 32,
         unit: None,
@@ -498,20 +516,6 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
     assert_eq!(game.tick(), tick + 1);
-    assert!(
-        game.world().seats[0].gold < gold,
-        "the purchase spends gold"
-    );
-    assert!(
-        game.world()
-            .inventory
-            .get(hero)
-            .expect("hero inventory")
-            .slots
-            .iter()
-            .flatten()
-            .any(|item| item.id == ItemId::CIRCLET)
-    );
     assert!(messages.iter().all(|message| !matches!(
         message,
         ServerMsg::MatchOver { .. } | ServerMsg::OrderRejected { .. }
@@ -521,6 +525,21 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
             .ingest(message, &mut ())
             .expect("the continuing stream remains valid for the real client");
     }
+    let view = client.current().expect("post-buy view");
+    let player = view.player(SlotId(0)).expect("seat 0");
+    assert!(
+        player.gold.expect("own gold") < gold_before,
+        "the purchase spends gold"
+    );
+    let hero_id = player.unit.expect("hero unit");
+    assert!(
+        view.unit(hero_id)
+            .expect("hero view")
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == ItemId::CIRCLET)
+    );
     let records = game.take_records();
     assert!(matches!(
         records.first(),

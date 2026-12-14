@@ -389,7 +389,6 @@ impl PlanBench {
                 radius: hull.collision,
                 step: per_tick(stats.move_speed),
                 turn_rate: stats.turn_rate,
-                now: 0,
             })
             .collect();
         Self {

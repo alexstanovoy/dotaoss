@@ -5,71 +5,50 @@ use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{
     Cheat, EntityId, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2,
 };
-use dotaoss_server::{
-    game::{Entity, World},
-    local::LocalMatch,
-};
+use dotaoss_world::local::LocalMatch;
 
 use crate::support::step_accepted as step;
 
-fn cheat(world: &mut World, slot: SlotId, unit: Entity, cheat: Cheat) {
-    world
-        .check_cheat(slot, Some(unit), &cheat)
-        .expect("valid fixture cheat");
-    world.cheat(slot, Some(unit), cheat, &mut Vec::new());
-}
-
-fn prepare_heroes(local: &mut LocalMatch, index: usize) {
-    let world = local.world_mut();
-    world.cheats = true;
-    let slot = SlotId(index as u8);
-    let other = SlotId((1 - index) as u8);
-    let own = world.seats[index].unit.expect("hero");
-    let enemy = world.seats[1 - index].unit.expect("opponent");
-    cheat(world, slot, own, Cheat::Levels { count: 9 });
-    cheat(world, other, enemy, Cheat::Levels { count: 24 });
-    cheat(
-        world,
-        other,
-        enemy,
-        Cheat::ApplyModifier {
-            target: Target::None,
-            spec: ModifierSpec {
-                physical_damage: ModifierSpec::MAX_SCALE,
-                ..ModifierSpec::NOMINAL
+fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [ClientSession], index: usize) {
+    let other = 1 - index;
+    support::apply_cheats(
+        local,
+        sessions,
+        index,
+        &[
+            Cheat::Levels { count: 9 },
+            Cheat::Gold { amount: 1000 },
+            Cheat::Teleport {
+                at: Vec2::from_ints(9536, 9440),
             },
-            ticks: 4000,
-        },
-    );
-    cheat(world, slot, own, Cheat::Gold { amount: 1000 });
-    cheat(
-        world,
-        slot,
-        own,
-        Cheat::Teleport {
-            at: Vec2::from_ints(9536, 9440),
-        },
-    );
-    cheat(
-        world,
-        other,
-        enemy,
-        Cheat::Teleport {
-            at: Vec2::from_ints(9936, 9440),
-        },
-    );
-    cheat(
-        world,
-        slot,
-        own,
-        Cheat::ApplyModifier {
-            target: Target::None,
-            spec: ModifierSpec {
-                max_hp: ModifierSpec::MIN_SCALE,
-                ..ModifierSpec::NOMINAL
+            Cheat::ApplyModifier {
+                target: Target::None,
+                spec: ModifierSpec {
+                    max_hp: ModifierSpec::MIN_SCALE,
+                    ..ModifierSpec::NOMINAL
+                },
+                ticks: 4000,
             },
-            ticks: 4000,
-        },
+        ],
+    );
+    support::apply_cheats(
+        local,
+        sessions,
+        other,
+        &[
+            Cheat::Levels { count: 24 },
+            Cheat::ApplyModifier {
+                target: Target::None,
+                spec: ModifierSpec {
+                    physical_damage: ModifierSpec::MAX_SCALE,
+                    ..ModifierSpec::NOMINAL
+                },
+                ticks: 4000,
+            },
+            Cheat::Teleport {
+                at: Vec2::from_ints(9936, 9440),
+            },
+        ],
     );
 }
 
@@ -167,9 +146,9 @@ fn script(side: Team, slot: SlotId, position: Vec2) -> LuaTeam {
 #[test]
 fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        prepare_heroes(&mut local, index);
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        prepare_heroes(&mut local, &mut sessions, index);
         let body = sessions[index].own_hero().expect("hero");
         let (own, position) = (body.id, body.pos);
         assert_ne!(

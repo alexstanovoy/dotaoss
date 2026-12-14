@@ -1,8 +1,8 @@
 use crate::support;
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{LuaTeam, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, UnitKind, Vec2};
-use dotaoss_server::{game::Tree, local::LocalMatch};
+use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind, Vec2};
+use dotaoss_world::local::LocalMatch;
 fn step(
     world: &mut LocalMatch,
     sessions: &mut [ClientSession],
@@ -141,22 +141,54 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             sa[enemy].own_hero().unwrap().queue.len(),
             sb[enemy].own_hero().unwrap().queue.len()
         );
-        let tree = sa[observer]
+        let felled_a = a.full_view().felled_trees;
+        let (tree, tree_pos) = sa[observer]
             .statics()
             .trees()
             .iter()
             .enumerate()
             .filter(|(index, at)| {
-                a.world().trees.rooted_stands(*index) && !sa[observer].observes_locally(**at)
+                !felled_a.contains(&(*index as u32)) && !sa[observer].observes_locally(**at)
             })
             .min_by_key(|(_, at)| at.distance_squared(spot))
+            .map(|(index, &at)| (index as u32, at))
+            .unwrap();
+        support::apply_cheats(
+            &mut b,
+            &mut sb,
+            enemy,
+            &[
+                Cheat::Teleport { at: tree_pos },
+                Cheat::Item {
+                    item: ItemId::QUELLING_BLADE,
+                },
+            ],
+        );
+        let qb_slot = sb[enemy]
+            .own_hero()
             .unwrap()
-            .0;
-        let by = b.hero_of(enemy).unwrap();
-        b.world_mut().fell_tree(Tree::Rooted(tree), by);
-        assert_ne!(
-            a.world().trees.rooted_stands(tree),
-            b.world().trees.rooted_stands(tree)
+            .items
+            .iter()
+            .position(|it| it.is_some_and(|i| i.id == ItemId::QUELLING_BLADE))
+            .expect("quelling blade slot");
+        let chop = IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(qb_slot as u8),
+            target: Target::Pos(tree_pos),
+        });
+        support::step_issued(&mut b, &mut sb, enemy, &[chop]);
+        for _ in 0..30 {
+            if b.full_view().felled_trees.contains(&tree) {
+                break;
+            }
+            step(&mut b, &mut sb, &[Vec::new(), Vec::new()]);
+        }
+        assert!(
+            b.full_view().felled_trees.contains(&tree),
+            "enemy felled hidden tree {tree}"
+        );
+        assert!(
+            !a.full_view().felled_trees.contains(&tree),
+            "baseline match kept tree {tree} standing"
         );
         step(&mut a, &mut sa, &[Vec::new(), Vec::new()]);
         step(&mut b, &mut sb, &[Vec::new(), Vec::new()]);

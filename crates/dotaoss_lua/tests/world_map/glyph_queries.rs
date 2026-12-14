@@ -14,24 +14,14 @@ fn lua(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
 #[test]
 fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other_side() {
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(SlotId(0), None, Cheat::Refresh, &mut Vec::new());
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-        }
-        for (session, stream) in sessions
-            .iter_mut()
-            .zip(local.step(&[&[], &[]]).expect("refresh"))
-        {
-            support::fold(session, stream);
-        }
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::Refresh, Cheat::AllVision { on: true }],
+        );
         let slot = SlotId(index as u8);
         let mut active=lua(side,slot,br#"
             local phase=0

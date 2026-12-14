@@ -3,7 +3,7 @@ use crate::support;
 use dotaoss_client::ClientSession;
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{SlotId, Team};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 
 fn team(side: Team, slots: &[SlotId]) -> LuaTeam {
     let raw: Vec<u8> = slots.iter().map(|slot| slot.0).collect();

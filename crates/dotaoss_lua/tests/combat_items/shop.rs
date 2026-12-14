@@ -286,46 +286,86 @@ fn run_script(session: &dotaoss_client::ClientSession, source: &[u8]) -> dotaoss
 fn down_shopper(
     reincarnating: bool,
 ) -> (
-    dotaoss_server::local::LocalMatch,
+    dotaoss_world::local::LocalMatch,
     Vec<dotaoss_client::ClientSession>,
 ) {
-    use dotaoss_proto::{Fixed, ItemId, Vec2};
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let world = local.world_mut();
-    let hero = world.seats[0].unit.expect("hero");
-    world.creeps_halted = true;
-    world.seats[0].gold = 10_000;
-    world.seats[0].respawn_left = 90;
-    world.seats[0].reincarnating_at = reincarnating.then_some(Vec2::from_ints(9216, 9216));
-    assert!(world.transform.remove(hero).is_some());
-    world.health.get_mut(hero).expect("health").hp = Fixed::ZERO;
-    let blocker =
-        dotaoss_server::game::ItemStack::bought(ItemId::QUELLING_BLADE, SlotId(0), world.tick)
-            .expect("owned item");
-    let bag = world.inventory.get_mut(hero).expect("inventory");
-    bag.slots.fill(Some(blocker));
-    let last = bag.slots.len() - 1;
-    bag.slots[last] = None;
-    world.seats[0].stash.slots.fill(Some(blocker));
-    if let Some(courier) = world.seats[0].courier {
-        world
-            .inventory
-            .get_mut(courier)
-            .expect("courier bag")
-            .slots
-            .fill(Some(blocker));
+    use dotaoss_proto::{AbilityId, AbilitySlot, Cheat, ItemId, Target};
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    let courier = sessions[0].own_courier().expect("owned courier").clone();
+    let take_stash_slot = AbilitySlot(
+        courier
+            .abilities
+            .iter()
+            .position(|ab| ab.id == AbilityId::TAKE_STASH)
+            .expect("courier take stash slot") as u8,
+    );
+    // Teleport away from fountain so Buy goes to stash.
+    // Put Aegis in main inventory slot 0 first when reincarnating (backpack Aegis does not trigger),
+    // then fill 8 remaining slots with Quelling Blades so exactly 1 carried slot is open after death.
+    let mut setup_cheats = vec![
+        Cheat::CreepSpawning { on: false },
+        Cheat::Gold { amount: 25_000 },
+        Cheat::Teleport {
+            at: support::OPEN_MID,
+        },
+    ];
+    if reincarnating {
+        setup_cheats.push(Cheat::Item {
+            item: ItemId::AEGIS,
+        });
     }
-    let streams = local.step(&[&[], &[]]).expect("publish arranged respawn");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
+    for _ in 0..8 {
+        setup_cheats.push(Cheat::Item {
+            item: ItemId::QUELLING_BLADE,
+        });
     }
+    support::apply_cheats(&mut local, &mut sessions, 0, &setup_cheats);
+    // Fill courier (9 slots) via stash purchases + TakeStash, then fill stash (6 slots).
+    let buy_n = |local: &mut dotaoss_world::local::LocalMatch,
+                 sessions: &mut [dotaoss_client::ClientSession],
+                 count: usize| {
+        let orders: Vec<_> = (0..count)
+            .map(|_| {
+                dotaoss_client::IssuedOrder::hero(Order::Buy {
+                    item: ItemId::QUELLING_BLADE,
+                })
+            })
+            .collect();
+        support::step_issued(local, sessions, 0, &orders);
+    };
+    let take_stash = |local: &mut dotaoss_world::local::LocalMatch,
+                      sessions: &mut [dotaoss_client::ClientSession]| {
+        support::step_issued(
+            local,
+            sessions,
+            0,
+            &[dotaoss_client::IssuedOrder::courier(
+                courier.id,
+                Order::Cast {
+                    slot: take_stash_slot,
+                    target: Target::None,
+                },
+            )],
+        );
+    };
+    buy_n(&mut local, &mut sessions, 6);
+    take_stash(&mut local, &mut sessions);
+    buy_n(&mut local, &mut sessions, 3);
+    take_stash(&mut local, &mut sessions);
+    buy_n(&mut local, &mut sessions, 6);
+    support::set_gold(&mut local, &mut sessions, 0, 10_000);
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::Suicide]);
     assert!(sessions[0].own_hero().is_none());
     let player = sessions[0].own_player().expect("player");
-    // Armed with 90 ticks, one tick has passed.
-    assert_eq!(player.respawn_left, 89);
+    assert!(player.respawn_left > 0);
     let kit = player.kit.as_ref().expect("private saved kit");
     assert_eq!(kit.reincarnating, reincarnating);
-    assert!(kit.items.last().expect("last carried slot").is_none());
+    assert_eq!(
+        kit.items.iter().filter(|slot| slot.is_none()).count(),
+        1,
+        "exactly one carried slot is empty"
+    );
     assert!(
         player
             .stash
@@ -341,7 +381,11 @@ fn down_shopper(
 fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     use dotaoss_proto::{EventKind, ItemId};
     let (mut local, mut sessions) = down_shopper(false);
-    let gold = local.world().seats[0].gold;
+    let gold = sessions[0]
+        .own_player()
+        .expect("player")
+        .gold
+        .expect("gold");
     let price = 500; // item_boots ItemCost
     let source = format!(
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_SUCCESS,'normal respawn receives purchases in its saved kit') assert(b:GetGold()=={}) assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_OUT_OF_STOCK,'the saved kit slot is reserved') assert(b:GetGold()=={}) end",

@@ -17,26 +17,25 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
         &[(Team::Radiant, HeroId::MIRANA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        let mirana = world.seats[0].unit.expect("fixture: Mirana");
-        let axe = world.seats[1].unit.expect("fixture: Axe");
-        world.transform.get_mut(mirana).expect("fixture: pos").pos = support::OPEN_MID;
-        world.transform.get_mut(axe).expect("fixture: pos").pos =
-            support::OPEN_MID + Vec2::from_ints(0, 600);
-        world.forget_walk(mirana);
-        world.forget_walk(axe);
-        world.settle();
-    }
-    let step = |local: &mut dotaoss_server::local::LocalMatch,
+            Cheat::Teleport {
+                at: support::OPEN_MID,
+            },
+        ],
+    );
+    support::teleport(
+        &mut local,
+        &mut sessions,
+        1,
+        support::OPEN_MID + Vec2::from_ints(0, 600),
+    );
+    let step = |local: &mut dotaoss_world::local::LocalMatch,
                 sessions: &mut [dotaoss_client::ClientSession],
                 orders: &[&[dotaoss_proto::OutgoingOrder]]| {
         let streams = local.step(orders).expect("fixture: step");
@@ -44,7 +43,6 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
             support::fold(session, stream);
         }
     };
-    step(&mut local, &mut sessions, &[&[], &[]]);
 
     // Learn Sacred Arrow and fire it due east (+X).
     let arrow_slot = sessions[0]

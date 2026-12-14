@@ -1,7 +1,7 @@
 //! The durable format's contracts: its layout only grows, a later build's file reads, and the
 //! trailer carries the file whole.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::io::Cursor;
 
 use serde_reflection::{
@@ -193,7 +193,7 @@ fn layout_drift<'a>(
     live: &'a [String],
 ) -> LayoutDrift<'a> {
     let live: Vec<&str> = live.iter().map(String::as_str).collect();
-    let containers_released: HashSet<String> =
+    let containers_released: BTreeSet<String> =
         released.iter().flat_map(|line| containers(line)).collect();
     let absent = |lines: &[&'a str], from: &[&str]| -> Vec<&'a str> {
         lines

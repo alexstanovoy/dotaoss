@@ -12,8 +12,8 @@ use dotaoss_proto::{
 };
 
 use super::Server;
-use crate::chat::{SeatRates, Talker};
-use crate::game::{Handles, World};
+use crate::chat::Talker;
+use dotaoss_world::Match as WorldMatch;
 
 /// When a connection hears a line.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,11 +28,11 @@ impl Server {
     /// A line `id` said, with the match's world and names (none in the
     /// lobby): passed on to its audience, the speaker among it, or refused to
     /// the speaker alone. The text is never logged.
-    pub(super) fn say(&mut self, id: PlayerId, line: Line, live: Option<(&World, &Handles)>) {
+    pub(super) fn say(&mut self, id: PlayerId, line: Line, mut live: Option<&mut WorldMatch>) {
         if !self.greeted(id) {
             return;
         }
-        let (line, recorded) = match self.admit_line(id, line, live) {
+        let (line, recorded) = match self.admit_line(id, line, live.as_deref_mut()) {
             Ok(lines) => lines,
             Err(reason) => {
                 if let Some(conn) = self.conn(id) {
@@ -46,7 +46,7 @@ impl Server {
         };
         let tick = match late {
             true => self.delayed.as_ref().and_then(|feed| feed.shown()),
-            false => live.map(|(world, _)| world.tick),
+            false => live.map(|game| game.tick().index()),
         };
         let heard = Heard {
             tick,
@@ -65,25 +65,18 @@ impl Server {
         &mut self,
         id: PlayerId,
         line: Line,
-        live: Option<(&World, &Handles)>,
+        live: Option<&mut WorldMatch>,
     ) -> Result<(Line, Line), SayRefusal> {
         let seat = self.roster.seat_of(id);
         let Body::Text(text) = &line.body else {
-            let (Some(seat), Some((world, handles))) = (seat, live) else {
+            let (Some(seat), Some(game)) = (seat, live) else {
                 return Err(SayRefusal::NotAllowed);
             };
-            return self.rates.seats.tactical(
-                self.opts.chat.seats,
-                seat.slot,
-                seat.team,
-                world,
-                handles,
-                &line,
-            );
+            return game.admit_tactical(self.opts.chat.seats, seat.slot, seat.team, &line);
         };
         let talker = self.talker(id);
         match (seat, live) {
-            (Some(seat), Some((world, _))) => self.rates.seats.take_text(seat.slot, world.tick)?,
+            (Some(seat), Some(game)) => game.admit_text(seat.slot)?,
             _ => self.rates.take(id, talker, self.clock.live_now())?,
         }
         if !self.opts.chat.allows(talker, line.to) {
@@ -283,9 +276,8 @@ impl LineRate {
     }
 }
 
-/// Match seat budgets and the separate budgets for lobby and spectator text.
+/// Separate chat budgets for lobby and spectator text (seat tactical/chat rates live in `Match`).
 pub(super) struct Rates {
-    seats: SeatRates,
     each: Vec<(PlayerId, LineRate)>,
     spectators: LineRate,
 }
@@ -293,7 +285,6 @@ pub(super) struct Rates {
 impl Rates {
     pub(super) fn new(now: Instant) -> Rates {
         Rates {
-            seats: SeatRates::default(),
             each: Vec::new(),
             spectators: LineRate::new(SPECTATOR_BURST, SPECTATOR_SPACING, now),
         }
@@ -357,8 +348,8 @@ mod tests {
     #[test]
     fn pinging_unseen_unit_charges_tactical_budget_before_visibility_check() {
         use crate::chat::SeatChat;
-        use crate::game::{Handles, MatchConfig, World};
         use dotaoss_proto::{Audience, Body, EntityId, Line, Ping, PingAt, PingKind, Team};
+        use dotaoss_world::{Match as WorldMatch, MatchConfig};
 
         let cfg = MatchConfig {
             starting_gold_lost: Vec::new(),
@@ -395,11 +386,10 @@ mod tests {
             skip_fountain_linger: false,
             catalogue: dotaoss_core::Catalogue::FULL,
         };
-        let mut world = World::for_match(&cfg, cfg.rng());
-        world.tick = 10;
-        world.settle();
-        let handles = Handles::new(&cfg, &world);
-        let mut rates = SeatRates::default();
+        let mut game = WorldMatch::from_config(&cfg, &[], SeatChat::Pings).expect("valid match");
+        for _ in 0..10 {
+            let _ = game.step();
+        }
 
         let unseen_ping = Line {
             to: Audience::Team,
@@ -413,14 +403,7 @@ mod tests {
         };
         for _ in 0..PING_BURST {
             assert_eq!(
-                rates.tactical(
-                    SeatChat::Pings,
-                    SlotId(0),
-                    Team::Radiant,
-                    &world,
-                    &handles,
-                    &unseen_ping,
-                ),
+                game.admit_tactical(SeatChat::Pings, SlotId(0), Team::Radiant, &unseen_ping),
                 Err(SayRefusal::NotAllowed)
             );
         }
@@ -433,14 +416,7 @@ mod tests {
         };
         assert!(
             matches!(
-                rates.tactical(
-                    SeatChat::Pings,
-                    SlotId(0),
-                    Team::Radiant,
-                    &world,
-                    &handles,
-                    &valid_spot,
-                ),
+                game.admit_tactical(SeatChat::Pings, SlotId(0), Team::Radiant, &valid_spot),
                 Err(SayRefusal::TooFast { .. })
             ),
             "probing unseen entity ids must spend tactical ping budget before visibility check"

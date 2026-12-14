@@ -1202,6 +1202,10 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
             reason: AbortReason::Stopped,
             stats: None,
         },
+        ServerMsg::MatchAborted {
+            reason: AbortReason::Internal,
+            stats: None,
+        },
         ServerMsg::TimeLimitNear {
             remaining_secs: 300,
         },

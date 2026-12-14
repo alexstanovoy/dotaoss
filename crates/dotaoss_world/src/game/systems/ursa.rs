@@ -14,9 +14,6 @@ use dotaoss_core::heroes::ursa::data::{
     URSA_EARTHSHOCK_V, URSA_ENRAGE_V, URSA_FURY_SWIPES_V, URSA_OVERPOWER_V,
 };
 
-/// Compatibility export for the retired Earthshock clock.
-pub struct EarthshockChargeTable;
-
 impl World {
     /// Q — Earthshock: hops forward `hop_distance` over `hop_duration`, then slams on landing
     /// for AoE Magical damage, slow, and Shard Fury Swipes stacks. Supports L25R 2-charge talent.

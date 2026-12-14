@@ -1,53 +1,50 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::ScriptKind;
-use dotaoss_proto::{Fixed, HeroId, ItemId, SlotId, Team};
-use dotaoss_server::game::{HeldRune, ItemStack};
+use dotaoss_proto::{
+    AbilitySlot, Aim, Cheat, EffectId, EffectView, Fixed, HeroId, ItemId, Order, RuneKind, SlotId,
+    StoredRune, Team,
+};
 
-fn castable(item: ItemId, charges: u8, rune: bool, mana: Fixed, expected: bool) {
-    castable_at_rate(item, charges, rune, mana, 10_000, expected);
+fn castable(item: ItemId, charges: u8, rune: bool, mana: i32, expected: bool) {
+    castable_with_cost(item, charges, rune, mana, None, expected);
 }
 
-fn castable_at_rate(item: ItemId, charges: u8, rune: bool, mana: Fixed, rate: i32, expected: bool) {
-    let (mut local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).expect("hero");
-    let mut stack = ItemStack::bought(item, SlotId(0), 0).expect("item");
-    stack.charges = charges;
-    if rune {
-        stack.rune = Some(HeldRune {
-            kind: dotaoss_proto::RuneKind::Haste,
-            ticks_left: 100,
-            gold: 0,
-            was_full: false,
+fn castable_with_cost(
+    item: ItemId,
+    charges: u8,
+    rune: bool,
+    mana: i32,
+    mana_cost: Option<i32>,
+    expected: bool,
+) {
+    let session = session_with_view(|unit| {
+        unit.mana = mana;
+        let mut slot = unit.items[0].expect("catalogue item");
+        slot.id = item;
+        slot.aim = Some(Aim::Own);
+        slot.charges = Some(charges);
+        slot.cooldown_left = 0;
+        slot.mute_left = 0;
+        slot.mana_cost = mana_cost.unwrap_or(0);
+        slot.rune = rune.then_some(StoredRune {
+            kind: RuneKind::Haste,
+            ticks_left: Some(100),
         });
-    }
-    local
-        .world_mut()
-        .inventory
-        .get_mut(hero)
-        .expect("bag")
-        .slots[0] = Some(stack);
-    local.world_mut().seats[0].item_clocks.clear();
-    local.world_mut().mana.get_mut(hero).expect("mana").mana = mana;
-    local
-        .world_mut()
-        .stats
-        .get_mut(hero)
-        .expect("stats")
-        .mana_cost_rate_bp = rate;
-    let session = session_from(&mut local, &opening[0]);
-    if rate != 10_000 {
+        unit.items[0] = Some(slot);
+    });
+    if let Some(cost) = mana_cost {
         let shown = session.own_hero().expect("own hero");
         assert_eq!(
             shown.items[0].as_ref().expect("scroll").cooldown_left,
             0,
             "no shared startup cooldown"
         );
-        assert_eq!(shown.mana, 1, "fixture shows a rounded fractional pool");
+        assert_eq!(shown.mana, mana, "fixture shows a rounded fractional pool");
         assert_eq!(
             shown.items[0].as_ref().expect("scroll").mana_cost,
-            1,
+            cost,
             "fixture must exercise a one-point cost"
         );
     }
@@ -59,29 +56,28 @@ fn castable_at_rate(item: ItemId, charges: u8, rune: bool, mana: Fixed, rate: i3
 
 #[test]
 fn fully_castable_rejects_a_zero_charge_stick() {
-    castable(ItemId::MAGIC_STICK, 0, false, Fixed::from_int(100), false);
+    castable(ItemId::MAGIC_STICK, 0, false, 100, false);
 }
 
 #[test]
 fn fully_castable_accepts_one_charge_and_a_stored_rune_without_charges() {
-    castable(ItemId::MAGIC_STICK, 1, false, Fixed::from_int(100), true);
-    castable(ItemId::BOTTLE, 0, true, Fixed::from_int(100), true);
+    castable(ItemId::MAGIC_STICK, 1, false, 100, true);
+    castable(ItemId::BOTTLE, 0, true, 100, true);
 }
 
 #[test]
 fn fully_castable_accepts_mango_at_full_mana_and_rejects_zero_max_mana() {
     // In Dota 7.42a, Enchanted Mango is usable at full mana when max_mana > 0, and rejected
     // when the receiver has no proven mana pool (max_mana == 0).
-    let (local, _) = support::opening(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).expect("hero");
-    let maximum = local.world().stats.get(hero).expect("stats").max_mana;
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let maximum = sessions[0].own_hero().expect("hero").max_mana;
     castable(ItemId::MANGO, 1, false, maximum, true);
     let session = session_with_view(|unit| {
         unit.mana = 0;
         unit.max_mana = 0;
         let mut mango = unit.items[0].expect("catalogue item");
         mango.id = ItemId::MANGO;
-        mango.aim = Some(dotaoss_proto::Aim::Own);
+        mango.aim = Some(Aim::Own);
         mango.charges = Some(1);
         mango.cooldown_left = 0;
         mango.mute_left = 0;
@@ -97,14 +93,7 @@ fn fully_castable_accepts_mango_at_full_mana_and_rejects_zero_max_mana() {
 
 #[test]
 fn fully_castable_does_not_prove_one_mana_from_a_rounded_fraction() {
-    castable_at_rate(
-        ItemId::TOWN_PORTAL_SCROLL,
-        1,
-        false,
-        Fixed::from_ratio(1, 2),
-        200,
-        false,
-    );
+    castable_with_cost(ItemId::TOWN_PORTAL_SCROLL, 1, false, 1, Some(1), false);
 }
 
 #[test]
@@ -116,20 +105,13 @@ fn fully_castable_keeps_a_ready_ability_available_when_hidden_control_is_unknown
         ],
         Vec::new(),
     );
-    let hero = local.hero_of(0).expect("hero");
-    local
-        .world_mut()
-        .abilities
-        .get_mut(hero)
-        .expect("book")
-        .slots[1]
-        .level = 1;
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&[&[], &[]]).expect("step"))
-    {
-        support::fold(session, stream);
-    }
+    let learn = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot(1),
+        }),
+    );
+    support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
     assert_lua(&sessions[0], HeroId::PUDGE, br#"
         function Think()
             assert(GetBot():GetAbilityByName('pudge_rot'):IsFullyCastable(), 'unknown body control is not a permanent disable')
@@ -139,31 +121,28 @@ fn fully_castable_keeps_a_ready_ability_available_when_hidden_control_is_unknown
 
 #[test]
 fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
-    let (mut local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).expect("hero");
-    local
-        .world_mut()
-        .abilities
-        .get_mut(hero)
-        .expect("book")
-        .slots[0]
-        .level = 1;
-    local
-        .world_mut()
-        .inventory
-        .get_mut(hero)
-        .expect("bag")
-        .slots[0] = Some(ItemStack::granted(ItemId::MAGIC_STICK, SlotId(0), 0, 1));
-    local.world_mut().put_modifier(
-        hero,
-        dotaoss_server::game::Modifier::new(
-            dotaoss_core::ModifierKind::Illusion,
-            None,
-            None,
-            Some(1000),
-        ),
-    );
-    let session = session_from(&mut local, &opening[0]);
+    let session = session_with_view(|unit| {
+        unit.abilities[0].level = Some(1);
+        unit.abilities[0].cooldown_left = 0;
+        unit.abilities[0].mana_cost = Some(0);
+        let mut stick = unit.items[0].expect("catalogue item");
+        stick.id = ItemId::MAGIC_STICK;
+        stick.aim = Some(Aim::Own);
+        stick.charges = Some(1);
+        stick.cooldown_left = 0;
+        stick.mute_left = 0;
+        stick.mana_cost = 0;
+        unit.items[0] = Some(stick);
+        unit.effects.push(EffectView {
+            effective_controls: 0,
+            id: EffectId::ILLUSION,
+            ticks_left: Some(1000),
+            ticks_total: Some(1000),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        });
+    });
     assert_lua(&session, HeroId::SHADOW_FIEND, br#"
         function Think()
             local bot = GetBot()
@@ -171,26 +150,6 @@ fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
             assert(not bot:GetItemInSlot(0):IsFullyCastable(), 'copied inventory')
         end
     "#);
-}
-
-fn session_from(
-    local: &mut dotaoss_server::local::LocalMatch,
-    opening: &[dotaoss_proto::ServerMsg],
-) -> ClientSession {
-    let dotaoss_proto::ServerMsg::MatchStart { info } = &opening[0] else {
-        panic!("start")
-    };
-    let mut session = ClientSession::seat(
-        MatchStatic::new(info).expect("statics"),
-        SlotId(0),
-        Some(HeroId::SHADOW_FIEND),
-        SessionOptions::default(),
-    )
-    .expect("session");
-    for message in local.restate().remove(0) {
-        session.ingest(message, &mut ()).expect("snapshot");
-    }
-    session
 }
 
 fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
@@ -202,15 +161,17 @@ fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
 }
 
 fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> ClientSession {
-    let (mut local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).expect("hero");
-    local
-        .world_mut()
-        .inventory
-        .get_mut(hero)
-        .expect("bag")
-        .slots[0] = ItemStack::bought(ItemId::BLOOD_GRENADE, SlotId(0), 0);
-    let mut session = session_from(&mut local, &opening[0]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Item {
+            item: ItemId::BLOOD_GRENADE,
+        }],
+    );
+    let mut session = sessions.remove(0);
     let id = session.own_hero().expect("hero").id;
     let mut view = session.current().expect("view").clone();
     view.tick += 1;

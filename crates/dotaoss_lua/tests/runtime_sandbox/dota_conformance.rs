@@ -204,16 +204,14 @@ fn global_functions_that_workshop_packs_call_exist() {
 fn duel(
     distance: i32,
 ) -> (
-    dotaoss_server::local::LocalMatch,
+    dotaoss_world::local::LocalMatch,
     Vec<dotaoss_client::ClientSession>,
 ) {
     let (mut local, mut sessions) = support::local_with_modifiers(
         &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::StartGame]);
     for (seat, at) in [
         support::OPEN_MID,
         support::OPEN_MID + Vec2::from_ints(distance, 0),
@@ -221,21 +219,10 @@ fn duel(
     .into_iter()
     .enumerate()
     {
-        teleport(&mut local, seat, at);
+        support::teleport(&mut local, &mut sessions, seat, at);
     }
     support::advance_sessions(&mut local, &mut sessions, 3);
     (local, sessions)
-}
-
-fn teleport(local: &mut dotaoss_server::local::LocalMatch, seat: usize, at: Vec2) {
-    let world = local.world_mut();
-    let unit = world.seats[seat].unit.expect("hero");
-    let slot = SlotId(seat as u8);
-    let cheat = Cheat::Teleport { at };
-    world
-        .check_cheat(slot, Some(unit), &cheat)
-        .expect("valid teleport");
-    world.cheat(slot, Some(unit), cheat, &mut Vec::new());
 }
 
 #[test]
@@ -303,10 +290,15 @@ fn fog_handle_phases(phases: [&str; 3]) -> [TeamTurn; 3] {
     );
     let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::LINA, &source);
     let seen = lua.think(&sessions[0]).expect("seen think");
-    teleport(&mut local, 1, away);
+    support::teleport(&mut local, &mut sessions, 1, away);
     support::advance_sessions(&mut local, &mut sessions, 3);
     let gone = lua.think(&sessions[0]).expect("fogged think");
-    teleport(&mut local, 1, support::OPEN_MID + Vec2::from_ints(300, 0));
+    support::teleport(
+        &mut local,
+        &mut sessions,
+        1,
+        support::OPEN_MID + Vec2::from_ints(300, 0),
+    );
     support::advance_sessions(&mut local, &mut sessions, 3);
     let back = lua.think(&sessions[0]).expect("back think");
     [seen, gone, back]
@@ -381,7 +373,7 @@ fn fogged_enemy_handle_given_to_an_order_issues_nothing() {
 fn courier_trip(
     courier_at: Vec2,
 ) -> (
-    dotaoss_server::local::LocalMatch,
+    dotaoss_world::local::LocalMatch,
     Vec<dotaoss_client::ClientSession>,
 ) {
     courier_trip_with_gold(courier_at, 5000)
@@ -392,27 +384,18 @@ fn courier_trip_with_gold(
     courier_at: Vec2,
     gold: i32,
 ) -> (
-    dotaoss_server::local::LocalMatch,
+    dotaoss_world::local::LocalMatch,
     Vec<dotaoss_client::ClientSession>,
 ) {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    world.cheat(
-        SlotId(0),
-        None,
-        Cheat::Gold { amount: gold },
-        &mut Vec::new(),
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::StartGame, Cheat::Gold { amount: gold }],
     );
-    let courier = world.seats[0].courier.expect("courier");
-    world
-        .transform
-        .get_mut(courier)
-        .expect("courier position")
-        .pos = courier_at;
-    world.forget_walk(courier);
-    world.settle();
+    support::teleport_courier(&mut local, &mut sessions, 0, courier_at);
     support::advance_sessions(&mut local, &mut sessions, 3);
     (local, sessions)
 }
@@ -686,20 +669,21 @@ fn distance_from_fountain_is_zero_at_the_fountain_spawn() {
 fn distance_from_fountain_counts_whole_units_past_the_area_of_the_heros_own_fountain() {
     // Dota 7.42a (run probe6): a hero 1402.09 from the Radiant fountain's centre read 252, 1402 less the area's 1150.
     // The Dire fountain's area is as wide.
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let beyond_the_area = Vec2::from_ints(1216, 698);
     let map = dotaoss_core::map_of(dotaoss_proto::MapId(0));
-    let world = local.world_mut();
     for (seat, team, away) in [
         (0, Team::Radiant, beyond_the_area),
         (1, Team::Dire, -beyond_the_area),
     ] {
-        let hero = world.seats[seat].unit.expect("hero");
-        world.transform.get_mut(hero).expect("position").pos =
-            dotaoss_core::fountain_pos(map, team) + away;
-        world.forget_walk(hero);
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            seat,
+            dotaoss_core::fountain_pos(map, team) + away,
+        );
     }
-    world.settle();
     support::advance_sessions(&mut local, &mut sessions, 1);
     for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
         let mut lua = workshop_team(
@@ -760,7 +744,8 @@ fn allied_courier_keeps_its_place_in_the_roster_while_it_lies_dead() {
 /// A Radiant team of two seats whose second seat's courier a Dire hero kills: the match runs, `script` thinking every
 /// tick as `bot_generic`, until that courier stands again, and three ticks more.
 fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Radiant, Team::Dire]);
     let mut modules = ModuleBank::new(SCRIPT_LIMITS);
     modules.prepare_workshop();
     modules.insert("bot_generic", script).expect("bot_generic");
@@ -768,19 +753,9 @@ fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("handle think"));
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    let courier = world.seats[1].courier.expect("courier");
-    let dire = world.seats[2].unit.expect("Dire hero");
-    let at = world.transform.get(dire).expect("Dire position").pos + Vec2::from_ints(100, 0);
-    world
-        .transform
-        .get_mut(courier)
-        .expect("courier position")
-        .pos = at;
-    world.forget_walk(courier);
-    world.settle();
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::StartGame]);
+    let at = sessions[2].own_hero().expect("Dire hero").pos + Vec2::from_ints(100, 0);
+    support::teleport_courier(&mut local, &mut sessions, 1, at);
     support::advance_sessions(&mut local, &mut sessions, 2);
     let seen = sessions[2]
         .current()
@@ -798,9 +773,9 @@ fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
     let mut stood_again = false;
     for _ in 0..12_000 {
         support::advance_sessions(&mut local, &mut sessions, 1);
-        let left = local.world_mut().seats[1].courier_left;
-        fell |= left > 0;
-        stood_again = fell && left == 0;
+        let dead = sessions[1].own_courier().is_none();
+        fell |= dead;
+        stood_again = fell && !dead;
         support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
         if stood_again {
             break;
@@ -1028,21 +1003,21 @@ fn a_building_answers_zero_last_hits_and_denies_and_no_experience_to_level() {
 fn a_creep_and_a_courier_of_the_asking_team_answer_zero_last_hits_and_denies_and_no_experience_to_level()
  {
     // Dota 7.42a (round-5 run probe8): the asking team's creep and courier answered 0, 0 and -1, as its tower did.
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let spot = sessions[0].own_hero().expect("hero").pos + Vec2::from_ints(200, 0);
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    world.cheat(
-        SlotId(0),
-        None,
-        Cheat::CreateCreeps {
-            enemy: false,
-            at: spot,
-        },
-        &mut Vec::new(),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
+            Cheat::CreateCreeps {
+                enemy: false,
+                at: spot,
+            },
+        ],
     );
-    world.settle();
     support::advance_sessions(&mut local, &mut sessions, 3);
     let mut lua = workshop_team(
         Team::Radiant,

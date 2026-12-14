@@ -125,7 +125,7 @@ impl Seated<Privileged> {
                             as u64;
                     }
                     for event in &step.events {
-                        if let dotaoss_server::game::Event::Fact {
+                        if let dotaoss_world::Event::Fact {
                             kind:
                                 EventKind::StructureDestroyed {
                                     team,

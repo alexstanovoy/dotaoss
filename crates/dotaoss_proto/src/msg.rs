@@ -812,6 +812,8 @@ pub enum AbortReason {
     TimeLimit,
     /// The service that runs the server asked it to end the match (an operator, a shutdown).
     Stopped,
+    /// An internal error inside the match aborted only that match.
+    Internal,
 }
 
 /// What the recorder knows about a player's view.

@@ -4,32 +4,19 @@ use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
 fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let positions = [Vec2::from_ints(9000, 9000), Vec2::from_ints(9300, 9400)];
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        for (index, &position) in positions.iter().enumerate() {
-            let unit = world.seats[index].unit.expect("hero");
-            let cheat = Cheat::Teleport { at: position };
-            world
-                .check_cheat(SlotId(index as u8), Some(unit), &cheat)
-                .expect("valid teleport");
-            world.cheat(SlotId(index as u8), Some(unit), cheat, &mut Vec::new());
-        }
-        world.cheat(
-            SlotId(0),
-            None,
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::Teleport { at: positions[0] },
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-    }
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&[&[], &[]]).expect("positions"))
-    {
-        support::fold(session, stream);
-    }
+        ],
+    );
+    support::teleport(&mut local, &mut sessions, 1, positions[1]);
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         assert_eq!(
             sessions[index].own_hero().expect("hero").pos,

@@ -14,10 +14,12 @@ use dotaoss_proto::{
 };
 
 use crate::chat::{SeatChat, SeatRates};
+#[cfg(any(test, feature = "unstable"))]
+use crate::game::Entity;
 use crate::game::perspective::{side_events, write_side_view};
 use crate::game::{
-    Command, DelayLine, Entity, Event, Handles, MatchConfig, OrderDelay, ProjectScratch,
-    RefusedOrder, World, prepare_recycled_view,
+    Command, DelayLine, Event, Handles, MatchConfig, OrderDelay, ProjectScratch, RefusedOrder,
+    World, prepare_recycled_view,
 };
 
 mod lobby;
@@ -537,19 +539,62 @@ impl LocalMatch {
         self.world.tick
     }
 
-    /// The world, for a scenario to read.
-    pub const fn world(&self) -> &World {
-        &self.world
+    /// Deterministic hash of the authoritative world state.
+    pub fn hash(&self) -> u64 {
+        self.world.hash()
     }
 
-    /// The world, for a scenario to arrange before the next step; the seats are
-    /// told of it by [`Self::restate`].
-    pub const fn world_mut(&mut self) -> &mut World {
-        &mut self.world
+    /// Live scoreboard statistics across every seat.
+    pub fn stats(&self) -> dotaoss_proto::MatchStats {
+        self.world.match_stats()
     }
 
-    /// The hero a seat plays, while it stands.
-    pub fn hero_of(&self, seat: usize) -> Option<Entity> {
+    /// Omniscient snapshot of the whole map.
+    pub fn full_view(&self) -> WorldView {
+        self.world.view_full()
+    }
+
+    /// Winner of the match once finished (`Team::Neutral` is a draw).
+    pub fn victor(&self) -> Option<Team> {
+        self.world.victor()
+    }
+
+    /// Simulation tick of the match horn (pregame end).
+    pub fn horn_tick(&self) -> u32 {
+        self.world.schedule().horn
+    }
+
+    /// Authoritative wire [`dotaoss_proto::EntityId`] of the hero `seat` plays, while it stands.
+    pub fn hero_wire_id(&self, seat: usize) -> Option<dotaoss_proto::EntityId> {
+        self.seat_hero(seat).map(crate::game::wire_id)
+    }
+
+    /// Side-projected handle `seat` knows authoritative `world_id` by, once told of it.
+    pub fn handle_of_wire(
+        &self,
+        seat: usize,
+        world_id: dotaoss_proto::EntityId,
+    ) -> Option<dotaoss_proto::EntityId> {
+        let team = *self.teams.get(seat)?;
+        self.handles.name_of(team, world_id)
+    }
+
+    /// Authoritative wire [`dotaoss_proto::EntityId`] named by `seat`'s projected `handle`,
+    /// while that entity still stands.
+    pub fn wire_named(
+        &self,
+        seat: usize,
+        handle: dotaoss_proto::EntityId,
+    ) -> Option<dotaoss_proto::EntityId> {
+        let team = *self.teams.get(seat)?;
+        let order = dotaoss_proto::Order::Move {
+            target: dotaoss_proto::Target::None,
+        };
+        let (named, _) = self.handles.heard(team, Some(handle), order);
+        self.world.of_wire(named?).map(crate::game::wire_id)
+    }
+
+    fn seat_hero(&self, seat: usize) -> Option<crate::game::Entity> {
         let slot = *self.seats.get(seat)?;
         self.world
             .seats
@@ -558,22 +603,79 @@ impl LocalMatch {
             .and_then(|held| held.unit)
     }
 
-    /// The handle a seat's connection knows an entity by, once the seat was
-    /// told of it.
-    pub fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
+    #[cfg(any(test, feature = "unstable"))]
+    fn seat_handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
         self.handles.name_of(team, crate::game::wire_id(entity))
     }
 
-    /// The entity a seat's connection names by `handle`, while that name
-    /// still holds: the inverse of [`Self::handle_of`].
-    pub fn entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
+    #[cfg(any(test, feature = "unstable"))]
+    fn seat_entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         let team = *self.teams.get(seat)?;
         let order = dotaoss_proto::Order::Move {
             target: dotaoss_proto::Target::None,
         };
         let (named, _) = self.handles.heard(team, Some(handle), order);
         self.world.of_wire(named?)
+    }
+
+    /// The world, for an external unstable harness to read.
+    #[cfg(feature = "unstable")]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The world, for an external unstable harness to arrange before the next step.
+    #[cfg(feature = "unstable")]
+    pub const fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// The hero a seat plays, while it stands.
+    #[cfg(feature = "unstable")]
+    pub fn hero_of(&self, seat: usize) -> Option<Entity> {
+        self.seat_hero(seat)
+    }
+
+    /// The handle a seat's connection knows an entity by, once the seat was told of it.
+    #[cfg(feature = "unstable")]
+    pub fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
+        self.seat_handle_of(seat, entity)
+    }
+
+    /// The entity a seat's connection names by `handle`, while that name still holds.
+    #[cfg(feature = "unstable")]
+    pub fn entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
+        self.seat_entity_named(seat, handle)
+    }
+
+    #[cfg(all(test, not(feature = "unstable")))]
+    pub(crate) const fn world(&self) -> &World {
+        &self.world
+    }
+
+    #[cfg(all(test, not(feature = "unstable")))]
+    pub(crate) const fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    #[cfg(all(test, not(feature = "unstable")))]
+    pub(crate) fn hero_of(&self, seat: usize) -> Option<Entity> {
+        self.seat_hero(seat)
+    }
+
+    #[cfg(all(test, not(feature = "unstable")))]
+    pub(crate) fn handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
+        self.seat_handle_of(seat, entity)
+    }
+
+    #[cfg(all(test, not(feature = "unstable")))]
+    pub(crate) fn entity_named(
+        &self,
+        seat: usize,
+        handle: dotaoss_proto::EntityId,
+    ) -> Option<Entity> {
+        self.seat_entity_named(seat, handle)
     }
 
     /// Each seat's snapshot of the current tick with no events, as after a
@@ -1207,5 +1309,320 @@ mod tests {
                     }
                 ))
         )));
+    }
+
+    #[test]
+    fn an_arranged_world_is_told_to_every_seat_as_a_fresh_snapshot() {
+        let cfg = crate::game::tests::support::config();
+        let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+        let tick = local.tick();
+        local.world_mut().seats[0].gold = 4321;
+        let told = local.restate();
+        let ServerMsg::Snapshot { view } = &told[0][0] else {
+            panic!("a restated tick opens with the snapshot");
+        };
+        assert_eq!(view.tick, tick);
+        let gold = view
+            .players
+            .iter()
+            .find(|p| p.slot.0 == 0)
+            .and_then(|p| p.gold);
+        assert_eq!(gold, Some(4321));
+        assert!(matches!(&told[0][1], ServerMsg::Events { events, .. } if events.is_empty()));
+    }
+
+    #[test]
+    fn projected_control_bits_equal_the_authoritative_predicates_instead_of_effect_icons() {
+        use crate::game::Modifier;
+        use dotaoss_core::{Control, ModifierKind};
+        use dotaoss_proto::{EffectId, HeroId, Pick, RulePreset, TickMode};
+
+        let cfg = MatchConfig {
+            match_id: 7,
+            master_key: [7; 32],
+            stream: 1,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::SHADOW_FIEND,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::SHADOW_FIEND,
+                },
+            ],
+            map: dotaoss_core::DOTA_ID,
+            rules: dotaoss_core::rules_for(dotaoss_core::DOTA_ID, RulePreset::SoloMid),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 150,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+            starting_gold_lost: Vec::new(),
+            catalogue: dotaoss_core::Catalogue::FULL,
+            economy_events: Vec::new(),
+        };
+        let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+        let hero = local.hero_of(0).expect("hero");
+        let hero_handle = local.handle_of(0, hero).expect("handle");
+        for (control, expected) in [
+            (Control::Silence, 1u32 << 13),
+            (Control::Root, 1u32 << 14),
+            (Control::Disarm, 1u32 << 15),
+        ] {
+            local.world_mut().put_modifier(
+                hero,
+                Modifier::new(
+                    ModifierKind::Control {
+                        control,
+                        effect: EffectId::STUNNED,
+                    },
+                    None,
+                    None,
+                    Some(3),
+                ),
+            );
+            let mut last_bits = 0u32;
+            for _ in 0..4 {
+                let streams = local.step(&[&[], &[]]).expect("step");
+                let view = streams[0]
+                    .iter()
+                    .find_map(|msg| match msg {
+                        ServerMsg::Snapshot { view } => Some(view),
+                        _ => None,
+                    })
+                    .expect("snapshot");
+                let sheet = view.unit(hero_handle).expect("own hero");
+                last_bits = sheet.statuses.bits;
+                let world = local.world();
+                let predicates = [
+                    world.silenced(hero),
+                    world.rooted(hero),
+                    world.disarmed(hero),
+                ];
+                for (index, on) in predicates.into_iter().enumerate() {
+                    assert_eq!(sheet.statuses.bits & (1 << (13 + index)) != 0, on);
+                }
+            }
+            assert_eq!(last_bits & expected, 0, "expired control is cleared");
+        }
+    }
+
+    #[test]
+    fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
+        use crate::game::{ActionPhase, ActionState, wire_id};
+        use dotaoss_proto::{
+            Cheat, HeroId, Pick, RulePreset, Target, TickMode, UnitActionPhase, Vec2,
+        };
+
+        let side_of = |i: usize| if i == 0 { Team::Radiant } else { Team::Dire };
+        let at = |observer: usize, x: i32, y: i32| {
+            if observer == 0 {
+                Vec2::from_ints(x, y)
+            } else {
+                Vec2::from_ints(
+                    dotaoss_core::rules::MAP_SIZE - x - 3000,
+                    dotaoss_core::rules::MAP_SIZE - y - 3000,
+                )
+            }
+        };
+        for observer in [0usize, 1] {
+            let actor = 1 - observer;
+            let cfg = MatchConfig {
+                match_id: 7,
+                master_key: [7; 32],
+                stream: 1,
+                picks: vec![
+                    Pick {
+                        slot: SlotId(0),
+                        team: Team::Radiant,
+                        hero: HeroId::SHADOW_FIEND,
+                    },
+                    Pick {
+                        slot: SlotId(1),
+                        team: Team::Dire,
+                        hero: HeroId::SHADOW_FIEND,
+                    },
+                ],
+                map: dotaoss_core::DOTA_ID,
+                rules: dotaoss_core::rules_for(dotaoss_core::DOTA_ID, RulePreset::SoloMid),
+                mode: TickMode::Lockstep,
+                ack_timeout_ticks: 150,
+                cheats: true,
+                spawn_modifiers: Vec::new(),
+                immortal_structures: false,
+                immortal_heroes: false,
+                neutral_items: false,
+                death_limit_override: None,
+                fixed_respawn_override: None,
+                skip_fountain_linger: false,
+                starting_gold_lost: Vec::new(),
+                catalogue: dotaoss_core::Catalogue::FULL,
+                economy_events: Vec::new(),
+            };
+            let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
+            let (neutral, alternative);
+            {
+                let world = local.world_mut();
+                world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+                world.cheat(
+                    SlotId(0),
+                    None,
+                    Cheat::AllVision { on: true },
+                    &mut Vec::new(),
+                );
+                neutral = world.spawn_neutral(
+                    dotaoss_core::NeutralKind::Kobold,
+                    at(observer, 9450, 9450),
+                    0,
+                    0,
+                );
+                alternative = world.spawn_neutral(
+                    dotaoss_core::NeutralKind::Kobold,
+                    at(observer, 9500, 9500),
+                    0,
+                    0,
+                );
+                for (index, position) in [
+                    (observer, at(observer, 8000, 8000)),
+                    (actor, at(observer, 9100, 9100)),
+                ] {
+                    let hero = world.seats[index].unit.expect("hero");
+                    world.cheat(
+                        SlotId(index as u8),
+                        Some(hero),
+                        Cheat::Teleport { at: position },
+                        &mut Vec::new(),
+                    );
+                }
+            }
+            let _ = local.step(&[&[], &[]]).expect("step");
+            let neutral_handle = local.handle_of(actor, neutral).expect("actor sees neutral");
+            let seen = local.tick();
+            let stop = OutgoingOrder {
+                seq: 1,
+                unit: None,
+                order: Order::Move {
+                    target: Target::None,
+                },
+                seen,
+                queue: false,
+            };
+            let attack = OutgoingOrder {
+                seq: 1,
+                unit: None,
+                order: Order::Attack {
+                    target: Target::Unit(neutral_handle),
+                },
+                seen,
+                queue: false,
+            };
+            {
+                let world = local.world_mut();
+                world.cheat(
+                    SlotId(0),
+                    None,
+                    Cheat::AllVision { on: false },
+                    &mut Vec::new(),
+                );
+                let body = world.seats[actor].unit.expect("actor");
+                let actor_pos = world.transform.get(body).expect("actor pos").pos;
+                world.add_ground_fow_viewer(
+                    side_of(observer),
+                    actor_pos,
+                    dotaoss_core::rules::SENTRY_PLACEMENT_VISION_RADIUS,
+                    dotaoss_core::rules::SENTRY_PLACEMENT_VISION_TICKS,
+                );
+            }
+            let mut cmds: [Vec<OutgoingOrder>; 2] = [Vec::new(), Vec::new()];
+            cmds[observer].push(stop);
+            cmds[actor].push(attack);
+            let mut last_streams = local.step(&[&cmds[0], &cmds[1]]).expect("attack step");
+            let mut reached = false;
+            for _ in 0..24 {
+                let body = local.world().seats[actor].unit.expect("actor");
+                if matches!(
+                    local.world().action.get(body).map(|a| a.state),
+                    Some(ActionState::Attack {
+                        target,
+                        phase: ActionPhase::Before { .. }
+                    }) if target == neutral
+                ) {
+                    reached = true;
+                    break;
+                }
+                last_streams = local.step(&[&[], &[]]).expect("wait windup");
+            }
+            assert!(reached, "ordinary attack reaches wind-up");
+            let body = local.world().seats[actor].unit.expect("body");
+            assert!(local.world().shows(side_of(observer), body));
+            assert!(!local.world().shows(side_of(observer), neutral));
+            assert!(!local.world().shows(side_of(observer), alternative));
+            let view = last_streams[observer]
+                .iter()
+                .find_map(|msg| match msg {
+                    ServerMsg::Snapshot { view } => Some(view),
+                    _ => None,
+                })
+                .expect("observer view");
+            let attacker = view
+                .units
+                .iter()
+                .find(|u| u.hero.is_some() && u.team == side_of(actor))
+                .expect("visible enemy body")
+                .id;
+            let raw_view = local.world().view(side_of(observer));
+            assert!(raw_view.unit(wire_id(neutral)).is_none());
+            assert!(raw_view.unit(wire_id(alternative)).is_none());
+            assert!(
+                view.aggro
+                    .iter()
+                    .find(|row| row.unit == attacker)
+                    .is_none_or(|row| row.swing.is_none()),
+                "target identity stays withheld"
+            );
+            let phase = view
+                .unit(attacker)
+                .expect("attacker")
+                .action_phase
+                .expect("visible phase");
+            assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
+            assert_eq!(phase.elapsed, 0);
+
+            let before = local.world().hash();
+            let full_before = local.world().view_full();
+            let mut changed = local.clone();
+            let frame: Vec<u8> = local.restate()[observer]
+                .iter()
+                .flat_map(|m| dotaoss_proto::encode_frame_to_vec(m).expect("encode"))
+                .collect();
+            let ActionState::Attack { target, .. } = &mut changed
+                .world_mut()
+                .action
+                .get_mut(body)
+                .expect("action")
+                .state
+            else {
+                panic!("attack");
+            };
+            *target = alternative;
+            assert_ne!(changed.world().hash(), before);
+            assert_ne!(changed.world().view_full(), full_before);
+            let after: Vec<u8> = changed.restate()[observer]
+                .iter()
+                .flat_map(|m| dotaoss_proto::encode_frame_to_vec(m).expect("encode"))
+                .collect();
+            assert_eq!(
+                frame, after,
+                "complete observer snapshot stream must stay identical"
+            );
+        }
     }
 }

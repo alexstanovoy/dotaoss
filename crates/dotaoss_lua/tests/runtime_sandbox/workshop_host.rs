@@ -740,7 +740,7 @@ fn all_pick_accepts_a_pick_ninety_seconds_into_hero_selection() {
     "#,
         )],
     );
-    let server = dotaoss_server::local::LocalLobby::new(
+    let server = dotaoss_world::local::LocalLobby::new(
         dotaoss_core::DOTA_ID,
         RulePreset::Default,
         71,

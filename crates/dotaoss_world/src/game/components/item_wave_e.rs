@@ -54,6 +54,10 @@ pub enum MeteorPayload {
         impact_hp_pct: i32,
     },
     #[state_hash(tag = 1)]
+    #[allow(
+        dead_code,
+        reason = "legacy StateHash tag 1 retained for Specimen coverage"
+    )]
     Starfall { target: Entity, damage: i32 },
 }
 

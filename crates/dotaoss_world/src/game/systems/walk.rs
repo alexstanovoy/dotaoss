@@ -1448,7 +1448,6 @@ impl World {
                 .stats
                 .get(leg.entity)
                 .map_or(0, |stats| stats.turn_rate),
-            now: self.tick,
         };
         let _search_profile = self.scope(Phase::LocalSearch);
         plan_local_into(&ob, &ask, scratch, steps)

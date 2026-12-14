@@ -67,19 +67,6 @@ pub(crate) fn seat_orders_into(
     handles.tell_orders(team, tick, out);
 }
 
-/// The orders of one seat taken on a tick, in the names of the side shown
-/// them.
-pub fn seat_orders(
-    taken: &[SlotOrder],
-    seat: SlotId,
-    (handles, team): (&mut Handles, Team),
-    tick: u32,
-) -> Vec<SlotOrder> {
-    let mut told = Vec::new();
-    seat_orders_into(taken, seat, (handles, team), tick, &mut told);
-    told
-}
-
 /// All orders of a side's seats taken on a tick, written into `out` in that side's names.
 pub(crate) fn side_orders_into(
     taken: &[SlotOrder],
@@ -219,6 +206,7 @@ pub(crate) fn visible_events_into(
 /// The kinds of the events a side may see, clamped to [`dotaoss_proto::limits::MAX_EVENTS_PER_BATCH`].
 /// No side sees all of them; a dealer the side does not see is told as nobody (or drops an unseen
 /// `AbilityCast`), and a death's gold is told only to the side that earned it unless a hero fell.
+#[cfg(test)]
 pub fn visible_events(events: &[Event], viewing: Option<Team>) -> Vec<EventKind> {
     let mut told = Vec::new();
     visible_events_into(events, viewing, &mut told);

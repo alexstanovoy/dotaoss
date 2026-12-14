@@ -10,16 +10,19 @@
 #[doc(hidden)]
 pub mod bench_support;
 pub mod chat;
-pub mod engine;
-pub mod game;
+pub(crate) mod engine;
+pub(crate) mod game;
 pub mod lobby;
 pub mod local;
 pub mod profile;
 mod session;
 
+pub use crate::game::perspective::clamp_event_batch;
 pub use crate::game::{
-    EconomyEvent, EconomyEventError, HeroVisionAudit, MatchConfig, MatchConfigError, MatchSecrets,
-    OrderDelay, OrderDelayError, RefusedOrder, SpawnModifier, SpawnModifierError,
+    Command, EconomyEvent, EconomyEventError, Event, EventVisibility, HeroVisionAudit,
+    MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets, ModifierDuration,
+    OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
+    SpawnSelector, SpawnTarget, check_match_rules, check_order_delays, tree_positions,
 };
 pub use session::{
     DraftSetup, HostFact, Match, MatchCommand, MatchSetup, NoSuchSeat, Outcome, Phase,

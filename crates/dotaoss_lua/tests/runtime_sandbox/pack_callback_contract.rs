@@ -12,7 +12,7 @@ fn host() -> LuaTeam {
     LuaTeam::new_measured(Team::Radiant, &seats, limits, keys, true).unwrap()
 }
 fn advance(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [dotaoss_client::ClientSession],
     orders: &[IssuedOrder],
 ) {

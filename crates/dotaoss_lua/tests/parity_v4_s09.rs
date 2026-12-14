@@ -8,21 +8,14 @@ use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Kit, Order, SlotId, Target, Team
 
 #[test]
 fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(
-            SlotId(0),
-            None,
-            Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-    }
-    let streams = local.step(&[&[], &[]]).expect("share vision");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::AllVision { on: true }],
+    );
 
     // Dire Shadow Fiend learns and casts Shadowraze (slot 0) onto cooldown.
     support::step_issued(

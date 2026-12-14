@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use dotaoss_client::{Link, Transport, join, play};
 use dotaoss_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
-use dotaoss_server::game::OrderDelay;
+use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 use dotaoss_server::lobby::ReservedSeat;
 

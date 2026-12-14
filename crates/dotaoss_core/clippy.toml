@@ -1,6 +1,8 @@
-# Iteration order of std's hash collections is seeded per process: nothing in
-# the rules may depend on it.
+# Iteration order of std's hash collections is seeded per process, and rules must
+# never depend on wall-clock time.
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a sorted Vec or an array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a sorted Vec or a bit set" },
+    { path = "std::time::Instant", reason = "rules must not depend on wall-clock time" },
+    { path = "std::time::SystemTime", reason = "rules must not depend on wall-clock time" },
 ]

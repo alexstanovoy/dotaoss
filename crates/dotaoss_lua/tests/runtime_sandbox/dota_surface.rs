@@ -302,8 +302,7 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let setup: Vec<_> = [
         Order::Buy {
             item: ItemId::TANGO,
@@ -399,8 +398,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let buy = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Buy {
@@ -430,7 +428,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
             bot:ActionImmediate_SellItem(bot:GetItemInSlot(0))
          end",
     );
-    let send_sell = |local: &mut dotaoss_server::local::LocalMatch,
+    let send_sell = |local: &mut dotaoss_world::local::LocalMatch,
                      sessions: &mut [dotaoss_client::ClientSession],
                      lua: &mut dotaoss_lua::LuaTeam| {
         let turn = lua.think(&sessions[0]).expect("sell think");
@@ -462,7 +460,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
         "away from shop must not mark for sell"
     );
 
-    let fountain = dotaoss_core::fountain_pos(local.world().map, Team::Radiant);
+    let fountain = dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant);
     let home = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {

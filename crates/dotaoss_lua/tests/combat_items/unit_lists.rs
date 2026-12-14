@@ -2,8 +2,11 @@ use crate::support;
 
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{LuaTeam, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, UnitKind, Vec2};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_proto::{
+    Cheat, CreepTier, DemoUnit, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind,
+    Vec2,
+};
+use dotaoss_world::local::LocalMatch;
 
 fn assert_script_ran(turn: &dotaoss_lua::TeamTurn, x: i32, y: i32) {
     support::assert_move_order(turn, 0, x, y);
@@ -44,8 +47,14 @@ fn sees_enemy(session: &ClientSession) -> bool {
 #[test]
 fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both_sides() {
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        local.world_mut().creeps_halted = true;
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::CreepSpawning { on: false }],
+        );
         let slot = SlotId(index as u8);
         let mut lua = team(side, slot);
         lua.add_script(slot, ScriptKind::Takeover, "visible_lists", br#"
@@ -149,55 +158,88 @@ fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both
 #[test]
 fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
     use dotaoss_core::NeutralKind;
-    use dotaoss_core::{FILLER, MELEE_CREEP, OBSERVER_WARD, SENTRY_WARD};
-    use dotaoss_server::game::Place;
 
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let position = sessions[0].own_hero().expect("hero").pos;
-    {
-        let world = local.world_mut();
-        world.spawn_creep(
-            &MELEE_CREEP,
-            Team::Radiant,
-            position,
-            dotaoss_core::rules::LANE_MID,
-            0,
-        );
-        world.spawn_creep(
-            &MELEE_CREEP,
-            Team::Dire,
-            position + Vec2::from_ints(100, 0),
-            dotaoss_core::rules::LANE_MID,
-            0,
-        );
-        world.spawn_neutral(
-            NeutralKind::Kobold,
-            position + Vec2::from_ints(200, 0),
-            0,
-            0,
-        );
-        world.spawn_ward(
-            &OBSERVER_WARD,
-            (Team::Radiant, position + Vec2::from_ints(0, 100)),
-            300,
-            (None, None),
-        );
-        world.spawn_ward(
-            &SENTRY_WARD,
-            (Team::Dire, position + Vec2::from_ints(100, 100)),
-            300,
-            (None, None),
-        );
-        world.spawn_building(
-            &FILLER,
-            Team::Dire,
-            position + Vec2::from_ints(200, 100),
-            Place::Filler,
-        );
-    }
-    let streams = local.step(&[&[], &[]]).expect("project units");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    let position = support::OPEN_MID;
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::CreepSpawning { on: false },
+            Cheat::AllVision { on: true },
+            Cheat::Teleport { at: position },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: CreepTier::Normal,
+                },
+                team: Team::Radiant,
+                at: position + Vec2::from_ints(100, 0),
+            },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: CreepTier::Normal,
+                },
+                team: Team::Dire,
+                at: position + Vec2::from_ints(200, 0),
+            },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::Neutral {
+                    id: NeutralKind::Kobold.id(),
+                },
+                team: Team::Neutral,
+                at: position + Vec2::from_ints(300, 0),
+            },
+            Cheat::Item {
+                item: ItemId::SENTRY_WARD,
+            },
+        ],
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[
+            Cheat::Teleport {
+                at: position + Vec2::from_ints(-100, 100),
+            },
+            Cheat::Item {
+                item: ItemId::SENTRY_WARD,
+            },
+        ],
+    );
+    // Both teams place a Sentry Ward within true-sight range of each other so Radiant sees
+    // exactly 1 allied ward and 1 enemy Sentry Ward (while AllVision reveals Dire's base fillers).
+    let rad_place = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(position + Vec2::from_ints(0, 100)),
+        }),
+    );
+    let dire_place = support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(position + Vec2::from_ints(100, 100)),
+        }),
+    );
+    support::step_accepted(&mut local, &mut sessions, &[&[rad_place], &[dire_place]]);
+    for _ in 0..20 {
+        let units = &sessions[0].current().expect("view").units;
+        if units
+            .iter()
+            .any(|u| u.kind == UnitKind::WardSentry && u.team == Team::Radiant)
+            && units
+                .iter()
+                .any(|u| u.kind == UnitKind::WardSentry && u.team == Team::Dire)
+        {
+            break;
+        }
+        support::advance_sessions(&mut local, &mut sessions, 1);
     }
     assert!(
         sessions[0]

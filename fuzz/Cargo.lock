@@ -250,6 +250,7 @@ dependencies = [
  "dotaoss_replay",
  "dotaoss_server",
  "dotaoss_wire",
+ "dotaoss_world",
  "libfuzzer-sys",
  "serde",
 ]
@@ -279,14 +280,13 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "dotaoss_core",
- "dotaoss_derive",
  "dotaoss_proto",
  "dotaoss_replay",
  "dotaoss_wire",
+ "dotaoss_world",
  "futures-util",
  "getrandom 0.4.3",
  "rand_chacha",
- "rustc-hash",
  "rustix",
  "rustls",
  "signal-hook",
@@ -308,6 +308,17 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "dotaoss_world"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "rand_chacha",
+ "rustc-hash",
 ]
 
 [[package]]

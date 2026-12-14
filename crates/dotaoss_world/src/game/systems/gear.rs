@@ -452,51 +452,6 @@ pub fn hero_kit(hero: HeroId) -> AbilityBook {
 }
 
 /// What a whole inventory adds.
-///
-/// Only what sits in the inventory proper counts; what is in the backpack is
-/// carried inert, and so is a muted stack. Of the boots carried only the
-/// fastest counts, and of the laces only the fastest, the two added up. A
-/// `ranged` carrier wears what an item adds to one.
-pub fn carried_bonus(inventory: &Inventory, ranged: bool) -> Carried {
-    carried_bonus_for(inventory, ranged, false)
-}
-
-/// Illusions keep breakable passives dormant.
-pub fn carried_bonus_for(inventory: &Inventory, ranged: bool, illusion: bool) -> Carried {
-    carried_bonus_for_holder(inventory, ranged, illusion, None)
-}
-
-/// Carried item stats for a holder slot, skipping muted original Rapiers.
-pub fn carried_bonus_for_holder(
-    inventory: &Inventory,
-    ranged: bool,
-    illusion: bool,
-    holder: Option<SlotId>,
-) -> Carried {
-    carried_bonus_for_holder_neutral(inventory, ranged, illusion, holder, false)
-}
-
-/// Carried item stats including neutral-slot modifiers (Stonefeather Satchel toggle,
-/// Enchanter's Bauble enchantment amplification, and Divine Regalia broken state).
-pub(crate) fn carried_bonus_for_holder_neutral(
-    inventory: &Inventory,
-    ranged: bool,
-    illusion: bool,
-    holder: Option<SlotId>,
-    regalia_broken: bool,
-) -> Carried {
-    carried_bonus_with_inventory_potency(
-        inventory,
-        !ranged,
-        ranged,
-        illusion,
-        holder,
-        regalia_broken,
-        0,
-        |_| {},
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn carried_bonus_with_inventory_potency(
     inventory: &Inventory,

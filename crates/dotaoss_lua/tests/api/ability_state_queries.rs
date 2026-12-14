@@ -5,22 +5,17 @@ use dotaoss_proto::{Cheat, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
 
 #[test]
 fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_removal() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    for slot in [SlotId(0), SlotId(1)] {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(
-            slot,
-            None,
-            Cheat::Item {
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    for index in 0..2 {
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            index,
+            &[Cheat::Item {
                 item: ItemId::TANGO,
-            },
-            &mut Vec::new(),
+            }],
         );
-    }
-    let streams = local.step(&[&[], &[]]).expect("received items");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
     }
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
@@ -142,31 +137,27 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
 fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visible() {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::ItemSlot;
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        for slot in [SlotId(0), SlotId(1)] {
-            world.cheat(
-                slot,
-                None,
-                Cheat::Item {
-                    item: ItemId::PHASE_BOOTS,
-                },
-                &mut Vec::new(),
-            );
-        }
-        world.cheat(
-            SlotId(0),
-            None,
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::Item {
+                item: ItemId::PHASE_BOOTS,
+            },
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-    }
-    let streams = local.step(&[&[], &[]]).expect("items and shared vision");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
+        ],
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[Cheat::Item {
+            item: ItemId::PHASE_BOOTS,
+        }],
+    );
     let order = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Use {
@@ -288,13 +279,12 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
     let (mut local, mut sessions) = support::local_for_heroes_with_cheats(&heroes);
     let seat = SlotId(0);
     let ability = AbilityId::FIRE_REMNANT;
-    local
-        .world_mut()
-        .cheat(seat, None, Cheat::Levels { count: 5 }, &mut Vec::new());
-    local
-        .world_mut()
-        .cheat(seat, None, Cheat::AllVision { on: true }, &mut Vec::new());
-    support::advance_sessions(&mut local, &mut sessions, 1);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Levels { count: 5 }, Cheat::AllVision { on: true }],
+    );
     let hero = sessions[0].own_hero().unwrap();
     let slot = AbilitySlot(
         hero.abilities
@@ -302,8 +292,9 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
             .position(|row| row.id == ability)
             .unwrap() as u8,
     );
-    let target = Target::Pos(hero.pos + Vec2::from_ints(300, 0));
-    support::face_toward(&mut local, 0, hero.pos + Vec2::from_ints(300, 0));
+    let aim = hero.pos + Vec2::from_ints(300, 0);
+    let target = Target::Pos(aim);
+    support::face_toward(&mut local, &mut sessions, 0, aim);
     support::step_issued(
         &mut local,
         &mut sessions,

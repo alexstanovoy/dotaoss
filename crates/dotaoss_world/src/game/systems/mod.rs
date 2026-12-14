@@ -1,7 +1,6 @@
 mod abaddon;
 mod ability_charges;
 mod abyssal_underlord;
-pub use ability_charges::AbilityCharges;
 #[cfg(test)]
 pub(crate) use rubick_curiosity::curiosity_bonuses;
 mod actions;
@@ -40,6 +39,7 @@ mod chen;
 mod clinkz;
 mod control;
 mod demo;
+#[cfg(test)]
 pub use control::{Reach, order_reach};
 mod courier;
 mod crystal_maiden;
@@ -257,15 +257,12 @@ pub use hoodwink::*;
 pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub(crate) use invoker::lay_out_invoked_spells;
 #[cfg(test)]
+pub use item_runtime::MAX_DUST_ZONES;
+#[cfg(test)]
 pub(crate) use item_runtime::PathingCapState;
 pub(crate) use item_runtime::SmokeScratch;
-pub use item_runtime::neutral::{
-    MAX_FALLEN_SKIES, MAX_PENDULUMS, MAX_SPELLSLINGERS, NeutralItemsState,
-};
-pub use item_runtime::{
-    DustZone, GroundDistiller, ItemWaveCState, ItemWaveDState, MAX_DUST_ZONES, MAX_SMOKE_SPREADS,
-    SmokeSpread,
-};
+pub use item_runtime::neutral::NeutralItemsState;
+pub use item_runtime::{ItemWaveCState, ItemWaveDState};
 pub use juggernaut::*;
 pub use keeper_of_the_light::*;
 pub(crate) use kez::{discipline_stats, lay_out_disciplines, ravens_veil_blind_stats};
@@ -302,7 +299,6 @@ pub use shadow_demon::ShadowDemonState;
 pub use shredder::*;
 pub use spawn::*;
 pub use spectre::*;
-pub use spell_block::BlockActivation;
 pub(crate) use stats::StatCurve;
 pub use stats::*;
 pub use storm_spirit::*;
@@ -313,10 +309,11 @@ pub use templar_assassin::*;
 pub use terrorblade::TerrorbladeState;
 pub use tinker::{TinkerState, WarpFlare};
 pub use tiny::*;
-pub use tormentor::{AlleviationZone, TormentorState};
-pub use treant::{LivingArmorBlock, TreantState};
+#[cfg(test)]
+pub use tormentor::AlleviationZone;
+pub use tormentor::TormentorState;
+pub use treant::TreantState;
 pub use troll_warlord::*;
-pub use ursa::EarthshockChargeTable;
 pub use visibility::*;
 pub use void_spirit::VoidSpiritState;
 pub use weaver::WeaverState;

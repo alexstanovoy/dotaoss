@@ -10,7 +10,7 @@ use dotaoss_proto::{
     HeroId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, decode_payload,
     encode_frame_to_vec,
 };
-use dotaoss_server::game::{Command, DelayLine, MatchConfig, OrderDelay, World};
+use dotaoss_world::{Match, MatchCommand, MatchConfig, OrderDelay, Side};
 use std::sync::{Mutex, OnceLock};
 
 use libfuzzer_sys::fuzz_target;
@@ -67,21 +67,23 @@ fn config(knobs: u8) -> MatchConfig {
     }
 }
 
-/// The match at tick zero for the knobs that shape it, built once: building
+/// The match at tick zero for the knobs and delay that shape it, built once: building
 /// takes far longer than an input runs.
-fn fresh(cfg: &MatchConfig, knobs: u8) -> World {
-    static WORLDS: OnceLock<Mutex<Vec<Option<World>>>> = OnceLock::new();
-    let worlds = WORLDS.get_or_init(|| Mutex::new(vec![None; 16]));
-    let mut worlds = worlds.lock().expect("one fuzzing thread");
-    worlds[usize::from(knobs)]
-        .get_or_insert_with(|| World::for_match(cfg, cfg.rng()))
-        .clone()
+fn fresh(cfg: &MatchConfig, key: usize, delay: OrderDelay) -> Option<Match> {
+    static MATCHES: OnceLock<Mutex<Vec<Option<Match>>>> = OnceLock::new();
+    let matches = MATCHES.get_or_init(|| Mutex::new(vec![None; 128]));
+    let mut matches = matches.lock().expect("one fuzzing thread");
+    if let Some(existing) = &matches[key] {
+        return Some(existing.clone());
+    }
+    let created = Match::from_config(cfg, &[delay], dotaoss_world::chat::SeatChat::Off).ok()?;
+    matches[key] = Some(created.clone());
+    Some(created)
 }
 
-fn publish(world: &World, line: &DelayLine) {
-    for team in [Team::Radiant, Team::Dire] {
-        let mut view = world.view(team);
-        view.order_delays = line.views(Some(team));
+fn publish(game: &mut Match) {
+    for side in [Side::Radiant, Side::Dire] {
+        let view = game.side(side).view.clone();
         encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("a view encodes");
     }
 }
@@ -92,16 +94,15 @@ fuzz_target!(|data: &[u8]| {
     };
     let shaped = shape(knobs);
     let cfg = config(shaped);
-    let mut world = fresh(&cfg, shaped);
     let delay = OrderDelay {
         base: u32::from(knobs >> 6),
         jitter: u32::from((knobs >> 3) & 1),
     };
-    let Ok(mut line) = DelayLine::new(&cfg, &[delay]) else {
+    let cache_key = usize::from(shaped) | (usize::from(knobs >> 6) << 4) | (usize::from((knobs >> 3) & 1) << 6);
+    let Some(mut game) = fresh(&cfg, cache_key, delay) else {
         return;
     };
     let mut seq = 0u32;
-    let mut refused = Vec::new();
     for (at, frame) in dotaoss_fuzz::frames(rest).enumerate() {
         let Ok(ReplayRecord::Orders { tick, orders }) = decode_payload::<ReplayRecord>(frame)
         else {
@@ -109,30 +110,31 @@ fuzz_target!(|data: &[u8]| {
         };
         for given in orders {
             seq = seq.wrapping_add(1);
-            let seen = Some(tick.min(world.tick));
-            let cmd = Command {
-                slot: given.slot,
-                unit: given.unit,
-                order: given.order,
-                queue: given.queue,
+            let seen = Some(dotaoss_proto::Tick::new(tick.min(game.tick().index())));
+            let _ = game.submit(
+                given.slot,
                 seq,
-            };
-            let _ = line.give(&world, cmd, seen);
+                seen,
+                MatchCommand::Unit {
+                    unit: given.unit,
+                    order: given.order,
+                    queue: given.queue,
+                },
+            );
         }
         let ticks = tick
-            .saturating_sub(world.tick)
+            .saturating_sub(game.tick().index())
             .clamp(1, MAX_TICKS_PER_RECORD);
         for _ in 0..ticks {
-            let _ = line.advance(&mut world, &mut refused);
-            refused.clear();
-            if world.victor().is_some() || world.tick >= MAX_TICKS {
-                publish(&world, &line);
+            let _ = game.step();
+            if game.outcome().is_some() || game.tick().index() >= MAX_TICKS {
+                publish(&mut game);
                 return;
             }
         }
         if at % 4 == 0 {
-            publish(&world, &line);
+            publish(&mut game);
         }
     }
-    publish(&world, &line);
+    publish(&mut game);
 });

@@ -6,7 +6,7 @@
 //! running it over a complete replay afterwards writes the same bytes. A capped replay yields
 //! only prefix metadata; the server can retain full-match metadata separately. It is read-only on the match.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use dotaoss_proto::{
     EntityId, EventKind, MatchInfo, MatchStats, PlayerView, ReplayRecord, ServerMsg, SlotId, Team,
@@ -56,17 +56,17 @@ pub struct Recorder {
     seats: Vec<Held>,
     tallies: Vec<Tally>,
     /// Every real seat hero body seen, with the seat that drove it (an index into `seats`).
-    bodies: HashMap<EntityId, usize>,
+    bodies: BTreeMap<EntityId, usize>,
     /// Every unit controlled by a seat (hero body, illusion, summon, clone, ward, bear, courier).
-    owners: HashMap<EntityId, usize>,
+    owners: BTreeMap<EntityId, usize>,
     /// Every non-illusion hero seen on the map (seat hero or spawned hero), with its side: what
     /// damage to a hero is counted against.
-    heroes: HashMap<EntityId, Team>,
+    heroes: BTreeMap<EntityId, Team>,
     /// Every body Source counts as a hero when it is healed (hero bodies, illusions and clones
     /// included, and the Spirit Bear): what a restoration counts as healing when it lands on one.
-    healable: HashSet<EntityId>,
+    healable: BTreeSet<EntityId>,
     /// The buildings seen on the map, with their kind and side.
-    structures: HashMap<EntityId, (UnitKind, Team)>,
+    structures: BTreeMap<EntityId, (UnitKind, Team)>,
     structure_records: u32,
     recorded_leaves: [bool; dotaoss_proto::limits::MAX_SEATS],
     recorded_names: [bool; dotaoss_proto::limits::MAX_SEATS],
@@ -87,11 +87,11 @@ impl Default for Recorder {
             out: Writer::default(),
             seats: Vec::new(),
             tallies: Vec::new(),
-            bodies: HashMap::new(),
-            owners: HashMap::new(),
-            heroes: HashMap::new(),
-            healable: HashSet::new(),
-            structures: HashMap::new(),
+            bodies: BTreeMap::new(),
+            owners: BTreeMap::new(),
+            heroes: BTreeMap::new(),
+            healable: BTreeSet::new(),
+            structures: BTreeMap::new(),
             structure_records: 0,
             recorded_leaves: [false; dotaoss_proto::limits::MAX_SEATS],
             recorded_names: [false; dotaoss_proto::limits::MAX_SEATS],

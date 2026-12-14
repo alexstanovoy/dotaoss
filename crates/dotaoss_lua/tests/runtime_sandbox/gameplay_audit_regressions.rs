@@ -10,7 +10,7 @@ use dotaoss_proto::{
 const KEYS: Keys = support::DEFAULT_KEYS;
 
 fn step_all(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [dotaoss_client::ClientSession],
     orders: &[&[dotaoss_proto::OutgoingOrder]],
 ) {
@@ -32,22 +32,25 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         y: Fixed { raw: 869_189_860 }, // 13262.784744262695
     };
     let ward_world = Vec2::from_ints(6401, 12781); // Lua (-2815, 3565)
-    {
-        let world = local.world_mut();
-        let dire = world.seats[1].unit.expect("dire hero");
-        world.transform.get_mut(dire).expect("pos").pos = start;
-        world.forget_walk(dire);
-        world.cheat(
-            SlotId(1),
-            None,
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[
+            Cheat::Teleport { at: start },
             Cheat::Item {
                 item: ItemId::OBSERVER_WARD,
             },
-            &mut Vec::new(),
-        );
-        world.settle();
-    }
-    step_all(&mut local, &mut sessions, &[&[], &[]]);
+        ],
+    );
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        1,
+        &[IssuedOrder::hero(Order::Move {
+            target: Target::None,
+        })],
+    );
 
     // Standing tree at DIRE_T1TOPFALL must report IsLocationPassable == false.
     let mut dire_lua = support::default_team(Team::Dire, SlotId(1), HeroId::SHADOW_FIEND);
@@ -124,12 +127,44 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         !nearby_trees.is_empty(),
         "expected standing map tree at DIRE_T1TOPFALL"
     );
-    {
-        let world = local.world_mut();
-        let dire = world.seats[1].unit.expect("dire hero");
-        for idx in nearby_trees {
-            world.fell_tree(dotaoss_server::game::Tree::Rooted(idx), dire);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[
+            Cheat::Wtf { on: true },
+            Cheat::Item {
+                item: ItemId::QUELLING_BLADE,
+            },
+        ],
+    );
+    let qb_slot = sessions[1]
+        .own_hero()
+        .expect("dire hero")
+        .items
+        .iter()
+        .position(|it| it.is_some_and(|i| i.id == ItemId::QUELLING_BLADE))
+        .expect("quelling blade slot");
+    let tree_positions: Vec<(usize, Vec2)> = nearby_trees
+        .into_iter()
+        .map(|idx| (idx, sessions[1].statics().trees()[idx]))
+        .collect();
+    for (idx, pos) in tree_positions {
+        let chop = IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(qb_slot as u8),
+            target: Target::Pos(pos),
+        });
+        support::step_issued(&mut local, &mut sessions, 1, &[chop]);
+        for _ in 0..30 {
+            if local.full_view().felled_trees.contains(&(idx as u32)) {
+                break;
+            }
+            step_all(&mut local, &mut sessions, &[&[], &[]]);
         }
+        assert!(
+            local.full_view().felled_trees.contains(&(idx as u32)),
+            "felled tree {idx}"
+        );
     }
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
@@ -175,7 +210,7 @@ fn location_passability_applies_base_blockers_only_to_the_opposing_team() {
     use std::fmt::Write;
 
     let heroes = [(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::VIPER)];
-    let (local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (_local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
     let sessions = support::sessions(opening, &[HeroId::LINA, HeroId::VIPER]);
     for (slot, (team, hero)) in heroes.into_iter().enumerate() {
         let mut source = String::from("function Think()\n");
@@ -184,10 +219,9 @@ fn location_passability_applies_base_blockers_only_to_the_opposing_team() {
                 .bodies()
                 .map(|(point, _)| Vec2::from_ints(point.x.to_int(), point.y.to_int()))
                 .find(|&point| {
-                    local
-                        .world()
-                        .clearance
-                        .point_clear(point, Fixed::from_int(2))
+                    dotaoss_core::map::Terrain::of(DOTA_ID)
+                        .expect("dota terrain")
+                        .walkable(point)
                 })
                 .expect("a field body over clear ground");
             writeln!(
@@ -272,7 +306,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         (Team::Dire, HeroId::AXE),
         (Team::Dire, HeroId::VIPER),
     ];
-    let config = dotaoss_server::game::MatchConfig {
+    let config = dotaoss_world::MatchConfig {
         match_id: 42,
         master_key: [9; 32],
         stream: 1,
@@ -302,46 +336,40 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         economy_events: Vec::new(),
     };
     let (mut local, opening) =
-        dotaoss_server::local::LocalMatch::new(&config, &[dotaoss_server::game::OrderDelay::NONE])
+        dotaoss_world::local::LocalMatch::new(&config, &[dotaoss_world::OrderDelay::NONE])
             .expect("match");
     let hero_ids: Vec<_> = heroes.iter().map(|&(_, h)| h).collect();
     let mut sessions = support::sessions(opening, &hero_ids);
 
     let secret_shop = dotaoss_core::map_of(DOTA_ID).secret_shops[0].pos;
     let summon_pos = support::OPEN_MID;
-    {
-        let world = local.world_mut();
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
+    let tree_pos = summon_pos + Vec2::from_ints(80, 0);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        world.cheat(
-            SlotId(0),
-            None,
             Cheat::Gold { amount: 5000 },
-            &mut Vec::new(),
-        );
-        // Move seat 0's hero away from shops and put seat 0's courier inside the secret shop.
-        let hero0 = world.seats[0].unit.expect("hero0");
-        world.transform.get_mut(hero0).expect("pos").pos = summon_pos;
-        world.forget_walk(hero0);
-        let courier0 = world.seats[0].courier.expect("courier0");
-        world.transform.get_mut(courier0).expect("pos").pos = secret_shop;
-        world.forget_walk(courier0);
-        // Spawn an owned summon for seat 0 to test negative summon rejection.
-        let _ = world.spawn_timed_summon(
-            hero0,
-            AbilityId::FORCE_OF_NATURE,
-            &dotaoss_core::NECRONOMICON_WARRIOR,
-            summon_pos + Vec2::from_ints(80, 0),
-            600,
-            None,
-            8,
-        );
-        world.settle();
+            Cheat::Teleport { at: summon_pos },
+            Cheat::LearnAbility { slot: 2 },
+            Cheat::PlantTree { at: tree_pos },
+        ],
+    );
+    support::teleport_courier(&mut local, &mut sessions, 0, secret_shop);
+    let cast_treants = IssuedOrder::hero(Order::Cast {
+        slot: AbilitySlot(2),
+        target: Target::Pos(tree_pos),
+    });
+    support::step_issued(&mut local, &mut sessions, 0, &[cast_treants]);
+    for _ in 0..30 {
+        if sessions[0].current().expect("view").units.iter().any(|u| {
+            u.owner == Some(SlotId(0)) && u.kind != UnitKind::Hero && u.kind != UnitKind::Courier
+        }) {
+            break;
+        }
+        step_all(&mut local, &mut sessions, &[&[], &[], &[], &[]]);
     }
     step_all(&mut local, &mut sessions, &[&[], &[], &[], &[]]);
 
@@ -613,25 +641,19 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
         &[(Team::Radiant, HeroId::PUDGE), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
-            Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        let pudge = world.seats[0].unit.expect("pudge");
-        let axe = world.seats[1].unit.expect("axe");
-        world.transform.get_mut(pudge).expect("pos").pos = support::OPEN_MID;
-        world.transform.get_mut(axe).expect("pos").pos =
-            support::OPEN_MID + Vec2::from_ints(500, 0);
-        world.forget_walk(pudge);
-        world.forget_walk(axe);
-        world.settle();
-    }
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::StartGame, Cheat::AllVision { on: true }],
+    );
+    support::teleport(&mut local, &mut sessions, 0, support::OPEN_MID);
+    support::teleport(
+        &mut local,
+        &mut sessions,
+        1,
+        support::OPEN_MID + Vec2::from_ints(500, 0),
+    );
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
     // Learn Meat Hook (slot 0) and cast it toward Axe.
@@ -741,7 +763,7 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
 /// neutrals, towers, wards, Roshan, and summons (PHA last-hit predictor regression).
 #[test]
 fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
-    let config = dotaoss_server::game::MatchConfig {
+    let config = dotaoss_world::MatchConfig {
         match_id: 7,
         master_key: [7; 32],
         stream: 1,
@@ -749,7 +771,7 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
             dotaoss_proto::Pick {
                 slot: SlotId(0),
                 team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
+                hero: HeroId::FURION,
             },
             dotaoss_proto::Pick {
                 slot: SlotId(1),
@@ -774,55 +796,95 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
         economy_events: Vec::new(),
     };
     let (mut local, opening) =
-        dotaoss_server::local::LocalMatch::new(&config, &[dotaoss_server::game::OrderDelay::NONE])
+        dotaoss_world::local::LocalMatch::new(&config, &[dotaoss_world::OrderDelay::NONE])
             .expect("match");
-    let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND, HeroId::LINA]);
-    {
-        let world = local.world_mut();
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
+    let mut sessions = support::sessions(opening, &[HeroId::FURION, HeroId::LINA]);
+    let base = support::OPEN_MID;
+    let tree_pos = base + Vec2::from_ints(120, 0);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        let hero = world.seats[0].unit.expect("hero");
-        let base = support::OPEN_MID;
-        world.transform.get_mut(hero).expect("pos").pos = base;
-        world.forget_walk(hero);
-        let _ = world.spawn_timed_summon(
-            hero,
-            AbilityId::FORCE_OF_NATURE,
-            &dotaoss_core::NECRONOMICON_WARRIOR,
-            base + Vec2::from_ints(120, 0),
-            600,
-            None,
-            8,
-        );
-        let _ = world.spawn_ward(
-            &dotaoss_core::OBSERVER_WARD,
-            (Team::Radiant, base + Vec2::from_ints(0, 120)),
-            600,
-            (Some(hero), None),
-        );
-        let _ = world.spawn_creep(
-            &dotaoss_core::MELEE_CREEP,
-            Team::Dire,
-            base + Vec2::from_ints(200, 0),
-            dotaoss_core::rules::LANE_MID,
-            0,
-        );
-        let _ = world.spawn_neutral(
-            dotaoss_core::NeutralKind::Roshan,
-            base + Vec2::from_ints(-180, 0),
-            0,
-            0,
-        );
-        world.settle();
+            Cheat::Teleport { at: base },
+            Cheat::LearnAbility { slot: 2 },
+            Cheat::PlantTree { at: tree_pos },
+            Cheat::Item {
+                item: ItemId::OBSERVER_WARD,
+            },
+            Cheat::SpawnUnit {
+                unit: dotaoss_proto::DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: dotaoss_proto::CreepTier::Normal,
+                },
+                team: Team::Dire,
+                at: base + Vec2::from_ints(200, 0),
+            },
+            Cheat::SpawnUnit {
+                unit: dotaoss_proto::DemoUnit::Neutral {
+                    id: dotaoss_core::NeutralKind::Roshan.id(),
+                },
+                team: Team::Neutral,
+                at: base + Vec2::from_ints(-180, 0),
+            },
+        ],
+    );
+    let ward_slot = sessions[0]
+        .own_hero()
+        .expect("hero")
+        .items
+        .iter()
+        .position(|it| it.is_some_and(|i| i.id == ItemId::OBSERVER_WARD))
+        .expect("ward slot");
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        0,
+        &[IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(ward_slot as u8),
+            target: Target::Pos(base + Vec2::from_ints(0, 120)),
+        })],
+    );
+    for _ in 0..20 {
+        if sessions[0]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::Ward)
+        {
+            break;
+        }
+        support::advance_sessions(&mut local, &mut sessions, 1);
+    }
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        0,
+        &[IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot(2),
+            target: Target::Pos(tree_pos),
+        })],
+    );
+    for _ in 0..30 {
+        let view = sessions[0].current().expect("view");
+        let has_summon = view.units.iter().any(|u| {
+            u.owner == Some(SlotId(0))
+                && u.kind != UnitKind::Hero
+                && u.kind != UnitKind::Courier
+                && u.kind != UnitKind::Ward
+        });
+        let has_ward = view.units.iter().any(|u| u.kind == UnitKind::Ward);
+        if has_summon && has_ward {
+            break;
+        }
+        step_all(&mut local, &mut sessions, &[&[], &[]]);
     }
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::FURION);
     lua.add_script(
         SlotId(0),
         ScriptKind::Takeover,
@@ -881,13 +943,13 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
 fn power_treads_stat_uses_valve_cycle_order_str_int_agi() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::Item {
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Item {
             item: ItemId::POWER_TREADS,
-        },
-        &mut Vec::new(),
+        }],
     );
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
@@ -971,13 +1033,7 @@ fn courier_secret_shop_transitions_report_going_then_at_secret_shop() {
     support::assert_ran_clean(&trip);
 
     let secret_shop = dotaoss_core::map_of(DOTA_ID).secret_shops[0].pos;
-    {
-        let world = local.world_mut();
-        let c = world.seats[0].courier.expect("courier");
-        world.transform.get_mut(c).expect("pos").pos = secret_shop;
-        world.forget_walk(c);
-        world.settle();
-    }
+    support::teleport_courier(&mut local, &mut sessions, 0, secret_shop);
     for _ in 0..5 {
         step_all(&mut local, &mut sessions, &[&[], &[]]);
     }
@@ -996,31 +1052,36 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
         .find(|&&(lane, tier, _)| lane == dotaoss_core::rules::LANE_MID && tier == 1)
         .expect("radiant mid t1")
         .2;
-    {
-        let world = local.world_mut();
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.tick = world.schedule().scroll_first_ready();
-        world.cheat(SlotId(0), None, Cheat::Refresh, &mut Vec::new());
-        world.cheat(SlotId(1), None, Cheat::Refresh, &mut Vec::new());
-        world.cheat(
-            SlotId(1),
-            None,
+    let dire_fog_spot = Vec2::from_ints(12500, 12500);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
+            Cheat::SetGameTime { seconds: 100 },
+            Cheat::Refresh,
+            Cheat::SpawnUnit {
+                unit: dotaoss_proto::DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: dotaoss_proto::CreepTier::Normal,
+                },
+                team: Team::Dire,
+                at: dire_fog_spot,
+            },
+        ],
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[
+            Cheat::Refresh,
             Cheat::Item {
                 item: ItemId::TRAVEL_BOOTS,
             },
-            &mut Vec::new(),
-        );
-        // Spawn a fogged Dire creep far in Dire jungle so Dire can BoT to it out of Radiant vision.
-        let dire_fog_spot = Vec2::from_ints(12500, 12500);
-        let _ = world.spawn_creep(
-            &dotaoss_core::MELEE_CREEP,
-            Team::Dire,
-            dire_fog_spot,
-            dotaoss_core::rules::LANE_MID,
-            0,
-        );
-        world.settle();
-    }
+        ],
+    );
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
     // Radiant hero starts TP to Radiant Mid T1; Dire hero starts BoT to fogged Dire creep.
@@ -1226,7 +1287,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
         (Team::Dire, HeroId::LION),
         (Team::Dire, HeroId::SNIPER),
     ];
-    let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
     let hero_ids: Vec<_> = heroes.iter().map(|&(_, h)| h).collect();
     let mut sessions = support::sessions(opening, &hero_ids);
     let radiant_seats: Vec<BotSeat> = (0..5)
@@ -1278,18 +1339,19 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
     );
 
     // An enemy home shop is usable for purchases, but it is not the courier's home.
-    let enemy_home = dotaoss_core::fountain_pos(dotaoss_core::map_of(DOTA_ID), Team::Dire);
-    {
-        let world = local.world_mut();
-        let courier = world.seats[0].courier.expect("courier");
-        world.transform.get_mut(courier).unwrap().pos = enemy_home;
-        world.forget_walk(courier);
-        world.settle();
-    }
+    let map = dotaoss_core::map_of(DOTA_ID);
+    let enemy_home = dotaoss_core::fountain_pos(map, Team::Dire);
+    let enemy_landing = dotaoss_core::fountain_landing_aim(map, Team::Dire);
+    support::teleport_courier(&mut local, &mut sessions, 0, enemy_landing);
     let no_orders: &[dotaoss_proto::OutgoingOrder] = &[];
     step_all(&mut local, &mut sessions, &[no_orders; 10]);
     let view = sessions[0].own_courier().expect("courier at enemy shop");
-    assert_eq!(view.pos, enemy_home);
+    assert!(
+        view.pos.within(enemy_home, Fixed::from_int(800)),
+        "courier at enemy shop: pos={:?}, enemy_home={:?}",
+        view.pos,
+        enemy_home
+    );
     assert!(dotaoss_core::reaches_stash(
         sessions[0].statics().as_ref(),
         view.pos,
@@ -1325,7 +1387,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         (Team::Dire, HeroId::LION),
         (Team::Dire, HeroId::SNIPER),
     ];
-    let config = dotaoss_server::game::MatchConfig {
+    let config = dotaoss_world::MatchConfig {
         match_id: 99,
         master_key: [3; 32],
         stream: 1,
@@ -1355,7 +1417,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         economy_events: Vec::new(),
     };
     let (mut local, opening) =
-        dotaoss_server::local::LocalMatch::new(&config, &[dotaoss_server::game::OrderDelay::NONE])
+        dotaoss_world::local::LocalMatch::new(&config, &[dotaoss_world::OrderDelay::NONE])
             .expect("match");
     let hero_ids: Vec<_> = heroes.iter().map(|&(_, h)| h).collect();
     let mut sessions = support::sessions(opening, &hero_ids);
@@ -1368,92 +1430,101 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         .find(|&&(lane, _, _)| lane == dotaoss_core::rules::LANE_MID)
         .expect("dire mid rax")
         .2;
-    let dire_mid_rax_entities: Vec<dotaoss_server::game::Entity>;
-    let initial_rax_total_hp: i32;
-    {
-        let world = local.world_mut();
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        // Advance clock past PUSH_GROUP_START_SECS (720s = 21600 ticks).
-        world.tick += 22_000;
-        // Destroy Dire mid T1, T2, T3 so Dire mid barracks are vulnerable.
-        let mid_towers: Vec<_> = world
-            .entities
-            .iter()
-            .filter(|&e| {
-                world.kind.get(e) == Some(&UnitKind::Tower)
-                    && world.team.get(e) == Some(&Team::Dire)
-                    && world.tier.get(e).is_some_and(|t| t.0 <= 3)
-                    && world.transform.get(e).is_some_and(|t| {
-                        map.dire_towers.iter().any(|&(l, t_tier, tp)| {
-                            l == dotaoss_core::rules::LANE_MID && t_tier <= 3 && tp == t.pos
-                        })
-                    })
-            })
-            .collect();
-        for tower in mid_towers {
-            if let Some(hp) = world.health.get_mut(tower) {
-                hp.hp = Fixed::ZERO;
-            }
-        }
-        // Kill all 5 Dire heroes (5-hero wipe!).
-        for seat in 5..10 {
-            if let Some(unit) = world.seats[seat].unit
-                && let Some(hp) = world.health.get_mut(unit)
-            {
-                hp.hp = Fixed::ZERO;
-            }
-        }
-        world.step(); // Process burials & clear tower invulnerability on mid rax.
-        // Place Radiant heroes and an allied creep wave right outside Dire mid barracks.
-        let stage = dotaoss_core::point_along(
-            dire_mid_rax_pos,
-            dotaoss_core::fountain_pos(map, Team::Radiant),
-            Fixed::from_int(350),
-        );
-        for seat in 0..5 {
-            if let Some(hero) = world.seats[seat].unit {
-                let offset = Vec2::from_ints((seat as i32 - 2) * 70, 0);
-                world.transform.get_mut(hero).expect("pos").pos = stage + offset;
-                world.forget_walk(hero);
-            }
-        }
-        for i in 0..3 {
-            let _ = world.spawn_creep(
-                &dotaoss_core::MELEE_CREEP,
-                Team::Radiant,
-                dotaoss_core::point_along(
-                    dire_mid_rax_pos,
-                    dotaoss_core::fountain_pos(map, Team::Radiant),
-                    Fixed::from_int(160 + i * 50),
-                ),
-                dotaoss_core::rules::LANE_MID,
-                0,
-            );
-        }
-        world.settle();
-        let mid_rax_positions: Vec<Vec2> = map.barracks[1]
-            .iter()
-            .filter(|&&(lane, _, _)| lane == dotaoss_core::rules::LANE_MID)
-            .map(|&(_, _, pos)| pos)
-            .collect();
-        dire_mid_rax_entities = world
-            .entities
-            .iter()
-            .filter(|&e| {
-                world.kind.get(e) == Some(&UnitKind::Barracks)
-                    && world.team.get(e) == Some(&Team::Dire)
-                    && world
-                        .transform
-                        .get(e)
-                        .is_some_and(|t| mid_rax_positions.contains(&t.pos))
-            })
-            .collect();
-        assert_eq!(dire_mid_rax_entities.len(), 2, "both Dire mid barracks");
-        initial_rax_total_hp = dire_mid_rax_entities
-            .iter()
-            .map(|&e| world.health.get(e).expect("hp").hp.to_int())
-            .sum();
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::StartGame,
+            Cheat::SetGameTime { seconds: 740 },
+            Cheat::AllVision { on: true },
+        ],
+    );
+    // Destroy Dire mid T1, T2, T3 so Dire mid barracks are vulnerable.
+    let mid_tower_ids: Vec<EntityId> = sessions[0]
+        .current()
+        .expect("view")
+        .units
+        .iter()
+        .filter(|u| {
+            u.kind == UnitKind::Tower
+                && u.team == Team::Dire
+                && map.dire_towers.iter().any(|&(l, t_tier, tp)| {
+                    l == dotaoss_core::rules::LANE_MID && t_tier <= 3 && tp == u.pos
+                })
+        })
+        .map(|u| u.id)
+        .collect();
+    let destroy_orders: Vec<_> = mid_tower_ids
+        .into_iter()
+        .map(|id| Cheat::Destroy {
+            target: Target::Unit(id),
+        })
+        .collect();
+    support::apply_cheats(&mut local, &mut sessions, 0, &destroy_orders);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::AllVision { on: false }],
+    );
+    // Kill all 5 Dire heroes (5-hero wipe!).
+    let mut wipe_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
+    for seat in 5..10 {
+        wipe_orders[seat].push(crate::support::issue(
+            &mut sessions[seat],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Suicide,
+            }),
+        ));
     }
+    let wipe_refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
+        wipe_orders.iter().map(Vec::as_slice).collect();
+    step_all(&mut local, &mut sessions, &wipe_refs);
+    // Place Radiant heroes and an allied creep wave right outside Dire mid barracks.
+    let stage = dotaoss_core::point_along(
+        dire_mid_rax_pos,
+        dotaoss_core::fountain_pos(map, Team::Radiant),
+        Fixed::from_int(350),
+    );
+    for seat in 0..5 {
+        let offset = Vec2::from_ints((seat as i32 - 2) * 70, 0);
+        support::teleport(&mut local, &mut sessions, seat, stage + offset);
+    }
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::CreateCreeps {
+            enemy: false,
+            at: dotaoss_core::point_along(
+                dire_mid_rax_pos,
+                dotaoss_core::fountain_pos(map, Team::Radiant),
+                Fixed::from_int(160),
+            ),
+        }],
+    );
+    let mid_rax_positions: Vec<Vec2> = map.barracks[1]
+        .iter()
+        .filter(|&&(lane, _, _)| lane == dotaoss_core::rules::LANE_MID)
+        .map(|&(_, _, pos)| pos)
+        .collect();
+    let full = local.full_view();
+    let dire_mid_rax_ids: Vec<EntityId> = full
+        .units
+        .iter()
+        .filter(|u| {
+            u.kind == UnitKind::Barracks
+                && u.team == Team::Dire
+                && mid_rax_positions.contains(&u.pos)
+        })
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(dire_mid_rax_ids.len(), 2, "both Dire mid barracks");
+    let initial_rax_total_hp: i32 = dire_mid_rax_ids
+        .iter()
+        .map(|&id| full.unit(id).expect("rax").hp)
+        .sum();
     let empty_orders: [&[dotaoss_proto::OutgoingOrder]; 10] = [&[]; 10];
     step_all(&mut local, &mut sessions, &empty_orders);
 
@@ -1517,9 +1588,10 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
             all_orders.iter().map(Vec::as_slice).collect();
         step_all(&mut local, &mut sessions, &refs);
     }
-    let after_rax_total_hp: i32 = dire_mid_rax_entities
+    let full_after = local.full_view();
+    let after_rax_total_hp: i32 = dire_mid_rax_ids
         .iter()
-        .map(|&e| local.world().health.get(e).map_or(0, |h| h.hp.to_int()))
+        .map(|&id| full_after.unit(id).map_or(0, |u| u.hp))
         .sum();
     let view = sessions[0].current().expect("view");
     assert!(
@@ -1533,24 +1605,26 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
     // defense mode and issue attack orders against the Ancient attacker.
     let radiant_ancient = map.ancients[0].expect("radiant ancient");
     let threat_pos = radiant_ancient + Vec2::from_ints(350, 350);
-    {
-        let world = local.world_mut();
-        world.cheat(SlotId(0), None, Cheat::Respawn, &mut Vec::new());
-        world.cheat(SlotId(0), None, Cheat::Refresh, &mut Vec::new());
-        let defender = world.seats[0].unit.expect("sven");
-        world.transform.get_mut(defender).expect("pos").pos =
-            radiant_ancient + Vec2::from_ints(-250, -250);
-        world.forget_walk(defender);
-        let attacker = world.spawn_creep(
-            &dotaoss_core::MELEE_CREEP,
-            Team::Dire,
-            threat_pos,
-            dotaoss_core::rules::LANE_MID,
-            0,
-        );
-        world.settle();
-        let _ = attacker;
-    }
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::Respawn,
+            Cheat::Refresh,
+            Cheat::Teleport {
+                at: radiant_ancient + Vec2::from_ints(-250, -250),
+            },
+            Cheat::SpawnUnit {
+                unit: dotaoss_proto::DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepMelee,
+                    tier: dotaoss_proto::CreepTier::Normal,
+                },
+                team: Team::Dire,
+                at: threat_pos,
+            },
+        ],
+    );
     step_all(&mut local, &mut sessions, &empty_orders);
     let threat_id: EntityId = sessions[0]
         .current()
@@ -1604,7 +1678,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         (Team::Dire, HeroId::AXE),
         (Team::Dire, HeroId::VIPER),
     ];
-    let config = dotaoss_server::game::MatchConfig {
+    let config = dotaoss_world::MatchConfig {
         match_id: 55,
         master_key: [55; 32],
         stream: 1,
@@ -1634,7 +1708,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         economy_events: Vec::new(),
     };
     let (_local, opening) =
-        dotaoss_server::local::LocalMatch::new(&config, &[dotaoss_server::game::OrderDelay::NONE])
+        dotaoss_world::local::LocalMatch::new(&config, &[dotaoss_world::OrderDelay::NONE])
             .expect("match");
     let hero_ids: Vec<_> = heroes.iter().map(|&(_, h)| h).collect();
     let sessions = support::sessions(opening, &hero_ids);

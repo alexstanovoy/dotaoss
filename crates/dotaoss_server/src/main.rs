@@ -12,8 +12,8 @@ use clap::{Parser, ValueEnum};
 
 use dotaoss_core::rules;
 use dotaoss_proto::{AbortReason, HeroId, Role, SeatKey, Team, encode_match_report};
+use dotaoss_server::OrderDelay;
 use dotaoss_server::chat::{ChatOpts, SeatChat};
-use dotaoss_server::game::OrderDelay;
 use dotaoss_server::game_loop::{
     DEFAULT_IDLE_TIMEOUT, DEFAULT_SPECTATORS_PER_SEAT, MatchEnd, ServerOpts, check_opts,
     run_ability_draft, run_with, run_with_profiles,
@@ -431,6 +431,7 @@ fn aborted_word(reason: AbortReason) -> &'static str {
     match reason {
         AbortReason::TimeLimit => "time_limit",
         AbortReason::Stopped => "stopped",
+        AbortReason::Internal => "internal",
     }
 }
 
@@ -700,7 +701,7 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         immortal_heroes: args.immortal_heroes,
         neutral_items: args.neutral_items
             || (!args.no_neutral_items
-                && dotaoss_server::game::MatchConfig::default_neutral_items(args.map, args.rules)),
+                && dotaoss_server::MatchConfig::default_neutral_items(args.map, args.rules)),
         objectives: args.objectives,
         runes: args.runes,
         dummy_seat: args.dummy_seat,

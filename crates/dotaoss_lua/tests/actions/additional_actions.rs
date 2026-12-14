@@ -107,17 +107,14 @@ fn a_tree_cast_maps_the_host_owned_tree_id_to_an_ordinary_item_target() {
     use dotaoss_proto::{Cheat, ItemId, Target};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::Item {
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Item {
             item: ItemId::TANGO,
-        },
-        &mut Vec::new(),
+        }],
     );
-    for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {
-        support::fold(session, stream);
-    }
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),

@@ -21,6 +21,7 @@ field AbilityView 14 alternate_action: Option<AlternateAction>
 field AbilityView 15 courier_role: Option<CourierAbilityRole>
 variant AbortReason 0 TimeLimit
 variant AbortReason 1 Stopped
+variant AbortReason 2 Internal
 field ActionPhaseView 0 phase: UnitActionPhase
 field ActionPhaseView 1 elapsed: u32
 field ActivityFlags 0 bits: u32

@@ -4,7 +4,7 @@ use crate::support;
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank};
 use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 
 fn laning(side: Team, slot: SlotId, think: &str) -> LuaTeam {
     let mut modules = ModuleBank::new(Limits::DEFAULT);

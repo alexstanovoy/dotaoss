@@ -126,7 +126,6 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -229,7 +228,6 @@ fn r7_level_ability_on_already_learned_or_locked_talent_emits_no_order() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -278,7 +276,6 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
         &[(Team::Radiant, tusk), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let enemy_at = at + Vec2::from_ints(950, 0);
     let setup0: Vec<_> = [
@@ -376,7 +373,6 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
         &[(Team::Radiant, snapfire), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -475,7 +471,6 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
         &[(Team::Radiant, bristle), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
@@ -577,7 +572,6 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
         &[(Team::Radiant, HeroId::PUCK), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -637,7 +631,6 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup0: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -764,7 +757,7 @@ fn r7_workshop_use_ability_on_unknown_tree_does_not_raise() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().seats[0].gold = 5000;
+    support::set_gold(&mut local, &mut sessions, 0, 5000);
     let buy = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Buy {
@@ -801,9 +794,8 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let dire_fountain =
-        dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
+        dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport { at: dire_fountain },
@@ -876,7 +868,6 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
         &[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup_rad: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
@@ -959,7 +950,6 @@ fn r7_action_delay_and_queue_delay_report_delay_type_and_hold_queued_actions() {
         &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let tp = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -1027,7 +1017,6 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
         &[(Team::Radiant, HeroId::BANE), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let setup: Vec<_> = [
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Teleport {
@@ -1103,7 +1092,6 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let at = support::OPEN_MID;
     let setup_alch = crate::support::issue(
         &mut sessions[0],

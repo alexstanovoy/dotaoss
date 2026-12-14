@@ -68,32 +68,27 @@ fn reader(observer: usize, actor: usize) -> LuaTeam {
 fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
     for observer in [0, 1] {
         let actor = 1 - observer;
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-            for (index, at) in [
-                // Place both actors 300 units north of the rock at (9550, 9000).
-                (actor, Vec2::from_ints(9000, 9300)),
-                (observer, Vec2::from_ints(9550, 9300)),
-            ] {
-                let id = world.seats[index].unit.expect("hero");
-                world.cheat(
-                    SlotId(index as u8),
-                    Some(id),
-                    Cheat::Teleport { at },
-                    &mut Vec::new(),
-                );
-            }
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::StartGame, Cheat::AllVision { on: true }],
+        );
+        // Place both actors 300 units north of the rock at (9550, 9000).
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            actor,
+            Vec2::from_ints(9000, 9300),
+        );
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            observer,
+            Vec2::from_ints(9550, 9300),
+        );
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|s| {
@@ -135,32 +130,31 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         let turn = reader.think(&sessions[observer]).expect("seen think");
         support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1, "query-derived move");
-        {
-            let world = local.world_mut();
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: false },
-                &mut Vec::new(),
-            );
-            let id = world.seats[actor].unit.expect("actor");
-            let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-            let at = dotaoss_core::fountain_landing_aim(
-                map,
-                if actor == 0 {
-                    Team::Radiant
-                } else {
-                    Team::Dire
-                },
-            );
-            world.cheat(
-                SlotId(actor as u8),
-                Some(id),
-                Cheat::Teleport { at },
-                &mut Vec::new(),
-            );
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
+        let at = dotaoss_core::fountain_landing_aim(
+            map,
+            if actor == 0 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+        );
+        let fog_off = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::AllVision { on: false },
+            }),
+        );
+        let retreat = crate::support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Teleport { at },
+            }),
+        );
+        let mut commands = [Vec::new(), Vec::new()];
+        commands[0].push(fog_off);
+        commands[actor].push(retreat);
+        step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let turn = reader
             .think(&sessions[observer])
             .expect("unseen caster think");

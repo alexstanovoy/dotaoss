@@ -11,8 +11,8 @@ use dotaoss_proto::{
     AbilitySlot, ItemId, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Target, TickMode,
     Vec2,
 };
-use dotaoss_server::game::{MatchConfig, OrderDelay};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
+use dotaoss_world::{MatchConfig, OrderDelay};
 
 use support::{duel, picks};
 
@@ -111,7 +111,7 @@ fn a_seats_batch_is_what_the_server_makes_of_the_same_orders_in_one_turn() {
     assert_eq!(streams, told, "every seat is told the same");
     assert_eq!(
         format!("{:?}", game.truth().full_view()),
-        format!("{:?}", local.world().view_full()),
+        format!("{:?}", local.full_view()),
         "the world is the same"
     );
     // And the turn did what a client meant: every order of it took effect.

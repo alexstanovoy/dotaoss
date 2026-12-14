@@ -2,7 +2,7 @@
 
 use dotaoss_core::{Catalogue, DOTA_ID};
 use dotaoss_proto::{Cheat, MapId, MatchRules, Pick, RulePreset};
-use dotaoss_server::game::{EconomyEvent, OrderDelay, SpawnModifier};
+use dotaoss_world::{EconomyEvent, OrderDelay, SpawnModifier};
 
 /// Solo Mid training limit: 30 seconds of pregame and 20 minutes after the horn.
 pub const SOLO_MID_TRAINING_TICK_CAP: u32 = dotaoss_core::SOLO_MID_TICK_CAP;
@@ -15,7 +15,7 @@ pub const MAX_TICK_LIMIT: u32 = 1 << 22;
 /// Upper bound on [`MatchSpec::setup`].
 pub const MAX_SETUP_CHEATS: usize = 64;
 /// Upper bound on [`MatchSpec::death_limit_override`].
-pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = dotaoss_server::game::MAX_DEATH_LIMIT_OVERRIDE;
+pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = dotaoss_world::MAX_DEATH_LIMIT_OVERRIDE;
 
 /// A cheat order the gym gives from `seat` before the first decision, as a scenario's setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

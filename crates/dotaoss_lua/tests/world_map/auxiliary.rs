@@ -276,7 +276,7 @@ fn upgraded_equipment_satisfies_its_component_goals() {
 }
 
 fn low_health_step(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [dotaoss_client::ClientSession],
 ) {
     let source = sessions[0].own_hero().expect("hero").id;
@@ -297,20 +297,14 @@ fn low_health_step(
 
 #[test]
 fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    local.world_mut().cheats = true;
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        dotaoss_proto::Cheat::AllVision { on: true },
-        &mut Vec::new(),
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[dotaoss_proto::Cheat::AllVision { on: true }],
     );
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&[&[], &[]]).expect("public sight"))
-    {
-        support::fold(session, stream);
-    }
     let original = sessions[0].current().expect("view").clone();
     for (cooldown, enough, expected) in [(0, true, true), (1, true, false), (0, false, false)] {
         let mut session = sessions[0].clone();

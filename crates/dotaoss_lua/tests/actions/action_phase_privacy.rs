@@ -1,79 +1,143 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Cheat, HeroId, ModifierSpec, Order, SlotId, Target, Team,
-    UnitActionPhase, Vec2,
+    AbilityId, AbilitySlot, Cheat, Fixed, HeroId, ItemId, ItemSlot, ModifierSpec, Order, Target,
+    Team, UnitActionPhase, UnitKind, Vec2,
 };
 
 use crate::support::step_sessions as step;
 
 /// Radiant sees Pudge channel on a hidden neutral; compare the same observed instant.
-fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
-    let (mut local, mut sessions) = support::local_with_modifiers(
+fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
+    let heroes = [
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Dire, HeroId::PUDGE),
+    ];
+    let (mut local, opening) =
+        support::opening_heroes_with_cheats(&heroes, Vec::new(), dotaoss_core::DOTA_ID);
+    let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND, HeroId::PUDGE]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
         &[
-            (Team::Radiant, HeroId::SHADOW_FIEND),
-            (Team::Dire, HeroId::PUDGE),
-        ],
-        Vec::new(),
-    );
-    let neutral;
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
+            Cheat::CreepSpawning { on: false },
+            Cheat::StartGame,
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        let hero = world.seats[1].unit.expect("pudge");
-        world.cheat(
-            SlotId(1),
-            Some(hero),
-            Cheat::Levels { count: 5 },
-            &mut Vec::new(),
-        );
-        world.cheat(SlotId(1), Some(hero), Cheat::Refresh, &mut Vec::new());
-        neutral = world.spawn_neutral(
-            dotaoss_core::NeutralKind::Kobold,
-            Vec2::from_ints(9600, 9600),
-            0,
-            0,
-        );
-        world.cheat(
-            SlotId(1),
-            Some(hero),
-            Cheat::Teleport {
-                at: Vec2::from_ints(9500, 9500),
+            Cheat::SpawnNeutrals,
+            Cheat::Item {
+                item: ItemId::SENTRY_WARD,
             },
-            &mut Vec::new(),
-        );
-        let dire = world.seats[0].unit.expect("obs");
-        world.cheat(
-            SlotId(0),
-            Some(dire),
-            Cheat::Teleport {
-                at: Vec2::from_ints(dire_at, dire_at),
-            },
-            &mut Vec::new(),
-        );
-        if resist != 0 {
-            let mut spec = ModifierSpec::NOMINAL;
-            spec.status_resist = resist;
-            world.cheat(
-                SlotId(1),
-                Some(hero),
-                Cheat::ApplyModifier {
-                    target: Target::Unit(dotaoss_server::game::wire_id(neutral)),
-                    spec,
-                    ticks: 2000,
-                },
-                &mut Vec::new(),
-            );
+        ],
+    );
+    // Pick a neutral camp far from Radiant structures where Pudge can stand inside Dismember melee
+    // range (<= 150u) and Radiant can drop a Sentry Ward <= 120u from Pudge and > 180u from the
+    // target neutral.
+    let camps: Vec<Vec2> = sessions[0]
+        .map()
+        .camps
+        .iter()
+        .filter(|camp| {
+            !sessions[0]
+                .current()
+                .unwrap()
+                .units
+                .iter()
+                .filter(|u| {
+                    u.team == Team::Radiant && u.hero.is_none() && u.kind != UnitKind::Courier
+                })
+                .any(|b| b.pos.within(camp.pos, Fixed::from_int(2200)))
+        })
+        .map(|camp| camp.pos)
+        .collect();
+    let terrain = dotaoss_core::Terrain::of(dotaoss_core::DOTA_ID).expect("terrain");
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[Cheat::Levels { count: 5 }, Cheat::Refresh],
+    );
+    let mut staged = None;
+    for camp_pos in camps {
+        support::teleport(&mut local, &mut sessions, 1, camp_pos);
+        let actual_pudge = sessions[1].own_hero().unwrap().pos;
+        let near_neutrals: Vec<(dotaoss_proto::EntityId, Vec2)> = sessions[1]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .filter(|u| {
+                u.neutral_creep.is_some() && u.pos.within(actual_pudge, Fixed::from_int(150))
+            })
+            .map(|u| (u.id, u.pos))
+            .collect();
+        for &(nid, npos) in &near_neutrals {
+            for &(dx, dy) in &[
+                (-115, 0),
+                (115, 0),
+                (0, -115),
+                (0, 115),
+                (-85, -85),
+                (85, 85),
+                (-85, 85),
+                (85, -85),
+            ] {
+                let w = actual_pudge + Vec2::from_ints(dx, dy);
+                if !terrain.walkable(w) || npos.within(w, Fixed::from_int(175)) {
+                    continue;
+                }
+                let cast_spot = [
+                    w,
+                    w + Vec2::from_ints(dx, dy),
+                    w + Vec2::from_ints(0, 200),
+                    w + Vec2::from_ints(0, -200),
+                    w + Vec2::from_ints(200, 0),
+                    w + Vec2::from_ints(-200, 0),
+                ]
+                .into_iter()
+                .find(|&c| terrain.walkable(c));
+                if let Some(c) = cast_spot {
+                    staged = Some((nid, actual_pudge, w, c));
+                    break;
+                }
+            }
+            if staged.is_some() {
+                break;
+            }
+        }
+        if staged.is_some() {
+            break;
         }
     }
-    step(&mut local, &mut sessions, &[&[], &[]]);
+    let (nid, actual_pudge, ward_pos, obs_cast_pos) =
+        staged.expect("offset sentry spot seeing Pudge without seeing target neutral");
+    let dire_home = dotaoss_core::fountain_landing_aim(sessions[1].map(), Team::Dire);
+    let rad_home = dotaoss_core::fountain_landing_aim(sessions[0].map(), Team::Radiant);
+    // Park Pudge at fountain while Radiant places the Sentry Ward so they never aggro each other.
+    support::teleport(&mut local, &mut sessions, 1, dire_home);
+    support::teleport(&mut local, &mut sessions, 0, obs_cast_pos);
+    let place = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(ward_pos),
+        }),
+    );
+    step(&mut local, &mut sessions, &[&[place], &[]]);
+    for _ in 0..20 {
+        if sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::WardSentry && u.team == Team::Radiant)
+        {
+            break;
+        }
+        step(&mut local, &mut sessions, &[&[], &[]]);
+    }
+    support::teleport(&mut local, &mut sessions, 0, rad_home);
+    support::teleport(&mut local, &mut sessions, 1, actual_pudge);
     let slot = sessions[1]
         .own_hero()
         .unwrap()
@@ -84,14 +148,22 @@ fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Ve
     let slot = AbilitySlot(slot as u8);
     let learn = crate::support::issue(&mut sessions[1], IssuedOrder::hero(Order::Learn { slot }));
     step(&mut local, &mut sessions, &[&[], &[learn]]);
-    let nid = sessions[1]
-        .current()
-        .unwrap()
-        .units
-        .iter()
-        .find(|u| u.neutral_creep.is_some())
-        .map(|u| u.id)
-        .expect("neutral in view");
+    if resist != 0 {
+        let mut spec = ModifierSpec::NOMINAL;
+        spec.status_resist = resist;
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            1,
+            &[Cheat::ApplyModifier {
+                target: Target::Unit(nid),
+                spec,
+                ticks: 2000,
+            }],
+        );
+    } else {
+        step(&mut local, &mut sessions, &[&[], &[]]);
+    }
     let cast = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Cast {
@@ -100,33 +172,38 @@ fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Ve
         }),
     );
     step(&mut local, &mut sessions, &[&[], &[cast]]);
-    let pudge = local.world().seats[1].unit.unwrap();
-    let pid = dotaoss_server::game::wire_id(pudge);
+    let pudge_handle = sessions[0]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::PUDGE))
+        .expect("pudge in Radiant view")
+        .id;
     for _ in 0..80 {
-        let v = local.world().view(Team::Radiant);
-        if let Some(p) = v.unit(pid).and_then(|u| u.action_phase)
+        let v = sessions[0].current().unwrap();
+        if let Some(p) = v.unit(pudge_handle).and_then(|u| u.action_phase)
             && p.phase == UnitActionPhase::Channel
         {
             // the target is hidden for the observer once cheat vision goes away
-            local.world_mut().cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: false },
-                &mut Vec::new(),
+            support::apply_cheats(
+                &mut local,
+                &mut sessions,
+                0,
+                &[Cheat::AllVision { on: false }],
             );
-            step(&mut local, &mut sessions, &[&[], &[]]);
-            assert!(!local.world().shows(Team::Radiant, neutral));
-            assert!(local.world().shows(Team::Radiant, pudge));
+            let rad_view = sessions[0].current().unwrap();
+            assert!(rad_view.unit(nid).is_none(), "neutral hidden from Radiant");
+            assert!(
+                rad_view.unit(pudge_handle).is_some(),
+                "Pudge remains visible to Radiant"
+            );
             let stream: Vec<Vec<u8>> = local.restate()[0]
                 .iter()
                 .map(|m| dotaoss_proto::encode_frame_to_vec(m).unwrap())
                 .collect();
             return (
-                local
-                    .world()
-                    .view(Team::Radiant)
-                    .unit(pid)
-                    .and_then(|u| u.action_phase),
+                rad_view.unit(pudge_handle).and_then(|u| u.action_phase),
                 stream,
             );
         }
@@ -137,11 +214,8 @@ fn run(resist: i32, dire_at: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Ve
 
 #[test]
 fn probe_dismember_phase_must_not_depend_on_hidden_target_resistance() {
-    // The observer stands where it sees Pudge and not the neutral beyond him; the scene lies
-    // out of reach of the Radiant mid tier one's sight, at (7982, 7984).
-    let dire_at = 8300;
-    let (a, sa) = run(0, dire_at);
-    let (b, sb) = run(5000, dire_at);
+    let (a, sa) = run(0);
+    let (b, sb) = run(5000);
     assert_eq!(
         a, b,
         "LEAK: Dismember phase counters differ with the hidden target's status resistance"

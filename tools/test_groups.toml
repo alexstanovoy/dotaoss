@@ -52,6 +52,7 @@ routed = true
 dependents = ["dotaoss_radovid"]
 
 [crate.dotaoss_testkit]
+features = ["parity", "host"]
 
 [crate.dotaoss_scenarios]
 routed = true

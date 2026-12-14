@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+#[cfg(feature = "parity")]
 use dotaoss_client::order_legality::Verdict;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, DemoUnit, EffectId, EntityId,
@@ -714,11 +715,13 @@ impl<'a> ActorCmd<'a> {
             recorded_step,
         }
     }
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn try_order_with_parity(self, order: Order) -> (Verdict, TryOrder) {
         let uid = self.unit_entity_id();
         self.server.note_raw_read(|| "client order legality".into());
         let verdict = self.server.sessions[self.seat.index()]
+            .session()
             .order_context()
             .expect("OrderContext")
             .check(uid, order, false);
@@ -765,6 +768,7 @@ impl<'a> ActorCmd<'a> {
         let (_, order) = self.use_item_order(item, target);
         self.try_order(order)
     }
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_order_parity(&self, order: Order, expected: Verdict) {
         assert_eq!(
@@ -774,15 +778,18 @@ impl<'a> ActorCmd<'a> {
             "order legality verdict for {order:?}"
         );
     }
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_exact_parity(&self, order: Order) -> Verdict {
         self.server
             .assert_exact_parity(self.seat, self.unit_entity_id(), order, false)
     }
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_cast_parity(&self, ab: AbilityId, target: impl IntoTarget, expected: Verdict) {
         self.assert_order_parity(self.cast_order(ab, target), expected);
     }
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn check_cast_parity(&self, ab: AbilityId, target: impl IntoTarget) -> Verdict {
         self.server.assert_order_parity(

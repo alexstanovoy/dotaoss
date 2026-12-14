@@ -101,44 +101,40 @@ fn secret_shop_distance_uses_public_shop_geometry() {
 #[test]
 fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order, Target, Vec2};
+    use dotaoss_proto::{Cheat, DemoUnit, Order, Target, Vec2};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let at = Vec2::from_ints(9216, 9216);
     for index in 0..2 {
-        let hero = local.hero_of(index).unwrap();
-        local.world_mut().cheat(
-            SlotId(index as u8),
-            Some(hero),
-            Cheat::Teleport {
-                at: at + Vec2::from_ints(index as i32 * 400, 0),
-            },
-            &mut Vec::new(),
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            index,
+            at + Vec2::from_ints(index as i32 * 400, 0),
         );
     }
-    for cheat in [
-        Cheat::StartGame,
-        Cheat::ClearModifiers {
-            target: Target::None,
-        },
-        Cheat::CreateCreeps {
-            enemy: true,
-            at: at + Vec2::from_ints(100, 0),
-        },
-    ] {
-        local
-            .world_mut()
-            .cheat(SlotId(0), None, cheat, &mut Vec::new());
-    }
-    local.world_mut().spawn_neutral(
-        dotaoss_core::NeutralKind::Kobold,
-        at + Vec2::from_ints(200, 0),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
         0,
-        0,
+        &[
+            Cheat::StartGame,
+            Cheat::ClearModifiers {
+                target: Target::None,
+            },
+            Cheat::CreateCreeps {
+                enemy: true,
+                at: at + Vec2::from_ints(100, 0),
+            },
+            Cheat::SpawnUnit {
+                unit: DemoUnit::Neutral {
+                    id: dotaoss_core::NeutralKind::Kobold.id(),
+                },
+                team: Team::Neutral,
+                at: at + Vec2::from_ints(200, 0),
+            },
+        ],
     );
-    for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {
-        support::fold(session, stream);
-    }
     check(&sessions[0],0,b"function Think() assert(#GetBot():GetNearbyLaneCreeps(1600,true)>0,'lane'); assert(#GetBot():GetNearbyNeutralCreeps(1600)>0,'neutral') end");
     let creep = sessions[0]
         .current()
@@ -149,7 +145,7 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
         .unwrap()
         .clone();
     let target = creep.id;
-    support::face_toward(&mut local, 0, creep.pos);
+    support::face_toward(&mut local, &mut sessions, 0, creep.pos);
     let attack = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Attack {

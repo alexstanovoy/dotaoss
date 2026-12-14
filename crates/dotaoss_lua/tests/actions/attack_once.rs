@@ -3,7 +3,7 @@ use crate::support;
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 use std::collections::BTreeSet;
 
 fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {

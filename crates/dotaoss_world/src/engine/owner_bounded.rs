@@ -122,6 +122,7 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
     /// Returns the evicted entry. Per-owner eviction is FIFO. At the match limit,
     /// the largest team pays, followed by its largest owner and oldest eligible entry.
     #[must_use]
+    #[cfg(test)]
     pub fn push_owned(
         &mut self,
         owner: Entity,

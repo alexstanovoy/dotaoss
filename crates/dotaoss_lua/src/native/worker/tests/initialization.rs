@@ -26,7 +26,7 @@ fn heavy_pack() -> ModuleBank {
     modules
 }
 
-fn five_against_five() -> (dotaoss_server::local::LocalMatch, Vec<ClientSession>) {
+fn five_against_five() -> (dotaoss_world::local::LocalMatch, Vec<ClientSession>) {
     let heroes: Vec<HeroId> = dotaoss_core::HEROES
         .iter()
         .take(2 * SEATS)
@@ -55,7 +55,7 @@ fn radiant_config() -> NativeConfig {
     config
 }
 
-fn step(local: &mut dotaoss_server::local::LocalMatch, sessions: &mut [ClientSession]) {
+fn step(local: &mut dotaoss_world::local::LocalMatch, sessions: &mut [ClientSession]) {
     let no_orders: [&[dotaoss_proto::OutgoingOrder]; 2 * SEATS] = [&[]; 2 * SEATS];
     super::support::step_sessions(local, sessions, &no_orders);
 }
@@ -63,7 +63,7 @@ fn step(local: &mut dotaoss_server::local::LocalMatch, sessions: &mut [ClientSes
 /// Thinks the ticks that retire a team when each misses its deadline.
 fn miss_late_ticks(
     native: &mut NativeTeam,
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [ClientSession],
 ) {
     for _ in 0..MAX_CONSECUTIVE_LATE_TICKS {

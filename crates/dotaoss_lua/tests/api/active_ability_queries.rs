@@ -88,17 +88,14 @@ fn think(
 #[test]
 fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leaves_sight() {
     for caster in [0, 1] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-        }
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::AllVision { on: true }],
+        );
         let learn = crate::support::issue(
             &mut sessions[caster],
             IssuedOrder::hero(Order::Learn {
@@ -142,14 +139,12 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         );
         think(&mut readers, &sessions, false);
         let id = seen_unit(&sessions[1 - caster], caster);
-        {
-            local.world_mut().cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: false },
-                &mut Vec::new(),
-            );
-        }
+        let fog_off = crate::support::issue(
+            &mut sessions[0],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::AllVision { on: false },
+            }),
+        );
         let stop = crate::support::issue(
             &mut sessions[caster],
             IssuedOrder::hero(Order::Move {
@@ -157,6 +152,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
+        commands[0].push(fog_off);
         commands[caster].push(stop);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         assert!(sessions[caster].own_hero().expect("hero").cast.is_none());
@@ -359,38 +355,34 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
 fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() {
     use dotaoss_proto::ModifierSpec;
     for caster in [0, 1] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world
-                .check_cheat(SlotId(0), None, &Cheat::StartGame)
-                .expect("start cheat");
-            world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-            for (index, at) in [
-                (caster, Vec2::from_ints(9000, 9000)),
-                (1 - caster, Vec2::from_ints(9100, 9000)),
-            ] {
-                let slot = SlotId(index as u8);
-                let unit = world.seats[index].unit.expect("hero");
-                let scale = if index == caster {
-                    ModifierSpec {
-                        max_hp: ModifierSpec::MIN_SCALE,
-                        ..ModifierSpec::NOMINAL
-                    }
-                } else {
-                    ModifierSpec {
-                        physical_damage: ModifierSpec::MAX_SCALE,
-                        ..ModifierSpec::NOMINAL
-                    }
-                };
-                for cheat in [
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::StartGame, Cheat::AllVision { on: true }],
+        );
+        for (index, at) in [
+            (caster, Vec2::from_ints(9000, 9000)),
+            (1 - caster, Vec2::from_ints(9100, 9000)),
+        ] {
+            let scale = if index == caster {
+                ModifierSpec {
+                    max_hp: ModifierSpec::MIN_SCALE,
+                    ..ModifierSpec::NOMINAL
+                }
+            } else {
+                ModifierSpec {
+                    physical_damage: ModifierSpec::MAX_SCALE,
+                    ..ModifierSpec::NOMINAL
+                }
+            };
+            support::apply_cheats(
+                &mut local,
+                &mut sessions,
+                index,
+                &[
                     Cheat::Levels {
                         count: if index == caster { 5 } else { 24 },
                     },
@@ -400,15 +392,9 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                         spec: scale,
                         ticks: 4000,
                     },
-                ] {
-                    world
-                        .check_cheat(slot, Some(unit), &cheat)
-                        .expect("valid setup cheat");
-                    world.cheat(slot, Some(unit), cheat, &mut Vec::new());
-                }
-            }
+                ],
+            );
         }
-        step(&mut local, &mut sessions, &[&[], &[]]);
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|session| {
@@ -606,18 +592,17 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
 
 #[test]
 fn active_item_uses_the_received_physical_slot() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let slot = SlotId(0);
-    local.world_mut().cheats = true;
-    local.world_mut().cheat(
-        slot,
-        None,
-        Cheat::Item {
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::Item {
             item: dotaoss_proto::ItemId::TANGO,
-        },
-        &mut Vec::new(),
+        }],
     );
-    support::step_sessions(&mut local, &mut sessions, &[&[], &[]]);
 
     let session = &mut sessions[0];
     let own = session.own_hero().unwrap().id;
@@ -668,16 +653,17 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let seat = SlotId(0);
-    let world = local.world_mut();
-    for cheat in [
-        Cheat::AllVision { on: true },
-        Cheat::Item {
-            item: ItemId::BLOOD_GRENADE,
-        },
-    ] {
-        world.cheat(seat, None, cheat, &mut Vec::new());
-    }
-    support::advance_sessions(&mut local, &mut sessions, 1);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[
+            Cheat::AllVision { on: true },
+            Cheat::Item {
+                item: ItemId::BLOOD_GRENADE,
+            },
+        ],
+    );
     let hero = sessions[0].own_hero().unwrap();
     let aim = hero.pos + Vec2::from_ints(250, 0);
     let use_item = Order::Use {

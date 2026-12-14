@@ -7,7 +7,7 @@ use dotaoss_proto::{
     AbilityId, Cheat, ControlKind, DraftedKit, HeroId, ItemId, MapId, MatchRules, ModifierSpec,
     Pick, RulePreset, SlotId, TalentSlot, Team, TickMode, TickRate, UnitKind, Vec2,
 };
-use dotaoss_server::game::{
+use dotaoss_world::{
     EconomyEvent as ServerEconomyEvent, MatchConfig, ModifierDuration as ServerModifierDuration,
     OrderDelay as ServerOrderDelay, SpawnCategory as ServerSpawnCategory,
     SpawnModifier as ServerSpawnModifier, SpawnSelector as ServerSpawnSelector,

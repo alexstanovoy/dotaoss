@@ -20,7 +20,7 @@ mod tests {
                 }],
             },
             ServerMsg::Snapshot {
-                view: crate::game::World::new().view_full(),
+                view: dotaoss_proto::WorldView::default(),
             },
         ] {
             let frame = encode_frame_to_vec(&msg).expect("a message encodes");
@@ -118,7 +118,7 @@ mod tests {
     /// the most effects a unit may, their fields drawn from a fixed xorshift sequence.
     fn incompressible_view() -> dotaoss_proto::WorldView {
         use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_VIEW_UNITS};
-        let cfg = crate::game::MatchConfig {
+        let cfg = dotaoss_world::MatchConfig {
             starting_gold_lost: Vec::new(),
             economy_events: Vec::new(),
             match_id: 7,
@@ -146,8 +146,10 @@ mod tests {
             skip_fountain_linger: false,
             catalogue: dotaoss_core::Catalogue::FULL,
         };
-        let world = crate::game::World::for_match(&cfg, cfg.rng());
-        let mut view = world.view_full();
+        let mut game =
+            dotaoss_world::Match::from_config(&cfg, &[], dotaoss_world::chat::SeatChat::Pings)
+                .expect("valid match");
+        let mut view = game.record().view.clone();
         let template = view.units[0].clone();
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
         let mut draw = move || {

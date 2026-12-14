@@ -15,12 +15,29 @@ name = "dotaoss_vscript_fuzz"
 path = "src/bin/dotaoss_vscript_fuzz.rs"
 doctest = false
 
+[features]
+default = []
+parity = [
+    "dep:dotaoss_client",
+    "dep:dotaoss_replay",
+    "dotaoss_replay/reader",
+    "dotaoss_replay/writer",
+]
+host = [
+    "dep:dotaoss_server",
+    "dotaoss_server/server",
+    "dep:dotaoss_wire",
+    "dotaoss_wire/server",
+]
+
 [dependencies]
-dotaoss_client = { workspace = true, features = ["websocket"] }
+dotaoss_client = { workspace = true, optional = true }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
-dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
-dotaoss_server = { workspace = true, features = ["websocket"] }
+dotaoss_replay = { workspace = true, optional = true }
+dotaoss_server = { workspace = true, optional = true }
+dotaoss_wire = { workspace = true, optional = true }
+dotaoss_world.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

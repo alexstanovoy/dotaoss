@@ -169,14 +169,52 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
 /// is shown to MinionThink and moved through the order that names it, which the world takes.
 #[test]
 fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let hero = local.hero_of(0).expect("hero");
-    let world = local.world_mut();
-    let at = world.transform.get(hero).expect("hero position").pos
-        + dotaoss_proto::Vec2::from_ints(150, 0);
-    let summon = world.spawn_creep(&dotaoss_core::MELEE_CREEP, Team::Radiant, at, 0, 0);
-    world.owner.insert(summon, SlotId(0));
-    support::advance_sessions(&mut local, &mut sessions, 1);
+    use dotaoss_client::IssuedOrder;
+    use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, Target, Vec2};
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[
+            (Team::Radiant, HeroId::FURION),
+            (Team::Dire, HeroId::SHADOW_FIEND),
+        ],
+        Vec::new(),
+    );
+    let tree_at = sessions[0].own_hero().expect("hero").pos + Vec2::from_ints(150, 0);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::PlantTree { at: tree_at }],
+    );
+    let learn = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot(2),
+        }),
+    );
+    let cast = support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot(2),
+            target: Target::Pos(tree_at),
+        }),
+    );
+    support::step_accepted(&mut local, &mut sessions, &[&[learn, cast], &[]]);
+    for _ in 0..30 {
+        if sessions[0]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .any(|unit| {
+                unit.owner == Some(SlotId(0))
+                    && unit.hero.is_none()
+                    && unit.kind != dotaoss_proto::UnitKind::Courier
+            })
+        {
+            break;
+        }
+        support::advance_sessions(&mut local, &mut sessions, 1);
+    }
     let courier = sessions[0].own_courier().expect("owned courier").id;
     let summon = sessions[0]
         .current()
@@ -184,11 +222,19 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
         .units
         .iter()
         .find(|unit| {
-            unit.owner == Some(SlotId(0)) && unit.kind == dotaoss_proto::UnitKind::CreepMelee
+            unit.owner == Some(SlotId(0))
+                && unit.hero.is_none()
+                && unit.kind != dotaoss_proto::UnitKind::Courier
         })
         .expect("the summon in view")
         .id;
-    let mut lua = team(&[0]);
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::FURION,
+        Limits::DEFAULT,
+        support::DEFAULT_KEYS,
+    );
     lua.add_script(
         SlotId(0),
         ScriptKind::Minion,

@@ -315,6 +315,7 @@ pub enum HostFact {
 pub enum SetupError {
     Config(MatchConfigError),
     Delay(OrderDelayError),
+    AbilityDraft(String),
 }
 
 impl fmt::Display for SetupError {
@@ -322,6 +323,7 @@ impl fmt::Display for SetupError {
         match self {
             Self::Config(error) => fmt::Display::fmt(error, f),
             Self::Delay(error) => fmt::Display::fmt(error, f),
+            Self::AbilityDraft(error) => f.write_str(error),
         }
     }
 }
@@ -433,6 +435,7 @@ pub struct Match {
     sides: [Arc<SideRecord>; 2],
     spare_sides: [Option<Arc<SideRecord>>; 2],
     side_ticks: [Option<u32>; 2],
+    raw_castability: [WorkshopCastabilityView; 2],
     castability: [WorkshopCastabilityView; 2],
     castability_ticks: [Option<u32>; 2],
 }
@@ -449,8 +452,62 @@ impl Match {
                 World::new_ability_draft(&cfg, kits).map_err(SetupError::Config)?
             }
         };
-        let line = DelayLine::new(&cfg, &setup.delays).map_err(SetupError::Delay)?;
-        let mut handles = Handles::new(&cfg, &world);
+        Self::from_parts(
+            &cfg,
+            world,
+            &setup.delays,
+            setup.chat,
+            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
+        )
+    }
+
+    /// Construct a match directly from a [`MatchConfig`] without panicking on invalid configuration.
+    pub fn from_config(
+        cfg: &MatchConfig,
+        delays: &[OrderDelay],
+        chat: SeatChat,
+    ) -> Result<Self, SetupError> {
+        let world = World::try_for_match(cfg, cfg.rng()).map_err(SetupError::Config)?;
+        let secrets = MatchSecrets::of_key(cfg.master_key);
+        Self::from_parts(
+            cfg,
+            world,
+            delays,
+            chat,
+            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
+        )
+    }
+
+    /// Construct an Ability Draft match from a [`MatchConfig`], resolving drafted kits and
+    /// populating `cfg.picks` cleanly without panicking.
+    pub fn from_ability_draft(
+        cfg: &mut MatchConfig,
+        delays: &[OrderDelay],
+        chat: SeatChat,
+    ) -> Result<Self, SetupError> {
+        cfg.validate().map_err(SetupError::Config)?;
+        let kits = crate::game::apply_auto_ability_draft(cfg)
+            .map_err(|msg| SetupError::AbilityDraft(msg.to_owned()))?;
+        let world = World::new_ability_draft(cfg, &kits).map_err(SetupError::Config)?;
+        let secrets = MatchSecrets::of_key(cfg.master_key);
+        Self::from_parts(
+            cfg,
+            world,
+            delays,
+            chat,
+            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
+        )
+    }
+
+    fn from_parts(
+        cfg: &MatchConfig,
+        world: World,
+        delays: &[OrderDelay],
+        chat_mode: SeatChat,
+        projection_key: ProjectionKey,
+    ) -> Result<Self, SetupError> {
+        let line = DelayLine::new(cfg, delays).map_err(SetupError::Delay)?;
+        let mut handles = Handles::new(cfg, &world);
         handles.learn_disguises(&world);
         let info = cfg.info();
         let seats = cfg
@@ -458,14 +515,18 @@ impl Match {
             .iter()
             .map(|pick| (pick.slot, pick.team))
             .collect();
-        let projection_key = ProjectionKey::from_bytes(secrets.projection_key_bytes());
+        let empty_cast = |team| WorkshopCastabilityView {
+            tick: 0,
+            team,
+            units: Vec::new(),
+        };
         Ok(Self {
             world: Box::new(world),
             info,
             projection_key,
             line,
             handles,
-            chat_mode: setup.chat,
+            chat_mode,
             chat_rates: SeatRates::default(),
             seats,
             released: Vec::new(),
@@ -485,18 +546,8 @@ impl Match {
             ],
             spare_sides: [None, None],
             side_ticks: [None, None],
-            castability: [
-                WorkshopCastabilityView {
-                    tick: 0,
-                    team: Team::Radiant,
-                    units: Vec::new(),
-                },
-                WorkshopCastabilityView {
-                    tick: 0,
-                    team: Team::Dire,
-                    units: Vec::new(),
-                },
-            ],
+            raw_castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
+            castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
             castability_ticks: [None, None],
         })
     }
@@ -517,6 +568,42 @@ impl Match {
     #[inline]
     pub fn clock(&self) -> u32 {
         self.world.clock()
+    }
+
+    /// Game-clock tick at which the match horn sounds.
+    #[inline]
+    pub fn horn_tick(&self) -> u32 {
+        self.world.schedule().horn
+    }
+
+    /// Current team and hero of a seat, if seated.
+    pub fn seat_info(&self, seat: SlotId) -> Option<(Team, dotaoss_proto::HeroId)> {
+        self.world.seat(seat).map(|s| (s.team, s.hero))
+    }
+
+    /// Cancel any delayed orders queued for `seat` (e.g. immediately upon `LeaveGame`).
+    pub fn cancel_seat_orders(&mut self, seat: SlotId) {
+        self.line.cancel_slot(seat);
+    }
+
+    /// Orders released on the most recent [`Self::step`].
+    #[inline]
+    pub fn last_taken_orders(&self) -> &[SlotOrder] {
+        &self.recorded_slot_orders
+    }
+
+    /// Orders refused during the most recent [`Self::step`].
+    #[inline]
+    pub fn last_refused(&self) -> &[RefusedOrder] {
+        &self.refused
+    }
+
+    /// Full omniscient events (preserving `SceneAudience` for replay recording) from the most
+    /// recent [`Self::step`], clamped to protocol batch limits.
+    pub fn replay_events_into(&self, out: &mut Vec<EventKind>) {
+        out.clear();
+        out.extend(self.events.iter().map(Event::kind));
+        crate::game::perspective::clamp_event_batch(out);
     }
 
     /// Current signed game tick relative to the horn.
@@ -821,10 +908,25 @@ impl Match {
     /// When callers clone the returned `Arc<SideRecord>`, pass it back to [`Self::recycle_side`]
     /// once finished so subsequent ticks reuse its inner `Vec` capacities with zero allocations.
     pub fn side(&mut self, team: Side) -> &Arc<SideRecord> {
+        self.project_side(team, false).0
+    }
+
+    /// Project `team`'s fog-filtered side record and (when `observe_castability` is true) both
+    /// the team-remapped bot castability view and the unremapped replay castability view in one pass.
+    pub fn project_side(
+        &mut self,
+        team: Side,
+        observe_castability: bool,
+    ) -> (
+        &Arc<SideRecord>,
+        Option<&WorkshopCastabilityView>,
+        Option<&WorkshopCastabilityView>,
+    ) {
         let idx = team.index();
         let tick = self.world.tick;
-        if self.side_ticks[idx] != Some(tick) {
-            // If the current Arc is shared externally, swap in a spare unique Arc if available.
+        let need_side = self.side_ticks[idx] != Some(tick);
+        let need_cast = observe_castability && self.castability_ticks[idx] != Some(tick);
+        if need_side || need_cast {
             if Arc::strong_count(&self.sides[idx]) > 1
                 && let Some(spare) = self.spare_sides[idx].take()
                 && Arc::strong_count(&spare) == 1
@@ -842,27 +944,44 @@ impl Match {
                 team.team(),
                 &mut record.view,
                 &mut self.projection,
-                None,
+                observe_castability.then_some(&mut self.raw_castability[idx]),
             );
-            side_events_into(
-                &self.events,
-                &mut self.handles,
-                team.team(),
-                tick,
-                &mut self.side_events_scratch,
-                &mut record.events,
-            );
-            let seats = &self.seats;
-            side_orders_into(
-                &self.recorded_slot_orders,
-                |slot| seats.iter().find(|&&(s, _)| s == slot).map(|&(_, t)| t),
-                (&mut self.handles, team.team()),
-                tick,
-                &mut record.orders,
-            );
-            self.side_ticks[idx] = Some(tick);
+            if observe_castability {
+                self.castability[idx].tick = self.raw_castability[idx].tick;
+                self.castability[idx].team = self.raw_castability[idx].team;
+                self.castability[idx].units.clear();
+                self.castability[idx]
+                    .units
+                    .extend_from_slice(&self.raw_castability[idx].units);
+                self.castability[idx].remap(|id| self.handles.name_of(team.team(), id));
+                self.castability_ticks[idx] = Some(tick);
+            }
+            if need_side {
+                side_events_into(
+                    &self.events,
+                    &mut self.handles,
+                    team.team(),
+                    tick,
+                    &mut self.side_events_scratch,
+                    &mut record.events,
+                );
+                let seats = &self.seats;
+                side_orders_into(
+                    &self.recorded_slot_orders,
+                    |slot| seats.iter().find(|&&(s, _)| s == slot).map(|&(_, t)| t),
+                    (&mut self.handles, team.team()),
+                    tick,
+                    &mut record.orders,
+                );
+                self.side_ticks[idx] = Some(tick);
+            }
         }
-        &self.sides[idx]
+        let has_cast = observe_castability && !self.raw_castability[idx].units.is_empty();
+        (
+            &self.sides[idx],
+            has_cast.then_some(&self.castability[idx]),
+            has_cast.then_some(&self.raw_castability[idx]),
+        )
     }
 
     /// Return a cloned `Arc<SideRecord>` so future [`Self::side`] calls reuse its buffers.
@@ -904,57 +1023,20 @@ impl Match {
 
     /// Lazy workshop castability snapshot for `team` on the current tick, if any unit has entries.
     pub fn castability(&mut self, team: Side) -> Option<&WorkshopCastabilityView> {
-        let idx = team.index();
-        let tick = self.world.tick;
-        if self.castability_ticks[idx] != Some(tick) {
-            // Ensure side projection runs with workshop castability populated.
-            if Arc::strong_count(&self.sides[idx]) > 1
-                && let Some(spare) = self.spare_sides[idx].take()
-                && Arc::strong_count(&spare) == 1
-            {
-                self.sides[idx] = spare;
-            }
-            let record = Arc::make_mut(&mut self.sides[idx]);
-            record.tick = Tick::new(tick);
-            record.team = team.team();
-            prepare_recycled_view(&mut record.view);
-            write_side_view_into(
-                &self.world,
-                &self.line,
-                &mut self.handles,
-                team.team(),
-                &mut record.view,
-                &mut self.projection,
-                Some(&mut self.castability[idx]),
-            );
-            if self.side_ticks[idx] != Some(tick) {
-                side_events_into(
-                    &self.events,
-                    &mut self.handles,
-                    team.team(),
-                    tick,
-                    &mut self.side_events_scratch,
-                    &mut record.events,
-                );
-                let seats = &self.seats;
-                side_orders_into(
-                    &self.recorded_slot_orders,
-                    |slot| seats.iter().find(|&&(s, _)| s == slot).map(|&(_, t)| t),
-                    (&mut self.handles, team.team()),
-                    tick,
-                    &mut record.orders,
-                );
-                self.side_ticks[idx] = Some(tick);
-            }
-            self.castability_ticks[idx] = Some(tick);
-        }
-        (!self.castability[idx].units.is_empty()).then_some(&self.castability[idx])
+        self.project_side(team, true).1
     }
 
-    /// Catch-up neutral crafting events for a mid-match spectator (`None` = omniscient, `Some` = side).
-    pub fn neutral_crafting_catchup(&self, viewing: Option<Side>) -> Vec<EventKind> {
-        self.world
-            .neutral_crafting_catchup_events(viewing.map(Side::team))
+    /// Catch-up neutral crafting events for a mid-match spectator (`None` = omniscient, `Some` = side),
+    /// translated into the team's opaque handles when `viewing` is `Some`.
+    pub fn neutral_crafting_catchup(&mut self, viewing: Option<Side>) -> Vec<EventKind> {
+        let mut events = self
+            .world
+            .neutral_crafting_catchup_events(viewing.map(Side::team));
+        if let Some(side) = viewing {
+            self.handles
+                .tell_events(side.team(), self.world.tick, &mut events);
+        }
+        events
     }
 
     /// Authoritative events emitted during the most recent [`Self::step`].

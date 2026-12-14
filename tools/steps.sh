@@ -62,6 +62,8 @@ wasm_steps() { # crates
     printf '%s\t%s\t%s\t%s\n' \
         wasm "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
         "cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto" \
+        wasm-world "$(needed "$crates" dotaoss_world)" "dotaoss_world $unchanged" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_world --no-default-features" \
         wasm-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
         "cargo check --release --target wasm32-unknown-unknown -p dotaoss_lua --no-default-features" \
         wasm-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \

@@ -3,7 +3,7 @@ use crate::support;
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Kit, Order, ServerMsg, SlotId, Team};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 
 fn team(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
     let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
@@ -50,15 +50,22 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
     let scroll = dotaoss_core::item_by_key("item_tpscroll").expect("scroll");
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let slot = SlotId(index as u8);
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            for item in [ItemId::IRON_BRANCH, ItemId::IRON_BRANCH, scroll] {
-                world.cheat(slot, None, Cheat::Item { item }, &mut Vec::new());
-            }
-        }
-        step(&mut local, &mut sessions, index, &[]);
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            index,
+            &[
+                Cheat::Item {
+                    item: ItemId::IRON_BRANCH,
+                },
+                Cheat::Item {
+                    item: ItemId::IRON_BRANCH,
+                },
+                Cheat::Item { item: scroll },
+            ],
+        );
         let mut lua = team(
             side,
             slot,
@@ -137,26 +144,22 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
 
 #[test]
 fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_track() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(
-            SlotId(1),
-            None,
-            Cheat::Item {
-                item: ItemId::IRON_BRANCH,
-            },
-            &mut Vec::new(),
-        );
-        world.cheat(
-            SlotId(0),
-            None,
-            Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-    }
-    step(&mut local, &mut sessions, 0, &[]);
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[Cheat::Item {
+            item: ItemId::IRON_BRANCH,
+        }],
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::AllVision { on: true }],
+    );
     let enemy = sessions[0]
         .current()
         .expect("view")
@@ -182,14 +185,18 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
         end
     "#);
     assert_slot_marker(&lua.think(&sessions[0]).expect("seen"), 1);
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::AllVision { on: false },
-        &mut Vec::new(),
+    let fog_off = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::AllVision { on: false },
+        }),
     );
     let gloves = dotaoss_core::item_by_key("item_gloves").expect("gloves");
-    step(&mut local, &mut sessions, 1, &[Order::Buy { item: gloves }]);
+    let buy = crate::support::issue(
+        &mut sessions[1],
+        IssuedOrder::hero(Order::Buy { item: gloves }),
+    );
+    support::step_accepted(&mut local, &mut sessions, &[&[fog_off], &[buy]]);
     assert!(
         sessions[1]
             .own_hero()
@@ -252,13 +259,12 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
 fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item() {
     let sides = [Team::Radiant, Team::Radiant, Team::Dire];
     let (mut local, mut sessions) = support::local_solo_mid_with_cheats(&sides);
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::AllVision { on: true },
-        &mut Vec::new(),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::AllVision { on: true }],
     );
-    support::advance_sessions(&mut local, &mut sessions, 1);
     let session = &mut sessions[0];
     let ally = SlotId(1);
     let enemy = SlotId(2);

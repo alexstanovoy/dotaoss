@@ -14,15 +14,7 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
         &[(Team::Radiant, HeroId::MIRANA), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(SlotId(0), None, Cheat::Levels { count: 5 }, &mut Vec::new());
-    }
-    let streams = local.step(&[&[], &[]]).expect("setup: step levels");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::Levels { count: 5 }]);
     let ult_slot = sessions[0]
         .own_hero()
         .expect("setup: Mirana hero")

@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 struct LocalTransport {
-    local: dotaoss_server::local::LocalMatch,
+    local: dotaoss_world::local::LocalMatch,
     queue: VecDeque<ServerMsg>,
     opponent: ClientSession,
     pending: Vec<OutgoingOrder>,

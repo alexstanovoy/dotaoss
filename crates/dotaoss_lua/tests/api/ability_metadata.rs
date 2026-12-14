@@ -20,27 +20,20 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
     .key;
     let talent = hero.talents.expect("tree").first().expect("talent").key();
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let slot = SlotId(index as u8);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(slot, None, Cheat::Levels { count: 9 }, &mut Vec::new());
-            world.cheat(
-                slot,
-                None,
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            index,
+            &[
+                Cheat::Levels { count: 9 },
                 Cheat::Item {
                     item: ItemId::TANGO,
                 },
-                &mut Vec::new(),
-            );
-        }
-        for (session, stream) in sessions
-            .iter_mut()
-            .zip(local.step(&[&[], &[]]).expect("setup"))
-        {
-            support::fold(session, stream);
-        }
+            ],
+        );
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source = r#"

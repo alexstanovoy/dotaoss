@@ -179,21 +179,14 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
 #[test]
 fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
     use dotaoss_proto::Cheat;
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(
-            SlotId(0),
-            None,
-            Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-    }
-    let streams = local.step(&[&[], &[]]).expect("shared sight");
-    for (session, stream) in sessions.iter_mut().zip(streams) {
-        support::fold(session, stream);
-    }
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::AllVision { on: true }],
+    );
     let mut teams = Vec::new();
     let mut enemies = Vec::new();
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
@@ -264,16 +257,12 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
             );
         }
         if phase == 1 {
-            local.world_mut().cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: false },
-                &mut Vec::new(),
+            support::apply_cheats(
+                &mut local,
+                &mut sessions,
+                0,
+                &[Cheat::AllVision { on: false }],
             );
-            let streams = local.step(&[&[], &[]]).expect("normal sight");
-            for (session, stream) in sessions.iter_mut().zip(streams) {
-                support::fold(session, stream);
-            }
             for (index, session) in sessions.iter().enumerate() {
                 assert!(session.entity(enemies[index]).is_some());
             }

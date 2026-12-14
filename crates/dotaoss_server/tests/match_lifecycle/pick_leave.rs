@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dotaoss_client::{Link, Transport, greet};
 use dotaoss_proto::{ClientMsg, HeroId, Role, SeatKey, ServerMsg, SlotId};
-use dotaoss_server::game::OrderDelay;
+use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 
 fn opts() -> ServerOpts {

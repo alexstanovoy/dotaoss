@@ -152,20 +152,14 @@ fn separate_teams_do_not_share_globals_or_standard_library_tables() {
 
 #[test]
 fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    local.world_mut().cheats = true;
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        dotaoss_proto::Cheat::AllVision { on: true },
-        &mut Vec::new(),
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[dotaoss_proto::Cheat::AllVision { on: true }],
     );
-    for (session, stream) in sessions
-        .iter_mut()
-        .zip(local.step(&[&[], &[]]).expect("public sight"))
-    {
-        support::fold(session, stream);
-    }
     for kind in [UnitKind::Hero, UnitKind::CreepNeutral] {
         let mut session = sessions[0].clone();
         let mut view = session.current().expect("view").clone();

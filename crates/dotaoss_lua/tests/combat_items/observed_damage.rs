@@ -2,7 +2,7 @@ use crate::support;
 use dotaoss_client::{ClientSession, DamageSource, IssuedOrder};
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{Cheat, EntityId, HeroId, Order, SlotId, Target, Team, Vec2};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 fn advance(
     local: &mut LocalMatch,
     sessions: &mut [ClientSession],
@@ -98,27 +98,26 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, 
         ]
     };
     let (mut local, mut sessions) = support::local_for_heroes_with_cheats(&heroes);
-    let id = local.hero_of(enemy).unwrap();
     let at = dotaoss_core::move_towards(
         sessions[enemy].map().fountains[enemy],
         Vec2::from_ints(9216, 9216),
         dotaoss_proto::Fixed::from_int(2000),
     );
-    for cheat in [
-        Cheat::StartGame,
-        Cheat::Levels { count: 5 },
-        Cheat::Refresh,
-        Cheat::Teleport { at },
-        Cheat::ClearModifiers {
-            target: Target::None,
-        },
-        Cheat::AllVision { on: true },
-    ] {
-        local
-            .world_mut()
-            .cheat(SlotId(enemy as u8), Some(id), cheat, &mut Vec::new());
-    }
-    advance(&mut local, &mut sessions, &[Vec::new(), Vec::new()]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        enemy,
+        &[
+            Cheat::StartGame,
+            Cheat::Levels { count: 5 },
+            Cheat::Refresh,
+            Cheat::Teleport { at },
+            Cheat::ClearModifiers {
+                target: Target::None,
+            },
+            Cheat::AllVision { on: true },
+        ],
+    );
     let enemy_id = sessions[observer]
         .current()
         .unwrap()
@@ -126,13 +125,12 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, 
         .unwrap()
         .unit
         .unwrap();
-    local.world_mut().cheat(
-        SlotId(enemy as u8),
-        Some(id),
-        Cheat::AllVision { on: false },
-        &mut Vec::new(),
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        enemy,
+        &[Cheat::AllVision { on: false }],
     );
-    advance(&mut local, &mut sessions, &[Vec::new(), Vec::new()]);
     assert!(
         !sessions[observer]
             .current()

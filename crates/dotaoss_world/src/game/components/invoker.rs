@@ -25,9 +25,6 @@ pub const MAX_ICE_WALLS: usize = 16;
 /// Cold Snapped units tracked at once across a match.
 pub const MAX_COLD_SNAPS: usize = 32;
 
-/// Tornado landings pending at once across a match.
-pub const MAX_LANDINGS: usize = 64;
-
 /// Units one front hits, at most: each is struck once.
 pub const MAX_FRONT_HITS: usize = 64;
 

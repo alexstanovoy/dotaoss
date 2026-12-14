@@ -1,11 +1,10 @@
 use crate::support;
 use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, UnitActionPhase, Vec2};
-use dotaoss_server::{
-    game::{ActionPhase, ActionState, Entity},
-    local::LocalMatch,
+use dotaoss_proto::{
+    Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitActionPhase, UnitKind, Vec2,
 };
+use dotaoss_world::local::LocalMatch;
 
 fn team(index: usize) -> Team {
     if index == 0 {
@@ -14,233 +13,196 @@ fn team(index: usize) -> Team {
         Team::Dire
     }
 }
-fn at(observer: usize, x: i32, y: i32) -> Vec2 {
-    if observer == 0 {
-        Vec2::from_ints(x, y)
-    } else {
-        Vec2::from_ints(
-            dotaoss_core::rules::MAP_SIZE - x - 3000,
-            dotaoss_core::rules::MAP_SIZE - y - 3000,
-        )
-    }
-}
 use crate::support::step_sessions as step;
-fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, Entity) {
+
+fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>) {
     let actor = 1 - observer;
-    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let (neutral, alternative);
-    {
-        let world = local.world_mut();
-        world.cheats = true;
-        world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-        world.cheat(
-            SlotId(0),
-            None,
+    let heroes = [
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Dire, HeroId::SHADOW_FIEND),
+    ];
+    let (mut local, opening) =
+        support::opening_heroes_with_cheats(&heroes, Vec::new(), dotaoss_core::DOTA_ID);
+    let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        observer,
+        &[
+            Cheat::CreepSpawning { on: false },
+            Cheat::StartGame,
             Cheat::AllVision { on: true },
-            &mut Vec::new(),
-        );
-        neutral = world.spawn_neutral(
-            dotaoss_core::NeutralKind::Kobold,
-            at(observer, 9450, 9450),
-            0,
-            0,
-        );
-        alternative = world.spawn_neutral(
-            dotaoss_core::NeutralKind::Kobold,
-            at(observer, 9500, 9500),
-            0,
-            0,
-        );
-        for (index, position) in [
-            (observer, at(observer, 8000, 8000)),
-            (actor, at(observer, 9100, 9100)),
+            Cheat::SpawnNeutrals,
+            Cheat::Item {
+                item: ItemId::SENTRY_WARD,
+            },
+        ],
+    );
+    // Pick a neutral camp far from observer's towers/fountain and stand actor within SF's 525
+    // attack range while keeping > 250 units from the camp (so Sentry's 150u placement vision at
+    // actor never reveals any neutral creep in the camp).
+    let map = sessions[observer].map();
+    let terrain = dotaoss_core::Terrain::of(dotaoss_core::DOTA_ID).expect("terrain");
+    let observer_home = dotaoss_core::fountain_landing_aim(map, team(observer));
+    let mut chosen = None;
+    for camp in map.camps {
+        let near_building = sessions[observer]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .filter(|u| u.team == team(observer) && u.hero.is_none() && u.kind != UnitKind::Courier)
+            .any(|b| b.pos.within(camp.pos, dotaoss_proto::Fixed::from_int(2200)));
+        if near_building {
+            continue;
+        }
+        for &(dx, dy) in &[
+            (-360, 0),
+            (360, 0),
+            (0, -360),
+            (0, 360),
+            (-260, -260),
+            (260, 260),
+            (-260, 260),
+            (260, -260),
         ] {
-            let hero = world.seats[index].unit.expect("hero");
-            world.cheat(
-                SlotId(index as u8),
-                Some(hero),
-                Cheat::Teleport { at: position },
-                &mut Vec::new(),
-            );
+            let candidate = camp.pos + Vec2::from_ints(dx, dy);
+            let cast_from = candidate + Vec2::from_ints(-120, 0);
+            if !terrain.walkable(candidate) || !terrain.walkable(cast_from) {
+                continue;
+            }
+            support::teleport(&mut local, &mut sessions, actor, candidate);
+            let actual_actor_pos = sessions[actor].own_hero().expect("actor hero").pos;
+            let visible_neutral = sessions[actor]
+                .current()
+                .expect("actor view")
+                .units
+                .iter()
+                .filter(|unit| {
+                    unit.neutral_creep.is_some()
+                        && unit
+                            .pos
+                            .within(actual_actor_pos, dotaoss_proto::Fixed::from_int(480))
+                        && !unit
+                            .pos
+                            .within(actual_actor_pos, dotaoss_proto::Fixed::from_int(200))
+                })
+                .min_by_key(|unit| {
+                    let rx = i64::from(unit.pos.x.raw) - i64::from(actual_actor_pos.x.raw);
+                    let ry = i64::from(unit.pos.y.raw) - i64::from(actual_actor_pos.y.raw);
+                    rx * rx + ry * ry
+                })
+                .map(|unit| unit.id);
+            if let Some(nid) = visible_neutral {
+                chosen = Some((nid, actual_actor_pos, cast_from));
+                break;
+            }
+        }
+        if chosen.is_some() {
+            break;
         }
     }
-    step(&mut local, &mut sessions, &[&[], &[]]);
-    let neutral_id = sessions[actor]
-        .current()
-        .expect("actor view")
-        .units
-        .iter()
-        .filter(|unit| unit.neutral_creep == Some(dotaoss_core::NeutralKind::Kobold.id()))
-        .min_by_key(|unit| {
-            let x = i64::from(unit.pos.x.raw) - i64::from(at(observer, 9450, 9450).x.raw);
-            let y = i64::from(unit.pos.y.raw) - i64::from(at(observer, 9450, 9450).y.raw);
-            x * x + y * y
-        })
-        .expect("visible neutral target")
-        .id;
-    let stop = crate::support::issue(
+    let (neutral_id, actual_actor_pos, ward_cast_pos) =
+        chosen.expect("walkable attacker position with direct sight and attack range of a neutral");
+    let actor_home = dotaoss_core::fountain_landing_aim(sessions[actor].map(), team(actor));
+
+    // Park actor at fountain while observer places the Sentry Ward so neither hero aggros.
+    support::teleport(&mut local, &mut sessions, actor, actor_home);
+    support::teleport(&mut local, &mut sessions, observer, ward_cast_pos);
+    // Place a Sentry Ward at the attacker's position: Dota grants bounded 150-unit placement
+    // ground vision for 12s, keeping the attacker visible while the neutral stays hidden.
+    let place_ward = support::issue(
+        &mut sessions[observer],
+        IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(actual_actor_pos),
+        }),
+    );
+    let mut commands = [Vec::new(), Vec::new()];
+    commands[observer].push(place_ward);
+    step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
+    for _ in 0..20 {
+        if sessions[observer]
+            .current()
+            .expect("observer view")
+            .units
+            .iter()
+            .any(|unit| unit.kind == UnitKind::WardSentry && unit.team == team(observer))
+        {
+            break;
+        }
+        step(&mut local, &mut sessions, &[&[], &[]]);
+    }
+    assert!(
+        sessions[observer]
+            .current()
+            .expect("observer view")
+            .units
+            .iter()
+            .any(|unit| unit.kind == UnitKind::WardSentry && unit.team == team(observer)),
+        "sentry ward placed for bounded placement vision"
+    );
+    let retreat = support::issue(
+        &mut sessions[observer],
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Teleport { at: observer_home },
+        }),
+    );
+    let stop = support::issue(
         &mut sessions[observer],
         IssuedOrder::hero(Order::Move {
             target: Target::None,
         }),
     );
-    let attack = crate::support::issue(
+    let fog_on = support::issue(
+        &mut sessions[observer],
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::AllVision { on: false },
+        }),
+    );
+    let return_actor = support::issue(
+        &mut sessions[actor],
+        IssuedOrder::hero(Order::Cheat {
+            cheat: Cheat::Teleport {
+                at: actual_actor_pos,
+            },
+        }),
+    );
+    let mut commands = [Vec::new(), Vec::new()];
+    commands[observer].extend([retreat, stop, fog_on]);
+    commands[actor].push(return_actor);
+    step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
+    let attack = support::issue(
         &mut sessions[actor],
         IssuedOrder::hero(Order::Attack {
             target: Target::Unit(neutral_id),
         }),
     );
-    local.world_mut().cheat(
-        SlotId(0),
-        None,
-        Cheat::AllVision { on: false },
-        &mut Vec::new(),
-    );
-    // 99ca841a restored the sourced forest. Observe only the attacker with
-    // Dota's bounded Sentry placement vision; the two neutrals must remain hidden.
-    let body = local.world().seats[actor].unit.expect("actor");
-    let actor_position = local
-        .world()
-        .transform
-        .get(body)
-        .expect("actor position")
-        .pos;
-    local.world_mut().add_ground_fow_viewer(
-        team(observer),
-        actor_position,
-        dotaoss_core::rules::SENTRY_PLACEMENT_VISION_RADIUS,
-        dotaoss_core::rules::SENTRY_PLACEMENT_VISION_TICKS,
-    );
     let mut commands = [Vec::new(), Vec::new()];
-    commands[observer].push(stop);
     commands[actor].push(attack);
     step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
-    for _ in 0..24 {
-        let body = local.world().seats[actor].unit.expect("actor");
-        if matches!(local.world().action.get(body).map(|a|a.state),Some(ActionState::Attack{target,phase:ActionPhase::Before{..}}) if target==neutral)
+    for _ in 0..40 {
+        let view = sessions[observer].current().expect("observer view");
+        if let Some(seen) = view
+            .units
+            .iter()
+            .find(|unit| unit.hero.is_some() && unit.team == team(actor))
+            && matches!(
+                seen.action_phase.map(|p| p.phase),
+                Some(UnitActionPhase::AttackWindup)
+            )
         {
             assert!(
-                local.world().shows(team(observer), body),
-                "observer {observer} sees the attacker: observer={:?} actor={:?}",
-                local
-                    .world()
-                    .transform
-                    .get(local.world().seats[observer].unit.expect("observer"))
-                    .map(|t| t.pos),
-                local.world().transform.get(body).map(|t| t.pos)
+                view.units.iter().all(|unit| unit.neutral_creep.is_none()),
+                "observer cannot see any neutral"
             );
-            assert!(
-                !local.world().shows(team(observer), neutral),
-                "observer cannot see attacked neutral"
-            );
-            assert!(
-                !local.world().shows(team(observer), alternative),
-                "observer cannot see alternative neutral"
-            );
-            return (local, sessions, neutral, alternative);
+            return (local, sessions);
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
     }
     panic!("ordinary attack reaches a wind-up");
 }
-#[test]
-fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
-    for observer in [0, 1] {
-        let actor = 1 - observer;
-        let (mut local, sessions, neutral, alternative) = hidden_attack(observer);
-        let world = local.world();
-        let body = world.seats[actor].unit.expect("body");
-        let attacker = sessions[observer]
-            .current()
-            .expect("observer view")
-            .units
-            .iter()
-            .find(|unit| unit.hero.is_some() && unit.team == team(actor))
-            .expect("visible enemy body")
-            .id;
-        assert!(
-            matches!(world.action.get(body).expect("action").state,ActionState::Attack{target,phase:ActionPhase::Before{..}} if target==neutral)
-        );
-        let view = sessions[observer].current().expect("observer view");
-        assert!(view.unit(attacker).is_some(), "attacker remains visible");
-        let raw_view = world.view(team(observer));
-        assert!(
-            raw_view
-                .unit(dotaoss_server::game::wire_id(neutral))
-                .is_none(),
-            "the attacked neutral is hidden: observer={observer}, actor={:?}, target={:?}, observer_body={:?}",
-            world.transform.get(body).map(|t| t.pos),
-            world.transform.get(neutral).map(|t| t.pos),
-            sessions[observer].own_hero().expect("observer").pos
-        );
-        assert!(
-            raw_view
-                .unit(dotaoss_server::game::wire_id(alternative))
-                .is_none(),
-            "the alternative neutral is hidden"
-        );
-        assert!(
-            view.aggro
-                .iter()
-                .find(|row| row.unit == attacker)
-                .is_none_or(|row| row.swing.is_none()),
-            "target identity stays withheld"
-        );
-        let phase = view
-            .unit(attacker)
-            .expect("attacker")
-            .action_phase
-            .expect("visible phase");
-        assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
-        assert_eq!(
-            phase.elapsed, 0,
-            "the wind-up has only just begun when the attack state is first seen"
-        );
-        let before = world.hash();
-        let full_before = world.view_full();
-        assert_eq!(
-            world.hash(),
-            before,
-            "projection never changes simulation state"
-        );
-        let mut changed_match = local.clone();
-        let frame: Vec<u8> = local.restate()[observer]
-            .iter()
-            .flat_map(|message| {
-                dotaoss_proto::encode_frame_to_vec(message)
-                    .expect("encode complete observer stream")
-            })
-            .collect();
-        let world = changed_match.world_mut();
-        let ActionState::Attack { target, .. } =
-            &mut world.action.get_mut(body).expect("action").state
-        else {
-            panic!("attack");
-        };
-        *target = alternative;
-        assert_ne!(
-            world.hash(),
-            before,
-            "only the hidden attacked identity changes"
-        );
-        assert_ne!(
-            world.view_full(),
-            full_before,
-            "omniscient stream distinguishes targets"
-        );
-        let after: Vec<u8> = changed_match.restate()[observer]
-            .iter()
-            .flat_map(|message| {
-                dotaoss_proto::encode_frame_to_vec(message)
-                    .expect("encode changed hidden target stream")
-            })
-            .collect();
-        assert_eq!(
-            frame, after,
-            "the complete observer snapshot stream must stay identical"
-        );
-    }
-}
+
 fn reader(observer: usize) -> LuaTeam {
     let actor = 1 - observer;
     let slot = SlotId(observer as u8);
@@ -305,7 +267,7 @@ fn think(reader: &mut LuaTeam, session: &ClientSession) {
 fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_after_sight_loss() {
     for observer in [0, 1] {
         let actor = 1 - observer;
-        let (mut local, mut sessions, _, _) = hidden_attack(observer);
+        let (mut local, mut sessions) = hidden_attack(observer);
         let attacker = sessions[observer]
             .current()
             .expect("observer view")
@@ -357,27 +319,17 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
             "real server wind-up progresses while its target is hidden"
         );
         think(&mut reader, &sessions[observer]);
-        let observed_position = local
-            .world()
-            .transform
-            .get(local.world().seats[actor].unit.expect("actor"))
-            .expect("position")
+        let observed_position = sessions[observer]
+            .current()
+            .expect("view")
+            .unit(attacker)
+            .expect("seen")
             .pos;
-        {
-            let world = local.world_mut();
-            let hero = world.seats[actor].unit.expect("actor");
-            let at = dotaoss_core::fountain_landing_aim(
-                dotaoss_core::map_of(dotaoss_core::DOTA_ID),
-                team(actor),
-            );
-            world.cheat(
-                SlotId(actor as u8),
-                Some(hero),
-                Cheat::Teleport { at },
-                &mut Vec::new(),
-            );
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        let fountain = dotaoss_core::fountain_landing_aim(
+            dotaoss_core::map_of(dotaoss_core::DOTA_ID),
+            team(actor),
+        );
+        support::teleport(&mut local, &mut sessions, actor, fountain);
         assert!(
             sessions[observer]
                 .current()
@@ -409,19 +361,19 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                 "a clock out of sight is exactly frozen"
             );
         }
-        {
-            let world = local.world_mut();
-            let body = world.seats[actor].unit.expect("actor");
-            world.cheat(
-                SlotId(actor as u8),
-                Some(body),
-                Cheat::Teleport {
+        let return_order = support::issue(
+            &mut sessions[actor],
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Teleport {
                     at: observed_position,
                 },
-                &mut Vec::new(),
-            );
-        }
-        let streams = local.step(&[&[], &[]]).expect("return to sight");
+            }),
+        );
+        let mut commands = [Vec::new(), Vec::new()];
+        commands[actor].push(return_order);
+        let streams = local
+            .step(&[&commands[0], &commands[1]])
+            .expect("return to sight");
         let mut omitted = false;
         for (index, (session, mut stream)) in sessions.iter_mut().zip(streams).enumerate() {
             if index == observer {

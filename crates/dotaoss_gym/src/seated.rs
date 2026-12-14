@@ -11,7 +11,7 @@ use dotaoss_client::{
     AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView,
 };
 use dotaoss_proto::{Line, MatchInfo, MatchStats, OutgoingOrder, ServerMsg, SlotId, Team};
-use dotaoss_server::local::{LocalMatch, LocalMessage};
+use dotaoss_world::local::{LocalMatch, LocalMessage};
 use std::sync::Arc;
 
 /// Every seat receives only its projected stream, including order rejections and chat.
@@ -213,7 +213,7 @@ impl<A: Access> Seated<A> {
     fn advance(
         &mut self,
         ticks: u32,
-        mut record: impl FnMut(&dotaoss_server::local::LocalSharedStep),
+        mut record: impl FnMut(&dotaoss_world::local::LocalSharedStep),
     ) -> Result<Advance, GymError> {
         self.ready()?;
         let seats = self.seat_count();
@@ -253,7 +253,7 @@ impl<A: Access> Seated<A> {
     fn run(
         &mut self,
         mut decide: impl FnMut(&mut Self) -> Result<(), GymError>,
-        mut record: impl FnMut(&dotaoss_server::local::LocalSharedStep),
+        mut record: impl FnMut(&dotaoss_world::local::LocalSharedStep),
         observe_cutoff: bool,
     ) -> Result<(), GymError> {
         for _ in 0..=crate::MAX_TICK_LIMIT {
@@ -403,7 +403,7 @@ impl Seated<Privileged> {
         self.game.truth()
     }
     pub fn hash(&self) -> u64 {
-        self.truth().world().hash()
+        self.truth().hash()
     }
     pub fn fork(&self) -> Self {
         Self {

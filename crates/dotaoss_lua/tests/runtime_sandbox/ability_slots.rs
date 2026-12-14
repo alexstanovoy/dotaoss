@@ -600,8 +600,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             &[(Team::Radiant, HeroId::SNIPER), (Team::Dire, HeroId::AXE)],
             Vec::new(),
         );
-        local.world_mut().cheats = true;
-        local.world_mut().seats[0].gold = 10_000;
+        support::set_gold(&mut local, &mut sessions, 0, 10_000);
         let shard = dotaoss_core::item_by_key("item_aghanims_shard").unwrap();
         let start = crate::support::issue(
             &mut sessions[0],
@@ -648,8 +647,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
             Vec::new(),
         );
-        local.world_mut().cheats = true;
-        local.world_mut().seats[0].gold = 10_000;
+        support::set_gold(&mut local, &mut sessions, 0, 10_000);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
         let check_hidden = |sessions: &[dotaoss_client::ClientSession], expect_hidden: bool| {
@@ -697,7 +695,6 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             ],
             Vec::new(),
         );
-        local.world_mut().cheats = true;
         let learn = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
@@ -799,7 +796,6 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
             ],
             Vec::new(),
         );
-        local.world_mut().cheats = true;
         let lvl = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Cheat {

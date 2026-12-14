@@ -104,18 +104,6 @@ impl OracleState {
             && constant_purge_targets.is_empty()
     }
 }
-/// Maps a Diviner's Deck card index (`0..5`) to its registered `EffectId`.
-#[must_use]
-pub const fn deck_card_effect(card: u8) -> EffectId {
-    match card {
-        CARD_DEATH => EffectId::ORACLE_DECK_DEATH,
-        CARD_THE_FOOL => EffectId::ORACLE_DECK_THE_FOOL,
-        CARD_THE_WORLD => EffectId::ORACLE_DECK_THE_WORLD,
-        CARD_THE_LOVERS => EffectId::ORACLE_DECK_THE_LOVERS,
-        _ => EffectId::ORACLE_DECK_THE_TOWER,
-    }
-}
-
 fn is_diviners_deck_effect(effect: EffectId) -> bool {
     matches!(
         effect,

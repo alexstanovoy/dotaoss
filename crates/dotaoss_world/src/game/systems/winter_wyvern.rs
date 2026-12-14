@@ -19,7 +19,6 @@ use dotaoss_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_SPLINTER_BLAST_V, WINTER_WYVERN_WINTERS_CURSE_V,
 };
 
-pub const MAX_ARCTIC_BURN_HITS: usize = 64;
 pub const MAX_EDDA_GRANTED: usize = 16;
 const MAX_WINTERS_CURSES: usize = 32;
 const MAX_CURSE_ENTRANTS: usize = 8;

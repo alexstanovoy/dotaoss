@@ -19,6 +19,7 @@ pub fn tree_positions(_map: &dotaoss_core::MapDef, terrain: &MapTerrain) -> Vec<
 
 /// The walked route of every lane, both sides, indexed by team then lane,
 /// with everything the map starts with standing under `rules`.
+#[cfg(test)]
 pub fn lane_routes(
     map: &'static dotaoss_core::MapDef,
     rules: &dotaoss_proto::MatchRules,

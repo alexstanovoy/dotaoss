@@ -30,8 +30,9 @@ heatel_dota = { workspace = true, optional = true }
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
 dotaoss_server = { workspace = true, features = ["websocket"] }   # its tests build the server as its other test builds do
+dotaoss_world.workspace = true
 dotaoss_client = { workspace = true, features = ["websocket"] }
-dotaoss_testkit.workspace = true
+dotaoss_testkit = { workspace = true, features = ["parity"] }
 
 [features]
 default = []

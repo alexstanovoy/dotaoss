@@ -47,11 +47,11 @@
 use core::marker::PhantomData;
 
 use dotaoss_proto::{
-    Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, TickMode, WorldView,
+    EntityId, Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, TickMode, WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
-use dotaoss_server::game::{Command, Entity, Event, MatchConfig, World};
-use dotaoss_server::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
+use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
+use dotaoss_world::{Command, Event, MatchConfig};
 
 use crate::GymError;
 use crate::spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
@@ -72,7 +72,7 @@ pub const MAX_SEATS: usize = dotaoss_proto::limits::MAX_SEATS;
 /// delay makes due together); for orders that all stand, the two agree, and within a batch of
 /// at most this many the server's own refusals (`QueueFull`) still come one by one.
 pub const MAX_ORDERS_PER_TICK: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
-pub use dotaoss_server::local::MAX_LINES_PER_TICK;
+pub use dotaoss_world::local::MAX_LINES_PER_TICK;
 
 pub(crate) mod sealed {
     use super::{Game, GymError, Meta};
@@ -176,7 +176,7 @@ const SETUP_SEQ: u32 = u32::MAX - MAX_SETUP_CHEATS as u32;
 impl<A: Access> Game<A> {
     /// A lobby has already fixed the match identifiers, picks and disclosed rules.
     pub(crate) fn from_lobby(
-        lobby: dotaoss_server::local::LocalLobby,
+        lobby: dotaoss_world::local::LocalLobby,
         limit: u32,
     ) -> Result<(Self, Vec<Vec<LocalMessage>>), GymError> {
         if !(1..=MAX_TICK_LIMIT).contains(&limit) {
@@ -613,10 +613,13 @@ impl Game<Privileged> {
             .map_err(|error| GymError::Meta(format!("{error:?}")))
     }
 
-    /// Rearranges the world directly, for a scenario no cheat sets up; returns what every seat
-    /// is then told: a fresh snapshot of the current tick, with no events.
-    pub fn arrange(&mut self, arrange: impl FnOnce(&mut World)) -> Vec<Vec<ServerMsg>> {
-        arrange(self.local.world_mut());
+    /// Mutably borrows the underlying [`LocalMatch`], for privileged harnesses.
+    pub fn local_mut(&mut self) -> &mut LocalMatch {
+        &mut self.local
+    }
+
+    /// Publishes each seat's fresh snapshot of the current tick with no events.
+    pub fn restate(&mut self) -> Vec<Vec<ServerMsg>> {
         self.local.restate()
     }
 }
@@ -628,36 +631,52 @@ pub struct Truth<'a> {
 }
 
 impl<'a> Truth<'a> {
-    /// The simulated world itself.
-    pub fn world(self) -> &'a World {
-        self.local.world()
+    /// The underlying lockstep [`LocalMatch`].
+    pub const fn local(self) -> &'a LocalMatch {
+        self.local
     }
 
-    /// The hero a seat plays, while it stands.
-    pub fn hero_of(self, seat: usize) -> Option<Entity> {
-        self.local.hero_of(seat)
+    /// Deterministic hash of the authoritative world state.
+    pub fn hash(self) -> u64 {
+        self.local.hash()
     }
 
-    /// The handle a seat's client knows a world entity by, once the seat was told of it.
-    pub fn handle_of(self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
-        self.local.handle_of(seat, entity)
+    /// Winner of the match once finished (`Team::Neutral` is a draw).
+    pub fn victor(self) -> Option<Team> {
+        self.local.victor()
     }
 
-    /// The world entity a seat's client names by `handle`, while that name still holds: the
-    /// inverse of [`Self::handle_of`], for training-side diagnosis of what a seat's order named.
-    pub fn entity_named(self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
-        self.local.entity_named(seat, handle)
+    /// Simulation tick of the match horn (pregame end).
+    pub fn horn_tick(self) -> u32 {
+        self.local.horn_tick()
+    }
+
+    /// Authoritative wire [`EntityId`] of the hero a seat plays, while it stands.
+    pub fn hero_of(self, seat: usize) -> Option<EntityId> {
+        self.local.hero_wire_id(seat)
+    }
+
+    /// The handle a seat's client knows an authoritative world entity by, once told of it.
+    pub fn handle_of(self, seat: usize, world_id: EntityId) -> Option<EntityId> {
+        self.local.handle_of_wire(seat, world_id)
+    }
+
+    /// The authoritative world entity a seat's client names by `handle`, while that name still
+    /// holds: the inverse of [`Self::handle_of`], for training-side diagnosis of what a seat's
+    /// order named.
+    pub fn entity_named(self, seat: usize, handle: EntityId) -> Option<EntityId> {
+        self.local.wire_named(seat, handle)
     }
 
     /// The live scoreboard of every seat, the other side's gold and damage included: hidden
     /// from a player until `MatchOver`.
     pub fn stats(self) -> MatchStats {
-        self.local.world().match_stats()
+        self.local.stats()
     }
 
     /// The whole map as a spectator of everything sees it.
     pub fn full_view(self) -> WorldView {
-        self.local.world().view_full()
+        self.local.full_view()
     }
 }
 
@@ -710,28 +729,28 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
             ));
         }
     }
-    if let Err(error) = dotaoss_server::game::check_match_rules(
+    if let Err(error) = dotaoss_world::check_match_rules(
         spec.map,
         spec.rules,
         spec.cheats || !spec.setup.is_empty(),
     ) {
         return Err(match error {
-            dotaoss_server::game::MatchConfigError::UnsupportedMap { .. } => {
+            dotaoss_world::MatchConfigError::UnsupportedMap { .. } => {
                 GymError::Config("the map is not one DotaOSS plays")
             }
-            dotaoss_server::game::MatchConfigError::RuleOutOfRange { error } => {
+            dotaoss_world::MatchConfigError::RuleOutOfRange { error } => {
                 GymError::Match(error.to_string())
             }
-            dotaoss_server::game::MatchConfigError::NeedsCheats { .. } => {
+            dotaoss_world::MatchConfigError::NeedsCheats { .. } => {
                 GymError::Config("rules require cheats on")
             }
-            dotaoss_server::game::MatchConfigError::WaveLanes { .. } => {
+            dotaoss_world::MatchConfigError::WaveLanes { .. } => {
                 GymError::Config("match rules name wave lanes absent from the map")
             }
-            dotaoss_server::game::MatchConfigError::Objectives { .. } => {
+            dotaoss_world::MatchConfigError::Objectives { .. } => {
                 GymError::Config("match rules name objectives absent from the map")
             }
-            dotaoss_server::game::MatchConfigError::Runes { .. } => {
+            dotaoss_world::MatchConfigError::Runes { .. } => {
                 GymError::Config("match rules name runes absent from the map")
             }
             _ => GymError::Config("invalid match rules"),

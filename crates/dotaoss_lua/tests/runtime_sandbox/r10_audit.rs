@@ -17,7 +17,6 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     };
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -73,26 +72,12 @@ fn r10_1_dead_allied_hero_and_courier_can_be_seen_matches_dota_742a() {
         ],
         Vec::new(),
     );
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    world.cheat(
-        SlotId(2),
-        None,
-        Cheat::Levels { count: 24 },
-        &mut Vec::new(),
-    );
-    let lina = world.seats[0].unit.expect("radiant lina");
-    let courier = world.seats[0].courier.expect("radiant courier");
-    let sven = world.seats[2].unit.expect("dire sven");
-    let mid = Vec2::from_ints(0, 0);
-    world.transform.get_mut(sven).expect("sven pos").pos = mid;
-    world.forget_walk(sven);
-    world.transform.get_mut(courier).expect("courier pos").pos = mid + Vec2::from_ints(100, 0);
-    world.forget_walk(courier);
-    world.transform.get_mut(lina).expect("lina pos").pos = mid + Vec2::from_ints(120, 0);
-    world.forget_walk(lina);
-    world.settle();
+    support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::StartGame]);
+    support::apply_cheats(&mut local, &mut sessions, 2, &[Cheat::Levels { count: 24 }]);
+    let mid = support::OPEN_MID;
+    support::teleport(&mut local, &mut sessions, 2, mid);
+    support::teleport_courier(&mut local, &mut sessions, 0, mid + Vec2::from_ints(100, 0));
+    support::teleport(&mut local, &mut sessions, 0, mid + Vec2::from_ints(120, 0));
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     // Kill courier first, then kill Lina.

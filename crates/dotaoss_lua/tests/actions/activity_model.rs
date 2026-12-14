@@ -129,32 +129,27 @@ fn fog_reader(side: Team, slot: SlotId, actor: usize) -> dotaoss_lua::LuaTeam {
 #[test]
 fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog() {
     for observer in [0, 1] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let actor = 1 - observer;
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-            for (index, at) in [
-                (actor, Vec2::from_ints(9000, 9000)),
-                (observer, Vec2::from_ints(9100, 9000)),
-            ] {
-                let unit = world.seats[index].unit.expect("hero");
-                world.cheat(
-                    SlotId(index as u8),
-                    Some(unit),
-                    Cheat::Teleport { at },
-                    &mut Vec::new(),
-                );
-            }
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::StartGame, Cheat::AllVision { on: true }],
+        );
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            actor,
+            Vec2::from_ints(9000, 9000),
+        );
+        support::teleport(
+            &mut local,
+            &mut sessions,
+            observer,
+            Vec2::from_ints(9100, 9000),
+        );
         let stops: Vec<_> = sessions
             .iter_mut()
             .map(|session| {
@@ -341,48 +336,60 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 .failures
                 .is_empty()
         );
-        {
-            let world = local.world_mut();
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: false },
-                &mut Vec::new(),
-            );
-            for (index, at) in [
-                (
-                    actor,
-                    dotaoss_core::fountain_landing_aim(
-                        dotaoss_core::map_of(dotaoss_core::DOTA_ID),
-                        if actor == 0 {
-                            Team::Radiant
-                        } else {
-                            Team::Dire
-                        },
-                    ),
-                ),
-                (
-                    observer,
-                    dotaoss_core::fountain_landing_aim(
-                        dotaoss_core::map_of(dotaoss_core::DOTA_ID),
-                        if observer == 0 {
-                            Team::Radiant
-                        } else {
-                            Team::Dire
-                        },
-                    ),
-                ),
-            ] {
-                let unit = world.seats[index].unit.expect("hero");
-                world.cheat(
-                    SlotId(index as u8),
-                    Some(unit),
-                    Cheat::Teleport { at },
-                    &mut Vec::new(),
-                );
-            }
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+        let actor_home = dotaoss_core::fountain_landing_aim(
+            dotaoss_core::map_of(dotaoss_core::DOTA_ID),
+            if actor == 0 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+        );
+        let observer_home = dotaoss_core::fountain_landing_aim(
+            dotaoss_core::map_of(dotaoss_core::DOTA_ID),
+            if observer == 0 {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+        );
+        let orders_for =
+            |home: Vec2, turn_off_vision: bool, session: &mut dotaoss_client::ClientSession| {
+                let mut v = Vec::new();
+                if turn_off_vision {
+                    v.push(crate::support::issue(
+                        session,
+                        IssuedOrder::hero(Order::Cheat {
+                            cheat: Cheat::AllVision { on: false },
+                        }),
+                    ));
+                }
+                v.push(crate::support::issue(
+                    session,
+                    IssuedOrder::hero(Order::Cheat {
+                        cheat: Cheat::Teleport { at: home },
+                    }),
+                ));
+                v
+            };
+        let o0 = orders_for(
+            if actor == 0 {
+                actor_home
+            } else {
+                observer_home
+            },
+            true,
+            &mut sessions[0],
+        );
+        let o1 = orders_for(
+            if actor == 1 {
+                actor_home
+            } else {
+                observer_home
+            },
+            false,
+            &mut sessions[1],
+        );
+        step(&mut local, &mut sessions, &[&o0, &o1]);
         let track = sessions[observer].entity(actor_id).expect("remembered");
         assert!(!track.visible);
         assert!(
@@ -409,40 +416,26 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
 fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
     use dotaoss_proto::{ItemId, ItemSlot, UnitActionPhase as Kind};
     for actor in [0, 1] {
-        let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        {
-            let world = local.world_mut();
-            world.cheats = true;
-            world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-            let hero = world.seats[actor].unit.expect("actor");
-            world.cheat(
-                SlotId(actor as u8),
-                Some(hero),
+        let (mut local, mut sessions) =
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            0,
+            &[Cheat::StartGame, Cheat::AllVision { on: true }],
+        );
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            actor,
+            &[
                 Cheat::Levels { count: 5 },
-                &mut Vec::new(),
-            );
-            world.cheat(
-                SlotId(actor as u8),
-                Some(hero),
                 Cheat::Refresh,
-                &mut Vec::new(),
-            );
-            world.cheat(
-                SlotId(0),
-                None,
-                Cheat::AllVision { on: true },
-                &mut Vec::new(),
-            );
-            world.cheat(
-                SlotId(actor as u8),
-                Some(hero),
                 Cheat::Teleport {
                     at: Vec2::from_ints(9000, 9000),
                 },
-                &mut Vec::new(),
-            );
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+            ],
+        );
         let learn = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Learn {
@@ -518,26 +511,17 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             recovered,
             "cast recovery is projected separately from its cast point"
         );
-        {
-            let world = local.world_mut();
-            let body = world.seats[actor].unit.expect("hero");
-
-            world.cheat(
-                SlotId(actor as u8),
-                Some(body),
+        support::apply_cheats(
+            &mut local,
+            &mut sessions,
+            actor,
+            &[
                 Cheat::Item {
                     item: ItemId::TOWN_PORTAL_SCROLL,
                 },
-                &mut Vec::new(),
-            );
-            world.cheat(
-                SlotId(actor as u8),
-                Some(body),
                 Cheat::Refresh,
-                &mut Vec::new(),
-            );
-        }
-        step(&mut local, &mut sessions, &[&[], &[]]);
+            ],
+        );
         assert!(
             sessions[actor]
                 .own_hero()

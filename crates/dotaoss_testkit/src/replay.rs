@@ -1,18 +1,26 @@
-//! Live-vs-replay team projection parity helpers built on [`dotaoss_replay::project::TeamProjector`].
+//! Live-vs-replay team projection parity helpers (full replay checks gated by `feature = "parity"`).
 
+#[cfg(feature = "parity")]
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+#[cfg(feature = "parity")]
 use std::io::Read as _;
+#[cfg(feature = "parity")]
 use std::time::Duration;
 
-use dotaoss_proto::{
-    EntityId, FrameReader, ReplayRecord, ServerMsg, Team, Tick, WorldView, encode_frame_to_vec,
-};
+use dotaoss_proto::{EntityId, WorldView};
+#[cfg(feature = "parity")]
+use dotaoss_proto::{FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec};
+#[cfg(feature = "parity")]
 use dotaoss_replay::{project::TeamProjector, reader::UnpackedReplay, writer::ReplayWriter};
 
+#[cfg(feature = "parity")]
 use crate::diag::format_duration;
+#[cfg(feature = "parity")]
 use crate::server::TestServer;
+#[cfg(feature = "parity")]
 use crate::view::{DeliveredEvent, TeamView};
+#[cfg(feature = "parity")]
 use crate::{Checkpoint, EventSeq, instant_to_duration};
 
 const NAMELESS: EntityId = EntityId {
@@ -75,6 +83,7 @@ pub fn without_handles(view: &WorldView) -> WorldView {
     norm
 }
 
+#[cfg(feature = "parity")]
 impl TestServer {
     #[track_caller]
     fn require_recorded(&self, op: &str) {

@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use dotaoss_core::{CampDef, DOTA_ID, NeutralKind, map_of};
+#[cfg(feature = "parity")]
+use dotaoss_proto::Tick;
 use dotaoss_proto::{
     AbilityId, DemoUnit, EntityId, EventKind, Fixed, ItemId, LairView, PoolView, RuneKind,
-    RuneView, Target, Team, Tick, Ticks, TimeOfDayOverride, UnitKind, UnitView, Vec2,
+    RuneView, Target, Team, Ticks, TimeOfDayOverride, UnitKind, UnitView, Vec2,
 };
 
 use crate::{
@@ -78,12 +80,12 @@ impl TestServer {
 
     #[must_use]
     pub fn map_trees(&self) -> &[Vec2] {
-        self.sessions[0].statics().trees()
+        &self.info.trees
     }
 
     #[must_use]
     pub fn map_fountains(&self) -> [Vec2; 2] {
-        self.sessions[0].statics().fountains()
+        self.info.fountains
     }
 
     #[track_caller]
@@ -117,8 +119,7 @@ impl TestServer {
         if let Some(ov) = view.time_of_day_override {
             return ov == TimeOfDayOverride::Night;
         }
-        let schedule = self.sessions[0].statics().schedule();
-        dotaoss_core::time_of_day(view.day_tick(), schedule).night
+        dotaoss_core::time_of_day(view.day_tick(), self.schedule).night
     }
 
     #[must_use]
@@ -186,9 +187,7 @@ impl TestServer {
         controller: SeatHandle,
         pred: impl Fn(&UnitView) -> bool,
     ) -> Option<UnitHandle> {
-        self.spectator()
-            .current()
-            .expect("dotaoss_testkit: spectator session has no snapshot")
+        self.spectator_view()
             .units
             .iter()
             .find(|u| pred(u))
@@ -197,8 +196,8 @@ impl TestServer {
 
     // --- Structures, Lanes, Wards, Glyph & Scan ---
 
-    fn team_map(&self, viewer: SeatHandle) -> &'static dotaoss_core::MapDef {
-        map_of(self.sessions[viewer.index()].statics().metadata().map)
+    fn team_map(&self, _viewer: SeatHandle) -> &'static dotaoss_core::MapDef {
+        map_of(self.info.map)
     }
 
     fn tower_table(&self, viewer: SeatHandle, team: Team) -> Option<&'static [(u8, u8, Vec2)]> {
@@ -334,12 +333,13 @@ impl TestServer {
         })
     }
 
+    #[cfg(feature = "parity")]
     #[must_use]
     #[track_caller]
     pub fn scan_state(&self, viewer: SeatHandle, team: Team) -> Option<ScanState> {
         self.note_raw_read(|| "scan_state".into());
         let rate = self.tick_rate();
-        let side = self.sessions[viewer.index()].scan(team)?;
+        let side = self.sessions[viewer.index()].session().scan(team)?;
         let game_tick = self.raw_view(viewer.index()).game_tick();
         Some(ScanState {
             charges: side.ledger.charges,
@@ -449,8 +449,7 @@ impl TestServer {
     #[track_caller]
     pub fn spawn_rune_visible(&mut self, seat: SeatHandle, kind: RuneKind, near: Vec2) -> RuneView {
         let spot = self
-            .session(seat)
-            .map()
+            .team_map(seat)
             .rune_spots
             .iter()
             .min_by_key(|s| s.at.distance_squared(near))

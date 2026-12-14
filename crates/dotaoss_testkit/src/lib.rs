@@ -1,11 +1,10 @@
 //! Shared black-box causal test framework for `DotaOSS` end-to-end scenarios.
 //!
-//! [`TestServer`] drives [`dotaoss_server::local::LocalMatch`] strictly through its public wire
+//! [`TestServer`] drives [`dotaoss_world::local::LocalMatch`] strictly through its public wire
 //! match/session interface ([`dotaoss_proto::Order`] and [`dotaoss_proto::Cheat`]), validates every
-//! simulation update through real [`dotaoss_client::ClientSession`] instances, synchronizes via
-//! causal events and [`std::time::Duration`] rather than raw server ticks, and optionally records
-//! [`dotaoss_proto::ReplayRecord`] streams for live-vs-[`dotaoss_replay::project::TeamProjector`]
-//! parity verification.
+//! simulation update through real client sessions when `feature = "parity"` is enabled,
+//! synchronizes via causal events and [`std::time::Duration`] rather than raw server ticks, and
+//! optionally records [`dotaoss_proto::ReplayRecord`] streams for live-vs-replay parity checks.
 
 #![forbid(unsafe_code)]
 
@@ -13,6 +12,8 @@ mod actor;
 mod builder;
 mod combat;
 mod diag;
+#[cfg(feature = "host")]
+pub mod host;
 mod interval;
 mod neutral;
 mod observe;

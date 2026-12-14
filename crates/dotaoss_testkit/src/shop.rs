@@ -27,9 +27,9 @@ impl TestServer {
     #[must_use]
     pub fn secret_shop_pos(&self, team: Team) -> Vec2 {
         let fountain = self.fountain_pos(team);
-        let zone = self.sessions[0]
-            .statics()
-            .secret_shops()
+        let zone = self
+            .info
+            .secret_shops
             .iter()
             .min_by_key(|z| zone_centroid(&z.corners).distance_squared(fountain))
             .expect("map has secret shops");

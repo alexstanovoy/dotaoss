@@ -11,10 +11,10 @@ use dotaoss_proto::{
     Audience, Body, EntityId, Heard, HeroId, Line, OutgoingOrder, Ping, PingAt, PingKind,
     ServerMsg, SlotId, Speaker, Team, Vec2,
 };
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
 
 /// Two Radiant seats beside the one that thinks, and a Dire seat. A ping spot is snapped down to the server's 128-unit
-/// ping grid (`dotaoss_server::chat`), so the spots below lie on it; Lua coordinates are the map's less 9216.
+/// ping grid (`dotaoss_world::chat`), so the spots below lie on it; Lua coordinates are the map's less 9216.
 const SEATS: [Team; 4] = [Team::Radiant, Team::Radiant, Team::Radiant, Team::Dire];
 const EMPTY_PING: &str = "p.time == -1 and p.player_id == -1 and not p.normal_ping \
      and p.location.x == 0 and p.location.y == 0 and p.location.z == 0";

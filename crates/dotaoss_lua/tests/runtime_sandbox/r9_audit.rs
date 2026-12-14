@@ -21,7 +21,6 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     };
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
-    local.world_mut().cheats = true;
     let lvls = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -127,7 +126,6 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
 
     run_workshop_on_session(
         &sessions[0],
@@ -158,7 +156,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
 
     // Kill the hero in Dire fountain and advance 90 ticks (3 seconds): GetRespawnTime() stays 26.
     let dire_fountain =
-        dotaoss_core::fountain_pos(local.world().map, Team::Dire) + Vec2::from_ints(-400, -400);
+        dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let tp = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {
@@ -300,7 +298,6 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
         ],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let gold = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cheat {

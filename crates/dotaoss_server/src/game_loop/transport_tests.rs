@@ -109,11 +109,10 @@ fn seated_with_rejoin(msg: &ServerMsg) -> Option<(Seated, SeatKey)> {
 struct Match {
     server: Server,
     cfg: MatchConfig,
-    world: World,
+    game: WorldMatch,
     inbox: Inbox,
     pace: Pace,
     replay: ReplayWriter,
-    refused: Vec<RefusedOrder>,
 }
 
 impl Match {
@@ -123,17 +122,17 @@ impl Match {
             panic!("both seats are ready");
         };
         cfg.validate().unwrap();
-        let world = World::for_match(&cfg, cfg.rng());
+        let game = WorldMatch::from_config(&cfg, &server.opts.order_delays, server.opts.chat.seats)
+            .expect("valid match");
         let mut replay = ReplayWriter::disabled();
-        let (pace, inbox) = server.begin_match(&cfg, &world, &mut replay);
+        let (pace, inbox) = server.begin_match(&cfg, &mut replay);
         Self {
             server,
             cfg: *cfg,
-            world,
+            game,
             inbox,
             pace,
             replay,
-            refused: Vec::new(),
         }
     }
 
@@ -151,7 +150,7 @@ impl Match {
     fn event(&mut self, event: NetEvent) {
         assert!(!self.server.match_event(
             event,
-            &self.world,
+            &mut self.game,
             &self.cfg,
             &mut self.inbox,
             &mut self.replay
@@ -163,18 +162,18 @@ impl Match {
     }
 
     fn elapsed(&self) -> Duration {
-        self.pace.period * self.world.tick
+        self.pace.period * self.game.tick().index()
     }
 
     fn step(&mut self) {
-        let next = self.world.tick + 1;
+        let next = self.game.tick().index() + 1;
         self.pace.now = Some(self.pace.started + self.pace.period * next);
         // A lockstep regression would try to wait out the ack timeout. A realtime regression
         // would try to wait beyond the next scheduled tick. Neither is allowed on this clock.
         assert!(
             self.server
                 .gather_input(
-                    &self.world,
+                    &mut self.game,
                     &self.cfg,
                     &mut self.inbox,
                     &self.pace,
@@ -182,19 +181,16 @@ impl Match {
                 )
                 .is_none()
         );
-        self.server.advance_match_tick(
-            &mut self.world,
-            &mut self.inbox,
-            &mut self.replay,
-            &mut self.refused,
-        );
-        assert_eq!(self.world.tick, next);
+        self.server
+            .advance_match_tick(&mut self.game, &mut self.inbox, &mut self.replay)
+            .expect("test tick should not panic");
+        assert_eq!(self.game.tick().index(), next);
     }
 
     fn finish(&mut self) -> Team {
-        let winner = self.world.victor().expect("the world decided the match");
+        let winner = self.game.victor().expect("the world decided the match");
         self.server
-            .finish_match(&self.world, &self.cfg, &mut self.replay, winner, None);
+            .finish_match(&self.game, &self.cfg, &mut self.replay, winner, None);
         winner
     }
 }
@@ -329,7 +325,7 @@ impl Bot {
         if self.outcome.is_some() {
             return;
         }
-        let playing = game.world.victor().is_none();
+        let playing = game.game.victor().is_none();
         if playing {
             while let Some(bytes) = self.up.receive(now) {
                 let msg =
@@ -427,7 +423,7 @@ fn a_match_over_slow_jittery_capped_and_stalling_lines_plays_to_its_normal_end()
             skipped: 0,
         },
     ];
-    while game.world.victor().is_none() {
+    while game.game.victor().is_none() {
         let now = game.elapsed();
         for bot in &mut bots {
             bot.exchange(&mut game, now);
@@ -778,8 +774,7 @@ mod launcher {
                 "players holding both seats start at the deadline even if they have not readied"
             );
         };
-        let world = World::for_match(&cfg, cfg.rng());
-        server.begin_match(&cfg, &world, &mut ReplayWriter::disabled());
+        server.begin_match(&cfg, &mut ReplayWriter::disabled());
         for id in ids {
             assert!(
                 output(&server, id)
@@ -839,16 +834,16 @@ mod matches {
                 assert_eq!(ticks(output(&fast.server, id)), [tick]);
             }
         }
-        while slow.pace.realtime_due(slow.world.tick + 1) - slow.pace.started <= fast_due {
+        while slow.pace.realtime_due(slow.game.tick().index() + 1) - slow.pace.started <= fast_due {
             slow.step();
             for id in slow_ids {
-                assert_eq!(ticks(output(&slow.server, id)), [slow.world.tick]);
+                assert_eq!(ticks(output(&slow.server, id)), [slow.game.tick().index()]);
             }
         }
         assert!(
-            slow.world.tick < TICK,
+            slow.game.tick().index() < TICK,
             "the slower server was at {}",
-            slow.world.tick
+            slow.game.tick().index()
         );
     }
 }

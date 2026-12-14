@@ -21,9 +21,8 @@ use dotaoss_proto::{
     HeroId, Order, OutgoingOrder, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
     TickMode, Vec2,
 };
-use dotaoss_server::game::{MatchConfig, OrderDelay};
-use dotaoss_server::local::LocalMatch;
 use dotaoss_server::replay::ReplayWriter;
+use dotaoss_server::{MatchConfig, OrderDelay, local::LocalMatch};
 
 fn main() {
     let mut args = std::env::args().skip(1);

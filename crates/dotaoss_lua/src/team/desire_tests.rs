@@ -42,7 +42,7 @@ fn team_with_limits(source: &str, limits: Limits) -> LuaTeam {
     lua.set_gc_stress(luagee::GcStress::Full);
     lua
 }
-fn advance(local: &mut dotaoss_server::local::LocalMatch, sessions: &mut [ClientSession]) {
+fn advance(local: &mut dotaoss_world::local::LocalMatch, sessions: &mut [ClientSession]) {
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[], &[]]).expect("next tick"))

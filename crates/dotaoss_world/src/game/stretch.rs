@@ -51,8 +51,6 @@ pub struct LocalAsk {
     pub step: Fixed,
     /// Brads it turns in a tick.
     pub turn_rate: u16,
-    /// The tick the plan is laid on: its first step is taken on the next.
-    pub now: u32,
 }
 
 /// One state of the search.

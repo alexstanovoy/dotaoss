@@ -26,7 +26,7 @@ fn host(source: &[u8]) -> LuaTeam {
     lua
 }
 fn step(
-    local: &mut dotaoss_server::local::LocalMatch,
+    local: &mut dotaoss_world::local::LocalMatch,
     sessions: &mut [dotaoss_client::ClientSession],
     orders: &[IssuedOrder],
 ) -> Vec<Vec<dotaoss_proto::ServerMsg>> {
@@ -756,21 +756,13 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
                 which: dotaoss_proto::CreepSide::All,
             },
         }),
-        "muted" => {
-            let world = local.world_mut();
-            let own = world.seats[0].unit.unwrap();
-            world
-                .modifiers
-                .get_mut(own)
-                .unwrap()
-                .put(dotaoss_server::game::Modifier::new(
-                    dotaoss_core::ModifierKind::HookFollowthrough,
-                    None,
-                    None,
-                    Some(60),
-                ));
-            assert!(world.muted(own));
-        }
+        "muted" => before.push(Order::Cheat {
+            cheat: Cheat::Control {
+                target: Target::None,
+                control: dotaoss_proto::ControlKind::Mute,
+                ticks: 60,
+            },
+        }),
         _ => {}
     }
     let mut orders: Vec<_> = before.into_iter().map(IssuedOrder::hero).collect();
@@ -1618,14 +1610,12 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
         &[(Team::Radiant, maiden), (Team::Dire, HeroId::SHADOW_FIEND)],
         Vec::new(),
     );
-    let world = local.world_mut();
-    world.cheats = true;
-    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
-    let hero = world.seats[0].unit.expect("Crystal Maiden");
-    for cheat in [Cheat::Levels { count: 5 }, Cheat::Refresh] {
-        world.cheat(SlotId(0), Some(hero), cheat, &mut Vec::new());
-    }
-    step(&mut local, &mut sessions, &[]);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::StartGame, Cheat::Levels { count: 5 }, Cheat::Refresh],
+    );
     let field = sessions[0]
         .own_hero()
         .unwrap()
@@ -1699,12 +1689,12 @@ fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() 
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
     let (mut local, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
-    let body = local.world().seats[1].unit.expect("teammate's hero");
-    local
-        .world_mut()
-        .cheat(SlotId(1), Some(body), Cheat::Refresh, &mut Vec::new());
-    local.world_mut().seats[1].item_clocks.clear();
-    support::advance_sessions(&mut local, &mut sessions, 1);
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[Cheat::SetGameTime { seconds: 100 }, Cheat::Refresh],
+    );
     let teammate = sessions[1].own_hero().unwrap().id;
     let tower = sessions[1]
         .current()
@@ -1883,7 +1873,6 @@ fn assert_town_portal_lands_despite_as(hero: HeroId, extra_setup: &[IssuedOrder]
         &[(Team::Radiant, hero), (Team::Dire, HeroId::AXE)],
         Vec::new(),
     );
-    local.world_mut().cheats = true;
     let mut setup = vec![
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::Levels { count: 2 },

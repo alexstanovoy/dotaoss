@@ -14,12 +14,13 @@ pub(super) use attacks::{
     apply_mana_burn, decaying_step_pct, laid_has_true_strike, passive_attack_cooldown,
     true_strike_from_debuffs,
 };
-pub use charges::{GroundDistiller, ItemWaveDState};
+pub use charges::ItemWaveDState;
 pub(crate) use spell_shields::wears_counterspell;
 pub use state::ItemWaveCState;
 pub(crate) use state::{GrapplePull, PathingCapState};
+#[cfg(test)]
+pub use vision::MAX_DUST_ZONES;
 pub(crate) use vision::SmokeScratch;
-pub use vision::{DustZone, MAX_DUST_ZONES, MAX_SMOKE_SPREADS, SmokeSpread};
 
 use dotaoss_core::{
     ForceKind, ItemDef, ModifierKind, TargetTeam, UnitTargets, UseSpec, item_def, rules,

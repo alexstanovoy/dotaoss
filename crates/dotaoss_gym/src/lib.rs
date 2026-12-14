@@ -1,6 +1,6 @@
 //! Train and evaluate bots against DotaOSS in-process.
 //!
-//! Everything a bot writer would otherwise build around [`dotaoss_server::local::LocalMatch`]
+//! Everything a bot writer would otherwise build around [`dotaoss_world::local::LocalMatch`]
 //! before the first experiment: many concurrent matches stepped on a pool of workers, a
 //! seeding scheme that makes runs replay exactly, opponent scheduling, batch runners for
 //! evaluation, and per-seat statistics. The gym knows no neural network, tensor library or
@@ -57,43 +57,43 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 mod episode;
 mod error;
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 mod game;
 mod lockstep;
 pub mod opponents;
 mod parallel;
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 mod seated;
 pub mod seed;
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 mod spec;
 pub mod topology;
 mod tournament;
 pub mod workers;
 
-#[cfg(feature = "simulation")]
-pub use dotaoss_server::local::{LocalLobby, LocalMessage};
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
+pub use dotaoss_world::local::{LocalLobby, LocalMessage};
+#[cfg(feature = "world")]
 pub use episode::{
     EpisodeConfig, Finished, SeatActions, SeatBatches, SeatEpisode, SeatOrders, SpecFn,
 };
 pub use error::GymError;
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 pub use game::{
     Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, MAX_SEATS,
     Player, Privileged, Truth,
 };
 pub use lockstep::Lockstep;
 pub use parallel::run_indexed;
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 pub use seated::{MatchResult, Seated, Stepped, TeamStats, play_match};
 pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
-#[cfg(feature = "simulation")]
+#[cfg(feature = "world")]
 pub use spec::{
     FULL_MAP_TRAINING_TICK_CAP, MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT,
     MatchSpec, SOLO_MID_TRAINING_TICK_CAP, SetupCheat,

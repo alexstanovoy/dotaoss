@@ -1078,7 +1078,16 @@ fn a_service_launched_game_keeps_the_authenticated_version_over_a_client_claim()
         .find(|seat| seat.slot == slot)
         .unwrap()
         .version = Some("bad\nclaim".into());
-    let (mut link, _) = take_seat(&handoffs[0], HeroId::SHADOW_FIEND, &env.tls).unwrap();
+    // The honest client rejects an unfit agent string locally before sending Hello.
+    match take_seat(&handoffs[0], HeroId::SHADOW_FIEND, &env.tls) {
+        Ok(_) => panic!("client must reject an unfit agent version locally"),
+        Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput),
+    }
+    // Even if a raw peer sends that malformed Hello over the wire, the server keeps the
+    // service-authenticated version instead of the client's claim.
+    let mut link = dotaoss_radovid::connect(&handoffs[0], &env.tls).unwrap();
+    let raw_hello = dotaoss_radovid::seat_hello(&handoffs[0], dotaoss_proto::Role::Bot).unwrap();
+    link.send(&raw_hello).unwrap();
     let mut actual = None;
     for _ in 0..64 {
         if let Some(ServerMsg::SeatIdentity(identity)) = link.recv().unwrap()

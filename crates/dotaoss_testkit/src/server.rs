@@ -1,21 +1,24 @@
-//! Core [`TestServer`] driving [`LocalMatch`] + [`ClientSession`]s strictly over the public wire
+//! Core [`TestServer`] driving [`LocalMatch`] strictly over the public wire
 //! match/session interface, synchronized causally via events and [`Duration`].
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+#[cfg(feature = "parity")]
 use dotaoss_client::order_legality::Verdict;
+#[cfg(feature = "parity")]
 use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::NeutralKind;
+use dotaoss_core::rules::MatchSchedule;
 use dotaoss_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
-    Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason, ReplayRecord,
-    RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks, UnitKind,
-    UnitView, Vec2, WorldView,
+    Inflictor, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
+    ReplayRecord, RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks,
+    UnitKind, UnitView, Vec2, WorldView,
 };
-use dotaoss_server::game::{MatchConfig, OrderDelay};
-use dotaoss_server::local::LocalMatch;
+use dotaoss_world::local::LocalMatch;
+use dotaoss_world::{MatchConfig, OrderDelay};
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
@@ -31,10 +34,152 @@ use crate::{
     duration_to_ticks_min1, instant_to_duration, ticks_to_duration,
 };
 
+#[cfg(feature = "parity")]
+#[derive(Clone)]
+pub(crate) struct SeatFeed(ClientSession);
+
+#[cfg(feature = "parity")]
+impl SeatFeed {
+    fn seat(statics: std::sync::Arc<MatchStatic>, slot: SlotId, hero: Option<HeroId>) -> Self {
+        let opts = SessionOptions {
+            ack: AckPolicy::Never,
+            ..SessionOptions::default()
+        };
+        Self(ClientSession::seat(statics, slot, hero, opts).expect("seat session"))
+    }
+
+    fn spectator(statics: std::sync::Arc<MatchStatic>) -> Self {
+        let opts = SessionOptions {
+            ack: AckPolicy::Never,
+            ..SessionOptions::default()
+        };
+        Self(ClientSession::spectator(statics, opts))
+    }
+
+    pub(crate) fn session(&self) -> &ClientSession {
+        &self.0
+    }
+
+    pub(crate) fn session_mut(&mut self) -> &mut ClientSession {
+        &mut self.0
+    }
+
+    pub(crate) fn current(&self) -> Option<&WorldView> {
+        self.0.current()
+    }
+
+    fn own_player(&self) -> Option<&PlayerView> {
+        self.0.own_player()
+    }
+
+    fn own_hero(&self) -> Option<&UnitView> {
+        self.0.own_hero()
+    }
+
+    fn own_courier(&self) -> Option<&UnitView> {
+        self.0.own_courier()
+    }
+
+    fn ended(&self) -> bool {
+        self.0.ended().is_some()
+    }
+
+    fn ingest(&mut self, msg: ServerMsg, label: &str) {
+        self.0
+            .ingest(msg, &mut ())
+            .unwrap_or_else(|e| panic!("dotaoss_testkit: {label} rejected stream: {e}"));
+    }
+
+    #[track_caller]
+    fn issue_raw(&mut self, unit: Option<EntityId>, order: Order, queue: bool) -> OutgoingOrder {
+        issue_session_order(&mut self.0, IssuedOrder { unit, order, queue })
+    }
+}
+
+#[cfg(not(feature = "parity"))]
+#[derive(Clone)]
+pub(crate) struct SeatFeed {
+    slot: Option<SlotId>,
+    current: Option<WorldView>,
+    next_seq: u32,
+    ended: bool,
+}
+
+#[cfg(not(feature = "parity"))]
+impl SeatFeed {
+    fn seat(slot: SlotId) -> Self {
+        Self {
+            slot: Some(slot),
+            current: None,
+            next_seq: 1,
+            ended: false,
+        }
+    }
+
+    fn spectator() -> Self {
+        Self {
+            slot: None,
+            current: None,
+            next_seq: 1,
+            ended: false,
+        }
+    }
+
+    pub(crate) fn current(&self) -> Option<&WorldView> {
+        self.current.as_ref()
+    }
+
+    fn own_player(&self) -> Option<&PlayerView> {
+        let slot = self.slot?;
+        self.current.as_ref()?.player(slot)
+    }
+
+    fn own_hero(&self) -> Option<&UnitView> {
+        let id = self.own_player()?.unit?;
+        self.current.as_ref()?.unit(id)
+    }
+
+    fn own_courier(&self) -> Option<&UnitView> {
+        let slot = self.slot?;
+        self.current
+            .as_ref()?
+            .units
+            .iter()
+            .find(|u| u.kind == UnitKind::Courier && u.owner == Some(slot))
+    }
+
+    fn ended(&self) -> bool {
+        self.ended
+    }
+
+    fn ingest(&mut self, msg: ServerMsg, _label: &str) {
+        match msg {
+            ServerMsg::Snapshot { view } => self.current = Some(view),
+            ServerMsg::MatchOver { .. } | ServerMsg::MatchAborted { .. } => self.ended = true,
+            _ => {}
+        }
+    }
+
+    fn issue_raw(&mut self, unit: Option<EntityId>, order: Order, queue: bool) -> OutgoingOrder {
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.wrapping_add(1).max(1);
+        let seen = self.current.as_ref().map_or(0, |v| v.tick);
+        OutgoingOrder {
+            seq,
+            unit,
+            order,
+            seen,
+            queue,
+        }
+    }
+}
+
 pub struct TestServer {
     pub(crate) local: LocalMatch,
-    pub(crate) sessions: Vec<ClientSession>,
-    pub(crate) spectator: Option<ClientSession>,
+    pub(crate) info: MatchInfo,
+    pub(crate) schedule: MatchSchedule,
+    pub(crate) sessions: Vec<SeatFeed>,
+    pub(crate) spectator: Option<SeatFeed>,
     pub(crate) seats: Vec<SeatHandle>,
     pub(crate) events: Vec<Vec<DeliveredEvent>>,
     pub(crate) next_event_seq: usize,
@@ -119,16 +264,13 @@ impl TestServer {
         let info = opening[0]
             .iter()
             .find_map(|message| match message {
-                ServerMsg::MatchStart { info } => Some(info),
+                ServerMsg::MatchStart { info } => Some(info.clone()),
                 _ => None,
             })
             .expect("opening stream starts with MatchStart");
-        let statics = MatchStatic::new(info).expect("valid match statics");
+        let rate = info.tick_rate().expect("valid tick rate in MatchStart");
+        let schedule = MatchSchedule::new(&info.rules, rate).expect("valid match schedule");
         let match_start = ServerMsg::MatchStart { info: info.clone() };
-        let opts = SessionOptions {
-            ack: AckPolicy::Never,
-            ..SessionOptions::default()
-        };
         let seats: Vec<SeatHandle> = cfg
             .picks
             .iter()
@@ -139,18 +281,27 @@ impl TestServer {
                 hero: p.hero,
             })
             .collect();
-        let sessions = cfg
-            .picks
-            .iter()
-            .map(|p| {
-                ClientSession::seat(statics.clone(), p.slot, Some(p.hero), opts)
-                    .expect("seat session")
-            })
-            .collect();
-        let spectator = with_spectator.then(|| ClientSession::spectator(statics, opts));
+        #[cfg(feature = "parity")]
+        let (sessions, spectator) = {
+            let statics = MatchStatic::new(&info).expect("valid match statics");
+            let sessions = cfg
+                .picks
+                .iter()
+                .map(|p| SeatFeed::seat(statics.clone(), p.slot, Some(p.hero)))
+                .collect();
+            let spectator = with_spectator.then(|| SeatFeed::spectator(statics));
+            (sessions, spectator)
+        };
+        #[cfg(not(feature = "parity"))]
+        let (sessions, spectator) = (
+            cfg.picks.iter().map(|p| SeatFeed::seat(p.slot)).collect(),
+            with_spectator.then(SeatFeed::spectator),
+        );
         let n = seats.len();
         let mut server = Self {
             local,
+            info,
+            schedule,
             sessions,
             spectator,
             seats: seats.clone(),
@@ -465,40 +616,46 @@ impl TestServer {
 
     #[must_use]
     pub fn clock_secs(&self) -> i32 {
-        let schedule = self.sessions[0].statics().schedule();
         let game = self
             .raw_view(0)
-            .game_time(schedule.pregame())
+            .game_time(self.schedule.pregame())
             .expect("game time fits");
         game.since_horn()
-            .div_euclid(i32::from(schedule.tick_rate().per_second()))
+            .div_euclid(i32::from(self.schedule.tick_rate().per_second()))
     }
 
+    #[cfg(feature = "parity")]
     #[must_use]
     #[track_caller]
     pub fn session(&self, seat: SeatHandle) -> &ClientSession {
         self.note_raw_read(|| format!("client session for seat {}", seat.seat));
-        &self.sessions[seat.index()]
+        self.sessions[seat.index()].session()
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     #[must_use]
     pub fn spectator(&self) -> &ClientSession {
         self.spectator
             .as_ref()
             .expect("dotaoss_testkit: spectator session requires `.with_spectator()`")
+            .session()
+    }
+
+    #[track_caller]
+    pub(crate) fn spectator_view(&self) -> &WorldView {
+        self.spectator
+            .as_ref()
+            .expect("dotaoss_testkit: spectator session requires `.with_spectator()`")
+            .current()
+            .expect("dotaoss_testkit: spectator has no snapshot")
     }
 
     #[track_caller]
     #[must_use]
     pub fn full_view(&self) -> TeamView<'_> {
         self.note_raw_read(|| "spectator view".to_string());
-        TeamView::new(
-            self.spectator()
-                .current()
-                .expect("dotaoss_testkit: spectator has no snapshot"),
-            self.tick_rate(),
-        )
+        TeamView::new(self.spectator_view(), self.tick_rate())
     }
 
     #[track_caller]
@@ -536,16 +693,19 @@ impl TestServer {
         self.events.iter_mut().for_each(Vec::clear);
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn resume_seat(&mut self, seat: SeatHandle) -> Vec<OutgoingOrder> {
         self.sessions[seat.index()]
+            .session_mut()
             .resume()
             .expect("dotaoss_testkit: ClientSession::resume failed")
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn issue(&mut self, seat: SeatHandle, order: IssuedOrder) -> OutgoingOrder {
-        issue_session_order(&mut self.sessions[seat.index()], order)
+        issue_session_order(self.sessions[seat.index()].session_mut(), order)
     }
 
     #[track_caller]
@@ -603,12 +763,14 @@ impl TestServer {
         self.ingest_streams(streams)
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn step_issued(&mut self, seat: SeatHandle, orders: &[IssuedOrder]) {
         let pairs: Vec<_> = orders.iter().map(|&o| (seat, o)).collect();
         self.step_seat_orders(&pairs);
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn step_seat_orders(&mut self, orders: &[(SeatHandle, IssuedOrder)]) {
         let (seq, time) = (self.current_seq(), self.game_time());
@@ -616,6 +778,7 @@ impl TestServer {
         self.assert_no_rejections(&rejected, seq, time);
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn step_seat_orders_raw(
         &mut self,
@@ -1570,9 +1733,8 @@ impl TestServer {
                 .flatten()
             {
                 let pos = self
-                    .spectator()
-                    .current()
-                    .and_then(|v| v.unit(h.id()))
+                    .spectator_view()
+                    .unit(h.id())
                     .expect("spectator unit")
                     .pos;
                 return (h, pos);
@@ -1628,7 +1790,7 @@ impl TestServer {
         self.note_raw_read(|| "server admission probe".into());
         let idx = seat.index();
         let mut cloned = self.sessions[idx].clone();
-        let outgoing = issue_session_order(&mut cloned, IssuedOrder { unit, order, queue });
+        let outgoing = cloned.issue_raw(unit, order, queue);
         let (seq, single) = (outgoing.seq, [outgoing]);
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[idx] = &single;
@@ -1646,6 +1808,7 @@ impl TestServer {
         }
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn order_parity(
         &self,
@@ -1656,6 +1819,7 @@ impl TestServer {
     ) -> (Result<Verdict, String>, Result<(), RejectReason>) {
         let idx = seat.index();
         let verdict = self.sessions[idx]
+            .session()
             .order_context()
             .expect("OrderContext")
             .check(unit, order, queue);
@@ -1671,6 +1835,7 @@ impl TestServer {
         (checked, admitted)
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_order_parity(
         &self,
@@ -1681,6 +1846,7 @@ impl TestServer {
         self.assert_order_parity_queued(seat, unit, order, false)
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_order_parity_queued(
         &self,
@@ -1694,6 +1860,7 @@ impl TestServer {
             .unwrap_or_else(|c| panic!("{c}"))
     }
 
+    #[cfg(feature = "parity")]
     #[track_caller]
     pub fn assert_exact_parity(
         &self,
@@ -1717,7 +1884,7 @@ impl TestServer {
 
     #[must_use]
     pub fn tick_rate(&self) -> TickRate {
-        self.sessions[0].statics().schedule().tick_rate()
+        self.schedule.tick_rate()
     }
     pub(crate) fn current_tick(&self) -> u32 {
         self.raw_view(0).tick
@@ -1739,6 +1906,7 @@ impl TestServer {
             self.step_orders(&empty);
         }
     }
+    #[cfg(feature = "parity")]
     pub(crate) fn first_seat_on(&self, team: Team) -> Option<usize> {
         self.seats.iter().position(|s| s.team == team)
     }
@@ -1960,8 +2128,7 @@ impl TestServer {
                 (actor_name, actor_view, target_entity, resolved_target)
             });
 
-        let outgoing =
-            issue_session_order(&mut self.sessions[seat], IssuedOrder { unit, order, queue });
+        let outgoing = self.sessions[seat].issue_raw(unit, order, queue);
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
@@ -2041,15 +2208,12 @@ impl TestServer {
         }
         let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, pos) in placements {
-            let tp = issue_session_order(
-                &mut self.sessions[seat],
-                IssuedOrder {
-                    unit: None,
-                    order: Order::Cheat {
-                        cheat: Cheat::Teleport { at: pos },
-                    },
-                    queue: false,
+            let tp = self.sessions[seat].issue_raw(
+                None,
+                Order::Cheat {
+                    cheat: Cheat::Teleport { at: pos },
                 },
+                false,
             );
             per_seat[seat].push(tp);
         }
@@ -2063,15 +2227,12 @@ impl TestServer {
         }
         let mut stop_per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, _) in placements {
-            let stop = issue_session_order(
-                &mut self.sessions[seat],
-                IssuedOrder {
-                    unit: None,
-                    order: Order::Move {
-                        target: Target::None,
-                    },
-                    queue: false,
+            let stop = self.sessions[seat].issue_raw(
+                None,
+                Order::Move {
+                    target: Target::None,
                 },
+                false,
             );
             stop_per_seat[seat].push(stop);
         }
@@ -2118,11 +2279,7 @@ impl TestServer {
                     }
                     _ => {}
                 }
-                self.sessions[seat]
-                    .ingest(msg, &mut ())
-                    .unwrap_or_else(|e| {
-                        panic!("dotaoss_testkit: ClientSession[{seat}] rejected stream: {e}")
-                    });
+                self.sessions[seat].ingest(msg, &format!("ClientSession[{seat}]"));
             }
         }
         if record_history || self.spectator.is_some() {
@@ -2130,9 +2287,7 @@ impl TestServer {
             if let Some(spec) = &mut self.spectator {
                 for r in &records {
                     if let ReplayRecord::Msg(msg) = r {
-                        spec.ingest(msg.clone(), &mut ()).unwrap_or_else(|e| {
-                            panic!("dotaoss_testkit: spectator rejected msg: {e}")
-                        });
+                        spec.ingest(msg.clone(), "spectator");
                     }
                 }
             }
@@ -2166,7 +2321,7 @@ impl TestServer {
     }
     #[must_use]
     pub fn is_match_over(&self) -> bool {
-        self.sessions.iter().any(|s| s.ended().is_some())
+        self.sessions.iter().any(SeatFeed::ended)
     }
 
     #[track_caller]
@@ -2266,6 +2421,7 @@ impl TestServer {
     }
 }
 
+#[cfg(feature = "parity")]
 #[track_caller]
 fn issue_session_order(session: &mut ClientSession, order: IssuedOrder) -> OutgoingOrder {
     let mut ready = session
