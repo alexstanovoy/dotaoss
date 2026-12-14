@@ -3,12 +3,16 @@
 use std::time::Duration;
 
 use crate::session::SessionError;
-use dotaoss_core::{Catalogue, rules};
+use dotaoss_core::Catalogue;
+#[cfg(any(feature = "transport", feature = "web"))]
+use dotaoss_core::rules;
+#[cfg(any(feature = "transport", feature = "web"))]
+use dotaoss_proto::TickRate;
 use dotaoss_proto::{
-    HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode, TickRate,
+    HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode,
 };
 
-pub use dotaoss_wire::Seated;
+pub use dotaoss_proto::Seated;
 
 /// Selection decision callbacks advance two match ticks per frame (15 Hz at Dota's 30 Hz rate).
 pub const DRAFT_FRAME_TICKS: u32 = 2;
@@ -32,11 +36,14 @@ pub const fn captains_mode_draft_duration() -> Duration {
 
 /// Wire headroom across the three lobby phase transitions (join, draft-to-tactical,
 /// tactical-to-match-start), bounded by [`dotaoss_wire::DEFAULT_IO_TIMEOUT`] per transition.
+#[cfg(any(feature = "transport", feature = "web"))]
 const LOBBY_PHASE_TRANSITIONS: u64 = 3;
+#[cfg(any(feature = "transport", feature = "web"))]
 const LOBBY_IO_GRACE_SECS: u64 =
     dotaoss_wire::DEFAULT_IO_TIMEOUT.as_secs() * LOBBY_PHASE_TRANSITIONS;
 
 /// All timeouts run from the start of the wait, including across welcomes.
+#[cfg(any(feature = "transport", feature = "web"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LobbyTiming {
     pub timeout: Duration,
@@ -44,6 +51,7 @@ pub struct LobbyTiming {
     pub frame: Duration,
 }
 
+#[cfg(any(feature = "transport", feature = "web"))]
 impl LobbyTiming {
     /// Draft decision cadence for a match running at `rate` (two match ticks, rounded up to ms).
     pub const fn frame_for_rate(rate: TickRate) -> Duration {
@@ -74,6 +82,7 @@ impl LobbyTiming {
     }
 }
 
+#[cfg(any(feature = "transport", feature = "web"))]
 impl Default for LobbyTiming {
     fn default() -> Self {
         Self::for_tick_rate(TickRate::DOTA)

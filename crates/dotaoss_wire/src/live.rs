@@ -59,7 +59,7 @@ pub enum LinkEnd {
     },
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "web"))]
+#[cfg(any(all(feature = "native", not(target_arch = "wasm32")), feature = "web"))]
 impl LinkEnd {
     pub fn websocket_status(code: u16) -> Self {
         if code == dotaoss_proto::WEBSOCKET_IDLE_CLOSE {
@@ -70,7 +70,7 @@ impl LinkEnd {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl<B: crate::Build> LiveLink for crate::socket::Net<B> {
     fn set_waker(&mut self, waker: Waker) {
         crate::socket::Net::set_waker(self, waker);

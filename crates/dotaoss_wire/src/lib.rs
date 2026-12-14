@@ -2,12 +2,15 @@
 //! Seat policy and the meaning of game commands belong to the host.
 #![forbid(unsafe_code)]
 
+#[cfg(all(feature = "server", target_arch = "wasm32"))]
+compile_error!("dotaoss_wire/server is not supported on wasm32");
+
 mod frame;
 mod unpack;
 pub use unpack::Unpacker;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod memory;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod server;
 
 pub mod client;
@@ -28,16 +31,20 @@ mod weight;
 pub use inbox::{Inbox, InboxOverflow};
 pub use weight::message_weight;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod redial;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod socket;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use redial::Redial;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use socket::*;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(
+    test,
+    not(target_arch = "wasm32"),
+    any(feature = "native", feature = "server")
+))]
 fn test_config() -> ClientConfig {
     ClientConfig {
         wire: 37,

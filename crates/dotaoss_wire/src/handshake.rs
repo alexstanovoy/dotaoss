@@ -208,16 +208,4 @@ impl ClientConfig {
         })
     }
 }
-/// A seat assigned by the server's welcome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Seated {
-    /// The connection identity assigned by the server.
-    pub player: PlayerId,
-    pub slot: SlotId,
-    /// Simulation ticks per second.
-    pub tick_rate: u16,
-    pub mode: TickMode,
-    /// The hero the seat picked, when it picked on joining; the match start
-    /// must then give the seat that hero.
-    pub hero: Option<HeroId>,
-}
+pub use dotaoss_proto::Seated;

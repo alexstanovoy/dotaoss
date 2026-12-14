@@ -195,7 +195,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn tick_rate(&self) -> dotaoss_proto::TickRate {
-        self.statics.geometry().schedule().tick_rate()
+        self.statics.schedule().tick_rate()
     }
 
     /// The authoritative match rules for this match.
@@ -270,7 +270,7 @@ impl Snapshot {
             game_tick: view.game_tick(),
             day_tick: view.day_tick(),
             time_of_day_override: view.time_of_day_override,
-            horn: session.statics().geometry().schedule().pregame().count(),
+            horn: session.statics().schedule().pregame().count(),
             map: session.map(),
             players: view
                 .players
@@ -331,7 +331,7 @@ fn capture_linear_velocities(
     session: &ClientSession,
     view: &dotaoss_proto::WorldView,
 ) -> Vec<(EntityId, [f64; 2])> {
-    let rate = session.statics().geometry().schedule().tick_rate();
+    let rate = session.statics().schedule().tick_rate();
     let tick_rate = f64::from(rate.per_second());
     let missiles = session.missiles();
     let mut out: Vec<(EntityId, [f64; 2])> =

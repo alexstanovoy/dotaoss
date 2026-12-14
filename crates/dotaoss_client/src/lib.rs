@@ -35,19 +35,19 @@ mod catalog;
 pub mod chat;
 #[cfg(feature = "ui")]
 mod commands;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 mod connection;
 pub mod courier;
 #[cfg(feature = "ui")]
 pub mod hero_demo;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::inbox;
 #[cfg(feature = "ui")]
 pub mod interp;
 mod lair;
 pub mod lanes;
 mod lasthit;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::latency;
 mod session_bounds;
 use session_bounds as limits;
@@ -56,11 +56,11 @@ mod match_static;
 mod observer;
 pub mod order_legality;
 mod orders;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::ping;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 mod play;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::receipts;
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 use dotaoss_wire::redial;
@@ -76,20 +76,36 @@ pub mod unit_state;
 use connection::socket;
 pub use tree_query::TreeQuery;
 pub use unit_queries::*;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 mod source;
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::transport;
 #[cfg(feature = "ui")]
 pub mod ui;
 pub use ability_read::*;
 pub use chat::*;
+#[cfg(feature = "replay")]
 pub use dotaoss_replay::project::project_view_for_team;
 #[cfg(feature = "replay")]
 pub use dotaoss_replay::reader::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
 };
-pub use dotaoss_replay::unit_definition;
+/// The catalogue body underlying a received unit, before temporary stat changes.
+pub fn unit_definition(
+    map: &dotaoss_core::MapDef,
+    unit: &dotaoss_proto::UnitView,
+) -> Option<&'static dotaoss_core::UnitDef> {
+    dotaoss_core::unit_definition(
+        map,
+        dotaoss_core::UnitIdentity {
+            kind: unit.kind,
+            hero: unit.hero,
+            neutral: unit.neutral_creep,
+            team: unit.team,
+            pos: unit.pos,
+        },
+    )
+}
 pub use lair::*;
 pub use lasthit::*;
 pub use limits::*;
@@ -101,13 +117,14 @@ pub use seat::*;
 pub use session::*;
 pub use shop::*;
 /// Sight over a live or replay session's ground and forest.
+#[cfg(feature = "replay")]
 pub type SightGround = dotaoss_replay::sight::SightGround<MatchStatic>;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use dotaoss_wire::WebSocketLink;
 #[cfg(feature = "ui")]
 pub use {catalog::*, commands::*, ui::*};
-#[cfg(feature = "transport")]
+#[cfg(any(feature = "transport", feature = "web"))]
 pub use {
     connection::lobby::{LobbyEvent, join_seat, wait_for_start},
     connection::{

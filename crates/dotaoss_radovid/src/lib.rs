@@ -29,7 +29,7 @@
 
 mod client;
 mod clock;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod connect;
 mod game;
 mod report;
@@ -40,7 +40,7 @@ mod tls;
 mod web;
 
 pub use client::Client;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use connect::{connect, connect_net, connect_within, spectate, take_seat};
 pub use game::{
     GAME, INFO_DEMO, check_handoff, fingerprint, hero_demo_server_flags, is_demo, seat_hello,

@@ -2,6 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{HeroId, SlotId, TickMode};
+
+/// A seat assigned by the server's welcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seated {
+    /// The connection identity assigned by the server.
+    pub player: PlayerId,
+    pub slot: SlotId,
+    /// Simulation ticks per second.
+    pub tick_rate: u16,
+    pub mode: TickMode,
+    /// The hero the seat picked, when it picked on joining; the match start
+    /// must then give the seat that hero.
+    pub hero: Option<HeroId>,
+}
+
 /// A connection, as seen by the network layer.
 ///
 /// Every connection gets a fresh one. A spectator has a `PlayerId` and no

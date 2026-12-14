@@ -227,7 +227,6 @@ dependencies = [
  "dotaoss_core",
  "dotaoss_proto",
  "dotaoss_replay",
- "dotaoss_wire",
 ]
 
 [[package]]
@@ -292,6 +291,7 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_core",
  "dotaoss_proto",
+ "ruzstd",
  "serde",
  "zstd",
 ]
@@ -325,7 +325,6 @@ version = "0.1.0"
 dependencies = [
  "dotaoss_proto",
  "futures-util",
- "getrandom 0.4.3",
  "miniz_oxide",
  "rustls",
  "socket2",
@@ -701,6 +700,12 @@ dependencies = [
  "rustls-pki-types",
  "untrusted",
 ]
+
+[[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
 
 [[package]]
 name = "serde"

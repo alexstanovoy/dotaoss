@@ -2,17 +2,79 @@
 
 use std::sync::Arc;
 
-use dotaoss_core::Catalogue;
+use dotaoss_core::{Catalogue, CellGrid, rules};
 use dotaoss_proto::{
-    ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, ShopEntry, ShopZoneView,
-    SlotId, Team, TickMode, Vec2, WorldView,
+    Fixed, ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, ShopEntry,
+    ShopZoneView, SlotId, Team, TickMode, Vec2, WorldView,
 };
 
+#[cfg(not(feature = "replay"))]
+mod geometry;
+#[cfg(feature = "replay")]
 use dotaoss_replay::match_info::{MatchGeometry, MatchInfoError};
-pub use dotaoss_replay::match_info::{RawExtent, cell_xy, map_maximum_raw};
+#[cfg(not(feature = "replay"))]
+use geometry::MatchGeometry;
 
 use crate::limits::MAX_SEATS;
 use crate::session::SessionError;
+
+/// The cell a position falls into, if it is on an `axis` by `axis` field.
+pub fn cell_xy(axis: usize, position: Vec2) -> Option<(usize, usize)> {
+    CellGrid::cell_of(position).filter(|&(x, y)| x < axis && y < axis)
+}
+
+/// Inclusive raw fixed-point bounds shared by both axes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawExtent {
+    minimum: i64,
+    maximum: i64,
+}
+
+impl RawExtent {
+    /// Raw coordinate bounds of the map.
+    pub fn map(cells: u32) -> Self {
+        Self {
+            minimum: 0,
+            maximum: map_maximum_raw(cells),
+        }
+    }
+
+    #[cfg(feature = "replay")]
+    const fn from_bounds(minimum: i64, maximum: i64) -> Self {
+        Self { minimum, maximum }
+    }
+
+    /// Widens both ends by `units` whole world units.
+    pub fn widened(self, units: i32) -> Self {
+        let margin = i64::from(units) * i64::from(Fixed::ONE.raw);
+        Self {
+            minimum: self.minimum - margin,
+            maximum: self.maximum + margin,
+        }
+    }
+
+    fn contains(self, raw: i32) -> bool {
+        (self.minimum..=self.maximum).contains(&i64::from(raw))
+    }
+
+    pub const fn minimum(self) -> i64 {
+        self.minimum
+    }
+
+    pub const fn maximum(self) -> i64 {
+        self.maximum
+    }
+}
+
+/// The largest raw coordinate on a map of `cells` terrain cells a side.
+#[inline]
+pub fn map_maximum_raw(cells: u32) -> i64 {
+    i64::from(cells)
+        .saturating_mul(i64::from(rules::GRID_CELL_SIZE))
+        .saturating_mul(i64::from(Fixed::ONE.raw))
+        .saturating_sub(1)
+        .min(i64::from(i32::MAX))
+}
 
 /// The public terms of a match, without its identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -105,7 +167,13 @@ impl MatchStatic {
         self.metadata
     }
 
+    /// Validated game timing shared by live sessions and replay projection.
+    pub fn schedule(&self) -> rules::MatchSchedule {
+        self.geometry.schedule()
+    }
+
     /// The validated geometry shared with a replay projector.
+    #[cfg(feature = "replay")]
     pub const fn geometry(&self) -> &Arc<MatchGeometry> {
         &self.geometry
     }
@@ -202,6 +270,7 @@ impl MatchStatic {
     }
 }
 
+#[cfg(feature = "replay")]
 impl AsRef<MatchGeometry> for MatchStatic {
     fn as_ref(&self) -> &MatchGeometry {
         &self.geometry
@@ -213,14 +282,33 @@ pub(crate) fn validate_positions(
     positions: impl IntoIterator<Item = Vec2>,
     extent: RawExtent,
 ) -> Result<(), SessionError> {
-    dotaoss_replay::match_info::validate_positions(field, positions, extent).map_err(Into::into)
+    for (index, position) in positions.into_iter().enumerate() {
+        if !extent.contains(position.x.raw) || !extent.contains(position.y.raw) {
+            return Err(SessionError::PositionOutOfMap {
+                field,
+                index,
+                x_raw: position.x.raw,
+                y_raw: position.y.raw,
+                extent,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Fails when `actual` of a bounded field exceeds its `limit`.
 pub fn check_limit(field: &'static str, actual: usize, limit: usize) -> Result<(), SessionError> {
-    dotaoss_replay::match_info::check_limit(field, actual, limit).map_err(Into::into)
+    if actual > limit {
+        return Err(SessionError::LimitExceeded {
+            field,
+            actual,
+            limit,
+        });
+    }
+    Ok(())
 }
 
+#[cfg(feature = "replay")]
 impl From<MatchInfoError> for SessionError {
     fn from(error: MatchInfoError) -> Self {
         match error {
@@ -264,7 +352,7 @@ impl From<MatchInfoError> for SessionError {
                 index,
                 x_raw,
                 y_raw,
-                extent,
+                extent: RawExtent::from_bounds(extent.minimum(), extent.maximum()),
             },
             MatchInfoError::InvalidShop(why) => Self::InvalidShop(why),
         }

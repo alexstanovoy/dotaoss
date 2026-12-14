@@ -4,7 +4,10 @@ use dotaoss_proto::LEN_PREFIX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameError {
-    Oversized { len: usize },
+    Oversized {
+        #[cfg_attr(not(feature = "server"), allow(dead_code))]
+        len: usize,
+    },
     Unframed,
 }
 
@@ -26,11 +29,11 @@ pub(crate) fn payload<const LIMIT: usize>(frame: &[u8]) -> Result<&[u8], FrameEr
 }
 
 /// Holds at most one incomplete frame. Check the prefix before buffering payload.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 #[derive(Default)]
 pub(crate) struct Decoder<const LIMIT: usize>(Vec<u8>);
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 impl<const LIMIT: usize> Decoder<LIMIT> {
     pub fn next(&mut self, input: &mut &[u8]) -> Result<Option<Vec<u8>>, FrameError> {
         self.fill(input, LEN_PREFIX);

@@ -12,7 +12,7 @@ categories.workspace = true
 
 [dependencies]
 dotaoss_bot.workspace = true
-dotaoss_client.workspace = true
+dotaoss_client = { workspace = true, features = ["replay"] }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 luagee.workspace = true
@@ -35,7 +35,7 @@ dotaoss_testkit.workspace = true
 
 [features]
 default = []
-native = ["dotaoss_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dotaoss_client/replay", "dotaoss_client/transport"]
+native = ["dotaoss_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dotaoss_client/transport"]
 
 local-arena = ["native"]
 

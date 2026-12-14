@@ -259,7 +259,7 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     Ok(unsent)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 impl crate::socket::Link {
     /// Connects, takes a seat with `hero` and plays the match to its end, as
     /// [`play`] does.

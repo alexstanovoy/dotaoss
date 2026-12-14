@@ -104,6 +104,7 @@ fn extreme_swing_duration_is_refused_without_overflow() {
 /// sight there is: a view of thousands of such units cannot make the fog take for ever. The
 /// base blockers light their own cells whatever the view holds, so only the cells the unit adds
 /// to those are measured.
+#[cfg(feature = "replay")]
 #[test]
 fn a_unit_told_to_see_past_the_farthest_sight_there_is_lights_no_farther() {
     use dotaoss_core::{CellGrid, rules};

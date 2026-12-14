@@ -13,18 +13,18 @@ categories.workspace = true
 [dependencies]
 dotaoss_core = { workspace = true }
 dotaoss_proto = { workspace = true }
-dotaoss_replay = { workspace = true }
-dotaoss_wire.workspace = true
+dotaoss_replay = { workspace = true, optional = true }
+dotaoss_wire = { workspace = true, optional = true }
 
 [features]
 default = []
-transport = []
-replay = ["dotaoss_replay/reader"]
+transport = ["dep:dotaoss_wire", "dotaoss_wire/native"]
+replay = ["dep:dotaoss_replay", "dotaoss_replay/reader"]
 ui = ["transport", "replay"]
 # WebSocket (ws:// and wss://) for the socket transports.
 websocket = ["transport", "dotaoss_wire/websocket"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.
-web = ["transport", "dotaoss_wire/web"]
+web = ["dep:dotaoss_wire", "dotaoss_wire/web"]
 
 [[example]]
 name = "attack_move"

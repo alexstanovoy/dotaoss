@@ -164,7 +164,7 @@ pub fn catalogue_after(hello: &ClientMsg) -> ClientMsg {
     Rules::config().catalogue_after(hello)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 pub mod socket {
     use super::*;
     use dotaoss_proto::ServerMsg;
@@ -258,5 +258,5 @@ pub mod socket {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, feature = "transport", not(target_arch = "wasm32")))]
 mod tests;
