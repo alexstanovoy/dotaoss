@@ -7,7 +7,7 @@ mod clearance;
 mod components;
 mod config;
 mod death_recap;
-mod delay;
+pub(crate) mod delay;
 mod dirty_stats;
 mod forest;
 mod ground;

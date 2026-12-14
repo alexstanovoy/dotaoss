@@ -985,7 +985,7 @@ class Guards(unittest.TestCase):
     def test_a_bench_no_group_runs_is_refused(self):
         without_commands = [test_groups.Group(g.name, g.paths, g.also_paths, g.selectors, []) for g in GROUPS]
         problems = test_groups.check_harnesses(CRATES, without_commands, [])
-        self.assertEqual(problems, ["dotaoss_server: bench dummy is run by no group's command (tools/test_groups.toml)"])
+        self.assertEqual(problems, ["dotaoss_world: bench dummy is run by no group's command (tools/test_groups.toml)"])
 
     def test_a_test_where_no_group_runs_is_refused(self):
         self.in_scratch({"fuzz/src/lib.rs": "#[cfg(test)]\nmod tests {}\n", "fuzz/test_seeds.py": "def test_seeds():\n    pass\n"})
@@ -1056,9 +1056,18 @@ class FastIterationTest(unittest.TestCase):
                     sources=set(),
                 )
             return test_groups.Listed(
-                tests={"lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"]},
-                roots={"lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs"},
-                executables={"lib": Path("/fake/target/deps/dotaoss_world-deadbeef")},
+                tests={
+                    "lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"],
+                    "test:steady_state_alloc": ["steady_state_step_allocates_nothing"],
+                },
+                roots={
+                    "lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs",
+                    "test:steady_state_alloc": test_groups.ROOT / "crates/dotaoss_world/tests/steady_state_alloc.rs",
+                },
+                executables={
+                    "lib": Path("/fake/target/deps/dotaoss_world-deadbeef"),
+                    "test:steady_state_alloc": Path("/fake/target/deps/steady_state_alloc-deadbeef"),
+                },
                 sources=set(),
             )
 
@@ -1090,7 +1099,7 @@ class FastIterationTest(unittest.TestCase):
         )
         self.assertEqual(
             by_name["game_determinism"].commands,
-            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "dotaoss_server", "--bench", "dummy", "--", "--test"]],
+            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "dotaoss_world", "--bench", "dummy", "--", "--test"]],
         )
 
     def test_heavy_group_classification_splits_fast_unit_groups_from_slow_setup_groups(self):

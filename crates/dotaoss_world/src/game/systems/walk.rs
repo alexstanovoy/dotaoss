@@ -137,8 +137,9 @@ impl World {
     pub fn resolve_free_pathing_transitions(&mut self) {
         const FLIGHT: u8 = 1 << 0;
         const PENDING: u8 = 1 << 2;
-        let prev = std::mem::take(&mut self.item_wave_c.pathing_caps);
-        let mut next = Vec::with_capacity(prev.len());
+        let mut prev = std::mem::take(&mut self.item_wave_c.pathing_caps);
+        let mut next = std::mem::take(&mut self.pathing_caps_scratch);
+        next.clear();
         let mut to_settle = Vec::new();
         for entity in self.entities.iter() {
             if !self.alive(entity) {
@@ -177,6 +178,8 @@ impl World {
             }
         }
         self.item_wave_c.pathing_caps = next;
+        prev.clear();
+        self.pathing_caps_scratch = prev;
         for (entity, radius, last_valid) in to_settle {
             self.settle_free_pathing_with_fallback(
                 entity,

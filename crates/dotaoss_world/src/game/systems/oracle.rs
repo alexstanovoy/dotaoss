@@ -831,7 +831,7 @@ impl World {
         let Some(viewer) = viewer else {
             return true;
         };
-        self.kit_carrying_heroes().into_iter().any(|hero| {
+        self.any_kit_carrying_hero(|hero| {
             self.team.get(hero) == Some(&viewer)
                 && self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE)
         })

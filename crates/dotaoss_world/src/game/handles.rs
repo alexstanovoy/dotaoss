@@ -141,6 +141,24 @@ impl Handles {
         self.sides.iter().find(|side| side.team == team)
     }
 
+    /// Snapshot of each side's alias projector counters `(team, next_handle, known_handles, disguised_heroes)`.
+    pub(crate) fn side_snapshots(&self) -> [(Team, u32, usize, usize); 2] {
+        [
+            (
+                self.sides[0].team,
+                self.sides[0].next,
+                self.sides[0].given.len(),
+                self.sides[0].masked.len(),
+            ),
+            (
+                self.sides[1].team,
+                self.sides[1].next,
+                self.sides[1].given.len(),
+                self.sides[1].masked.len(),
+            ),
+        ]
+    }
+
     /// Puts a side's names into a view through its eyes, sorted again by
     /// them. A view of everything is left as it is.
     pub fn tell_view(&mut self, world: &World, view: &mut WorldView) {

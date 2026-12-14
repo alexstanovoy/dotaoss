@@ -330,6 +330,8 @@ paths = [
     "crates/dotaoss_world/src/game/tests/view_stats.rs",
     "crates/dotaoss_world/src/game/components/tests/validation.rs",
     "crates/dotaoss_world/src/game/components/tests/protocol.rs",
+    "crates/dotaoss_world/src/session.rs",
+    "crates/dotaoss_world/tests/steady_state_alloc.rs",
 ]
 # Runtime source changes also run the source ratchet in this group.
 also_paths = [
@@ -361,14 +363,16 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
     "game::components::modifiers::size_tests::",
-] }, { crate = "dotaoss_derive" }]
+    "session::tests::",
+] }, { crate = "dotaoss_world", target = "test:steady_state_alloc" }, { crate = "dotaoss_derive" }]
 
 [[group]]
 name = "game_determinism"
 about = "the pins (whole matches replay their fingerprints) and the dummy bench's digests: any change of the simulation"
 paths = [
     "crates/dotaoss_world/src/game/tests/determinism.rs",
-    "crates/dotaoss_server/benches/**",
+    "crates/dotaoss_world/src/bench_support.rs",
+    "crates/dotaoss_world/benches/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
 also_paths = [
@@ -380,7 +384,7 @@ tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
-commands = [["cargo", "bench", "-q", "-p", "dotaoss_server", "--bench", "dummy", "--", "--test"]]
+commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--bench", "dummy", "--", "--test"]]
 
 [[group]]
 name = "game_movement"

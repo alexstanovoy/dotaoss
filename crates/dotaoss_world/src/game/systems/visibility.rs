@@ -1246,6 +1246,13 @@ impl World {
             .reaches(viewer, at, self.ground.tier(at), &self.sight_block)
     }
 
+    /// Whether `team` has true sight over a body of radius `bound` standing at `at`.
+    pub(crate) fn true_sight_at(&self, team: Team, at: Vec2, bound: Fixed) -> bool {
+        self.sight_scratch.true_viewers.iter().any(|viewer| {
+            serves(viewer.side, team) && viewer.within_range(at, viewer.true_sight + bound)
+        })
+    }
+
     /// Whether a side sees a point on the map, worked out live from its
     /// viewers' ordinary sight and dynamic sight sources; with `-allvision` on, either side's.
     pub fn can_see_point(&self, team: Team, at: Vec2) -> bool {

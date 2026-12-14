@@ -226,6 +226,121 @@ impl World {
         }
     }
 
+    /// Visits the bodies `seat` fields that `filter` admits in entity order without allocating
+    /// in the common case (up to 32 bodies per seat).
+    pub(crate) fn visit_seat_bodies(
+        &self,
+        seat: SlotId,
+        main: Option<Entity>,
+        filter: BodyFilter,
+        mut visit: impl FnMut(Entity) -> core::ops::ControlFlow<()>,
+    ) -> core::ops::ControlFlow<()> {
+        let mut stack: [Option<Entity>; 32] = [None; 32];
+        let mut len = 0usize;
+        let mut spill: Vec<Entity> = Vec::new();
+        let mut push = |body: Entity| {
+            if !spill.is_empty() {
+                spill.push(body);
+            } else if len < stack.len() {
+                stack[len] = Some(body);
+                len += 1;
+            } else {
+                spill.reserve(stack.len() * 2);
+                spill.extend(stack.into_iter().flatten());
+                spill.push(body);
+            }
+        };
+        if filter.main
+            && let Some(main) = main
+        {
+            push(main);
+        }
+        if !self.hero_body_role.is_empty() {
+            for (body, role) in self.hero_body_role.iter() {
+                if Some(body) != main
+                    && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
+                    && filter.admits(Some(*role))
+                    && self.owner_seat_of(body) == Some(seat)
+                {
+                    push(body);
+                }
+            }
+        }
+        if filter.illusions {
+            for (body, illusion) in self.illusion.iter() {
+                if self.owner_seat_of(illusion.owner()) == Some(seat) {
+                    push(body);
+                }
+            }
+        }
+        if !spill.is_empty() {
+            spill.sort_unstable_by_key(|body| body.index().0);
+            spill.dedup();
+            for body in spill {
+                visit(body)?;
+            }
+            return core::ops::ControlFlow::Continue(());
+        }
+        let slice = &mut stack[..len];
+        if slice.len() > 1 {
+            slice.sort_unstable_by_key(|body| body.map_or(u32::MAX, |e| e.index().0));
+            let mut write = 1;
+            for read in 1..slice.len() {
+                if slice[read] != slice[write - 1] {
+                    slice[write] = slice[read];
+                    write += 1;
+                }
+            }
+            len = write;
+        }
+        for body in stack[..len].iter().flatten().copied() {
+            visit(body)?;
+        }
+        core::ops::ControlFlow::Continue(())
+    }
+
+    /// Visits every body `seat` fields that `filter` admits in entity order without allocating
+    /// in the common case (up to 32 bodies per seat).
+    pub(crate) fn for_each_seat_body(
+        &self,
+        seat: SlotId,
+        main: Option<Entity>,
+        filter: BodyFilter,
+        mut visit: impl FnMut(Entity),
+    ) {
+        let _flow = self.visit_seat_bodies(seat, main, filter, |body| {
+            visit(body);
+            core::ops::ControlFlow::Continue(())
+        });
+        debug_assert!(_flow.is_continue());
+    }
+
+    /// Visits every seat's kit-carrying hero bodies ([`BodyFilter::KIT_CARRIERS`]), seat by seat,
+    /// without heap allocations.
+    pub(crate) fn for_each_kit_carrying_hero(&self, mut visit: impl FnMut(Entity)) {
+        for seat in &self.seats {
+            self.for_each_seat_body(seat.slot, seat.unit, BodyFilter::KIT_CARRIERS, &mut visit);
+        }
+    }
+
+    /// Returns whether any seat's kit-carrying hero body satisfies `predicate`, without allocating.
+    pub(crate) fn any_kit_carrying_hero(&self, mut predicate: impl FnMut(Entity) -> bool) -> bool {
+        for seat in &self.seats {
+            let flow =
+                self.visit_seat_bodies(seat.slot, seat.unit, BodyFilter::KIT_CARRIERS, |hero| {
+                    if predicate(hero) {
+                        core::ops::ControlFlow::Break(())
+                    } else {
+                        core::ops::ControlFlow::Continue(())
+                    }
+                });
+            if flow.is_break() {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Every seat's kit-carrying hero bodies ([`BodyFilter::KIT_CARRIERS`]), seat by seat: what
     /// a passive any hero body may carry (a drafted one too) is looked for on.
     pub(crate) fn kit_carrying_heroes(&self) -> Vec<Entity> {

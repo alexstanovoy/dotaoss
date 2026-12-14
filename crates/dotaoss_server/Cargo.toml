@@ -64,7 +64,6 @@ dotaoss_wire = { workspace = true, features = ["test-support"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader"] }
 dotaoss_client = { workspace = true, features = ["replay", "websocket"] }
-criterion = { workspace = true }
 proc-macro2 = { workspace = true, features = ["span-locations"] }
 syn.workspace = true
 
@@ -86,11 +85,6 @@ required-features = ["server"]
 name = "network_transport"
 path = "tests/network_transport/main.rs"
 required-features = ["server"]
-
-[[bench]]
-name = "dummy"
-path = "benches/dummy/main.rs"
-harness = false
 
 [lints]
 workspace = true

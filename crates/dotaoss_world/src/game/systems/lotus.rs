@@ -18,12 +18,21 @@ impl World {
         }
         let clock = self.clock();
         let grows = POOL_GROWTH.firing_at(clock, self.schedule()).is_some();
-        let pools: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&entity| self.pool.get(entity).is_some())
-            .collect();
-        for entity in pools {
+        let mut stack: [Option<Entity>; 8] = [None; 8];
+        let mut len = 0usize;
+        let mut overflow = Vec::new();
+        for entity in self.entities.iter() {
+            if self.pool.get(entity).is_none() {
+                continue;
+            }
+            if len < stack.len() {
+                stack[len] = Some(entity);
+                len += 1;
+            } else {
+                overflow.push(entity);
+            }
+        }
+        for entity in stack[..len].iter().flatten().copied().chain(overflow) {
             let Some(mut pool) = self.pool.get(entity).copied() else {
                 continue;
             };
@@ -248,15 +257,24 @@ impl World {
         if self.pool.is_empty() {
             return;
         }
-        let pools: Vec<(Entity, dotaoss_proto::Vec2)> = self
-            .entities
-            .iter()
-            .filter_map(|entity| {
-                self.pool.get(entity)?;
-                Some((entity, self.pos(entity)?))
-            })
-            .collect();
-        for (entity, at) in pools {
+        let mut stack: [Option<(Entity, dotaoss_proto::Vec2)>; 8] = [None; 8];
+        let mut len = 0usize;
+        let mut overflow = Vec::new();
+        for entity in self.entities.iter() {
+            if self.pool.get(entity).is_none() {
+                continue;
+            }
+            let Some(at) = self.pos(entity) else {
+                continue;
+            };
+            if len < stack.len() {
+                stack[len] = Some((entity, at));
+                len += 1;
+            } else {
+                overflow.push((entity, at));
+            }
+        }
+        for (entity, at) in stack[..len].iter().flatten().copied().chain(overflow) {
             for team in [Team::Radiant, Team::Dire] {
                 if self.can_see_point(team, at)
                     && let Some(idx) = dotaoss_core::side_index(team)

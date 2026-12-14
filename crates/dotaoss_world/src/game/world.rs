@@ -820,6 +820,21 @@ world_tables! {
         pub(crate) barrier_scratch: Vec<(Entity, Vec2)> = Vec::new();
         /// Reused room for the circles a stalled walker routes round.
         pub(crate) extra_scratch: Vec<(dotaoss_proto::Vec2, dotaoss_proto::Fixed)> = Vec::new();
+        /// Reused swap buffer for [`World::resolve_free_pathing_transitions`].
+        pub(crate) pathing_caps_scratch: Vec<crate::game::systems::item_runtime::PathingCapState> = Vec::new();
+        /// Reused slot index buffer for [`World::note_ability_bars`].
+        pub(crate) ability_bar_scratch: Vec<usize> = Vec::new();
+        /// Reused damage-wave scratch buffers for [`World::step_damage`].
+        pub(crate) felt_scratch: Vec<Landed> = Vec::new();
+        pub(crate) wave_scratch: Vec<Landed> = Vec::new();
+        pub(crate) missed_scratch: Vec<Missed> = Vec::new();
+        /// Reused missile-resolution buffers for [`World::step_actions`].
+        pub(crate) missile_orphans_scratch: Vec<crate::game::Orphan> = Vec::new();
+        pub(crate) missile_resolved_scratch: Vec<super::ResolvedMissile> = Vec::new();
+        pub(crate) denied_runes_scratch: Vec<(Entity, Entity)> = Vec::new();
+        /// Reused scratch buffers for modifier removal and replacement hooks.
+        pub(crate) removed_modifiers_scratch: Vec<Modifier> = Vec::new();
+        pub(crate) replaced_modifiers_scratch: Vec<Modifier> = Vec::new();
     }
 }
 
@@ -2010,20 +2025,26 @@ impl World {
         self.tick_world()
     }
 
-    /// The tick itself, whether or not the match is decided.
+    /// The tick itself, whether or not the match is decided, returning a freshly allocated event Vec.
     pub(crate) fn tick_world(&mut self) -> Vec<crate::game::Event> {
         let mut events = Vec::new();
+        self.tick_world_into(&mut events);
+        events
+    }
+
+    /// The tick itself, appending all tick events into `events` without allocating a fresh buffer.
+    pub(crate) fn tick_world_into(&mut self, events: &mut Vec<crate::game::Event>) {
         self.tick += 1;
         self.building_tick_view = true;
         self.tick_ability_grants();
-        self.take_up_queues(&mut events);
+        self.take_up_queues(events);
         // Who acts first within a tick wins every race decided in it: a
         // blow, a step into a gap, a target taken. Slots go to the side
         // spawned first, and in Dota neither side wins by standing, so each
         // tick takes them up or down the slots by a coin.
         self.backwards = self.rng.global(Purpose::TickOrder).below(2) == 1;
         let _profile = self.scope(Phase::Tick);
-        self.timed(Phase::Upkeep, |world| world.step_upkeep(&mut events));
+        self.timed(Phase::Upkeep, |world| world.step_upkeep(events));
         self.timed(Phase::Effects, World::step_effects);
         self.timed(Phase::Stats, World::refresh_stats);
         self.timed(Phase::Targeting, World::tick_targeting);
@@ -2033,13 +2054,13 @@ impl World {
         self.tick_smoke_disguise();
         self.timed(Phase::Visibility, World::refresh_sight);
         self.step_tracking_phase();
-        self.timed(Phase::Actions, |world| world.step_actions(&mut events));
-        self.timed(Phase::Damage, |world| world.step_damage(&mut events));
+        self.timed(Phase::Actions, |world| world.step_actions(events));
+        self.timed(Phase::Damage, |world| world.step_damage(events));
         self.note_what_is_shown();
-        self.flush_jumps(&mut events);
-        self.note_rune_spawns(&mut events);
-        self.scan_facts(&mut events);
-        self.neutral_crafting_facts(&mut events);
+        self.flush_jumps(events);
+        self.note_rune_spawns(events);
+        self.scan_facts(events);
+        self.neutral_crafting_facts(events);
         self.tick_applied();
         // What Movement, Actions, Damage and the applied stat changes ran down moved settles
         // before anything shows it: the view reads the stat table as the tick leaves it, and the
@@ -2052,7 +2073,6 @@ impl World {
         #[cfg(test)]
         self.assert_view_stats_settled();
         self.building_tick_view = false;
-        events
     }
 
     /// Runs one region of the tick, timed as `phase` for the phase profile.
@@ -2297,9 +2317,12 @@ impl World {
         self.run_actions();
         self.block_arena_projectiles();
         let distortion_fields = self.active_distortion_fields();
-        let mut orphans = Vec::new();
-        let mut resolved = Vec::new();
-        let mut denied_runes = Vec::new();
+        let mut orphans = std::mem::take(&mut self.missile_orphans_scratch);
+        orphans.clear();
+        let mut resolved = std::mem::take(&mut self.missile_resolved_scratch);
+        resolved.clear();
+        let mut denied_runes = std::mem::take(&mut self.denied_runes_scratch);
+        denied_runes.clear();
         missile_system(MissileCx {
             entities: &mut self.entities,
             projectile: &mut self.projectile,
@@ -2317,7 +2340,7 @@ impl World {
             resolved: &mut resolved,
             distortion_fields: &distortion_fields,
         });
-        for flight in resolved {
+        for flight in resolved.drain(..) {
             self.tell_resolved_attack_flight(
                 flight.missile,
                 flight.team,
@@ -2326,10 +2349,13 @@ impl World {
                 flight.reason,
             );
         }
-        for (attacker, rune) in denied_runes {
+        for (attacker, rune) in denied_runes.drain(..) {
             self.destroy_rune_by_attack(attacker, rune);
         }
-        self.let_loose_orphans(orphans);
+        self.let_loose_orphans(orphans.drain(..));
+        self.missile_orphans_scratch = orphans;
+        self.missile_resolved_scratch = resolved;
+        self.denied_runes_scratch = denied_runes;
         events.append(&mut self.events);
     }
 
@@ -2358,7 +2384,8 @@ impl World {
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         self.settle_false_promises();
         self.parry_incoming_attacks();
-        let mut felt = self.drain_damage_waves();
+        let mut felt = std::mem::take(&mut self.felt_scratch);
+        self.drain_damage_waves_into(&mut felt);
         self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
         if !self.rubick.curiosity.is_empty() && felt.iter().any(|hit| hit.fatal) {
@@ -2380,6 +2407,8 @@ impl World {
             })
             .map(|blow| blow.target)
             .collect();
+        felt.clear();
+        self.felt_scratch = felt;
         self.avenge(&fallen);
         self.bury_with_slugger_filter(fallen, &slugger_ineligible, events);
         self.landing_hold.clear();
@@ -2387,16 +2416,21 @@ impl World {
         events.append(&mut self.events);
     }
 
-    fn drain_damage_waves(&mut self) -> Vec<Landed> {
-        let mut felt = Vec::new();
+    fn drain_damage_waves_into(&mut self, felt: &mut Vec<Landed>) {
+        felt.clear();
+        let mut wave = std::mem::take(&mut self.wave_scratch);
         for _ in 0..MAX_DAMAGE_WAVES {
             if self.hits.is_empty() && self.landed.is_empty() {
-                return felt;
+                wave.clear();
+                self.wave_scratch = wave;
+                return;
             }
-            let wave = self.feel_hits();
+            self.feel_hits_into(&mut wave);
             self.react_to_damage_wave(&wave);
-            felt.extend(wave);
+            felt.append(&mut wave);
         }
+        wave.clear();
+        self.wave_scratch = wave;
         if !self.hits.is_empty() {
             debug_assert!(
                 false,
@@ -2404,7 +2438,6 @@ impl World {
             );
             self.hits.clear();
         }
-        felt
     }
 
     fn react_to_damage_wave(&mut self, felt: &[Landed]) {
@@ -2513,7 +2546,9 @@ impl World {
 
     /// Answers the attacks that missed this tick.
     fn settle_misses(&mut self, events: &mut Vec<crate::game::Event>) {
-        let missed: Vec<Missed> = self.missed.drain(..).collect();
+        let mut missed = std::mem::take(&mut self.missed_scratch);
+        missed.clear();
+        missed.extend(self.missed.drain(..));
         self.on_attack_missed_ursa(&missed);
         for miss in &missed {
             if let Some(attacker) = miss.source {
@@ -2522,25 +2557,27 @@ impl World {
             }
         }
         self.tell_of_misses(&missed, events);
+        missed.clear();
+        self.missed_scratch = missed;
     }
 
     /// Puts the waiting blows in an order drawn afresh and takes them off
     /// the health they land on; answers the ones that were felt.
-    fn feel_hits(&mut self) -> Vec<Landed> {
+    fn feel_hits_into(&mut self, felt: &mut Vec<Landed>) {
         self.prepare_hits();
         self.shuffle_hits();
         let (orphans, triggers) = self.settle_hit_queue(None);
-        let mut felt: Vec<_> = self.landed.drain(..).collect();
+        felt.clear();
+        felt.extend(self.landed.drain(..));
         for blow in felt.iter().filter(|blow| blow.amount > 0) {
             self.refresh_shallow_grave_amp(blow.target);
         }
         self.apply_hit_triggers(triggers);
-        self.feel_secondary_hits(&mut felt);
+        self.feel_secondary_hits(felt);
         self.let_loose_orphans(orphans);
         for blow in felt.iter().filter(|blow| blow.tidebringer) {
             self.on_attack_landed_kunkka(blow);
         }
-        felt
     }
 
     /// What changes the waiting blows before they are felt: Mistwoods Wayfarer's filter and the

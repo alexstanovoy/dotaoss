@@ -131,9 +131,13 @@ impl World {
         pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
     ) -> usize {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
-        let mut removed = Vec::new();
+        let mut removed = std::mem::take(&mut self.removed_modifiers_scratch);
+        removed.clear();
         let count = self.modifiers.extract_where(unit, pred, &mut removed);
         if count == 0 {
+            if removed.capacity() > self.removed_modifiers_scratch.capacity() {
+                self.removed_modifiers_scratch = removed;
+            }
             return 0;
         }
         let live_removal = !matches!(reason, RemovalReason::Teardown | RemovalReason::Death);
@@ -155,6 +159,10 @@ impl World {
                 self.finish_hero_modifier(unit, held, reason);
             }
             self.modifiers.release(held);
+        }
+        removed.clear();
+        if removed.capacity() > self.removed_modifiers_scratch.capacity() {
+            self.removed_modifiers_scratch = removed;
         }
         if health_or_temp_mana {
             self.faded_health_floor(unit);
@@ -1184,7 +1192,8 @@ impl World {
         self.note_effective_modifier_hostility(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
-        let mut replaced = Vec::new();
+        let mut replaced = std::mem::take(&mut self.replaced_modifiers_scratch);
+        replaced.clear();
         let displaced = self.modifiers.put_with_replaced(on, input, &mut replaced);
         // Read the stored instance, whose periodic phase may have survived a refresh.
         let immediate = if modifier.tick_schedule().phase() == dotaoss_core::TickPhase::Immediate
@@ -1204,7 +1213,7 @@ impl World {
         } else {
             None
         };
-        for mut old in replaced.into_iter().chain(displaced) {
+        for mut old in replaced.drain(..).chain(displaced) {
             self.deduct_temp_mana(on, &old);
             self.remove_glaives_partner(on, &old);
             if let ModifierKind::Barrier {
@@ -1220,6 +1229,9 @@ impl World {
                 );
             }
             self.modifiers.release(&mut old);
+        }
+        if replaced.capacity() > self.replaced_modifiers_scratch.capacity() {
+            self.replaced_modifiers_scratch = replaced;
         }
         self.refresh_restoration(on, changes);
         // A hostile cast can land without damage (for example Soulbind). Aura renewals

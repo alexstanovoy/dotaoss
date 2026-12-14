@@ -229,7 +229,8 @@ impl World {
     /// queued is done with it instead, and takes up the next.
     pub(crate) fn carry_fights_on(&mut self, fallen: Entity) {
         self.retarget_charge_on_death(fallen);
-        for follower in self.entities.iter().collect::<Vec<_>>() {
+        let entities = self.take_entity_snapshot();
+        for follower in entities.iter().copied() {
             let queued = self.has_queued(follower);
             match self.orders.get(follower).map(|o| o.current) {
                 Some(UnitOrder::Follow { target, .. } | UnitOrder::Attack { target, .. })
@@ -246,6 +247,7 @@ impl World {
                 _ => {}
             }
         }
+        self.recycle_entity_snapshot(entities);
     }
 
     /// The fall of `body` as it stands now, credited to `root`.

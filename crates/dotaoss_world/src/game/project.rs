@@ -49,10 +49,24 @@ impl World {
     /// images, which a unit of another seat may control, and the ability bar the other side is
     /// told of a unit when it is not the one the snapshot shows (that is its own side's).
     pub fn side_facts(&self, full: &WorldView, scratch: &mut ProjectScratch) -> SideFacts {
-        let mut facts = SideFacts {
-            tick: full.tick,
-            ..SideFacts::default()
-        };
+        let mut facts = SideFacts::default();
+        self.side_facts_into(full, scratch, &mut facts);
+        facts
+    }
+
+    /// Writes [`Self::side_facts`] into `facts`, recycling `facts`'s buffers and inner ability-bar `Vec`s.
+    pub(crate) fn side_facts_into(
+        &self,
+        full: &WorldView,
+        scratch: &mut ProjectScratch,
+        facts: &mut SideFacts,
+    ) {
+        facts.tick = full.tick;
+        facts.images.clear();
+        for (_, mut bar) in facts.enemy_bars.drain(..) {
+            bar.clear();
+            scratch.spare_bars.push(bar);
+        }
         for unit in &full.units {
             let Some(entity) = self.of_wire(unit.id) else {
                 continue;
@@ -60,23 +74,26 @@ impl World {
             if let Some(illusion) = self.illusion.get(entity) {
                 facts.images.push((unit.id, wire_id(illusion.of)));
             }
-            if let Some(bar) =
-                self.enemy_bar_unless(entity, &unit.abilities, &mut scratch.ability_slots)
-            {
+            if let Some(bar) = self.enemy_bar_unless_recycled(
+                entity,
+                &unit.abilities,
+                &mut scratch.ability_slots,
+                &mut scratch.spare_bars,
+            ) {
                 facts.enemy_bars.push((unit.id, bar));
             }
         }
         debug_assert!(facts.images.len() <= dotaoss_proto::limits::MAX_SIDE_IMAGES);
         debug_assert!(facts.enemy_bars.len() <= dotaoss_proto::limits::MAX_SIDE_BARS);
-        facts
     }
 
     /// The abilities the other side is told `entity` has, unless they are the `shown` ones.
-    fn enemy_bar_unless(
+    fn enemy_bar_unless_recycled(
         &self,
         entity: Entity,
         shown: &[AbilityView],
         slots: &mut Vec<usize>,
+        spare_bars: &mut Vec<Vec<AbilityId>>,
     ) -> Option<Vec<AbilityId>> {
         let book = self.abilities.get(entity)?;
         // A kit with its own bar shows both sides the same one.
@@ -88,7 +105,10 @@ impl World {
         if bar.clone().eq(shown.iter().map(|ability| ability.id)) {
             return None;
         }
-        Some(bar.collect())
+        let mut out = spare_bars.pop().unwrap_or_default();
+        out.clear();
+        out.extend(bar);
+        Some(out)
     }
 
     /// Everything a viewer is allowed to be told. `None` holds nothing back.
@@ -1934,6 +1954,7 @@ type ProjectileFacts = (
 pub struct ProjectScratch {
     units: Vec<UnitBuffers>,
     ability_slots: Vec<usize>,
+    spare_bars: Vec<Vec<AbilityId>>,
     /// The sheet each hero lends its illusions in the view being projected, by hero, in
     /// the order first asked for; empty between projections.
     sheets: Vec<(Entity, Option<Sheet>)>,
@@ -1981,6 +2002,7 @@ impl ProjectScratch {
         if buffers.abilities.capacity() > 0
             || buffers.items.capacity() > 0
             || buffers.effects.capacity() > 0
+            || buffers.barriers.capacity() > 0
             || buffers.queue.capacity() > 0
         {
             self.units.push(buffers);
@@ -2122,6 +2144,7 @@ fn unit_buffers_fit(unit: &UnitView) -> bool {
     recyclable_buffer(&unit.abilities, MAX_ABILITY_SLOTS)
         && recyclable_buffer(&unit.items, HERO_ITEM_SLOTS)
         && recyclable_buffer(&unit.effects, MAX_EFFECTS_PER_UNIT)
+        && recyclable_buffer(&unit.barriers, MAX_BARRIERS_PER_UNIT)
         && recyclable_buffer(&unit.queue, MAX_QUEUED_ORDERS)
 }
 
@@ -2893,6 +2916,7 @@ impl World {
     /// view answers a press given on that view with another spell; the tick
     /// it moved lets the admission refuse such a press instead.
     pub(crate) fn note_ability_bars(&mut self) {
+        let mut shown = std::mem::take(&mut self.ability_bar_scratch);
         let mut moved = Vec::new();
         for (unit, book) in self.abilities.iter() {
             if !self.entities.contains(unit)
@@ -2901,15 +2925,17 @@ impl World {
             {
                 continue;
             }
+            self.visible_ability_slots_into(unit, book, &mut shown);
             let mut bar: crate::game::HudSlots =
                 [None; dotaoss_proto::game_limits::MAX_ABILITY_SLOTS];
-            for (button, index) in bar.iter_mut().zip(self.visible_ability_slots(unit, book)) {
+            for (button, &index) in bar.iter_mut().zip(shown.iter()) {
                 *button = u8::try_from(index).ok();
             }
             if book.shown_bar() != Some(&bar) {
                 moved.push((unit, bar));
             }
         }
+        self.ability_bar_scratch = shown;
         for (unit, bar) in moved {
             if let Some(book) = self.abilities.get_mut_untracked(unit) {
                 book.note_shown_bar(bar, self.tick);
@@ -2917,16 +2943,27 @@ impl World {
         }
     }
 
+    pub(crate) fn visible_ability_slots_into(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        shown: &mut Vec<usize>,
+    ) {
+        shown.clear();
+        if let Some(entries) = book.hud_entries() {
+            shown.extend(entries.flatten().map(|(index, _)| index));
+            return;
+        }
+        self.native_visible_ability_slots(entity, book, true, shown);
+    }
+
     pub(crate) fn visible_ability_slots(
         &self,
         entity: Entity,
         book: &crate::game::AbilityBook,
     ) -> Vec<usize> {
-        if let Some(entries) = book.hud_entries() {
-            return entries.flatten().map(|(index, _)| index).collect();
-        }
         let mut shown = Vec::new();
-        self.native_visible_ability_slots(entity, book, true, &mut shown);
+        self.visible_ability_slots_into(entity, book, &mut shown);
         shown
     }
 

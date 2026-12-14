@@ -21,14 +21,20 @@ impl World {
         let schedule = self.schedule();
         let activated = clock >= schedule.horn + SHRINE_FIRST_AFTER_HORN
             && shrine_activations(clock, schedule) != shrine_activations(clock - 1, schedule);
-        let shrines: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&entity| {
-                self.kind.get(entity) == Some(&UnitKind::Shrine) && self.zone.get(entity).is_some()
-            })
-            .collect();
-        for shrine in shrines {
+        let mut stack: [Option<Entity>; 8] = [None; 8];
+        let mut len = 0usize;
+        let mut overflow = Vec::new();
+        for entity in self.entities.iter() {
+            if self.kind.get(entity) == Some(&UnitKind::Shrine) && self.zone.get(entity).is_some() {
+                if len < stack.len() {
+                    stack[len] = Some(entity);
+                    len += 1;
+                } else {
+                    overflow.push(entity);
+                }
+            }
+        }
+        for shrine in stack[..len].iter().flatten().copied().chain(overflow) {
             if activated && !self.wears(shrine, ModifierKind::ShrineReady) {
                 self.put_modifier(
                     shrine,

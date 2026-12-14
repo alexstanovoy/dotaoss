@@ -43,6 +43,10 @@ impl Tick {
 pub struct GameTick(i32);
 
 impl GameTick {
+    pub const fn from_since_horn(ticks: i32) -> Self {
+        Self(ticks)
+    }
+
     pub const fn since_horn(self) -> i32 {
         self.0
     }

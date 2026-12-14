@@ -2085,7 +2085,7 @@ impl World {
     /// Lets loose the chain lightning of attacks whose target was dead before they reached it:
     /// Chain Lightning procs "On already dead enemies (i.e. target died before projectile
     /// impact)" (Liquipedia, Maelstrom), from where the target fell.
-    pub(crate) fn let_loose_orphans(&mut self, orphans: Vec<Orphan>) {
+    pub(crate) fn let_loose_orphans(&mut self, orphans: impl IntoIterator<Item = Orphan>) {
         for orphan in orphans {
             for rider in orphan.riders.iter() {
                 if let (RiderKind::Chain, Inflictor::Item(item)) = (rider.kind, rider.inflictor) {

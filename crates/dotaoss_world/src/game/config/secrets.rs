@@ -11,6 +11,8 @@ const LABEL_STREAM: u64 = 1;
 const HERO_STREAM: u64 = 2;
 /// The stream that turns a seed into a key.
 const SEED_STREAM: u64 = 3;
+/// The key's stream that derives the independent projection key.
+const PROJECTION_STREAM: u64 = 4;
 
 /// The secret key of a match's randomness and the public label it goes by.
 ///
@@ -38,6 +40,11 @@ impl MatchSecrets {
         }
     }
 
+    /// Construct match secrets from a 32-byte master key.
+    pub fn from_bytes(bytes: [u8; 32]) -> MatchSecrets {
+        Self::of_key(bytes)
+    }
+
     /// The secrets a seed gives: the same seed always the same ones, so a
     /// seeded match can be played again.
     pub fn seeded(seed: u64) -> MatchSecrets {
@@ -46,6 +53,18 @@ impl MatchSecrets {
         let mut master_key = [0u8; 32];
         key_stream(seed_key, SEED_STREAM).fill_bytes(&mut master_key);
         MatchSecrets::of_key(master_key)
+    }
+
+    /// Construct deterministic match secrets from a 64-bit seed.
+    pub fn from_seed(seed: u64) -> MatchSecrets {
+        Self::seeded(seed)
+    }
+
+    /// Derive a 256-bit side-projection key on a dedicated stream independent of gameplay RNG.
+    pub fn projection_key_bytes(&self) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        key_stream(self.master_key, PROJECTION_STREAM).fill_bytes(&mut out);
+        out
     }
 
     /// The stream heroes are drawn from for seats nobody picked for.

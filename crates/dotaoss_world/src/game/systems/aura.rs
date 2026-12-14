@@ -150,24 +150,26 @@ impl World {
     /// Each Hivemind wearer contributes a stack of Assimilated to every wearer.
     fn assimilate_hivemind(&mut self) {
         let helm = dotaoss_core::HELM_OF_THE_HIVEMIND;
-        let carriers: Vec<_> = self.inventory.iter().map(|(unit, _)| unit).collect();
-        let assimilated = carriers
+        let assimilated = self
+            .inventory
             .iter()
-            .filter(|&&unit| self.wears_hivemind(unit))
+            .filter(|&(unit, _)| self.wears_hivemind(unit))
             .count() as i32;
-        for hero in carriers {
+        let mut updates: Vec<(Entity, Option<i32>)> = Vec::new();
+        for (hero, _) in self.inventory.iter() {
             let wanted = self.wears_hivemind(hero).then_some(assimilated);
-            let is_helm =
-                |kind| matches!(kind, ModifierKind::ItemBuff { item, .. } if item == helm);
             let current = self.modifiers.get(hero).and_then(|mods| {
                 mods.active().find_map(|held| match held.kind {
                     ModifierKind::ItemBuff { item, amount, .. } if item == helm => Some(amount),
                     _ => None,
                 })
             });
-            if current == wanted {
-                continue;
+            if current != wanted {
+                updates.push((hero, wanted));
             }
+        }
+        let is_helm = |kind| matches!(kind, ModifierKind::ItemBuff { item, .. } if item == helm);
+        for (hero, wanted) in updates {
             self.remove_modifiers_where(hero, crate::game::RemovalReason::Teardown, |held| {
                 is_helm(held.kind)
             });

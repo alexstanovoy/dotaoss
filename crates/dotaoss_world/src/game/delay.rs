@@ -80,7 +80,7 @@ pub struct RefusedOrder {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct AbilityOrderStamp {
+pub(crate) struct AbilityOrderStamp {
     pub unit: Entity,
     pub epoch: u32,
 }
@@ -252,14 +252,30 @@ impl DelayLine {
         world: &mut World,
         refused: &mut Vec<RefusedOrder>,
     ) -> (Vec<Command>, Vec<Event>) {
-        let released = if world.map2_finished() {
-            Vec::new()
-        } else {
-            self.release(world, refused)
-        };
-        let (commands, events) = world.advance_admitted(&released);
-        refused.append(&mut world.refused);
+        let mut released = Vec::new();
+        let mut commands = Vec::new();
+        let mut events = Vec::new();
+        self.advance_into(world, refused, &mut released, &mut commands, &mut events);
         (commands, events)
+    }
+
+    /// Like [`Self::advance`], reusing caller-owned scratch and output buffers in place.
+    pub(crate) fn advance_into(
+        &mut self,
+        world: &mut World,
+        refused: &mut Vec<RefusedOrder>,
+        released: &mut Vec<(Command, Option<AbilityOrderStamp>)>,
+        commands: &mut Vec<Command>,
+        events: &mut Vec<Event>,
+    ) {
+        released.clear();
+        commands.clear();
+        events.clear();
+        if !world.map2_finished() {
+            self.release_into(world, refused, released);
+        }
+        world.advance_admitted_into(released, commands, events);
+        refused.append(&mut world.refused);
     }
 
     /// The orders that take effect on the tick after the one `world` stands
@@ -267,13 +283,13 @@ impl DelayLine {
     /// checked as at admission. Final validation of every request happens
     /// in [`World::advance_checked`], in application order. Refusals found
     /// here are appended to `refused`.
-    fn release(
+    fn release_into(
         &mut self,
         world: &World,
         refused: &mut Vec<RefusedOrder>,
-    ) -> Vec<(Command, Option<AbilityOrderStamp>)> {
+        commands: &mut Vec<(Command, Option<AbilityOrderStamp>)>,
+    ) {
         let next = world.tick + 1;
-        let mut commands = Vec::with_capacity(self.seats.len());
         for line in &mut self.seats {
             while let Some(front) = line.held.front() {
                 assert!(front.due >= next, "an order outlived its tick");
@@ -311,7 +327,6 @@ impl DelayLine {
                 }
             }
         }
-        commands
     }
 
     /// The measured delays a view through `viewer` carries: every seat of

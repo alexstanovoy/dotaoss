@@ -450,9 +450,13 @@ const _: () = assert!(2 * DIAGONAL < OPEN_SPAN);
 /// beyond the span wait in a heap of their own until it reaches them.
 #[derive(Clone)]
 struct OpenList {
-    /// The nodes of each cost plus estimate within the span above the one
-    /// being taken, by its remainder over [`OPEN_SPAN`].
-    ahead: Vec<Vec<u32>>,
+    /// Head index into [`Self::pool`] (or `u32::MAX` when empty) for each cost
+    /// plus estimate within the span above [`Self::at`], by remainder over
+    /// [`OPEN_SPAN`].
+    bucket_head: [u32; OPEN_SPAN as usize],
+    /// Flat intrusive node pool: `(node, next_pool_index)` so no per-bucket
+    /// `Vec` ever allocates during steady-state searches.
+    pool: Vec<(u32, u32)>,
     /// The nodes at the cost plus estimate being taken, least first.
     taking: BinaryHeap<Reverse<u32>>,
     /// The entries put on before anything was taken.
@@ -461,7 +465,7 @@ struct OpenList {
     beyond: BinaryHeap<Reverse<(u32, u32)>>,
     /// The cost plus estimate being taken.
     at: u32,
-    /// Entries held in `ahead` and `taking`.
+    /// Entries held in `bucket_head`/`pool` and `taking`.
     held: usize,
     /// Whether anything has been taken since the list was last cleared.
     taken: bool,
@@ -471,10 +475,11 @@ impl OpenList {
     /// An empty list.
     fn new() -> OpenList {
         OpenList {
-            ahead: vec![Vec::new(); OPEN_SPAN as usize],
-            taking: BinaryHeap::new(),
-            seeds: Vec::new(),
-            beyond: BinaryHeap::new(),
+            bucket_head: [u32::MAX; OPEN_SPAN as usize],
+            pool: Vec::with_capacity(4096),
+            taking: BinaryHeap::with_capacity(128),
+            seeds: Vec::with_capacity(16),
+            beyond: BinaryHeap::with_capacity(16),
             at: 0,
             held: 0,
             taken: false,
@@ -483,8 +488,11 @@ impl OpenList {
 
     /// Forgets every entry, keeping the room.
     fn clear(&mut self) {
+        if !self.pool.is_empty() {
+            self.bucket_head.fill(u32::MAX);
+            self.pool.clear();
+        }
         if self.held > 0 {
-            self.ahead.iter_mut().for_each(Vec::clear);
             self.taking.clear();
         }
         self.seeds.clear();
@@ -511,7 +519,10 @@ impl OpenList {
         if f == self.at {
             self.taking.push(Reverse(node));
         } else {
-            self.ahead[(f % OPEN_SPAN) as usize].push(node);
+            let bucket = (f % OPEN_SPAN) as usize;
+            let idx = u32::try_from(self.pool.len()).expect("open list pool index fits u32");
+            self.pool.push((node, self.bucket_head[bucket]));
+            self.bucket_head[bucket] = idx;
         }
         self.held += 1;
     }
@@ -539,9 +550,15 @@ impl OpenList {
             if self.held == 0 && self.beyond.is_empty() {
                 return None;
             }
-            let bucket = &mut self.ahead[(self.at % OPEN_SPAN) as usize];
-            if !bucket.is_empty() {
-                self.taking.extend(bucket.drain(..).map(Reverse));
+            let bucket = (self.at % OPEN_SPAN) as usize;
+            let mut head = self.bucket_head[bucket];
+            if head != u32::MAX {
+                self.bucket_head[bucket] = u32::MAX;
+                while head != u32::MAX {
+                    let (node, next) = self.pool[head as usize];
+                    self.taking.push(Reverse(node));
+                    head = next;
+                }
                 continue;
             }
             self.at += 1;

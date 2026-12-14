@@ -832,17 +832,26 @@ impl World {
 
     fn catch_snare_victims(&mut self, snare: &mut StickySnareWire) {
         let radius = i64::from(rules::units(SNARE_TRIGGER_RADIUS).raw).pow(2);
-        let victims: Vec<_> = self
-            .snare_bodies()
-            .filter(|&unit| {
-                self.team.get(unit) != Some(&snare.team)
-                    && !self.is_spell_blocked(unit, true)
-                    && !snare.caught.contains(&unit)
-                    && self
-                        .pos(unit)
-                        .is_some_and(|at| segment_distance_squared(at, snare.a, snare.b) <= radius)
-            })
-            .collect();
+        let mut victims = Vec::new();
+        for seat in &self.seats {
+            self.for_each_seat_body(
+                seat.slot,
+                seat.unit,
+                crate::game::BodyFilter::HEROES,
+                |unit| {
+                    if !self.wears_illusion(unit)
+                        && self.team.get(unit) != Some(&snare.team)
+                        && !self.is_spell_blocked(unit, true)
+                        && !snare.caught.contains(&unit)
+                        && self.pos(unit).is_some_and(|at| {
+                            segment_distance_squared(at, snare.a, snare.b) <= radius
+                        })
+                    {
+                        victims.push(unit);
+                    }
+                },
+            );
+        }
         for victim in victims {
             if snare.closing_at.is_none() {
                 snare.closing_at = Some(self.tick + rules::TICKS_PER_SECOND * 2);
@@ -872,29 +881,50 @@ impl World {
         );
     }
 
-    /// The hero bodies a web line catches: every seat's main hero, Tempest Doubles, and Meepo
-    /// clones (excluding illusions per Dota 7.42a Spinner's Snare rules).
-    fn snare_bodies(&self) -> impl Iterator<Item = Entity> + '_ {
-        self.seats
-            .iter()
-            .flat_map(|seat| self.seat_bodies(seat.slot, crate::game::BodyFilter::HEROES))
-            .filter(|&unit| !self.wears_illusion(unit))
-    }
-
-    pub(crate) fn sticky_snare_sights(
+    /// Visits every Sticky Snare root sight without heap allocations.
+    pub(crate) fn visit_sticky_snare_sights(
         &self,
-    ) -> impl Iterator<Item = (Team, Vec2, i32, i32, bool)> + '_ {
-        self.snare_bodies().filter_map(|unit| {
-            let mods = self.modifiers.get(unit)?;
-            let held = mods.active().find(|held| {
-                held.kind.effect_id() == EffectId::STICKY_SNARE_ROOT
-                    && !crate::game::modifier_suppressed_by_immunity(
-                        held,
-                        crate::game::has_debuff_immunity(mods),
-                    )
-            })?;
-            Some((*self.team.get(held.source?)?, self.pos(unit)?, 80, 80, true))
-        })
+        mut visit: impl FnMut(Team, Vec2, i32, i32, bool) -> bool,
+    ) -> bool {
+        for seat in &self.seats {
+            let hit = self.visit_seat_bodies(
+                seat.slot,
+                seat.unit,
+                crate::game::BodyFilter::HEROES,
+                |unit| {
+                    if self.wears_illusion(unit) {
+                        return core::ops::ControlFlow::Continue(());
+                    }
+                    let Some(mods) = self.modifiers.get(unit) else {
+                        return core::ops::ControlFlow::Continue(());
+                    };
+                    let Some(held) = mods.active().find(|held| {
+                        held.kind.effect_id() == EffectId::STICKY_SNARE_ROOT
+                            && !crate::game::modifier_suppressed_by_immunity(
+                                held,
+                                crate::game::has_debuff_immunity(mods),
+                            )
+                    }) else {
+                        return core::ops::ControlFlow::Continue(());
+                    };
+                    let Some(source) = held.source else {
+                        return core::ops::ControlFlow::Continue(());
+                    };
+                    let (Some(&team), Some(pos)) = (self.team.get(source), self.pos(unit)) else {
+                        return core::ops::ControlFlow::Continue(());
+                    };
+                    if visit(team, pos, 80, 80, true) {
+                        core::ops::ControlFlow::Break(())
+                    } else {
+                        core::ops::ControlFlow::Continue(())
+                    }
+                },
+            );
+            if hit.is_break() {
+                return true;
+            }
+        }
+        false
     }
 
     /// Cleans Broodmother runtime state on `ResetHero` / despawn.

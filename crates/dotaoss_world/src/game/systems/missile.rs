@@ -19,6 +19,7 @@ pub struct DistortionField {
 }
 
 /// The last position of a retired flight, before its handle is reclaimed.
+#[derive(Clone, Copy)]
 pub struct ResolvedMissile {
     pub missile: Entity,
     pub team: Team,

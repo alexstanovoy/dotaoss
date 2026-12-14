@@ -16,12 +16,25 @@ use dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 use super::delay::AbilityOrderStamp;
 
 impl World {
+    /// A world at tick zero for a match, validating `cfg` without panicking.
+    pub fn try_for_match(
+        cfg: &MatchConfig,
+        rng: MatchRng,
+    ) -> Result<World, crate::game::MatchConfigError> {
+        cfg.validate()?;
+        Ok(Self::build_validated_match(cfg, rng))
+    }
+
     /// A world at tick zero for a match: the map standing, the setup's
     /// modifiers put on, and a seat, a hero and a courier per pick.
     pub fn for_match(cfg: &MatchConfig, rng: MatchRng) -> World {
-        if let Err(error) = cfg.validate() {
-            panic!("the match setup was refused: {error}");
+        match Self::try_for_match(cfg, rng) {
+            Ok(world) => world,
+            Err(error) => panic!("the match setup was refused: {error}"),
         }
+    }
+
+    fn build_validated_match(cfg: &MatchConfig, rng: MatchRng) -> World {
         let map = map_of(cfg.map);
         let mut world = World::on_map_with_rules(map, cfg.rules);
         // Demo-map pinned replays compare the cached and fresh traces every tick.
@@ -134,13 +147,13 @@ impl World {
         )
     }
 
-    pub(super) fn advance_admitted(
+    pub(super) fn advance_admitted_into(
         &mut self,
         cmds: &[(Command, Option<AbilityOrderStamp>)],
-    ) -> (Vec<Command>, Vec<Event>) {
-        let mut recorded = Vec::with_capacity(cmds.len());
-        let events = self.advance_commands(cmds.iter().copied(), true, false, Some(&mut recorded));
-        (recorded, events)
+        recorded: &mut Vec<Command>,
+        events: &mut Vec<Event>,
+    ) {
+        self.advance_commands_into(cmds.iter().copied(), true, false, Some(recorded), events);
     }
 
     fn advance_commands(
@@ -148,14 +161,26 @@ impl World {
         cmds: impl Iterator<Item = (Command, Option<AbilityOrderStamp>)>,
         check: bool,
         from_view: bool,
-        mut recorded: Option<&mut Vec<Command>>,
+        recorded: Option<&mut Vec<Command>>,
     ) -> Vec<Event> {
+        let mut events = Vec::new();
+        self.advance_commands_into(cmds, check, from_view, recorded, &mut events);
+        events
+    }
+
+    fn advance_commands_into(
+        &mut self,
+        cmds: impl Iterator<Item = (Command, Option<AbilityOrderStamp>)>,
+        check: bool,
+        from_view: bool,
+        mut recorded: Option<&mut Vec<Command>>,
+        events: &mut Vec<Event>,
+    ) {
         self.refused.clear();
         if self.map2_finished() {
-            return Vec::new();
+            return;
         }
-        let mut events = Vec::new();
-        self.economy_events_due(&mut events);
+        self.economy_events_due(events);
         for (given, stamp) in cmds {
             if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
                 self.refused.push(crate::game::RefusedOrder {
@@ -186,7 +211,7 @@ impl World {
                 });
                 continue;
             }
-            self.take_order(given.slot, cmd, &mut events, from_view);
+            self.take_order(given.slot, cmd, events, from_view);
             if inventory_transaction(cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.
@@ -195,8 +220,7 @@ impl World {
         }
         // A command may decide a Map2 match itself (a cheat's fall): the tick it was given for
         // still runs and is told, as the tick of a deciding blow is.
-        events.extend(self.tick_world());
-        events
+        self.tick_world_into(events);
     }
 
     /// Carries out the setup's economic events due this tick, before its
@@ -914,7 +938,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn resolve_order_slots(
+    pub(crate) fn resolve_order_slots(
         &self,
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,

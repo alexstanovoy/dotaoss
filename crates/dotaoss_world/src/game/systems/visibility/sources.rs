@@ -154,9 +154,7 @@ impl World {
                     self.owner_seat_of(zone.owner),
                     true,
                 ))
-        }) || self
-            .sticky_snare_sights()
-            .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None, true)))
+        }) || self.visit_sticky_snare_sights(|s, at, v, ts, f| visit((s, at, v, ts, f, None, true)))
             || self
                 .sharpshooter_charge_sights()
                 .any(|(team, at, radius)| visit((team, at, radius, radius, true, None, false)))

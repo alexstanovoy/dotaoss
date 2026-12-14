@@ -28,7 +28,7 @@ llvm_profdata() {
 # Built under `--profile release` so its CFG (including workspace `overflow-checks = true`)
 # matches the shipped `dotaoss_server` binary and LLVM never drops hot sim profiles on hash mismatch.
 bench_exe() {
-    "${heavy[@]}" cargo bench --profile release -p dotaoss_server --bench dummy --no-run 2>&1 | sed -n 's/.*(\(.*\/deps\/dummy-[0-9a-f]*\)).*/\1/p' | tail -1
+    "${heavy[@]}" cargo bench --profile release -p dotaoss_world --bench dummy --no-run 2>&1 | sed -n 's/.*(\(.*\/deps\/dummy-[0-9a-f]*\)).*/\1/p' | tail -1
 }
 
 build() {

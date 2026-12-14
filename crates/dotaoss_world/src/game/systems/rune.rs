@@ -736,32 +736,40 @@ impl World {
         let range = rules::units(dotaoss_core::INVISIBILITY_DISGUISE_RADIUS);
         let mut updates = Vec::new();
         for seat in &self.seats {
-            for hero in self.seat_bodies(seat.slot, crate::game::BodyFilter::KIT_CARRIERS) {
-                if !self.alive(hero) {
-                    continue;
-                }
-                let Some(modifiers) = self.modifiers.get(hero) else {
-                    continue;
-                };
-                let disguised = modifiers
-                    .active()
-                    .any(|held| held.kind == ModifierKind::RuneDisguise);
-                let just_faded = modifiers.active().any(|held| {
-                    held.kind == ModifierKind::RuneInvisibility
-                        && held.ticks_total == Some(TOTAL)
-                        && held.ticks_left == Some(DISGUISE_TICKS)
-                });
-                if !disguised && !just_faded {
-                    continue;
-                }
-                let Some(at) = self.pos(hero) else { continue };
-                let broken = self.enemy_breaks_disguise(seat.team, at, range);
-                if disguised && broken {
-                    updates.push((hero, false));
-                } else if just_faded && !disguised && !broken {
-                    updates.push((hero, true));
-                }
-            }
+            let team = seat.team;
+            self.for_each_seat_body(
+                seat.slot,
+                seat.unit,
+                crate::game::BodyFilter::KIT_CARRIERS,
+                |hero| {
+                    if !self.alive(hero) {
+                        return;
+                    }
+                    let Some(modifiers) = self.modifiers.get(hero) else {
+                        return;
+                    };
+                    let disguised = modifiers
+                        .active()
+                        .any(|held| held.kind == ModifierKind::RuneDisguise);
+                    let just_faded = modifiers.active().any(|held| {
+                        held.kind == ModifierKind::RuneInvisibility
+                            && held.ticks_total == Some(TOTAL)
+                            && held.ticks_left == Some(DISGUISE_TICKS)
+                    });
+                    if !disguised && !just_faded {
+                        return;
+                    }
+                    let Some(at) = self.pos(hero) else {
+                        return;
+                    };
+                    let broken = self.enemy_breaks_disguise(team, at, range);
+                    if disguised && broken {
+                        updates.push((hero, false));
+                    } else if just_faded && !disguised && !broken {
+                        updates.push((hero, true));
+                    }
+                },
+            );
         }
         for (hero, grant) in updates {
             if grant {

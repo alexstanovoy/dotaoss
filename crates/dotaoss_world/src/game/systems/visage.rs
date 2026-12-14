@@ -630,27 +630,31 @@ impl World {
     }
 
     fn collect_soul_carriers(&self) -> Vec<(Entity, Vec2, i32, i32, i32, u32)> {
-        self.kit_carrying_heroes()
-            .into_iter()
-            .filter_map(|u| {
-                let lvl = self
-                    .carried_level(u, AbilityId::SOUL_ASSUMPTION)
-                    .checked_sub(1)?;
-                if !self.alive(u) {
-                    return None;
-                }
-                let lvl = usize::from(lvl);
-                let pos = self.pos(u)?;
-                Some((
-                    u,
-                    pos,
-                    self.lv_aoe(u, &VISAGE_SOUL_ASSUMPTION_V.radius, lvl),
-                    self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_min, lvl),
-                    self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_max, lvl),
-                    self.lv_ticks(u, &VISAGE_SOUL_ASSUMPTION_V.stack_duration, lvl),
-                ))
-            })
-            .collect()
+        let mut out = Vec::new();
+        self.for_each_kit_carrying_hero(|u| {
+            let Some(lvl) = self
+                .carried_level(u, AbilityId::SOUL_ASSUMPTION)
+                .checked_sub(1)
+            else {
+                return;
+            };
+            if !self.alive(u) {
+                return;
+            }
+            let lvl = usize::from(lvl);
+            let Some(pos) = self.pos(u) else {
+                return;
+            };
+            out.push((
+                u,
+                pos,
+                self.lv_aoe(u, &VISAGE_SOUL_ASSUMPTION_V.radius, lvl),
+                self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_min, lvl),
+                self.lv_int(u, &VISAGE_SOUL_ASSUMPTION_V.damage_max, lvl),
+                self.lv_ticks(u, &VISAGE_SOUL_ASSUMPTION_V.stack_duration, lvl),
+            ));
+        });
+        out
     }
 
     fn record_soul_assumption_damage(

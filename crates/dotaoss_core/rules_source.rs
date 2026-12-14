@@ -680,7 +680,7 @@ impl Normalize<'_> {
         if root_module
             && self.name == WORLD_LIB
             && let Some(name) = &module
-            && ["chat", "lobby", "local", "profile"].contains(&name.as_str())
+            && ["bench_support", "chat", "lobby", "local", "profile"].contains(&name.as_str())
         {
             return false;
         }
