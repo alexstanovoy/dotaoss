@@ -1175,3 +1175,99 @@ fn excessive_websocket_ping_flood_trips_flood_breach() {
     peer.join().expect("peer finished");
     assert_eq!(result, Err(ReadEnd::Breach(Breach::Flood)));
 }
+
+#[cfg(test)]
+#[test]
+fn ws_hang_up_flushes_match_over_before_returning() {
+    use dotaoss_proto::{
+        MatchStats, ServerMsg, Team, WIRE_PREAMBLE_MAGIC, decode_payload, encode_frame_to_vec,
+        encode_preamble,
+    };
+    use tokio_tungstenite::tungstenite::client;
+
+    let build_id = [0x42u8; 32];
+    let expected_preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+    let match_over = ServerMsg::MatchOver {
+        winner: Team::Radiant,
+        stats: MatchStats {
+            duration: 900,
+            slots: Vec::new(),
+            leaves: Vec::new(),
+        },
+    };
+    let match_over_frame = encode_frame_to_vec(&match_over).expect("encode MatchOver");
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let address = listener.local_addr().expect("address");
+    let peer = thread::spawn(move || {
+        let socket = StdTcpStream::connect(address).expect("socket");
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+        let first = ws.read().expect("read preamble binary message");
+        let second = ws.read().expect("read MatchOver binary message");
+        let third = ws.read();
+        (first, second, third)
+    });
+
+    let (socket, _) = listener.accept().expect("connected");
+    socket.set_nonblocking(true).expect("asynchronous socket");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let (_source, mut sink, _socket) = runtime.block_on(async {
+        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+        WsStream {
+            ws,
+            socket,
+            runtime: Handle::current(),
+            logs: Arc::new(Mutex::new(LogWindow::default())),
+        }
+        .spawn_tasks(PlayerId(1), None)
+        .expect("transport tasks")
+    });
+
+    thread::scope(|scope| {
+        let (done_tx, done_rx) = oneshot::channel();
+        let writer = scope.spawn(move || {
+            sink.send_preamble(expected_preamble)
+                .expect("queue preamble");
+            sink.send_frames(match_over_frame)
+                .expect("queue MatchOver frame");
+            // Must block until the async WS writer flushes MatchOver and Close even when
+            // compiled with `--release` (`debug_assertions = false`).
+            sink.hang_up();
+            done_tx.send(()).expect("signal hang_up returned");
+        });
+        runtime
+            .block_on(done_rx)
+            .expect("hang_up completes cleanly");
+        writer.join().expect("writer thread finishes");
+    });
+    // Drop the runtime immediately after `hang_up` returns: if `hang_up` did not wait for the
+    // writer task to finish flushing, dropping the runtime would race and lose MatchOver/Close.
+    drop(runtime);
+
+    let (first, second, third) = peer.join().expect("peer receives frames");
+    assert_eq!(
+        first,
+        Message::Binary(Bytes::copy_from_slice(&expected_preamble))
+    );
+    let Message::Binary(payload) = second else {
+        panic!("expected binary MatchOver frame, got {second:?}");
+    };
+    let decoded: ServerMsg =
+        decode_payload(&payload[LEN_PREFIX..]).expect("decode MatchOver payload");
+    assert_eq!(decoded, match_over);
+    assert!(
+        matches!(
+            third,
+            Ok(Message::Close(_)) | Err(tokio_tungstenite::tungstenite::Error::ConnectionClosed)
+        ),
+        "expected clean WebSocket Close after MatchOver, got {third:?}"
+    );
+}

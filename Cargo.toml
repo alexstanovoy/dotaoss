@@ -85,13 +85,21 @@ opt-level = 3
 # One codegen unit: the server's hot loops call small functions across the
 # modules of one crate and across the rule crates, and a single unit lets the
 # optimizer see them together (the tick loop runs ~6% faster than with 16).
+# Workspace crates keep integer overflow checks in release builds (<= 3% on
+# `dummy`: +0.34% tick_loop/600, +0.21% tick_loop/3000, +1.59% map2_skirmish);
+# external dependencies stay unchecked.
 [profile.release]
 codegen-units = 1
+overflow-checks = true
+
+[profile.release.package."*"]
+overflow-checks = false
 
 [profile.release.build-override]
 opt-level = 3
 
-# Benchmarks MUST run with overflow-checks = false and single-CGU release optimization.
+# Benchmarks MUST run with overflow-checks = false, debug-assertions = false,
+# and single-CGU release optimization.
 [profile.bench]
 opt-level = 3
 codegen-units = 1
