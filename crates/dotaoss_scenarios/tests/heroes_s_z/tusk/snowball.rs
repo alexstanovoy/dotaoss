@@ -1,0 +1,361 @@
+//! Snowball (W) + Launch Snowball rank sweep, ally boarding, talents, Linken's/Lotus, BKB, root/leash, and dispels.
+
+use super::*;
+use dotaoss_testkit::{Interval, arena_offset};
+
+#[test]
+fn snowball_rank_sweep_damage_mana_cooldown_and_talents() {
+    // Ranks 1..4: damage 80/140/200/260 (*0.73 on Pudge: 58/102/146/190), mana 75, CD 21/19/17/15s.
+    // L15L (`special_bonus_unique_tusk_2`): +120 dmg -> 380 * 0.73 = 277.4.
+    // L20R (`special_bonus_unique_tusk_6`): -6s CD -> 9s; Octarine (-20%) -> 7.2s.
+    // L20 Tusk: INT = 18 + floor(19*1.8 = 34.2) = 52 -> max_mana = 75 + 52*12 = 699.
+    let (mut s, [t, foe]) = duel(
+        me().level(20),
+        target_pudge(300).items(["item_vitality_booster", "item_vitality_booster"]),
+    );
+
+    for (expected_cd, lo, hi) in [
+        (21.s(), 58, 59),
+        (19.s(), 102, 103),
+        (17.s(), 146, 147),
+        (15.s(), 189, 190),
+    ] {
+        s.hero(t).at(ARENA_WEST).learn(Ab::SNOWBALL, 1).refresh();
+        s.hero(foe).refresh();
+        let mark = s.checkpoint();
+        s.hero(t)
+            .cast_on(Ab::SNOWBALL, foe)
+            .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+        s.observe(t).mana.assert_eq(699 - 75);
+        s.observe(t)
+            .ability(Ab::SNOWBALL)
+            .cooldown
+            .assert_in(Interval::data(
+                "Snowball CD on cast (0..=0.2s elapsed)",
+                (expected_cd - 200.ms())..=expected_cd,
+            ));
+        s.hero(t).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+        s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::SNOWBALL)
+            .assert_in(Interval::data("base snowball dmg * 0.73", lo..=hi));
+        s.observe(foe).stunned.assert_true();
+        s.wait_status_end(foe, Sf::STUNNED);
+    }
+
+    // L15L (+120 dmg) + L20R (-6s CD -> 9s): 380 * 0.73 = 277.4 -> 277..=278.
+    s.hero(t)
+        .at(ARENA_WEST)
+        .talent("special_bonus_unique_tusk_2")
+        .talent("special_bonus_unique_tusk_6")
+        .refresh();
+    s.hero(foe).refresh();
+    let mark_tal = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe(t)
+        .ability(Ab::SNOWBALL)
+        .cooldown
+        .assert_in(Interval::data("9s CD with L20R", 8800.ms()..=9010.ms()));
+    s.hero(t).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe_damage_since(mark_tal, foe)
+        .by_ability(Ab::SNOWBALL)
+        .assert_in(Interval::data("380 * 0.73 = 277.4", 277..=278));
+
+    // Octarine Core (-20% CDR): 9 * 0.8 = 7.2s.
+    s.wait_status_end(foe, Sf::STUNNED);
+    s.hero(t)
+        .at(ARENA_WEST)
+        .item("item_octarine_core")
+        .refresh();
+    s.hero(foe).refresh();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe(t)
+        .ability(Ab::SNOWBALL)
+        .cooldown
+        .assert_in(Interval::data("9 * 0.8 = 7.2s", 7000.ms()..=7210.ms()));
+    s.hero(t).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+}
+
+#[test]
+fn snowball_boards_clicked_ally_scales_damage_and_stun_and_leaves_bystander_outside() {
+    // Clicking an ally inside 325 grab radius boards them (invulnerable), adding +115 damage
+    // (R4 260 + 120 L15L + 115 = 495 * 0.73 = 361.35 -> 361..=362) and +0.2s stun (1.2 -> 1.4s).
+    // Passive bystander CM at 100u who is NOT clicked stays outside Snowball.
+    let (mut s, [t, foe, ally, bystander]) = arena_passive([
+        me().level(18)
+            .learn(Ab::SNOWBALL, 4)
+            .talent("special_bonus_unique_tusk_2"),
+        target_pudge(400).items(["item_vitality_booster", "item_vitality_booster"]),
+        Seat::rad(Hero::SVEN).east(100).passive(),
+        Seat::rad(Hero::CRYSTAL_MAIDEN).east(-100).passive(),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe(t).invulnerable.assert_true();
+
+    // Board ally by targeting them during windup; bystander stays unboarded.
+    let _ = s.hero(t).attack(ally);
+    s.advance(200.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.observe(bystander).invulnerable.assert_false();
+
+    // Launch early: ally is released on impact, foe takes scaled 495 * 0.73 = 361..=362 damage
+    // and 1.4s stun (still stunned at 1.25s, free by 1.6s).
+    s.hero(t).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.advance(100.ms());
+    s.observe(ally).invulnerable.assert_false();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SNOWBALL)
+        .assert_in(Interval::data(
+            "(260 + 120 + 115) * 0.73 = 361.35",
+            361..=362,
+        ));
+    s.advance(1.15.s());
+    s.observe(foe).stunned.assert_true();
+    s.advance(400.ms());
+    s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+fn snowball_boards_ally_mid_roll_and_releases_on_impact() {
+    let (mut s, [t, ally, foe]) = arena_passive([
+        me().level(18).learn(Ab::SNOWBALL, 4),
+        Seat::rad(Hero::SVEN).east(150).passive(),
+        target_pudge(600).items(["item_vitality_booster", "item_vitality_booster"]),
+    ]);
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+
+    // Launch without boarding Sven; board Sven mid-roll as Snowball approaches him.
+    let _ = s.hero(t).cast(Ab::LAUNCH_SNOWBALL);
+    s.advance(200.ms());
+    s.observe(ally).invulnerable.assert_false();
+    let _ = s.hero(t).attack(ally);
+    s.advance(150.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.advance(100.ms());
+    s.observe(ally).invulnerable.assert_false();
+}
+
+/// Live Dota 7.42a (build 7029): Tusk CAN cast Tag Team (`tusk_tag_team`) while winding up inside
+/// Snowball (`cd ~15s`). `dotaoss` blocks casting Tag Team during `TUSK_SNOWBALL_MOVEMENT` (`cd == 0`).
+#[test]
+#[ignore = "pv3 RED: Tusk cannot cast Tag Team while inside Snowball"]
+fn snowball_allows_casting_tag_team_while_inside() {
+    let (mut s, [t, foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::SNOWBALL, 4), (Ab::TAG_TEAM, 4)]),
+        target_pudge(500),
+    );
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(t).try_cast(Ab::TAG_TEAM).allow_rejected();
+    s.advance(150.ms());
+    s.observe(t)
+        .ability(Ab::TAG_TEAM)
+        .cooldown
+        .assert_gt(14.s());
+}
+
+#[test]
+fn snowball_auto_launches_after_3s_windup_and_hits_secondary_enemies_along_path() {
+    let (mut s, [t, mid_foe, primary]) = arena_passive([
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        target_pudge(250),
+        target_sven(500),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, primary)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    // Still winding up at 2.5s (no damage yet); auto-launches at 3.0s and hits both enemies.
+    s.advance(2.5.s());
+    s.observe(t)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_true();
+    s.observe_damage_since(mark, primary)
+        .by_ability(Ab::SNOWBALL)
+        .assert_eq(0);
+
+    s.wait_for_damage_on(t, primary, 2.5.s());
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    // Both mid_foe and primary take 260 * 0.73 = 189.8 -> 189..=190 and are stunned.
+    s.observe_damage_since(mark, mid_foe)
+        .total()
+        .assert_in(Interval::data("260 * 0.73 = 189.8", 189..=190));
+    s.observe_damage_since(mark, primary)
+        .by_ability(Ab::SNOWBALL)
+        .assert_in(Interval::data("260 * 0.73 = 189.8", 189..=190));
+    s.observe(mid_foe).stunned.assert_true();
+    s.observe(primary).stunned.assert_true();
+}
+
+/// Live Dota 7.42a (build 7029): Linken's Sphere blocks Snowball ON CAST (pops Linken's
+/// immediately, Tusk never enters `modifier_tusk_snowball_movement`, Snowball goes on CD, 0 dmg).
+/// `dotaoss` sets `BlockTiming::Impact` (`tusk/definition.rs:17`), letting Tusk enter Snowball
+/// and roll before popping Linken's on impact.
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks Snowball on impact instead of on cast"]
+fn snowball_linkens_blocks_on_cast() {
+    let (mut s, [t, mid_foe, primary]) = arena_passive([
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        target_pudge(250),
+        target_sven(500).item("item_sphere"),
+    ]);
+    let mark = s.checkpoint();
+    s.hero(t).cast_on(Ab::SNOWBALL, primary).until_cast();
+    s.advance(100.ms());
+    s.observe(primary)
+        .item("item_sphere")
+        .cooldown
+        .assert_gt(10.s());
+    s.observe(t)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_false();
+    s.observe(t)
+        .ability(Ab::SNOWBALL)
+        .cooldown
+        .assert_gt(13.s());
+    s.observe_damage_since(mark, mid_foe).total().assert_eq(0);
+    s.observe_damage_since(mark, primary).total().assert_eq(0);
+}
+
+#[test]
+fn snowball_lotus_reflects_on_impact() {
+    // Lotus Orb reflects Snowball on impact back onto Tusk.
+    let (mut s, [t, foe]) = duel(
+        me().level(18).learn(Ab::SNOWBALL, 4),
+        target_pudge(350)
+            .level(18)
+            .items(["item_vitality_booster", "item_lotus_orb"]),
+    );
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(t)
+        .cast(Ab::LAUNCH_SNOWBALL)
+        .until_effect(foe, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe(foe)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_true();
+}
+
+#[test]
+fn snowball_bkb_reduced_damage_no_stun_dispels_and_status_resist() {
+    // BKB: Snowball deals 40% reduced magical damage (260 * 0.73 * 0.40 = 75.92 -> 75..=76)
+    // and does not stun.
+    let (mut s, [t, foe]) = duel(
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        target_pudge(300).item("item_black_king_bar"),
+    );
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(t).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SNOWBALL)
+        .assert_in(Interval::data("260 * 0.73 * 0.40 = 75.92", 75..=76));
+    s.observe(foe).stunned.assert_false();
+
+    // Basic Dispel does NOT remove Snowball stun; Strong Dispel DOES.
+    let (mut s2, [t2, foe2]) = duel(me().level(10).learn(Ab::SNOWBALL, 4), target_pudge(300));
+    s2.hero(t2)
+        .cast_on(Ab::SNOWBALL, foe2)
+        .until_effect(t2, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s2.hero(t2).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe2);
+    s2.wait_effect_end(t2, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s2.observe(foe2).stunned.assert_true();
+    s2.basic_dispel_debuffs(foe2);
+    s2.observe(foe2).stunned.assert_true();
+    s2.strong_dispel_debuffs(foe2);
+    s2.observe(foe2).stunned.assert_false();
+
+    // Status Resistance (Ursa Enrage 50% + SnY 25% -> 62.5% SR): 1.2s stun shrinks to 0.45s.
+    let (mut s3, [t3, ursa]) = duel(
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        dire(Hero::URSA, 300)
+            .level(18)
+            .learn(Ab::URSA_ENRAGE, 3)
+            .item("item_sange_and_yasha"),
+    );
+    s3.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s3.hero(t3)
+        .cast_on(Ab::SNOWBALL, ursa)
+        .until_effect(t3, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s3.hero(t3).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(ursa);
+    s3.wait_effect_end(t3, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s3.advance(650.ms());
+    s3.observe(ursa).stunned.assert_false();
+}
+
+#[test]
+fn snowball_disabled_by_root_and_leash_and_misses_cyclone_or_far_blink() {
+    // Root disables Snowball.
+    let (mut s, [t, foe]) = duel(
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        target_pudge(400).item("item_cyclone"),
+    );
+    s.hero(t).root_self(2.s());
+    s.hero(t)
+        .try_cast_on(Ab::SNOWBALL, foe)
+        .expect_any_rejected();
+    s.wait_status_end(t, Sf::ROOTED);
+
+    // Cyclone on target during Snowball arrival prevents damage and stun.
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(foe).use_item_on("item_cyclone", foe).until_cast();
+    let _ = s.hero(t).cast(Ab::LAUNCH_SNOWBALL);
+    s.wait_effect_end(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SNOWBALL)
+        .assert_eq(0);
+
+    // Leash (Slark Pounce) disables Snowball.
+    let (mut s2, [t2, slark]) = duel(
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        dire(Hero::SLARK, 200).level(7).learn(Ab::POUNCE, 4),
+    );
+    s2.hero(slark)
+        .face_toward(t2)
+        .cast(Ab::POUNCE)
+        .until_effect(t2, Ef::POUNCE_LEASH);
+    s2.hero(t2)
+        .try_cast_on(Ab::SNOWBALL, slark)
+        .expect_any_rejected();
+
+    // Target blinking far away mid-roll causes Snowball to expire at max 3.0s roll duration.
+    let (mut s3, [t3, foe3]) = duel(
+        me().level(10).learn(Ab::SNOWBALL, 4),
+        target_pudge(500).item("item_blink"),
+    );
+    s3.hero(t3)
+        .cast_on(Ab::SNOWBALL, foe3)
+        .until_effect(t3, Ef::TUSK_SNOWBALL_MOVEMENT);
+    let _ = s3.hero(t3).cast(Ab::LAUNCH_SNOWBALL);
+    s3.advance(100.ms());
+    s3.hero(foe3)
+        .use_item_on("item_blink", arena_offset(-2000, 0))
+        .until_cast();
+    s3.wait_for_effect_end(t3, Ef::TUSK_SNOWBALL_MOVEMENT, 4.s());
+    s3.observe(t3)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_false();
+}
