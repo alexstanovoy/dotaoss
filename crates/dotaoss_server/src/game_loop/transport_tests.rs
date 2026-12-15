@@ -25,17 +25,17 @@ fn server(mode: TickMode, tick_rate: u16, idle: Option<Duration>) -> Server {
         ..crate::net::tests::realtime(5)
     };
     let secrets = draw_secrets(opts.seed, None).unwrap();
-    configured_server(
+    configured_server(ServerInit {
         opts,
         secrets,
-        ReplayWriter::disabled(),
-        channel(),
-        Outside::default(),
-        AdmissionDeadlines::default(),
-        None,
-        None,
-        TestHooks::default(),
-    )
+        replay: ReplayWriter::disabled(),
+        channels: channel(),
+        outside: Outside::default(),
+        admission_deadlines: AdmissionDeadlines::default(),
+        cm_config: None,
+        ad_config: None,
+        hooks: TestHooks::default(),
+    })
     .expect("configured server")
 }
 

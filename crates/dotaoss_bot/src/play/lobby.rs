@@ -53,6 +53,7 @@ pub struct LiveDraft<'a> {
     pub recorded: Option<Vec<ServerMsg>>,
     cm_captain_sent: bool,
     cm_last_phase_sent: Option<CaptainsModePhase>,
+    ad_last_turn_sent: Option<(u8, u8)>,
 }
 
 impl<'a> LiveDraft<'a> {
@@ -68,6 +69,7 @@ impl<'a> LiveDraft<'a> {
             recorded: None,
             cm_captain_sent: false,
             cm_last_phase_sent: None,
+            ad_last_turn_sent: None,
         }
     }
 
@@ -105,9 +107,12 @@ impl<'a> LiveDraft<'a> {
         lobby: &Lobby,
         connections: &mut [(T, Seated)],
     ) -> io::Result<()> {
-        let in_cm = matches!(lobby.pick, PickPhase::CaptainsMode(_));
+        let skips_ready = matches!(
+            lobby.pick,
+            PickPhase::CaptainsMode(_) | PickPhase::AbilityDraft(_)
+        );
         for (link, seated) in connections {
-            if self.confirm_pick(lobby, seated.slot)? && !in_cm {
+            if self.confirm_pick(lobby, seated.slot)? && !skips_ready {
                 link.send(&ClientMsg::Draft(DraftAction::SetReady(true)))?;
                 self.ready[usize::from(seated.slot.0)] = true;
             }
@@ -158,6 +163,9 @@ impl<'a> LiveDraft<'a> {
         if matches!(lobby.pick, PickPhase::CaptainsMode(_)) {
             return self.pick_captains_mode(lobby, connections, config, map, rules);
         }
+        if let PickPhase::AbilityDraft(ad) = &lobby.pick {
+            return self.pick_ability_draft(ad, connections);
+        }
         if matches!(lobby.pick, PickPhase::Tactical { .. })
             || (lobby.pick == PickPhase::Waiting
                 && self.policy.is_some()
@@ -195,6 +203,55 @@ impl<'a> LiveDraft<'a> {
                 link.send(&ClientMsg::Draft(DraftAction::PickHero(hero)))?;
                 self.pending[index] = Some(hero);
             }
+        }
+        Ok(())
+    }
+
+    fn pick_ability_draft<T: Transport>(
+        &mut self,
+        ad: &dotaoss_proto::AbilityDraftSnapshot,
+        connections: &mut [(T, Seated)],
+    ) -> io::Result<()> {
+        let turn_key = (ad.round, ad.turn);
+        if self.ad_last_turn_sent == Some(turn_key) {
+            return Ok(());
+        }
+        let Some(active) = ad.active_slot else {
+            return Ok(());
+        };
+        let Some((link, _)) = connections
+            .iter_mut()
+            .find(|(_, seated)| seated.slot == active)
+        else {
+            return Ok(());
+        };
+        let Some(seat) = ad.seats.iter().find(|seat| seat.slot == active) else {
+            return Ok(());
+        };
+        let choice = if seat.hero.is_none() {
+            ad.pool
+                .heroes
+                .iter()
+                .find(|entry| entry.taken_by.is_none())
+                .map(|entry| dotaoss_proto::DraftChoice::Hero(entry.hero))
+        } else if seat.basics.len() < usize::from(dotaoss_proto::AD_BASIC_QUOTA) {
+            ad.pool
+                .abilities
+                .iter()
+                .find(|entry| entry.taken_by.is_none() && !entry.is_ultimate)
+                .map(|entry| dotaoss_proto::DraftChoice::Ability(entry.ability))
+        } else if seat.ultimate.is_none() {
+            ad.pool
+                .abilities
+                .iter()
+                .find(|entry| entry.taken_by.is_none() && entry.is_ultimate)
+                .map(|entry| dotaoss_proto::DraftChoice::Ability(entry.ability))
+        } else {
+            None
+        };
+        if let Some(choice) = choice {
+            link.send(&ClientMsg::Draft(DraftAction::TakeAbility(choice)))?;
+            self.ad_last_turn_sent = Some(turn_key);
         }
         Ok(())
     }
@@ -834,5 +891,223 @@ mod tests {
                 ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
             ]
         );
+    }
+
+    #[test]
+    fn live_draft_ability_draft_bot_completes_under_default_timing_with_real_session() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use dotaoss_world::{
+            AbilityDraftConfig, AdTimings, DraftSeat, DraftSetup, Match, MatchCommand,
+            MatchSecrets, MatchSetup,
+        };
+
+        struct SharedAdHost {
+            clock: Cell<Duration>,
+            game: Match,
+            started_sent: bool,
+            next_turn_at: Duration,
+            dirty: bool,
+        }
+
+        struct AdLink {
+            slot: SlotId,
+            host: Rc<RefCell<SharedAdHost>>,
+            sent: Vec<ClientMsg>,
+        }
+
+        impl SharedAdHost {
+            fn lobby_msg(&self) -> ServerMsg {
+                let pick = self.game.draft_pick_phase();
+                let (slots, heroes) = if let PickPhase::AbilityDraft(ref snap) = pick {
+                    let slots = snap
+                        .seats
+                        .iter()
+                        .map(|s| LobbySlot {
+                            slot: s.slot,
+                            team: s.team,
+                            name: format!("b{}", s.slot.0),
+                            role: Some(Role::Bot),
+                            hero: s.hero,
+                            ready: false,
+                        })
+                        .collect();
+                    let heroes = snap.pool.heroes.iter().map(|h| h.hero).collect();
+                    (slots, heroes)
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                lobby_state(slots, pick, heroes)
+            }
+
+            fn active_slot(&self) -> Option<SlotId> {
+                match self.game.draft_pick_phase() {
+                    PickPhase::AbilityDraft(snap) => snap.active_slot,
+                    _ => None,
+                }
+            }
+            fn is_ready(&self) -> bool {
+                self.game.draft_pending_start()
+                    || matches!(
+                        self.game.phase(),
+                        dotaoss_world::Phase::PreGame | dotaoss_world::Phase::Playing
+                    )
+            }
+        }
+
+        impl Transport for AdLink {
+            fn send(&mut self, message: &ClientMsg) -> io::Result<()> {
+                self.sent.push(message.clone());
+                let mut host = self.host.borrow_mut();
+                if let ClientMsg::Draft(action) = message {
+                    host.game
+                        .submit(self.slot, 0, None, MatchCommand::Draft(*action))
+                        .map_err(|e| io::Error::other(format!("illegal AD draft action: {e:?}")))?;
+                    host.dirty = true;
+                }
+                Ok(())
+            }
+
+            fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+                Ok(None)
+            }
+        }
+
+        impl TimedTransport for AdLink {
+            fn recv_timeout(&mut self, wait: Duration) -> io::Result<Option<ServerMsg>> {
+                let mut host = self.host.borrow_mut();
+                if host.is_ready() {
+                    if !host.started_sent {
+                        host.started_sent = true;
+                        if host.game.draft_pending_start() {
+                            let _ = host.game.step();
+                        }
+                        return Ok(Some(ServerMsg::MatchStart {
+                            info: match_info(host.game.info().picks.clone()),
+                        }));
+                    }
+                    return Ok(None);
+                }
+                if host.dirty {
+                    host.dirty = false;
+                    return Ok(Some(host.lobby_msg()));
+                }
+                let now = host.clock.get();
+                let due = now + wait;
+                // Simulate Dire seats timing out their 7s turns so total elapsed time exceeds the
+                // 150s standard All Pick deadline while staying within Ability Draft's deadline.
+                let active_is_dire = host.active_slot().is_some_and(|slot| slot.0 >= 5);
+                if active_is_dire && host.next_turn_at <= due {
+                    let target = host.next_turn_at;
+                    host.clock.set(target);
+                    for _ in 0..210 {
+                        let _ = host.game.step();
+                        if !host.active_slot().is_some_and(|slot| slot.0 >= 5) {
+                            break;
+                        }
+                    }
+                    host.next_turn_at = target + Duration::from_secs(7);
+                    if host.is_ready() {
+                        host.started_sent = true;
+                        if host.game.draft_pending_start() {
+                            let _ = host.game.step();
+                        }
+                        return Ok(Some(ServerMsg::MatchStart {
+                            info: match_info(host.game.info().picks.clone()),
+                        }));
+                    }
+                    return Ok(Some(host.lobby_msg()));
+                }
+                host.clock.set(due);
+                if active_is_dire && host.next_turn_at < due {
+                    host.next_turn_at = due + Duration::from_secs(7);
+                }
+                Ok(None)
+            }
+        }
+
+        let seats: Vec<DraftSeat> = (0..10u8)
+            .map(|i| DraftSeat::player(SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+            .collect();
+        let setup = MatchSetup {
+            map: MapId(0),
+            rules: dotaoss_core::rules_for(MapId(0), dotaoss_proto::RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::AbilityDraft(AdTimings {
+                seats,
+                config: AbilityDraftConfig::default(),
+                strategy_ticks: 0,
+            }),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: dotaoss_core::Catalogue::FULL,
+            sandbox: None,
+            chat: dotaoss_world::chat::SeatChat::Off,
+            disconnect_grace_ticks: None,
+        };
+        let game = Match::new(&setup, &MatchSecrets::from_seed(909)).expect("ad match");
+        let host = Rc::new(RefCell::new(SharedAdHost {
+            clock: Cell::new(Duration::ZERO),
+            game,
+            started_sent: false,
+            next_turn_at: Duration::from_secs(7),
+            dirty: true,
+        }));
+        let mut connections: Vec<(AdLink, Seated)> = (0..5u8)
+            .map(|i| {
+                (
+                    AdLink {
+                        slot: SlotId(i),
+                        host: Rc::clone(&host),
+                        sent: Vec::new(),
+                    },
+                    seated(i),
+                )
+            })
+            .collect();
+        let bot_seats: Vec<BotSeat> = (0..5u8)
+            .map(|i| BotSeat {
+                slot: SlotId(i),
+                hero: HeroId::SHADOW_FIEND,
+            })
+            .collect();
+        let config = DraftConfig {
+            team: Team::Radiant,
+            seats: &bot_seats,
+        };
+        let mut draft = LiveDraft::new(None);
+        let info = draft
+            .run(
+                &mut connections,
+                &config,
+                None,
+                None,
+                LobbyTiming::default(),
+                || host.borrow().clock.get(),
+            )
+            .expect("bot Ability Draft must complete without timing out under default timing");
+        assert_eq!(info.picks.len(), 10);
+        // Five Dire seats * 5 rounds * 7s = 175s > 150s standard timeout.
+        assert!(
+            host.borrow().clock.get() > LobbyTiming::default().timeout,
+            "test must exercise Ability Draft deadline beyond standard timeout"
+        );
+        for (link, _) in &connections {
+            let takes = link
+                .sent
+                .iter()
+                .filter(|m| matches!(m, ClientMsg::Draft(DraftAction::TakeAbility(_))))
+                .count();
+            assert_eq!(takes, 5, "each Radiant bot must make 5 explicit AD picks");
+            assert!(
+                link.sent
+                    .iter()
+                    .all(|m| !matches!(m, ClientMsg::Draft(DraftAction::SetReady(_)))),
+                "bots must not send SetReady during Ability Draft"
+            );
+        }
     }
 }

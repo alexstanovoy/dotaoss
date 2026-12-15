@@ -15,8 +15,8 @@ use dotaoss_proto::{AbortReason, HeroId, Role, SeatKey, Team, encode_match_repor
 use dotaoss_server::OrderDelay;
 use dotaoss_server::chat::{ChatOpts, SeatChat};
 use dotaoss_server::game_loop::{
-    DEFAULT_IDLE_TIMEOUT, DEFAULT_SPECTATORS_PER_SEAT, MatchEnd, ServerOpts, check_opts,
-    run_ability_draft, run_with, run_with_profiles,
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_SPECTATORS_PER_SEAT, MatchEnd, ServerOpts, check_opts, run_with,
+    run_with_profiles,
 };
 use dotaoss_server::lobby::ReservedSeat;
 use dotaoss_server::net::{DEFAULT_MESSAGES_PER_SEC, Listeners};
@@ -206,10 +206,11 @@ struct Args {
     /// before the match begins. A match of bots alone has none.
     #[arg(long, default_value_t = dotaoss_core::rules::TACTICAL_SECS)]
     tactical_secs: u64,
-    /// Whether two seats may pick the same hero (Dota's 1v1 Solo Mid and Mid Only allow it).
-    /// With `false`, a hero some seat holds is refused to the others.
-    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-    same_heroes_allowed: bool,
+    /// Whether two seats may pick the same hero (Dota's 1v1 Solo Mid and Mid Only allow it;
+    /// defaults to `true`, or `false` for Captains Mode and Ability Draft). With `false`, a hero
+    /// some seat holds is refused to the others.
+    #[arg(long, action = clap::ArgAction::Set)]
+    same_heroes_allowed: Option<bool>,
     /// Most connections held at once, a peer let go counted until its connection is closed. A
     /// quarter of them at most have not said Hello; a newcomer past that takes a stranger's place.
     #[arg(long, default_value_t = DEFAULT_MAX_CONNECTIONS)]
@@ -499,9 +500,6 @@ fn serve(mut args: Args, told: std::sync::mpsc::Sender<MatchEnd>) -> std::io::Re
     let outside = outside_of(&args)?.telling(told);
     println!("READY");
     let profiles = launch_profiles(&args, opts.players).map_err(std::io::Error::other)?;
-    if args.ability_draft {
-        return run_ability_draft(listeners, opts, profiles, outside);
-    }
     match profiles {
         Some(profiles) => run_with_profiles(listeners, opts, profiles, outside),
         None => run_with(listeners, opts, outside),
@@ -730,8 +728,10 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         pick_time: Duration::from_secs(args.pick_secs),
         pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
         tactical_time: Duration::from_secs(args.tactical_secs),
-        same_heroes: args.same_heroes_allowed
-            && args.rules != dotaoss_proto::RulePreset::CaptainsMode,
+        same_heroes: args.same_heroes_allowed.unwrap_or(
+            args.rules != dotaoss_proto::RulePreset::CaptainsMode && !args.ability_draft,
+        ),
+        ability_draft: args.ability_draft,
         chat: ChatOpts {
             seats: seat_chat,
             spectators: args.spectator_chat,

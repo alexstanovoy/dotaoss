@@ -96,11 +96,21 @@ fn a_draft_uses_the_injected_deadline_and_caps_the_last_frame_wait() {
     let timing = LobbyTiming {
         timeout: Duration::from_millis(100),
         captains_timeout: Duration::from_millis(180),
+        ability_draft_timeout: Duration::from_millis(220),
         ..Default::default()
     };
+    let ad = PickPhase::AbilityDraft(dotaoss_proto::AbilityDraftSnapshot {
+        pool: dotaoss_proto::AbilityDraftPool::default(),
+        seats: Vec::new(),
+        round: 1,
+        turn: 1,
+        active_slot: Some(SlotId(0)),
+        left: GameSpan::from_millis(7_000),
+    });
     for (pick, limit, frames) in [
         (PickPhase::Waiting, timing.timeout, 2),
         (cm(), timing.captains_timeout, 3),
+        (ad, timing.ability_draft_timeout, 4),
     ] {
         let clock = Cell::new(Duration::ZERO);
         let mut link = Script::new(&clock, 0);

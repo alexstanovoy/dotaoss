@@ -62,6 +62,7 @@ pub fn default_opts(seed: u64) -> ServerOpts {
         pick_penalty_time: Duration::from_secs(rules::PICK_PENALTY_SECS),
         tactical_time: Duration::ZERO,
         same_heroes: true,
+        ability_draft: false,
         chat: ChatOpts::DEFAULT,
     }
 }

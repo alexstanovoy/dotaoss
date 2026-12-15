@@ -48,6 +48,7 @@ const LOBBY_IO_GRACE_SECS: u64 =
 pub struct LobbyTiming {
     pub timeout: Duration,
     pub captains_timeout: Duration,
+    pub ability_draft_timeout: Duration,
     pub frame: Duration,
 }
 
@@ -67,9 +68,15 @@ impl LobbyTiming {
             + LOBBY_IO_GRACE_SECS;
         let captains_ms = captains_mode_draft_duration().as_millis() as u64
             + (rules::TACTICAL_SECS + LOBBY_IO_GRACE_SECS) * 1_000;
+        let ability_draft_secs = dotaoss_proto::limits::MAX_SEATS as u64
+            * dotaoss_proto::AD_DRAFT_ROUNDS as u64
+            * rules::ABILITY_DRAFT_TURN_SECS
+            + rules::TACTICAL_SECS
+            + LOBBY_IO_GRACE_SECS;
         Self {
             timeout: Duration::from_secs(standard_secs),
             captains_timeout: Duration::from_millis(captains_ms),
+            ability_draft_timeout: Duration::from_secs(ability_draft_secs),
             frame: Self::frame_for_rate(rate),
         }
     }

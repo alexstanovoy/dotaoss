@@ -22,7 +22,8 @@ use crate::game::{
 };
 
 /// Default ticks per turn in Ability Draft (`7s` at `30 Hz`).
-pub const DEFAULT_AD_PICK_TIMEOUT_TICKS: u32 = 7 * 30;
+pub const DEFAULT_AD_PICK_TIMEOUT_TICKS: u32 =
+    rules::ABILITY_DRAFT_TURN_SECS as u32 * rules::TICKS_PER_SECOND;
 
 /// Default extra hero bodies added to the shared Ability Draft pool beyond the seated players.
 pub const DEFAULT_AD_EXTRA_HEROES: u8 = 2;

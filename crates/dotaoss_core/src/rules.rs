@@ -1614,6 +1614,8 @@ pub const PICK_PENALTY_SECS: u64 = 30;
 /// guaranteed strategy time to make final preparations and item purchases"
 /// (dota2.com/700/pregame).
 pub const TACTICAL_SECS: u64 = 30;
+/// Seconds per turn in Ability Draft (`7s` per pick turn).
+pub const ABILITY_DRAFT_TURN_SECS: u64 = 7;
 /// Gold a seat loses from its starting gold for every whole second it picks
 /// after the selection time (Liquipedia, *Game Modes*, All Pick: "players
 /// lose 2 gold per second if they haven't picked a hero after the selection

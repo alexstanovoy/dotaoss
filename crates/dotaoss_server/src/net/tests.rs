@@ -24,6 +24,7 @@ pub(crate) fn realtime(seed: u64) -> ServerOpts {
         pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
         tactical_time: Duration::ZERO,
         same_heroes: true,
+        ability_draft: false,
         chat: crate::chat::ChatOpts::DEFAULT,
         mode: dotaoss_proto::TickMode::Realtime,
         tick_rate: 20,

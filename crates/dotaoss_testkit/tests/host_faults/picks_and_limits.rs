@@ -720,6 +720,7 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
     let mut o = opts(441);
     o.players = 2;
     o.rules = RulePreset::Default;
+    o.same_heroes = false;
     o.tactical_time = Duration::ZERO;
     let ad_cfg = AbilityDraftConfig {
         seat_count: 2,

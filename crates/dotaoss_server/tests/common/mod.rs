@@ -37,6 +37,7 @@ pub fn server_opts() -> ServerOpts {
         pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
         tactical_time: Duration::ZERO,
         same_heroes: true,
+        ability_draft: false,
         chat: dotaoss_server::chat::ChatOpts::DEFAULT,
         mode: TickMode::Lockstep,
         tick_rate: 30,

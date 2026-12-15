@@ -75,6 +75,7 @@ fn server_options(reserved: Vec<ReservedSeat>) -> ServerOpts {
         pick_penalty_time: Duration::from_secs(5),
         tactical_time: Duration::ZERO,
         same_heroes: false,
+        ability_draft: false,
         chat: ChatOpts::DEFAULT,
     }
 }

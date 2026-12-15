@@ -66,6 +66,8 @@ pub fn wait_for_start<T: TimedTransport>(
     loop {
         let deadline = if lobby.cm_state().is_some() {
             timing.captains_timeout
+        } else if lobby.ad_state().is_some() {
+            timing.ability_draft_timeout
         } else {
             timing.timeout
         };

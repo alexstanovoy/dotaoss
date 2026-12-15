@@ -206,6 +206,8 @@ pub struct ServerOpts {
     /// Only allow it). When not, a hero some seat holds is refused to the
     /// others, and a drawn hero is never one that is held.
     pub same_heroes: bool,
+    /// Whether this match runs an interactive Ability Draft instead of All Pick / Captains Mode.
+    pub ability_draft: bool,
     /// Who may talk, and what the replay keeps of it.
     pub chat: ChatOpts,
 }
@@ -296,7 +298,6 @@ pub fn run_with(
         opts,
         None,
         outside,
-        false,
         None,
         #[cfg(test)]
         TestHooks::default(),
@@ -316,7 +317,6 @@ pub fn run_captains_mode_with_config(
         opts,
         None,
         outside,
-        false,
         Some(cm_config),
         #[cfg(test)]
         TestHooks::default(),
@@ -344,7 +344,6 @@ pub fn run_with_profiles(
         opts,
         Some(profiles),
         outside,
-        false,
         None,
         #[cfg(test)]
         TestHooks::default(),
@@ -355,10 +354,11 @@ pub fn run_with_profiles(
 /// 5-round snake draft over the match RNG to assign each seat's cross-hero drafted kit.
 pub fn run_ability_draft(
     listeners: impl Into<Listeners>,
-    opts: ServerOpts,
+    mut opts: ServerOpts,
     profiles: Option<dotaoss_replay::meta::Profiles>,
     outside: Outside,
 ) -> std::io::Result<MatchEnd> {
+    opts.ability_draft = true;
     if let Some(ref profiles) = profiles
         && profiles
             .seats()
@@ -374,7 +374,6 @@ pub fn run_ability_draft(
         opts,
         profiles,
         outside,
-        true,
         None,
         #[cfg(test)]
         TestHooks::default(),
@@ -428,7 +427,6 @@ pub(crate) fn run_hooked(
         opts,
         None,
         Outside::default(),
-        false,
         None,
         hooks,
     )
@@ -439,7 +437,6 @@ fn run_inner(
     opts: ServerOpts,
     profiles: Option<dotaoss_replay::meta::Profiles>,
     outside: Outside,
-    ability_draft: bool,
     cm_config_override: Option<CaptainsModeConfig>,
     #[cfg(test)] hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
@@ -459,18 +456,19 @@ fn run_inner(
     listeners
         .into()
         .start_with_deadlines(&tx, admission_deadlines.clone())?;
-    let mut server = configured_server(
+    let ad_config = opts.ability_draft.then(AbilityDraftConfig::default);
+    let mut server = configured_server(ServerInit {
         opts,
         secrets,
         replay,
-        (tx, rx),
+        channels: (tx, rx),
         outside,
         admission_deadlines,
-        cm_config_override,
-        ability_draft.then(AbilityDraftConfig::default),
+        cm_config: cm_config_override,
+        ad_config,
         #[cfg(test)]
         hooks,
-    )?;
+    })?;
     let lobby = server.lobby_phase();
     server.after_lobby(lobby)
 }
@@ -550,18 +548,32 @@ fn build_draft_match(
         .map_err(|error| std::io::Error::other(format!("the match setup was refused: {error}")))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn configured_server(
+struct ServerInit {
     opts: ServerOpts,
     secrets: MatchSecrets,
     replay: ReplayWriter,
-    (tx, rx): (Sender<NetEvent>, Receiver<NetEvent>),
+    channels: (Sender<NetEvent>, Receiver<NetEvent>),
     outside: Outside,
     admission_deadlines: AdmissionDeadlines,
     cm_config: Option<CaptainsModeConfig>,
     ad_config: Option<AbilityDraftConfig>,
-    #[cfg(test)] hooks: TestHooks,
-) -> std::io::Result<Server> {
+    #[cfg(test)]
+    hooks: TestHooks,
+}
+
+fn configured_server(init: ServerInit) -> std::io::Result<Server> {
+    let ServerInit {
+        opts,
+        secrets,
+        replay,
+        channels: (tx, rx),
+        outside,
+        admission_deadlines,
+        cm_config,
+        ad_config,
+        #[cfg(test)]
+        hooks,
+    } = init;
     let clock = Clock::Wall;
     let roster = match_roster(&opts);
     let draft_match = build_draft_match(&opts, &roster, &secrets, cm_config, ad_config)?;
@@ -672,9 +684,10 @@ impl MemoryHost {
 
     /// A seeded interactive Ability Draft host with an optional [`AbilityDraftConfig`].
     pub fn new_ability_draft(
-        opts: ServerOpts,
+        mut opts: ServerOpts,
         ad_config: Option<AbilityDraftConfig>,
     ) -> std::io::Result<Self> {
+        opts.ability_draft = true;
         Self::build(opts, false, None, Some(ad_config.unwrap_or_default()))
     }
 
@@ -698,18 +711,19 @@ impl MemoryHost {
         } else {
             ReplayWriter::disabled()
         };
-        let mut server = configured_server(
+        let ad_config = ad_config.or_else(|| opts.ability_draft.then(AbilityDraftConfig::default));
+        let mut server = configured_server(ServerInit {
             opts,
             secrets,
             replay,
-            channel(),
-            Outside::default(),
-            AdmissionDeadlines::default(),
+            channels: channel(),
+            outside: Outside::default(),
+            admission_deadlines: AdmissionDeadlines::default(),
             cm_config,
             ad_config,
             #[cfg(test)]
-            TestHooks::default(),
-        )?;
+            hooks: TestHooks::default(),
+        })?;
         server.started = MonoTime::ZERO;
         server.clock = Clock::Driven(MonoTime::ZERO);
         server.rates = Rates::new(MonoTime::ZERO);
@@ -1334,6 +1348,22 @@ fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
         }
         if opts.same_heroes {
             return Err("rules 'captains_mode' do not allow duplicate heroes".to_owned());
+        }
+    }
+    if opts.ability_draft {
+        if opts.rules == RulePreset::CaptainsMode {
+            return Err(
+                "--ability-draft cannot be combined with rules 'captains_mode'".to_owned(),
+            );
+        }
+        if opts.seated_start {
+            return Err("--ability-draft does not allow a seated start".to_owned());
+        }
+        if opts.heroes.is_some() {
+            return Err("--ability-draft does not allow --heroes".to_owned());
+        }
+        if opts.same_heroes {
+            return Err("--ability-draft does not allow duplicate heroes".to_owned());
         }
     }
     Ok(seats)
@@ -4398,17 +4428,17 @@ mod tests {
         };
         let secrets = draw_secrets(opts.seed, None).expect("secrets");
         let (tx, rx) = super::channel();
-        let mut server = super::configured_server(
+        let mut server = super::configured_server(super::ServerInit {
             opts,
             secrets,
-            super::ReplayWriter::disabled(),
-            (tx.clone(), rx),
-            super::Outside::default(),
-            super::AdmissionDeadlines::default(),
-            None,
-            None,
-            super::TestHooks::default(),
-        )
+            replay: super::ReplayWriter::disabled(),
+            channels: (tx.clone(), rx),
+            outside: super::Outside::default(),
+            admission_deadlines: super::AdmissionDeadlines::default(),
+            cm_config: None,
+            ad_config: None,
+            hooks: super::TestHooks::default(),
+        })
         .expect("configured server");
         let keys = [SeatKey([11; 32]), SeatKey([12; 32])];
         let ids = keys.map(|key| {
@@ -4837,17 +4867,17 @@ mod tests {
         ];
         let secrets = draw_secrets(opts.seed, None).expect("secrets");
         let (tx, rx) = super::channel();
-        let mut server = super::configured_server(
+        let mut server = super::configured_server(super::ServerInit {
             opts,
             secrets,
-            super::ReplayWriter::disabled(),
-            (tx.clone(), rx),
-            super::Outside::default(),
-            super::AdmissionDeadlines::default(),
-            None,
-            None,
-            super::TestHooks::default(),
-        )
+            replay: super::ReplayWriter::disabled(),
+            channels: (tx.clone(), rx),
+            outside: super::Outside::default(),
+            admission_deadlines: super::AdmissionDeadlines::default(),
+            cm_config: None,
+            ad_config: None,
+            hooks: super::TestHooks::default(),
+        })
         .expect("configured server");
         let ids = [SeatKey([21; 32]), SeatKey([22; 32])].map(|key| {
             let id = server.allocate_player_id().expect("player id");
@@ -4994,17 +5024,17 @@ mod tests {
             .expect("open replay file");
         let secrets = draw_secrets(opts.seed, None).expect("secrets");
         let (tx, rx) = super::channel();
-        let mut server = super::configured_server(
+        let mut server = super::configured_server(super::ServerInit {
             opts,
             secrets,
             replay,
-            (tx, rx),
-            super::Outside::default(),
-            super::AdmissionDeadlines::default(),
-            None,
-            None,
-            super::TestHooks::default(),
-        )
+            channels: (tx, rx),
+            outside: super::Outside::default(),
+            admission_deadlines: super::AdmissionDeadlines::default(),
+            cm_config: None,
+            ad_config: None,
+            hooks: super::TestHooks::default(),
+        })
         .expect("configured server");
         for key in [SeatKey([31; 32]), SeatKey([32; 32])] {
             let id = server.allocate_player_id().expect("player id");

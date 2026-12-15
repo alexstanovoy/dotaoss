@@ -348,3 +348,26 @@ fn the_hero_demo_preset_starts_only_with_cheats_on() {
         }
     }
 }
+
+#[test]
+fn the_ability_draft_flag_refuses_incompatible_options() {
+    let ok = Args::try_parse_from(["dotaoss_server", "--ability-draft"]).expect("ad args");
+    let ok_opts = crate::server_opts(&ok).expect("options");
+    assert!(!ok_opts.same_heroes);
+    assert!(crate::check_opts(&ok_opts).is_ok());
+
+    for bad in [
+        &["--ability-draft", "--seated-start"][..],
+        &["--ability-draft", "--heroes", "0,1"][..],
+        &["--ability-draft", "--same-heroes-allowed", "true"][..],
+        &["--ability-draft", "--rules", "captains_mode"][..],
+    ] {
+        let args = Args::try_parse_from(["dotaoss_server"].into_iter().chain(bad.iter().copied()))
+            .expect("parsed");
+        let opts = crate::server_opts(&args).expect("options");
+        assert!(
+            crate::check_opts(&opts).is_err(),
+            "{bad:?} must be refused for ability draft"
+        );
+    }
+}

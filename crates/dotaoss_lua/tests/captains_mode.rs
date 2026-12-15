@@ -674,6 +674,7 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
         pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
         tactical_time: Duration::ZERO,
         same_heroes: false,
+        ability_draft: false,
         chat: dotaoss_server::chat::ChatOpts::DEFAULT,
         mode: TickMode::Lockstep,
         tick_rate: 30,
