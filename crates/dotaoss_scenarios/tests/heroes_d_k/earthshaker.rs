@@ -821,3 +821,34 @@ fn earthshaker_echo_slam_talents_octarine_gleipnir_kaya_bkb_and_refresher() {
             346..=366,
         ));
 }
+
+// =============================================================================
+// 6. Meta-review probes
+// =============================================================================
+
+/// An invisible enemy hero (Shadow Blade, Earthshaker has no True Sight) is still hit by Echo
+/// Slam and still emits its 2 hero echoes: the visible Lina takes `180 + 2 * 100 = 380` raw
+/// (`380 * 0.715 = 271.7`, 273 as each damage instance rounds), the invisible one the same.
+#[test]
+fn earthshaker_echo_slam_invisible_hero_still_takes_and_emits_echoes() {
+    let (mut s, [es, foe1, foe2]) = arena_passive([
+        me().level(18).learn(Ab::ECHO_SLAM, 3),
+        lina_at(450).item("item_heart"),
+        Seat::dire(Hero::LINA)
+            .offset(450, 150)
+            .items(["item_heart", "item_invis_sword"]),
+    ]);
+    s.hero(foe2).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe2).invisible.assert_true();
+
+    let mark = s.checkpoint();
+    s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(mark, foe1)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_eq(273);
+    s.observe_damage_since(mark, foe2)
+        .by_ability(Ab::ECHO_SLAM)
+        .assert_eq(273);
+}
