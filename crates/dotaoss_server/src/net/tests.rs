@@ -134,7 +134,7 @@ impl Parting {
         parting: crate::net::Parting,
         reader_ended: bool,
     ) -> Self {
-        let (outbox, reader) = crate::net::Outbox::pair(linger);
+        let (outbox, reader, _sent) = crate::net::Outbox::pair(linger);
         outbox.close(parting);
         if reader_ended {
             outbox.reader_ended();

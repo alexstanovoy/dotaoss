@@ -45,6 +45,9 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { version = "1.53.3", default-features = false, features = ["test-util"] }
+
 [lints]
 workspace = true
 

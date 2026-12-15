@@ -8,13 +8,12 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{FrameStream, Group, Places, SpawnContext};
+use super::{FrameStream, Group, NetEvent, Places, ReadEnd, SpawnContext};
 use crate::MonoTime;
 use crate::time::Clock;
 
@@ -30,9 +29,9 @@ enum PendingCmd {
         stream: Box<dyn FrameStream>,
         reply: oneshot::Sender<Option<PendingStream>>,
     },
-    Take {
+    Adopt {
         id: u64,
-        reply: std_mpsc::SyncSender<Option<Box<dyn FrameStream>>>,
+        ctx: Box<SpawnContext>,
     },
     Expire {
         id: u64,
@@ -166,10 +165,14 @@ async fn run_actor(
                     )]
                     let _ = reply.send(());
                 }
-                PendingCmd::Take { id, reply } => {
+                PendingCmd::Adopt { id, ctx } => {
                     let now = clock.now();
-                    let taken = entries.get_mut(&id).and_then(|entry| {
-                        let stream = entry.stream.take();
+                    let live_stream = entries.remove(&id).and_then(|entry| {
+                        if let Some(abort) = entry.expire_abort {
+                            abort.abort();
+                        }
+                        places.release(&entry.groups);
+                        let stream = entry.stream;
                         if now < entry.due {
                             stream
                         } else {
@@ -177,11 +180,24 @@ async fn run_actor(
                             None
                         }
                     });
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "adoption caller may have dropped its reply channel"
-                    )]
-                    let _ = reply.send(taken);
+                    if let Some(stream) = live_stream {
+                        let events = ctx.events.clone();
+                        let player_id = ctx.receiver.id;
+                        if stream.spawn_tasks(*ctx).is_err() {
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "server event loop may already have exited"
+                            )]
+                            let _ = events.send(NetEvent::Disconnected(player_id));
+                        }
+                    } else {
+                        let ctx = *ctx;
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "server event loop may already have exited"
+                        )]
+                        let _ = ctx.events.send(ctx.receiver.end(ReadEnd::Gone));
+                    }
                 }
                 PendingCmd::Admit {
                     peer,
@@ -237,7 +253,7 @@ async fn run_actor(
                 },
             );
             let pending = PendingStream {
-                id,
+                id: Some(id),
                 peer: stream_peer,
                 tx: actor_tx.clone(),
             };
@@ -255,37 +271,20 @@ async fn run_actor(
 }
 
 struct PendingStream {
-    id: u64,
+    id: Option<u64>,
     peer: Option<IpAddr>,
     tx: mpsc::UnboundedSender<PendingCmd>,
 }
 
-impl PendingStream {
-    fn take(&self) -> io::Result<Box<dyn FrameStream>> {
-        let (reply_tx, reply_rx) = std_mpsc::sync_channel(1);
-        self.tx
-            .send(PendingCmd::Take {
-                id: self.id,
-                reply: reply_tx,
-            })
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "pending admission expired"))?;
-        match reply_rx.recv() {
-            Ok(Some(stream)) => Ok(stream),
-            Ok(None) | Err(_) => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "pending admission expired",
-            )),
-        }
-    }
-}
-
 impl Drop for PendingStream {
     fn drop(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "pending actor may already have shut down during server teardown"
-        )]
-        let _ = self.tx.send(PendingCmd::Release { id: self.id });
+        if let Some(id) = self.id.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "pending actor may already have shut down during server teardown"
+            )]
+            let _ = self.tx.send(PendingCmd::Release { id });
+        }
     }
 }
 
@@ -294,10 +293,21 @@ impl FrameStream for PendingStream {
         self.peer
     }
 
-    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
-        let inner = self.take()?;
-        drop(self);
-        inner.spawn_tasks(ctx)
+    fn spawn_tasks(mut self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        let Some(id) = self.id.take() else {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "pending admission already consumed",
+            ));
+        };
+        // Strictly one-way handoff: never block the simulation thread waiting for the I/O thread.
+        self.tx
+            .send(PendingCmd::Adopt {
+                id,
+                ctx: Box::new(ctx),
+            })
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "pending admission expired"))?;
+        Ok(())
     }
 }
 
@@ -392,7 +402,16 @@ mod tests {
 
     #[test]
     fn a_pending_transport_cannot_be_adopted_after_its_deadline_even_before_cleanup_runs() {
+        use crate::server::{
+            AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE,
+            InboundBudget, Linger, LiveConnections, Terms,
+        };
+        use dotaoss_proto::PlayerId;
+        use std::sync::atomic::AtomicU32;
+        use std::sync::mpsc as std_mpsc;
+
         let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
             .build()
             .expect("runtime");
         runtime.block_on(async {
@@ -403,26 +422,41 @@ mod tests {
             );
             let dropped_count = Arc::new(AtomicUsize::new(0));
             let dropped = Arc::new(AtomicBool::new(false));
-            let (reply_tx, reply_rx) = oneshot::channel();
-            pool.tx
-                .send(PendingCmd::Admit {
-                    peer: None,
-                    stream: Box::new(Watched(Arc::clone(&dropped_count), Arc::clone(&dropped))),
-                    reply: reply_tx,
-                })
-                .expect("send admit");
-            let pending = reply_rx.await.expect("reply").expect("admitted");
+            let pending = pool
+                .admit(
+                    None,
+                    Box::new(Watched(Arc::clone(&dropped_count), Arc::clone(&dropped))),
+                )
+                .await
+                .expect("admitted");
+
             vclock.set_elapsed(PENDING_TIMEOUT);
-            let (take_tx, take_rx) = std_mpsc::sync_channel(1);
-            pool.tx
-                .send(PendingCmd::Take {
-                    id: pending.id,
-                    reply: take_tx,
-                })
-                .expect("send take");
+            let (events, incoming) = std_mpsc::channel();
+            let inbound = InboundBudget::default();
+            let live = LiveConnections::default();
+            let world_tick = Arc::new(AtomicU32::new(0));
+            let deadlines = AdmissionDeadlines::from_handle(Handle::current());
+            let terms = Terms {
+                events: &events,
+                inbound: &inbound,
+                idle_timeout: None,
+                messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+                world_tick: &world_tick,
+                live: &live,
+                linger: &Linger::SERVED,
+                build_id: crate::test_config().build_id,
+            };
+            // One-way adoption returns immediately without blocking the caller; the actor drops
+            // the expired stream instead of spawning it and emits `Disconnected`.
+            let conn = Connection::spawn(PlayerId(7), pending, &terms, &deadlines, HELLO_DEADLINE)
+                .expect("non-blocking handoff succeeds");
             tokio::task::yield_now().await;
-            assert!(take_rx.try_recv().expect("take reply").is_none());
             assert!(dropped.load(Ordering::Acquire));
+            assert!(matches!(
+                incoming.try_recv().expect("disconnected event"),
+                NetEvent::Disconnected(PlayerId(7))
+            ));
+            drop(conn);
         });
     }
 }

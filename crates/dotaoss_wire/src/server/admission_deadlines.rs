@@ -84,6 +84,8 @@ fn fallback_runtime() -> io::Result<Arc<DriverRuntime>> {
 #[derive(Clone, Default)]
 pub struct AdmissionDeadlines {
     runtime: Option<Arc<DriverRuntime>>,
+    #[cfg(test)]
+    test_handle: Option<Handle>,
 }
 
 impl AdmissionDeadlines {
@@ -91,13 +93,28 @@ impl AdmissionDeadlines {
     pub fn start() -> io::Result<Self> {
         Ok(Self {
             runtime: Some(DriverRuntime::start()?),
+            #[cfg(test)]
+            test_handle: None,
         })
+    }
+
+    /// Attaches to a caller-managed `tokio` runtime handle (for paused-time tests).
+    #[cfg(test)]
+    pub(crate) fn from_handle(handle: Handle) -> Self {
+        Self {
+            runtime: None,
+            test_handle: Some(handle),
+        }
     }
 
     /// Returns the `tokio` runtime handle and optional owned runtime guard to keep it alive.
     pub(crate) fn runtime_handle(&self) -> io::Result<(Handle, Option<Arc<DriverRuntime>>)> {
         if let Some(runtime) = &self.runtime {
             return Ok((runtime.handle(), Some(Arc::clone(runtime))));
+        }
+        #[cfg(test)]
+        if let Some(handle) = &self.test_handle {
+            return Ok((handle.clone(), None));
         }
         if let Ok(current) = Handle::try_current() {
             return Ok((current, None));

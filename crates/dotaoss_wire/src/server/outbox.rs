@@ -3,6 +3,7 @@
 //! Zero `std::sync::Mutex`, zero `Condvar`, zero per-connection OS threads.
 
 use std::collections::VecDeque;
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
@@ -58,11 +59,7 @@ impl Default for LingerSwitch {
 impl LingerSwitch {
     /// Ends the linger of every outbox held under it.
     pub fn fire(&self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "fire succeeds even if no outbox is currently subscribed"
-        )]
-        let _ = self.0.send(true);
+        self.0.send_replace(true);
     }
 
     fn subscribe(&self) -> watch::Receiver<bool> {
@@ -93,8 +90,21 @@ pub enum Parting {
 pub struct Outbox {
     tx: mpsc::UnboundedSender<OutboxCmd>,
     aborted: Arc<AtomicBool>,
-    sent: Arc<AtomicBool>,
     reader_ended: Arc<watch::Sender<bool>>,
+}
+
+/// Race-free completion signal owned by [`super::Connection`] and unblocked once the writer
+/// finishes sending (`mark_sent`) or exits for any reason (including abort or panic).
+pub struct SentSignal(std_mpsc::Receiver<Infallible>);
+
+impl SentSignal {
+    /// Blocks during match-end teardown until the writer sends no more.
+    ///
+    /// Because [`OutboxReader`] owns the sole `Sender<Infallible>` and drops it on `mark_sent`
+    /// and on `Drop`, this cannot miss a wakeup or hang.
+    pub fn wait(&self) {
+        for _ in self.0.iter() {}
+    }
 }
 
 /// Task-owned consumer half of an [`Outbox`].
@@ -103,9 +113,8 @@ pub struct OutboxReader {
     state: OutboxState,
     linger: LingerMode,
     reader_ended: watch::Receiver<bool>,
-    sent_flag: Arc<AtomicBool>,
+    sent: Option<std_mpsc::Sender<Infallible>>,
     aborted_flag: Arc<AtomicBool>,
-    sent_waiters: Vec<std_mpsc::Sender<()>>,
     ws_idle: Option<oneshot::Sender<()>>,
 }
 
@@ -121,7 +130,6 @@ pub(super) enum OutboxCmd {
     Urgent(Vec<u8>),
     Close(Parting),
     Abort,
-    WaitSent(std_mpsc::Sender<()>),
     WsIdle(oneshot::Sender<()>),
 }
 
@@ -136,8 +144,6 @@ struct OutboxState {
     aborted: bool,
     /// Whether a tick was ever queued: the first one is kept whole.
     ticked: bool,
-    /// The writer sends no more: it hung up, or stopped.
-    sent: bool,
 }
 
 /// What the writer does next.
@@ -188,12 +194,12 @@ const URGENT_LIMIT: usize = 8;
 const QUEUE_LIMIT: usize = 1024;
 
 impl Outbox {
-    /// Creates a matched producer [`Outbox`] and consumer [`OutboxReader`].
-    pub fn pair(linger: &Linger) -> (Self, OutboxReader) {
+    /// Creates a matched producer [`Outbox`], consumer [`OutboxReader`], and [`SentSignal`].
+    pub fn pair(linger: &Linger) -> (Self, OutboxReader, SentSignal) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (reader_ended_tx, reader_ended_rx) = watch::channel(false);
+        let (sent_tx, sent_rx) = std_mpsc::channel::<Infallible>();
         let aborted = Arc::new(AtomicBool::new(false));
-        let sent = Arc::new(AtomicBool::new(false));
         let mode = match linger {
             Linger::For(span) => LingerMode::For(*span),
             #[cfg(any(test, feature = "test-support"))]
@@ -202,7 +208,6 @@ impl Outbox {
         let producer = Self {
             tx,
             aborted: Arc::clone(&aborted),
-            sent: Arc::clone(&sent),
             reader_ended: Arc::new(reader_ended_tx),
         };
         let reader = OutboxReader {
@@ -210,12 +215,11 @@ impl Outbox {
             state: OutboxState::default(),
             linger: mode,
             reader_ended: reader_ended_rx,
-            sent_flag: sent,
+            sent: Some(sent_tx),
             aborted_flag: aborted,
-            sent_waiters: Vec::new(),
             ws_idle: None,
         };
-        (producer, reader)
+        (producer, reader, SentSignal(sent_rx))
     }
 
     fn send_cmd(&self, cmd: OutboxCmd) {
@@ -292,31 +296,9 @@ impl Outbox {
         let _ = self.tx.send(OutboxCmd::Abort);
     }
 
-    /// Waits until the writer sends no more: after a [`close`](Outbox::close), what was queued
-    /// has reached the socket.
-    pub fn wait_sent(&self) {
-        if self.sent.load(Ordering::Acquire) {
-            return;
-        }
-        let (tx, rx) = std_mpsc::channel::<()>();
-        if self.tx.send(OutboxCmd::WaitSent(tx)).is_err() {
-            return;
-        }
-        // Unblocks as soon as the writer calls `mark_sent()` or drops `OutboxReader`.
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "both Ok(()) and Disconnected mean the writer finished sending"
-        )]
-        let _ = rx.recv();
-    }
-
     /// Tells a writer that reads on after its hang-up that the reader has ended.
     pub fn reader_ended(&self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "writer task may already have exited"
-        )]
-        let _ = self.reader_ended.send(true);
+        self.reader_ended.send_replace(true);
     }
 
     /// Signals a WebSocket writer that the reader hit its idle timeout and asks it to flush
@@ -360,13 +342,6 @@ impl OutboxReader {
             OutboxCmd::Abort => {
                 self.set_aborted();
             }
-            OutboxCmd::WaitSent(waiter) => {
-                if self.state.sent {
-                    drop(waiter);
-                } else {
-                    self.sent_waiters.push(waiter);
-                }
-            }
             OutboxCmd::WsIdle(ack) => {
                 if self.ws_idle.is_none() {
                     self.ws_idle = Some(ack);
@@ -393,18 +368,18 @@ impl OutboxReader {
         self.ws_idle.take()
     }
 
-    /// Marks the writer done sending and immediately wakes all `wait_sent()` callers.
+    /// Marks the writer done sending and immediately unblocks [`SentSignal::wait`].
     pub(super) fn mark_sent(&mut self) {
-        self.state.sent = true;
-        self.sent_flag.store(true, Ordering::Release);
-        self.sent_waiters.clear();
+        drop(self.sent.take());
     }
 
-    /// Awaits reader completion or linger expiry after a [`Parting::LetGo`] hang-up.
+    /// Awaits reader completion, explicit abort, or linger expiry after a [`Parting::LetGo`]
+    /// hang-up. Dropping senders without firing them does not cut the linger short.
     pub(super) async fn linger_async(&mut self, abort_rx: &mut watch::Receiver<bool>) {
         if *self.reader_ended.borrow() || self.is_aborted() || *abort_rx.borrow() {
             return;
         }
+        let mut rx_open = true;
         match self.linger.clone() {
             LingerMode::For(span) => {
                 if span.is_zero() {
@@ -416,17 +391,9 @@ impl OutboxReader {
                     tokio::select! {
                         biased;
                         _ = &mut sleep => return,
-                        res = self.reader_ended.changed() => {
-                            if res.is_err() || *self.reader_ended.borrow() {
-                                return;
-                            }
-                        }
-                        res = abort_rx.changed() => {
-                            if res.is_err() || *abort_rx.borrow() {
-                                return;
-                            }
-                        }
-                        cmd = self.rx.recv() => {
+                        _ = super::conn::wait_true(&mut self.reader_ended) => return,
+                        _ = super::conn::wait_true(abort_rx) => return,
+                        cmd = self.rx.recv(), if rx_open => {
                             match cmd {
                                 Some(cmd) => {
                                     self.apply(cmd);
@@ -434,7 +401,7 @@ impl OutboxReader {
                                         return;
                                     }
                                 }
-                                None => return,
+                                None => rx_open = false,
                             }
                         }
                     }
@@ -448,22 +415,10 @@ impl OutboxReader {
                 loop {
                     tokio::select! {
                         biased;
-                        res = switch.changed() => {
-                            if res.is_err() || *switch.borrow() {
-                                return;
-                            }
-                        }
-                        res = self.reader_ended.changed() => {
-                            if res.is_err() || *self.reader_ended.borrow() {
-                                return;
-                            }
-                        }
-                        res = abort_rx.changed() => {
-                            if res.is_err() || *abort_rx.borrow() {
-                                return;
-                            }
-                        }
-                        cmd = self.rx.recv() => {
+                        _ = super::conn::wait_true(&mut switch) => return,
+                        _ = super::conn::wait_true(&mut self.reader_ended) => return,
+                        _ = super::conn::wait_true(abort_rx) => return,
+                        cmd = self.rx.recv(), if rx_open => {
                             match cmd {
                                 Some(cmd) => {
                                     self.apply(cmd);
@@ -471,7 +426,7 @@ impl OutboxReader {
                                         return;
                                     }
                                 }
-                                None => return,
+                                None => rx_open = false,
                             }
                         }
                     }

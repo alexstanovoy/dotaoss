@@ -656,6 +656,49 @@ impl SocketLog {
     }
 }
 
+fn ws_message_drain_bytes(msg: &Message) -> usize {
+    let raw = match msg {
+        Message::Binary(b) => b.len(),
+        Message::Text(t) => t.len(),
+        Message::Ping(b) | Message::Pong(b) => b.len(),
+        Message::Close(_) | Message::Frame(_) => 0,
+    };
+    // Charge at least 64 bytes per message so zero-length frames cannot loop indefinitely.
+    raw.max(64)
+}
+
+async fn drain_ws_after_let_go<S>(
+    stream: &mut SplitStream<WebSocketStream<S>>,
+    mut drained: usize,
+    idle_timeout: Option<Duration>,
+    shut_read: &mut watch::Receiver<bool>,
+    abort_rx: &mut watch::Receiver<bool>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    while drained <= super::conn::MAX_LET_GO_DRAIN_BYTES {
+        if *abort_rx.borrow() || *shut_read.borrow() {
+            return;
+        }
+        let has_timeout = idle_timeout.is_some();
+        let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+        tokio::pin!(timeout);
+        let next = tokio::select! {
+            biased;
+            _ = wait_true(shut_read) => return,
+            _ = wait_true(abort_rx) => return,
+            next = stream.next() => next,
+            _ = &mut timeout, if has_timeout => return,
+        };
+        match next {
+            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+            Some(Ok(msg)) => {
+                drained = drained.saturating_add(ws_message_drain_bytes(&msg));
+            }
+        }
+    }
+}
+
 /// Reads messages directly into [`Receiver`] until the peer is gone, breaks the protocol, or
 /// stays silent past `idle_timeout`.
 #[expect(
@@ -686,6 +729,11 @@ async fn ws_read_task<S>(
         if *abort_rx.borrow() || *shut_read.borrow() {
             break ReadEnd::Gone;
         }
+        if !listening || receiver.budget.is_closed() {
+            drain_ws_after_let_go(&mut stream, 0, idle_timeout, &mut shut_read, &mut abort_rx)
+                .await;
+            break ReadEnd::Gone;
+        }
         let has_timeout = idle_timeout.is_some();
         let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
         tokio::pin!(timeout);
@@ -703,6 +751,21 @@ async fn ws_read_task<S>(
                 break ReadEnd::Gone;
             }
         };
+        if !listening || receiver.budget.is_closed() {
+            let first = match next {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break ReadEnd::Gone,
+                Some(Ok(ref msg)) => ws_message_drain_bytes(msg),
+            };
+            drain_ws_after_let_go(
+                &mut stream,
+                first,
+                idle_timeout,
+                &mut shut_read,
+                &mut abort_rx,
+            )
+            .await;
+            break ReadEnd::Gone;
+        }
         let frame = match frame_of(next, &log, !preamble_seen) {
             Ok(None) => {
                 if control_allowance.take(WallClock::now()) {
@@ -729,9 +792,6 @@ async fn ws_read_task<S>(
                     break ReadEnd::Breach(Breach::Unframed);
                 }
             }
-        }
-        if !listening || receiver.budget.is_closed() {
-            continue;
         }
         match receiver
             .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
@@ -843,12 +903,8 @@ async fn ws_write_task<S>(
         return;
     }
 
-    let mut heartbeat = idle_timeout.map(|timeout| {
-        let period = (timeout / 3).max(Duration::from_millis(10));
-        let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        interval
-    });
+    let heartbeat_period = idle_timeout.map(|timeout| (timeout / 3).max(Duration::from_millis(10)));
+    let mut heartbeat_due = heartbeat_period.map(|period| WallClock::now() + period);
     let mut writer = Writer::new(WallClock::now());
 
     loop {
@@ -870,20 +926,38 @@ async fn ws_write_task<S>(
             outbox.set_aborted();
             break;
         }
+        if let (Some(period), Some(due)) = (heartbeat_period, heartbeat_due)
+            && WallClock::now() >= due
+        {
+            if !send_ws_guarded(
+                &mut sink,
+                Message::Ping(Bytes::new()),
+                idle_timeout,
+                &mut outbox,
+                &mut abort_rx,
+                &mut rx_open,
+                &log,
+            )
+            .await
+            {
+                break;
+            }
+            heartbeat_due = Some(WallClock::now() + period);
+        }
         match writer.poll(&mut outbox, WallClock::now()) {
             Write::Bytes(bytes) => {
-                let mut rest = bytes.as_slice();
+                let mut rest = Bytes::from(bytes);
                 let mut ok = true;
                 while !rest.is_empty() {
-                    let Ok(len) = frame_len(rest) else {
+                    let Ok(len) = frame_len(&rest) else {
                         outbox.set_aborted();
                         ok = false;
                         break;
                     };
-                    let (frame, tail) = rest.split_at(len);
+                    let frame = rest.split_to(len);
                     if !send_ws_guarded(
                         &mut sink,
-                        Message::Binary(Bytes::copy_from_slice(frame)),
+                        Message::Binary(frame),
                         idle_timeout,
                         &mut outbox,
                         &mut abort_rx,
@@ -895,15 +969,19 @@ async fn ws_write_task<S>(
                         ok = false;
                         break;
                     }
-                    rest = tail;
                 }
                 if !ok {
                     break;
                 }
             }
             Write::Wait => {
-                let left = writer.ping_due.saturating_duration_since(WallClock::now());
-                let send_heartbeat = tokio::select! {
+                let now = WallClock::now();
+                let wake_at = match heartbeat_due {
+                    Some(due) => writer.ping_due.min(due),
+                    None => writer.ping_due,
+                };
+                let left = wake_at.saturating_duration_since(now);
+                tokio::select! {
                     biased;
                     _ = wait_true(&mut abort_rx) => {
                         outbox.set_aborted();
@@ -914,24 +992,8 @@ async fn ws_write_task<S>(
                             Some(cmd) => outbox.apply(cmd),
                             None => rx_open = false,
                         }
-                        false
                     }
-                    _ = heartbeat_tick(&mut heartbeat) => true,
-                    _ = tokio::time::sleep(left) => false,
-                };
-                if send_heartbeat
-                    && !send_ws_guarded(
-                        &mut sink,
-                        Message::Ping(Bytes::new()),
-                        idle_timeout,
-                        &mut outbox,
-                        &mut abort_rx,
-                        &mut rx_open,
-                        &log,
-                    )
-                    .await
-                {
-                    break;
+                    _ = tokio::time::sleep(left) => {}
                 }
             }
             Write::HangUp(parting) => {
@@ -969,14 +1031,6 @@ fn finish_ws_write_abort(
         reason = "reader task may already have exited"
     )]
     let _ = shut_read_tx.send(true);
-}
-
-async fn heartbeat_tick(heartbeat: &mut Option<tokio::time::Interval>) {
-    if let Some(timer) = heartbeat {
-        timer.tick().await;
-    } else {
-        std::future::pending().await
-    }
 }
 
 async fn send_ws_guarded<S>(
@@ -1410,4 +1464,224 @@ fn ws_hang_up_flushes_match_over_before_returning() {
         ),
         "expected clean WebSocket Close after MatchOver, got {third:?}"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn permanently_backlogged_ws_peer_still_receives_control_pings() {
+    use crate::server::{
+        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
+        Linger, LiveConnections, Terms,
+    };
+    use dotaoss_proto::ServerMsg;
+    use tokio_tungstenite::tungstenite::client;
+
+    let build_id = [0x43u8; 32];
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let address = listener.local_addr().expect("address");
+    let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
+    let (ready_tx, ready_rx) = std_mpsc::channel::<()>();
+
+    let peer = std::thread::spawn(move || {
+        let socket = StdTcpStream::connect(address).expect("socket");
+        drop(socket2::SockRef::from(&socket).set_recv_buffer_size(64 * 1024));
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+        ws.send(Message::Binary(Bytes::copy_from_slice(&preamble)))
+            .expect("send preamble");
+        ready_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("ready");
+        let _ = ws.read().expect("preamble");
+        let mut saw_ping = false;
+        let mut frames = 0usize;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            match ws.read() {
+                Ok(Message::Ping(_)) => {
+                    saw_ping = true;
+                    break;
+                }
+                Ok(Message::Binary(_)) => {
+                    frames += 1;
+                    // Pace slowly enough to keep the outbox permanently non-empty across multiple
+                    // heartbeat periods while draining well inside `idle_timeout`.
+                    std::thread::sleep(Duration::from_millis(3));
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        assert!(frames > 0, "expected binary backlog frames before Ping");
+        let _stopped = stop_tx.send(());
+        saw_ping
+    });
+
+    let (socket, _) = listener.accept().expect("connected");
+    drop(socket2::SockRef::from(&socket).set_send_buffer_size(SEND_BUFFER_BYTES));
+    socket.set_nonblocking(true).expect("nonblocking");
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let (handle, _) = deadlines.runtime_handle().expect("handle");
+    let (log_tx, _log_rx) = mpsc::unbounded_channel();
+    let (stream_tx, stream_rx) = std_mpsc::channel();
+    handle.spawn(async move {
+        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+        stream_tx
+            .send(Box::new(WsStream {
+                ws,
+                socket,
+                logs: log_tx,
+            }) as Box<dyn FrameStream>)
+            .expect("send ws stream");
+    });
+    let ws_stream = stream_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("ws stream");
+
+    let (tx, _rx) = std_mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_millis(240)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+        .expect("spawn");
+    conn.seat();
+
+    // Pre-load 200 x 8 KiB frames (~1.6 MiB) so the outbox stays permanently non-empty across
+    // multiple heartbeat periods and `ws_write_task` never reaches `Write::Wait`.
+    let chunk = ServerMsg::Compressed(vec![0x11u8; 8 * 1024]);
+    for _ in 0..200 {
+        conn.send(&chunk);
+    }
+    ready_tx.send(()).expect("signal ready");
+    stop_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("peer done");
+    let saw_ping = peer.join().expect("peer joined");
+    assert!(
+        saw_ping,
+        "permanently backlogged WebSocket peer must still receive control Ping heartbeats"
+    );
+    conn.abort();
+    drop(conn);
+    drop(deadlines);
+}
+
+#[cfg(test)]
+#[test]
+fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
+    use crate::server::{
+        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
+        Linger, LingerSwitch, LiveConnections, Terms,
+    };
+    use dotaoss_proto::{ClientMsg, Role, ServerMsg, encode_frame_to_vec};
+    use tokio_tungstenite::tungstenite::client;
+
+    let build_id = [0x44u8; 32];
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let address = listener.local_addr().expect("address");
+    let (flood_tx, flood_rx) = std_mpsc::channel::<()>();
+    let (done_tx, done_rx) = std_mpsc::channel::<()>();
+
+    let peer = std::thread::spawn(move || {
+        let socket = StdTcpStream::connect(address).expect("socket");
+        socket
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .expect("write timeout");
+        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+        ws.send(Message::Binary(Bytes::copy_from_slice(&preamble)))
+            .expect("send preamble");
+        let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "ws-flood", None)).unwrap();
+        ws.send(Message::Binary(Bytes::from(hello)))
+            .expect("send hello");
+        flood_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("flood start");
+        for _ in 0..2048 {
+            if ws
+                .send(Message::Binary(Bytes::from_static(&[0, 0, 0, 0])))
+                .is_err()
+            {
+                break;
+            }
+        }
+        // Hold the socket open so the server must cut off the flooder itself rather than seeing EOF.
+        let _done = done_rx.recv_timeout(Duration::from_secs(5));
+    });
+
+    let (socket, _) = listener.accept().expect("connected");
+    drop(socket2::SockRef::from(&socket).set_send_buffer_size(SEND_BUFFER_BYTES));
+    socket.set_nonblocking(true).expect("nonblocking");
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let (handle, _) = deadlines.runtime_handle().expect("handle");
+    let (log_tx, _log_rx) = mpsc::unbounded_channel();
+    let (stream_tx, stream_rx) = std_mpsc::channel();
+    handle.spawn(async move {
+        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+        stream_tx
+            .send(Box::new(WsStream {
+                ws,
+                socket,
+                logs: log_tx,
+            }) as Box<dyn FrameStream>)
+            .expect("send ws stream");
+    });
+    let ws_stream = stream_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("ws stream");
+
+    let (tx, rx) = std_mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let switch = LingerSwitch::default();
+    let linger = Linger::Held(switch.clone());
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &linger,
+        build_id,
+    };
+    let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+        .expect("spawn");
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello");
+    };
+    conn.send(&ServerMsg::Refused {
+        reason: dotaoss_proto::RejectReason::NotAdmitted,
+    });
+    conn.close();
+    flood_tx.send(()).expect("start flood");
+
+    let event = rx.recv_timeout(Duration::from_secs(2));
+    let _done = done_tx.send(());
+    switch.fire();
+    peer.join().expect("peer joined");
+    let event = event.expect("flooding let-go WS peer must terminate after exceeding drain cap");
+    assert!(
+        matches!(event, NetEvent::Disconnected(PlayerId(1))),
+        "expected Disconnected"
+    );
+    drop(conn);
+    drop(deadlines);
 }

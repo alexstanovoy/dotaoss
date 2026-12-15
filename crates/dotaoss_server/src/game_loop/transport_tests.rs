@@ -793,4 +793,58 @@ mod matches {
             sim_tick(&slow.game)
         );
     }
+
+    #[test]
+    fn seventeen_bad_first_messages_from_one_proxy_ip_do_not_lock_out_joins() {
+        let mut opts = crate::net::tests::realtime(5);
+        opts.players = 2;
+        opts.max_connections = Some(64);
+        let mut host = MemoryHost::new(opts).expect("memory host");
+        let proxy: std::net::IpAddr = "203.0.113.10".parse().expect("proxy ip");
+
+        for _ in 0..17 {
+            let id = host
+                .connect_from(Some(proxy))
+                .expect("proxy source must remain open after breached strangers");
+            // Send a bad 40-byte preamble so the reader immediately breaches and terminates
+            // without MemoryHost::disconnect() cleaning up `parting`.
+            let bad = [0xFFu8; dotaoss_proto::PREAMBLE_LEN];
+            let mut slice = bad.as_slice();
+            let _ = host.input(id, &mut slice);
+            assert!(!host.is_connected(id));
+            assert_eq!(
+                host.parting_count(),
+                0,
+                "breached stranger has no remaining reader and must not leak into parting"
+            );
+        }
+
+        let honest = host
+            .connect_from(Some(proxy))
+            .expect("18th valid join from same reverse-proxy IP must not be locked out");
+        let mut hello =
+            dotaoss_proto::encode_preamble(dotaoss_proto::WIRE_PREAMBLE_MAGIC, BUILD_ID).to_vec();
+        hello.extend_from_slice(
+            &dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(
+                dotaoss_proto::Role::Bot,
+                "honest-behind-proxy",
+                None,
+            ))
+            .expect("encode hello"),
+        );
+        let mut slice = hello.as_slice();
+        while !slice.is_empty() {
+            assert!(host.input(honest, &mut slice));
+        }
+        let mut welcomed = false;
+        while let Some(msg) = host.recv(honest).expect("recv honest") {
+            if matches!(msg, ServerMsg::Welcome { slot: Some(_), .. }) {
+                welcomed = true;
+            }
+        }
+        assert!(
+            welcomed,
+            "honest peer behind shared proxy IP must be welcomed"
+        );
+    }
 }

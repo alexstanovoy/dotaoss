@@ -363,3 +363,83 @@ fn malformed_bytes_drop_offender_alone(wire: Wire) {
     .expect("ready");
     healthy.write_all(&ready).expect("healthy peer still open");
 }
+
+/// P0-1 E2E: a TCP `Link` with `Redial::DEFAULT` stays silent past the server's idle timeout
+/// while its kernel/socket remain up. Server `abort()` must send RST (never FIN ahead of RST)
+/// so `Link::recv` automatically redials with its `Welcome.rejoin` key and reclaims its seat.
+#[test]
+fn tcp_idle_timeout_abort_lets_redial_client_reclaim_seat() {
+    let (listeners, server_addr) = listen(Wire::Tcp);
+    let mut opts = crate::common::server_opts();
+    opts.idle_timeout = Some(Duration::from_millis(250));
+    opts.empty_after = Some(Duration::ZERO);
+    opts.ack_timeout_ticks = 1_000_000;
+    let server = thread::spawn(move || run(listeners, opts));
+
+    let (evicted_tx, evicted_rx) = mpsc::channel::<()>();
+    let (reclaimed_tx, reclaimed_rx) = mpsc::channel::<()>();
+
+    let quiet = thread::spawn(move || {
+        let mut link = Link::open(endpoint(Wire::Tcp, &server_addr.to_string()), WAIT)
+            .expect("open quiet")
+            .with_redial(Redial::DEFAULT);
+        let seated = join(&mut link, "quiet", HERO, None).expect("join quiet");
+        // Advance to tick 1 so the match has started and seat identity persists across disconnect.
+        loop {
+            if let ServerMsg::Tick(rec) = link.recv().expect("recv initial").expect("open") {
+                link.send(&ClientMsg::Ack { tick: rec.tick }).expect("ack");
+                break;
+            }
+        }
+        // Stop reading/sending completely until the server evicts us on idle timeout (`abort`).
+        evicted_rx.recv_timeout(WAIT).expect("server evicted quiet");
+        // Resuming `recv()` must observe ConnectionReset (not clean EOF), auto-redial with
+        // `Welcome.rejoin`, receive a fresh Welcome for the same slot, and continue ticking.
+        let mut rewelcomed = false;
+        loop {
+            match link
+                .recv()
+                .expect("Link with Redial::DEFAULT must recover after TCP abort")
+                .expect("TCP abort must reset, never clean-EOF the Link")
+            {
+                ServerMsg::Welcome { slot, .. } => {
+                    assert_eq!(slot, Some(seated.slot));
+                    rewelcomed = true;
+                    let _sent = reclaimed_tx.send(());
+                }
+                ServerMsg::Tick(rec) if rewelcomed => {
+                    drop(link.send(&ClientMsg::Ack { tick: rec.tick }));
+                    drop(link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave)));
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let mut steady = Link::open(endpoint(Wire::Tcp, &server_addr.to_string()), WAIT)
+        .expect("open steady")
+        .with_redial(Redial::OFF);
+    let _ = join(&mut steady, "steady", HERO, None).expect("join steady");
+    let mut notified_eviction = false;
+    loop {
+        match steady.recv().expect("steady recv") {
+            Some(ServerMsg::ParticipantLeft { slot: Some(_), .. }) if !notified_eviction => {
+                notified_eviction = true;
+                evicted_tx.send(()).expect("notify quiet");
+            }
+            Some(ServerMsg::Tick(rec)) => {
+                steady
+                    .send(&ClientMsg::Ack { tick: rec.tick })
+                    .expect("ack steady");
+            }
+            Some(ServerMsg::MatchOver { .. }) | None => break,
+            Some(_) => {}
+        }
+    }
+    reclaimed_rx
+        .recv_timeout(WAIT)
+        .expect("quiet peer reclaimed seat after TCP abort");
+    quiet.join().expect("quiet thread");
+    assert!(server.join().expect("server thread").is_ok());
+}

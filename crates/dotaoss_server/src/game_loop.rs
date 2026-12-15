@@ -895,10 +895,6 @@ impl MemoryHost {
         };
         if let Some(event) = pipe.link.server.disconnect() {
             self.event(event);
-        } else {
-            // A breach already delivered the terminal event. No separate
-            // reader remains to release this peer's linger reservation.
-            self.server.parting.retain(|conn| conn.id != peer);
         }
     }
 
@@ -1747,7 +1743,6 @@ impl Server {
             return;
         }
         let slot = self.roster.seat_of(id).map(|seat| seat.slot);
-        let stranger = !self.greeted(id);
         let told = self.told.take(id);
         if in_match {
             self.roster.disconnect(id);
@@ -1762,7 +1757,9 @@ impl Server {
         if broken {
             self.lose_conn(id);
         } else {
-            self.let_go(id, stranger);
+            // Both `Disconnected` and `Breached` are the reader's final event, so no reader
+            // remains to later clear `parting`; never park an already-ended stranger there.
+            self.let_go(id, false);
         }
         if let Some(told) = told {
             self.tell_departure(told, slot, in_match);

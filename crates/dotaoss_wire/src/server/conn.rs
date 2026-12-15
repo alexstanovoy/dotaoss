@@ -22,7 +22,7 @@ use tokio::sync::watch;
 
 use super::admission_deadlines::DriverRuntime;
 use super::inbound::{PeerBudget, Refused};
-use super::outbox::{Write, Writer};
+use super::outbox::{SentSignal, Write, Writer};
 use crate::MonoTime;
 use crate::frame::{Decoder, FrameError, payload};
 use crate::server::{
@@ -55,6 +55,8 @@ pub struct Connection {
     pub peer: Option<IpAddr>,
     /// Abort signal for live async tasks; `None` for in-memory connections.
     abort_tx: Option<Arc<watch::Sender<bool>>>,
+    /// Race-free completion signal for match-end `close_and_wait`; `None` for in-memory connections.
+    sent: Option<SentSignal>,
     /// Keeps an owned [`DriverRuntime`] alive while this connection runs.
     _runtime: Option<Arc<DriverRuntime>>,
     outbox: Outbox,
@@ -122,7 +124,6 @@ impl Drop for Hold {
 pub(crate) struct HelloWindow {
     deadline: Option<AdmissionDeadline>,
     hold: Hold,
-    abort_tx: Option<Arc<watch::Sender<bool>>>,
 }
 
 impl HelloWindow {
@@ -131,20 +132,6 @@ impl HelloWindow {
             deadline.cancel();
         }
         self.hold.greeted();
-    }
-}
-
-impl Drop for HelloWindow {
-    fn drop(&mut self) {
-        if self.hold.ungreeted.load(Ordering::Acquire)
-            && let Some(abort_tx) = &self.abort_tx
-        {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "transport tasks may already have exited"
-            )]
-            let _ = abort_tx.send(true);
-        }
     }
 }
 
@@ -192,7 +179,7 @@ impl Connection {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
             })?;
-        let (outbox, outbox_reader) = Outbox::pair(terms.linger);
+        let (outbox, outbox_reader, sent) = Outbox::pair(terms.linger);
         let budget = terms.inbound.peer(terms.idle_timeout);
         let (abort_tx, abort_rx) = watch::channel(false);
         let abort_tx = Arc::new(abort_tx);
@@ -215,7 +202,6 @@ impl Connection {
         let hello = Arc::new(HelloWindow {
             deadline: Some(deadline),
             hold,
-            abort_tx: Some(Arc::clone(&abort_tx)),
         });
         let ticks_sent = Arc::new(AtomicU32::new(0));
         let receiver = Receiver::new(id, terms, opened, &ticks_sent, &budget, outbox.clone());
@@ -236,6 +222,7 @@ impl Connection {
             opened,
             peer,
             abort_tx: Some(abort_tx),
+            sent: Some(sent),
             _runtime: runtime_guard,
             outbox,
             #[cfg(any(test, feature = "test-support"))]
@@ -267,17 +254,17 @@ impl Connection {
         let hello = Arc::new(HelloWindow {
             deadline: None,
             hold: terms.live.hold()?,
-            abort_tx: None,
         });
         let ticks_sent = Arc::new(AtomicU32::new(0));
         let budget = terms.inbound.peer_with_wait(Duration::ZERO);
-        let (outbox, outbox_reader) = Outbox::pair(terms.linger);
+        let (outbox, outbox_reader, _sent) = Outbox::pair(terms.linger);
         let receiver = Receiver::new(id, terms, now, &ticks_sent, &budget, outbox.clone());
         let connection = Self {
             id,
             opened: now,
             peer,
             abort_tx: None,
+            sent: None,
             _runtime: None,
             outbox,
             #[cfg(any(test, feature = "test-support"))]
@@ -405,8 +392,8 @@ impl Connection {
     pub fn close_and_wait(&self) {
         self.budget.close();
         self.outbox.close(Parting::MatchOver);
-        if self.abort_tx.is_some() {
-            self.outbox.wait_sent();
+        if let Some(sent) = &self.sent {
+            sent.wait();
         }
     }
 
@@ -753,6 +740,42 @@ async fn read_tcp_frame(
     Ok(frame)
 }
 
+/// Maximum raw bytes drained after a peer has been let go before cutting off its reader.
+/// Matches 64 queued messages of maximum size, preserving clean EOF delivery for honest peers
+/// while preventing a refused peer from burning the shared I/O thread for the full linger.
+pub(super) const MAX_LET_GO_DRAIN_BYTES: usize = 64 * 1024;
+
+async fn drain_tcp_after_let_go(
+    reader: &mut BufReader<OwnedReadHalf>,
+    mut drained: usize,
+    idle_timeout: Option<Duration>,
+    shut_read: &mut watch::Receiver<bool>,
+    abort_rx: &mut watch::Receiver<bool>,
+) {
+    let mut scratch = [0u8; 4096];
+    while drained <= MAX_LET_GO_DRAIN_BYTES {
+        if *abort_rx.borrow() || *shut_read.borrow() {
+            return;
+        }
+        let has_timeout = idle_timeout.is_some();
+        let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+        tokio::pin!(timeout);
+        let res = tokio::select! {
+            biased;
+            _ = wait_true(shut_read) => return,
+            _ = wait_true(abort_rx) => return,
+            res = reader.read(&mut scratch) => res,
+            _ = &mut timeout, if has_timeout => return,
+        };
+        match res {
+            Ok(0) | Err(_) => return,
+            Ok(n) => {
+                drained = drained.saturating_add(n);
+            }
+        }
+    }
+}
+
 async fn tcp_read_task(
     read_half: OwnedReadHalf,
     events: Sender<NetEvent>,
@@ -782,6 +805,17 @@ async fn tcp_read_task(
             Ok(()) => {
                 let mut listening = true;
                 loop {
+                    if !listening || receiver.budget.is_closed() {
+                        drain_tcp_after_let_go(
+                            &mut reader,
+                            0,
+                            idle_timeout,
+                            &mut shut_read,
+                            &mut abort_rx,
+                        )
+                        .await;
+                        break ReadEnd::Gone;
+                    }
                     let frame = match read_tcp_frame(
                         &mut reader,
                         idle_timeout,
@@ -794,7 +828,15 @@ async fn tcp_read_task(
                         Err(end) => break end,
                     };
                     if !listening || receiver.budget.is_closed() {
-                        continue;
+                        drain_tcp_after_let_go(
+                            &mut reader,
+                            frame.len(),
+                            idle_timeout,
+                            &mut shut_read,
+                            &mut abort_rx,
+                        )
+                        .await;
+                        break ReadEnd::Gone;
                     }
                     match receiver
                         .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
@@ -856,6 +898,9 @@ async fn write_bytes_tcp(
                     }
                     Ok(n) => {
                         written += n;
+                        if let Some(idle) = idle_timeout {
+                            timeout.as_mut().reset(tokio::time::Instant::now() + idle);
+                        }
                     }
                 }
             }
@@ -888,7 +933,7 @@ async fn tcp_write_task(
     )
     .await
     {
-        finish_tcp_write_abort(&write_half, &outbox, &abort_rx, &shut_read_tx);
+        finish_tcp_write_abort(write_half, &outbox, &abort_rx, &shut_read_tx);
         return;
     }
     let mut writer = Writer::new(WallClock::now());
@@ -945,24 +990,28 @@ async fn tcp_write_task(
             Write::Abort => break,
         }
     }
-    finish_tcp_write_abort(&write_half, &outbox, &abort_rx, &shut_read_tx);
+    finish_tcp_write_abort(write_half, &outbox, &abort_rx, &shut_read_tx);
 }
 
 fn finish_tcp_write_abort(
-    write_half: &tokio::net::tcp::OwnedWriteHalf,
+    write_half: tokio::net::tcp::OwnedWriteHalf,
     outbox: &OutboxReader,
     abort_rx: &watch::Receiver<bool>,
     shut_read_tx: &watch::Sender<bool>,
 ) {
-    if (outbox.is_aborted() || *abort_rx.borrow())
-        && let Err(err) =
+    if outbox.is_aborted() || *abort_rx.borrow() {
+        if let Err(err) =
             socket2::SockRef::from(write_half.as_ref()).set_linger(Some(Duration::ZERO))
-        && !matches!(
-            err.kind(),
-            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
-        )
-    {
-        tracing::warn!(error = %err, "set_linger(0) failed during abort");
+            && !matches!(
+                err.kind(),
+                io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
+            )
+        {
+            tracing::warn!(error = %err, "set_linger(0) failed during abort");
+        }
+        // Dropping `OwnedWriteHalf` calls `shutdown(Write)`, emitting a FIN ahead of the RST.
+        // Forgetting it skips `shutdown(Write)` so closing the final half emits a clean RST.
+        write_half.forget();
     }
     #[expect(
         clippy::let_underscore_must_use,
@@ -1319,5 +1368,105 @@ impl FrameStream for ControlledStream {
             let _ = events.send(receiver.end(end));
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{TcpListener, TcpStream as StdTcp};
+    use std::sync::mpsc;
+
+    use super::super::{DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, STRANGER_CLOSE_GRACE};
+    use super::*;
+
+    fn test_socket_pair() -> (StdTcp, StdTcp) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let client = StdTcp::connect(listener.local_addr().expect("address")).expect("connect");
+        (client, listener.accept().expect("accept").0)
+    }
+
+    #[test]
+    fn unwelcomed_peers_are_cut_off_even_when_the_simulation_is_not_reading() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime");
+        runtime.block_on(async {
+            let (events, incoming) = mpsc::channel();
+            let deadlines = AdmissionDeadlines::from_handle(tokio::runtime::Handle::current());
+            let inbound = crate::server::InboundBudget::default();
+            let world_tick = Arc::new(AtomicU32::new(0));
+            let live = LiveConnections::default();
+            let terms = Terms {
+                events: &events,
+                inbound: &inbound,
+                idle_timeout: None,
+                messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+                world_tick: &world_tick,
+                live: &live,
+                linger: &Linger::SERVED,
+                build_id: crate::test_config().build_id,
+            };
+            let id = PlayerId(1);
+            let (_client, socket) = test_socket_pair();
+            let conn = Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE)
+                .expect("spawn");
+            let cutoff = HELLO_DEADLINE + STRANGER_CLOSE_GRACE;
+
+            // Let the spawned deadline task register its `tokio::time::sleep(cutoff)` at t=0
+            // before advancing the paused clock.
+            tokio::task::yield_now().await;
+
+            // Tokio's timer wheel has millisecond granularity; verify the cutoff does not fire
+            // early, then fires immediately once `HELLO_DEADLINE + STRANGER_CLOSE_GRACE` elapses.
+            tokio::time::advance(cutoff - Duration::from_millis(1)).await;
+            tokio::task::yield_now().await;
+            assert!(
+                incoming.try_recv().is_err(),
+                "peer must not be cut off before HELLO_DEADLINE + STRANGER_CLOSE_GRACE"
+            );
+            assert_eq!(live.count(), 1);
+
+            tokio::time::advance(Duration::from_millis(2)).await;
+            let mut disconnected = false;
+            for _ in 0..32 {
+                if let Ok(NetEvent::Disconnected(player)) = incoming.try_recv() {
+                    assert_eq!(player, id);
+                    disconnected = true;
+                }
+                if disconnected && live.count() == 0 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert!(disconnected, "hard cutoff must report Disconnected");
+            assert_eq!(
+                live.count(),
+                0,
+                "hard cutoff must terminate both transport tasks and release the live reservation"
+            );
+            drop(conn);
+        });
+    }
+
+    #[test]
+    fn the_ungreeted_thread_cap_applies_until_hello_or_both_threads_finish() {
+        let live = LiveConnections::default();
+        let held: Vec<_> = (0..MAX_UNGREETED)
+            .map(|_| live.hold().expect("within ungreeted cap"))
+            .collect();
+        assert!(matches!(
+            live.hold(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+        held[0].greeted();
+        let replacement = live
+            .hold()
+            .expect("the welcomed connection freed its reservation");
+        assert!(live.hold().is_err());
+        drop(replacement);
+        assert!(live.hold().is_ok());
     }
 }

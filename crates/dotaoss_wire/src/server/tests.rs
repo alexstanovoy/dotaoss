@@ -697,6 +697,266 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
 }
 
 #[test]
+fn tcp_abort_sends_connection_reset_not_eof() {
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpStream;
+
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    Listeners::from(tcp)
+        .start_with_deadlines(&tx, deadlines.clone())
+        .expect("listeners start");
+
+    let mut client = TcpStream::connect(addr).expect("connect");
+    client.set_nodelay(true).expect("nodelay");
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    client
+        .write_all(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            build_id,
+        ))
+        .expect("preamble");
+    client
+        .write_all(
+            &dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "rst-peer", None))
+                .expect("hello"),
+        )
+        .expect("write hello");
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello");
+    };
+    conn.seat();
+
+    // Drain the server preamble so the client is synchronized with the live connection.
+    let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+    client.read_exact(&mut preamble).expect("server preamble");
+
+    // Abort must reset the socket (SO_LINGER=0 without a prior FIN), so reads fail with
+    // ConnectionReset rather than returning clean EOF Ok(0).
+    conn.abort();
+    let mut buf = [0u8; 64];
+    let err = loop {
+        match client.read(&mut buf) {
+            Ok(0) => panic!("TCP abort sent clean EOF (FIN) instead of RST"),
+            Ok(_) => continue,
+            Err(err) => break err,
+        }
+    };
+    assert_eq!(
+        err.kind(),
+        ErrorKind::ConnectionReset,
+        "expected ConnectionReset after abort, got {err:?}"
+    );
+    drop(conn);
+    drop(deadlines);
+}
+
+#[test]
+fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let switch = LingerSwitch::default();
+    let linger = Linger::Held(switch.clone());
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    Listeners::from(tcp)
+        .start_with_deadlines(&tx, deadlines.clone())
+        .expect("listeners start");
+
+    let mut client = TcpStream::connect(addr).expect("connect");
+    client
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .expect("write timeout");
+    client
+        .write_all(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            build_id,
+        ))
+        .expect("preamble");
+    client
+        .write_all(
+            &dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "flooder", None))
+                .expect("hello"),
+        )
+        .expect("hello");
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &linger,
+        build_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello");
+    };
+    // Refuse and let go while linger is held indefinitely — the reader must still cut off a
+    // peer flooding 4-byte zero-length frames once the raw drain cap (64 KiB) is exceeded.
+    conn.send(&ServerMsg::Refused {
+        reason: dotaoss_proto::RejectReason::NotAdmitted,
+    });
+    conn.close();
+
+    let flood = vec![0u8; 96 * 1024];
+    drop(client.write_all(&flood));
+
+    let event = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("flooding let-go TCP peer must terminate instead of burning the I/O thread");
+    assert!(
+        matches!(event, NetEvent::Disconnected(PlayerId(1))),
+        "expected Disconnected after exceeding drain cap"
+    );
+    switch.fire();
+    drop(conn);
+    drop(deadlines);
+}
+
+#[test]
+fn slow_but_steady_tcp_reader_survives_write_longer_than_idle_timeout() {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    Listeners::from(tcp)
+        .start_with_deadlines(&tx, deadlines.clone())
+        .expect("listeners start");
+
+    let mut client = TcpStream::connect(addr).expect("connect");
+    // Bound client receive buffer at 64 KiB (>= 2x server SEND_BUFFER_BYTES so loopback skbs
+    // are accepted cleanly while a 2 MiB write still experiences steady backpressure).
+    drop(socket2::SockRef::from(&client).set_recv_buffer_size(64 * 1024));
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("read timeout");
+    client
+        .write_all(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            build_id,
+        ))
+        .expect("preamble");
+    client
+        .write_all(
+            &dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "slow-peer", None))
+                .expect("hello"),
+        )
+        .expect("hello");
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_millis(200)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello");
+    };
+    conn.seat();
+
+    // Push a single large frame (~1.5 MiB) followed by clean close.
+    // The client drains 16 KiB every 8 ms (~768 ms total >> 200 ms idle timeout) while sending
+    // periodic Pongs so read-side idle stays healthy and write-side progress must reset timeout.
+    let big_msg = ServerMsg::Compressed(vec![0x5Au8; 1536 * 1024]);
+    let expected_frame = dotaoss_proto::encode_frame_to_vec(&big_msg).expect("encode big");
+    conn.send(&big_msg);
+    conn.close();
+
+    let pong = dotaoss_proto::encode_frame_to_vec(&ClientMsg::Pong).expect("pong");
+    let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+    client.read_exact(&mut preamble).expect("server preamble");
+    let mut received = Vec::with_capacity(expected_frame.len());
+    let mut buf = [0u8; 16 * 1024];
+    let mut steps = 0usize;
+    loop {
+        match client.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                received.extend_from_slice(&buf[..n]);
+                steps += 1;
+                if steps.is_multiple_of(4) {
+                    drop(client.write_all(&pong));
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            Err(err) => panic!(
+                "slow-but-steady reader aborted after {} / {} bytes: {err:?}",
+                received.len(),
+                expected_frame.len()
+            ),
+        }
+    }
+    assert!(
+        received.len() >= expected_frame.len(),
+        "truncated frame: got {} bytes, expected at least {}",
+        received.len(),
+        expected_frame.len()
+    );
+    drop(conn);
+    drop(deadlines);
+}
+
+#[test]
 fn server_transport_has_zero_std_mutex_condvar_or_per_connection_threads() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server");
     let test_files = ["tests.rs", "inbound_tests.rs", "pending_tests.rs"];
