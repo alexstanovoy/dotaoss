@@ -334,3 +334,130 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
         .by_ability(Ab::LIFE_DRAIN)
         .assert_gt(60);
 }
+
+#[test]
+fn pugna_nether_ward_zaps_spell_mana_but_not_item_mana() {
+    // R1 Nether Ward zaps an enemy hero spending mana on a spell within 1400u for
+    // base 50 + 1.0 x mana spent (Magical). L6 Sven (27.94% MR): Warcry (45 mana) -> 95 * 0.7206 = 68.5.
+    // Spending 75 mana on an item (Shiva's Guard) does not trigger the ward.
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(6)
+            .skills(&[(Ab::NETHER_WARD, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(6)
+            .east(600)
+            .skills(&[(Ab::WARCRY, 1)])
+            .item(ItemId::HEART)
+            .item("item_shivas_guard"),
+    ])
+    .passive()
+    .build();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_east(150))
+        .until_cast();
+    s.advance(300.ms());
+
+    let m_spell = s.checkpoint();
+    s.hero(foe).cast(Ab::WARCRY).until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(m_spell, foe)
+        .by_ability(Ab::NETHER_WARD)
+        .assert_eq(69);
+
+    let m_item = s.checkpoint();
+    s.hero(foe).use_item("item_shivas_guard").until_cast();
+    s.advance(300.ms());
+    s.observe(foe)
+        .item("item_shivas_guard")
+        .cooldown
+        .assert_in(Interval::data(
+            "Shiva's Guard was used (27s cooldown)",
+            26500.ms()..=27.s(),
+        ));
+    s.observe_damage_since(m_item, foe)
+        .by_ability(Ab::NETHER_WARD)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Life Drain's 0.25s tick_rate is rounded to 8 server ticks (0.267s) and paid 40 raw a tick, so a 10s R1 drain lands 37 ticks instead of Dota's 40 (pugna.rs life_drain_begins / tick_life_drain)"]
+fn pugna_life_drain_r1_ticks_every_quarter_second_for_40_ticks() {
+    // Live Dota 7029: R1 Life Drain (150/s, tick_rate 0.25s, 10s) on L1 Sven (27% MR) reports one hit of 28 a
+    // tick: nothing at +0.15s, 28 at +0.4s, 40 ticks = 1120 by +10.1s, and Sven falls 1400 -> 313.
+    // dotaoss ticks every 0.267s for 150 * 8 / 30 = 40 raw (30 a tick): 30, then 37 ticks = 1110 and 351 HP.
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(6)
+            .skills(&[(Ab::LIFE_DRAIN, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(450)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster")
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(foe, 1400);
+    let m = s.checkpoint();
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    // Control (both engines): the first tick comes after 0.25s.
+    s.advance(150.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_eq(0);
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+
+    s.advance(250.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_eq(28);
+    s.advance(9700.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_eq(1120);
+    s.observe(foe).hp.assert_in(Interval::data(
+        "1400 - 1120 + 3x Vitality Booster Sven regen (312..313 on live Dota 7029)",
+        312..=313,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: ally Life Drain ends once Pugna reaches 1 HP (pugna.rs transfer_life_drain returns false below above_last_point); live Dota 7029 keeps healing the ally while the self-damage cannot kill Pugna"]
+fn pugna_ally_life_drain_keeps_healing_while_pugna_sits_at_one_hp() {
+    // R1 Life Drain on a damaged ally heals 37.5 a tick and costs Pugna the same as Magical self-damage that
+    // cannot kill him. From 60 HP Pugna reaches 1 HP within the first second.
+    // Live Dota 7029: Pugna stays at 1 HP and the ally keeps healing (+307 by +2.1s: 8 ticks + regen).
+    // dotaoss ends the drain at 1 HP: the ally gets +124 and then only regen (+127), Pugna regenerates to 5.
+    let (mut s, [pugna, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(6)
+            .skills(&[(Ab::LIFE_DRAIN, 1)]),
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .offset(0, -240)
+            .item("item_vitality_booster")
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LION).level(1).east(1500),
+    ])
+    .passive()
+    .build();
+
+    s.set_hp(ally, 200);
+    s.set_hp(pugna, 60);
+    let a0 = s.observe(ally).hp;
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ally).until_cast();
+    s.advance(1100.ms());
+    // Control (both engines): the self-damage leaves Pugna alive at 1 HP.
+    s.observe(pugna).alive.assert_true();
+    s.observe(pugna).hp.assert_eq(1);
+
+    // Live Dota 7029: still draining a second later.
+    s.advance(1.s());
+    s.observe(pugna).hp.assert_eq(1);
+    (s.observe(ally).hp - a0).assert_eq(307);
+}
