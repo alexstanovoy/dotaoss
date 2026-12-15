@@ -288,7 +288,10 @@ pub fn cached_front<E>(
         &other_lines,
     )
     .get(viewer, team, lane);
-    let (_, line) = other_lines.pop().expect("the queried lane was appended");
+    let line = other_lines
+        .pop()
+        .map(|(_, line)| line)
+        .unwrap_or_default();
 
     Ok(Front {
         amount: value,

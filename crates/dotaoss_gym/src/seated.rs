@@ -373,7 +373,7 @@ impl Controller {
                 .ok_or(GymError::Config("missing controlled seat"))?;
         }
         let turn = Turn {
-            tick,
+            tick: dotaoss_proto::Tick::new(tick),
             sessions: &controlled[..count],
             rng: &mut self.rng,
         };

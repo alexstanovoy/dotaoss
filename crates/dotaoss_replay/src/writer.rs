@@ -262,6 +262,26 @@ impl ReplayWriter {
         Self::with_output(replay, max_bytes, meta, trailer, true, true, profiles)
     }
 
+    /// Starts a compressed `.drp` replay on an already-opened file (for example, a temporary file
+    /// created before an atomic rename into place).
+    pub fn from_file(
+        file: File,
+        max_bytes: Option<u64>,
+        trailer: bool,
+        keyframes: bool,
+    ) -> std::io::Result<Self> {
+        let output = Output::File(BufWriter::with_capacity(64 * 1024, file));
+        Self::with_output(
+            Some(output),
+            max_bytes,
+            None,
+            trailer,
+            trailer,
+            keyframes,
+            None,
+        )
+    }
+
     /// Starts a compressed replay (and, when `trailer` is true, a standalone metadata sidecar) in
     /// memory, keeping 30-second seek keyframes intact. When `trailer` is false, metadata
     /// recording is skipped (no embedded trailer and `ReplayBuffers::meta` is empty).

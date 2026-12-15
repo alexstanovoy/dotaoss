@@ -11,7 +11,7 @@ fn decide(bot: &mut dyn Bot, session: &BotSession) -> Vec<IssuedOrder> {
     let mut out = Commands::for_seats(bot.seats()).unwrap();
     bot.think(
         Turn {
-            tick: session.current().unwrap().tick,
+            tick: session.current().unwrap().tick(),
             sessions: &[session],
             rng: &mut BotRng::new(123),
         },
@@ -103,7 +103,7 @@ fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
             let mut out = Commands::for_seats(&slots).unwrap();
             bot.think(
                 Turn {
-                    tick: controlled[0].current().unwrap().tick,
+                    tick: controlled[0].current().unwrap().tick(),
                     sessions: &controlled,
                     rng: &mut rng,
                 },

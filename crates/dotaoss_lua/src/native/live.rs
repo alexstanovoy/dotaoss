@@ -23,11 +23,11 @@ pub fn play_team<T: Transport>(
     play_team_recorded(connections, worker, None)
 }
 
-/// Optionally records the first seat's already-filtered stream in the existing replay framing.
+/// Optionally records the first seat's already-filtered stream as a compressed `.drp` replay.
 pub fn play_team_recorded<T: Transport>(
     connections: Vec<(T, Seated)>,
     worker: &mut NativeTeam,
-    recording: Option<&mut dyn io::Write>,
+    recording: Option<&mut dotaoss_bot::play::ReplayWriter>,
 ) -> io::Result<TeamOutcome> {
     super::validate_seat_slots(
         &connections,

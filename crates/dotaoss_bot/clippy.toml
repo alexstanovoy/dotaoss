@@ -1,5 +1,8 @@
 # Bot decisions and observations are pure functions of session state and injected time:
 # no hash iteration order, no wall clock.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a BTreeMap, sorted Vec or array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a BTreeSet, sorted Vec or bit set" },

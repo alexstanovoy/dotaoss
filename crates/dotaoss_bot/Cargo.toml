@@ -12,12 +12,13 @@ categories.workspace = true
 
 [features]
 default = []
-play = ["dotaoss_client/transport"]
+play = ["dotaoss_client/transport", "dep:dotaoss_replay", "dotaoss_replay/writer"]
 
 [dependencies]
 dotaoss_client.workspace = true
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
+dotaoss_replay = { workspace = true, optional = true }
 rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]

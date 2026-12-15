@@ -21,6 +21,15 @@
 //! }
 //! ```
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
 
 mod ability_read;
 pub mod bot_actions;
@@ -56,9 +65,9 @@ pub use reservations::{
 };
 pub use session::*;
 
-use dotaoss_client::IssuedOrder;
+use dotaoss_client::{IssuedOrder, Lobby};
 use dotaoss_proto::{
-    Line, SlotId,
+    Line, SlotId, Tick,
     limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},
 };
 use rand_chacha::{
@@ -70,12 +79,23 @@ use std::{error::Error, fmt, num::NonZeroU64};
 /// A controller owns the same nonempty, ascending list of seats throughout a match.
 pub trait Bot {
     fn seats(&self) -> &[SlotId];
+    fn draft(&mut self, turn: DraftTurn<'_>, out: &mut Commands) -> Result<(), BotError> {
+        let _ = (turn, out);
+        Ok(())
+    }
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError>;
+}
+
+/// Lobby state observed during hero selection / draft before the first match tick.
+pub struct DraftTurn<'a> {
+    pub tick: Tick,
+    pub lobby: &'a Lobby,
+    pub rng: &'a mut BotRng,
 }
 
 /// The runner supplies only the controller's seats, in the order returned by [`Bot::seats`].
 pub struct Turn<'a> {
-    pub tick: u32,
+    pub tick: Tick,
     pub sessions: &'a [&'a BotSession],
     pub rng: &'a mut BotRng,
 }
@@ -103,7 +123,8 @@ impl BotRng {
                 return draw % bound;
             }
         }
-        unreachable!("128 consecutive rejected ChaCha draws")
+        // Fallback probability is < 2^-128; preserve total non-panicking progress.
+        self.next_u64() % bound
     }
 }
 
@@ -231,8 +252,8 @@ impl<'a> Turn<'a> {
             return Err(invalid());
         }
         if self.sessions.iter().any(|session| {
-            session.current().map(|view| view.tick) != Some(self.tick)
-                || session.last_event_tick() != Some(self.tick)
+            session.current().map(|view| view.tick()) != Some(self.tick)
+                || session.last_event_tick() != Some(self.tick.index())
         }) {
             return Err(BotError::new(memory::MemoryError("incomplete bot turn")));
         }

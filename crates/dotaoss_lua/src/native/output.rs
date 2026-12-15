@@ -32,8 +32,17 @@ impl AtomicOutput {
             file: Some(BufWriter::new(file)),
         })
     }
+    pub fn take_file(&mut self) -> io::Result<File> {
+        let writer = self
+            .file
+            .take()
+            .ok_or_else(|| io::Error::other("atomic output file already taken"))?;
+        writer.into_inner().map_err(io::IntoInnerError::into_error)
+    }
     pub fn commit(mut self) -> io::Result<()> {
-        self.file.as_mut().expect("open output").flush()?;
+        if let Some(file) = self.file.as_mut() {
+            file.flush()?;
+        }
         drop(self.file.take());
         std::fs::rename(&self.temporary, &self.destination)
     }

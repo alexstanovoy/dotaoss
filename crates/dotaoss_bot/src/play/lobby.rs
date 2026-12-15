@@ -394,7 +394,9 @@ impl<'a> LiveDraft<'a> {
         map: MapId,
         rules: dotaoss_proto::RulePreset,
     ) -> io::Result<Proposals> {
-        let policy = self.policy.as_mut().expect("checked for a draft policy");
+        let Some(policy) = self.policy.as_mut() else {
+            return Err(io::Error::other("missing draft policy"));
+        };
         let outcome = policy.propose(
             map,
             rules,
@@ -429,8 +431,7 @@ impl<'a> LiveDraft<'a> {
             .seats
             .iter()
             .find(|seat| seat.slot == slot)
-            .expect("validated slot")
-            .hero;
+            .map(|seat| seat.hero);
         proposals
             .iter()
             .find(|seat| seat.slot == slot && self.available(lobby, slot, seat.hero))
@@ -438,7 +439,7 @@ impl<'a> LiveDraft<'a> {
             .or_else(|| {
                 fallback
                     .then(|| {
-                        crate::draft::fallback(Some(preferred), &lobby.heroes)
+                        crate::draft::fallback(preferred, &lobby.heroes)
                             .find(|&hero| self.available(lobby, slot, hero))
                     })
                     .flatten()

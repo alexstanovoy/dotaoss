@@ -1,6 +1,7 @@
 //! Joined-seat driver for one team. Only this feature performs wire I/O.
 pub mod lobby;
 mod seat;
+pub use dotaoss_replay::writer::ReplayWriter;
 pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
 #[cfg(not(target_arch = "wasm32"))]
 pub use seat::{play_at, play_link};
@@ -9,7 +10,7 @@ use crate::{
     orders::{Delivery, delivery},
 };
 use dotaoss_client::{IssuedOrder, Seated, Transport};
-use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target};
+use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target, Tick};
 use std::io;
 
 #[derive(Debug, Default)]
@@ -32,13 +33,17 @@ pub fn play<T: Transport>(
     seed: u64,
 ) -> io::Result<Played> {
     let mut rng = BotRng::new(seed);
-    let mut expected = None;
+    let mut expected: Option<Tick> = None;
     drive(connections, &[], None, |sessions, commands| {
-        let tick = sessions[0].current().expect("completed tick").tick;
+        let tick = sessions
+            .first()
+            .and_then(|session| session.current())
+            .ok_or_else(|| io::Error::other("missing bot snapshot"))?
+            .tick();
         if expected.is_some_and(|next| next != tick) {
             return Err(io::Error::other("repeated or missing bot turn"));
         }
-        expected = tick.checked_add(1);
+        expected = tick.after(dotaoss_proto::Ticks::new(1));
         let turn = Turn {
             tick,
             sessions,
@@ -58,7 +63,7 @@ pub fn play<T: Transport>(
 pub fn drive<T: Transport>(
     connections: Vec<(T, Seated)>,
     draft_frames: &[ServerMsg],
-    recording: Option<&mut dyn io::Write>,
+    mut recording: Option<&mut ReplayWriter>,
     mut decide: impl FnMut(&[&BotSession], &mut Commands) -> io::Result<bool>,
 ) -> io::Result<Played> {
     if connections.is_empty() || connections.len() > dotaoss_proto::limits::MAX_SEATS / 2 {
@@ -67,11 +72,9 @@ pub fn drive<T: Transport>(
     let mut seats: Vec<_> = connections.iter().map(|(_, seat)| seat.slot).collect();
     seats.sort_unstable();
     let mut commands = Commands::for_seats(&seats).map_err(io::Error::other)?;
-    let mut recording = recording.map(Recording::new);
-    if let Some(writer) = recording.as_mut() {
-        writer.write_preamble()?;
+    if let Some(writer) = recording.as_deref_mut() {
         for frame in draft_frames {
-            writer.record(&dotaoss_proto::ReplayRecord::Msg(frame.clone()))?;
+            record_msg(writer, frame)?;
         }
     }
     let mut connections: Vec<_> = connections
@@ -89,9 +92,9 @@ pub fn drive<T: Transport>(
         for (index, connection) in connections.iter_mut().enumerate() {
             if connection.outcome.is_none() {
                 let aborted = if index == 0 {
-                    collect_tick(connection, &mut recording)?
+                    collect_tick(connection, recording.as_deref_mut())?
                 } else {
-                    collect_tick(connection, &mut None)?
+                    collect_tick(connection, None)?
                 };
                 if let Some(reason) = aborted {
                     result.aborted = Some(reason);
@@ -105,8 +108,12 @@ pub fn drive<T: Transport>(
         {
             result.outcomes = connections
                 .into_iter()
-                .map(|connection| connection.outcome.expect("all seats ended"))
-                .collect();
+                .map(|connection| {
+                    connection
+                        .outcome
+                        .ok_or_else(|| io::Error::other("missing seat outcome"))
+                })
+                .collect::<io::Result<Vec<_>>>()?;
             return Ok(result);
         }
         if connections
@@ -173,13 +180,18 @@ fn send_turn<T: Transport>(
     result: &mut Played,
     retired: bool,
 ) -> io::Result<()> {
-    let session = connection.stream.session_mut().expect("a complete tick");
+    let session = connection
+        .stream
+        .session_mut()
+        .ok_or_else(|| io::Error::other("tick without a session"))?;
     let mut refused = if retired {
         stand(&mut connection.transport, session, result)?
     } else {
         0
     };
-    let slot = session.slot().expect("joined seat");
+    let slot = session
+        .slot()
+        .ok_or_else(|| io::Error::other("unseated bot session"))?;
     let mut unsent = 0;
     for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
         connection.transport.send(&ClientMsg::Say(line.clone()))?;
@@ -224,15 +236,15 @@ fn send_turn<T: Transport>(
 
 fn collect_tick<T: Transport>(
     connection: &mut Connection<T>,
-    recording: &mut Option<Recording<'_>>,
+    mut recording: Option<&mut ReplayWriter>,
 ) -> io::Result<Option<AbortReason>> {
     let next = connection.stream.receive(
         &mut connection.transport,
         &mut (),
         PauseResponse::Wait,
         |message| {
-            if let Some(writer) = recording.as_mut() {
-                writer.record(&dotaoss_proto::ReplayRecord::Msg(message.clone()))?;
+            if let Some(writer) = recording.as_deref_mut() {
+                record_msg(writer, message)?;
             }
             Ok(())
         },
@@ -290,91 +302,43 @@ fn stand(
     Ok(refused)
 }
 
-const MAX_RECORDING_BYTES: u64 = 1 << 30;
-const MAX_RECORDING_FRAMES: u64 = 1 << 20;
-struct Recording<'a> {
-    writer: &'a mut dyn io::Write,
-    bytes: u64,
-    frames: u64,
-    max_bytes: u64,
-    max_frames: u64,
+fn record_msg(writer: &mut ReplayWriter, msg: &ServerMsg) -> io::Result<()> {
+    writer.record(&dotaoss_proto::ReplayRecord::Msg(msg.clone()));
+    if writer.is_truncated() {
+        return Err(io::Error::other(
+            "recording cap reached or write failed; recording was not published",
+        ));
+    }
+    Ok(())
 }
-impl<'a> Recording<'a> {
-    fn new(writer: &'a mut dyn io::Write) -> Self {
-        Self {
-            writer,
-            bytes: 0,
-            frames: 0,
-            max_bytes: MAX_RECORDING_BYTES,
-            max_frames: MAX_RECORDING_FRAMES,
-        }
-    }
-    fn write_preamble(&mut self) -> io::Result<()> {
-        let preamble = dotaoss_proto::encode_preamble(
-            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
-            dotaoss_core::BUILD_ID,
-        );
-        let bytes = self
-            .bytes
-            .checked_add(preamble.len() as u64)
-            .filter(|&bytes| bytes <= self.max_bytes)
-            .ok_or_else(|| {
-                io::Error::other("recording byte cap reached; recording was not published")
-            })?;
-        self.writer.write_all(&preamble)?;
-        self.bytes = bytes;
-        Ok(())
-    }
-    fn record(&mut self, record: &dotaoss_proto::ReplayRecord) -> io::Result<()> {
-        if self.frames >= self.max_frames {
-            return Err(io::Error::other(
-                "recording frame cap reached; recording was not published",
-            ));
-        }
-        let frame = dotaoss_proto::encode_frame_to_vec(record).map_err(io::Error::other)?;
-        let bytes = self
-            .bytes
-            .checked_add(frame.len() as u64)
-            .filter(|&bytes| bytes <= self.max_bytes)
-            .ok_or_else(|| {
-                io::Error::other("recording byte cap reached; recording was not published")
-            })?;
-        self.writer.write_all(&frame)?;
-        self.bytes = bytes;
-        self.frames += 1;
-        Ok(())
-    }
-}
+
 #[cfg(test)]
 mod recording_tests {
     use super::*;
     #[test]
-    fn recording_limits_stop_before_writing_an_excess_frame_or_byte() {
-        let record = dotaoss_proto::ReplayRecord::Msg(ServerMsg::Ping);
-        for byte_cap in [false, true] {
-            let mut bytes = Vec::new();
-            let size = {
-                let mut writer = Recording::new(&mut bytes);
-                if byte_cap {
-                    writer.max_bytes =
-                        dotaoss_proto::encode_frame_to_vec(&record).unwrap().len() as u64;
-                } else {
-                    writer.max_frames = 1;
-                }
-                writer.record(&record).unwrap();
-                let size = writer.bytes;
-                let error = writer.record(&record).unwrap_err();
-                assert!(error.to_string().contains(if byte_cap {
-                    "byte cap"
-                } else {
-                    "frame cap"
-                }));
-                assert_eq!(writer.frames, 1);
-                assert_eq!(writer.bytes, size);
-                size
-            };
-            assert_eq!(bytes.len() as u64, size);
+    fn recording_uses_replay_writer_and_surfaces_cap_truncation() {
+        let mut writer = ReplayWriter::buffered_with_keyframes(None, false, false).unwrap();
+        record_msg(&mut writer, &ServerMsg::Ping).unwrap();
+        let (stats, buffers) = writer.finish_buffered();
+        assert!(!stats.truncated);
+        let replay = buffers.expect("buffered replay").replay;
+        let expected_preamble = dotaoss_proto::encode_preamble(
+            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        );
+        assert!(replay.starts_with(&expected_preamble));
+
+        let mut capped = ReplayWriter::buffered_with_keyframes(Some(48), false, false).unwrap();
+        let mut hit_cap = None;
+        for _ in 0..32 {
+            if let Err(err) = record_msg(&mut capped, &ServerMsg::Ping) {
+                hit_cap = Some(err);
+                break;
+            }
         }
+        let err = hit_cap.expect("small byte cap should surface as an error");
+        assert!(err.to_string().contains("recording cap"));
+        assert!(capped.finish());
     }
 
     #[test]

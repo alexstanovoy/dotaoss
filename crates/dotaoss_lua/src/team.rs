@@ -295,7 +295,7 @@ impl dotaoss_bot::Bot for LuaTeam {
         let session = turn.validate(&self.slots, out)?;
         if self
             .last_tick
-            .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick))
+            .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick.index()))
         {
             return Err(BotError::new(dotaoss_bot::memory::MemoryError(
                 "repeated or missing bot turn",
