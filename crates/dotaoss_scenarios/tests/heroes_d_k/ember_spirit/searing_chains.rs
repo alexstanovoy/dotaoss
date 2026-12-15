@@ -164,7 +164,7 @@ fn searing_chains_hits_bkb_target_for_reduced_damage_without_rooting() {
     .passive()
     .build();
 
-    // In-test control: non-BKB Pudge is rooted and takes full R4 Magical DoT (5..6 ticks * 50 * 0.73 = ~183..219).
+    // In-test control: non-BKB Pudge is rooted and takes all 5 R4 ticks (2.75s, 0.5s tick, 100 dps).
     let m_ctrl = s.checkpoint();
     s.hero(ember).cast(Ab::SEARING_CHAINS).until_cast();
     s.advance(100.ms());
@@ -172,12 +172,9 @@ fn searing_chains_hits_bkb_target_for_reduced_damage_without_rooting() {
     s.advance(3.2.s());
     s.observe_damage_since(m_ctrl, pudge)
         .by_ability(Ab::SEARING_CHAINS)
-        .assert_in(Interval::data(
-            "Control: non-BKB Pudge takes full R4 Searing Chains dmg",
-            170..=240,
-        ));
+        .assert_eq(5 * 37); // 5 ticks of 50 raw * 0.74 (L1 Pudge 26% MR)
 
-    // Under BKB (60% bonus MR): Pudge is NOT rooted, yet still selected and takes ~40% of normal Magical DoT (~73..95)!
+    // Under BKB (60% bonus MR): Pudge is NOT rooted, yet still selected and takes 40% of each tick.
     s.hero(ember).refresh_hero(true, true);
     s.hero(pudge)
         .refresh_hero(true, true)
@@ -191,8 +188,5 @@ fn searing_chains_hits_bkb_target_for_reduced_damage_without_rooting() {
     s.advance(3.2.s());
     s.observe_damage_since(m_bkb, pudge)
         .by_ability(Ab::SEARING_CHAINS)
-        .assert_in(Interval::data(
-            "BKB Pudge selected by Searing Chains for 60%-reduced Magical dmg (~73..105)",
-            65..=115,
-        ));
+        .assert_eq(5 * 15); // 5 ticks of round(50 raw * 0.74 * 0.40 BKB) = 15
 }

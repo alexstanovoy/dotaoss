@@ -3,7 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
-use super::{ember_passive_vs_sven, sven_l1_magic};
+use super::ember_passive_vs_sven;
 
 #[test]
 fn flame_guard_rank_sweep_mana_cd_burn_dps_duration_and_barrier_absorption() {
@@ -16,7 +16,6 @@ fn flame_guard_rank_sweep_mana_cd_burn_dps_duration_and_barrier_absorption() {
         s.hero(sven).item(ItemId::HEART);
         s.advance(100.ms());
 
-        let m = s.checkpoint();
         s.hero(ember).cast(Ab::FLAME_GUARD).until_cast();
         s.observe(ember).mana.assert_in(Interval::data(
             "Flame Guard mana cost + regen",
@@ -28,17 +27,15 @@ fn flame_guard_rank_sweep_mana_cd_burn_dps_duration_and_barrier_absorption() {
             .assert_in(Interval::data("Flame Guard 32s CD", 30.s()..=32.s()));
         s.observe(ember).has_effect(Ef::FLAME_GUARD).assert_true();
 
-        // 2.0s burn timeline (Sven at 350u is outside 200u Immolation, inside 500u Flame Guard!):
-        // Allow 1-2 tick aura-init phase variance (8..10 ticks over 2.0s)!
-        let lo = sven_l1_magic(dps * 8 / 5) - 3;
-        let hi = sven_l1_magic(dps * 2) + 8;
-        s.advance(2.s());
-        s.observe_damage_since(m, sven)
+        // Steady-state burn (Sven at 350u is outside 200u Immolation, inside 500u Flame Guard):
+        // the window (1.1s, 2.1s] holds exactly 5 ticks of round(dps * 0.2 * 0.75) on L1 Sven in both
+        // engines. The first tick's delay is pinned by `flame_guard_first_burn_tick_waits_for_aura_pickup`.
+        s.advance(1.1.s());
+        let m_steady = s.checkpoint();
+        s.advance(1.s());
+        s.observe_damage_since(m_steady, sven)
             .by_ability(Ab::FLAME_GUARD)
-            .assert_in(Interval::data(
-                "Flame Guard 2.0s Magical burn on L1 Sven",
-                lo..=hi,
-            ));
+            .assert_eq(5 * ((dps * 15 + 50) / 100));
     }
 
     // 70% post-MR barrier absorption + barrier break on heavy Magical burst + Basic Dispel removes Flame Guard!
@@ -211,4 +208,41 @@ fn flame_guard_recast_refreshes_barrier_and_mid_buff_level_up_scales_dps() {
             "Mid-buff Flame Guard R1->R4 dynamically scales to R4 50 DPS (~72..80 over 1.9s vs R1 ~29)",
             62..=82,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Flame Guard burns from the cast instead of after Dota's ~0.4s aura pickup (live Dota 7029: 0 at 0.3s, 8 at 0.5s, 728 total; dotaoss: 16, 24, 736)"]
+fn flame_guard_first_burn_tick_waits_for_aura_pickup() {
+    // Live Dota 7029 applies the burn through an aura (KV `linger_duration` 0.5): the first 0.2s tick
+    // on a target already inside lands ~0.4s after the cast, so an 18s R4 Flame Guard plus the 0.5s
+    // linger delivers 91 ticks * 8 = 728 on L1 Sven. dotaoss ticks from the cast (92 ticks = 736).
+    let (mut s, [ember, sven]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(7)
+            .learn(Ab::FLAME_GUARD, 4),
+        Seat::dire(HeroId::SVEN).east(150).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(ember).cast(Ab::FLAME_GUARD).until_cast();
+    let m = s.checkpoint();
+    s.observe(ember).has_effect(Ef::FLAME_GUARD).assert_true();
+    s.advance(0.3.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::FLAME_GUARD)
+        .assert_eq(0);
+    s.advance(0.2.s());
+    let m_rate = s.checkpoint();
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::FLAME_GUARD)
+        .assert_eq(8);
+    // Control: once burning, both engines tick round(50 * 0.2 * 0.75) = 8 every 0.2s (4 ticks by 1.3s).
+    s.advance(0.8.s());
+    s.observe_damage_since(m_rate, sven)
+        .by_ability(Ab::FLAME_GUARD)
+        .assert_eq(32);
+    s.advance(17.7.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::FLAME_GUARD)
+        .assert_eq(728);
 }
