@@ -300,3 +300,142 @@ fn l25r_backtrack_negates_damage_linkens_blocks_first_and_break_suppresses() {
             4500..=7900,
         ));
 }
+
+/// A hero's hull intersects the data-defined 500-unit Chronosphere at 510 units.
+#[test]
+fn skills_dotaoss_bug_chronosphere_includes_the_targets_hull() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [void, sven, outside]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(6)
+            .learn(Ab::CHRONOSPHERE, 1)
+            .at(dotaoss_proto::Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(dotaoss_proto::Vec2::from_ints(11758, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(dotaoss_proto::Vec2::from_ints(10648, 14948))
+            .passive(),
+    ])
+    .build();
+    s.hero(void)
+        .cast_on(
+            Ab::CHRONOSPHERE,
+            dotaoss_proto::Vec2::from_ints(11248, 14948),
+        )
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(outside).stunned.assert_false();
+    s.observe(sven).stunned.assert_true();
+}
+
+#[test]
+fn skills_chronosphere_freezes_allies_and_exempts_enemy_faceless_void() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [void, ally, enemy_void]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(6)
+            .learn(Ab::CHRONOSPHERE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(200).passive(),
+        Seat::dire(HeroId::FACELESS_VOID).offset(200, 200).passive(),
+    ])
+    .build();
+    s.hero(void)
+        .cast_on(Ab::CHRONOSPHERE, arena_east(100))
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(ally).stunned.assert_true();
+    s.observe(enemy_void).stunned.assert_false();
+    s.observe(void).stunned.assert_false();
+}
+
+#[test]
+fn skills_rules_chronosphere_radius_talent_reaches_a_six_hundred_unit_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    for with_talent in [false, true] {
+        let seat = Seat::rad(HeroId::FACELESS_VOID)
+            .level(25)
+            .learn(Ab::CHRONOSPHERE, 1)
+            .at(dotaoss_proto::Vec2::from_ints(11248, 14948))
+            .passive();
+        let seat = if with_talent {
+            seat.talent("special_bonus_unique_faceless_void_2")
+        } else {
+            seat
+        };
+        let (mut s, [void, sven]) = TestServer::arena([
+            seat,
+            Seat::dire(HeroId::SVEN)
+                .at(dotaoss_proto::Vec2::from_ints(11848, 14948))
+                .passive(),
+        ])
+        .build();
+        s.hero(void)
+            .cast_on(
+                Ab::CHRONOSPHERE,
+                dotaoss_proto::Vec2::from_ints(11248, 14948),
+            )
+            .until_cast();
+        s.advance(166.ms());
+        if with_talent {
+            s.observe(sven).stunned.assert_true();
+        } else {
+            s.observe(sven).stunned.assert_false();
+        }
+    }
+}
+
+/// [Track 2 / Run #1 C0084] Faceless Void Chronosphere sets caster MS to 1000 instead of adding +1000.
+///
+/// - Dota `7.42a`: inside Chronosphere, Faceless Void has exact `move_speed = 1000`.
+/// - `DotaOSS`: adds `+1000` flat MS onto base 300 MS, yielding `1300` MS.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/faceless_void.rs:484`.
+#[test]
+fn dotaoss_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [fv, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_faceless_void"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("faceless_void_chronosphere"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(fv)
+        .cast_on(ab("faceless_void_chronosphere"), ARENA_WEST);
+    s.advance(0.7.s());
+
+    s.observe(fv).move_speed.assert_eq(Fixed::from_int(1000));
+}

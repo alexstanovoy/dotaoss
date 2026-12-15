@@ -616,3 +616,65 @@ fn marci_special_delivery_cooldown_scales_with_hero_level() {
         100.s()
     );
 }
+
+/// Dispose stuns and phases its airborne victim in 7.42a.
+#[test]
+fn dotaoss_bug_marci_dispose_airborne_sets_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [marci, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_marci"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("marci_grapple"), 4),
+        Seat::dire(hero("npc_dota_hero_axe")).east(160).level(18),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(marci).cast_on(ab("marci_grapple"), axe);
+    s.advance(0.35.s());
+
+    let obs = s.observe(axe);
+    obs.stunned.assert_true();
+    obs.phased.assert_true();
+}
+
+/// Dota leaves Bodyguard ready when Marci targets an allied illusion.
+#[test]
+fn dotaoss_bug_bodyguard_refuses_an_allied_illusion() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [marci, ally]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .learn(Ab::MARCI_BODYGUARD, 1)
+            .passive(),
+        Seat::rad(HeroId::LINA)
+            .east(130)
+            .item("item_manta")
+            .passive(),
+    ])
+    .build();
+    s.hero(ally).use_item("item_manta").until_cast();
+    s.advance(400.ms());
+    let illusion = s.illusion(ally, 0);
+    s.hero(marci)
+        .try_cast_on(Ab::MARCI_BODYGUARD, illusion)
+        .allow_rejected();
+    s.advance(600.ms());
+    s.observe(marci)
+        .ability(Ab::MARCI_BODYGUARD)
+        .cooldown
+        .assert_eq(0.s());
+}

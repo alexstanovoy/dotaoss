@@ -2593,3 +2593,287 @@ fn all_five_multi_level_neutral_spells_scale_cast_range_across_levels() {
         }
     }
 }
+
+#[test]
+fn dominated_forest_troll_high_priest_can_toggle_heal_autocast() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [lina, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::AXE);
+    let priest = s.dominate_neutral(lina, NeutralKind::ForestTrollHighPriest, east(120));
+    let heal = NeutralAbility::Heal.id();
+    let before = s.unit_view(priest).ability(heal).on;
+    s.unit(priest).toggle_auto(heal);
+    assert_ne!(s.unit_view(priest).ability(heal).on, before);
+    s.unit(priest).toggle_auto(heal);
+    assert_eq!(s.unit_view(priest).ability(heal).on, before);
+}
+
+#[test]
+fn chen_persuaded_fell_spirit_vex_silences_the_enemy_hero() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [chen, sven]) = arena_all([
+        Seat::rad(HeroId::CHEN).at(ARENA),
+        Seat::dire(HeroId::SVEN).at(east(380)),
+    ]);
+    let creep = s.persuade_neutral(chen, NeutralKind::FelBeast, east(90));
+    s.unit(creep)
+        .cast_on(NeutralAbility::Vex.id(), sven)
+        .until_cast_within(2.s());
+    s.wait_for_status(sven, StatusFlags::SILENCED, 1.5.s());
+    assert!(s.view(sven).is_silenced() && !s.view(sven).is_disarmed());
+}
+
+#[test]
+fn enchanted_satyr_trickster_purges_diffusal_slow_from_an_ally() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [ench, axe]) = arena_all([
+        Seat::rad(HeroId::ENCHANTRESS).at(ARENA),
+        Seat::dire(HeroId::AXE)
+            .at(ARENA_EAST)
+            .item("item_diffusal_blade"),
+    ]);
+    let satyr = s.enchant_neutral(ench, NeutralKind::SatyrTrickster, east(-110));
+    s.hero(axe)
+        .use_item_on("item_diffusal_blade", ench)
+        .until_effect(ench, EffectId::DIFFUSAL_BLADE_SLOW);
+    s.unit(satyr)
+        .cast_on(NeutralAbility::Purge.id(), ench)
+        .until_cast_within(1.5.s());
+    s.wait_for_effect_end(ench, EffectId::DIFFUSAL_BLADE_SLOW, 1.5.s());
+}
+
+#[test]
+fn player_controlled_shard_golems_can_cast_hurl_boulder_in_quick_succession() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::SlotId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [lycan, sven]) = arena_all([
+        Seat::rad(HeroId::LYCAN).at(ARENA),
+        Seat::dire(HeroId::SVEN).at(east(380)),
+    ]);
+    let golem = s.dominate_neutral(lycan, NeutralKind::MudGolem, east(120));
+    let golem_for_sven = s.try_unit_view_for(sven, golem).unwrap().id;
+    s.hero(sven).destroy(golem_for_sven);
+
+    let find_shards = |s: &TestServer| {
+        s.find_units(lycan, |u| {
+            u.neutral_creep == Some(NeutralKind::MudGolemSplit.id()) && u.owner == Some(SlotId(0))
+        })
+    };
+    s.wait_until(1.s(), "two owned Shard Golems", |s| {
+        find_shards(s).len() == 2
+    });
+    let shards = find_shards(&s);
+    let boulder = NeutralAbility::HurlBoulder.id();
+    s.unit(shards[0])
+        .cast_on(boulder, sven)
+        .until_cast_within(1.5.s());
+    s.advance(200.ms());
+    s.unit(shards[1])
+        .cast_on(boulder, sven)
+        .until_cast_within(1.5.s());
+}
+
+#[test]
+fn dominated_black_dragon_applies_the_searing_swoop_burn_to_an_enemy() {
+    use dotaoss_core::NeutralKind;
+    use dotaoss_core::ability_def;
+    use dotaoss_core::effect_def;
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Inflictor;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [axe, sven]) = arena_all([
+        Seat::rad(HeroId::AXE).at(ARENA),
+        Seat::dire(HeroId::SVEN).at(offset(420, 170)),
+    ]);
+    let dragon = s.dominate_neutral(axe, NeutralKind::BlackDragon, east(180));
+    let swoop = s.unit_view(dragon).abilities[0].id;
+    let mark = s.checkpoint();
+    s.unit(dragon).cast_on(swoop, east(850));
+    s.wait_until(5.5.s(), "Sven takes Searing Swoop magical damage", |s| {
+        s.events_for(sven).since(mark).all().any(|ev| {
+            matches!(
+                ev.kind,
+                EventKind::Damaged { kind: DamageKind::Magical, inflictor: Some(Inflictor::Ability(ab)), .. }
+                    if ability_def(ab).is_some_and(|d| matches!(d.key, "black_dragon_fireball" | "bota_black_dragon_searing_swoop"))
+            )
+        })
+    });
+    assert!(
+        s.view(sven)
+            .effects
+            .iter()
+            .filter_map(|e| effect_def(e.id).map(|d| d.key))
+            .any(|k| k == "modifier_black_dragon_fireball_burn")
+    );
+}
+
+#[test]
+fn thunderhide_frenzy_buffs_the_selected_allied_hero() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [sven, _]) = TestServer::arena_duel(HeroId::SVEN, HeroId::AXE);
+    let thunderhide = s.dominate_neutral(sven, NeutralKind::BigThunderLizard, east(100));
+    let before = s.view(sven).attack_speed;
+    s.unit(thunderhide)
+        .cast_on(NeutralAbility::Frenzy.id(), sven)
+        .until_cast_within(1.5.s());
+    assert_eq!(s.view(sven).attack_speed - before, 75);
+}
+
+#[test]
+fn thunderhide_slam_damages_an_enemy_at_the_center_on_three_pulses() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [sven, axe]) = arena_all([
+        Seat::rad(HeroId::SVEN).at(ARENA),
+        Seat::dire(HeroId::AXE).at(east(170)),
+    ]);
+    let thunderhide = s.dominate_neutral(sven, NeutralKind::BigThunderLizard, east(100));
+    let slam = NeutralAbility::Slam.id();
+    let ev = s.measure(axe, |s| {
+        s.unit(thunderhide).cast(slam).until_cast_within(1.5.s());
+        s.advance(1.5.s());
+    });
+    assert_eq!(ev.damaged(axe).by_ability(slam).count(), 3);
+}
+
+#[test]
+fn prowler_desecrate_armor_loss_is_removed_by_manta_basic_dispel() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [axe, chen]) = arena_all([
+        Seat::rad(HeroId::AXE).at(ARENA).item("item_manta"),
+        Seat::dire(HeroId::CHEN).at(east(450)),
+    ]);
+    let prowler = s.dominate_neutral(chen, NeutralKind::ProwlerShaman, east(220));
+    s.unit(prowler)
+        .cast(NeutralAbility::Desecrate.id())
+        .until_effect(axe, EffectId(49));
+    s.hero(axe).use_item("item_manta").until_cast_within(1.s());
+    s.wait_for_effect_end(axe, EffectId(49), 1.s());
+}
+
+#[test]
+fn wildkin_tornado_accepts_an_enemy_hero_as_the_cast_target() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [axe, sven]) = arena_all([
+        Seat::rad(HeroId::AXE).at(ARENA),
+        Seat::dire(HeroId::SVEN).at(east(550)),
+    ]);
+    let wildkin = s.dominate_neutral(axe, NeutralKind::Wildkin, east(250));
+    s.unit(wildkin)
+        .cast_on(NeutralAbility::Tornado.id(), sven)
+        .until_cast_within(2.s());
+    s.wait_until(2.s(), "Tornado summon appears", |s| {
+        s.view_of(axe)
+            .neutral_creeps(NeutralKind::WildkinTornado)
+            .next()
+            .is_some()
+    });
+}
+
+#[test]
+fn rooted_dominated_ogre_seal_cannot_cast_seal_flop() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [tide, cm]) = arena_all([
+        Seat::rad(HeroId::TIDEHUNTER).at(ARENA),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .at(east(390))
+            .item("item_rod_of_atos"),
+    ]);
+    let seal = s.dominate_neutral(tide, NeutralKind::OgreSeal, east(90));
+    let seal_for_cm = s.try_unit_view_for(cm, seal).unwrap().id;
+    s.hero(cm)
+        .use_item_on("item_rod_of_atos", seal_for_cm)
+        .until_cast_within(1.5.s());
+    s.wait_status(seal, StatusFlags::ROOTED);
+
+    let before = s.unit_view(seal).pos;
+    let ev = s.measure(tide, |s| {
+        s.unit(seal)
+            .try_cast(NeutralAbility::SealFlop.id())
+            .allow_rejected();
+        s.advance(1.s());
+    });
+    ev.casts()
+        .ability(NeutralAbility::SealFlop.id())
+        .assert_none();
+    assert_eq!(s.unit_view(seal).pos, before);
+}

@@ -174,3 +174,28 @@ fn gust_l20r_self_ms_bkb_basic_dispel_status_resist_reveal_invis_and_gleipnir_wi
     s3.observe(lateral).silenced.assert_true();
     let _ = (drow_passive_vs_sven, ItemId::HEART);
 }
+
+#[test]
+fn drow_does_not_resume_her_attack_order_after_gust() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [drow, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(4)
+            .learn(Ab::GUST, 1)
+            .facing(arena_east(500))
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(500).passive(),
+    ])
+    .build();
+    s.hero(drow).attack(sven).until_damage_on(sven);
+    s.hero(drow).cast_on(Ab::GUST, arena_east(500)).until_cast();
+    let gust = s.checkpoint();
+    s.advance(3.s());
+    s.observe_damage_since(gust, sven).by_attack().assert_eq(0);
+}

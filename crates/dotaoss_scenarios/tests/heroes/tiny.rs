@@ -514,3 +514,65 @@ fn tiny_grow_armor_persists_under_break_oracle() {
     s.observe(tiny).broken.assert_true();
     s.observe(tiny).armor.assert_eq(Fixed::from_int(15));
 }
+
+/// Toss stuns and phases the grabbed unit for its flight.
+#[test]
+fn dotaoss_bug_tiny_toss_phases_the_airborne_unit() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tiny, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).learn(Ab::TINY_TOSS, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(120).passive(),
+    ])
+    .build();
+    s.hero(tiny).cast_on(Ab::TINY_TOSS, foe).until_cast();
+    s.advance(166.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).phased.assert_true();
+}
+
+#[test]
+fn tiny_toss_can_land_an_allied_hero_at_a_visible_bounty_rune() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::RuneKind;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [tiny, axe, _]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            Seat::rad(HeroId::TINY)
+                .at(ARENA)
+                .learn(AbilityId::TINY_TOSS, 1),
+            Seat::rad(HeroId::AXE).at(offset(0, 90)),
+            Seat::dire(HeroId::SVEN).at(east(900)),
+        ])
+        .build();
+    s.spawn_rune(RuneKind::Bounty, ARENA);
+    let rune_pos = s.full_view().rune_of_kind(RuneKind::Bounty).unwrap().pos;
+    s.hero(tiny).at(rune_pos - Vec2::from_ints(430, 0));
+    let tiny_pos = s.view(tiny).pos;
+    s.hero(axe).at(tiny_pos + Vec2::from_ints(0, 90));
+    let rune = *s.view_of(tiny).rune_of_kind(RuneKind::Bounty).unwrap();
+
+    s.hero(tiny)
+        .cast_on(AbilityId::TINY_TOSS, rune.id)
+        .until_cast_within(1.5.s());
+    s.wait_until(2.5.s(), "Toss lands Axe at bounty rune", |s| {
+        s.view(axe).pos.within(rune.pos, Fixed::from_int(100))
+    });
+    assert!(s.view_of(tiny).runes.iter().any(|r| r.id == rune.id));
+}

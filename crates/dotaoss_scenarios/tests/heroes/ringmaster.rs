@@ -425,3 +425,84 @@ fn ringmaster_wheel_mesmerize_sets_phased_not_taunted() {
     s.observe(axe).phased.assert_true();
     s.observe(axe).taunted.assert_false();
 }
+
+/// [Track 1 / Hunter #5 + Run #2 C0082] Ringmaster Tame the Beasts fear sets `phased`.
+///
+/// - Dota `7.42a`: feared victims have `phased == true` alongside `silenced`, `muted`, `disarmed`.
+/// - `DotaOSS`: applies `ModFlags::FEARED` without `ModFlags::PHASED`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/ringmaster.rs:351`.
+#[test]
+fn dotaoss_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [rm, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_ringmaster"))
+            .level(18)
+            .learn(ab("ringmaster_tame_the_beasts"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe")).east(250).level(18),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(rm)
+        .cast_on(ab("ringmaster_tame_the_beasts"), arena_east(250));
+    s.advance(1.5.s());
+
+    s.observe(axe).silenced.assert_true();
+    s.observe(axe).muted.assert_true();
+    s.observe(axe).disarmed.assert_true();
+    s.observe(axe).phased.assert_true();
+}
+
+/// [Track 1 / batch4 p4_25 NEW] Ringmaster Wheel of Wonder knocks enemies sideways (perpendicular), NOT forward along its path.
+///
+/// - Dota `7.42a`: when Wheel of Wonder rolls through an enemy at `(8150, 5000)` on its way to
+///   `min_range = 700` (`(8700, 5000)`), it knocks the enemy perpendicularly aside to `(8150, 5100)`
+///   (559u from the wheel -> outside its 500u radius, 0 damage, 315 MS).
+/// - `DotaOSS`: `ringmaster.rs:1549` computes `facing_towards(w.pos, at)` (directly forward along +X),
+///   pushing the enemy forward into `(8250, 5000)` (450u from wheel -> inside 500u radius, -135 HP, 157.5 MS).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/ringmaster.rs:1549`.
+#[test]
+fn dotaoss_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+    use dotaoss_testkit::arena_offset;
+
+    let (mut s, [rm, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_ringmaster"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("ringmaster_wheel"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(150)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    let hp0 = s.observe(axe).hp;
+    s.hero(rm).cast_on(ab("ringmaster_wheel"), arena_east(150));
+    s.advance(3.5.s());
+
+    (hp0 - s.observe(axe).hp).assert_eq(0);
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
+    s.observe(axe).pos.assert_eq(arena_offset(150, 100));
+}

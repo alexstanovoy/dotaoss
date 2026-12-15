@@ -919,3 +919,81 @@ fn brewmaster_split_earns_creep_xp_once_from_a_brewling_kill() {
     let xp_after = s.observe(brew).xp;
     (xp_after - xp_before).assert_eq(57);
 }
+
+/// [Track 2 / Run #1 C0075, C0181] Brewmaster Primal Split hidden body sets `stunned` and NOT `invisible`.
+///
+/// - Dota `7.42a`: Brewmaster's hidden body during Primal Split has `stunned=true, invulnerable=true, invisible=false`.
+/// - `DotaOSS`: omits `stunned` and sets `invisible=true`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/brewmaster.rs` + `stats.rs:3653`.
+#[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
+fn dotaoss_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [brew, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_brewmaster"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("brewmaster_primal_split"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(brew).cast(ab("brewmaster_primal_split"));
+    s.advance(1.2.s());
+
+    let obs = s.observe(brew);
+    obs.invulnerable.assert_true();
+    obs.stunned.assert_true();
+    obs.invisible.assert_false();
+}
+
+/// [Track 2 / Run #1 C0072] Brewmaster Drunken Brawler stance toggle must NOT trigger Brewed Up.
+///
+/// - Dota `7.42a`: toggling `brewmaster_drunken_brawler` once from Earth to Storm stance grants
+///   normal 1x Storm MS (+10% -> 341 MS) without activating Brewed Up.
+/// - `DotaOSS`: `cast.rs:482` treats stance toggle as a spell cast and triggers `Brewed Up` (3x Storm
+///   stance -> +30% MS = 403 MS).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/cast.rs:482`.
+#[test]
+fn dotaoss_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [brew, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_brewmaster"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("brewmaster_drunken_brawler"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(brew).cast(ab("brewmaster_drunken_brawler"));
+    s.advance(0.3.s());
+
+    // Dota 7.42a: 1x Storm stance (+10% MS = 341). DotaOSS triggers Brewed Up (3x = 403 MS).
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(341));
+}

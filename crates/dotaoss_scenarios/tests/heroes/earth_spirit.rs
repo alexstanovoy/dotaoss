@@ -580,3 +580,85 @@ fn earth_spirit_enchant_remnant_reveals_invisibility() {
     s.expect_effect(axe, Ef::EARTH_SPIRIT_PETRIFIED_ENEMY);
     assert!(s.can_see(es, axe));
 }
+
+/// Earth Spirit Enchant Remnant (Petrify) must set `ethereal` and `phased` on the stone target.
+///
+/// - Dota `7.42a`: Petrified hero has `stunned, disarmed, ethereal, invulnerable, phased`.
+/// - `DotaOSS`: `earth_spirit.rs:850` omits `ModFlags::ETHEREAL` and `ModFlags::PHASED`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/earth_spirit.rs:850-852`.
+/// - Bug class: Hero ability ModFlags omission.
+#[test]
+fn dotaoss_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [es, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_earth_spirit"))
+            .at(ARENA_WEST)
+            .level(18)
+            .scepter()
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(200)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(es).cast_on(ab("earth_spirit_petrify"), axe);
+    s.advance(0.6.s());
+
+    let obs = s.observe(axe);
+    obs.stunned.assert_true();
+    obs.invulnerable.assert_true();
+    obs.ethereal.assert_true();
+    obs.phased.assert_true();
+}
+
+/// Earth Spirit Rolling Boulder must set `rooted` and `phased` during the roll.
+///
+/// - Dota `7.42a`: While rolling, Earth Spirit has `rooted=true, invulnerable=true, phased=true`.
+/// - `DotaOSS`: `ROLLING_BOULDER_CASTER` only sets `ModFlags::INVULNERABLE`, omitting `ROOTED` and
+///   `PHASED`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/earth_spirit.rs:1221`.
+/// - Bug class: Hero ability ModFlags omission.
+#[test]
+fn dotaoss_bug_earth_spirit_rolling_boulder_missing_rooted_and_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [es, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_earth_spirit"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("earth_spirit_rolling_boulder"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(900)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(es)
+        .cast_on(ab("earth_spirit_rolling_boulder"), arena_east(700));
+    s.advance(0.8.s());
+
+    let obs = s.observe(es);
+    obs.invulnerable.assert_true();
+    obs.rooted.assert_true();
+    obs.phased.assert_true();
+}

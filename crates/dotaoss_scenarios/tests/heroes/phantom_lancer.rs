@@ -467,3 +467,65 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
             .within(target.pos, image.attack_range + image.bound + target.bound)
     );
 }
+
+/// Phantom Lancer Doppelganger vanish must set `stunned` and `ethereal`.
+///
+/// Phantom Lancer Doppelganger sets `stunned, ethereal, invulnerable` during banish
+/// in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pl, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_phantom_lancer"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("phantom_lancer_doppelwalk"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(pl)
+        .cast_on(ab("phantom_lancer_doppelwalk"), ARENA_WEST);
+    s.advance(0.5.s());
+
+    let obs = s.observe(pl);
+    obs.invulnerable.assert_true();
+    obs.stunned.assert_true();
+    obs.ethereal.assert_true();
+}
+
+/// Dota leaves Phantom Rush ready when its automatic activation is toggled.
+/// `crates/dotaoss_server/src/game/systems/cast.rs:417` applies the default cooldown after
+/// `crates/dotaoss_server/src/game/systems/phantom_lancer.rs:585` toggles the setting.
+/// Rule class is toggle cooldown.
+#[test]
+fn dotaoss_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lancer]) = TestServer::arena([Seat::rad(HeroId::PHANTOM_LANCER)
+        .learn(Ab::PHANTOM_RUSH, 1)
+        .passive()])
+    .build();
+    s.hero(lancer).try_cast(Ab::PHANTOM_RUSH).allow_rejected();
+    s.advance(300.ms());
+    s.observe(lancer)
+        .ability(Ab::PHANTOM_RUSH)
+        .cooldown
+        .assert_eq(0.s());
+}

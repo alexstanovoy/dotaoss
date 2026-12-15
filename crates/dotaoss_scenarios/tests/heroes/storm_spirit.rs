@@ -519,3 +519,28 @@ fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
             .any(|l| l.pos.within(zip_loot, Fixed::from_int(32)))
     });
 }
+
+/// Electric Vortex stuns and phases pulled victims in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_electric_vortex_phases_pulled_victim() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [storm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(7)
+            .learn(Ab::ELECTRIC_VORTEX, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(180).passive(),
+    ])
+    .build();
+    s.hero(storm)
+        .cast_on(Ab::ELECTRIC_VORTEX, sven)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}

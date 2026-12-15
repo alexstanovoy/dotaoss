@@ -728,3 +728,27 @@ fn lotus_pool_enemy_contest_requires_ability_to_pluck_matching_dota_742a() {
         assert_eq!(lotuses_of(&s, rad), [(HEALING, 1)]);
     }
 }
+
+/// Dota accepts an explicit self target for Famango. The ordinary aim check in
+/// `crates/dotaoss_core/src/order_rules.rs:251` refuses the optional unit target.
+#[test]
+fn dotaoss_bug_famango_accepts_an_explicit_self_target() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .item("item_famango")
+            .mana(50)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(axe)
+        .try_use_item_on("item_famango", axe)
+        .allow_rejected();
+    s.advance(166.ms());
+    s.observe(axe).item("item_famango").has.assert_false();
+}

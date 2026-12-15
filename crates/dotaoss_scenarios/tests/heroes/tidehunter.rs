@@ -619,3 +619,26 @@ fn ravage_phases_during_lift_and_clears_phased_after_landing() {
     s.observe(sven).stunned.assert_true();
     s.observe(sven).phased.assert_false();
 }
+
+/// Dota 7.42a build 6997 phases victims while Ravage lifts them.
+#[test]
+fn dotaoss_bug_ravage_phases_victim_during_lift() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tidehunter, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(6)
+            .learn(Ab::RAVAGE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.hero(tidehunter).cast(Ab::RAVAGE).until_cast();
+    s.advance(200.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}

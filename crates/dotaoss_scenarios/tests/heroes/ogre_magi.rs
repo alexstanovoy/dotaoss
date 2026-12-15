@@ -399,3 +399,36 @@ fn ogre_magi_fire_shield_ignores_spell_damage() {
     assert!(s.view(ogre).hp < hp0 - 400);
     assert_eq!(s.view(ogre).effect_stacks(Ef::FIRE_SHIELD), Some(stacks0));
 }
+
+/// Dota deals the first Ignite burn when the projectile hits.
+#[test]
+fn dotaoss_bug_ignite_burns_on_projectile_impact() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [ogre, axe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI).learn(Ab::IGNITE, 1).passive(),
+        Seat::dire(HeroId::AXE).east(180).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(ogre)
+        .cast_on(Ab::IGNITE, axe)
+        .until_effect(axe, Ef::OGRE_IGNITE);
+    // One burn against level-one Axe is ceil(10 × (1 − 27.25%)) = 8.
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_eq(8);
+
+    let again = s.checkpoint();
+    s.hero(ogre).refresh().cast_on(Ab::IGNITE, axe).until_cast();
+    // At speed 1000 the second shot covers 180 units in 6 ticks, well
+    // before the first burn's one-second interval would have elapsed.
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(6)));
+    s.observe_damage_since(again, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_eq(8);
+}

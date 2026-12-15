@@ -679,3 +679,125 @@ fn juggernaut_bladeform_timer_resets_relative_to_damage_not_global_tick() {
     s.advance(1.0.s());
     assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM), Some(1));
 }
+
+/// Juggernaut Bladeform uses a hero-relative timer rather than global tick multiples (Dota 7.42a build 6997).
+///
+/// The hero-relative Bladeform clock is implemented in `systems/juggernaut.rs` and covered causally
+/// by `heroes::juggernaut::juggernaut_bladeform_timer_resets_relative_to_damage_not_global_tick`.
+/// This test remains ignored because `dotaoss_testkit::TestServer::arena` burns 13 setup ticks (0.433s)
+/// before `s.advance(1.2.s())`, pushing Laguna Blade's hit past 2.0s from hero spawn (tick 67 > 60)
+/// whereas the VScript oracle executes setup at tick 0 (Laguna Blade hits at tick 55 < 60).
+#[test]
+#[ignore = "pv3 RED: W22 blocked on dotaoss_testkit 13-tick arena setup overhead (hero-relative clock fixed in juggernaut.rs)"]
+fn dotaoss_bug_juggernaut_bladeform_hero_relative_timer() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [jugg, lina]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_juggernaut"))
+            .at(ARENA_WEST)
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_lina"))
+            .east(350)
+            .level(18)
+            .learn(ab("lina_laguna_blade"), 1)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    // Advance to t=1.2s, then hit Jugg with Laguna Blade (clears Bladeform at ~t=1.7s).
+    s.advance(1.2.s());
+    let base_ms = s.observe(jugg).move_speed.into_inner();
+    s.hero(lina).cast_on(ab("lina_laguna_blade"), jugg);
+    // By t=2.2s (~0.5s after damage landed), Dota has 0 Bladeform stacks (base MS 300).
+    // DotaOSS fires a global tick % 60 == 0 stack at t=2.0s, boosting MS above base.
+    s.advance(1.0.s());
+
+    s.observe(jugg).move_speed.assert_eq(base_ms);
+}
+
+/// Juggernaut Blade Fury with Aghanim's Scepter grants debuff immunity without disarming (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [jugg, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_juggernaut"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("juggernaut_blade_fury"), 4)
+            .scepter(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(jugg).cast(ab("juggernaut_blade_fury"));
+    s.advance(0.5.s());
+
+    s.observe(jugg).debuff_immune.assert_true();
+    s.observe(jugg).disarmed.assert_false();
+}
+
+#[test]
+fn juggernaut_omnislash_jump_radius_ignores_shivas_guard_aoe_bonus() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [jugg, axe, sven]) = arena_all([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .item("item_shivas_guard")
+            .refresh(),
+        Seat::dire(HeroId::AXE).at(east(250)),
+        Seat::dire(HeroId::SVEN).at(offset(0, -1500)),
+    ]);
+    s.hero(jugg).cast_on(AbilityId::OMNISLASH, axe);
+    s.wait_for_effect(jugg, EffectId::OMNISLASH, 2.s());
+    let first_pos = s.view(jugg).pos;
+    s.hero(sven).at(first_pos + Vec2::from_ints(0, 475));
+    let (sven_pos, radius, hp0) = {
+        let snap = s.view(sven);
+        (snap.pos, Fixed::from_int(425) + snap.bound, snap.hp)
+    };
+    assert!(
+        !first_pos.within(sven_pos, radius)
+            && first_pos.within(sven_pos, radius + Fixed::from_int(60))
+    );
+
+    let ev = s.measure(sven, |s| {
+        s.hero(jugg).destroy(axe);
+        s.wait_for_effect_end(jugg, EffectId::OMNISLASH, 1.5.s());
+        s.hero(jugg).stop();
+    });
+    ev.damaged(sven)
+        .by_ability(AbilityId::OMNISLASH)
+        .assert_none();
+    assert_eq!(s.view(sven).hp, hp0);
+}

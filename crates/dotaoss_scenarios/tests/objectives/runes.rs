@@ -1813,3 +1813,27 @@ fn rune_picked_up_mid_flight_leaves_ranged_deny_projectile_harmless() {
         "picking up a rune mid-flight must not emit RuneDenied"
     );
 }
+
+#[test]
+fn arcane_rune_cast_rates_visible_to_allies_and_spectator_only() {
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::RuneKind;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [r, d]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::SHADOW_FIEND).east(150),
+    ])
+    .with_spectator()
+    .build();
+    s.grant_rune(r, RuneKind::Arcane);
+    s.wait_effect(r, Ef::RUNE_ARCANE);
+    assert_eq!(s.view(r).cast_rates, Some((7_500, 7_000)));
+    assert_eq!(
+        s.full_view().seat_hero(r).unwrap().cast_rates,
+        Some((7_500, 7_000))
+    );
+    assert_eq!(s.seen_hero(d, r).cast_rates, None);
+}

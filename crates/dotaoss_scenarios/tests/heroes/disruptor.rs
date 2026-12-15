@@ -695,3 +695,74 @@ fn disruptor_shard_kinetic_field_pushes_trapped_enemy_outward_instead_of_inward(
     let after = dist_units(s.view(sven).pos, ARENA_WEST);
     assert!(after + 100 < td && after < 250, "touch={td}, after={after}");
 }
+
+/// [Track 2 / Run #1 C0094] Disruptor Electromagnetic Repulsion pushes with `phased`, NOT `stunned`.
+///
+/// - Dota `7.42a`: Electromagnetic Repulsion knockback sets `phased=true, stunned=false`.
+/// - `DotaOSS`: uses `push_unit_away` (`PushKind::Carry`), setting `stunned=true` and `phased=false`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/forced.rs:244-248`.
+#[test]
+fn dotaoss_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::item;
+
+    let (mut s, [disr, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_disruptor"))
+            .at(ARENA_WEST)
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(150)
+            .level(18)
+            .learn(ab("axe_battle_hunger"), 4)
+            .item("item_dagon")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    // Trigger Disruptor's Electromagnetic Repulsion innate (>250 damage from close enemy).
+    s.hero(axe).use_item_on(item("item_dagon"), disr);
+    s.advance(0.15.s());
+
+    // Dota 7.42a: Axe is pushed without stun (stunned == false).
+    // DotaOSS sets stunned == true via PushKind::Carry.
+    s.observe(axe).stunned.assert_false();
+}
+
+#[test]
+fn disruptor_kinetic_fence_accepts_a_vector_cast_order() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [disruptor, axe]) = arena_all([
+        Seat::rad(HeroId::DISRUPTOR).at(ARENA).shard(),
+        Seat::dire(HeroId::AXE).at(offset(250, -90)).held(),
+    ]);
+    let start = east(250);
+    s.hero(disruptor)
+        .cast_vector(
+            AbilityId::KINETIC_FENCE,
+            start,
+            start + Vec2::from_ints(0, 250),
+        )
+        .until_cast_within(1.5.s());
+    assert!(!s.view(disruptor).ability_ready(AbilityId::KINETIC_FENCE));
+    s.advance(1.1.s());
+    s.hero(axe).move_to(offset(250, 250));
+    s.advance(0.8.s());
+    assert!(s.view(axe).pos.y < offset(250, 50).y);
+}

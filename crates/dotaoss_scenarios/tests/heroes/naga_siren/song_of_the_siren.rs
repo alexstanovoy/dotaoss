@@ -206,3 +206,41 @@ fn naga_siren_song_of_the_siren_gleipnir_widens_sleep_and_heal_radius() {
         540..=568,
     ));
 }
+
+/// [Track 2 / Run #1 C0091] Naga Siren Song of the Siren sleep sets `rooted == true`.
+///
+/// - Dota `7.42a`: enemies sleeping under Song of the Siren have `stunned, rooted, disarmed, invulnerable`.
+/// - `DotaOSS`: omits `ModFlags::ROOTED` on sleeping targets.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/naga_siren.rs:552`.
+#[test]
+fn dotaoss_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naga, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_naga_siren"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("naga_siren_song_of_the_siren"), 1)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(300)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(naga).cast(ab("naga_siren_song_of_the_siren"));
+    s.advance(1.5.s());
+
+    let obs = s.observe(axe);
+    obs.invulnerable.assert_true();
+    obs.stunned.assert_true();
+    obs.rooted.assert_true();
+}

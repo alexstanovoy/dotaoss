@@ -7,4 +7,3 @@ mod attacks;
 mod casting;
 mod illusions_and_aggro;
 mod modifiers_and_stats;
-mod on_attack;

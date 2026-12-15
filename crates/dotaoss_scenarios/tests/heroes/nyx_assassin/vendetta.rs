@@ -167,3 +167,43 @@ fn vendetta_shard_lion_hex_reduces_ms_below_550() {
         fx(388)..=fx(398),
     ));
 }
+
+/// Known Dota 7.42a bug: Nyx Assassin Shard Vendetta gets slowed below 550 MS by Hex in Dota 7.42a.
+/// `DotaOSS` enforces the intended Patch 7.41 haste-floor rule (`550` MS under Hex).
+#[test]
+fn dota_bug_nyx_shard_vendetta_hasted_under_slow() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_proto::StatusFlags as Sf;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [nyx, lion]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(6)
+            .learn(Ab::VENDETTA, 1)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .learn(Ab::HEX, 1)
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-nyx-shard-vendetta-haste",
+        "Nyx Assassin Shard Vendetta is hasted and holds 550 MS under Lion Hex (Dota 7.42a slows to 360)",
+    )
+    .build();
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.hero(lion).cast_on(Ab::HEX, nyx).until_cast();
+    s.wait_status(nyx, Sf::HEXED);
+    s.observe(nyx)
+        .move_speed
+        .expect_dota_bug(
+            "dota-742a-nyx-shard-vendetta-haste",
+            "Nyx Assassin Shard Vendetta is hasted and holds 550 MS under Lion Hex (Dota 7.42a slows to 360)",
+        )
+        .assert_eq(Fixed::from_int(550));
+}

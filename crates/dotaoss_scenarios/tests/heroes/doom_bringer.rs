@@ -490,3 +490,80 @@ fn doom_blocks_healing_even_with_restoration_amplification() {
         .total();
     assert_eq!(healed, 0);
 }
+
+/// Known Dota 7.42a bug: Doom fails to auto-level already-devoured neutral creep abilities at
+/// 15:00 and 30:00 in Dota 7.42a. `DotaOSS` enforces the intended Patch 7.35 auto-level rule.
+#[test]
+fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
+    use dotaoss_core::NeutralAbility;
+    use dotaoss_core::NeutralKind;
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [doom, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .learn(Ab::DEVOUR, 4),
+        Seat::dire(HeroId::PUDGE).east(500),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-doom-devour-neutral-autolevel",
+        "Doom already-devoured neutral abilities auto-level at 15:00/30:00 (Dota 7.42a fails to upgrade)",
+    )
+    .build();
+    s.start_game();
+    let stomp = NeutralAbility::WarStomp.id();
+    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
+    s.observe(doom).ability(stomp).level.assert_eq(1);
+
+    for (time_s, expected_lvl) in [(15 * 60 + 5, 2u8), (30 * 60 + 5, 3u8)] {
+        s.set_game_time(time_s);
+        s.wait_until(1.s(), "stolen neutral auto-levels", |s| {
+            s.view(doom).ability_level(stomp) == Some(expected_lvl)
+        });
+        s.observe(doom).ability(stomp).level.assert_eq(expected_lvl);
+    }
+}
+
+/// Known Dota 7.42a bug: Scorched Earth lands no damage pulses on an enemy hero inside its
+/// radius, although the stock ability data and the 7.42 patch notes give every rank nonzero
+/// damage. `DotaOSS` enforces the intended rule: every enemy inside the radius takes the pulses.
+#[test]
+fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [doom, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .learn(Ab::SCORCHED_EARTH, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
+    s.advance(2.s());
+    s.observe(doom)
+        .ability(Ab::SCORCHED_EARTH)
+        .cooldown
+        .assert_gt(0.ms());
+
+    s.observe_damage(sven)
+        .by_ability(Ab::SCORCHED_EARTH)
+        .expect_dota_bug(
+            "dota-742a-scorched-earth-enemy-damage",
+            "Scorched Earth must damage the enemy hero standing in its radius",
+        )
+        .assert_gt(0);
+}

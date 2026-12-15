@@ -1688,3 +1688,35 @@ fn silencing_roshan_during_grab_releases_the_victim() {
     ev.damaged(victim).kind(DamageKind::Pure).assert_none();
     assert!(rosh(&s).channel.is_none());
 }
+
+#[test]
+fn roshan_respawn_prediction_survives_replay_for_oracles_team_only() {
+    use dotaoss_core::ROSHAN_DAY_PIT;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ObjectiveKind;
+    use dotaoss_proto::ObjectiveSet;
+    use dotaoss_proto::Team;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [oracle, axe]) = TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+        .seats([
+            Seat::rad(HeroId::ORACLE).at(ROSHAN_DAY_PIT + Vec2::from_ints(0, 90)),
+            Seat::dire(HeroId::AXE),
+        ])
+        .build();
+    let roshan = s.roshan_id(oracle).unwrap();
+    s.hero(oracle).destroy(roshan);
+
+    let live = s.lair(oracle).unwrap();
+    assert_eq!(live.falls, 1);
+    assert!(live.predicted_respawn_at.is_some());
+    assert_eq!(s.lair(axe).unwrap().predicted_respawn_at, None);
+    s.assert_replay_view_matches_at_current(Team::Radiant, |v| v.lairs[0].predicted_respawn_at);
+    s.assert_replay_view_matches_at_current(Team::Dire, |v| v.lairs[0].predicted_respawn_at);
+}

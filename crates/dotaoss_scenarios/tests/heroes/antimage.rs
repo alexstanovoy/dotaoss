@@ -419,3 +419,55 @@ fn antimage_mana_void_reflects_only_once_against_lotus_orb() {
         .amounts();
     assert_eq!(hits.len(), 1, "{hits:?}");
 }
+
+#[test]
+fn skills_extra_counterspell_is_dispellable_as_its_data_defines() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [am, _]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .learn(Ab::COUNTERSPELL, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
+    s.observe(am).has_effect(Ef::COUNTERSPELL).assert_true();
+    s.dispel(am, true, true);
+    s.observe(am).has_effect(Ef::COUNTERSPELL).assert_false();
+}
+
+#[test]
+fn skills_extra_counterspell_shard_illusion_attacks_and_expires() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [am, ogre]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .learn(Ab::COUNTERSPELL, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::OGRE_MAGI)
+            .learn(Ab::FIREBLAST, 1)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
+    s.hero(ogre).cast_on(Ab::FIREBLAST, am).until_cast();
+    s.advance(1.s());
+    s.observe_damage(ogre).by_attack().assert_gt(0);
+    s.advance(5.s());
+    let expired = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(expired, ogre)
+        .by_attack()
+        .assert_eq(0);
+}

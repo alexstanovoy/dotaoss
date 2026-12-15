@@ -606,3 +606,53 @@ fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
     s.wait_within(wisp, dest, 10);
     assert_eq!(s.view(wisp).pos, dest);
 }
+
+/// Dota leaves the enemy at base speed when it stands beside the tether.
+/// `crates/dotaoss_server/src/game/systems/wisp.rs:21` detects enemies up to 80 units from the segment.
+#[test]
+fn dotaoss_bug_tether_does_not_slow_an_enemy_outside_the_beam() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [io, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).learn(Ab::WISP_TETHER, 1).passive(),
+        Seat::rad(HeroId::AXE).offset(130, 100).passive(),
+        Seat::dire(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.hero(io).cast_on(Ab::WISP_TETHER, axe).until_cast();
+    s.advance(300.ms());
+    s.observe(sven).move_speed.assert_eq(fixed!(325));
+}
+
+/// Dota lets rooted Io begin Relocate and pay its mana cost. The override in
+/// `crates/dotaoss_core/src/heroes/wisp/definition.rs:15` refuses the cast while rooted.
+#[test]
+fn dotaoss_bug_relocate_can_begin_while_io_is_rooted() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::ControlKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [io]) = TestServer::arena([Seat::rad(HeroId::WISP)
+        .level(6)
+        .learn(Ab::WISP_RELOCATE, 1)
+        .mana(300)
+        .passive()])
+    .build();
+    s.hero(io).control(io, ControlKind::Root, 6.s());
+    s.advance(66.ms());
+    s.observe(io).rooted.assert_true();
+    s.hero(io)
+        .try_cast_on(Ab::WISP_RELOCATE, arena_east(130))
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(io).mana.assert_lt(300);
+}

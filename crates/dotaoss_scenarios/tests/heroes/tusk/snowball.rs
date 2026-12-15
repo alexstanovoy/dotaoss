@@ -404,3 +404,42 @@ fn snowball_disabled_by_root_and_leash_and_misses_cyclone_or_far_blink() {
         .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
         .assert_false();
 }
+
+/// [Track 2 / Run #1 C0052, C0142] Tusk Snowball sets `debuff_immune, muted, invulnerable, phased` and NOT `invisible`.
+///
+/// - Dota `7.42a`: while rolling in Snowball, Tusk is `debuff_immune=true, muted=true, invulnerable=true, phased=true, invisible=false`.
+/// - `DotaOSS`: omits `debuff_immune` and `muted`, and sets `invisible=true`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/tusk.rs` + `stats.rs:3653`.
+#[test]
+fn dotaoss_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tusk, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_tusk"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("tusk_snowball"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(600)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(tusk).cast_on(ab("tusk_snowball"), axe);
+    s.advance(0.6.s());
+
+    let obs = s.observe(tusk);
+    obs.invulnerable.assert_true();
+    obs.debuff_immune.assert_true();
+    obs.muted.assert_true();
+    obs.invisible.assert_false();
+}

@@ -735,3 +735,50 @@ fn royale_with_cheese_grants_500_damage_barrier() {
         "500 Savory Shield absorbs 300 Pure damage completely"
     );
 }
+
+#[test]
+fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
+    use dotaoss_core::item_by_key;
+    use dotaoss_proto::EntityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::Target;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let rs = item_by_key("item_ultimate_scepter_roshan").unwrap();
+    let (mut s, [r, d]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::SHADOW_FIEND).east(80),
+    ])
+    .build();
+    for _ in 0..9 {
+        s.hero(r).item(ItemId::IRON_BRANCH);
+    }
+    assert_eq!(s.view(r).items.iter().flatten().count(), 9);
+
+    let drop_pos = offset(ARENA_WEST, 50, 0);
+    let drop_and_find = |s: &mut TestServer| -> EntityId {
+        s.hero(d).item(rs).drop_item(rs, drop_pos);
+        s.wait_for_loot(r, rs, 1.s())
+    };
+    let loot1 = drop_and_find(&mut s);
+    s.hero(r).take(loot1);
+    s.wait_until(3.s(), "Roshan Scepter auto-consumed", |s| {
+        s.player(r).has_scepter_blessing()
+    });
+    assert!(s.view_of(r).loot.iter().all(|l| l.id != loot1));
+
+    let loot2 = drop_and_find(&mut s);
+    s.hero(r)
+        .try_order(Order::Take {
+            target: Target::Unit(loot2),
+        })
+        .allow_rejected();
+    s.advance(500.ms());
+    assert!(s.view_of(r).loot.iter().any(|l| l.id == loot2));
+}

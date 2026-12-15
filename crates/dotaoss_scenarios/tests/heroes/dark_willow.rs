@@ -442,3 +442,23 @@ fn dark_willow_terrorize_sets_silenced_muted_disarmed() {
     s.observe(axe).muted.assert_true();
     s.observe(axe).disarmed.assert_true();
 }
+
+/// Dota applies phasing when Shadow Realm finishes fading.
+/// `crates/dotaoss_server/src/game/systems/dark_willow.rs:306` applies it immediately.
+/// Rule class is status activation timing.
+#[test]
+fn dotaoss_bug_shadow_realm_grants_phasing_after_its_fade() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [willow]) = TestServer::arena([Seat::rad(HeroId::DARK_WILLOW)
+        .learn(Ab::SHADOW_REALM, 1)
+        .passive()])
+    .build();
+    s.hero(willow).cast(Ab::SHADOW_REALM).until_cast();
+    s.advance(100.ms());
+    s.observe(willow).phased.assert_false();
+}

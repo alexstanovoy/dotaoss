@@ -203,3 +203,72 @@ fn meepo_geomancy_water_attack_slow_stacks_across_bodies_and_respects_break() {
     s.hero(meepo).stop();
     s.observe(axe).move_speed.assert_eq(fx(315));
 }
+
+/// Refutes the lead that Meepo's Geomancy gives no dirt bonus on the forest floor: once Geomancy
+/// has thought after Meepo's spawn, Dota 7.42a gives a level-10 Meepo at (11488, 2560) its
+/// `dirt_move_speed` 2% (305 * 1.02 = 311.1), as on any ground out of the water. The lead read his
+/// speed 0.2 s after the spawn, before that first think.
+#[test]
+fn geomancy_gives_its_dirt_bonus_on_the_forest_floor() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [meepo, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .at(Vec2::from_ints(11488, 2560))
+            .level(10)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .at(Vec2::from_ints(13248, 5000))
+            .level(10)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+    s.advance(2.s());
+    s.observe(meepo)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::ratio(
+            Fixed::from_int(305),
+            102,
+            100,
+        ));
+}
+
+/// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos (Dota 7.42a build 6997).
+/// Two bodies on dirt give 2 * 2% movement speed: 305 * 1.04 = 317.2.
+#[test]
+fn skills_dotaoss_bug_geomancy_shares_each_clones_dirt_bonus() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [meepo, _]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(4)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .at(dotaoss_proto::Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(dotaoss_proto::Vec2::from_ints(12248, 14948))
+            .passive(),
+    ])
+    .build();
+    let _clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.advance(2.s());
+    // Exact Q16.16 ratio for 305 * 1.04 = 317.2.
+    s.observe(meepo)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::ratio(
+            Fixed::from_int(305),
+            104,
+            100,
+        ));
+}

@@ -260,9 +260,8 @@ fn euls_scepter_and_wind_waker_targeting_invuln_drop_damage_and_move() {
     s.wait_effect_end(foe, EffectId::CYCLONE);
     assert!(s.view(foe).hp < f_hp0);
 
-    // Wind Waker casts on allies, and its own carrier steers the self-cyclone at its own speed:
-    // Dota 7.42a reports Elder Titan's unchanged speed inside it (known_red_dotaoss_bugs.rs,
-    // dotaoss_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor).
+    // Wind Waker casts on allies, and its own carrier steers the self-cyclone at its own speed
+    // (Dota 7.42a reports Elder Titan's unchanged speed inside it).
     let (mut sw, [lw, _, aw]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(15).item("item_wind_waker"),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
@@ -1306,4 +1305,188 @@ fn wind_waker_status_flags_stunned_not_silenced_muted_disarmed() {
     s.observe(dk).muted.assert_false();
     s.observe(dk).silenced.assert_false();
     s.observe(dk).disarmed.assert_false();
+}
+
+/// Catalog case DotaOSS already matches: it passes in DotaOSS and in live Dota 7.42a (build 6997).
+///
+/// [Track 2 / Run #1 C0067 (240 hits)] Harpoon forced pull falsely stuns the caster (`PushKind::Carry`), blocking subsequent spell casts.
+///
+/// - Dota `7.42a`: during Harpoon's forced pull (`0.25s` after use), the caster is NOT stunned
+///   (`stunned == false`) and can immediately cast spells (`Storm Bolt`).
+/// - `DotaOSS`: `item_runtime/movement.rs:334` applies a `PushKind::Carry` motion that sets `STUNNED`
+///   on the Harpoon user (and target), causing `sven.stunned == true` and rejecting spell casts with `[Disabled]`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/item_runtime/movement.rs:334`.
+#[test]
+fn harpoon_pull_does_not_drop_subsequent_spell_cast() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::item;
+
+    let (mut s, [sven, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_sven"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("sven_storm_bolt"), 4)
+            .item("item_harpoon")
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(500)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(sven).use_item_on(item("item_harpoon"), axe);
+    s.advance(0.25.s());
+
+    // Dota 7.42a: Sven is NOT stunned during Harpoon pull (and can cast Storm Bolt freely).
+    // DotaOSS sets STUNNED via PushKind::Carry, rejecting subsequent spell casts with [Disabled].
+    s.observe(sven).stunned.assert_false();
+    s.observe(axe).stunned.assert_false();
+}
+
+/// Glimmer's secondary fade starts at spell release even during its initial fade.
+#[test]
+fn dotaoss_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::item;
+
+    let (mut s, [oracle, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_oracle"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("oracle_fates_edict"), 3)
+            .item("item_glimmer_cape")
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(oracle)
+        .use_item_on(item("item_glimmer_cape"), oracle);
+    s.advance(133.ms());
+    s.hero(oracle).cast_on(ab("oracle_fates_edict"), oracle);
+    // Edict's 0.3 s cast point plus the 0.5 s secondary fade ends at tick 9 + 15.
+    // Glimmer is still fading at that boundary and hides the wearer afterwards.
+    s.advance(800.ms());
+
+    s.observe(oracle).invisible.assert_false();
+    s.wait_status(oracle, dotaoss_proto::StatusFlags::INVISIBLE);
+}
+
+/// Dota 7.42a slows the target of Harpoon's Draw Forth to minimum speed as the pull lands.
+/// `DotaOSS` only moves the two units in `crates/dotaoss_server/src/game/systems/item_runtime/movement.rs:298`.
+/// Bug class: missing item debuff.
+#[test]
+fn dotaoss_bug_harpoon_draw_forth_slows_its_target() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [kunkka, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).item("item_harpoon").passive(),
+        Seat::dire(HeroId::AXE).east(360).passive(),
+    ])
+    .build();
+    s.hero(kunkka).use_item_on("item_harpoon", axe).until_cast();
+    s.advance(600.ms());
+    s.observe(axe).move_speed.assert_eq(fixed!(100));
+}
+
+/// Dota 7.42a has the melee caster attack the enemy pulled by Draw Forth. `DotaOSS` stops at
+/// the pull and returns from `crates/dotaoss_server/src/game/systems/item_runtime/movement.rs:307`
+/// without ordering the follow-up attack. Bug class: item-specific attack order after a pull.
+#[test]
+fn dotaoss_bug_harpoon_draw_forth_starts_attacking_after_pull() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [kunkka, axe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .level(12)
+            .item("item_harpoon")
+            .passive(),
+        Seat::dire(HeroId::AXE).east(360).level(15).passive(),
+    ])
+    .build();
+    let hp_before = s.observe(axe).hp;
+    s.hero(kunkka).use_item_on("item_harpoon", axe).until_cast();
+    s.advance(1.25.s());
+    (hp_before - s.observe(axe).hp).assert_gt(0);
+}
+
+/// Dota phases the holder during Silver Edge's fade while they are still visible.
+/// `crates/dotaoss_server/src/game/systems/stats.rs:4266` gates collision and invisibility on
+/// the same fade timer. Rule class is item status activation timing.
+#[test]
+fn dotaoss_bug_silver_edge_phases_its_user_during_fade() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe]) =
+        TestServer::arena([Seat::rad(HeroId::AXE).item("item_silver_edge").passive()]).build();
+    s.hero(axe).use_item("item_silver_edge").until_cast();
+    s.advance(100.ms());
+    let fading = s.observe(axe);
+    fading.invisible.assert_false();
+    fading.phased.assert_true();
+}
+
+#[test]
+fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_core::admission::Verdict;
+    use dotaoss_core::item_by_key;
+    use dotaoss_core::map_of;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::Target;
+    use dotaoss_proto::Team;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [axe, _]) = arena_all([
+        Seat::rad(HeroId::AXE).at(ARENA).item("item_swift_blink"),
+        Seat::dire(HeroId::VIPER).at(east(200)),
+    ]);
+    let swift_blink = item_by_key("item_swift_blink").unwrap();
+    let slot = s.view(axe).slot_of(swift_blink).unwrap();
+    let from = s.view(axe).pos;
+    let home = dotaoss_core::fountain_pos(map_of(DOTA_ID), Team::Radiant);
+    let order = Order::Use {
+        slot,
+        target: Target::Pos(home),
+    };
+    assert_eq!(
+        s.assert_exact_parity(axe, None, order, false),
+        Verdict::Legal
+    );
+    s.hero(axe).order(order);
+    s.advance(400.ms());
+    assert!(home.distance_squared(s.view(axe).pos) < home.distance_squared(from));
 }

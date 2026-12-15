@@ -1,6 +1,13 @@
 //! Core attacks, range leeway, aborts, backswing cycle, uphill miss, attack classes,
 //! attack-launch visibility, evasion, MKB/Javelin pierce, and disarm windup interruption.
 
+use dotaoss_proto::Cheat;
+use dotaoss_proto::EntityId;
+use dotaoss_proto::EventKind;
+use dotaoss_proto::ReplayRecord;
+use dotaoss_proto::ServerMsg;
+use dotaoss_proto::Target;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use dotaoss_core::{NeutralKind, cell_is_walkable, cell_tier, rules::GRID_CELL_SIZE};
@@ -709,4 +716,244 @@ fn venomancer_plague_ward_uses_piercing_attack_class() {
             "Plague Ward L4 38..=42 × 150% Piercing-vs-Basic at 2 armor",
             50..=58,
         ));
+}
+
+const RIVER: Vec2 = Vec2::from_ints(8814, 9200);
+
+const BANK: Vec2 = Vec2::from_ints(9214, 9470);
+
+const RIVER_TOO: Vec2 = Vec2::from_ints(9014, 9400);
+
+const MISS_BLOWS: usize = 40;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Blow {
+    Landed,
+    Missed,
+}
+
+struct MissOutcome {
+    attacker_blows: Vec<Blow>,
+    target_blows: Vec<Blow>,
+    miss_only_hp_drops: usize,
+    spectator_misses: usize,
+    replay_misses: usize,
+}
+
+fn blows_for(events: &[EventKind], source: EntityId, target: EntityId) -> Vec<Blow> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            EventKind::Damaged {
+                source: Some(by),
+                target: at,
+                ..
+            } if *by == source && *at == target => Some(Blow::Landed),
+            EventKind::Missed {
+                source: Some(by),
+                target: at,
+            } if *by == source && *at == target => Some(Blow::Missed),
+            _ => None,
+        })
+        .collect()
+}
+
+fn min_phys_damage(s: &mut TestServer, seat: SeatHandle) {
+    s.hero(seat).invulnerable(true).cheat(Cheat::ApplyModifier {
+        target: Target::None,
+        spec: ModifierSpec {
+            physical_damage: ModifierSpec::MIN_SCALE,
+            ..ModifierSpec::NOMINAL
+        },
+        ticks: dotaoss_proto::Ticks::new(dotaoss_proto::MAX_MODIFIER_TICKS),
+    });
+}
+
+fn play_miss_scene(attacker_at: Vec2, target_at: Vec2, target_items: &[ItemId]) -> MissOutcome {
+    let target_spec = target_items
+        .iter()
+        .fold(Seat::dire(HeroId::SHADOW_FIEND).at(target_at), |sp, &it| {
+            sp.item(it)
+        });
+    let (mut s, [rad, dire]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .with_replay_parity()
+        .seed(5)
+        .seats([Seat::rad(HeroId::SHADOW_FIEND).at(attacker_at), target_spec])
+        .build();
+    min_phys_damage(&mut s, rad);
+
+    let (rad_me, rad_foe) = (
+        s.entity_of(rad, rad).unwrap(),
+        s.entity_of(rad, dire).unwrap(),
+    );
+    let (dire_me, dire_foe) = (
+        s.entity_of(dire, dire).unwrap(),
+        s.entity_of(dire, rad).unwrap(),
+    );
+    let (att_b, tgt_b) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+    let (miss_hp, spec_m) = (RefCell::new(0usize), RefCell::new(0usize));
+    let last_hp = RefCell::new(s.view(dire).hp);
+    let (r_seq, d_seq) = (RefCell::new(s.checkpoint()), RefCell::new(s.checkpoint()));
+
+    s.hero(rad).attack(dire);
+    s.wait_until(60.s(), "40 attack blows resolve", |s| {
+        let (cur_hp, prev_hp) = (s.view(dire).hp, *last_hp.borrow());
+        let r_ev: Vec<_> = s.events_for(rad).since(*r_seq.borrow()).all().map(|e| e.kind.clone()).collect();
+        *r_seq.borrow_mut() = s.checkpoint();
+        let r_step = blows_for(&r_ev, rad_me, rad_foe);
+        if !r_step.is_empty() && r_step.iter().all(|b| *b == Blow::Missed) && cur_hp < prev_hp {
+            *miss_hp.borrow_mut() += 1;
+        }
+        att_b.borrow_mut().extend(r_step);
+
+        let d_ev: Vec<_> = s.events_for(dire).since(*d_seq.borrow()).all().map(|e| e.kind.clone()).collect();
+        *d_seq.borrow_mut() = s.checkpoint();
+        tgt_b.borrow_mut().extend(blows_for(&d_ev, dire_foe, dire_me));
+
+        let heroes: Vec<EntityId> =
+            s.full_view().units.iter().filter(|u| u.kind == UnitKind::Hero).map(|u| u.id).collect();
+        *spec_m.borrow_mut() += s
+            .spectator()
+            .recent_events()
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Missed { source: Some(_), target } if heroes.contains(&target)))
+            .count();
+        *last_hp.borrow_mut() = cur_hp;
+        att_b.borrow().len() >= MISS_BLOWS && tgt_b.borrow().len() >= MISS_BLOWS
+    });
+
+    let (mut att, mut tgt) = (att_b.into_inner(), tgt_b.into_inner());
+    att.truncate(MISS_BLOWS);
+    tgt.truncate(MISS_BLOWS);
+
+    let mut replay_misses = 0usize;
+    for rec in s.replay_records() {
+        if let ReplayRecord::Msg(ServerMsg::Spectate(full)) = rec {
+            let r_heroes: Vec<_> = full
+                .view
+                .units
+                .iter()
+                .filter(|u| u.kind == UnitKind::Hero)
+                .map(|u| u.id)
+                .collect();
+            replay_misses += full
+                .events
+                .iter()
+                .filter(|e| matches!(e, EventKind::Missed { source: Some(_), target } if r_heroes.contains(target)))
+                .count();
+        }
+    }
+    MissOutcome {
+        attacker_blows: att,
+        target_blows: tgt,
+        miss_only_hp_drops: miss_hp.into_inner(),
+        spectator_misses: spec_m.into_inner(),
+        replay_misses,
+    }
+}
+
+fn count_misses(o: &MissOutcome) -> usize {
+    o.attacker_blows
+        .iter()
+        .filter(|b| **b == Blow::Missed)
+        .count()
+}
+
+#[test]
+fn a_ranged_hero_swinging_up_from_the_river_misses_a_quarter_and_both_seats_are_told() {
+    let played = play_miss_scene(RIVER, BANK, &[]);
+    let misses = count_misses(&played);
+    // Central 99% of Binomial(40, 1/4). Uphill misses are independent.
+    assert!((4..=17).contains(&misses), "misses={misses}");
+    assert_eq!(played.target_blows, played.attacker_blows);
+}
+
+#[test]
+fn a_miss_takes_no_health_and_lays_no_on_hit_debuff() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let played = play_miss_scene(RIVER, BANK, &[]);
+    assert!(played.attacker_blows.contains(&Blow::Missed) && played.miss_only_hp_drops == 0);
+
+    let (mut s, [rad, dire]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .seed(5)
+        .seats([
+            Seat::rad(HeroId::SHADOW_FIEND)
+                .at(RIVER)
+                .item(ItemId::BLIGHT_STONE),
+            Seat::dire(HeroId::SHADOW_FIEND).at(BANK),
+        ])
+        .build();
+    min_phys_damage(&mut s, rad);
+
+    let base_armor = s.view(dire).armor.to_int();
+    let (rad_me, rad_foe) = (
+        s.entity_of(rad, rad).unwrap(),
+        s.entity_of(rad, dire).unwrap(),
+    );
+    let (mut saw_clean_miss, mut saw_landed_cut) = (false, false);
+    s.hero(rad).attack(dire);
+
+    for _ in 0..40 {
+        let mark = s.checkpoint();
+        let blows = |s: &TestServer| {
+            let ev: Vec<_> = s
+                .events_for(rad)
+                .since(mark)
+                .all()
+                .map(|e| e.kind.clone())
+                .collect();
+            blows_for(&ev, rad_me, rad_foe)
+        };
+        s.wait_until(3.s(), "next uphill blow resolves", |s| !blows(s).is_empty());
+        let step_blows = blows(&s);
+        if step_blows == [Blow::Missed] && s.view(dire).armor.to_int() == base_armor {
+            saw_clean_miss = true;
+        } else if step_blows.contains(&Blow::Landed) {
+            assert!(s.view(dire).armor.to_int() < base_armor);
+            if saw_clean_miss {
+                saw_landed_cut = true;
+                break;
+            }
+            s.hero(dire).clear_modifiers(dire);
+            assert_eq!(s.view(dire).armor.to_int(), base_armor);
+        }
+    }
+    assert!(saw_clean_miss && saw_landed_cut);
+}
+
+#[test]
+fn a_spectator_and_the_replay_are_told_of_every_miss() {
+    let played = play_miss_scene(RIVER, BANK, &[]);
+    let misses = count_misses(&played);
+    assert!(misses > 0 && played.spectator_misses >= misses && played.replay_misses >= misses);
+}
+
+#[test]
+fn the_same_swings_across_level_river_ground_never_miss() {
+    let played = play_miss_scene(RIVER, RIVER_TOO, &[]);
+    assert!(!played.attacker_blows.contains(&Blow::Missed));
+    assert!(!played.target_blows.contains(&Blow::Missed));
+}
+
+#[test]
+fn a_butterfly_on_the_target_makes_level_swings_miss_and_both_seats_are_told() {
+    use dotaoss_proto::ItemId;
+
+    let played = play_miss_scene(RIVER, RIVER_TOO, &[ItemId::BUTTERFLY]);
+    let misses = count_misses(&played);
+    // Butterfly has 30% evasion. Central 99% of 40 PRD attempts, starting
+    // at n=1 with P(evade) = min(1, n * 0.118949193). Each evade resets
+    // n to one and each hit advances it.
+    assert!((8..=16).contains(&misses), "misses={misses}");
+    assert_eq!(played.target_blows, played.attacker_blows);
 }

@@ -383,3 +383,199 @@ fn phoenix_supernova_status_flags_not_debuff_immune_or_ethereal() {
     s.observe(phx).debuff_immune.assert_false();
     s.observe(phx).ethereal.assert_false();
 }
+
+/// Scepter changes Supernova to a unit-target ability, including an explicit self target.
+/// A no-target order must leave the spell ready rather than creating an egg.
+#[test]
+fn skills_dotaoss_bug_scepter_supernova_requires_a_unit_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [phoenix, _]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(phoenix).try_cast(Ab::SUPERNOVA).allow_rejected();
+    s.advance(1.s());
+    s.observe(phoenix)
+        .ability(Ab::SUPERNOVA)
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn skills_supernova_protects_phoenix_and_rebirths_after_six_seconds() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [phoenix, _]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    s.advance(166.ms());
+    s.observe(phoenix).invulnerable.assert_true();
+    s.observe(phoenix).muted.assert_true();
+    s.advance(7.s());
+    s.observe(phoenix).alive.assert_true();
+    s.observe(phoenix).invulnerable.assert_false();
+}
+
+#[test]
+fn skills_rules_scepter_supernova_rebirths_an_allied_hero() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [phoenix, ally]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .scepter()
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
+    s.advance(166.ms());
+    s.observe(ally).invulnerable.assert_true();
+    s.observe(ally).muted.assert_true();
+    s.advance(7.s());
+    s.observe(ally).alive.assert_true();
+    s.observe(ally).invulnerable.assert_false();
+}
+
+#[test]
+fn skills_sun_six_hero_attacks_kill_the_rank_one_egg() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [phoenix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(100)
+            .items([
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+                "item_moon_shard",
+            ])
+            .passive(),
+    ])
+    .build();
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+    s.observe(sun).alive.assert_true();
+    for _ in 0..5 {
+        let before = s.observe(sun).hp;
+        let _ = s.hero(sven).attack(sun);
+        s.wait_health_decrease(sun, before);
+        s.hero(sven).stop();
+    }
+    s.observe(sun).alive.assert_true();
+    let before = s.observe(sun).hp;
+    let _ = s.hero(sven).attack(sun);
+    s.wait_health_decrease(sun, before);
+    s.hero(sven).stop();
+    s.observe(phoenix).alive.assert_false();
+}
+
+/// A normal creep removes one quarter of a pip. From six full pips, health fraction is
+/// 23/24. The 0.01 allowance is the live Sun's integer-HP rounding quantum (max HP 100).
+#[test]
+fn skills_probe_supernova_preserves_quarter_pip_health_in_the_client_view() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [phoenix, chen]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .passive(),
+        Seat::dire(HeroId::CHEN)
+            .learn(Ab::HOLY_PERSUASION, 1)
+            .east(600)
+            .passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_neutral_at(chen, dotaoss_core::NeutralKind::Kobold, arena_east(500));
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, creep)
+        .until_cast();
+    s.unit(creep).hold();
+    s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+    let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+    let before = s.observe(sun).hp;
+    let _ = s.unit(creep).attack(sun);
+    s.wait_health_decrease(sun, before);
+    s.unit(creep).stop();
+    s.observe(sun).alive.assert_true();
+    s.observe(sun)
+        .health_fraction
+        .assert_eq(dotaoss_proto::Fixed::from_ratio(23, 24));
+}
+
+/// Phoenix's Supernova restores full mana immediately upon entering the Egg.
+///
+/// - Dota `7.42a`: Casting Supernova immediately restores Phoenix's mana to full (~627/627) while
+///   inside the Egg.
+/// - `DotaOSS`: Supernova leaves Phoenix's mana spent (~378/627) until rebirth completes.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/phoenix.rs:673`.
+/// - Bug class: Ability cast state / mana restoration timing.
+#[test]
+fn dotaoss_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [phx, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_phoenix"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("phoenix_supernova"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(600)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(phx).set_vitals(Some(300), None);
+    s.advance(0.2.s());
+    s.hero(phx).cast(ab("phoenix_supernova"));
+    s.advance(0.8.s());
+
+    s.observe(phx).mana.assert_ge(600);
+}

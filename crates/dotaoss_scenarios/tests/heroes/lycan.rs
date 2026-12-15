@@ -529,3 +529,135 @@ fn lycan_pack_hunter_does_not_proc_through_debuff_immunity() {
     });
     assert_eq!(log.heals().by(Ab::PACK_HUNTER).total(), 0);
 }
+
+#[test]
+fn wolf_bite_leaves_lycan_where_he_cast_it() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [lycan, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(18)
+            .learn(Ab::SHAPESHIFT, 1)
+            .scepter()
+            .facing(arena_east(200))
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(200).passive(),
+        Seat::dire(HeroId::AXE).east(1500).passive(),
+    ])
+    .build();
+    s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
+    s.advance(500.ms());
+    s.observe(lycan).pos.assert_eq(arena_east(0));
+}
+
+/// Shapeshift stuns Lycan throughout its 1.1 s transformation.
+#[test]
+fn dotaoss_bug_lycan_shapeshift_transform_sets_stunned() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lycan, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_lycan"))
+            .level(18)
+            .learn(ab("lycan_shapeshift"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(lycan).cast(ab("lycan_shapeshift"));
+    s.advance(0.5.s());
+
+    s.observe(lycan).stunned.assert_true();
+}
+
+/// Wolf Bite spends the cast even if there is no learned Shapeshift to give the ally.
+#[test]
+fn dotaoss_bug_wolf_bite_requires_a_learned_shapeshift_to_transform_its_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lycan, ally]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(18)
+            .item("item_ultimate_scepter")
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(145).level(18).passive(),
+    ])
+    .build();
+    s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
+    s.advance(2.s());
+    // Sven's base movement speed is an exact integer and he has no speed modifiers.
+    s.observe(ally).move_speed.assert_eq(fixed!(325));
+}
+
+/// A level-four wolf's 0.33 s attack point and 0.64 s backswing exceed its 0.9 s
+/// attack period. At 100 attack speed each subsequent hit is still 0.9 × 30 = 27 ticks apart.
+#[test]
+fn dotaoss_bug_level_four_wolves_attack_every_0_9_seconds() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lycan, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(7)
+            .learn(Ab::SUMMON_WOLVES, 4)
+            .disarmed()
+            .held(),
+        Seat::dire(HeroId::PUDGE)
+            .level(25)
+            .east(300)
+            .disarmed()
+            .held(),
+    ])
+    .build();
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_damage_on(pudge);
+    let first = s.checkpoint();
+    s.advance(4.s());
+    let mut swings = Vec::new();
+    for event in s
+        .events_for(lycan)
+        .since(first)
+        .damaged(pudge)
+        .by_attack()
+        .iter()
+    {
+        if let EventKind::Damaged {
+            source: Some(wolf), ..
+        } = event.kind
+        {
+            swings.push((wolf, event.time));
+        }
+    }
+    let wolf = swings.first().expect("a wolf hits again").0;
+    let times: Vec<_> = swings
+        .iter()
+        .filter(|(w, _)| *w == wolf)
+        .map(|(_, t)| *t)
+        .collect();
+    assert!(times.len() >= 3, "wolf swings: {times:?}");
+    for pair in times.windows(2) {
+        assert_eq!(pair[1] - pair[0], 900.ms(), "wolf swings: {times:?}");
+    }
+}

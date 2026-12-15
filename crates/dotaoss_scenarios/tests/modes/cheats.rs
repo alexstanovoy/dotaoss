@@ -1,33 +1,59 @@
-//! Cheats, Cheat Commands, and ClientSession folding/validation E2E tests
-//! (verified against Dota 2 7.42a).
+//! Dota chat and setup cheat commands, refusal when cheats are disabled, and modifier cheats.
 
-use core::convert::Infallible;
-
-use dotaoss_bot::{AttackLaunchObservation, BotSession};
-use dotaoss_client::{
-    AckPolicy, ClientSession, Inbox, IngestError, IssuedOrder, MAX_RECENT_EVENTS, Observer,
-    SessionError, SessionOptions,
-};
-use dotaoss_core::{
-    DEMO_ID, DOTA_ID, ITEMS, ability_mana_cost, assist_gold, fountain_landing_aim, hero_bounty,
-    hero_start_pos, map_of, rules,
-};
-use dotaoss_proto::{
-    AbilityId as Ab, AggroView, Angle, Audience, Body, Cheat, CreepSide, EffectId as Ef,
-    EffectView, EntityId, EventKind, Heard, HeroId, ItemId, Line, LootView, MAX_MODIFIER_TICKS,
-    ModifierSpec, ObjectiveKind, ObjectiveSet, Order, ProjectileView, RejectReason as Rj,
-    RulePreset, ServerMsg, SkippedTick, SlotId, Speaker, StockView, Target, Team, UnitKind as Uk,
-    Vec2, WorldView,
-};
-use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-};
-
-type ViewEdit = fn(&mut WorldView);
-
-fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
-    p + Vec2::from_ints(dx, dy)
-}
+use CheatAsk::AtCreated;
+use CheatAsk::Button;
+use CheatAsk::Typed;
+use dotaoss_client::CommandContext;
+use dotaoss_client::IssuedOrder;
+use dotaoss_client::Plain;
+use dotaoss_client::is_chat_command;
+use dotaoss_client::parse_command;
+use dotaoss_core::DEMO_ID;
+use dotaoss_core::DOTA_ID;
+use dotaoss_core::ITEMS;
+use dotaoss_core::ability_mana_cost;
+use dotaoss_core::assist_gold;
+use dotaoss_core::fountain_landing_aim;
+use dotaoss_core::hero_bounty;
+use dotaoss_core::hero_start_pos;
+use dotaoss_core::map_of;
+use dotaoss_core::rules;
+use dotaoss_proto::AbilityId as Ab;
+use dotaoss_proto::Cheat;
+use dotaoss_proto::CreepSide;
+use dotaoss_proto::DamageKind;
+use dotaoss_proto::EntityId;
+use dotaoss_proto::EventKind;
+use dotaoss_proto::Fixed;
+use dotaoss_proto::HeroId;
+use dotaoss_proto::ItemId;
+use dotaoss_proto::MAX_MODIFIER_TICKS;
+use dotaoss_proto::MapId;
+use dotaoss_proto::ModifierSpec;
+use dotaoss_proto::Order;
+use dotaoss_proto::PlayerView;
+use dotaoss_proto::RejectReason as Rj;
+use dotaoss_proto::RejectReason;
+use dotaoss_proto::ReplayRecord;
+use dotaoss_proto::ServerMsg;
+use dotaoss_proto::SlotId;
+use dotaoss_proto::StatusFlags;
+use dotaoss_proto::Target;
+use dotaoss_proto::Team;
+use dotaoss_proto::UnitKind as Uk;
+use dotaoss_proto::UnitView;
+use dotaoss_proto::Vec2;
+use dotaoss_proto::WorldView;
+use dotaoss_scenarios::helpers::has_ev;
+use dotaoss_scenarios::helpers::is_lane_creep;
+use dotaoss_scenarios::helpers::pt;
+use dotaoss_testkit::ARENA_EAST;
+use dotaoss_testkit::ARENA_WEST;
+use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::TestServer;
+use dotaoss_testkit::offset;
 
 fn mod_spec(edit: fn(&mut ModifierSpec)) -> ModifierSpec {
     let mut m = ModifierSpec::NOMINAL;
@@ -51,77 +77,6 @@ fn apply_mod(target: Target, spec: ModifierSpec, ticks: u32) -> Order {
             ticks: dotaoss_proto::Ticks::new(ticks),
         },
     }
-}
-
-fn sf_solomid() -> (TestServer, [SeatHandle; 2]) {
-    TestServer::builder()
-        .preset(RulePreset::SoloMid)
-        .seats([
-            Seat::rad(HeroId::SHADOW_FIEND),
-            Seat::dire(HeroId::SHADOW_FIEND),
-        ])
-        .build()
-}
-
-fn sf_session(
-    statics: &std::sync::Arc<dotaoss_client::MatchStatic>,
-    ack: Option<AckPolicy>,
-) -> ClientSession {
-    let mut opts = SessionOptions::default();
-    if let Some(a) = ack {
-        opts.ack = a;
-    }
-    ClientSession::seat(statics.clone(), SlotId(0), Some(HeroId::SHADOW_FIEND), opts).unwrap()
-}
-
-struct Reshape(ViewEdit);
-impl Observer for Reshape {
-    type Error = Infallible;
-    fn prepare(&mut self, view: &mut WorldView) -> Result<(), Infallible> {
-        (self.0)(view);
-        Ok(())
-    }
-}
-
-fn later(base: &WorldView, dt: u32) -> WorldView {
-    let mut v = base.clone();
-    v.tick = v.tick.saturating_add(dotaoss_proto::Ticks::new(dt));
-    v
-}
-
-fn side_rec(view: WorldView, events: Vec<EventKind>) -> dotaoss_proto::SideRecord {
-    let tick = view.tick;
-    let team = view.viewer.unwrap_or(Team::Radiant);
-    dotaoss_proto::SideRecord::new(tick, team, view, events, Vec::new())
-}
-
-fn fold_events(
-    session: &mut ClientSession,
-    view: WorldView,
-    events: Vec<EventKind>,
-) -> Result<(), SessionError> {
-    session.ingest(ServerMsg::Tick(side_rec(view, events)), &mut ())?;
-    Ok(())
-}
-
-fn fold_view(session: &mut ClientSession, view: WorldView) -> Result<(), SessionError> {
-    fold_events(session, view, Vec::new())
-}
-
-fn has_ev(
-    s: &TestServer,
-    seat: SeatHandle,
-    mark: Checkpoint,
-    pred: impl Fn(&EventKind) -> bool,
-) -> bool {
-    s.events_for(seat).since(mark).find(pred).is_some()
-}
-
-fn standing_order(s: &TestServer, seat: SeatHandle) -> Option<Order> {
-    s.session(seat)
-        .ledger()
-        .standing(None)
-        .map(|(_, i)| i.order)
 }
 
 fn expect_cheat_rejected(s: &mut TestServer, seat: SeatHandle, ord: Order, want: Rj) {
@@ -627,431 +582,439 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     )));
 }
 
-#[test]
-fn client_session_ledger_standing_orders_and_tp_events() {
-    let (mut s, [rad, _]) = TestServer::builder()
-        .preset(RulePreset::SoloMid)
-        .with_replay_parity()
-        .seats([
-            Seat::rad(HeroId::SHADOW_FIEND)
-                .item(ItemId::HEALING_SALVE)
-                .learn(Ab::RAZE_NEAR, 1),
-            Seat::dire(HeroId::SHADOW_FIEND),
-        ])
-        .build();
+fn map1_solo(cheats: bool) -> (TestServer, SeatHandle) {
+    let mut b = TestServer::builder().map(MapId(1)).cheats(cheats);
+    if cheats {
+        b = b.no_creeps();
+    }
+    let (s, [rad]) = b.seats([Seat::rad(HeroId::SHADOW_FIEND)]).build();
+    (s, rad)
+}
 
-    let bogus = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(EntityId::new(9_000, 1)),
-    });
-    s.hero(rad).try_order(bogus.order).expect_any_rejected();
-    assert!(!s.session(rad).ledger().repeats(bogus));
+struct CursorAt(Vec2);
 
-    let home = s.view(rad).pos;
-    let walk = Order::Move {
-        target: Target::Pos(offset(home, 1_500, 1_500)),
-    };
-    s.hero(rad).order(walk);
-    s.advance(150.ms());
-    assert_eq!(standing_order(&s, rad), Some(walk));
+impl CommandContext for CursorAt {
+    fn item(&self, word: &str) -> Option<ItemId> {
+        Plain.item(word)
+    }
+    fn hero(&self, word: &str) -> Option<HeroId> {
+        Plain.hero(word)
+    }
+    fn cursor(&self) -> Option<Vec2> {
+        Some(self.0)
+    }
+}
 
-    s.hero(rad)
-        .set_pools(50, 100)
-        .use_item_on(ItemId::HEALING_SALVE, rad)
-        .until_cast();
-    assert_eq!(standing_order(&s, rad), Some(walk));
-    s.hero(rad).cast(Ab::RAZE_NEAR).until_completed();
-    assert_eq!(standing_order(&s, rad), Some(walk));
+enum CheatAsk {
+    Typed(&'static str),
+    Button(Cheat),
+    AtCreated(Cheat),
+}
 
-    let dir_move = Order::MoveDirection {
-        toward: offset(home, 0, 700),
-    };
-    s.hero(rad).order(dir_move);
-    assert_eq!(standing_order(&s, rad), Some(dir_move));
-    assert!(!s.session(rad).ledger().repeats(IssuedOrder::hero(walk)));
+type CheatStep = (CheatAsk, fn(&WorldView, dotaoss_proto::Tick) -> bool);
 
-    // Cancelled TP emits Teleported(landed=false); completed TP emits Teleported(landed=true) & clears ledger.
-    let tp_ev = |want| move |ev: &EventKind| matches!(ev, EventKind::Teleported { slot: SlotId(0), landed } if *landed == want);
-    let t1 = s.tower(rad, Team::Radiant, rules::LANE_MID, 1);
-    s.hero(rad).refresh();
-    let mark_tp = s.checkpoint();
-    s.hero(rad).use_item_on(ItemId::TOWN_PORTAL_SCROLL, t1);
-    s.advance(0.4.s());
-    s.hero(rad).stop();
-    assert!(has_ev(&s, rad, mark_tp, tp_ev(false)));
+fn demo_spot() -> Vec2 {
+    dotaoss_core::fountain_landing_aim(map_of(MapId(1)), Team::Radiant) + pt(1200, 1200)
+}
 
-    s.hero(rad)
-        .item(ItemId::TOWN_PORTAL_SCROLL)
-        .refresh()
-        .order(walk);
-    let mark_tp2 = s.checkpoint();
-    s.hero(rad).use_item_on(ItemId::TOWN_PORTAL_SCROLL, t1);
-    s.wait_until(6.s(), "TP scroll lands", |s| {
-        has_ev(s, rad, mark_tp2, tp_ev(true))
-    });
-    assert_eq!(standing_order(&s, rad), None);
+fn cheat_from_ask(asked: &CheatAsk) -> Cheat {
+    match asked {
+        Typed(line) => {
+            assert!(!line.starts_with('-') || is_chat_command(line));
+            parse_command(line, &CursorAt(demo_spot())).expect("valid cheat")
+        }
+        Button(c) | AtCreated(c) => *c,
+    }
+}
+
+fn p0(v: &WorldView) -> &PlayerView {
+    v.player(SlotId(0)).unwrap()
+}
+
+fn h0(v: &WorldView) -> Option<&UnitView> {
+    v.unit(p0(v).unit?)
+}
+
+fn h1(v: &WorldView) -> Option<&UnitView> {
+    v.unit(v.player(SlotId(1))?.unit?)
+}
+
+fn created_ability_levels(v: &WorldView) -> Option<Vec<(Option<u8>, u8)>> {
+    Some(
+        h1(v)?
+            .abilities
+            .iter()
+            .filter(|a| a.max_level > 1)
+            .map(|a| (a.level, a.max_level))
+            .collect(),
+    )
+}
+
+fn count_lane_creeps(v: &WorldView) -> usize {
+    v.units.iter().filter(|u| is_lane_creep(u.kind)).count()
+}
+
+fn count_neutrals(v: &WorldView) -> usize {
+    v.units
+        .iter()
+        .filter(|u| u.team == Team::Neutral && dotaoss_core::kind_def(u.kind).creep)
+        .count()
+}
+
+fn has_item(u: Option<&UnitView>, item: ItemId) -> bool {
+    u.is_some_and(|h| h.items.iter().flatten().any(|i| i.id == item))
+}
+
+fn all_cheat_steps() -> Vec<CheatStep> {
+    vec![
+        (Typed("-gold 5000"), |v, _| {
+            p0(v).gold.is_some_and(|g| g >= 5000)
+        }),
+        (Typed("dota_dev hero_level 3"), |v, _| p0(v).level == 4),
+        (Button(Cheat::Experience { amount: 1_000 }), |v, _| {
+            p0(v).xp == rules::XP_THRESHOLDS[3] + 1_000
+        }),
+        (Typed("-item item_blink"), |v, _| {
+            has_item(h0(v), ItemId::BLINK_DAGGER)
+        }),
+        (Typed("dota_create_item item_flask"), |v, _| {
+            has_item(h0(v), ItemId::HEALING_SALVE)
+        }),
+        (Typed("-startgame"), |v, _| {
+            v.game_tick().index()
+                >= dotaoss_core::default_rules(map_of(MapId(1)))
+                    .pregame_ticks
+                    .count()
+        }),
+        (Typed("-createhero pudge enemy"), |v, _| {
+            v.player(SlotId(1))
+                .is_some_and(|p| p.hero == HeroId::PUDGE && p.team == Team::Dire)
+        }),
+        (Typed("-levelbots 2"), |v, _| {
+            v.player(SlotId(1)).is_some_and(|p| p.level == 3)
+        }),
+        (Typed("-allvision"), |v, _| h1(v).is_some()),
+        (AtCreated(Cheat::Levels { count: 30 }), |v, _| {
+            v.player(SlotId(1)).is_some_and(|p| p.level == 30)
+        }),
+        (AtCreated(Cheat::MaxAbilities), |v, _| {
+            created_ability_levels(v).is_some_and(|ls| ls.iter().all(|(l, cap)| *l == Some(*cap)))
+        }),
+        (AtCreated(Cheat::UnlearnAbilities), |v, _| {
+            created_ability_levels(v).is_some_and(|ls| ls.iter().all(|(l, _)| *l == Some(0)))
+        }),
+        (
+            AtCreated(Cheat::Item {
+                item: ItemId::BLINK_DAGGER,
+            }),
+            |v, _| has_item(h1(v), ItemId::BLINK_DAGGER),
+        ),
+        (AtCreated(Cheat::RemoveHero), |v, _| {
+            v.player(SlotId(1)).is_none()
+        }),
+        (Typed("-spawncreeps"), |v, _| count_lane_creeps(v) > 0),
+        (Typed("-killcreeps"), |v, _| count_lane_creeps(v) == 0),
+        (Typed("-disablecreepspawn"), |v, sent| {
+            assert_eq!(count_lane_creeps(v), 0);
+            v.game_tick().index() >= sent.index() + rules::WAVE_PERIOD_TICKS + 5
+        }),
+        (Typed("-enablecreepspawn"), |v, _| count_lane_creeps(v) > 0),
+        (Typed("-killcreeps"), |v, _| {
+            count_lane_creeps(v) == 0 && count_neutrals(v) == 0
+        }),
+        (Typed("-spawnneutrals"), |v, _| count_neutrals(v) > 0),
+        (Typed("-wtf"), |v, _| {
+            h0(v).is_some_and(|h| h.abilities.iter().all(|a| a.mana_cost == Some(0)))
+        }),
+        (Typed("-unwtf"), |v, _| {
+            h0(v).is_some_and(|h| {
+                h.abilities
+                    .iter()
+                    .any(|a| a.mana_cost.is_some_and(|c| c > 0))
+            })
+        }),
+        (
+            Button(Cheat::SetPools {
+                health: 40,
+                mana: 40,
+            }),
+            |v, _| h0(v).is_some_and(|h| h.hp * 100 <= h.max_hp * 41),
+        ),
+        (
+            Button(Cheat::Restore {
+                health_bp: 3_500,
+                mana_bp: 3_500,
+                ticks: dotaoss_proto::Ticks::new(30),
+            }),
+            |v, _| {
+                h0(v)
+                    .is_some_and(|h| h.hp * 100 >= h.max_hp * 74 && h.mana * 100 >= h.max_mana * 74)
+            },
+        ),
+        (Typed("-refresh"), |v, _| {
+            h0(v).is_some_and(|h| h.hp == h.max_hp)
+        }),
+        (Typed("-teleport"), |v, _| {
+            h0(v).is_some_and(|h| h.pos.within(demo_spot(), Fixed::from_int(400)))
+        }),
+        (Typed("-respawn"), |v, _| {
+            let home = dotaoss_core::fountain_landing_aim(map_of(MapId(1)), Team::Radiant);
+            h0(v).is_some_and(|h| h.pos.within(home, Fixed::from_int(400)))
+        }),
+        (Typed("-invulnerable"), |v, _| {
+            h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::INVULNERABLE != 0)
+        }),
+        (
+            Button(Cheat::Stun {
+                target: Target::None,
+                ticks: dotaoss_proto::Ticks::new(60),
+            }),
+            |v, _| h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::STUNNED != 0),
+        ),
+        (Button(Cheat::TimeOfDay { night: true }), |v, _| {
+            v.clock.is_some_and(|c| !c.day.is_zero())
+        }),
+        (
+            Button(Cheat::CreateCreeps {
+                enemy: true,
+                at: demo_spot(),
+            }),
+            |v, _| count_lane_creeps(v) > 0,
+        ),
+        (Typed("-suicide"), |v, _| {
+            !p0(v).respawn_left.is_zero() && p0(v).deaths == 1
+        }),
+        (Typed("-resetbuyback"), |v, _| {
+            p0(v)
+                .buyback
+                .is_some_and(|b| b.ready_at > dotaoss_proto::Tick::ZERO)
+        }),
+        (Button(Cheat::ResetHero), |v, _| {
+            p0(v).level == 1
+                && p0(v)
+                    .gold
+                    .is_some_and(|g| (rules::STARTING_GOLD..=rules::STARTING_GOLD + 1).contains(&g))
+        }),
+        (
+            Button(Cheat::Destroy {
+                target: Target::None,
+            }),
+            |v, _| !p0(v).respawn_left.is_zero(),
+        ),
+    ]
+}
+
+fn map_midpoint(map: MapId) -> Vec2 {
+    let f = map_of(map).fountains;
+    Vec2 {
+        x: Fixed {
+            raw: (f[0].x.raw + f[1].x.raw) / 2,
+        },
+        y: Fixed {
+            raw: (f[0].y.raw + f[1].y.raw) / 2,
+        },
+    }
 }
 
 #[test]
-fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
-    let (s, [rad, _]) = sf_solomid();
-    let (statics, base_view) = (
-        s.session(rad).statics().clone(),
-        s.view_of(rad).as_view().clone(),
-    );
+fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
+    let (mut s, [rad]) = TestServer::builder()
+        .map(MapId(1))
+        .with_replay_parity()
+        .seats([Seat::rad(HeroId::SHADOW_FIEND)])
+        .build();
 
-    for skipped in [false, true] {
-        let mut cs = BotSession::new(sf_session(&statics, Some(AckPolicy::Never)));
-        cs.ingest_tick(side_rec(base_view.clone(), Vec::new()), &mut ())
-            .unwrap();
-        let attacker = cs.own_hero().unwrap().id;
-        let cast_ev = EventKind::AbilityCast {
-            caster: attacker,
-            ability: Ab::RAZE_NEAR,
-            point: None,
-            target: None,
-            facing: None,
-            level: None,
-            audience: None,
-        };
-        let v1 = later(&base_view, 1);
-        cs.ingest_tick(side_rec(v1, vec![cast_ev]), &mut ())
-            .unwrap();
-        let before = cs.recent_events().clone();
-        let mut v2 = later(cs.current().unwrap(), if skipped { 2 } else { 1 });
-        let launch_t = if skipped {
-            dotaoss_proto::Tick::new(v2.tick.index() - 1)
-        } else {
-            v2.tick
-        };
-        let burst = vec![
-            EventKind::AttackLaunched {
-                attacker,
-                target: None
-            };
-            MAX_RECENT_EVENTS
-        ];
-        if skipped {
-            v2.skipped_ticks = vec![SkippedTick {
-                tick: launch_t,
-                events: burst,
-            }];
-            cs.ingest_tick(side_rec(v2, Vec::new()), &mut ()).unwrap();
-        } else {
-            cs.ingest_tick(side_rec(v2, burst), &mut ()).unwrap();
-        }
-        assert_eq!(cs.recent_events(), &before);
+    let steps = all_cheat_steps();
+    for (idx, (asked, holds)) in steps.iter().enumerate() {
+        let cheat = cheat_from_ask(asked);
+        let aimed = matches!(asked, AtCreated(_))
+            .then(|| s.view_of(rad).player(SlotId(1)).and_then(|p| p.unit))
+            .flatten();
+        let sent_tick = s.view_of(rad).game_tick();
+        s.step_seat_orders(&[(
+            rad,
+            IssuedOrder {
+                unit: aimed,
+                ..IssuedOrder::hero(Order::Cheat { cheat })
+            },
+        )]);
+        s.wait_until(45.s(), &format!("cheat step #{idx} holds"), |s| {
+            holds(s.session(rad).current().unwrap(), sent_tick)
+        });
+    }
+
+    let records = s.replay_records();
+    let started = records.iter().find_map(|r| match r {
+        ReplayRecord::Msg(ServerMsg::MatchStart { info }) => Some(info.cheats),
+        _ => None,
+    });
+    assert_eq!(started, Some(true));
+
+    let recorded: Vec<Cheat> = records
+        .iter()
+        .flat_map(|r| match r {
+            ReplayRecord::Orders { orders, .. } => orders.clone(),
+            _ => Vec::new(),
+        })
+        .filter_map(|o| match o.order {
+            Order::Cheat { cheat } => Some(cheat),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<Cheat> = steps.iter().map(|(ask, _)| cheat_from_ask(ask)).collect();
+    assert_eq!(recorded, expected);
+
+    let seen_levels: Vec<_> = records
+        .iter()
+        .filter_map(|r| match r {
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) => created_ability_levels(&full.view),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        seen_levels
+            .iter()
+            .any(|book| book.iter().all(|(l, cap)| *l == Some(*cap)))
+    );
+    assert!(
+        seen_levels
+            .iter()
+            .any(|book| book.iter().all(|(l, _)| *l == Some(0)))
+    );
+}
+
+#[test]
+fn a_match_without_cheats_refuses_every_command() {
+    let (mut s, rad) = map1_solo(false);
+    for (idx, (asked, _)) in all_cheat_steps().iter().enumerate() {
+        let cheat = cheat_from_ask(asked);
         assert_eq!(
-            cs.entity(attacker).unwrap().last_attack_launched,
-            Some(AttackLaunchObservation {
-                tick: launch_t.index(),
-                target: None
-            })
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            [RejectReason::NoCheats],
+            "step #{idx}"
         );
     }
 }
 
 #[test]
-fn client_session_hostile_snapshot_validation_rejects_tampering() {
-    let (mut s, [rad, _]) = sf_solomid();
-    let (statics, base_view) = (
-        s.session(rad).statics().clone(),
-        s.view_of(rad).as_view().clone(),
-    );
-    let make_session = || {
-        let mut cs = sf_session(&statics, Some(AckPolicy::Never));
-        fold_view(&mut cs, base_view.clone()).unwrap();
-        cs
-    };
-
-    let eid = |idx| EntityId::new(idx, 1);
-    let missile = |idx| ProjectileView {
-        id: eid(idx),
-        pos: Vec2::ZERO,
-        facing: Angle::default(),
-        team: Team::Radiant,
-        source: None,
-        target: None,
-        inflictor: None,
-        seen_by: None,
-        model: None,
-        disjointable: false,
-        homing: false,
-    };
-    let loot = |idx| LootView {
-        level: 1,
-        id: eid(idx),
-        pos: Vec2::ZERO,
-        item: ItemId::HEALING_SALVE,
-        charges: None,
-        seen_by: None,
-    };
-    for ids in [[1, 2, 3], [1, 3, 2], [3, 2, 1], [1, 2, 2]] {
-        let (mut cs1, mut v1) = (make_session(), later(&base_view, 1));
-        v1.projectiles = ids.map(missile).to_vec();
-        assert_eq!(fold_view(&mut cs1, v1).is_ok(), ids == [1, 2, 3]);
-        let (mut cs2, mut v2) = (make_session(), later(&base_view, 1));
-        v2.loot = ids.map(loot).to_vec();
-        assert_eq!(fold_view(&mut cs2, v2).is_ok(), ids == [1, 2, 3]);
-    }
-
-    let (mut cs, mut v) = (make_session(), later(&base_view, 1));
-    let eff = EffectView {
-        effective_controls: 0,
-        id: Ef(0),
-        ticks_left: None,
-        stacks: None,
-        caster: None,
-        inflictor: None,
-        ticks_total: None,
-    };
-    v.units
-        .iter_mut()
-        .find(|u| u.kind == Uk::Hero)
-        .unwrap()
-        .effects = vec![eff; rules::MAX_EFFECTS_PER_UNIT];
-    assert_eq!(fold_view(&mut cs, v.clone()), Ok(()));
-    let mut v2 = later(&v, 1);
-    v2.units
-        .iter_mut()
-        .find(|u| u.kind == Uk::Hero)
-        .unwrap()
-        .effects
-        .push(eff);
-    assert!(matches!(
-        fold_view(&mut cs, v2),
-        Err(SessionError::LimitExceeded { .. })
-    ));
-
-    let fold_edits: [ViewEdit; 2] = [
-        |v| v.felled_trees = vec![3, 1],
-        |v| {
-            let shelf = |team| StockView {
-                team,
-                item: ItemId::HEALING_SALVE,
-                left: 1,
-                max: 1,
-                restock_left: dotaoss_proto::Ticks::ZERO,
-            };
-            v.stock = vec![shelf(Team::Dire), shelf(Team::Radiant)];
+fn a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
+    let mid = map_midpoint(MapId(1));
+    let orders = [
+        Order::Move {
+            target: Target::None,
+        },
+        Order::Cheat {
+            cheat: Cheat::RemoveHero,
+        },
+        Order::Cheat {
+            cheat: Cheat::Suicide,
         },
     ];
-    for edit in fold_edits {
-        let (mut cs, mut v) = (make_session(), later(&base_view, 1));
-        edit(&mut v);
-        assert!(fold_view(&mut cs, v).is_err());
-    }
-
-    let observer_edits: [ViewEdit; 3] = [
-        |v| v.units.reverse(),
-        |v| v.tick = dotaoss_proto::Tick::ZERO,
-        |v| {
-            v.aggro.push(AggroView {
-                unit: EntityId::new(99_999, 1),
-                target: Some(EntityId::new(99_998, 1)),
-                swing: None,
-                returning: false,
-                held_for: None,
-                draw_wait: None,
-                engaged: false,
-                aggressive: false,
-                chasing: false,
-            });
-        },
-    ];
-    for edit in observer_edits {
-        let mut cs = make_session();
-        let msg = ServerMsg::Tick(side_rec(later(&base_view, 1), Vec::new()));
-        assert!(matches!(
-            cs.ingest(msg, &mut Reshape(edit)),
-            Err(IngestError::Session(_))
-        ));
-    }
-
-    // Untagged extra own-hero copy (missing ILLUSION effect) rejected with AmbiguousOwnHero.
-    s.hero(rad).item(ItemId::MANTA);
-    let _ = s.spawn_manta_illusions(rad);
-    let mut bad = s.view_of(rad).as_view().clone();
-    bad.units
-        .iter_mut()
-        .find(|u| u.is_illusion)
-        .unwrap()
-        .effects
-        .retain(|e| e.id != Ef::ILLUSION);
-    let mut cs = sf_session(&statics, Some(AckPolicy::Never));
-    assert!(matches!(
-        cs.ingest_tick(side_rec(bad, Vec::new()), &mut ()),
-        Err(IngestError::Session(SessionError::AmbiguousOwnHero { .. }))
-    ));
-}
-
-#[test]
-fn client_session_lair_snapshot_validation() {
-    let (sl, [lrad]) = TestServer::builder()
-        .no_creeps()
-        .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
-        .seats([Seat::rad(HeroId::SHADOW_FIEND)])
-        .build();
-    let (lstat, lview) = (
-        sl.session(lrad).statics().clone(),
-        sl.view_of(lrad).as_view().clone(),
-    );
-    let cases: [(ViewEdit, SessionError); 5] = [
-        (
-            |v| v.lairs[0].falls = 1,
-            SessionError::Stream("lair fall count and time disagree"),
-        ),
-        (|v| v.lairs[0].lair = 255, SessionError::LairOutOfRange(255)),
-        (
-            |v| {
-                v.lairs[0].fell_at =
-                    Some(v.game_tick().saturating_add(dotaoss_proto::Ticks::new(1)))
-            },
-            SessionError::LairTimeOutOfRange(0),
-        ),
-        (
-            |v| v.lairs[0].alive_known_by.dire = true,
-            SessionError::LairAudience(0),
-        ),
-        (
-            |v| v.lairs.push(v.lairs[0]),
-            SessionError::Stream("lair records are not strictly sorted by map index"),
-        ),
-    ];
-    for (edit, want) in cases {
-        let mut cs1 = sf_session(&lstat, None);
-        let mut v = lview.clone();
-        edit(&mut v);
-        assert!(matches!(
-            cs1.ingest_tick(side_rec(v, Vec::new()), &mut ()),
-            Err(IngestError::Session(ref e)) if *e == want
-        ));
-
-        let mut cs2 = sf_session(&lstat, None);
-        assert!(matches!(
-            cs2.ingest_tick(side_rec(lview.clone(), Vec::new()), &mut Reshape(edit)),
-            Err(IngestError::Session(ref e)) if *e == want
-        ));
-    }
-}
-
-#[test]
-fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
-    let (s, [axe, lion]) =
-        TestServer::arena([Seat::rad(HeroId::AXE), Seat::dire(HeroId::LION).east(250)])
-            .with_replay_parity()
+    for cheats in [false, true] {
+        let (mut s, [rad, dire]) = TestServer::builder()
+            .map(MapId(1))
+            .cheats(cheats)
+            .seats([
+                Seat::rad(HeroId::SHADOW_FIEND),
+                Seat::dire(HeroId::SHADOW_FIEND),
+            ])
             .build();
-    let mut session =
-        ClientSession::spectator(s.session(axe).statics().clone(), SessionOptions::default());
-    let mut inbox = Inbox::default();
-    let (base_rad, base_dire, rad_hero) = (
-        (*s.view_of(axe)).clone(),
-        (*s.view_of(lion)).clone(),
-        s.view(axe).id,
-    );
-
-    for step in 1u32..=34 {
-        let mut rad = base_rad.clone();
-        rad.tick = base_rad
-            .tick
-            .saturating_add(dotaoss_proto::Ticks::new(step));
-        rad.viewer = Some(Team::Radiant);
-        let events = if step == 34 {
-            vec![EventKind::LevelUp {
-                unit: rad_hero,
-                level: 2,
-            }]
-        } else {
-            Vec::new()
-        };
-        inbox.push(ServerMsg::Tick(side_rec(rad, events))).unwrap();
+        s.hero(rad).move_to(mid);
+        s.hero(dire).move_to(mid);
+        s.wait_until(30.s(), "Radiant sees Dire at mid", |s| {
+            s.entity_of(rad, dire).is_some()
+        });
+        let dire_id = s.entity_of(rad, dire).unwrap();
+        for order in orders {
+            assert_eq!(
+                s.step_seat_orders_raw(&[(
+                    rad,
+                    IssuedOrder {
+                        unit: Some(dire_id),
+                        ..IssuedOrder::hero(order)
+                    }
+                )])[0],
+                [RejectReason::NotYourUnit],
+                "cheats={cheats}, {order:?}"
+            );
+        }
     }
-    let mut dire = base_dire;
-    dire.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(35));
-    dire.viewer = Some(Team::Dire);
-    inbox
-        .push(ServerMsg::Tick(side_rec(dire, Vec::new())))
-        .unwrap();
-
-    for msg in inbox.take_all() {
-        session.ingest(msg, &mut ()).unwrap();
-    }
-    assert!(
-        !session
-            .recent_events()
-            .iter()
-            .any(|ev| matches!(ev.kind, EventKind::LevelUp { unit, level: 2 } if unit == rad_hero))
-    );
 }
 
 #[test]
-fn client_session_chat_and_passive_slot_admission() {
-    // 1. Session ingests Heard for both a dead ally (respawn_left > 0) and an alive fogged enemy.
-    let (mut s, [rad, _]) = TestServer::arena([
-        Seat::rad(HeroId::AXE),
-        Seat::dire(HeroId::AXE).at(arena_east(4000)),
-    ])
-    .with_fog()
-    .build();
-    s.hero(rad).suicide();
-    let snap = s.view_of(rad).as_view().clone();
-    assert!(!snap.players[0].respawn_left.is_zero() && snap.players[0].unit.is_some());
-    assert!(snap.players[1].respawn_left.is_zero() && snap.players[1].unit.is_none());
-
-    let mut session = s.session(rad).clone();
-    for (slot, to, text, expect_dead) in [
-        (SlotId(0), Audience::Team, "dead ally", true),
-        (SlotId(1), Audience::All, "alive fogged enemy", false),
-    ] {
-        let msg = ServerMsg::Heard(Heard {
-            tick: Some(snap.tick),
-            from: Speaker::Seat(slot),
-            line: Line {
-                to,
-                body: Body::Text(text.to_string()),
-            },
-        });
-        assert!(matches!(
-            session.ingest(msg, &mut ()),
-            Ok(dotaoss_client::Ingested::Passed(_))
-        ));
-        let player = session.current().unwrap().player(slot).unwrap();
-        assert_eq!(!player.respawn_left.is_zero(), expect_dead);
-    }
-
-    // 2. Passive Great Cleave is refused while active Storm Hammer is admitted on the server.
-    let (s2, [sven, foe]) = TestServer::arena([
-        Seat::rad(HeroId::SVEN)
-            .level(2)
-            .skills(&[(Ab::STORM_BOLT, 1), (Ab::GREAT_CLEAVE, 1)]),
-        Seat::dire(HeroId::AXE).east(300),
-    ])
-    .build();
-    let storm_slot = s2.view(sven).ability_slot(Ab::STORM_BOLT);
-    let cleave_slot = s2.view(sven).ability_slot(Ab::GREAT_CLEAVE);
-    assert!(s2.view(sven).ability(Ab::GREAT_CLEAVE).passive);
-    let foe_id = s2.entity_of(sven, foe).unwrap();
-    let cast_storm = Order::Cast {
-        slot: storm_slot,
-        target: Target::Unit(foe_id),
+fn setup_cheats_reject_out_of_range_values() {
+    let dmg = |amount| Cheat::Damage {
+        target: Target::None,
+        amount,
+        kind: DamageKind::Pure,
     };
-    assert!(
-        !s2.session(sven)
-            .admission_facts()
-            .unwrap()
-            .admit(None, cast_storm, false)
-            .is_illegal()
-    );
-    assert_eq!(s2.server_admission(sven, None, cast_storm, false), Ok(()));
+    let bkb = |ticks| Cheat::SpellImmunity {
+        target: Target::None,
+        ticks,
+    };
+    let bad_cheats = [
+        Cheat::SetPools {
+            health: 0,
+            mana: 50,
+        },
+        Cheat::SetPools {
+            health: 101,
+            mana: 50,
+        },
+        Cheat::SetPools {
+            health: 50,
+            mana: 101,
+        },
+        Cheat::SetPools {
+            health: 255,
+            mana: 255,
+        },
+        dmg(0),
+        dmg(1001),
+        dmg(u16::MAX),
+        bkb(dotaoss_proto::Ticks::ZERO),
+        bkb(dotaoss_proto::Ticks::new(u32::MAX)),
+    ];
+    let (mut s, rad) = map1_solo(true);
+    for cheat in bad_cheats {
+        assert_eq!(
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            [RejectReason::BadCheat],
+            "{cheat:?}"
+        );
+    }
+}
+
+#[test]
+fn setup_cheats_rejected_when_cheats_disabled() {
+    let valid_cheats = [
+        Cheat::SetPools {
+            health: 25,
+            mana: 10,
+        },
+        Cheat::Damage {
+            target: Target::None,
+            amount: 100,
+            kind: DamageKind::Pure,
+        },
+        Cheat::SpellImmunity {
+            target: Target::None,
+            ticks: dotaoss_proto::Ticks::new(1),
+        },
+    ];
+    let (mut s, rad) = map1_solo(false);
+    let (init_effects, init_statuses) = (s.view(rad).effects.clone(), s.view(rad).statuses);
+    for cheat in valid_cheats {
+        assert_eq!(
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            [RejectReason::NoCheats],
+            "{cheat:?}"
+        );
+    }
+    let hero = s.view(rad);
+    assert_eq!((hero.hp, hero.mana), (hero.max_hp, hero.max_mana));
     assert_eq!(
-        s2.assert_exact_parity(
-            sven,
-            None,
-            Order::Cast {
-                slot: cleave_slot,
-                target: Target::None,
-            },
-            false,
-        ),
-        dotaoss_core::admission::Verdict::Illegal(Rj::NotCastable)
+        (&hero.effects, hero.statuses),
+        (&init_effects, init_statuses)
     );
 }

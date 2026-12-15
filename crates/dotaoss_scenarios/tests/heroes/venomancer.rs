@@ -659,3 +659,99 @@ fn allied_hero_under_venomous_gale_below_quarter_hp_is_deniable() {
         })
     });
 }
+
+/// Known Dota 7.42a bug: newly spawned Venomancer Plague Ward fails to prioritize an enemy hero
+/// over a closer lane creep in Dota 7.42a. `DotaOSS` enforces the intended hero-priority rule.
+#[test]
+fn dota_bug_venomancer_plague_ward_prioritizes_hero() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [veno, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER).learn(Ab::PLAGUE_WARD, 1),
+        Seat::dire(HeroId::AXE).east(450).passive(),
+    ])
+    .expect_dota_bug(
+        "dota-742a-plague-ward-hero-priority",
+        "Newly spawned Venomancer Plague Ward prioritizes nearest enemy hero over closer lane creep",
+    )
+    .build();
+    s.start_game();
+    s.create_creeps(veno, true, arena_east(140));
+    let hero_id = s.seen_hero(veno, axe).id;
+    let mv = s.checkpoint();
+    s.hero(veno)
+        .cast_on(Ab::PLAGUE_WARD, ARENA_WEST)
+        .until_cast();
+    let ward = s.wait_spawn(veno, "Plague Ward", |u| {
+        u.effects.iter().any(|e| e.id == Ef::VENOMANCER_PLAGUE_WARD)
+    });
+    s.wait_until(1.2.s(), "Plague Ward lands first attack", |s| {
+        s.events_for(veno).since(mv).all().any(|e| {
+            matches!(
+                e.kind,
+                EventKind::Damaged {
+                    source: Some(src),
+                    inflictor: None,
+                    ..
+                } if src == ward.id()
+            )
+        })
+    });
+    let first_victim = s
+        .events_for(veno)
+        .since(mv)
+        .all()
+        .find_map(|e| match e.kind {
+            EventKind::Damaged {
+                source: Some(src),
+                target,
+                inflictor: None,
+                ..
+            } if src == ward.id() => Some(target),
+            _ => None,
+        })
+        .expect("ward attack");
+    assert_eq!(first_victim, hero_id);
+}
+
+/// Known Dota 7.42a bug: Venomancer Noxious Plague initial impact kills low-HP heroes in Dota 7.42a.
+/// `DotaOSS` enforces the intended Patch 7.41 rule: Noxious Plague initial impact is non-lethal.
+#[test]
+fn dota_bug_venomancer_noxious_plague_initial_non_lethal() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [veno, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(6)
+            .learn(Ab::NOXIOUS_PLAGUE, 1),
+        Seat::dire(HeroId::AXE).east(250),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-noxious-plague-non-lethal",
+        "Venomancer Noxious Plague initial impact is non-lethal (Dota 7.42a kills 1-HP hero)",
+    )
+    .build();
+    s.hero(axe).set_pools(1, 100);
+    s.hero(veno)
+        .cast_on(Ab::NOXIOUS_PLAGUE, axe)
+        .until_hit_on(axe);
+    s.observe(axe)
+        .alive
+        .expect_dota_bug(
+            "dota-742a-noxious-plague-non-lethal",
+            "Venomancer Noxious Plague initial impact is non-lethal (Dota 7.42a kills 1-HP hero)",
+        )
+        .assert_true();
+}

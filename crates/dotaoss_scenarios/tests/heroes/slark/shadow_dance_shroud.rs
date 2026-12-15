@@ -196,3 +196,25 @@ fn depth_shroud_grants_allied_hero_shadow_dance_ms() {
     s.advance(0.2.s());
     s.observe(ally).move_speed.assert_eq(fx(455));
 }
+
+/// Dota's Depth Shroud conceals Slark without setting the invisible status.
+#[test]
+fn dotaoss_bug_depth_shroud_leaves_invisible_status_clear() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [slark]) = TestServer::arena([Seat::rad(HeroId::SLARK).shard().passive()]).build();
+    s.hero(slark)
+        .cast_on(Ab::DEPTH_SHROUD, ARENA_WEST)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(slark)
+        .ability(Ab::DEPTH_SHROUD)
+        .cooldown
+        .assert_gt(0.ms());
+    s.observe(slark).invisible.assert_false();
+}

@@ -339,3 +339,34 @@ fn slow_burn_stacks_independently_unbreakable_and_barrier_triggers_fiery_soul() 
     });
     assert!(s.view(lina).effect_stacks(Ef::LINA_FIERY_SOUL).unwrap_or(0) > fs_before);
 }
+
+#[test]
+fn lina_slow_burn_survives_manta_style_basic_dispel() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [lina, axe]) = arena_all([
+        Seat::rad(HeroId::LINA)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .refresh(),
+        Seat::dire(HeroId::AXE)
+            .at(east(300))
+            .level(18)
+            .item("item_manta"),
+    ]);
+    let axe_pos = s.view(axe).pos;
+    s.hero(lina)
+        .cast_on(AbilityId::DRAGON_SLAVE, axe_pos)
+        .until_effect(axe, EffectId::LINA_SLOW_BURN);
+    s.hero(axe).use_item("item_manta").until_cast_within(1.s());
+    s.advance(250.ms());
+    s.expect_effect(axe, EffectId::LINA_SLOW_BURN);
+}

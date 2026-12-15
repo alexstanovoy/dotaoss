@@ -721,3 +721,28 @@ fn shadow_demon_disruption_illusions_do_not_pause_disseminate() {
     );
     assert!(drop >= 950.ms() && drop <= 1050.ms(), "drop={drop:?}");
 }
+
+/// Dota's Disruption target is stunned and invulnerable with its phased flag clear.
+#[test]
+fn dotaoss_bug_disruption_does_not_phase_the_banished_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [shadow_demon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .learn(Ab::DISRUPTION, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(shadow_demon)
+        .cast_on(Ab::DISRUPTION, foe)
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).invulnerable.assert_true();
+    s.observe(foe).phased.assert_false();
+}

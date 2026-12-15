@@ -869,3 +869,281 @@ fn t4_tower_armor_scales_with_standing_allied_barracks() {
         s.unit_view(t4).armor == Fixed::from_int(41)
     });
 }
+
+/// Known Dota 7.42a bug: Siege creep vs Tower damage suffers intermediate Source 2 integer
+/// truncation in Dota 7.42a. `DotaOSS` computes the exact 250% Reinforced armor rule.
+#[test]
+fn dota_bug_siege_creep_vs_tower_damage() {
+    use dotaoss_proto::CreepTier;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Team;
+    use dotaoss_proto::UnitKind;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [rad, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::PUDGE).at(Vec2::from_ints(12_000, 12_000)),
+    ])
+    .expect_dota_bug(
+        "dota-742a-siege-creep-vs-tower",
+        "Siege creep vs Tower uses exact armor & 250% Reinforced scaling without Source 2 integer truncation",
+    )
+    .build();
+    let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
+    let t1_pos = s.unit_view(dire_t1).pos;
+    let siege = s.spawn_demo_lane_creep(
+        rad,
+        Team::Radiant,
+        UnitKind::CreepSiege,
+        CreepTier::Normal,
+        offset(t1_pos, -250, 0),
+    );
+    let dmg = s
+        .measure(rad, |s| {
+            s.unit(siege).attack(dire_t1).until_hit();
+        })
+        .damaged(dire_t1)
+        .by_source(siege.id())
+        .total();
+    // Dire mid T1 has 12 armor -> multiplier = 1 - (0.06*12)/(1 + 0.06*12) = 1/1.72.
+    // Siege creep `AttackDamageMin..Max` 35..46 * 2.5 / 1.72 = 50.87..66.86: whole 50..=67.
+    assert!(
+        (50..=67).contains(&dmg),
+        "expected 250% Siege vs T1 damage in 50..=67, got {dmg}"
+    );
+}
+
+#[test]
+fn radiant_base_spot_west_of_mid_tier_three_gets_tower_armor() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pudge, _]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let own = s.observe(pudge).armor.into_inner();
+    // Dota world (-3900, -3500): the tower aura's +5 armor applies there in Dota too.
+    s.hero(pudge).at(Vec2::from_ints(4292, 4692));
+    s.advance(1.s());
+    s.observe(pudge).armor.assert_eq(own + fixed!(5));
+}
+
+/// Dota disarms a respawned hero during fountain protection. The protection in
+/// `crates/dotaoss_server/src/game/systems/stats.rs:4138` sets only invulnerability.
+#[test]
+fn dotaoss_bug_fountain_respawn_protection_disarms_the_hero() {
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [antimage, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE).passive(),
+        Seat::dire(HeroId::SVEN).east(150).passive(),
+    ])
+    .build();
+    s.hit(sven, antimage, 5000, DamageKind::Pure);
+    s.advance(166.ms());
+    s.observe(antimage).alive.assert_false();
+    s.hero(antimage).respawn();
+    s.wait_respawn(antimage);
+    s.advance(166.ms());
+    s.observe(antimage).invulnerable.assert_true();
+    s.observe(antimage).disarmed.assert_true();
+    s.observe(antimage).ethereal.assert_true();
+}
+
+#[test]
+fn fountain_invulnerable_persists_across_buy_learn_swap_and_glyph() {
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_proto::AbilitySlot;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_proto::ItemSlot;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe, sven]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([Seat::rad(HeroId::AXE).gold(2000), Seat::dire(HeroId::SVEN)])
+        .build();
+    s.advance(271.s());
+    s.hero(sven).destroy(axe);
+    s.wait_for_death(axe, 1.s());
+    s.hero(axe).respawn();
+    s.wait_for_respawn(axe, 1.s());
+    s.expect_status(axe, StatusFlags::INVULNERABLE);
+    s.hero(axe).buy(ItemId::IRON_BRANCH).order(Order::Learn {
+        slot: AbilitySlot(0),
+    });
+    let br = s.view(axe).slot_of(ItemId::IRON_BRANCH).unwrap();
+    s.hero(axe)
+        .order(Order::Swap {
+            from: br,
+            to: ItemSlot(4),
+        })
+        .order(Order::Glyph);
+    s.expect_status(axe, StatusFlags::INVULNERABLE);
+}
+
+#[test]
+fn dire_fountain_rejuvenation_aura_reaches_1340u() {
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Team;
+    use dotaoss_scenarios::helpers::pt;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [_, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::SVEN).at(ARENA_EAST),
+    ])
+    .build();
+    let df = s.unit_view(s.fountain(sven, Team::Dire)).pos;
+    s.hero(sven).at(df + pt(-947, -947));
+    s.advance(400.ms());
+    s.expect_effect(sven, EffectId::FOUNTAIN);
+}
+
+fn sf_pair() -> [Seat; 2] {
+    [
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::SHADOW_FIEND),
+    ]
+}
+
+fn setup_risen_fountain_hero() -> (TestServer, SeatHandle, SeatHandle) {
+    let (mut s, [r, d]) = TestServer::builder()
+        .no_creeps()
+        .fixed_respawn(1.s())
+        .all_vision(true)
+        .seats([
+            Seat::rad(HeroId::SHADOW_FIEND)
+                .gold(1000)
+                .item(ItemId::IRON_BRANCH),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ])
+        .build();
+    s.expect_no_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.hero(d).destroy(r);
+    s.wait_for_respawn(r, 3.s());
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    assert!(s.view(r).is_invulnerable());
+    (s, r, d)
+}
+
+#[test]
+fn fountain_respawn_invulnerability_order_and_queue_rules() {
+    use dotaoss_proto::AbilitySlot;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::ItemId;
+    use dotaoss_proto::ItemSlot;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::Target;
+    use dotaoss_proto::Vec2;
+
+    // Shop, swap, sell, learn preserve FountainInvulnerable; Move breaks it.
+    let (mut s, r, _) = setup_risen_fountain_hero();
+    s.hero(r).buy(ItemId::TANGO);
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.hero(r).move_item(ItemSlot(0), ItemSlot(1));
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.hero(r).sell_slot(ItemSlot(1));
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.hero(r).order(Order::Learn {
+        slot: AbilitySlot(0),
+    });
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.hero(r).move_to(Vec2::ZERO);
+    s.wait_effect_end(r, Ef::FOUNTAIN_INVULNERABLE);
+    assert!(!s.view(r).is_invulnerable());
+
+    // Queued Move also breaks FountainInvulnerable.
+    let (mut s2, r2, _) = setup_risen_fountain_hero();
+    s2.hero(r2).order_queued(Order::Move {
+        target: Target::Pos(Vec2::ZERO),
+    });
+    s2.wait_effect_end(r2, Ef::FOUNTAIN_INVULNERABLE);
+}
+
+#[test]
+fn fountain_respawn_invulnerability_linger_and_autoattack_suppression() {
+    use dotaoss_proto::Cheat;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::offset;
+
+    let (mut s, r, d) = setup_risen_fountain_hero();
+    s.advance(200.ms());
+    let creep = s.spawn_demo_melee_creep(d, Team::Dire, offset(ARENA_WEST, 150, 0));
+    s.unit(creep).hold();
+    s.hero(d).at(offset(ARENA_EAST, 1500, 0)).hold();
+    s.hero(r).cheat(Cheat::Teleport { at: ARENA_WEST });
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+
+    let hp0 = s.unit_view(creep).hp;
+    s.advance(1.s());
+    s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
+    assert_eq!(
+        s.unit_view(creep).hp,
+        hp0,
+        "risen hero must not auto-attack while untouchable"
+    );
+
+    s.wait_effect_end(r, Ef::FOUNTAIN_INVULNERABLE);
+    s.wait_until(3.s(), "hero engages enemy after buff lifts", |s| {
+        s.try_unit_view_for(r, creep).is_none_or(|c| c.hp < hp0)
+    });
+}
+
+#[test]
+fn structure_destroyed_event_reports_kind_lane_tier_and_ranged() {
+    use dotaoss_core::rules;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::Team;
+    use dotaoss_proto::UnitKind as Uk;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [r, _]) = TestServer::arena(sf_pair())
+        .immortal_structures(false)
+        .build();
+    let t1 = s.tower(r, Team::Dire, rules::LANE_MID, 1);
+    let cp = s.checkpoint();
+    s.hero(r).destroy(t1);
+    let found = s.events_for(r).since(cp).all().find_map(|e| match e.kind {
+        EventKind::StructureDestroyed {
+            unit,
+            kind,
+            lane,
+            tier,
+            ranged,
+            ..
+        } if unit == t1.id() => Some((kind, lane, tier, ranged)),
+        _ => None,
+    });
+    assert_eq!(
+        found,
+        Some((Uk::Tower, Some(rules::LANE_MID), Some(1), None))
+    );
+}

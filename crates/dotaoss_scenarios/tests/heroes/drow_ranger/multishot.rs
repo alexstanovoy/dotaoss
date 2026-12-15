@@ -203,3 +203,91 @@ fn multishot_fan_arrow_bypasses_already_hit_front_target() {
             275..=304,
         ));
 }
+
+#[test]
+fn multishot_channels_and_lands_arrows_without_attacks() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [drow, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(4)
+            .learn(Ab::MULTISHOT, 1)
+            .facing(arena_east(500))
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(500).passive(),
+    ])
+    .build();
+    s.hero(drow)
+        .cast_on(Ab::MULTISHOT, arena_east(500))
+        .until_cast();
+    let cast = s.checkpoint();
+    s.advance(500.ms());
+    s.observe(drow)
+        .has_effect(dotaoss_proto::EffectId::MULTISHOT_CHANNEL)
+        .assert_true();
+    s.advance(1.s());
+    s.observe_damage_since(cast, sven)
+        .by_ability(Ab::MULTISHOT)
+        .assert_gt(0);
+    s.observe_damage_since(cast, sven).by_attack().assert_eq(0);
+}
+
+#[test]
+fn drow_multishot_allows_movement_at_sixty_five_percent_speed() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [drow, _]) = arena_all([
+        Seat::rad(HeroId::DROW_RANGER)
+            .at(ARENA)
+            .learn(AbilityId::MULTISHOT, 1),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ]);
+    let (origin, base_speed) = (s.view(drow).pos, s.view(drow).move_speed);
+    s.hero(drow).cast_on(AbilityId::MULTISHOT, east(300));
+    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
+    s.hero(drow).move_to(offset(0, 350));
+    s.advance(200.ms());
+
+    let snap = s.view(drow);
+    assert!(snap.has_effect(EffectId::MULTISHOT_CHANNEL) && snap.pos != origin);
+    assert_eq!(snap.move_speed, base_speed.scale_pct(65));
+}
+
+#[test]
+fn drow_multishot_allows_dust_without_canceling_later_waves() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+
+    let (mut s, [drow, axe]) = arena_all([
+        Seat::rad(HeroId::DROW_RANGER)
+            .at(ARENA)
+            .learn(AbilityId::MULTISHOT, 1)
+            .item("item_dust"),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ]);
+    let aim = s.view(axe).pos;
+    s.hero(drow).cast_on(AbilityId::MULTISHOT, aim);
+    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
+    s.hero(drow).use_item("item_dust").until_cast_within(1.s());
+    s.expect_effect(drow, EffectId::MULTISHOT_CHANNEL);
+}

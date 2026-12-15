@@ -556,3 +556,32 @@ fn muerta_spectral_slug_knockback_clamps_to_attack_range() {
         edge_dist <= Fixed::from_int(atk_range) && edge_dist >= Fixed::from_int(atk_range - 15)
     );
 }
+
+#[test]
+fn muerta_dead_shot_ricochets_along_the_selected_vector() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [muerta, axe, sven]) = arena_all([
+        Seat::rad(HeroId::MUERTA)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .refresh(),
+        Seat::dire(HeroId::AXE).at(east(350)),
+        Seat::dire(HeroId::SVEN).at(offset(350, 400)),
+    ]);
+    let (hp0, sven_pos) = (s.view(axe).hp, s.view(sven).pos);
+    s.hero(muerta)
+        .cast_vector(AbilityId::DEAD_SHOT, axe, sven_pos)
+        .until_cast_within(1.5.s());
+    s.wait_for_effect(sven, EffectId::DEAD_SHOT_FEAR, 2.s());
+    assert!(s.view(axe).hp < hp0);
+}

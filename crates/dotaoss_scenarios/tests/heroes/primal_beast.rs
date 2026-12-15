@@ -528,3 +528,122 @@ fn primal_beast_colossal_retains_slow_resistance_under_break() {
         .move_speed
         .assert_eq(Fixed::from_ratio(305 * 5001, 10_000));
 }
+
+/// [Track 1 / Hunter #11] Primal Beast Pulverize pulls victim onto caster's position.
+///
+/// - Dota `7.42a`: grabbed hero is pulled onto Primal Beast at `ARENA_WEST`.
+/// - `DotaOSS`: only applies stun without moving victim (leaves victim 120u away).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/primal_beast.rs:588-598`.
+#[test]
+fn dotaoss_bug_primal_beast_pulverize_pulls_victim_to_caster() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pb, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_primal_beast"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("primal_beast_pulverize"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(180)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(pb).cast_on(ab("primal_beast_pulverize"), axe);
+    s.advance(0.8.s());
+
+    s.observe(axe).stunned.assert_true();
+    s.observe(axe).pos.assert_eq(ARENA_WEST);
+}
+
+/// Dota 7.42a leaves Primal Beast's disarmed state clear during Pulverize. `DotaOSS` disarms
+/// the caster via `PULVERIZE_SELF` in `crates/dotaoss_server/src/game/systems/primal_beast.rs:570`.
+/// Bug class: caster channel state.
+#[test]
+fn dotaoss_bug_pulverize_does_not_disarm_its_caster() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [beast, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .level(18)
+            .learn(Ab::PULVERIZE, 3)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(180).passive(),
+    ])
+    .build();
+    s.hero(beast).cast_on(Ab::PULVERIZE, axe).until_cast();
+    s.advance(400.ms());
+    s.observe(axe).stunned.assert_true();
+    s.observe(beast).disarmed.assert_false();
+}
+
+/// Dota casts Rock Throw within its minimum landing distance and can damage
+/// a nearby enemy. `crates/dotaoss_server/src/game/systems/primal_beast.rs:489`
+/// aborts the cast at short aim points.
+#[test]
+fn dotaoss_bug_rock_throw_casts_at_nearby_aim_points() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [primal_beast, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST).level(18).shard().passive(),
+        Seat::dire(HeroId::SVEN).east(450).level(18).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(primal_beast)
+        .try_cast_on(Ab::ROCK_THROW, arena_east(450))
+        .allow_rejected();
+    s.advance(2.1.s());
+    s.observe_damage_since(before, foe)
+        .by_ability(Ab::ROCK_THROW)
+        .assert_gt(0);
+}
+
+/// During the Onslaught rush, Dota reduces ordinary walking speed to its
+/// movement floor. The rush state at `crates/dotaoss_server/src/game/systems/primal_beast.rs:203`
+/// leaves DotaOSS's walking speed unchanged.
+#[test]
+fn dotaoss_bug_onslaught_suppresses_walking_speed_during_the_rush() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [primal_beast, _]) = TestServer::arena([
+        Seat::rad(HeroId::PRIMAL_BEAST)
+            .learn(Ab::ONSLAUGHT, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(primal_beast)
+        .cast_on(Ab::ONSLAUGHT, arena_east(145))
+        .until_effect(primal_beast, Ef::ONSLAUGHT_RUSH);
+    s.advance(100.ms());
+    // The walk speed exported by build 6997 has a 0.001 positive floor.
+    s.observe(primal_beast)
+        .move_speed
+        .assert_eq(dotaoss_proto::Fixed::from_ratio(1, 1000));
+}

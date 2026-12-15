@@ -967,3 +967,251 @@ fn hero_self_deny_grants_no_enemy_assists_or_galvanized_charges() {
         });
     assert_eq!((s.player(storm).assists, died_assists), (0, Some(0)));
 }
+
+fn break_fountain_invuln(s: &mut TestServer, seat: SeatHandle) {
+    let pos = s.view(seat).pos;
+    s.hero(seat).move_to(offset(pos, 50, 0));
+    s.wait_effect_end(seat, Ef::FOUNTAIN_INVULNERABLE);
+}
+
+fn spawn_melee(
+    s: &mut TestServer,
+    seat: SeatHandle,
+    enemy: bool,
+    pos: Vec2,
+) -> dotaoss_testkit::UnitHandle {
+    s.spawn_wave_creeps_at(seat, enemy, pos)
+        .into_iter()
+        .find(|&c| s.unit_view(c).kind == Uk::CreepMelee)
+        .unwrap()
+}
+
+fn died_credit(
+    s: &TestServer,
+    seat: SeatHandle,
+    cp: Checkpoint,
+    victim: EntityId,
+) -> (Option<EntityId>, u16) {
+    s.events_for(seat)
+        .since(cp)
+        .all()
+        .find_map(|e| match &e.kind {
+            EventKind::Died {
+                unit,
+                credited_hero,
+                assists,
+                ..
+            } if *unit == victim => Some((credited_hero.as_deref().copied(), *assists)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn creep_last_hit_allied_xp_split_and_deny_rules() {
+    use dotaoss_core::rules;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [r0, r1, d0]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::rad(HeroId::AXE).east(100),
+        Seat::dire(HeroId::SHADOW_FIEND).at(offset(ARENA_WEST, 0, 200)),
+    ])
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(900))
+    .build();
+
+    let spot = offset(ARENA_WEST, 80, 120);
+    let creep = spawn_melee(&mut s, r0, true, spot);
+    let (g0, xp0, xp1) = (s.player(r0).gold(), s.player(r0).xp, s.player(r1).xp);
+    s.hero(r0).destroy(creep);
+    let paid = s.player(r0).gold() - g0;
+    assert!((rules::MELEE_CREEP_BOUNTY.min..=rules::MELEE_CREEP_BOUNTY.max).contains(&paid));
+    assert_eq!(s.player(r0).creep_score.unwrap().last_hits, 1);
+    assert_eq!(
+        (s.player(r0).xp - xp0, s.player(r1).xp - xp1),
+        (rules::MELEE_CREEP_XP / 2, rules::MELEE_CREEP_XP / 2)
+    );
+
+    let own = spawn_melee(&mut s, r0, false, spot);
+    let (g0_b, xp0_b, d_xp_b) = (s.player(r0).gold(), s.player(r0).xp, s.player(d0).xp);
+    s.hero(r0).destroy(own);
+    assert_eq!(
+        (
+            s.player(r0).creep_score.unwrap().denies,
+            s.player(r0).gold(),
+            s.player(r0).xp
+        ),
+        (1, g0_b, xp0_b)
+    );
+    assert_eq!(
+        s.player(d0).xp - d_xp_b,
+        rules::MELEE_CREEP_XP * rules::DENIED_XP_PCT / 100
+    );
+}
+
+#[test]
+fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
+    use dotaoss_core::assist_gold;
+    use dotaoss_core::hero_kill_xp;
+    use dotaoss_core::rules;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [r, d]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::SHADOW_FIEND).east(150).level(4),
+    ])
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(3000))
+    .fixed_respawn(1.s())
+    .build();
+    let d_id = s.entity_of(r, d).unwrap();
+    let (r_gold0, d_gold0) = (s.player(r).gold(), s.player(d).gold());
+    let cp = s.checkpoint();
+    s.hero(r).destroy(d);
+
+    let (r_gain, d_loss) = (s.player(r).gold() - r_gold0, d_gold0 - s.player(d).gold());
+    assert_eq!(d_loss, d_gold0 / rules::DEATH_GOLD_LOSS_SHARE);
+    let killer_bounty = 100 + 40 + 135;
+    let assist = assist_gold(
+        d_gold0 - d_loss,
+        1,
+        i64::from(r_gold0 + killer_bounty),
+        i64::from(d_gold0 - d_loss),
+    );
+    assert_eq!(r_gain, killer_bounty + assist);
+    assert_eq!(
+        (
+            s.player(r).kills,
+            s.player(r).creep_score.unwrap().last_hits
+        ),
+        (1, 0)
+    );
+    assert_eq!(s.player(r).xp, hero_kill_xp(s.player(d).xp, 0, 4));
+    let died_bounty = s.events_for(r).since(cp).all().find_map(|e| match e.kind {
+        EventKind::Died { unit, bounty, .. } if unit == d_id => bounty,
+        _ => None,
+    });
+    assert_eq!(died_bounty, Some(r_gain));
+
+    let respawn_d = |s: &mut TestServer| {
+        s.wait_for_respawn(d, 3.s());
+        break_fountain_invuln(s, d);
+        s.hero(d).at(offset(ARENA_WEST, 150, 0));
+    };
+    for _ in 0..2 {
+        respawn_d(&mut s);
+        s.hero(r).destroy(d);
+    }
+    assert_eq!(s.player(r).kills, 3);
+    respawn_d(&mut s);
+
+    let (r_lvl, r_xp, d_xp0) = (s.player(r).level, s.player(r).xp, s.player(d).xp);
+    s.hero(d).destroy(r);
+    assert_eq!(
+        s.player(d).xp - d_xp0,
+        hero_kill_xp(r_xp, 3, i32::from(r_lvl))
+    );
+}
+
+#[test]
+fn kill_credit_sole_damager_and_20s_expiry_window() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    // 1. Sole hero damager -> Radiant creep finishes Dire hero -> credited to sole damager, 0 self-assist.
+    let (mut s, [_r0, r1, d0]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::rad(HeroId::AXE).east(60),
+        Seat::dire(HeroId::SHADOW_FIEND).east(120),
+    ])
+    .with_fog()
+    .build();
+    let (r1_dire_id, d0_id) = (s.entity_of(d0, r1).unwrap(), s.view(d0).id);
+    s.hero(r1).attack(d0).until_hit().stop();
+    s.create_creeps(r1, false, offset(ARENA_WEST, 120, 0));
+    s.hero(r1).at(offset(ARENA_WEST, -1200, 0));
+    s.hero(d0).set_pools(1, 0);
+    let cp = s.checkpoint();
+    s.wait_death(d0);
+    assert_eq!((s.player(r1).kills, s.player(r1).assists), (1, 0));
+    assert_eq!(died_credit(&s, d0, cp, d0_id), (Some(r1_dire_id), 0));
+
+    // 2. After 20s window expires, creep finish has no credited hero and no assists.
+    let (mut s2, [r0, d0]) = TestServer::arena([
+        Seat::rad(HeroId::AXE),
+        Seat::dire(HeroId::SHADOW_FIEND).east(120),
+    ])
+    .build();
+    let d0_rad_id = s2.entity_of(r0, d0).unwrap();
+    s2.hero(r0)
+        .attack(d0)
+        .until_hit()
+        .stop()
+        .at(offset(ARENA_WEST, -1500, 0));
+    s2.advance(21.s());
+    s2.create_creeps(r0, false, offset(ARENA_WEST, 120, 0));
+    s2.hero(d0).set_pools(1, 0);
+    let cp = s2.checkpoint();
+    s2.wait_death(d0);
+    assert_eq!((s2.player(r0).kills, s2.player(r0).assists), (0, 0));
+    assert_eq!(died_credit(&s2, r0, cp, d0_rad_id), (None, 0));
+}
+
+#[test]
+fn kill_credit_shared_creep_finish_and_respawn_clears_stale_assists() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [r0, r1, d0]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::rad(HeroId::AXE).east(60),
+        Seat::dire(HeroId::SHADOW_FIEND).east(140),
+    ])
+    .fixed_respawn(1.s())
+    .build();
+    let d0_rad_id = s.entity_of(r0, d0).unwrap();
+    s.hero(r0).attack(d0).until_hit().stop();
+    s.hero(r1).attack(d0).until_hit().stop();
+    s.create_creeps(r1, false, offset(ARENA_WEST, 140, 0));
+    s.hero(r0).at(offset(ARENA_WEST, -1200, 0));
+    s.hero(r1).at(offset(ARENA_WEST, -1200, 100));
+    s.hero(d0).set_pools(1, 0);
+    let cp = s.checkpoint();
+    s.wait_death(d0);
+
+    assert_eq!(
+        (
+            s.player(r0).kills,
+            s.player(r1).kills,
+            s.player(r0).assists,
+            s.player(r1).assists
+        ),
+        (0, 0, 1, 1)
+    );
+    assert_eq!(died_credit(&s, r0, cp, d0_rad_id), (None, 0b11));
+
+    s.wait_for_respawn(d0, 3.s());
+    break_fountain_invuln(&mut s, d0);
+    s.hero(d0).at(offset(ARENA_WEST, 140, 0)).set_pools(1, 0);
+    s.wait_until(5.s(), "d0 dies again to creep", |s| {
+        s.player(d0).deaths == 2
+    });
+    assert_eq!((s.player(r0).assists, s.player(r1).assists), (1, 1));
+}

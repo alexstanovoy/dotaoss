@@ -475,3 +475,126 @@ fn void_spirit_resonant_pulse_absorbs_physical_attacks_not_physical_spells() {
         "physical attack damage must drain Resonant Pulse's attack barrier"
     );
 }
+
+/// Void Spirit Dissimilate sets `silenced, muted, rooted, disarmed, invulnerable`
+/// and leaves `debuff_immune`, `invisible`, and `phased` clear in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_void_spirit_dissimilate_status_flags() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [vs, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_void_spirit"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("void_spirit_dissimilate"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(vs).cast(ab("void_spirit_dissimilate"));
+    s.advance(0.6.s());
+
+    let obs = s.observe(vs);
+    obs.invulnerable.assert_true();
+    obs.silenced.assert_true();
+    obs.muted.assert_true();
+    obs.rooted.assert_true();
+    obs.invisible.assert_false();
+    obs.debuff_immune.assert_false();
+}
+
+/// Void Spirit Aether Remnant pull must NOT set `stunned`.
+///
+/// - Dota `7.42a`: Aether Remnant deals impact damage (~167 dmg) and pulls the victim with
+///   `stunned=false`.
+/// - `DotaOSS`: `trigger_aether_remnant` applies `ModFlags::STUNNED` (`stunned=true`) for the pull.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/void_spirit.rs:661`.
+/// - Bug class: Hero ability ModFlags over-application (spurious Stunned).
+///
+/// The remnant pulls a hero that walks into its gaze once it is active (`activation_delay`
+/// 0.4 s): one standing in the gaze as it lands is not pulled in Dota. The remnant stands 650
+/// east of Void Spirit and gazes 450 further east, 130 wide; Axe walks south across it 246 units
+/// in front of the remnant, on ground Dota keeps (x 14144, y 4750..5500).
+#[test]
+#[ignore = "pv3 RED: W24 G-ARCH-4 motion (wire)"]
+fn dotaoss_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [vs, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_void_spirit"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("void_spirit_aether_remnant"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .at(dotaoss_proto::Vec2::from_ints(14144, 5500))
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let _ = s.hero(vs).cast_vector(
+        ab("void_spirit_aether_remnant"),
+        arena_east(650),
+        arena_east(800),
+    );
+    let _ = s
+        .hero(axe)
+        .move_to(dotaoss_proto::Vec2::from_ints(14144, 4750));
+    s.wait_for_damage_on(vs, axe, 4.s());
+    s.observe(axe).stunned.assert_false();
+}
+
+/// Dota 7.42a lets Shadow Wave's physical spell damage bypass Resonant Pulse's attack barrier.
+/// Resonant Pulse grants `BarrierKind::PhysicalAttack`, absorbing physical attacks only.
+/// Bug class: barrier damage eligibility.
+#[test]
+fn dotaoss_bug_resonant_pulse_lets_physical_spell_damage_through() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [void_spirit, dazzle]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .level(8)
+            .learn(Ab::RESONANT_PULSE, 4)
+            .passive(),
+        Seat::dire(HeroId::DAZZLE)
+            .east(150)
+            .level(8)
+            .learn(Ab::SHADOW_WAVE, 4)
+            .passive(),
+    ])
+    .build();
+    s.hero(void_spirit).cast(Ab::RESONANT_PULSE).until_cast();
+    s.advance(700.ms());
+    s.observe(void_spirit)
+        .has_effect(Ef::RESONANT_PULSE_BARRIER)
+        .assert_true();
+    let hp_before = s.observe(void_spirit).hp;
+    s.hero(dazzle).cast_on(Ab::SHADOW_WAVE, dazzle).until_cast();
+    s.advance(200.ms());
+    (hp_before - s.observe(void_spirit).hp).assert_gt(0);
+}

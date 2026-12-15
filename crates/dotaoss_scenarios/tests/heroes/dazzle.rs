@@ -538,3 +538,102 @@ fn dazzle_nothl_projection_travels_at_1700_speed_not_instant_blink() {
     s.advance(0.35.s());
     assert_eq!(s.view(d).pos, dest);
 }
+
+/// [Track 2 / Run #1 C0063 (310 hits)] Dazzle Nothl Projection body is `stunned` and vulnerable (NOT `invulnerable`, `debuff_immune`, or `phased`).
+///
+/// - Dota `7.42a`: while Dazzle's soul projects out, Dazzle's physical body stays vulnerable and
+///   `stunned == true` (`invulnerable == false`, `debuff_immune == false`, `phased == false`).
+/// - `DotaOSS`: erroneously applies `invulnerable=true, debuff_immune=true, phased=true, stunned=false`
+///   to Dazzle's physical body.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/dazzle.rs` (`cast_nothl_projection`).
+#[test]
+#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
+fn dotaoss_bug_dazzle_nothl_projection_body_flags() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [dazzle, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_dazzle"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("dazzle_nothl_projection"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(dazzle)
+        .cast_on(ab("dazzle_nothl_projection"), arena_east(250));
+    s.advance(0.8.s());
+
+    let obs = s.observe(dazzle);
+    obs.stunned.assert_true();
+    obs.invulnerable.assert_false();
+    obs.debuff_immune.assert_false();
+    obs.phased.assert_false();
+}
+
+/// Dota refuses Shallow Grave on an invulnerable ally. The target checks at
+/// `crates/dotaoss_server/src/game/systems/dazzle.rs:370` omit invulnerability.
+#[test]
+fn dotaoss_bug_shallow_grave_rejects_an_invulnerable_ally() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [dazzle, ally]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .learn(Ab::SHALLOW_GRAVE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(dazzle)
+        .try_cast_on(Ab::SHALLOW_GRAVE, ally)
+        .allow_rejected();
+    s.advance(600.ms());
+    s.observe(dazzle)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn dazzle_weave_persists_through_a_friendly_manta_dispel() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [dazzle, axe]) = arena_all([
+        Seat::rad(HeroId::DAZZLE)
+            .at(ARENA)
+            .learn(AbilityId::POISON_TOUCH, 1),
+        Seat::dire(HeroId::AXE).at(east(200)).item(ItemId::MANTA),
+    ]);
+    s.hero(dazzle)
+        .cast_on(AbilityId::POISON_TOUCH, axe)
+        .until_effect(axe, EffectId::INNATE_WEAVE_ARMOR);
+    s.hero(axe).use_item(ItemId::MANTA).until_cast_within(1.s());
+    s.advance(250.ms());
+    s.expect_effect(axe, EffectId::INNATE_WEAVE_ARMOR);
+}

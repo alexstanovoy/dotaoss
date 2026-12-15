@@ -462,3 +462,26 @@ fn familiar_ancient_flag_frostbite_and_creep_spells() {
         .cooldown
         .assert_eq(Duration::ZERO);
 }
+
+#[test]
+fn visage_familiars_attack_a_nearby_enemy() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [visage, sven]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(6)
+            .learn(Ab::SUMMON_FAMILIARS, 1)
+            .disarmed()
+            .held(),
+        Seat::dire(HeroId::SVEN).east(400).disarmed().held(),
+    ])
+    .build();
+    s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let summoned = s.checkpoint();
+    s.advance(4.s());
+    s.observe_damage_since(summoned, sven).assert_gt(0);
+}

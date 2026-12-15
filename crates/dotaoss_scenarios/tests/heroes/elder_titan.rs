@@ -448,3 +448,27 @@ fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
     let keep = 10_000 - dotaoss_core::magic_resist_bp(mr);
     assert_eq!(magic_dmg, (200 * keep + 9999) / 10_000);
 }
+
+/// Dota disarms enemies for the Echo Stomp sleep.
+/// Rule class is sleep status.
+#[test]
+fn dotaoss_bug_echo_stomp_disarms_sleeping_enemies() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [titan, axe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .learn(Ab::ECHO_STOMP, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(165).passive(),
+    ])
+    .build();
+    s.hero(titan).cast(Ab::ECHO_STOMP).until_damage_on(axe);
+    s.advance(200.ms());
+    let sleeping = s.observe(axe);
+    sleeping.stunned.assert_true();
+    sleeping.disarmed.assert_true();
+}

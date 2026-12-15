@@ -465,3 +465,33 @@ fn night_stalker_dark_ascension_night_survives_caster_death() {
     s.advance(0.2.s());
     assert!(s.is_night());
 }
+
+#[test]
+fn night_stalker_shard_void_requires_a_unit_at_the_area_center() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [ns, _]) = arena_all([
+        Seat::rad(HeroId::NIGHT_STALKER)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .item("item_aghanims_shard_roshan")
+            .refresh(),
+        Seat::dire(HeroId::AXE).at(east(600)),
+    ]);
+    s.hero(ns)
+        .use_item("item_aghanims_shard_roshan")
+        .until_cast_within(1.s());
+    assert!(s.player(ns).has_shard());
+    s.hero(ns)
+        .try_cast_on(AbilityId::VOID, east(180))
+        .allow_rejected();
+    s.advance(600.ms());
+    assert!(s.view(ns).ability_ready(AbilityId::VOID));
+}

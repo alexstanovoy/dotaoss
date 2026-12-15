@@ -7,9 +7,10 @@
 # What a change affects is tools/test_groups.py's plan (the groups and routes are tools/test_groups.toml): the test groups
 # its files run, and the crates to lint (the changed ones and every crate building on them). A step the change cannot affect
 # is named with the reason; none is left out quietly.
-# Steps: ignored-audit (every #[ignore]d test has a step that runs it), feature-forks (every test build resolves each
+# Steps: ignored-audit (every #[ignore]d test has a step that runs it), scenarios-layout (crates/dotaoss_scenarios/tests/
+# domain layout, 128 hero bijection, shard partition, grab-bag ban), feature-forks (every test build resolves each
 # dependency with the same features), test-groups (every test in exactly one group, every
-# file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
+# file routed, at most 36 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
 # clippy-radovid, clippy-lua, doc-proto (rustdoc broken-link check on dotaoss_proto), wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
@@ -106,6 +107,7 @@ run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin:
 }
 
 step ignored-audit tools/ignored_audit.sh
+step scenarios-layout python3 tools/scenarios_layout.py
 step debug-assert-audit python3 tools/debug_assert_audit.py
 step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py

@@ -376,3 +376,43 @@ fn dragon_knight_breathe_fire_reduces_total_attack_damage_including_bonus() {
         "before={atk_before}, reduction={reduction}"
     );
 }
+
+/// Known Dota 7.42a bug: Dragon Knight Elder Dragon splash erroneously applies Wyrm's Wrath to
+/// secondary targets in Dota 7.42a. `DotaOSS` enforces the intended Patch 7.41 primary-only rule.
+#[test]
+fn dota_bug_dragon_knight_elder_splash_no_wyrms_wrath_secondary() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [dk, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .skills(&[(Ab::WYRMS_WRATH, 4), (Ab::ELDER_DRAGON_FORM, 2)]),
+        Seat::dire(HeroId::AXE).east(300).passive(),
+        Seat::dire(HeroId::SVEN).east(450).passive(),
+    ])
+    .expect_dota_bug(
+        "dota-742a-dk-elder-splash-wyrms-wrath",
+        "Dragon Knight Elder Dragon splash does not apply Wyrm's Wrath to secondary targets (Dota 7.42a applies to splash)",
+    )
+    .build();
+    s.hero(dk)
+        .cast(Ab::ELDER_DRAGON_FORM)
+        .until_effect(dk, Ef::ELDER_DRAGON_FORM);
+    let mark = s.checkpoint();
+    s.hero(dk).attack(axe).until_hit_on(axe);
+    s.hero(dk).stop();
+    s.observe_damage_since(mark, axe)
+        .by_ability(Ab::WYRMS_WRATH)
+        .assert_gt(0);
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::WYRMS_WRATH)
+        .expect_dota_bug(
+            "dota-742a-dk-elder-splash-wyrms-wrath",
+            "Elder Dragon splash does not apply Wyrm's Wrath to secondary targets (Dota 7.42a applies to splash)",
+        )
+        .assert_eq(0);
+}

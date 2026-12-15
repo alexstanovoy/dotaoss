@@ -406,3 +406,119 @@ fn centaur_horsepower_does_not_stack_with_boots() {
     s.hero(c).item(ItemId::BOOTS);
     assert_eq!(s.view(c).move_speed, ms0);
 }
+
+/// Centaur Warrunner Scepter Work Horse (Hitch a Ride) must set `rooted`, `ethereal`, and `phased`.
+///
+/// - Dota `7.42a`: A mounted ally in the cart has `rooted, disarmed, ethereal, invulnerable,
+///   phased`.
+/// - `DotaOSS`: `CENTAUR_CART` only sets `ModFlags::INVULNERABLE`, omitting `rooted`, `ethereal`,
+///   and `phased`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/centaur.rs:484`.
+/// - Bug class: Hero ability ModFlags omission.
+#[test]
+fn dotaoss_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [cent, sven, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_centaur"))
+            .at(ARENA_WEST)
+            .level(18)
+            .scepter()
+            .disarmed(),
+        Seat::rad(hero("npc_dota_hero_sven"))
+            .east(150)
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(900)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(cent).cast(ab("centaur_work_horse"));
+    s.advance(0.3.s());
+    s.hero(cent).cast_on(ab("centaur_mount"), sven);
+    s.advance(0.6.s());
+
+    let obs = s.observe(sven);
+    obs.invulnerable.assert_true();
+    obs.rooted.assert_true();
+    obs.ethereal.assert_true();
+    obs.phased.assert_true();
+}
+
+/// Dota starts the cooldown at windup and spends the mana when Hoof Stomp lands.
+/// `crates/dotaoss_server/src/game/systems/centaur.rs:82` schedules the windup as a separate effect
+/// after the cast, whose normal mana debit is at `crates/dotaoss_server/src/game/systems/cast.rs:652`.
+/// Rule class is mana payment timing.
+#[test]
+fn dotaoss_bug_hoof_stomp_spends_mana_when_the_stomp_lands() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
+        .learn(Ab::HOOF_STOMP, 1)
+        .mana(200)
+        .passive()])
+    .build();
+    let _ = s.hero(centaur).cast(Ab::HOOF_STOMP);
+    s.advance(166.ms());
+    s.observe(centaur).mana.assert_eq(200);
+}
+
+/// Dota leaves Centaur's disarmed flag clear during the Hoof Stomp windup.
+/// `crates/dotaoss_server/src/game/systems/centaur.rs:72` applies a disarm throughout the windup.
+/// Rule class is windup status.
+#[test]
+fn dotaoss_bug_hoof_stomp_does_not_disarm_centaur_during_windup() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
+        .learn(Ab::HOOF_STOMP, 1)
+        .passive()])
+    .build();
+    let _ = s.hero(centaur).cast(Ab::HOOF_STOMP);
+    s.advance(166.ms());
+    s.observe(centaur).disarmed.assert_false();
+}
+
+/// Dota starts Work Horse's cooldown when the cart disappears.
+/// `crates/dotaoss_server/src/game/systems/centaur.rs:358` returns to the normal cast cooldown
+/// path at the start of the cart. Rule class is cooldown start timing.
+#[test]
+fn dotaoss_bug_work_horse_starts_its_cooldown_when_the_cart_expires() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
+        .level(6)
+        .learn(Ab::STAMPEDE, 1)
+        .scepter()
+        .passive()])
+    .build();
+    s.hero(centaur).cast(Ab::WORK_HORSE).until_cast();
+    // The cart lasts 6 seconds and the cooldown is 35 seconds.
+    s.advance(36.s());
+    s.observe(centaur)
+        .ability(Ab::WORK_HORSE)
+        .cooldown
+        .assert_gt(0.s());
+}

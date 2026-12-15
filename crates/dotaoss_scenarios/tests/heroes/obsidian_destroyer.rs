@@ -558,3 +558,45 @@ fn outworld_destroyer_astral_mana_steal_preserves_current_mana() {
         .until_cast();
     assert!(s.view(lion).mana >= lion_mana_before);
 }
+
+/// [Track 2 / Run #1 C0007, C0035, C0216 + Shared Banish Bug] OD Astral Imprisonment must not set `invisible` or `phased`, and sets MS = 100.
+///
+/// - Dota `7.42a`: Astral Imprisonment sets `stunned, invulnerable, out_of_game`, `invisible=false`,
+///   `phased=false`, and `move_speed=100`.
+/// - `DotaOSS`: `banish_out_of_world` calls `hide_body` setting `hides=true` (`invisible=true`),
+///   `phased=true`, and leaves `move_speed` unchanged (~315).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/stats.rs:3653-3662` + `project.rs:3601`.
+#[test]
+fn dotaoss_bug_astral_imprisonment_not_invisible_and_ms_100() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [od, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_obsidian_destroyer"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("obsidian_destroyer_astral_imprisonment"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(600)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(od)
+        .cast_on(ab("obsidian_destroyer_astral_imprisonment"), od);
+    s.advance(0.5.s());
+
+    let obs = s.observe(od);
+    obs.invulnerable.assert_true();
+    obs.invisible.assert_false();
+    obs.move_speed.assert_eq(Fixed::from_int(100));
+}

@@ -458,3 +458,23 @@ fn templar_assassin_second_stacking_meld_applies_armor_cut_before_damage() {
         "second Meld ({second}) vs first ({first})"
     );
 }
+
+/// Dota phases Templar Assassin while Meld persists.
+/// `crates/dotaoss_server/src/game/systems/templar_assassin.rs:221` grants invisibility alone.
+#[test]
+fn dotaoss_bug_meld_phases_templar_assassin() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [templar]) = TestServer::arena([Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+        .learn(Ab::MELD, 1)
+        .passive()])
+    .build();
+    s.hero(templar).cast(Ab::MELD).until_cast();
+    s.advance(300.ms());
+    s.observe(templar).invisible.assert_true();
+    s.observe(templar).phased.assert_true();
+}

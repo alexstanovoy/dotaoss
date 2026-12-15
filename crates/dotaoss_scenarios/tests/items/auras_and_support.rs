@@ -1077,3 +1077,38 @@ fn shivas_guard_arctic_blast_grants_flying_vision_up_river_bank() {
         s.can_see(axe, lion)
     });
 }
+
+/// Assault Cuirass's positive armor aura keeps reaching units asleep under Song of the Siren.
+#[test]
+fn dotaoss_bug_assault_cuirass_aura_persists_while_invulnerable() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naga, spectre]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_naga_siren"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("naga_siren_song_of_the_siren"), 1)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_spectre"))
+            .east(300)
+            .level(15)
+            .item("item_assault")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let arm_before = s.observe(spectre).armor.into_inner();
+    s.hero(naga).cast(ab("naga_siren_song_of_the_siren"));
+    // Observe after the aura linger has elapsed. Song changes neither agility nor
+    // the +5 armor aura, so the same fixed-point inputs must give exactly zero change.
+    s.advance(1.5.s());
+    s.observe(spectre).invulnerable.assert_true();
+    s.observe(spectre).armor.assert_eq(arm_before);
+}

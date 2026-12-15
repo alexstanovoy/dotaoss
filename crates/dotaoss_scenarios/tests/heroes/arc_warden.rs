@@ -875,3 +875,118 @@ fn arc_warden_flux_allied_creep_of_target_mutes_damage() {
     s.advance(1.2.s());
     s.observe_damage_since(mark, foe).assert_eq(0);
 }
+
+#[test]
+fn skills_tempest_double_uses_its_own_copied_black_king_bar() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [arc, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(Ab::TEMPEST_DOUBLE, 1)
+            .item("item_black_king_bar")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.observe(double)
+        .item("item_black_king_bar")
+        .has
+        .assert_true();
+    s.unit(double).use_item("item_black_king_bar").until_cast();
+    s.advance(166.ms());
+    s.observe(double).debuff_immune.assert_true();
+    s.observe(arc).debuff_immune.assert_false();
+}
+
+#[test]
+fn skills_extra_tempest_double_copies_boots_but_not_bottle() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [arc, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(Ab::TEMPEST_DOUBLE, 1)
+            .item("item_boots")
+            .item("item_bottle")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.observe(double).item("item_boots").has.assert_true();
+    s.observe(double).item("item_bottle").has.assert_false();
+}
+
+#[test]
+fn skills_extra_tempest_double_shard_grants_invisibility_and_haste() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [arc, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(Ab::TEMPEST_DOUBLE, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    // Invisibility Rune has a data-defined two-second fade.
+    s.advance(3.s());
+    s.observe(double).invisible.assert_true();
+    s.observe(arc).invisible.assert_false();
+    s.observe(double).move_speed.assert_eq(fixed!(550));
+}
+
+#[test]
+fn skills_edges_tempest_double_survives_the_originals_death() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [arc, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(6)
+            .learn(Ab::TEMPEST_DOUBLE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.hero(arc).suicide();
+    s.advance(166.ms());
+    s.observe(arc).alive.assert_false();
+    s.observe(double).alive.assert_true();
+}

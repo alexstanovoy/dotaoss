@@ -2057,3 +2057,179 @@ fn spirit_bear_fetch_drags_rune_toward_lone_druid_and_drops_it_on_ground() {
     s.hero(druid).take(dragged_id);
     s.wait_effect(druid, Ef::RUNE_AMPLIFY_DAMAGE);
 }
+
+/// `StatusMana 300` in Dota's unit data.
+#[test]
+fn spirit_bear_has_a_300_mana_pool() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).held(),
+        Seat::dire(HeroId::PUDGE).east(1500).passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.observe(bear).max_mana.assert_eq(300);
+}
+
+/// When the bear's Scepter saves Lone Druid, the stored spirit is out of the game without
+/// the stunned flag. The stored-body modifier must not project a conventional stun.
+#[test]
+fn skills_dotaoss_bug_spirit_bear_does_not_stun_the_stored_druid() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [druid, bane]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive(),
+        Seat::dire(HeroId::BANE)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(druid)
+        .item("item_ultimate_scepter")
+        .put_item("item_ultimate_scepter", bear);
+    s.advance(7.s());
+    s.set_hp(druid, 100);
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
+    s.advance(166.ms());
+    let stored = s.observe(druid);
+    stored.alive.assert_true();
+    stored.stunned.assert_false();
+    stored.silenced.assert_false();
+    stored.rooted.assert_true();
+    stored.disarmed.assert_true();
+    stored.muted.assert_true();
+    stored.ethereal.assert_true();
+    stored.invulnerable.assert_true();
+    stored.invisible.assert_true();
+    stored.phased.assert_true();
+}
+
+#[test]
+fn skills_spirit_bear_starts_with_1500_health_and_310_speed() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.observe(bear).max_hp.assert_eq(1500);
+    s.observe(bear).max_mana.assert_eq(300);
+    s.observe(bear).move_speed.assert_eq(fixed!(310));
+}
+
+#[test]
+fn skills_bear_receives_a_scepter_and_starts_its_six_second_cooldown() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(druid)
+        .item("item_ultimate_scepter")
+        .put_item("item_ultimate_scepter", bear);
+    s.advance(166.ms());
+    s.observe(bear)
+        .item("item_ultimate_scepter")
+        .has
+        .assert_true();
+    s.observe(bear)
+        .item("item_ultimate_scepter")
+        .cooldown
+        .assert_gt(0.ms());
+    s.advance(7.s());
+    s.observe(bear)
+        .item("item_ultimate_scepter")
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn skills_bear_stored_spirit_is_invulnerable() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [druid, bane]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive(),
+        Seat::dire(HeroId::BANE)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(druid)
+        .item("item_ultimate_scepter")
+        .put_item("item_ultimate_scepter", bear);
+    s.advance(7.s());
+    s.set_hp(druid, 100);
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
+    s.advance(166.ms());
+    s.observe(druid).alive.assert_true();
+    s.observe(druid).invulnerable.assert_true();
+}
+
+/// True Form adds the full health bonus to both current and maximum health.
+#[test]
+fn dotaoss_bug_true_form_adds_its_full_health_bonus_to_current_health() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
+        .level(6)
+        .learn(Ab::LONE_DRUID_TRUE_FORM, 1)
+        .hp(200)
+        .passive()])
+    .build();
+    s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
+    s.advance(2.s());
+    // Rank one adds 500. Level-six Strength is 20 + 5 × 2.7, giving 0.25 + 3.35
+    // HP/s. Two seconds of regeneration add 7 whole HP after truncation.
+    s.observe(druid).hp.assert_eq(707);
+    // The 25 s form expires without taking back the current HP it granted.
+    // 200 + 500 + floor(27 × 3.6) = 797, below the restored maximum of 860.
+    s.advance(25.s());
+    s.observe(druid).max_hp.assert_eq(860);
+    s.observe(druid).hp.assert_eq(797);
+}

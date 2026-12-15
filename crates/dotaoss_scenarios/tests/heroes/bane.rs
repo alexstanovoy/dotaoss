@@ -737,3 +737,72 @@ fn bane_scepter_fiends_grip_illusions_interrupted_by_silence() {
     s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
     s.wait_effect_end(axe, Ef::BANE_FIENDS_GRIP);
 }
+
+/// Bane Nightmare sleep must set `rooted` and `phased` in addition to `stunned`.
+///
+/// - Dota `7.42a`: A Nightmared hero has `stunned=true, rooted=true, disarmed=true, phased=true`.
+/// - `DotaOSS`: `begin_nightmare` omits `rooted`, `disarmed`, and `phased`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/bane.rs:321-325` (`begin_nightmare`).
+/// - Bug class: Hero ability ModFlags omission.
+#[test]
+fn dotaoss_bug_bane_nightmare_missing_rooted_and_phased_flags() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [bane, ursa]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_bane"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("bane_nightmare"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_ursa"))
+            .east(300)
+            .level(18)
+            .learn(ab("ursa_enrage"), 3)
+            .item("item_sange_and_yasha")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(ursa).cast(ab("ursa_enrage"));
+    s.advance(0.2.s());
+    s.hero(bane).cast_on(ab("bane_nightmare"), ursa);
+    s.advance(1.5.s());
+
+    let obs = s.observe(ursa);
+    obs.stunned.assert_true();
+    obs.rooted.assert_true();
+    obs.phased.assert_true();
+}
+
+#[test]
+fn bane_nightmare_accepts_vector_unit_aim() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+
+    let (mut s, [bane, lina]) = arena_all([
+        Seat::rad(HeroId::BANE)
+            .at(ARENA)
+            .learn(AbilityId::NIGHTMARE, 1),
+        Seat::dire(HeroId::LINA).at(ARENA_EAST),
+    ]);
+    let start = s.view(lina).pos;
+    s.hero(bane)
+        .cast_vector(AbilityId::NIGHTMARE, lina, start + Vec2::from_ints(0, 400))
+        .until_cast_within(1.5.s());
+    s.wait_until(2.s(), "Nightmared Lina walks north", |s| {
+        s.view(lina).pos.y > start.y
+    });
+}

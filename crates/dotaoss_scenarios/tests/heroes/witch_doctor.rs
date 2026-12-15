@@ -660,3 +660,56 @@ fn voodoo_restoration_toggle_does_not_stop_a_walk() {
     s.advance(4.s());
     s.observe(wd).pos.assert_eq(target);
 }
+
+/// Dota 7.42a build 6997 starts Voodoo Switcheroo's cooldown even with Death Ward unlearned.
+#[test]
+fn dotaoss_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [doctor]) =
+        TestServer::arena([Seat::rad(HeroId::WITCH_DOCTOR).shard().passive()]).build();
+    s.hero(doctor)
+        .try_cast(Ab::VOODOO_SWITCHEROO)
+        .allow_rejected();
+    s.advance(400.ms());
+    s.observe(doctor)
+        .ability(Ab::VOODOO_SWITCHEROO)
+        .cooldown
+        .assert_gt(0.s());
+}
+
+/// Dota 7.42a build 6997 can bounce Paralyzing Cask to a farther enemy within range.
+#[test]
+fn dotaoss_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [doctor, first, nearest, farther]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(7)
+            .learn(Ab::PARALYZING_CASK, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE).level(18).east(140).passive(),
+        Seat::dire(HeroId::SVEN).level(18).east(235).passive(),
+        Seat::dire(HeroId::LINA).level(18).east(550).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    for _ in 0..2 {
+        s.hero(doctor)
+            .refresh_hero(true, true)
+            .cast_on(Ab::PARALYZING_CASK, first)
+            .until_cast();
+        s.advance(3.2.s());
+    }
+    s.observe(first).alive.assert_true();
+    s.observe(nearest).alive.assert_true();
+    s.observe_damage_since(before, farther).assert_gt(0);
+}

@@ -287,3 +287,29 @@ fn walrus_kick_linkens_blocks_and_lotus_reflects_opposite_direction() {
         .by_ability(Ab::WALRUS_KICK)
         .assert_eq(381);
 }
+
+#[test]
+fn walrus_kick_accepts_vector_target_with_scepter() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [tusk, axe]) = arena_all([
+        Seat::rad(HeroId::TUSK)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .scepter()
+            .refresh(),
+        Seat::dire(HeroId::AXE).at(east(150)),
+    ]);
+    let north = s.view(axe).pos + Vec2::from_ints(0, 400);
+    s.hero(tusk)
+        .cast_vector(AbilityId::WALRUS_KICK, axe, north)
+        .until_cast_within(2.s());
+}

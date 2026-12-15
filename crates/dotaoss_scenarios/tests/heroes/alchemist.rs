@@ -395,3 +395,73 @@ fn alchemist_corrosive_weaponry_reduces_base_damage_only() {
         (atk0 - 350) * 4 * stacks / 100
     );
 }
+
+/// Dota stuns Alchemist during Chemical Rage's 350 ms transformation.
+/// `crates/dotaoss_server/src/game/systems/alchemist.rs:562` grants the rage buff immediately.
+#[test]
+fn dotaoss_bug_chemical_rage_stuns_alchemist_during_transformation() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [alchemist, _]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(6)
+            .learn(Ab::CHEMICAL_RAGE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(alchemist).cast(Ab::CHEMICAL_RAGE).until_cast();
+    s.advance(166.ms());
+    s.observe(alchemist).stunned.assert_true();
+}
+
+/// Acid Spray damages an illusion while its armor stays at its attribute-derived value.
+/// The stat fold at `crates/dotaoss_server/src/game/systems/stats.rs:4771` retains negative
+/// flat armor changes on illusions.
+#[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
+fn dotaoss_bug_acid_spray_leaves_illusion_armor_intact() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let origin = ARENA_WEST;
+    let spray_at = origin + Vec2::from_ints(145, 0);
+    let (mut s, [alchemist, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .at(origin)
+            .level(7)
+            .learn(Ab::ACID_SPRAY, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(spray_at + Vec2::from_ints(900, 0))
+            .item("item_manta")
+            .passive(),
+    ])
+    .build();
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let illusion = s.illusion(sven, 0);
+    s.unit(illusion).at(spray_at).hold();
+
+    let before = s.checkpoint();
+    s.hero(alchemist)
+        .cast_on(Ab::ACID_SPRAY, spray_at)
+        .until_hit_on(illusion);
+    s.advance(100.ms());
+    s.observe_damage_since(before, illusion)
+        .by_ability(Ab::ACID_SPRAY)
+        .assert_gt(0);
+    // Sven's 18 agility and Manta's 26 agility give the copy 44/6 armor.
+    s.observe(illusion)
+        .armor
+        .assert_ratio(44, 6, "Sven 18 + Manta 26 agility / 6");
+}

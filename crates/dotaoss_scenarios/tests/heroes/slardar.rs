@@ -501,3 +501,48 @@ fn slardar_shard_slithereen_crush_does_not_shorten_active_corrosive_haze() {
         "Shard Slithereen Crush preserves 18s Corrosive Haze deadline ({rem0:?} -> {rem1:?})"
     );
 }
+
+/// Catalog case DotaOSS already matches: it passes in DotaOSS and in live Dota 7.42a (build 6997).
+///
+/// [Track 1 / Undocumented Hunter #14] Slardar puddle must not trigger Wandering Waters stream speed.
+///
+/// - Dota `7.42a`: enemy Sven in Slardar's puddle on dry land gets 325 * 0.65 = 211.25 MS.
+/// - `DotaOSS`: `in_water` treats Slardar's `GroundWater` puddle as a river stream, granting +48 MS -> 242.45.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/stats.rs:1940-1950` + `terrain.rs:93-134`.
+#[test]
+fn slardar_water_puddle_triggers_wandering_waters_speed() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [sven, slardar]) = TestServer::arena([
+        // On the arena's dry land, away from any river stream.
+        Seat::rad(hero("npc_dota_hero_sven"))
+            .at(arena_east(350))
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_slardar"))
+            .at(arena_east(480))
+            .level(18)
+            .learn(ab("slardar_slithereen_crush"), 4)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.observe(sven).move_speed.assert_eq(Fixed::from_int(325));
+
+    s.hero(slardar).cast(ab("slardar_slithereen_crush"));
+    s.advance(0.9.s());
+
+    s.observe(sven)
+        .move_speed
+        // Crush slows 35%, so 325 × 0.65 = 211.25.
+        .assert_eq(Fixed::from_ratio(845, 4));
+}

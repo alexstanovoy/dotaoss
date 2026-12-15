@@ -17,7 +17,7 @@ dotaoss_gym          in-process training and evaluation           deps: dotaoss_
 dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
 dotaoss_dem_convert  Source 2 .dem to .drp replay converter       deps: dotaoss_core, dotaoss_proto, dotaoss_replay, dotadem
 dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_world, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire)
-dotaoss_scenarios    black-box E2E gameplay/view/replay suites    dev-deps: dotaoss_testkit, dotaoss_bot, dotaoss_client, dotaoss_replay, dotaoss_core, dotaoss_proto
+dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot, dotaoss_client, dotaoss_replay)
 dotaoss_dev_features dev-only unified third-party feature set     dev-dep of every workspace crate
 ```
 
@@ -267,13 +267,13 @@ Use the smallest loop that covers your edit, escalating to `tools/precheck.sh` b
    `tools/test-fast.sh -p dotaoss_server --test <file> -- <filter>` or `tools/test-fast.sh -p dotaoss_server --lib -- <module>`.
    `tools/test-fast.sh` runs `RUSTC_WRAPPER="" cargo test --profile test-fast` — the same `opt-level = 3`, `debug-assertions`, and `overflow-checks` as `test-release`, with `incremental = true` and `codegen-units = 64` (clearing `RUSTC_WRAPPER` so `sccache` does not disable incremental compilation).
 2. **Affected subsystem groups:**
-   - `python3 tools/test_groups.py list` prints all 30 groups and marks heavy setup/bench/importer/tooling groups.
+   - `python3 tools/test_groups.py list` prints all test groups and marks heavy setup/bench/importer/tooling groups.
    - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects.
    - `python3 tools/test_groups.py run --profile test-fast <group...>` runs specific groups; `python3 tools/test_groups.py run --affected --fast-only` runs only the fast affected Rust groups in `test-fast`.
 3. **Precheck (`tools/precheck.sh`):**
    The quick full-scope check before hand-off: clippy, feature-forks, source-level `test_groups.py check --no-build`, fuzz-check, affected test groups (defaulting to `--profile test-fast` with fast unit/match groups running before heavy `before`/importer/tooling groups, plus `radovid` and `dummy --test` on `test-fast`; set `PRECHECK_FAST=0` for `test-release`), the pending parity contracts of those groups (see below), and wasm checks. It stamps a green tree.
 4. **Merge gate (`tools/gate.sh`):**
-   The merge confirmation; its header lists every step: ignored-audit, feature-forks, compiled `test_groups.py check`, fuzz-check, clippy, wasm checks, all affected tests in `test-release` (and the `release` `codegen-units = 1` `dotaoss_server` for `dotaoss_radovid` e2e and `dummy` bench digests), `pending-contracts`, `cargo deny check`, the item/map importers (`tools/import_items`, `tools/import_map`, which check the committed tables against a Dota 2 install), and `fmt`. `dotaoss_lua` (clippy with all features, wasm check, and the `lua` group) is a workspace member like the others. The gate stops at the first failure, prints `GATE-OK`, and fails when a step can't run. `GATE_PRECHECKED=1` allows running `gate.sh` directly when precheck already ran elsewhere (e.g. an author branch handed off for landing). `GATE_FULL=1` (`PRECHECK_ALL=1`) runs everything, for releases and after a batch of changes.
+   The merge confirmation; its header lists every step: ignored-audit, scenarios-layout, feature-forks, compiled `test_groups.py check`, fuzz-check, clippy, wasm checks, all affected tests in `test-release` (and the `release` `codegen-units = 1` `dotaoss_server` for `dotaoss_radovid` e2e and `dummy` bench digests), `pending-contracts`, `cargo deny check`, the item/map importers (`tools/import_items`, `tools/import_map`, which check the committed tables against a Dota 2 install), and `fmt`. `dotaoss_lua` (clippy with all features, wasm check, and the `lua` group) is a workspace member like the others. The gate stops at the first failure, prints `GATE-OK`, and fails when a step can't run. `GATE_PRECHECKED=1` allows running `gate.sh` directly when precheck already ran elsewhere (e.g. an author branch handed off for landing). `GATE_FULL=1` (`PRECHECK_ALL=1`) runs everything, for releases and after a batch of changes.
 
 Every test is in exactly one of the groups of `tools/test_groups.toml`, which follow the crates and the game's subsystems, and every file says which groups a change to it runs. `tools/test_groups.py check` proves both from libtest's own test lists (`--all` checks every crate and build; `--no-build` reads the tests from source and builds nothing), and `run` runs test binaries side by side within the CPUs the run may use (`TEST_GROUPS_CPUS` sets that share).
 

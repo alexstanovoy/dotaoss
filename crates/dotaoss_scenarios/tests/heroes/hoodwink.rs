@@ -738,3 +738,105 @@ fn hoodwink_sharpshooter_sets_disarmed_phased_not_rooted() {
     s.observe(hood).phased.assert_true();
     s.observe(hood).rooted.assert_false();
 }
+
+/// Dota 7.42a build 6997 phases an enemy while Bushwhack holds it.
+#[test]
+fn dotaoss_bug_bushwhack_phases_trapped_enemy() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [hoodwink, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::HOODWINK)
+            .level(8)
+            .learn(Ab::HOODWINK_BUSHWHACK, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(260).passive(),
+    ])
+    .build();
+    s.plant_tree(hoodwink, arena_east(310));
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_BUSHWHACK, arena_east(260))
+        .until_effect(pudge, Ef::HOODWINK_BUSHWHACK_TRAP);
+    s.advance(400.ms());
+    s.observe(pudge).phased.assert_true();
+}
+
+/// Dota 7.42a build 6997 leaves Hunter's Boomerang ready when Hoodwink issues a unit cast on herself.
+#[test]
+fn dotaoss_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [hoodwink]) =
+        TestServer::arena([Seat::rad(HeroId::HOODWINK).shard().passive()]).build();
+    s.hero(hoodwink)
+        .try_cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, hoodwink)
+        .allow_rejected();
+    s.advance(550.ms());
+    s.observe(hoodwink)
+        .ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+/// Dota 7.42a build 6997 preserves Scurry's second charge on an immediate repeat cast.
+#[test]
+fn dotaoss_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
+        .level(7)
+        .learn(Ab::HOODWINK_SCURRY, 4)
+        .passive()])
+    .build();
+    s.hero(hoodwink).cast(Ab::HOODWINK_SCURRY).until_cast();
+    s.advance(100.ms());
+    s.hero(hoodwink)
+        .try_cast(Ab::HOODWINK_SCURRY)
+        .allow_rejected();
+    s.advance(100.ms());
+    s.observe(hoodwink)
+        .ability(Ab::HOODWINK_SCURRY)
+        .charges
+        .assert_eq(1);
+}
+
+/// Dota 7.42a build 6997 keeps Hoodwink phased during Sharpshooter's recoil after the disarm ends.
+#[test]
+fn dotaoss_bug_sharpshooter_phases_hoodwink_during_recoil() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
+        .level(6)
+        .learn(Ab::HOODWINK_SHARPSHOOTER, 1)
+        .passive()])
+    .build();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(500))
+        .until_cast();
+    s.observe(hoodwink).disarmed.assert_true();
+    s.hero(hoodwink)
+        .try_cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE)
+        .allow_rejected();
+    s.advance(166.ms());
+    let recoil = s.observe(hoodwink);
+    recoil.disarmed.assert_false();
+    recoil.phased.assert_true();
+}

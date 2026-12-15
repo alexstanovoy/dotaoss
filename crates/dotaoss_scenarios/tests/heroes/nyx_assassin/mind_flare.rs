@@ -169,3 +169,34 @@ fn mind_flare_l15l_cd_linkens_lotus_and_bkb() {
             90..=165,
         ));
 }
+
+/// Mind Flare refuses a lane creep with no mana pool (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_mind_flare_refuses_a_creep_without_a_mana_pool() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [nyx, _]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(7)
+            .learn(Ab::MIND_FLARE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(600).passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(nyx, dotaoss_proto::Team::Dire, arena_east(145));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(nyx)
+        .try_cast_on(Ab::MIND_FLARE, creep)
+        .allow_rejected();
+    s.advance(650.ms());
+    s.observe(nyx)
+        .ability(Ab::MIND_FLARE)
+        .cooldown
+        .assert_eq(0.ms());
+}

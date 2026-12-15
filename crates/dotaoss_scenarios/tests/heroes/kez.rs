@@ -1218,3 +1218,113 @@ fn kez_raptor_dance_sets_silenced_muted_disarmed_not_debuff_immune() {
     s.observe(kez).muted.assert_true();
     s.observe(kez).disarmed.assert_true();
 }
+
+/// [Track 1 / Hunter #9] The first riposte leaves Shodo Sai's 1.5 s parry active.
+#[test]
+fn dotaoss_bug_kez_shodo_sai_parry_persists_after_first_parry() {
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [kez, sven]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_kez"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("kez_kazurai_katana"), 4)
+            .held()
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_sven"))
+            .east(140)
+            .level(18)
+            // Hold alone lets Sven attack during the weapon swap, before the parry.
+            .passive(),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    let kez_hp0 = s.observe(kez).hp;
+    s.hero(kez).cast(ab("kez_switch_weapons"));
+    s.advance(0.2.s());
+    (kez_hp0.clone() - s.observe(kez).hp).assert_eq(0);
+    s.hero(kez).cast_on(ab("kez_shodo_sai"), arena_east(140));
+    s.advance(0.2.s());
+    s.hero(sven).attack(kez);
+    s.advance(0.8.s());
+
+    (kez_hp0 - s.observe(kez).hp).assert_eq(0);
+    s.observe(sven)
+        .has_effect(EffectId::SHODO_SAI_MARK)
+        .assert_true();
+    // 310 × (100 + 12 from Sai swap − 25 from parry) / 100, truncated once to Q16.16.
+    s.observe(kez)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(2697, 10));
+}
+
+/// Kez Raptor Dance does not stun Kez or spend mana during its 1.0s cast-point windup (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [kez, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_kez"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("kez_raptor_dance"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(300)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(kez).cast(ab("kez_raptor_dance"));
+    s.advance(0.4.s());
+
+    let obs = s.observe(kez);
+    obs.stunned.assert_false();
+    obs.mana.assert_ge(660);
+}
+
+/// Kez retains his mana during Kazurai Katana's attack windup (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_kazurai_katana_spends_mana_after_its_windup() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [kez, sven]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .learn(Ab::KAZURAI_KATANA, 1)
+            .mana(200)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.observe(kez)
+        .ability(Ab::KAZURAI_KATANA)
+        .level
+        .assert_eq(1);
+    s.hero(kez)
+        .try_cast_on(Ab::KAZURAI_KATANA, sven)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(kez).mana.assert_ge(200);
+}

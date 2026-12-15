@@ -624,3 +624,47 @@ fn undying_bite_does_not_slow_debuff_immune_enemy() {
     s.advance(0.5.s());
     assert_eq!(s.view(axe).move_speed, ms0);
 }
+
+/// Dota starts Ceaseless Dirge on cooldown. The fresh ability book in
+/// `crates/dotaoss_server/src/game/systems/spawn.rs:245` leaves the innate ready.
+#[test]
+fn dotaoss_bug_ceaseless_dirge_starts_on_cooldown() {
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [undying, sven]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING).level(7).passive(),
+        Seat::dire(HeroId::SVEN).east(150).passive(),
+    ])
+    .build();
+    s.hit(sven, undying, 5000, DamageKind::Pure);
+    s.advance(166.ms());
+    s.observe(undying).alive.assert_false();
+    s.advance(3.s());
+    s.observe(undying).alive.assert_false();
+}
+
+/// Dota applies Bite's silence after Undying lunges.
+#[test]
+fn dotaoss_bug_undying_bite_silences_after_the_lunge() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [undying, sven]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING).shard().passive(),
+        Seat::dire(HeroId::SVEN).east(250).passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(undying).cast_on(Ab::UNDYING_BITE, sven).until_cast();
+    s.advance(66.ms());
+    s.observe(sven).silenced.assert_false();
+    s.advance(333.ms());
+    s.observe(sven).silenced.assert_true();
+}

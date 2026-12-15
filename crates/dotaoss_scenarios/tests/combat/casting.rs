@@ -1037,3 +1037,44 @@ fn unit_targeted_channel_finishes_turning_toward_target() {
         "unit-targeted channel keeps turning mid-channel"
     );
 }
+
+/// Catalog case DotaOSS already matches: it passes in DotaOSS and in live Dota 7.42a (build 6997).
+///
+/// Casting a `Behavior::DONT_RESUME_ATTACK` spell (Terrorblade Sunder) must not chase the target.
+///
+/// - Dota `7.42a`: After casting Sunder on an enemy, Terrorblade stays at his cast position
+///   `(8000, 5000)`.
+/// - `DotaOSS`: `Order::Cast` ignores `Behavior::DONT_RESUME_ATTACK`, causing Terrorblade to walk
+///   toward Axe (~146 units east to `(8146, 5024)`).
+/// - Root cause: `crates/dotaoss_server/src/game/match_world.rs:780-786` (compare `Order::Use` at `match_world.rs:705`).
+/// - Bug class: Order state transition / Behavior::DONT_RESUME_ATTACK.
+#[test]
+fn cast_ignores_dont_resume_attack_behavior_flag() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tb, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_terrorblade"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("terrorblade_sunder"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(350)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(tb).set_vitals(Some(400), None);
+    s.advance(0.2.s());
+    s.hero(tb).cast_on(ab("terrorblade_sunder"), axe);
+    s.advance(1.0.s());
+
+    s.observe(tb).pos.assert_eq(ARENA_WEST);
+}

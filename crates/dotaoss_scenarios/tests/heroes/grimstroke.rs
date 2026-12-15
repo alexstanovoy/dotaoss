@@ -812,3 +812,38 @@ fn grimstroke_soulbind_fails_to_duplicate_items_past_cast_range() {
         .until_effect(sven, Ef::CYCLONE);
     s.expect_effect(axe, Ef::CYCLONE);
 }
+
+/// Known Dota 7.42a bug: Grimstroke Soulbind misses Ink Trail on Soulbind trigger in Dota 7.42a.
+/// `DotaOSS` enforces the intended rule: Soulbind applies the Ink Trail debuff.
+#[test]
+fn dota_bug_grimstroke_soulbind_applies_ink_trail() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [grim, axe, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(6)
+            .learn(Ab::SOULBIND, 1),
+        Seat::dire(HeroId::AXE).east(245),
+        Seat::dire(HeroId::SVEN).east(400),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-grimstroke-soulbind-ink-trail",
+        "Grimstroke Soulbind applies Ink Trail debuff (Dota 7.42a misses Ink Trail on bound trigger)",
+    )
+    .build();
+    s.hero(grim)
+        .cast_on(Ab::SOULBIND, axe)
+        .until_effect(axe, Ef::SOULBIND);
+    s.observe(axe)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .expect_dota_bug(
+            "dota-742a-grimstroke-soulbind-ink-trail",
+            "Grimstroke Soulbind applies Ink Trail debuff (Dota 7.42a misses Ink Trail on bound trigger)",
+        )
+        .assert_true();
+}

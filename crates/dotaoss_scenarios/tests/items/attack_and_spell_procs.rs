@@ -847,3 +847,30 @@ fn kez_in_sai_mode_can_proc_abyssal_blade_like_katana_mode() {
     s.wait_for_effect(pudge, EffectId::BASHED, 8.s());
     s.observe(pudge).has_effect(EffectId::BASHED).assert_true();
 }
+
+/// Dota leaves Mjollnir ready when its target is an invulnerable ally.
+/// `crates/dotaoss_server/src/game/systems/item_runtime/special.rs:738` accepts that ally
+/// and grants Static Charge. Rule class is item targeting under invulnerability.
+#[test]
+fn dotaoss_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [holder, ally]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_mjollnir").passive(),
+        Seat::rad(HeroId::LINA).east(130).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(holder)
+        .try_use_item_on("item_mjollnir", ally)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(holder)
+        .item("item_mjollnir")
+        .cooldown
+        .assert_eq(0.s());
+}

@@ -408,3 +408,37 @@ fn puck_two_dream_coils_attach_independently_to_same_target() {
     s.wait_status_end(axe, StatusFlags::STUNNED);
     assert_eq!(s.view(axe).effect_count(Ef::DREAM_COIL), 2);
 }
+
+/// Puck Phase Shift sets `invulnerable` and leaves `debuff_immune` and `invisible` clear (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_puck_phase_shift_no_debuff_immune_or_invisible() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [puck, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_puck"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("puck_phase_shift"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(600)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(puck).cast(ab("puck_phase_shift"));
+    s.advance(0.5.s());
+
+    let obs = s.observe(puck);
+    obs.invulnerable.assert_true();
+    obs.debuff_immune.assert_false();
+    obs.invisible.assert_false();
+}

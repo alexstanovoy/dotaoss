@@ -1,0 +1,554 @@
+//! Pathfinding, body navigation, base exit blockers, tree footprints, blink clearance, hull reach, and Wandering Waters.
+
+use dotaoss_core::DOTA_ID;
+use dotaoss_core::cell_is_walkable;
+use dotaoss_core::cell_is_water;
+use dotaoss_core::map_of;
+use dotaoss_core::rules;
+use dotaoss_core::rules::GRID_CELLS;
+use dotaoss_core::segment_distance_squared;
+use dotaoss_proto::AbilityId as Ab;
+use dotaoss_proto::AbilityId;
+use dotaoss_proto::Fixed;
+use dotaoss_proto::HeroId;
+use dotaoss_proto::ItemId;
+use dotaoss_proto::Order;
+use dotaoss_proto::Target;
+use dotaoss_proto::Team;
+use dotaoss_proto::Vec2;
+use dotaoss_scenarios::helpers::find_flat_isolated_tree;
+use dotaoss_scenarios::helpers::pt;
+use dotaoss_testkit::ARENA_EAST;
+use dotaoss_testkit::ARENA_WEST;
+use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::TestServer;
+use dotaoss_testkit::arena_east;
+use dotaoss_testkit::arena_offset;
+use dotaoss_testkit::dist;
+use dotaoss_testkit::fixed;
+use dotaoss_testkit::offset;
+use std::cell::RefCell;
+
+const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
+
+#[test]
+fn movement_turning_building_avoidance_flying_separation_and_directional_move() {
+    let (mut s, [hero, ww, small_hero]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .offset(0, 200)
+            .level(6)
+            .learn(AbilityId::ARCTIC_BURN, 1),
+        Seat::rad(HeroId::HOODWINK).offset(0, -200),
+    ])
+    .build();
+
+    // 1. Directional move walks past named point and does not overflow corner-to-corner.
+    let open = Vec2::from_ints(5500, 5500);
+    s.hero(hero)
+        .at(open)
+        .face_toward(offset(open, 300, 300))
+        .move_direction(offset(open, 80, 80));
+    s.advance(1.2.s());
+    assert!(dist(s.view(hero).pos, open) > 250.0);
+    s.hero(hero).move_direction(Vec2::from_ints(16_000, 16_000));
+    s.advance(150.ms());
+    assert!(s.is_alive(hero));
+
+    // 2. Building avoidance: normal Move routes around T1; MoveDirection stops against tower hull.
+    let t1 = s.unit_view(s.tower(hero, Team::Radiant, 1, 1)).pos;
+    let (west_of_t1, east_of_t1) = (offset(t1, -220, 0), offset(t1, 220, 0));
+    s.hero(hero)
+        .at(west_of_t1)
+        .move_to(east_of_t1)
+        .until_arrived();
+    s.observe(hero).pos.assert_within(
+        east_of_t1,
+        dotaoss_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(hero).bound,
+        ),
+    );
+
+    s.hero(hero).at(west_of_t1).move_direction(east_of_t1);
+    s.advance(2.s());
+    assert!(s.view(hero).pos.x < t1.x);
+
+    // 3. Flying (Arctic Burn) flies straight across obstacles.
+    s.hero(ww)
+        .at(west_of_t1)
+        .cast(AbilityId::ARCTIC_BURN)
+        .until_cast()
+        .move_to(east_of_t1)
+        .until_arrived();
+    s.observe(ww).pos.assert_within(
+        east_of_t1,
+        dotaoss_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(ww).bound,
+        ),
+    );
+
+    // 4. Standard (27/24) vs small-hull heroes (18/8) and overlap separation.
+    assert_eq!(
+        (s.view(hero).collision, s.view(hero).bound),
+        (Fixed::from_int(27), Fixed::from_int(24))
+    );
+    assert_eq!(
+        (s.view(small_hero).collision, s.view(small_hero).bound),
+        (Fixed::from_int(18), Fixed::from_int(8))
+    );
+    let sep_spot = Vec2::from_ints(6000, 6000);
+    s.hero(hero).at(sep_spot).move_to(offset(sep_spot, -40, 0));
+    s.hero(ww)
+        .at(offset(sep_spot, 2, 0))
+        .move_to(offset(sep_spot, 40, 0));
+    s.advance(400.ms());
+    assert!(dist(s.view(hero).pos, s.view(ww).pos) >= 40.0);
+
+    let meepo = s.spawn_created_hero(small_hero, HeroId::MEEPO, false, offset(sep_spot, 0, 300));
+    assert_eq!(
+        (s.unit_view(meepo).collision, s.unit_view(meepo).bound),
+        (Fixed::from_int(18), Fixed::from_int(8))
+    );
+}
+
+#[test]
+fn body_navigation_around_waves_blocking_creeps_and_towers() {
+    let (mut s, [rad, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::PUDGE).at(Vec2::from_ints(12_000, 12_000)),
+    ])
+    .build();
+
+    for i in 0..4 {
+        let _ = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_offset(160, -90 + i * 60));
+    }
+    let dest = arena_east(420);
+    s.hero(rad).move_to(dest).until_arrived_within(6.s());
+    s.observe(rad).pos.assert_within(
+        dest,
+        dotaoss_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(rad).bound,
+        ),
+    );
+
+    let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
+    let t1_pos = s.unit_view(dire_t1).pos;
+    s.hero(rad)
+        .at(offset(t1_pos, -900, -900))
+        .attack(dire_t1)
+        .until_hit_within(10.s());
+}
+
+#[test]
+fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
+    let (mut s, [rad]) = TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND)
+        .level(10)
+        .item(ItemId::BLINK_DAGGER)])
+    .build();
+    let mid = Vec2::from_ints(6500, 6500);
+    s.hero(rad)
+        .at(mid)
+        .face_toward(offset(mid, 500, 500))
+        .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
+        .until_cast();
+    // Dota 7.42a clamps to the full blink_range. Both axes truncate 1200 / sqrt(2) to Q16.16.
+    let diagonal = |range: i32| {
+        let raw = i64::from(Fixed::from_int(range).raw);
+        let component = Fixed {
+            raw: (raw * raw / 2).isqrt() as i32,
+        };
+        mid + Vec2 {
+            x: component,
+            y: component,
+        }
+    };
+    assert_eq!(s.view(rad).pos, diagonal(1200));
+
+    s.hero(rad)
+        .item(ItemId::AETHER_LENS)
+        .refresh_hero(true, true)
+        .at(mid)
+        .face_toward(offset(mid, 500, 500))
+        .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
+        .until_cast();
+    // Aether Lens adds `cast_range_bonus` 200: 1400.
+    assert_eq!(s.view(rad).pos, diagonal(1200 + 200));
+}
+
+#[test]
+fn time_walk_and_waning_rift_aether_lens_land_at_exact_distances() {
+    let (mut s, [fv, puck]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(6)
+            .learn(AbilityId::TIME_WALK, 1),
+        Seat::rad(HeroId::PUCK)
+            .offset(0, 300)
+            .level(6)
+            .learn(AbilityId::WANING_RIFT, 4)
+            .item(ItemId::AETHER_LENS),
+    ])
+    .build();
+    let fv_dest = arena_east(400);
+    s.hero(fv)
+        .face_toward(fv_dest)
+        .cast_on(AbilityId::TIME_WALK, fv_dest);
+    s.wait_until(1.s(), "Time Walk lands at 400u", |s| {
+        dist(s.view(fv).pos, fv_dest) <= 20.0 && !s.view(fv).is_forced_moving()
+    });
+    let pk_dest = arena_offset(500, 300);
+    s.hero(puck)
+        .face_toward(pk_dest)
+        .cast_on(AbilityId::WANING_RIFT, pk_dest)
+        .until_cast();
+    s.observe(puck).pos.assert_eq(pk_dest);
+}
+
+#[test]
+fn wandering_waters_downstream_grants_move_speed_bonus() {
+    let (mut s, [axe, _]) = TestServer::arena_duel(HeroId::AXE, HeroId::SVEN);
+    let base_ms = s.view(axe).move_speed;
+    let statics = s.session(axe).statics().clone();
+    let terrain = statics.terrain();
+    let streams = dotaoss_core::map_of(dotaoss_proto::MapId(0)).water_streams;
+    let spot = (0..GRID_CELLS)
+        .flat_map(|cy| (0..GRID_CELLS).map(move |cx| (cx, cy)))
+        .find_map(|(cx, cy)| {
+            let p = Vec2::from_ints(cx as i32 * 64 + 32, cy as i32 * 64 + 32);
+            let in_stream = (p.x.to_int() < 3500 && p.y.to_int() > 11_000)
+                || (p.x.to_int() > 14_500 && p.y.to_int() < 6500);
+            let cell = terrain[cy * GRID_CELLS + cx];
+            // Dota's Wandering Waters flow only inside a stream's tube, not on every river cell.
+            let flows = dotaoss_core::stream_dir(streams, p, cell_is_water(cell)).is_some();
+            (in_stream && cell_is_walkable(cell) && flows).then_some(p)
+        })
+        .expect("walkable side-lane water cell in a stream");
+    s.hero(axe).at(spot);
+    let mut max_ms = base_ms;
+    for (dx, dy) in [
+        (400, 0),
+        (300, 300),
+        (0, 400),
+        (-300, 300),
+        (-400, 0),
+        (-300, -300),
+        (0, -400),
+        (300, -300),
+    ] {
+        s.hero(axe).face_toward(offset(spot, dx, dy));
+        s.advance(100.ms());
+        max_ms = max_ms.max(s.view(axe).move_speed);
+    }
+    assert!(max_ms >= base_ms + Fixed::from_int(50));
+}
+
+#[test]
+fn side_graze_slides_past_unit_and_follow_stops_around_100u() {
+    let (mut s, [axe, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .at(RIVER)
+            .facing(offset(RIVER, 500, 0)),
+        Seat::rad(HeroId::SVEN).at(offset(RIVER, 14, 53)),
+        Seat::dire(HeroId::LINA).at(Vec2::from_ints(15_000, 15_000)),
+    ])
+    .build();
+    let x0 = s.view(axe).pos.x;
+    s.hero(axe).move_to(offset(RIVER, 500, 0));
+    s.advance(67.ms());
+    assert!(s.view(axe).pos.x > x0 + Fixed::from_int(5));
+
+    s.hero(axe).at(ARENA_WEST);
+    s.hero(sven).at(arena_east(400));
+    let sven_id = s.view(sven).id;
+    s.hero(axe).order(Order::Move {
+        target: Target::Unit(sven_id),
+    });
+    s.advance(3.s());
+    assert!((s.view(sven).pos.x - s.view(axe).pos.x).to_int().abs() >= 85);
+}
+
+#[test]
+fn iron_branch_tree_footprint_and_overlap_push() {
+    let (mut s, [axe, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).items([ItemId::IRON_BRANCH; 2]),
+        Seat::dire(HeroId::SVEN).at(ARENA_EAST),
+    ])
+    .build();
+    let tree_spot = arena_offset(32, 24);
+    s.hero(axe)
+        .at(offset(tree_spot, -120, 68))
+        .use_item_on(ItemId::IRON_BRANCH, tree_spot)
+        .until_cast();
+    assert!(!s.view_of(axe).as_view().planted_trees.is_empty());
+    let goal = offset(tree_spot, 0, 68);
+    s.hero(axe).move_to(goal);
+    s.wait_within_timeout(axe, goal, 10, 2.s());
+
+    s.hero(axe).at(arena_offset(-400, 0)).refresh();
+    let before = s.view(axe).pos;
+    s.hero(axe)
+        .use_item_on(ItemId::IRON_BRANCH, offset(before, 20, 0))
+        .until_cast();
+    assert_ne!(s.view(axe).pos, before);
+}
+
+#[test]
+fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
+    let (mut s, [axe, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item(ItemId::BLINK_DAGGER),
+        Seat::rad(HeroId::SVEN).at(ARENA_WEST),
+        Seat::dire(HeroId::LINA).at(ARENA_EAST),
+    ])
+    .build();
+    let (_, tree) = find_flat_isolated_tree(&s, axe, 250);
+    s.hero(axe).at(offset(tree, -600, 0));
+    s.hero(sven).at(offset(tree, -96, 0));
+    s.hero(axe)
+        .use_item_on(ItemId::BLINK_DAGGER, tree)
+        .until_cast();
+    s.observe(axe).pos.assert_within(
+        tree,
+        dotaoss_testkit::Interval::data(
+            "tree footprint plus hero hull, rounded up to a walk cell",
+            Fixed::ZERO
+                ..=Fixed::from_int(
+                    dotaoss_core::rules::TREE_RADIUS + dotaoss_core::rules::WALK_CELL_SIZE,
+                ) + s.view(axe).collision,
+        ),
+    );
+}
+
+const BASE_GATES: [(Vec2, bool, Team); 4] = [
+    (Vec2::from_ints(1523, 6287), false, Team::Radiant),
+    (Vec2::from_ints(16576, 11648), false, Team::Dire),
+    (Vec2::from_ints(5771, 1741), true, Team::Radiant),
+    (Vec2::from_ints(12160, 16512), true, Team::Dire),
+];
+
+fn assert_outside_enemy_field(centre: Vec2, vertical: bool, previous: Vec2, next: Vec2) {
+    for i in -7..=7 {
+        let off = if vertical {
+            pt(0, i * 25)
+        } else {
+            pt(i * 25, 0)
+        };
+        assert!(
+            segment_distance_squared(centre + off, previous, next)
+                >= rules::units(rules::HERO_COLLISION + 24).squared_raw(),
+            "enemy crossed field {centre:?}: {previous:?} -> {next:?}"
+        );
+    }
+}
+
+#[test]
+fn real_seats_walk_allied_base_exits_and_never_walk_through_enemy_fields() {
+    let (mut s, [rad, dire]) = TestServer::builder()
+        .no_creeps()
+        .immortal_structures(true)
+        .immortal_heroes(true)
+        .day()
+        .seats([
+            Seat::rad(HeroId::SHADOW_FIEND),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ])
+        .build();
+    s.start_game();
+
+    let map = map_of(DOTA_ID);
+    let homes = [
+        dotaoss_core::fountain_landing_aim(map, Team::Radiant),
+        dotaoss_core::fountain_landing_aim(map, Team::Dire),
+    ];
+
+    for (centre, vertical, owner) in BASE_GATES {
+        let across = if vertical { pt(70, 0) } else { pt(0, 70) };
+        let (start, finish) = (centre - across, centre + across);
+
+        for (seat, team) in [(rad, Team::Radiant), (dire, Team::Dire)] {
+            s.hero(rad).at(homes[0]);
+            s.hero(dire).at(homes[1]);
+            s.hero(seat).at(start);
+            assert!(s.view(seat).pos.within(start, rules::units(2)));
+
+            let (prev, reached) = (RefCell::new(s.view(seat).pos), RefCell::new(false));
+            s.hero(seat).move_to(finish);
+            let _ = s.wait_until_opt(6.s(), |s| {
+                let at = s.view(seat).pos;
+                if team != owner {
+                    assert_outside_enemy_field(centre, vertical, *prev.borrow(), at);
+                }
+                *prev.borrow_mut() = at;
+                if at.within(finish, rules::units(10)) {
+                    *reached.borrow_mut() = true;
+                }
+                team == owner && *reached.borrow()
+            });
+            if team == owner {
+                assert!(*reached.borrow(), "allied {team:?} crossed {centre:?}");
+            }
+        }
+    }
+}
+
+/// Storm Bolt (`AbilityCastRange` 600) on Pudge 900 away, Sven walking 325/30 per tick: Dota
+/// casts 281.7 east of the start, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
+/// DotaOSS adds both hulls to the range and casts from 640 (260 east of the start), two ticks early.
+#[test]
+fn dotaoss_bug_unit_target_cast_starts_from_too_far_away() {
+    let (mut s, [sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .learn(Ab::STORM_BOLT, 1),
+        Seat::dire(HeroId::PUDGE).at(arena_east(900)),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
+    // 26 steps of 325/30.
+    let step = dotaoss_proto::Fixed::from_ratio(325, 30);
+    s.observe(sven).pos.assert_eq(Vec2 {
+        x: ARENA_WEST.x + dotaoss_proto::Fixed { raw: step.raw * 26 },
+        y: ARENA_WEST.y,
+    });
+}
+
+/// The same cast at a small-hull target (Phantom Lancer, `DOTA_HULL_SIZE_SMALL`, radius 8) tells
+/// the target's hull from the caster's: the reach is 600 + 8, so Sven walks 27 steps of 325/30 to
+/// 292.5 east of the start, 607.5 from Lancer (the caster's hull would stop him at 26 steps, both
+/// hulls at 25). Derived from the rule the case above verifies; not yet run in Dota.
+#[test]
+fn unit_target_cast_reaches_to_a_small_targets_hull() {
+    let (mut s, [sven, lancer]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .learn(Ab::STORM_BOLT, 1),
+        Seat::dire(HeroId::PHANTOM_LANCER).at(arena_east(900)),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, lancer).until_cast();
+    // 27 steps of 325/30.
+    let step = dotaoss_proto::Fixed::from_ratio(325, 30);
+    s.observe(sven).pos.assert_eq(Vec2 {
+        x: ARENA_WEST.x + dotaoss_proto::Fixed { raw: step.raw * 27 },
+        y: ARENA_WEST.y,
+    });
+}
+
+/// A Blink Dagger landing where a hero's hull overlaps closed ground: Dota puts the hero on the
+/// nearest spot it fits (`FindClearSpaceForUnit`), DotaOSS keeps the aimed point. Aimed at
+/// (8000, 5000), next to the cliff ring at (7808..8064, 4800..5056), Dota lands the hero at
+/// (8032, 5024), where its clear-space search puts it (Dota 7.42a build 6997); DotaOSS leaves the
+/// hero at the aim.
+#[test]
+fn dotaoss_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
+    let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
+        .at(Vec2::from_ints(8400, 4384))
+        .item(ItemId::BLINK_DAGGER)
+        .passive()])
+    .build();
+    s.hero(axe)
+        .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8000, 5000))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(axe).pos.assert_eq(Vec2::from_ints(8032, 5024));
+}
+
+/// The same with a tree: aimed at (8250, 5000), 8 units above the tree at (8192, 4928) whose
+/// GridNav square spans (8128..8256, 4864..4992). Dota resolves the overlap. DotaOSS leaves it at the aim,
+/// overlapping the tree.
+#[test]
+fn dotaoss_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
+    let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
+        .at(Vec2::from_ints(8400, 4384))
+        .item(ItemId::BLINK_DAGGER)
+        .passive()])
+    .build();
+    s.hero(axe)
+        .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8250, 5000))
+        .until_cast();
+    s.advance(100.ms());
+    // The nearest point on the blocked square must be outside the open
+    // 24-unit hull. The search may select either adjacent clear cell.
+    let landing = s.observe(axe).pos;
+    landing.assert_outside(
+        Vec2::from_ints(8250, 4992),
+        fixed!(24) - dotaoss_proto::Fixed::from_ratio(1, 65536),
+    );
+    landing.assert_within(
+        Vec2::from_ints(8250, 5000),
+        dotaoss_testkit::Interval::data(
+            "adjacent clear GridNav cell",
+            dotaoss_proto::Fixed::ZERO..=fixed!(64),
+        ),
+    );
+}
+
+/// Dota 7.42a grants no Wandering Waters speed at this riverbank position, (8300, 5000), the
+/// nearest spot to the first probe's (8260, 5000) where Dota leaves a hero. `DotaOSS` gives Axe
+/// the full downstream bonus because `crates/dotaoss_core/src/terrain.rs:97` expands the stream
+/// by an extra 384 units in water. Bug class: map stream coverage.
+#[test]
+fn dotaoss_bug_wandering_waters_speed_stays_inside_stream() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
+        .at(Vec2::from_ints(8300, 5000))
+        .passive()])
+    .build();
+    s.advance(500.ms());
+    s.hero(axe).face_toward(Vec2::from_ints(8300, 4800));
+    s.advance(330.ms());
+    s.observe(axe).move_speed.assert_eq(fixed!(315));
+}
+
+/// Wandering Waters adds its bonus after percentage slows. An east-facing unit at
+/// (8500, 5000), in the river's stream, gets 150 * ((cos - 0.1) / 0.8) = 48.5586 from the stream segment (160, -416)
+/// (cos = 160 / |(160, -416)|), so Pudge under Chain Frost (65%) moves 280 * 0.35 + 48.5586 =
+/// 146.5586; Dota reports 146.55859. DotaOSS slows the bonus too and rounds it to whole units
+/// (114.8 = (280 + 48) * 0.35). The tolerance is float rounding only.
+#[test]
+fn dotaoss_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lich, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LICH)
+            .at(Vec2::from_ints(8300, 5000))
+            .level(6)
+            .learn(Ab::CHAIN_FROST, 1)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .at(Vec2::from_ints(8500, 5000))
+            .facing(Vec2::from_ints(9500, 5000))
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    s.hero(lich)
+        .cast_on(Ab::CHAIN_FROST, pudge)
+        .until_damage_on(pudge);
+    s.advance(100.ms());
+    // Exact Q16.16 check: 280 * 0.35 + stream bonus from segment (160, -416).
+    s.observe(pudge)
+        .move_speed
+        .assert_in(dotaoss_testkit::Interval::data(
+            "280 * 0.35 + 150 * ((160 / |(160, -416)| - 0.1) / 0.8) Q16.16 rounding",
+            fixed!(146.5585)..=fixed!(146.5587),
+        ));
+}

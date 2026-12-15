@@ -1385,3 +1385,26 @@ fn shadow_fiend_shadowraze_stacks_suppressed_by_debuff_immunity() {
     let (dmg_stacked, dmg_fresh) = (hp1_before - s.view(axe1).hp, hp2_before - s.view(axe2).hp);
     assert!(dmg_fresh > 20 && dmg_stacked == dmg_fresh);
 }
+
+/// Shadow Fiend can pass through units while winding up Requiem of Souls. The checkpoint
+/// lies inside its data-defined 1.67 s cast point, before any outgoing Requiem line.
+#[test]
+fn dotaoss_bug_requiem_phases_shadow_fiend_during_its_cast_point() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [fiend, _]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(6)
+            .learn(Ab::REQUIEM, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(900).passive(),
+    ])
+    .build();
+    s.hero(fiend).try_cast(Ab::REQUIEM).expect_accepted();
+    s.advance(500.ms());
+    s.observe(fiend).phased.assert_true();
+}

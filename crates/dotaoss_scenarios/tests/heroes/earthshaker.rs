@@ -852,3 +852,53 @@ fn earthshaker_echo_slam_invisible_hero_still_takes_and_emits_echoes() {
         .by_ability(Ab::ECHO_SLAM)
         .assert_eq(273);
 }
+
+/// Dota leaves the ally 110 units to the side of Fissure in place.
+#[test]
+fn dotaoss_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+    use dotaoss_testkit::arena_offset;
+
+    let at = arena_offset(90, 110);
+    let (mut s, [shaker, axe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .learn(Ab::FISSURE, 1)
+            .passive(),
+        Seat::rad(HeroId::AXE).at(at).passive(),
+    ])
+    .build();
+    s.hero(shaker)
+        .cast_on(Ab::FISSURE, arena_east(400))
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(axe).pos.assert_eq(at);
+}
+
+/// Dota leaves Scepter Enchant Totem ready after a no-target order.
+/// `crates/dotaoss_server/src/game/systems/earthshaker.rs:161` applies the Enchant Totem buff
+/// before validating the upgraded spell's target. Rule class is upgraded cast targeting.
+#[test]
+fn dotaoss_bug_scepter_enchant_totem_requires_a_targeted_order() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [shaker]) = TestServer::arena([Seat::rad(HeroId::EARTHSHAKER)
+        .learn(Ab::ENCHANT_TOTEM, 1)
+        .scepter()
+        .passive()])
+    .build();
+    s.hero(shaker).try_cast(Ab::ENCHANT_TOTEM).allow_rejected();
+    s.advance(800.ms());
+    s.observe(shaker)
+        .ability(Ab::ENCHANT_TOTEM)
+        .cooldown
+        .assert_eq(0.s());
+}

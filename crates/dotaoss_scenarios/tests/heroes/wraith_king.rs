@@ -391,3 +391,40 @@ fn wraith_king_wraithfire_blast_dot_and_slow_start_after_stun_ends() {
     s.advance(350.ms());
     s.expect_no_effect(axe, Ef::WRAITHFIRE_BLAST_DOT);
 }
+
+/// [Track 2 / Run #1 C0065] Wraith King Bone Guard is castable at 0 charges (spends mana & goes on CD).
+///
+/// - Dota `7.42a`: casting `skeleton_king_bone_guard` at 0 charges succeeds (spends mana).
+/// - `DotaOSS`: refuses cast when `charges == 0` (mana unchanged).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/wraith_king.rs:172-176`.
+#[test]
+fn dotaoss_bug_wraith_king_bone_guard_castable_at_zero_charges() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [wk, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_skeleton_king"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("skeleton_king_bone_guard"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let mp0 = s.observe(wk).mana.into_inner();
+    s.hero(wk).cast(ab("skeleton_king_bone_guard"));
+    s.advance(0.6.s());
+
+    // Dota 7.42a: spends Bone Guard mana (70 -> mp0 - ~70); DotaOSS refuses cast (mana == mp0).
+    s.observe(wk).mana.assert_lt(mp0 - 40);
+}

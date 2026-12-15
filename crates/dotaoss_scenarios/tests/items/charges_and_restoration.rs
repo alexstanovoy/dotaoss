@@ -635,3 +635,36 @@ fn phylactery_does_not_proc_on_dual_point_unit_line_spells() {
         .has_effect(EffectId::PHYLACTERY_SLOW)
         .assert_false();
 }
+
+/// Dota spends a Holy Locket charge on a living allied illusion.
+#[test]
+fn dotaoss_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [holder, ally]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_holy_locket").passive(),
+        Seat::rad(HeroId::LINA)
+            .east(130)
+            .item("item_manta")
+            .passive(),
+    ])
+    .build();
+    s.hero(ally).use_item("item_manta").until_cast();
+    s.advance(400.ms());
+    let illusion = s.illusion(ally, 0);
+    s.observe(holder)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(1);
+    s.hero(holder)
+        .try_use_item_on("item_holy_locket", illusion)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(holder)
+        .item("item_holy_locket")
+        .charges
+        .assert_eq(0);
+}

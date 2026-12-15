@@ -508,3 +508,58 @@ fn false_promise_l10l_bonus_armor_reduces_banked_physical_damage() {
         .hp
         .assert_in(Interval::data("500 - 301.2 + ~35 banked regen", 220..=255));
 }
+
+/// False Promise's ordinary allied-hero filter excludes invulnerable targets.
+#[test]
+fn skills_dotaoss_bug_false_promise_refuses_an_invulnerable_ally() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [oracle, ally]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(6)
+            .learn(Ab::FALSE_PROMISE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(oracle)
+        .try_cast_on(Ab::FALSE_PROMISE, ally)
+        .allow_rejected();
+    s.advance(1.s());
+    s.observe(oracle)
+        .ability(Ab::FALSE_PROMISE)
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn skills_false_promise_defers_lethal_damage_until_expiration() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [oracle, ally, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(6)
+            .learn(Ab::FALSE_PROMISE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.set_hp(ally, 100);
+    s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
+    s.deal_damage(sven, ally, 1000, DamageKind::Pure);
+    s.observe(ally).alive.assert_true();
+    s.advance(8.s());
+    s.observe(ally).alive.assert_false();
+}

@@ -435,3 +435,69 @@ fn dark_seer_ion_shell_on_ally_is_friendly_buff_not_hostile_debuff() {
         .until_cast();
     s.wait_effect_end(axe, Ef::DARK_SEER_ION_SHELL);
 }
+
+/// Dota triggers Normal Punch on the first eligible melee attack even while Dark Seer stands still.
+#[test]
+fn dotaoss_bug_normal_punch_can_trigger_without_travelling() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [seer, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER).scepter().passive(),
+        Seat::dire(HeroId::AXE).east(120).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(seer).attack(axe).until_hit().stop();
+    // At zero travel the punch still stuns for 0.2 s. Axe takes
+    // ceil(10 × (1 − 25% base resistance − 18 × 0.125% from intelligence)) = 8.
+    s.advance(100.ms());
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(8);
+    s.advance(100.ms());
+    s.observe(seer)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_gt(0.s());
+}
+
+#[test]
+fn dark_seer_wall_of_replica_accepts_a_vector_cast_order() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [seer, axe, sven]) = arena_all([
+        Seat::rad(HeroId::DARK_SEER)
+            .at(ARENA)
+            .level(6)
+            .learn(AbilityId::WALL_OF_REPLICA, 1),
+        Seat::dire(HeroId::AXE).at(east(520)).held(),
+        Seat::dire(HeroId::SVEN).at(offset(250, 320)).held(),
+    ]);
+    let _ = (axe, sven);
+    let start = east(250);
+    s.hero(seer)
+        .cast_vector(
+            AbilityId::WALL_OF_REPLICA,
+            start,
+            start + Vec2::from_ints(0, 250),
+        )
+        .until_cast_within(1.5.s());
+    assert!(!s.view(seer).ability_ready(AbilityId::WALL_OF_REPLICA));
+    s.wait_until(1.5.s(), "rotated wall spawns Axe replica", |s| {
+        s.view(seer).allied_illusions_of(HeroId::AXE).count() >= 1
+    });
+    assert_eq!(s.view(seer).allied_illusions_of(HeroId::SVEN).count(), 0);
+}

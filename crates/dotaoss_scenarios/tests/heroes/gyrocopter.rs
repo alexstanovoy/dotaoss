@@ -739,3 +739,71 @@ fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
     s.hero(gyro).attack(axe).until_damage_on(sven);
     assert_eq!(sven_armor_before - s.view(sven).armor, Fixed::from_int(3));
 }
+
+#[test]
+fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EventKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Inflictor;
+    use dotaoss_proto::ModifierSpec;
+    use dotaoss_proto::Target;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+    use dotaoss_testkit::arena_offset as offset;
+
+    let (mut s, [gyro, axe, drow]) = arena_all([
+        Seat::rad(HeroId::GYROCOPTER)
+            .at(ARENA)
+            .level(18)
+            .max_abilities()
+            .refresh(),
+        Seat::dire(HeroId::AXE).at(east(580)),
+        Seat::dire(HeroId::DROW_RANGER)
+            .at(offset(190, 50))
+            .level(18)
+            .max_abilities()
+            .refresh(),
+    ]);
+    s.hero(drow).apply_modifier(
+        Target::None,
+        ModifierSpec {
+            attack_speed: 600,
+            ..ModifierSpec::NOMINAL
+        },
+        6.s(),
+    );
+    s.hero(gyro)
+        .cast_on(AbilityId::HOMING_MISSILE, axe)
+        .until_cast_within(1.5.s());
+    let missile = s.wait_spawn(drow, "Homing Missile", |u| {
+        u.summoned_by == Some(Inflictor::Ability(AbilityId::HOMING_MISSILE))
+    });
+    let missile_id = missile.id();
+
+    let xp0 = s.player(axe).xp + s.player(drow).xp;
+    let mark = s.checkpoint();
+    s.hero(drow).attack(missile_id);
+    s.wait_until(3.s(), "Drow destroys Homing Missile", |s| {
+        s.events_for(drow)
+            .since(mark)
+            .deaths()
+            .of_unit(missile_id)
+            .any()
+    });
+    let bounty = s
+        .events_for(drow)
+        .since(mark)
+        .all()
+        .find_map(|ev| match ev.kind {
+            EventKind::Died { unit, bounty, .. } if unit == missile_id => Some(bounty),
+            _ => None,
+        });
+    assert_eq!(
+        (bounty, (s.player(axe).xp + s.player(drow).xp) - xp0),
+        (Some(Some(50)), 20)
+    );
+}

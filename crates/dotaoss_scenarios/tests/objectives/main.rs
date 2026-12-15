@@ -2,10 +2,8 @@
 
 mod lotus_pools;
 mod outposts_watchers_shrines;
-mod parity_waves;
 mod roshan;
 mod roshan_loot;
 mod runes;
 mod tormentor;
 mod twin_gates;
-mod world_mechanics;

@@ -680,3 +680,72 @@ fn largo_groovin_armor_aura_persists_while_groovin_stacks_linger() {
     s.expect_effect(largo, Ef::LARGO_GROOVIN);
     s.expect_effect(sven, Ef::LARGO_GROOVIN_ALLY_ARMOR);
 }
+
+/// Catalog case DotaOSS already matches: it passes in DotaOSS and in live Dota 7.42a (build 6997).
+///
+/// [Track 1 / Undocumented Hunter #16] Largo Catchy Lick over-pulls target onto caster tile.
+///
+/// - Dota `7.42a`: Catchy Lick Lv4 stops victim ~75-93u in front of Largo (not on top of Largo).
+/// - `DotaOSS`: pulls victim all the way onto Largo at `ARENA_WEST` (`(8000, 5000)`, 93u from `arena_east(93)`).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/largo.rs:507-533`.
+#[test]
+fn largo_catchy_lick_overpulls_onto_caster() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [largo, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_largo"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("largo_catchy_lick"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(350)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(largo).cast_on(ab("largo_catchy_lick"), axe);
+    s.advance(0.9.s());
+
+    // Rank four pulls up to 325 of 350. Clearance may move the landing by
+    // a grid cell (64), but it must stay in front of Largo outside his hull.
+    let landing = s.observe(axe).pos;
+    landing.assert_outside(ARENA_WEST, Fixed::from_int(24));
+    landing.assert_within(
+        arena_east(25),
+        dotaoss_testkit::Interval::data(
+            "adjacent clear GridNav cell",
+            Fixed::ZERO..=Fixed::from_int(64),
+        ),
+    );
+}
+
+/// Largo stays free of disarm on entering Amphibian Rhapsody, before playing a song.
+#[test]
+fn dotaoss_bug_entering_amphibian_rhapsody_does_not_immediately_disarm_largo() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [largo]) = TestServer::arena([Seat::rad(HeroId::LARGO)
+        .level(6)
+        .learn(Ab::AMPHIBIAN_RHAPSODY, 1)
+        .passive()])
+    .build();
+    let _ = s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY);
+    s.advance(300.ms());
+    s.observe(largo).disarmed.assert_false();
+}

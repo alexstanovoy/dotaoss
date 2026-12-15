@@ -490,3 +490,62 @@ fn spirit_breaker_scepter_cascading_bash_deals_20_pct_damage_to_creeps() {
         "creep_bash_dmgs={dmgs:?}"
     );
 }
+
+#[test]
+fn skills_stop_cancels_charge_of_darkness() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [breaker, target]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .learn(Ab::CHARGE_OF_DARKNESS, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, target)
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    s.hero(breaker).stop();
+    s.advance(166.ms());
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_false();
+}
+
+/// Dota shows a cooldown while Spirit Breaker is charging. The cast returns
+/// a zero cooldown at `crates/dotaoss_server/src/game/systems/spirit_breaker.rs:124`.
+#[test]
+fn dotaoss_bug_charge_of_darkness_shows_its_cooldown_during_the_charge() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [spirit_breaker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .learn(Ab::CHARGE_OF_DARKNESS, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(450).passive(),
+    ])
+    .build();
+    s.hero(spirit_breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, foe)
+        .until_effect(spirit_breaker, Ef::CHARGE_OF_DARKNESS);
+    s.advance(100.ms());
+    s.observe(spirit_breaker).phased.assert_true();
+    s.observe(spirit_breaker)
+        .ability(Ab::CHARGE_OF_DARKNESS)
+        .cooldown
+        .assert_gt(0.ms());
+}

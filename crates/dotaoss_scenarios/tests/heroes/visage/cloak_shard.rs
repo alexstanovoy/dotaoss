@@ -364,3 +364,86 @@ fn gravekeepers_cloak_shard_stone_form_requires_summon_familiars() {
         43..=46,
     ));
 }
+
+/// Break must disable Visage's Gravekeeper's Cloak damage reduction.
+///
+/// While Visage is Broken, Gravekeeper's Cloak provides 0% damage reduction in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [visage, viper, lina]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_visage"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("visage_gravekeepers_cloak"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_viper"))
+            .east(250)
+            .level(18)
+            .learn(ab("viper_viper_strike"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_lina"))
+            .east(350)
+            .level(18)
+            .learn(ab("lina_laguna_blade"), 3)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(viper).cast_on(ab("viper_viper_strike"), visage);
+    s.advance(0.8.s());
+    // Laguna Blade lands after Lina turns, her 0.3 s cast point and the 0.25 s damage delay.
+    s.hero(lina)
+        .cast_on(ab("lina_laguna_blade"), visage)
+        .until_hit_on(visage);
+
+    let obs = s.observe(visage);
+    obs.broken.assert_true();
+    obs.hp.assert_le(1380);
+}
+
+/// Visage Shard Stone Form on Gravekeeper's Cloak must not activate when Summon Familiars is unlearned.
+///
+/// Casting Shard Gravekeeper's Cloak without Summon Familiars learned does not turn Visage
+/// into Stone Form in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_visage_shard_stone_form_works_without_familiars_learned() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [visage, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_visage"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("visage_gravekeepers_cloak"), 4)
+            .shard()
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(visage).set_vitals(Some(500), None);
+    s.advance(0.2.s());
+    s.hero(visage).cast(ab("visage_gravekeepers_cloak"));
+    s.advance(1.2.s());
+
+    let obs = s.observe(visage);
+    obs.stunned.assert_false();
+    obs.invulnerable.assert_false();
+}

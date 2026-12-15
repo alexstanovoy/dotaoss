@@ -3,17 +3,21 @@
 
 use std::time::Duration;
 
-use dotaoss_core::{Catalogue, DOTA_ID, NeutralAbility, map_of, preset_rules, spell_effect};
+use dotaoss_core::{
+    Catalogue, DOTA_ID, NeutralAbility, cell_is_walkable, fountain_landing_aim, hero_by_key,
+    map_of, preset_rules, rules as core_rules, spell_effect,
+};
 use dotaoss_proto::{
-    AbilityId as Ab, DraftedKit, EffectId, Fixed, HeroId, Inflictor, ItemId, ItemSlot, MatchRules,
-    Order, RulePreset, RuneKind, SlotId, Target, TickMode, UnitKind, Vec2,
+    AbilityId as Ab, DraftedKit, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
+    MatchRules, Order, RulePreset, RuneKind, SlotId, Target, Team, TickMode, UnitKind, Vec2,
 };
 use dotaoss_testkit::draft_match::{
     DraftSetup, Match, MatchCommand, MatchSetup, SeatChat, SubmitError,
 };
+use dotaoss_testkit::vscript::catalog;
 use dotaoss_testkit::{
-    ARENA_WEST, Checkpoint, DurationExt, IntoActor, IntoTarget, Seat, SeatHandle, TestServer,
-    TryOrder, UnitHandle, arena_offset, item,
+    ARENA_WEST, Checkpoint, DurationExt, IntoActor, IntoTarget, Seat, SeatHandle, SeatSpec,
+    TestServer, TryOrder, UnitHandle, arena_offset, item, offset,
 };
 
 pub const HOME: Vec2 = arena_offset(0, 200);
@@ -625,6 +629,93 @@ pub fn base_setup(preset: RulePreset, draft: DraftSetup) -> MatchSetup {
 
 pub fn submit(m: &mut Match, slot: SlotId, cmd: MatchCommand) -> Result<(), SubmitError> {
     m.submit(slot, 0, None, cmd)
+}
+
+#[must_use]
+pub fn hero_key(key: &str) -> HeroId {
+    hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
+}
+
+#[must_use]
+pub fn ab_key(key: &str) -> Ab {
+    catalog::resolve_ability_key(key).unwrap_or_else(|| panic!("unknown ability key: {key}"))
+}
+
+#[must_use]
+pub fn arena_all<const N: usize>(seats: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .seats(seats)
+        .build()
+}
+
+#[must_use]
+pub fn arena_fog_plain<const N: usize>(seats: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .seats(seats)
+        .build()
+}
+
+#[must_use]
+pub fn arena_fog_replay<const N: usize>(seats: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::builder()
+        .no_creeps()
+        .with_fog()
+        .with_replay_parity()
+        .seats(seats)
+        .build()
+}
+
+#[must_use]
+pub fn fountain(team: Team) -> Vec2 {
+    fountain_landing_aim(map_of(DOTA_ID), team)
+}
+
+#[must_use]
+pub fn has_ev(
+    s: &TestServer,
+    seat: SeatHandle,
+    mark: Checkpoint,
+    pred: impl Fn(&EventKind) -> bool,
+) -> bool {
+    s.events_for(seat).since(mark).find(pred).is_some()
+}
+
+#[must_use]
+pub fn find_flat_isolated_tree(
+    srv: &TestServer,
+    seat: SeatHandle,
+    clear_radius: i32,
+) -> (usize, Vec2) {
+    let statics = srv.session(seat).statics();
+    let terrain = statics.terrain();
+    let walkable = |p: Vec2| {
+        statics
+            .cell_of(p)
+            .is_some_and(|(cx, cy)| cell_is_walkable(terrain[cy * core_rules::GRID_CELLS + cx]))
+    };
+    let tier = |p: Vec2| statics.ground_tier(p);
+    let trees = statics.trees();
+    trees
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, p)| {
+            let (front, behind) = (offset(p, -180, 0), offset(p, 260, 0));
+            walkable(front)
+                && walkable(behind)
+                && walkable(offset(p, 0, 96))
+                && walkable(offset(p, 0, -96))
+                && walkable(offset(p, 96, 0))
+                && tier(front) == tier(behind)
+                && trees
+                    .iter()
+                    .all(|&other| other == p || !other.within(p, Fixed::from_int(clear_radius)))
+        })
+        .expect("flat isolated standing tree on Dota map")
 }
 
 /// Concise seat-first arena prelude used by hero suites migrated from `heroes_s_z`.

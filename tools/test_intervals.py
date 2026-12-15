@@ -2,14 +2,12 @@
 
 from pathlib import Path
 import re
-import subprocess
 import sys
 import unittest
 
 
 TESTS = Path("crates/dotaoss_scenarios/tests")
 KIT = Path("crates/dotaoss_testkit/src")
-CATALOG = TESTS / "new_red_dotaoss_bugs.rs"
 ESCAPE = re.compile(r"\bunverified_margin\b")
 ABS = re.compile(r"\.\s*(?:(?:unsigned_)?abs\s*\(\s*\)|abs_diff\s*\([^;]*?\))\s*\)*\s*<")
 LEGACY = re.compile(r"\b(?:assert_duration_approx|assert_fixed_near|assert_near|expect_near)\s*\(")
@@ -23,16 +21,7 @@ class IntervalRatchet(unittest.TestCase):
         self.assertNotRegex("a.abs() > 0", ABS)
 
 
-def check(base):
-    # Only the two existing pending contracts may retain their old margin. When
-    # one leaves the catalog, the next change cannot spend its allowance again.
-    previous = subprocess.run(
-        ["git", "grep", "-owE", "unverified_margin|assert_near", base, "--", str(CATALOG)],
-        text=True, stdout=subprocess.PIPE,
-    )
-    if previous.returncode not in (0, 1):
-        previous.check_returncode()
-    limit = min(2, len(previous.stdout.splitlines()))
+def check(_base: str | None = None):
     failures = []
     counts = {"escape": 0, "raw abs": 0, "legacy": 0}
     for path in sorted([*TESTS.parent.rglob("*.rs"), *KIT.rglob("*.rs")]):
@@ -42,14 +31,12 @@ def check(base):
                 if kind == "escape" and path == KIT / "interval.rs" and text[:match.start()].endswith("pub fn "):
                     continue
                 counts[kind] += 1
-                if kind == "escape" and path == CATALOG and counts[kind] <= limit:
-                    continue
                 line = text.count("\n", 0, match.start()) + 1
                 failures.append(f"{path}:{line} {kind} — use equality or a derived Interval")
-    print(f"intervals {counts} (catalog allowance {limit})")
+    print(f"intervals {counts}")
     if failures:
         sys.exit("\n".join(failures))
 
 
 if __name__ == "__main__":
-    check(sys.argv[1] if len(sys.argv) > 1 else "HEAD")
+    check(sys.argv[1] if len(sys.argv) > 1 else None)

@@ -996,3 +996,26 @@ fn shadow_shaman_shackles_first_damage_tick_lands_on_bind() {
     s.advance(500.ms());
     s.observe(foe).stunned.assert_false();
 }
+
+#[test]
+fn shadow_shaman_scepter_shackles_can_target_allied_hero() {
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [shaman, ally, _]) = arena_all([
+        Seat::rad(HeroId::SHADOW_SHAMAN)
+            .at(ARENA)
+            .learn(AbilityId::SHACKLES, 1)
+            .item("item_ultimate_scepter"),
+        Seat::rad(HeroId::AXE).at(east(250)),
+        Seat::dire(HeroId::LINA).at(east(900)),
+    ]);
+    s.hero(shaman)
+        .cast_on(AbilityId::SHACKLES, ally)
+        .until_effect(ally, EffectId::SHADOW_SHAMAN_SHACKLES);
+}

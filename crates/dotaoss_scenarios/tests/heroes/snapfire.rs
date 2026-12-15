@@ -468,3 +468,104 @@ fn snapfire_talent_scatterblast_does_not_knock_back_debuff_immune_enemy() {
     s.wait_for_no_projectiles(snap, 2.s());
     assert_eq!(s.view(axe).pos, start);
 }
+
+/// [Track 1 / Hunter #3] Snapfire Mortimer Kisses channel sets `phased`.
+///
+/// - Dota `7.42a`: while channeling Mortimer Kisses, Snapfire has `phased == true`.
+#[test]
+fn dotaoss_bug_snapfire_mortimer_kisses_sets_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [snap, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_snapfire"))
+            .level(18)
+            .learn(ab("snapfire_mortimer_kisses"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(900)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(snap)
+        .cast_on(ab("snapfire_mortimer_kisses"), arena_east(900));
+    s.advance(1.0.s());
+
+    s.observe(snap).phased.assert_true();
+}
+
+/// Snapfire Scepter Gobble Up must move the gobbled ally onto Snapfire and set exact belly flags.
+///
+/// - Dota `7.42a`: A gobbled ally moves to Snapfire's position `(8000, 5000)`, is NOT `stunned`,
+///   and has `silenced, rooted, muted, disarmed, ethereal, invulnerable, invisible, phased`.
+#[test]
+fn dotaoss_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [snap, sven, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_snapfire"))
+            .at(ARENA_WEST)
+            .level(18)
+            .scepter()
+            .disarmed(),
+        Seat::rad(hero("npc_dota_hero_sven"))
+            .east(150)
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(snap).cast_on(ab("snapfire_gobble_up"), sven);
+    s.advance(0.6.s());
+
+    let obs = s.observe(sven);
+    obs.stunned.assert_false();
+    obs.silenced.assert_true();
+    obs.rooted.assert_true();
+    obs.muted.assert_true();
+    obs.ethereal.assert_true();
+    obs.pos.assert_eq(ARENA_WEST);
+}
+
+/// Dota stuns the Firesnap Cookie recipient during the hop.
+#[test]
+fn dotaoss_bug_firesnap_cookie_stuns_its_jumper() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [snapfire, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SNAPFIRE)
+            .learn(Ab::FIRESNAP_COOKIE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.hero(snapfire)
+        .cast_on(Ab::FIRESNAP_COOKIE, sven)
+        .until_cast();
+    s.advance(266.ms());
+    s.observe(sven).stunned.assert_true();
+}

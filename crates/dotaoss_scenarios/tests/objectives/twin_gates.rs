@@ -1,5 +1,6 @@
 //! End-to-end tests for Dota 7.42a Twin Gates.
 
+use dotaoss_proto::UnitView;
 use std::cell::RefCell;
 
 use dotaoss_core::{DOTA_ID, DOTA_TWIN_GATES, WARP_MANA, facing_towards, map_of, rules};
@@ -718,4 +719,133 @@ fn twin_gate_channel_cancels_when_displaced_beyond_500u() {
     });
     s.advance(100.ms());
     assert!(s.view(axe).channel.is_none());
+}
+
+fn dota_immortal<const N: usize>(seats: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::builder()
+        .no_creeps()
+        .immortal_heroes(true)
+        .seats(seats)
+        .build()
+}
+
+fn twin_gate_index(unit: &UnitView) -> Option<usize> {
+    (unit.kind == UnitKind::TwinGate)
+        .then(|| DOTA_TWIN_GATES.iter().position(|g| g.at == unit.pos))
+        .flatten()
+}
+
+fn gate_glows(unit: &UnitView) -> bool {
+    unit.effects
+        .iter()
+        .any(|e| e.id == EffectId::TWIN_GATE_ACTIVE)
+}
+
+fn gate_id_at(s: &TestServer, seat: SeatHandle, idx: usize) -> EntityId {
+    s.view_of(seat)
+        .units
+        .iter()
+        .find(|u| twin_gate_index(u) == Some(idx))
+        .unwrap()
+        .id
+}
+
+fn gate_warped_count(s: &TestServer, seat: SeatHandle, mark: Checkpoint) -> usize {
+    s.events_for(seat)
+        .since(mark)
+        .all()
+        .filter(|e| matches!(e.kind, EventKind::GateWarped { .. }))
+        .count()
+}
+
+#[test]
+fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds() {
+    use dotaoss_core::DOTA_TWIN_GATES;
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_proto::Target;
+    use dotaoss_scenarios::helpers::pt;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use std::cell::RefCell;
+
+    let (mut s, [rad]) =
+        dota_immortal([Seat::rad(HeroId::SHADOW_FIEND).at(DOTA_TWIN_GATES[1].at + pt(0, -170))]);
+    let gate_id = gate_id_at(&s, rad, 1);
+
+    let mark = s.checkpoint();
+    s.hero(rad).order(Order::Attack {
+        target: Target::Unit(gate_id),
+    });
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 2.s());
+    let began_at = s.game_time();
+
+    let (glowed, channels) = (RefCell::new([false; 2]), RefCell::new(Vec::new()));
+    s.wait_until(5.5.s(), "Twin Gate warp completes", |s| {
+        let hero = s.view(rad);
+        if hero.has_status(StatusFlags::CHANNELLING) {
+            channels.borrow_mut().push(hero.channel.map(|c| c.ability));
+            for u in &s.view_of(rad).units {
+                if let Some(idx) = twin_gate_index(u) {
+                    glowed.borrow_mut()[idx] |= gate_glows(u);
+                }
+            }
+            false
+        } else {
+            true
+        }
+    });
+    assert!((3.9.s()..=4.15.s()).contains(&(s.game_time() - began_at)));
+    assert_eq!(s.view(rad).pos, DOTA_TWIN_GATES[0].exit);
+    assert_eq!(glowed.into_inner(), [false, true]);
+    let channels = channels.into_inner();
+    assert!(
+        !channels.is_empty()
+            && channels
+                .iter()
+                .all(|ab| *ab == Some(AbilityId::TWIN_GATE_WARP))
+    );
+    assert_eq!(gate_warped_count(&s, rad, mark), 1);
+}
+
+#[test]
+fn a_dire_hero_warps_north_west_to_south_east_and_radiant_at_its_fountain_learns_nothing() {
+    use dotaoss_core::DOTA_TWIN_GATES;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_proto::Target;
+    use dotaoss_proto::UnitKind;
+    use dotaoss_scenarios::helpers::pt;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use std::cell::RefCell;
+
+    let (mut s, [rad, dire]) = dota_immortal([
+        Seat::rad(HeroId::SHADOW_FIEND),
+        Seat::dire(HeroId::SHADOW_FIEND).at(DOTA_TWIN_GATES[0].at + pt(0, -170)),
+    ]);
+    let gate_id = gate_id_at(&s, dire, 0);
+    let mark = s.checkpoint();
+    s.hero(dire).order(Order::Attack {
+        target: Target::Unit(gate_id),
+    });
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 2.s());
+
+    let rad_saw_glow = RefCell::new(false);
+    s.wait_until(5.5.s(), "Dire finishes Twin Gate warp", |s| {
+        if s.view_of(rad)
+            .units
+            .iter()
+            .any(|u| u.kind == UnitKind::TwinGate && gate_glows(u))
+        {
+            *rad_saw_glow.borrow_mut() = true;
+        }
+        !s.view(dire).has_status(StatusFlags::CHANNELLING)
+    });
+    assert_eq!(s.view(dire).pos, DOTA_TWIN_GATES[1].exit);
+    assert!(!*rad_saw_glow.borrow());
+    assert_eq!(gate_warped_count(&s, rad, mark), 0);
 }

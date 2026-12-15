@@ -1306,3 +1306,117 @@ fn living_neutral_creeps_upgrade_ability_levels_at_15_and_30_minutes() {
         );
     }
 }
+
+#[test]
+fn stacked_ancient_camp_projects_the_stacked_neutral_modifier() {
+    use dotaoss_core::CampKind;
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_core::effect_def;
+    use dotaoss_core::map_of;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Team;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let camp = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .filter(|c| !c.flooded && c.kind == CampKind::Ancient)
+        .min_by_key(|c| c.pos.y.raw)
+        .unwrap();
+    let pull_to = Vec2::from_ints(5300, 7700);
+    let (mut s, [axe, _]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .day()
+        .seats([
+            Seat::rad(HeroId::AXE)
+                .at(pull_to)
+                .level(20)
+                .items(["item_heart", "item_travel_boots"]),
+            Seat::dire(HeroId::SVEN).at(ARENA_EAST),
+        ])
+        .build();
+    s.start_game();
+    s.spawn_neutrals();
+
+    s.hero(axe).at(camp.pos + Vec2::from_ints(0, -140));
+    let original = s.camp_neutrals(axe, camp);
+    assert!(!original.is_empty());
+    s.hero(axe).attack(original[0]).until_hit_within(2.s());
+    s.hero(axe).move_to(pull_to);
+    s.wait_until(6.s(), "original ancient creeps leave spawn box", |s| {
+        !s.full_view()
+            .units
+            .iter()
+            .any(|u| u.team == Team::Neutral && u.hp > 0 && camp.spawn_box.contains(u.pos))
+            && !camp.spawn_box.contains(s.view(axe).pos)
+    });
+
+    s.spawn_neutrals();
+    assert!(
+        s.full_view()
+            .units
+            .iter()
+            .any(|u| u.team == Team::Neutral && u.hp > 0 && camp.spawn_box.contains(u.pos))
+    );
+    s.hero(axe).at(camp.pos + Vec2::from_ints(0, -140));
+    let newly_stacked: Vec<_> = s
+        .camp_neutrals(axe, camp)
+        .into_iter()
+        .filter(|id| !original.contains(id))
+        .collect();
+    assert!(!newly_stacked.is_empty());
+    for id in newly_stacked {
+        let u = s.view_of(axe).unit(id).unwrap();
+        assert!(
+            u.effects
+                .iter()
+                .any(|e| effect_def(e.id).is_some_and(|d| d.key == "modifier_stacked_neutral"))
+        );
+    }
+}
+
+#[test]
+fn clockwerk_power_cogs_allow_a_flooded_camp_to_spawn() {
+    use dotaoss_core::CampKind;
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_core::map_of;
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let camp = map_of(DOTA_ID)
+        .camps
+        .iter()
+        .find(|c| c.flooded && c.kind == CampKind::Small)
+        .unwrap();
+    let (mut s, [clock, _]) = arena_all([
+        Seat::rad(HeroId::RATTLETRAP)
+            .at(camp.pos)
+            .learn(AbilityId::POWER_COGS, 1),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ]);
+    s.hero(clock)
+        .cast(AbilityId::POWER_COGS)
+        .until_cast_within(1.s());
+    let has_cog = |s: &TestServer| {
+        s.view_of(clock)
+            .units()
+            .any(|u| camp.spawn_box.contains(u.pos) && u.has_effect(EffectId::POWER_COG))
+    };
+    s.wait_until(1.s(), "Power Cogs inside flooded box", has_cog);
+    s.hero(clock).at(camp.pos + Vec2::from_ints(0, -800));
+    s.spawn_neutrals();
+    assert!(has_cog(&s) && !s.camp_neutrals(clock, camp).is_empty());
+}

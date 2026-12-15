@@ -354,3 +354,25 @@ fn invoker_invoke_slot_rotation_free_reinvoke_and_hidden_cooldown_tick() {
             8800.ms()..=11800.ms(),
         ));
 }
+
+/// Dota 7.42a build 6997 starts Invoke's cooldown when Invoker casts with no active orbs.
+#[test]
+fn dotaoss_bug_invoke_starts_cooldown_with_no_orbs() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [invoker, _]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER).passive(),
+        Seat::dire(HeroId::SVEN).east(600).passive(),
+    ])
+    .build();
+    s.hero(invoker).try_cast(Ab::INVOKE).allow_rejected();
+    s.advance(233.ms());
+    s.observe(invoker)
+        .ability(Ab::INVOKE)
+        .cooldown
+        .assert_gt(0.ms());
+}

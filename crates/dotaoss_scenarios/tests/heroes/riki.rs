@@ -543,3 +543,55 @@ fn riki_l15_tricks_talent_scales_only_base_damage() {
     let delta = boosted - measure(false).0;
     assert!((extra.to_int()..=-(-extra).to_int()).contains(&delta));
 }
+
+/// Dota keeps Tricks of the Trade ready while Riki is rooted.
+/// `crates/dotaoss_server/src/game/systems/riki.rs:158` accepts the ground cast under root
+/// and starts the channel. Rule class is cast eligibility under root.
+#[test]
+fn dotaoss_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::ControlKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
+        .learn(Ab::TRICKS_OF_THE_TRADE, 1)
+        .passive()])
+    .build();
+    s.hero(riki).control(riki, ControlKind::Root, 3.s());
+    s.observe(riki).rooted.assert_true();
+    s.hero(riki)
+        .try_cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(200))
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(riki)
+        .ability(Ab::TRICKS_OF_THE_TRADE)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+/// Riki is ethereal and invulnerable during Tricks of the Trade.
+#[test]
+fn dotaoss_bug_tricks_of_the_trade_makes_riki_ethereal() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
+        .learn(Ab::TRICKS_OF_THE_TRADE, 1)
+        .passive()])
+    .build();
+    s.hero(riki)
+        .cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(160))
+        .until_cast();
+    s.advance(166.ms());
+    let channeling = s.observe(riki);
+    channeling.invulnerable.assert_true();
+    channeling.ethereal.assert_true();
+}

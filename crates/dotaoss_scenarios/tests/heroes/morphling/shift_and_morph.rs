@@ -367,3 +367,128 @@ fn morphling_morph_pierces_bkb_probe() {
     s.advance(500.ms());
     s.observe(morph).has_effect(Ef::MORPH).assert_true();
 }
+
+/// Morph copies the donor's base movement speed (Dota 7.42a build 6997). Sven's 325 exceeds
+/// Morphling's 285 by 40; at level 6, 33 + 5 * 4.2 = 54 agility adds 54 * 0.15 = 8.1 movement speed.
+#[test]
+fn skills_dotaoss_bug_morph_copies_the_donors_base_movement_speed() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [morph, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(6)
+            .learn(Ab::MORPH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.observe(morph)
+        .move_speed
+        .assert_eq(Fixed::from_int(285) + Fixed::from_ratio(54 * 15, 100));
+    s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
+    s.advance(166.ms());
+    s.observe(morph)
+        .move_speed
+        .assert_eq(Fixed::from_int(325) + Fixed::from_ratio(54 * 15, 100));
+}
+
+#[test]
+fn skills_morph_copies_learned_basics_without_the_ultimate() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [morph, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(6)
+            .learn(Ab::MORPH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .level(6)
+            .learn(Ab::WARCRY, 1)
+            .learn(Ab::GODS_STRENGTH, 1)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
+    s.advance(166.ms());
+    s.observe(morph).ability(Ab::WARCRY).level.assert_eq(1);
+    s.observe(morph)
+        .ability(Ab::GODS_STRENGTH)
+        .level
+        .assert_eq(0);
+}
+
+#[test]
+fn skills_edges_morph_toggling_keeps_copied_spell_cooldowns() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [morph, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(6)
+            .learn(Ab::MORPH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .learn(Ab::WARCRY, 1)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
+    s.advance(166.ms());
+    s.hero(morph).cast(Ab::WARCRY).until_cast();
+    s.observe(morph)
+        .ability(Ab::WARCRY)
+        .cooldown
+        .assert_gt(0.ms());
+    s.hero(morph)
+        .try_cast(Ab::MORPH_REPLICATE)
+        .expect_accepted();
+    s.wait_ready(morph, Ab::MORPH_REPLICATE);
+    s.hero(morph)
+        .try_cast(Ab::MORPH_REPLICATE)
+        .expect_accepted();
+    s.advance(166.ms());
+    s.observe(morph)
+        .ability(Ab::WARCRY)
+        .cooldown
+        .assert_gt(0.ms());
+}
+
+/// Morph refuses an allied hero in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_morph_refuses_allied_hero() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [morphling, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(6)
+            .learn(Ab::MORPH, 1)
+            .mana(200)
+            .passive(),
+        Seat::rad(HeroId::AXE).east(160).passive(),
+    ])
+    .build();
+    s.observe(morphling).ability(Ab::MORPH).level.assert_eq(1);
+    s.hero(morphling)
+        .try_cast_on(Ab::MORPH, axe)
+        .allow_rejected();
+    s.advance(800.ms());
+    s.observe(morphling).mana.assert_ge(200);
+}

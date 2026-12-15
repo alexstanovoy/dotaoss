@@ -1090,3 +1090,87 @@ fn chen_shard_persuaded_creeps_reach_ability_level_three_at_15min_and_four_at_30
         .level
         .assert_eq(4);
 }
+
+#[test]
+fn skills_holy_persuasion_converts_a_lane_creep_and_applies_its_modifier() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [chen, _]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .learn(Ab::HOLY_PERSUASION, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(chen, Team::Dire, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, creep)
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(creep)
+        .has_effect(Ef::HOLY_PERSUASION)
+        .assert_true();
+}
+
+#[test]
+fn skills_edges_persuaded_creeps_survive_chens_death() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [chen, _]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .learn(Ab::HOLY_PERSUASION, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_neutral_at(chen, dotaoss_core::NeutralKind::Kobold, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, creep)
+        .until_cast();
+    s.unit(creep).hold();
+    s.hero(chen).suicide();
+    s.advance(166.ms());
+    s.observe(chen).alive.assert_false();
+    s.observe(creep).alive.assert_true();
+    s.observe(creep)
+        .has_effect(Ef::HOLY_PERSUASION)
+        .assert_true();
+}
+
+/// Holy Persuasion starts its recall cooldown even when Chen has no converts.
+#[test]
+fn dotaoss_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [chen]) = TestServer::arena([Seat::rad(HeroId::CHEN)
+        .learn(Ab::HOLY_PERSUASION, 1)
+        .passive()])
+    .build();
+    s.hero(chen).cast_on(Ab::HOLY_PERSUASION, chen).until_cast();
+    s.advance(800.ms());
+    s.observe(chen)
+        .ability(Ab::HOLY_PERSUASION)
+        .cooldown
+        .assert_gt(0.s());
+}

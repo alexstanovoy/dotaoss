@@ -939,3 +939,100 @@ fn starforge_celestial_flare_triggers_when_hex_ends() {
     s.wait_status_end(axe, StatusFlags::HEXED);
     s.expect_effect(axe, EffectId::STARFORGE_FROSTFIRE_BURN);
 }
+
+/// Known Dota 7.42a bug: Meteor Hammer impact fails to destroy trees in 400 radius in Dota 7.42a.
+/// `DotaOSS` enforces the intended Patch 7.07 tree-destruction rule.
+#[test]
+fn dota_bug_meteor_hammer_destroys_trees_in_400_radius() {
+    use dotaoss_core::move_towards;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lion, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION),
+        Seat::dire(HeroId::AXE).east(800),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-meteor-hammer-trees",
+        "Meteor Hammer impact destroys trees in 400 radius (Dota 7.42a fails to destroy trees)",
+    )
+    .build();
+    let (tree_idx, tree_pos) = s.nearest_tree(ARENA_WEST);
+    let approach = move_towards(tree_pos, ARENA_WEST, Fixed::from_int(350));
+    s.hero(lion).at(approach).item(ItemId::METEOR_HAMMER);
+    assert!(!s.view_of(lion).felled_trees.contains(&tree_idx));
+    s.hero(lion).use_item_on(ItemId::METEOR_HAMMER, tree_pos);
+    s.wait_until(3.2.s(), "Meteor Hammer fells tree", |s| {
+        s.view_of(lion).felled_trees.contains(&tree_idx)
+    });
+}
+
+/// Multiple Armlets share their intrinsic passive bonuses. Sven has 18 agility / 6 = 3
+/// base armor, and the inactive Armlet contributes its `bonus_armor` of 6 once.
+#[test]
+fn dotaoss_bug_duplicate_armlets_share_their_passive_armor_bonus() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_armlet")
+            .item("item_armlet")
+            .passive(),
+        Seat::dire(HeroId::AXE).east(900).passive(),
+    ])
+    .build();
+    s.advance(166.ms());
+    s.observe(sven).armor.assert_eq(fixed!(9));
+}
+
+/// Dota stuns the caster during Manta Style's split invulnerability.
+/// `crates/dotaoss_server/src/game/systems/stats.rs:3972` takes the common banish path,
+/// which lacks the split's stun. Rule class is item activation status.
+#[test]
+fn dotaoss_bug_manta_style_stuns_the_caster_during_split() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe]) =
+        TestServer::arena([Seat::rad(HeroId::AXE).item("item_manta").passive()]).build();
+    s.hero(axe).use_item("item_manta").until_cast();
+    let splitting = s.observe(axe);
+    splitting.invulnerable.assert_true();
+    splitting.stunned.assert_true();
+}
+
+/// Berserker's Sabatons add active armor once their strength ramp completes.
+/// `crates/dotaoss_server/src/game/systems/stats.rs:4332` applies it at toggle time.
+#[test]
+fn dotaoss_bug_berserkers_sabatons_delay_the_bonus_armor() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(18)
+            .item("item_berserkers_sabatons")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(axe).use_item("item_berserkers_sabatons");
+    s.advance(166.ms());
+    s.observe(axe).phased.assert_true();
+    // Level 18 Axe with the Sabatons' passive armor has 17.25 armor.
+    s.observe(axe).armor.assert_eq(fixed!(17.25));
+}

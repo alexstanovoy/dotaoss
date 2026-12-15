@@ -2,6 +2,10 @@
 //! disassemble/combine/for-sale), Magic Stick vision/mute rules, courier return-items ownership,
 //! and scheduled `EconomyEvent` delivery.
 
+use dotaoss_replay::meta::MetaRecord;
+use dotaoss_replay::meta::Recorder;
+use dotaoss_replay::meta::decode as decode_meta;
+use dotaoss_testkit::SeatedBuilder;
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;
@@ -764,4 +768,147 @@ fn scheduled_economy_events_deliver_gold_and_sellable_items_deterministically() 
     };
     let (a, b, plain) = (run(true), run(true), run(false));
     assert!(a == b && a != plain);
+}
+
+fn price_of(item: ItemId) -> i32 {
+    item_def(item).expect("item in catalog").cost
+}
+
+fn match_info(s: &TestServer) -> dotaoss_proto::MatchInfo {
+    match s.match_start_msg() {
+        dotaoss_proto::ServerMsg::MatchStart { info } => info,
+        other => panic!("expected MatchStart, got {other:?}"),
+    }
+}
+
+fn pregame<const N: usize>(ticks: u32, seats: [Seat; N]) -> SeatedBuilder<N> {
+    TestServer::builder()
+        .no_creeps()
+        .rule(move |r| r.pregame_ticks = dotaoss_proto::Ticks::new(ticks))
+        .all_vision(true)
+        .seats(seats)
+}
+
+fn record_meta(s: &TestServer, with_view: bool) -> Vec<MetaRecord> {
+    let mut rec = Recorder::new();
+    rec.start(&match_info(s));
+    if with_view {
+        rec.view(s.full_view().as_view());
+    }
+    decode_meta(&rec.finish())
+        .expect("valid replay meta")
+        .records
+}
+
+#[test]
+fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
+    use dotaoss_core::buyback_cost;
+    use dotaoss_core::rules;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_replay::meta::MetaRecord;
+    use dotaoss_replay::meta::stat;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [r, d]) = pregame(
+        3000,
+        [
+            Seat::rad(HeroId::SHADOW_FIEND).gold(1200),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ],
+    )
+    .with_spectator()
+    .with_replay_parity()
+    .build();
+    s.hero(r).buy(ItemId::BOOTS);
+    assert_eq!(s.player(r).current_net_worth, Some(1200));
+    assert_eq!(
+        s.full_view().seat_player(r).unwrap().current_net_worth,
+        Some(1200)
+    );
+    assert_eq!(s.view_of(d).seat_player(r).unwrap().current_net_worth, None);
+
+    s.start_game();
+    s.advance(11.s());
+    let (g0, nw0) = (s.player(r).gold(), s.player(r).current_net_worth.unwrap());
+    s.hero(r).sell(ItemId::BOOTS);
+    let refund = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
+    // Passive income pays at most one gold in the tick the sale takes.
+    assert!((0..=1).contains(&(s.player(r).gold() - g0 - refund)));
+    // The only non-item change, including any passive income, is the observed gold delta.
+    assert_eq!(
+        s.player(r).current_net_worth.unwrap(),
+        nw0 - price_of(ItemId::BOOTS) + (s.player(r).gold() - g0)
+    );
+
+    // Owned ground item preserves owner's NW.
+    s.hero(r).buy(ItemId::BOOTS);
+    let nw_drop = s.player(r).current_net_worth.unwrap();
+    let drop_pos = offset(s.view(r).pos, 50, 0);
+    s.hero(r).drop_item(ItemId::BOOTS, drop_pos);
+    s.wait_until(1.s(), "Boots dropped", |s| {
+        !s.view(r).has_item(ItemId::BOOTS)
+    });
+    let nw_after = s.player(r).current_net_worth.unwrap();
+    assert!((nw_drop..=nw_drop + 2).contains(&nw_after));
+
+    // Consuming Iron Branch + 1 Tango charge reduces NW while keeping remaining charges.
+    s.hero(r).buy(ItemId::TANGO).buy(ItemId::IRON_BRANCH);
+    let nw_t = s.player(r).current_net_worth.unwrap();
+    let tree_spot = offset(s.view(r).pos, 120, 0);
+    s.hero(r)
+        .use_item_on(ItemId::IRON_BRANCH, tree_spot)
+        .until_cast();
+    s.hero(r).use_item_on(ItemId::TANGO, tree_spot).until_cast();
+    let nw_charge = s.player(r).current_net_worth.unwrap();
+    assert!(
+        nw_charge < nw_t
+            && nw_charge >= nw_t - price_of(ItemId::IRON_BRANCH) - price_of(ItemId::TANGO)
+    );
+
+    let sampled_nw = record_meta(&s, true).iter().find_map(|rec| match rec {
+        MetaRecord::Sample { stats, .. } => stats
+            .iter()
+            .find(|(k, _)| *k == stat::NET_WORTH)
+            .map(|(_, v)| *v),
+        _ => None,
+    });
+    assert_eq!(sampled_nw, Some(i64::from(nw_charge)));
+
+    // Death + Buyback conserves gold.
+    s.hero(r).add_gold(2000);
+    let (nw_pre, g_pre) = (s.player(r).current_net_worth.unwrap(), s.player(r).gold());
+    s.hero(r).suicide();
+    let loss = nw_pre / rules::DEATH_GOLD_LOSS_SHARE;
+    // Passive income pays at most one gold in the tick the death takes.
+    assert!((0..=1).contains(&(s.player(r).gold() - (g_pre - loss))));
+    let bb_cost = buyback_cost(nw_pre - loss);
+    let g_bb = s.player(r).gold();
+    s.hero(r).buyback();
+    assert!(s.is_alive(r) && (0..=1).contains(&(s.player(r).gold() - (g_bb - bb_cost))));
+}
+
+#[test]
+fn clockwerk_eaten_chainmail_preserves_net_worth() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_testkit::Seat;
+
+    let (mut s, [cw, _]) = pregame(
+        900,
+        [
+            Seat::rad(HeroId::RATTLETRAP).gold(2000),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ],
+    )
+    .build();
+    let nw0 = s.player(cw).current_net_worth.unwrap();
+    s.hero(cw)
+        .buy(ItemId::CHAINMAIL)
+        .use_item_on(ItemId::CHAINMAIL, cw)
+        .until_cast();
+    assert!(!s.view(cw).has_item(ItemId::CHAINMAIL));
+    assert_eq!(s.player(cw).current_net_worth, Some(nw0));
 }

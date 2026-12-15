@@ -1387,3 +1387,78 @@ fn solar_crest_passive_move_speed_stacks_with_wind_lace() {
     s.hero(sven).item(ItemId::WIND_LACE);
     assert_eq!(s.view(sven).move_speed, ms0 + Fixed::from_int(15));
 }
+
+/// Dota follows Abyssal Blade's Overwhelm with an attack against its target.
+#[test]
+fn dotaoss_bug_overwhelm_follows_with_an_attack() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_abyssal_blade").passive(),
+        Seat::dire(HeroId::SVEN).east(120).passive(),
+    ])
+    .build();
+    let before = s.observe(sven).hp;
+    s.hero(axe)
+        .use_item_on("item_abyssal_blade", sven)
+        .until_cast();
+    s.advance(1.2.s());
+    (before - s.observe(sven).hp).assert_gt(0);
+}
+
+/// A basic debuff dispel removes Ghost Form when an enemy inflicted it with Ethereal Blade.
+#[test]
+fn dotaoss_bug_enemy_ethereal_blade_is_a_dispellable_debuff() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [kunkka, sven]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .item("item_ethereal_blade")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(180).passive(),
+    ])
+    .build();
+    s.hero(kunkka)
+        .use_item_on("item_ethereal_blade", sven)
+        .until_hit_on(sven);
+    s.advance(66.ms());
+    s.observe(sven).ethereal.assert_true();
+    s.hero(sven).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(sven).ethereal.assert_false();
+}
+
+#[test]
+fn skypiercer_disarm_publishes_its_own_modifier_identity_on_kez() {
+    use dotaoss_core::effect_def;
+    use dotaoss_core::item_by_key;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Inflictor;
+    use dotaoss_proto::StatusFlags;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+
+    let (mut s, [sven, kez]) = arena_all([
+        Seat::rad(HeroId::SVEN).at(ARENA).item("item_skypiercer"),
+        Seat::dire(HeroId::KEZ).at(ARENA_EAST),
+    ]);
+    s.hero(sven)
+        .use_item_on("item_skypiercer", kez)
+        .until_cast_within(1.5.s());
+    s.wait_for_status(kez, StatusFlags::DISARMED, 1.s());
+    let item = item_by_key("item_skypiercer").unwrap();
+    let eff = s.view(kez).effect_from(Inflictor::Item(item)).unwrap();
+    assert_eq!(
+        effect_def(eff.id).unwrap().key,
+        "modifier_skypiercer_debuff"
+    );
+}

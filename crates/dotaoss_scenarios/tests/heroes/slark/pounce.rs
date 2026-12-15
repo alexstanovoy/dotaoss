@@ -223,3 +223,24 @@ fn pounce_scepter_starts_with_1_charge_and_recharges_second() {
     s.hero(slark).cast(Ab::POUNCE).until_cast();
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
 }
+
+/// Slark starts attacking the hero caught by Pounce even with idle auto-attack off.
+#[test]
+fn dotaoss_bug_pounce_starts_attacking_the_leashed_hero() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [slark, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SLARK).learn(Ab::POUNCE, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(140).passive(),
+    ])
+    .build();
+    s.hero(slark).face_toward(arena_east(300));
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(2.s());
+    s.observe_damage(sven).by_attack().assert_gt(0);
+}

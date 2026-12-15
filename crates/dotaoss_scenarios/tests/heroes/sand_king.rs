@@ -311,3 +311,65 @@ fn sand_king_sand_storm_disjoints_incoming_projectile() {
     s.advance(1.s());
     assert!(s.view(sk).hp >= hp0);
 }
+
+/// Burrowstrike stuns on contact and damages the victim when the knock-up ends.
+#[test]
+fn dotaoss_bug_burrowstrike_stuns_before_damage() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [sand_king, sven]) = TestServer::arena([
+        Seat::rad(HeroId::SAND_KING)
+            .level(7)
+            .learn(Ab::BURROWSTRIKE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(180).passive(),
+    ])
+    .build();
+    s.hero(sand_king)
+        .cast_on(Ab::BURROWSTRIKE, arena_east(400))
+        .until_cast();
+    s.advance(66.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe_damage(sven)
+        .by_ability(Ab::BURROWSTRIKE)
+        .assert_eq(0);
+    // The 0.52 s knock-up lasts ceil(0.52 × 30) = 16 ticks. Rank four deals
+    // 290 magical damage against Sven's 27% resistance, rounded up to 212.
+    s.advance(500.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::BURROWSTRIKE)
+        .assert_eq(212);
+}
+
+/// Sand Storm conceals its caster immediately. Its fade delay applies after revealing actions.
+#[test]
+fn dotaoss_bug_sand_storm_conceals_sand_king_on_cast() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [sand_king]) = TestServer::arena([Seat::rad(HeroId::SAND_KING)
+        .learn(Ab::SAND_STORM, 1)
+        .item("item_phase_boots")
+        .passive()])
+    .build();
+    s.hero(sand_king).cast(Ab::SAND_STORM).until_cast();
+    s.advance(166.ms());
+    s.observe(sand_king).invisible.assert_true();
+    s.hero(sand_king).use_item("item_phase_boots").until_cast();
+    let revealed = s.observe(sand_king);
+    revealed.invisible.assert_false();
+    revealed
+        .has_effect(dotaoss_proto::EffectId::SAND_STORM)
+        .assert_true();
+    // Only a reveal makes the caster wait the 0.7 s fade delay (21 ticks).
+    s.advance(700.ms());
+    s.observe(sand_king).invisible.assert_true();
+}

@@ -495,3 +495,80 @@ fn huskar_berserkers_blood_nonlinear_scaling_at_75_and_50_hp() {
     // Non-linear ratio^1.85 curve (~29.3% MR): 283 damage minus ~4 HP regen over 0.1s = 279.
     (hp_before - s.observe(huskar).hp).assert_eq(279);
 }
+
+/// Dota 7.42a sets phased during Inner Fire knockback. `DotaOSS` omits that state.
+/// `crates/dotaoss_server/src/game/systems/huskar.rs:110` uses the generic linear push on the victim.
+/// Bug class: forced-movement state.
+#[test]
+fn dotaoss_bug_inner_fire_phases_knocked_back_enemy() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [huskar, sven]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(8)
+            .learn(Ab::INNER_FIRE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(140).passive(),
+    ])
+    .build();
+    s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
+    s.advance(100.ms());
+    s.observe(sven).phased.assert_true();
+}
+
+/// Dota 7.42a starts attacking the Life Break target after Huskar lands. `DotaOSS` finishes
+/// the leap at `crates/dotaoss_server/src/game/systems/huskar.rs:512` without an attack follow-up.
+/// Bug class: attack order after forced movement.
+#[test]
+fn dotaoss_bug_life_break_starts_attacking_on_landing() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [huskar, axe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(15)
+            .hp(120)
+            .learn(Ab::LIFE_BREAK, 2)
+            .learn(Ab::BERSERKERS_BLOOD, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(260).level(15).passive(),
+    ])
+    .build();
+    s.hero(huskar)
+        .cast_on(Ab::LIFE_BREAK, axe)
+        .until_damage_on(axe);
+    let hp_at_landing = s.observe(axe).hp;
+    s.advance(850.ms());
+    (hp_at_landing - s.observe(axe).hp).assert_gt(0);
+}
+
+/// Dota disarms Huskar during Life Break's leap. The leap modifier in
+/// `crates/dotaoss_server/src/game/systems/huskar.rs:372` leaves the disarm flag clear.
+#[test]
+fn dotaoss_bug_life_break_disarms_huskar_in_flight() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [huskar, sven]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(6)
+            .learn(Ab::LIFE_BREAK, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(500).passive(),
+    ])
+    .build();
+    s.hero(huskar).cast_on(Ab::LIFE_BREAK, sven).until_cast();
+    s.advance(100.ms());
+    s.observe(huskar).debuff_immune.assert_true();
+    s.observe(huskar).disarmed.assert_true();
+}

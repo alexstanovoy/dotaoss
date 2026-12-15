@@ -591,3 +591,79 @@ fn kunkka_tidal_wave_disarms_without_stunning_spell_or_item_casts() {
     s.hero(axe).use_item("item_black_king_bar").until_cast();
     s.expect_status(axe, Sf::DEBUFF_IMMUNE);
 }
+
+/// Torrent disables unit collision on the lifted victim while its stun is active.
+#[test]
+fn dotaoss_bug_airborne_torrent_victim_is_phased() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [kunkka, sven]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).learn(Ab::TORRENT, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(kunkka)
+        .cast_on(Ab::TORRENT, arena_east(300))
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
+/// Tidal Wave phases the disarmed target during displacement. The modifier at
+/// `crates/dotaoss_server/src/game/systems/kunkka.rs:1014` sets only the disarm.
+#[test]
+fn dotaoss_bug_tidal_wave_phases_the_displaced_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [kunkka, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).shard().passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(145))
+        .until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe(foe).disarmed.assert_true();
+    s.observe(foe).phased.assert_true();
+}
+
+/// Kunkka's Tidal Wave (`radius` 750) strikes a hero 460 to the side of its course in Dota
+/// (probes: 472 struck, 502 missed); DotaOSS reaches only `radius / 2` (375) plus the hull.
+#[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
+fn dotaoss_bug_tidal_wave_strikes_a_hero_460_to_the_side() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [kunkka, _, aside]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(7).shard(),
+        Seat::dire(HeroId::AXE).offset(500, 100),
+        Seat::dire(HeroId::SVEN).offset(500, 460),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(500))
+        .until_cast();
+    s.advance(3.s());
+    s.observe_damage_since(mark, aside)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_gt(0);
+}

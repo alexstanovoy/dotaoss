@@ -312,3 +312,43 @@ fn naga_siren_mirror_image_basic_dispel_fires_at_split_end_not_cast_start() {
         .assert_false();
     s.observe(naga).move_speed.assert_eq(fx(330));
 }
+
+/// Naga Siren Mirror Image split invulnerability must set `disarmed`.
+///
+/// - Dota `7.42a`: After Mirror Image's basic dispel clears prior disarm, Mirror Image itself
+///   applies `stunned=true, disarmed=true, invulnerable=true` during the split window.
+/// - `DotaOSS`: `cast_mirror_image` omits `ModFlags::DISARMED` (`disarmed=false`).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/naga_siren.rs:124-127`.
+/// - Bug class: Hero ability ModFlags omission.
+#[test]
+fn dotaoss_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naga, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_naga_siren"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("naga_siren_mirror_image"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(naga).cast(ab("naga_siren_mirror_image"));
+    s.advance(0.55.s());
+
+    let obs = s.observe(naga);
+    obs.invulnerable.assert_true();
+    obs.stunned.assert_true();
+    obs.disarmed.assert_true();
+}

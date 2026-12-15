@@ -593,3 +593,36 @@ fn axe_one_man_army_inactive_when_spawned_near_ally() {
     // Lv15 Axe without One Man Army has exact 1440 max HP (no unearned spawn linger bonus).
     s.observe(axe).hp.assert_eq(1440);
 }
+
+#[test]
+fn culling_blade_reaches_a_creep_187_units_away_without_walking() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [axe, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(6)
+            .learn(Ab::CULLING_BLADE, 1)
+            .facing(arena_east(187))
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(axe, Team::Dire, arena_east(187));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(axe)
+        .try_cast_on(Ab::CULLING_BLADE, creep)
+        .expect_accepted();
+    // Cast point 0.3 s.
+    s.advance(400.ms());
+    s.observe(axe)
+        .ability(Ab::CULLING_BLADE)
+        .cooldown
+        .assert_gt(0.ms());
+}

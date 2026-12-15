@@ -469,3 +469,44 @@ fn clinkz_death_pact_rejects_a_helm_dominated_harpy_creep_hero() {
     s.advance(500.ms());
     assert!(s.view_of(c).unit(h_clk).is_some_and(|u| u.hp > 0));
 }
+
+/// Dota disarms Clinkz during Burning Barrage. Its channel modifier in
+/// `crates/dotaoss_server/src/game/systems/clinkz.rs:423` leaves the disarm flag clear.
+#[test]
+fn dotaoss_bug_burning_barrage_disarms_clinkz() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [clinkz]) =
+        TestServer::arena([Seat::rad(HeroId::CLINKZ).shard().passive()]).build();
+    s.hero(clinkz)
+        .cast_on(Ab::BURNING_BARRAGE, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(clinkz).disarmed.assert_true();
+}
+
+/// In Dota Skeleton Walk grants phasing when the fade completes.
+/// `crates/dotaoss_server/src/game/systems/clinkz.rs:583` grants it during the fade as well.
+#[test]
+fn dotaoss_bug_skeleton_walk_delays_phasing_until_invisibility() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [clinkz]) = TestServer::arena([Seat::rad(HeroId::CLINKZ)
+        .level(6)
+        .learn(Ab::SKELETON_WALK, 1)
+        .passive()])
+    .build();
+    s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+    s.advance(166.ms());
+    s.observe(clinkz).invisible.assert_false();
+    s.observe(clinkz).phased.assert_false();
+}

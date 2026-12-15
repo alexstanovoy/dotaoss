@@ -420,3 +420,79 @@ fn qop_shadow_strike_stepped_exponential_slow_decay() {
         .move_speed
         .assert_eq(Fixed::from_ratio(315 * 7155, 10_000));
 }
+
+/// [Track 1 / Hunter #10] Queen of Pain Sonic Wave knockback sets `phased`.
+///
+/// - Dota `7.42a`: knocked-back enemies have `phased == true`.
+/// - `DotaOSS`: `ModifierKind::SonicWaveKnockback` is unhandled in `stats.rs`, leaving `phased == false`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/queen_of_pain.rs:468-477` + `stats.rs`.
+#[test]
+fn dotaoss_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [qop, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_queenofpain"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("queenofpain_sonic_wave"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(250)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(qop)
+        .cast_on(ab("queenofpain_sonic_wave"), arena_east(250));
+    s.advance(1.0.s());
+
+    s.observe(axe).phased.assert_true();
+}
+
+/// Scepter Shadow Strike accepts a ground position in Dota and refuses a unit order.
+/// `crates/dotaoss_server/src/game/systems/queen_of_pain.rs:40` keeps the unit-target path
+/// available after the Scepter adds an area of effect.
+#[test]
+fn dotaoss_bug_scepter_shadow_strike_requires_a_point_order() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [queen, sven]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .learn(Ab::SHADOW_STRIKE, 1)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(queen)
+        .cast_on(Ab::SHADOW_STRIKE, arena_east(145))
+        .until_cast();
+    s.observe(queen)
+        .ability(Ab::SHADOW_STRIKE)
+        .cooldown
+        .assert_gt(0.ms());
+    s.hero(queen).refresh_hero(true, true);
+    s.hero(queen)
+        .try_cast_on(Ab::SHADOW_STRIKE, sven)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe(queen)
+        .ability(Ab::SHADOW_STRIKE)
+        .cooldown
+        .assert_eq(0.ms());
+}

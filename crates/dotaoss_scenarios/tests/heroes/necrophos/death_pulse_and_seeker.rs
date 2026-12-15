@@ -380,3 +380,73 @@ fn necrophos_death_seeker_on_ally_heals_once_on_arrival() {
         476..=492,
     ));
 }
+
+/// Dota starts Death Seeker's cooldown on an explicit self-cast.
+#[test]
+fn dotaoss_bug_death_seeker_can_target_necrophos_himself() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [necro]) = TestServer::arena([Seat::rad(HeroId::NECROPHOS)
+        .learn(Ab::DEATH_PULSE, 1)
+        .shard()
+        .passive()])
+    .build();
+    s.hero(necro)
+        .try_cast_on(Ab::DEATH_SEEKER, necro)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(necro)
+        .ability(Ab::DEATH_SEEKER)
+        .cooldown
+        .assert_gt(0.s());
+}
+
+/// Dota spends Death Seeker's cooldown and leaves Necrophos in place when Death Pulse is unlearned.
+#[test]
+fn dotaoss_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [necro, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS).shard().passive(),
+        Seat::dire(HeroId::AXE).east(250).passive(),
+    ])
+    .build();
+    let origin = s.observe(necro).pos.value();
+    s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
+    s.advance(1.s());
+    let caster = s.observe(necro);
+    caster.ability(Ab::DEATH_SEEKER).cooldown.assert_gt(0.s());
+    caster.pos.assert_eq(origin);
+}
+
+/// Dota's Death Seeker lands and emits Death Pulse while its enemy target stays corporeal.
+#[test]
+fn dotaoss_bug_death_seeker_leaves_an_enemy_target_corporeal() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [necro, axe]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .learn(Ab::DEATH_PULSE, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::AXE).east(250).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(before, axe).assert_gt(0);
+    s.observe(axe).ethereal.assert_false();
+}

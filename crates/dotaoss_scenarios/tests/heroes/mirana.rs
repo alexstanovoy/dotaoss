@@ -410,3 +410,70 @@ fn mirana_sacred_arrow_creep_kill_does_not_deal_overkill_pure_damage_to_fatal_bo
     s.advance(70.ms());
     assert_eq!((axe_hp0 - s.view(axe).hp).max(0), 0);
 }
+
+/// [Track 2 / Run #1 C0119] Mirana Moonlight Shadow must NOT grant +15% bonus MS during fade delay.
+///
+/// - Dota `7.42a`: Moonlight Shadow's bonus MS activates only once invisible (after the 2.0s/1.5s fade delay).
+/// - `DotaOSS`: grants the bonus MS immediately on cast while still fading.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/mirana.rs:600`.
+#[test]
+fn dotaoss_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [mirana, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_mirana"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("mirana_invis"), 1)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let base_ms = s.observe(mirana).move_speed.into_inner();
+    s.hero(mirana).cast(ab("mirana_invis"));
+    // 0.8s after cast: still inside Lv1 2.0s fade delay (not invisible yet).
+    s.advance(0.8.s());
+
+    s.observe(mirana).invisible.assert_false();
+    s.observe(mirana).move_speed.assert_eq(base_ms);
+}
+
+/// Dota gives Sacred Arrow bonus damage for the victim's distance at impact.
+/// `crates/dotaoss_server/src/game/systems/mirana.rs:765` uses the distance to hull contact.
+#[test]
+fn dotaoss_bug_sacred_arrow_damage_scales_with_distance_to_victim() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [mirana, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MIRANA)
+            .level(7)
+            .learn(Ab::SACRED_ARROW, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).level(18).east(130).passive(),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(400))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::SACRED_ARROW)
+        .assert_ge(260);
+}

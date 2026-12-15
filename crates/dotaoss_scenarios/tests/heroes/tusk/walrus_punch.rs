@@ -282,3 +282,53 @@ fn walrus_punch_l25_passive_proc_still_triggers_while_broken() {
         .has_effect(Ef::TUSK_WALRUS_PUNCH_AIR)
         .assert_true();
 }
+
+/// Walrus PUNCH! disables unit collision on its victim during the airborne stun.
+#[test]
+fn dotaoss_bug_airborne_walrus_punch_victim_is_phased() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tusk, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(6)
+            .learn(Ab::WALRUS_PUNCH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(140).passive(),
+    ])
+    .build();
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_PUNCH, sven)
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
+/// Dota waits for the attack windup to finish before charging mana for Walrus PUNCH!
+/// `crates/dotaoss_server/src/game/systems/tusk.rs:411` resolves the attack immediately on cast,
+/// so the cast pays at once. Rule class is attack ability windup.
+#[test]
+fn dotaoss_bug_walrus_punch_spends_mana_after_the_attack_windup() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tusk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(6)
+            .learn(Ab::WALRUS_PUNCH, 1)
+            .mana(200)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(120).passive(),
+    ])
+    .build();
+    let _ = s.hero(tusk).cast_on(Ab::WALRUS_PUNCH, axe);
+    s.advance(100.ms());
+    s.observe(tusk).mana.assert_eq(200);
+}

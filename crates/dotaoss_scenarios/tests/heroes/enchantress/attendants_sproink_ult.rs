@@ -802,3 +802,45 @@ fn enchantress_untouchable_applies_from_manta_illusion() {
         .has_effect(Ef::UNTOUCHABLE_SLOW)
         .assert_true();
 }
+
+/// Dota lets Enchantress remain unstunned during Sproink.
+/// Rule class is forced-movement control.
+#[test]
+fn dotaoss_bug_sproink_does_not_stun_enchantress() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [enchantress]) =
+        TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();
+    s.hero(enchantress).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(100.ms());
+    s.observe(enchantress).stunned.assert_false();
+}
+
+/// Dota lets a rooted Enchantress cast Sproink and leap.
+/// `crates/dotaoss_server/src/game/systems/enchantress.rs:539` refuses the cast while rooted.
+/// Rule class is cast eligibility under root.
+#[test]
+fn dotaoss_bug_sproink_can_cast_while_enchantress_is_rooted() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::ControlKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [enchantress]) =
+        TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();
+    s.hero(enchantress)
+        .control(enchantress, ControlKind::Root, 3.s());
+    s.observe(enchantress).rooted.assert_true();
+    s.hero(enchantress).try_cast(Ab::BUNNY_HOP).allow_rejected();
+    s.advance(500.ms());
+    s.observe(enchantress)
+        .ability(Ab::BUNNY_HOP)
+        .cooldown
+        .assert_gt(0.s());
+}

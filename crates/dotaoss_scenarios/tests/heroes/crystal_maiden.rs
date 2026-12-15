@@ -558,3 +558,76 @@ fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
     }
     assert_eq!(apps.get(), 1);
 }
+
+/// Refutes the DOTA_BUG candidate that Dota 7.42a slides Crystal Clone past its hop: on ground
+/// where Dota keeps the hero, it slides exactly `hop_distance` 275 units, as DotaOSS does (the 304
+/// came from the old arena spot, where Dota first moved the hero off blocked ground).
+#[test]
+fn crystal_clone_slides_its_hop_distance() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [cm, _]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .shard()
+            .facing(arena_east(600))
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_CLONE, arena_east(600))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(cm).pos.assert_eq(arena_east(275));
+}
+
+/// Dota phases Crystal Maiden while Crystal Clone slides her.
+/// `crates/dotaoss_server/src/game/systems/crystal_maiden.rs:427` schedules the slide without
+/// the associated collision state. Rule class is forced-movement collision.
+#[test]
+fn dotaoss_bug_crystal_clone_phases_crystal_maiden_during_the_slide() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [maiden]) =
+        TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN).shard().passive()]).build();
+    s.hero(maiden)
+        .cast_on(Ab::CRYSTAL_CLONE, arena_east(275))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(maiden).phased.assert_true();
+}
+
+/// Dota starts Freezing Field Stop's one-second cooldown as the upgraded field activates.
+/// `crates/dotaoss_server/src/game/systems/crystal_maiden.rs:232` applies the field without
+/// starting the stop ability's cooldown. Rule class is companion ability activation.
+#[test]
+fn dotaoss_bug_freezing_field_stop_starts_on_cooldown() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [maiden]) = TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN)
+        .level(6)
+        .learn(Ab::FREEZING_FIELD, 1)
+        .scepter()
+        .passive()])
+    .build();
+    s.hero(maiden).cast(Ab::FREEZING_FIELD).until_cast();
+    s.advance(166.ms());
+    s.observe(maiden)
+        .ability(Ab::FREEZING_FIELD_STOP)
+        .cooldown
+        .assert_gt(0.s());
+}

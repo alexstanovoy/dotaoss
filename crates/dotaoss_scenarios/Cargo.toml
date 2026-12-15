@@ -60,6 +60,10 @@ name = "combat"
 path = "tests/combat/main.rs"
 
 [[test]]
+name = "interactions"
+path = "tests/interactions/main.rs"
+
+[[test]]
 name = "vision"
 path = "tests/vision/main.rs"
 
@@ -82,58 +86,6 @@ path = "tests/contracts/main.rs"
 [[test]]
 name = "oracle"
 path = "tests/oracle/main.rs"
-
-[[test]]
-name = "dota_bugs"
-path = "tests/dota_bugs.rs"
-
-[[test]]
-name = "lead_refutations"
-path = "tests/lead_refutations.rs"
-
-[[test]]
-name = "new_red_dotaoss_bugs"
-path = "tests/new_red_dotaoss_bugs.rs"
-
-[[test]]
-name = "ruleparity_skills"
-path = "tests/ruleparity_skills.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs"
-path = "tests/known_red_dotaoss_bugs.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part2"
-path = "tests/known_red_dotaoss_bugs_part2.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part3"
-path = "tests/known_red_dotaoss_bugs_part3.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part4"
-path = "tests/known_red_dotaoss_bugs_part4.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part5"
-path = "tests/known_red_dotaoss_bugs_part5.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part6"
-path = "tests/known_red_dotaoss_bugs_part6.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part8"
-path = "tests/known_red_dotaoss_bugs_part8.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part9"
-path = "tests/known_red_dotaoss_bugs_part9.rs"
-
-[[test]]
-name = "known_red_dotaoss_bugs_part10"
-path = "tests/known_red_dotaoss_bugs_part10.rs"
 
 [lints]
 workspace = true

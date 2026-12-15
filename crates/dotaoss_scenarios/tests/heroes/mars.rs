@@ -652,3 +652,56 @@ fn mars_arena_of_blood_exact_center_takes_wall_spear_damage() {
         .by_ability(Ab::ARENA_OF_BLOOD)
         .assert_eq(0);
 }
+
+/// Dota 7.42a's Spear of Mars displaces the second hero hit without stunning that hero.
+/// `crates/dotaoss_server/src/game/systems/mars.rs:597` uses a push that stuns the secondary victim.
+/// Bug class: secondary knockback control.
+#[test]
+fn dotaoss_bug_spear_of_mars_secondary_knockback_does_not_stun() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [mars, _axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(9)
+            .learn(Ab::MARS_SPEAR, 4)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(220).passive(),
+        Seat::dire(HeroId::SVEN).east(390).passive(),
+    ])
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(500))
+        .until_damage_on(sven);
+    s.advance(66.ms());
+    s.observe(sven).stunned.assert_false();
+}
+
+/// Dota phases the first hero carried by Spear of Mars during the flight.
+/// Rule class is forced-movement collision.
+#[test]
+fn dotaoss_bug_spear_of_mars_phases_the_hero_it_carries() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [mars, axe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).learn(Ab::MARS_SPEAR, 1).passive(),
+        Seat::dire(HeroId::AXE).east(210).passive(),
+    ])
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(800))
+        .until_damage_on(axe);
+    s.advance(100.ms());
+    let carried = s.observe(axe);
+    carried.stunned.assert_true();
+    carried.phased.assert_true();
+}

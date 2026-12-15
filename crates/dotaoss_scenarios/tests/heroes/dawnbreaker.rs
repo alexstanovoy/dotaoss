@@ -506,3 +506,83 @@ fn dawnbreaker_solar_guardian_casts_around_self_without_ally() {
     s.observe(db).mana.assert_le(mana_before - 200);
     (hp_before - s.observe(axe).hp).assert_eq(91);
 }
+
+/// Dawnbreaker Starbreaker (no Shard) sets `disarmed=true, phased=true, silenced=false`
+/// in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [db, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_dawnbreaker"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("dawnbreaker_fire_wreath"), 4),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(250)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(db)
+        .cast_on(ab("dawnbreaker_fire_wreath"), arena_east(250));
+    s.advance(0.5.s());
+
+    let obs = s.observe(db);
+    obs.disarmed.assert_true();
+    obs.silenced.assert_false();
+    obs.phased.assert_true();
+}
+
+/// Dawnbreaker Solar Guardian airborne sets `debuff_immune, muted, silenced, stunned, phased`
+/// and leaves `invulnerable` and `invisible` clear in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_dawnbreaker_solar_guardian_airborne_flags() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [db, _ally, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_dawnbreaker"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("dawnbreaker_solar_guardian"), 3)
+            .disarmed(),
+        Seat::rad(hero("npc_dota_hero_sven"))
+            .east(600)
+            .level(18)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(900)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(db)
+        .cast_on(ab("dawnbreaker_solar_guardian"), arena_east(600));
+    s.advance(2.0.s());
+
+    let obs = s.observe(db);
+    obs.debuff_immune.assert_true();
+    obs.silenced.assert_true();
+    obs.muted.assert_true();
+    obs.stunned.assert_true();
+    obs.invisible.assert_false();
+}

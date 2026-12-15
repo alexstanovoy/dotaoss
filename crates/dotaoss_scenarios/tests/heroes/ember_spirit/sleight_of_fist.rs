@@ -274,3 +274,31 @@ fn sleight_of_fist_skips_unseen_and_mid_sleight_invisible_targets() {
         150..=260,
     ));
 }
+
+/// Dota disarms Ember Spirit during Sleight of Fist. The caster modifier in
+/// `crates/dotaoss_server/src/game/systems/ember_spirit.rs:198` leaves the disarm flag clear.
+#[test]
+fn dotaoss_bug_sleight_of_fist_disarms_ember() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [ember, _, _]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(7)
+            .learn(Ab::SLEIGHT_OF_FIST, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(170).passive(),
+        Seat::dire(HeroId::AXE).offset(255, 150).passive(),
+    ])
+    .build();
+    s.hero(ember)
+        .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(240))
+        .until_cast();
+    s.advance(66.ms());
+    s.observe(ember).invulnerable.assert_true();
+    s.observe(ember).disarmed.assert_true();
+}

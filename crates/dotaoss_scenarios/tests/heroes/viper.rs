@@ -447,3 +447,22 @@ fn viper_strike_is_reflected_by_lotus_orb() {
         .cast_on(Ab::VIPER_STRIKE, axe)
         .until_effect(viper, Ef::VIPER_STRIKE_SLOW);
 }
+
+/// Dota stuns and phases Viper during Nose Dive.
+#[test]
+fn dotaoss_bug_nose_dive_stuns_and_phases_viper_during_flight() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let landing = arena_east(560);
+    let (mut s, [viper]) =
+        TestServer::arena([Seat::rad(HeroId::VIPER).scepter().facing(landing).passive()]).build();
+    s.hero(viper).cast_on(Ab::NOSE_DIVE, landing).until_cast();
+    s.advance(100.ms());
+    s.observe(viper).stunned.assert_true();
+    s.observe(viper).phased.assert_true();
+}

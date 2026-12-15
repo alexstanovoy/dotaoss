@@ -65,6 +65,7 @@ class GateFlow(unittest.TestCase):
         for name in ("gate.sh", "precheck.sh", "stamp.sh", "steps.sh"):
             self.write(f"tools/{name}", (TOOLS / name).read_text(), executable=True)
         self.write("tools/test_groups.py", GROUPS)
+        self.write("tools/scenarios_layout.py", 'import os, sys\nsys.exit(int("FLOW_LAYOUT_FAILS" in os.environ))\n')
         self.write("tools/debug_assert_audit.py", 'import os, sys\nsys.exit(int("FLOW_DEBUG_ASSERT_FAILS" in os.environ))\n')
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
@@ -137,6 +138,11 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.refused("precheck", 1, "PRECHECK-FAIL debug-assert-audit", FLOW_DEBUG_ASSERT_FAILS="1")
         self.passes("precheck")
         self.refused("gate", 1, "GATE-FAIL debug-assert-audit", FLOW_DEBUG_ASSERT_FAILS="1")
+
+    def test_a_scenarios_layout_violation_stops_both_checks(self):
+        self.refused("precheck", 1, "PRECHECK-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
+        self.passes("precheck")
+        self.refused("gate", 1, "GATE-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
 
     def test_default_client_is_linted_and_tested_when_client_changes(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_client")

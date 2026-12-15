@@ -301,3 +301,12 @@ fn all_pick_timeout_autofill_is_deterministic_and_respects_constraints() {
         vec![(SlotId(0), HeroId::PUDGE), (SlotId(1), HeroId::PUDGE)]
     );
 }
+
+#[test]
+fn all_pick_timer_and_fallback_hero_base_hp() {
+    use dotaoss_core::HERO;
+    use dotaoss_core::rules;
+
+    assert_eq!(rules::PICK_SECS, 75);
+    assert_eq!((rules::HERO_HP, HERO.max_hp), (200, 200));
+}

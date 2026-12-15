@@ -449,3 +449,94 @@ fn meepo_divided_we_stand_r1_halves_item_damage_and_mana_but_not_armor_or_speed(
     s.advance(100.ms());
     s.observe(meepo).move_speed.assert_eq(fx(364));
 }
+
+#[test]
+fn skills_a_meepo_clones_death_kills_the_main_body() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [meepo, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(4)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.set_hp(clone, 100);
+    s.deal_damage(sven, clone, 1000, DamageKind::Pure);
+    s.observe(meepo).alive.assert_false();
+}
+
+#[test]
+fn skills_rules_meepo_clones_share_dagon_cooldown_with_the_main() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [meepo, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(4)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item("item_dagon")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.observe(clone).item("item_dagon").has.assert_true();
+    s.unit(clone).use_item_on("item_dagon", sven).until_cast();
+    s.advance(166.ms());
+    s.observe(clone)
+        .item("item_dagon")
+        .cooldown
+        .assert_gt(0.ms());
+    s.observe(meepo)
+        .item("item_dagon")
+        .cooldown
+        .assert_gt(0.ms());
+}
+
+/// Meepo Scepter Dig (`meepo_petrify`) sets `rooted` + `ethereal` and regenerates continuously
+/// in Dota 7.42a build 6997 (50% max HP over 4s = 12.5%/s; at t+1.5s from 500 HP, ~727/1340 HP).
+#[test]
+fn dotaoss_bug_meepo_dig_scepter_flags_and_heal_cadence() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [meepo, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_meepo"))
+            .at(ARENA_WEST)
+            .level(18)
+            .scepter()
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(meepo).set_vitals(Some(500), None);
+    s.advance(0.2.s());
+    s.hero(meepo).cast(ab("meepo_petrify"));
+    s.advance(1.5.s());
+
+    let obs = s.observe(meepo);
+    obs.stunned.assert_true();
+    obs.invulnerable.assert_true();
+    obs.rooted.assert_true();
+    obs.ethereal.assert_true();
+    obs.hp.assert_ge(705);
+}

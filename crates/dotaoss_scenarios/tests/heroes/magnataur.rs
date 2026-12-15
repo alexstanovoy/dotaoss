@@ -362,3 +362,27 @@ fn magnus_solid_core_reduces_enemy_concussive_grenade_knockback_by_half() {
     assert_eq!(dist(s.view(sven).pos, sven0), 475.0);
     assert_eq!(dist(s.view(magnus).pos, mag0), 237.5);
 }
+
+/// Dota damages the target before Horn Toss lands.
+#[test]
+fn dotaoss_bug_horn_toss_damages_the_airborne_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [magnus, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).scepter().passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(magnus).cast(Ab::HORN_TOSS).until_cast();
+    // This check falls inside the 600 ms toss.
+    s.advance(266.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe_damage_since(before, sven)
+        .by_ability(Ab::HORN_TOSS)
+        .assert_gt(0);
+}

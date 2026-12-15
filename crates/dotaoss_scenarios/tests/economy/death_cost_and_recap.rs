@@ -1,10 +1,12 @@
 //! Protocol-only E2E + view-contract + replay-parity tests for death cost, death time,
 //! gold split (reliable vs unreliable), item sell-price projection, and death recap.
 
+use dotaoss_core::item_def;
 use dotaoss_core::rules;
 use dotaoss_proto::{
     AbilityId, DamageKind, DeathRecap, HeroId, Inflictor, ItemId, RecapAttacker, UnitKind,
 };
+use dotaoss_testkit::SeatedBuilder;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
@@ -408,4 +410,145 @@ fn death_recap_records_lane_creep_killer_without_player() {
     ));
     assert!(recap.physical >= taken && taken > 0);
     assert_eq!(recap.total, recap.physical);
+}
+
+fn price_of(item: ItemId) -> i32 {
+    item_def(item).expect("item in catalog").cost
+}
+
+fn arena_sf_pair() -> [Seat; 2] {
+    [
+        Seat::rad(HeroId::SHADOW_FIEND).at(ARENA_WEST),
+        Seat::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
+    ]
+}
+
+fn pregame<const N: usize>(ticks: u32, seats: [Seat; N]) -> SeatedBuilder<N> {
+    TestServer::builder()
+        .no_creeps()
+        .rule(move |r| r.pregame_ticks = dotaoss_proto::Ticks::new(ticks))
+        .all_vision(true)
+        .seats(seats)
+}
+
+fn pregame_pair(pregame_ticks: u32, rad_gold: Option<i32>) -> (TestServer, [SeatHandle; 2]) {
+    let rad = match rad_gold {
+        Some(g) => Seat::rad(HeroId::SHADOW_FIEND).gold(g),
+        None => Seat::rad(HeroId::SHADOW_FIEND),
+    };
+    pregame(pregame_ticks, [rad, Seat::dire(HeroId::SHADOW_FIEND)]).build()
+}
+
+#[test]
+fn death_gold_loss_charges_nw_over_40_from_unreliable_only_including_items() {
+    use dotaoss_core::rules;
+    use dotaoss_proto::ItemId;
+
+    let blink = ItemId::BLINK_DAGGER;
+    let cost = price_of(blink);
+    let (mut s, [r, d]) = pregame_pair(900, Some(600 + cost));
+    s.hero(r).buy(blink);
+    assert!(s.player(r).gold() == 600 && s.view(r).has_item(blink));
+    s.hero(d).destroy(r);
+    assert_eq!(
+        s.player(r).gold(),
+        600 - (600 + cost) / rules::DEATH_GOLD_LOSS_SHARE
+    );
+
+    let (mut cs, [cr, cd]) = pregame_pair(900, Some(cost + 20));
+    cs.hero(cr).buy(blink);
+    assert_eq!(cs.player(cr).gold(), 20);
+    cs.hero(cd).destroy(cr);
+    assert_eq!(cs.player(cr).gold(), 0);
+}
+
+#[test]
+fn dead_hero_identity_cooldowns_and_fountain_respawn() {
+    use dotaoss_core::DEMO_ID;
+    use dotaoss_core::SHADOW_FIEND;
+    use dotaoss_core::fountain_landing_aim;
+    use dotaoss_core::map_of;
+    use dotaoss_core::rules;
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [r, d]) = TestServer::builder()
+        .map(DEMO_ID)
+        .no_creeps()
+        .with_fog()
+        .seats([
+            Seat::rad(HeroId::SHADOW_FIEND)
+                .level(7)
+                .learn(Ab::RAZE_NEAR, 2)
+                .gold(1000),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ])
+        .build();
+    s.hero(r).buy(ItemId::BOOTS);
+    let r_id = s.view(r).id;
+    s.hero(r)
+        .at(rules::DEMO_LANE_CORNERS[1])
+        .cast(Ab::RAZE_NEAR)
+        .until_cast();
+    s.expect_cooldown(r, Ab::RAZE_NEAR);
+
+    s.hero(r).suicide();
+    assert!(!s.is_alive(r) && s.try_view(r).is_none());
+    assert_eq!(s.player(r).unit, Some(r_id));
+    assert!(s.player(r).kit.is_some());
+    let d_of_r = s.view_of(d).seat_player(r).unwrap();
+    assert!(d_of_r.unit.is_none() && d_of_r.kit.is_none() && !d_of_r.respawn_left.is_zero());
+
+    s.wait_for_respawn(r, 35.s());
+    assert_eq!(s.view(r).id, r_id);
+    assert_eq!(
+        s.view(r).pos,
+        fountain_landing_aim(map_of(DEMO_ID), Team::Radiant)
+    );
+    assert_eq!(
+        (s.view(r).hp, s.view(r).mana),
+        (s.view(r).max_hp, s.view(r).max_mana)
+    );
+    assert_eq!(s.player(r).level, 7);
+    assert!(s.view(r).has_item(ItemId::BOOTS));
+    assert_eq!(
+        s.view(r).move_speed,
+        Fixed::from_int(SHADOW_FIEND.move_speed + 45)
+    );
+    assert!(s.view(r).ability_ready(Ab::RAZE_NEAR));
+}
+
+#[test]
+fn neutral_creep_kill_enforces_minimum_26s_respawn_timer() {
+    use dotaoss_proto::UnitKind as Uk;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::offset;
+
+    let (mut s, [r, d]) = TestServer::arena(arena_sf_pair()).with_spectator().build();
+    s.spawn_neutrals();
+    let home = s
+        .full_view()
+        .units()
+        .filter(|u| u.kind == Uk::CreepNeutral)
+        .min_by_key(|u| u.pos.distance_squared(ARENA_WEST))
+        .expect("a camp spawned")
+        .pos;
+    s.hero(r).at(offset(home, 80, 0)).set_pools(1, 0);
+    let neut = s.require_unit(r, |u| u.kind == Uk::CreepNeutral);
+    s.hero(r).attack(neut);
+    s.wait_death(r);
+    let r_wait = s.player(r).respawn_remaining();
+    assert_eq!(
+        r_wait,
+        s.view_of(d).seat_player(r).unwrap().respawn_remaining()
+    );
+    assert!(r_wait >= 25.s() && r_wait <= 26.1.s());
 }

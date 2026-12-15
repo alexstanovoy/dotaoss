@@ -1089,3 +1089,245 @@ fn lifestealer_scepter_infest_enemy_first_inside_attack_lands_on_entry() {
     s.observe(ls).has_effect(Ef::INFEST).assert_true();
     s.observe_damage_since(mark, foe).assert_gt(0);
 }
+
+/// Rank-one burst is 150; blood adds 30% of the consumed creep's 400 HP in total.
+/// Sven has 27% magic resistance. Reported damage is ceil(150*0.73) +
+/// 3*ceil(40*0.73) = 200. Capture host health before removing its Infest bonus.
+#[test]
+fn skills_dotaoss_bug_shard_infest_uses_the_hosts_health_before_exiting() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [naix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    let host = s.spawn_demo_neutral_at(naix, dotaoss_core::NeutralKind::Kobold, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(naix).cast_on(Ab::INFEST, host).until_cast();
+    s.unit(host).hold();
+    s.set_hp(host, 400);
+    s.observe(host).hp.assert_eq(400);
+    let before = s.checkpoint();
+    // Consume has no cast point, cost or cooldown the oracle could see it take: the order is
+    // checked in DotaOSS, and in Dota by the release that follows.
+    let _ = s.hero(naix).cast(Ab::CONSUME);
+    s.wait_status_end(naix, dotaoss_proto::StatusFlags::INVULNERABLE);
+    s.hero(naix).stop();
+    s.observe(sven).has_effect(Ef::INFEST_DOT).assert_true();
+    s.wait_effect_end(sven, Ef::INFEST_DOT);
+    s.observe_damage_since(before, sven)
+        .by_ability(Ab::INFEST)
+        .assert_eq(200);
+}
+
+/// Infest cannot select an invulnerable host, including an allied hero.
+#[test]
+fn skills_dotaoss_bug_infest_refuses_an_invulnerable_allied_host() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naix, ally]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    s.hero(naix).try_cast_on(Ab::INFEST, ally).allow_rejected();
+    s.advance(1.s());
+    s.observe(naix)
+        .ability(Ab::INFEST)
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn skills_infest_boosts_allied_movement_until_consume() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naix, ally]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(naix).cast_on(Ab::INFEST, ally).until_cast();
+    s.advance(166.ms());
+    s.observe(naix).invulnerable.assert_true();
+    s.observe(ally).move_speed.assert_eq(fixed!(373.75));
+    s.hero(naix).cast(Ab::CONSUME);
+    s.wait_status_end(naix, dotaoss_proto::StatusFlags::INVULNERABLE);
+    s.advance(166.ms());
+    s.observe(naix).invulnerable.assert_false();
+    s.observe(ally).move_speed.assert_eq(fixed!(325));
+}
+
+#[test]
+fn skills_extra_infest_survives_a_strong_buff_dispel() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naix, ally]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(naix).cast_on(Ab::INFEST, ally).until_cast();
+    s.dispel(naix, true, true);
+    s.observe(naix).invulnerable.assert_true();
+    s.observe(ally).move_speed.assert_eq(fixed!(373.75));
+}
+
+#[test]
+fn skills_rules_scepter_infest_uses_a_four_second_enemy_host() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(naix).cast_on(Ab::INFEST, sven).until_cast();
+    s.advance(166.ms());
+    s.observe(naix).invulnerable.assert_true();
+    s.observe(sven).disarmed.assert_false();
+    s.advance(5.s());
+    s.observe(naix).invulnerable.assert_false();
+}
+
+#[test]
+fn skills_edges_infest_refuses_an_enemy_hero_without_scepter() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [naix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(naix).try_cast_on(Ab::INFEST, sven).allow_rejected();
+    s.advance(1.s());
+    s.observe(naix).invulnerable.assert_false();
+    s.observe(naix)
+        .ability(Ab::INFEST)
+        .cooldown
+        .assert_eq(0.ms());
+}
+
+#[test]
+fn skills_edges_infest_releases_lifestealer_when_the_host_dies() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [naix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let host = s.spawn_demo_neutral_at(naix, dotaoss_core::NeutralKind::Kobold, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
+    s.hero(naix).cast_on(Ab::INFEST, host).until_cast();
+    s.observe(naix).invulnerable.assert_true();
+    s.deal_damage(sven, host, 1000, DamageKind::Pure);
+    s.advance(166.ms());
+    s.observe(host).alive.assert_false();
+    s.observe(naix).alive.assert_true();
+    s.observe(naix).invulnerable.assert_false();
+}
+
+/// Lifestealer Scepter Infest on an enemy hero must set `rooted` and `ethereal` on Lifestealer.
+///
+/// - Dota `7.42a`: While Infesting an enemy hero via Scepter, Lifestealer has `rooted=true`,
+///   `ethereal=true`, `invulnerable=true` (and deals higher attack/infest damage: Axe ~1589/1680).
+/// - `DotaOSS`: `stats.rs:4509` returns early after `banish_out_of_world`, omitting `rooted` and
+///   `ethereal` (and Axe ends at ~1622/1680).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/life_stealer.rs:475-485` and
+///   `crates/dotaoss_server/src/game/systems/stats.rs:4508-4511`.
+/// - Bug class: Hero ability ModFlags omission & early stats return.
+#[test]
+fn dotaoss_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [ls, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_life_stealer"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("life_stealer_infest"), 3)
+            .scepter()
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(350)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(ls).cast_on(ab("life_stealer_infest"), axe);
+    s.advance(1.5.s());
+
+    let obs = s.observe(ls);
+    obs.invulnerable.assert_true();
+    obs.rooted.assert_true();
+    obs.ethereal.assert_true();
+}

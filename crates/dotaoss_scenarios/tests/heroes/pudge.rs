@@ -1422,3 +1422,98 @@ fn pudge_dismember_sets_phased_while_pulling() {
     s.observe(axe).stunned.assert_true();
     s.observe(axe).phased.assert_true();
 }
+
+#[test]
+fn meat_hook_frees_pudge_once_it_latches() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [pudge, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(600).passive(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(600))
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(pudge).muted.assert_false();
+    s.observe(pudge).rooted.assert_false();
+}
+
+/// While the hook flies (65% of its flight, `self_stun_duration_percent`), Dota roots, mutes
+/// and disarms Pudge without stunning him. DotaOSS stuns and mutes him.
+#[test]
+fn dotaoss_bug_meat_hook_roots_pudge_in_flight_instead_of_stunning_him() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [pudge, _]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
+        Seat::dire(HeroId::SVEN).offset(0, 1500).passive(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(1300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(pudge).muted.assert_true();
+    s.observe(pudge).stunned.assert_false();
+    s.observe(pudge).rooted.assert_true();
+    s.observe(pudge).disarmed.assert_true();
+}
+
+/// Dota phases the hooked hero while it is dragged back. DotaOSS leaves it stunned only.
+#[test]
+fn dotaoss_bug_meat_hook_phases_its_dragged_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [pudge, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(800).passive(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(800))
+        .until_damage_on(sven);
+    s.advance(200.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
+/// The hooked hero comes back at hook speed (1600, 53 units a tick) from where it was
+/// caught. Dota leaves it at the latch point on the next tick; DotaOSS's first drag step jumps it
+/// 161 units, three ticks of hook travel at once.
+#[test]
+fn dotaoss_bug_meat_hook_drag_starts_without_a_jump() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [pudge, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(800).passive(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(800))
+        .until_damage_on(sven);
+    s.advance(33.ms());
+    s.observe(sven).pos.assert_eq(arena_east(800));
+}

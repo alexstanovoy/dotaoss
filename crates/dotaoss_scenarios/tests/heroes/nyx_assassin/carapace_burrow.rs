@@ -232,3 +232,77 @@ fn burrow_scepter_invis_40pct_dr_cast_range_25pct_cdr_carapace_aoe_unburrow_and_
     s.observe(nyx).has_effect(Ef::NYX_BURROW).assert_false();
     s.observe(nyx).invisible.assert_false();
 }
+
+/// Nyx Assassin Spiked Carapace reflects the damage the blow attempted, before Nyx's own resistance.
+///
+/// - Dota `7.42a`: When Lina (with Cloak) casts Lv3 Laguna Blade on Carapaced Nyx, Carapace
+///   reflects 140% of the 690 magical Laguna attempted, which Lina's 48.34% resistance takes to
+///   499 (Lina HP 920/1420).
+/// - `DotaOSS`: reflected 140% of the damage left after Nyx's own resistance, which Lina's
+///   resistance then mitigated a second time (Lina HP ~1087/1420).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/nyx_assassin.rs:257-266` and
+///   `crates/dotaoss_server/src/game/systems/hitting.rs:1941-1949`.
+/// - Bug class: Damage pipeline (post-mitigation reflection damage kind).
+#[test]
+fn dotaoss_bug_nyx_spiked_carapace_double_mitigates_reflected_damage() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [nyx, lina]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_nyx_assassin"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("nyx_assassin_spiked_carapace"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_lina"))
+            .east(350)
+            .level(18)
+            .learn(ab("lina_laguna_blade"), 3)
+            .item("item_cloak")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(nyx).cast(ab("nyx_assassin_spiked_carapace"));
+    s.advance(0.15.s());
+    s.hero(lina).cast_on(ab("lina_laguna_blade"), nyx);
+    s.advance(0.8.s());
+
+    let obs = s.observe(lina);
+    obs.stunned.assert_true();
+    obs.hp.assert_le(980);
+}
+
+/// Burrow triples Scarab Metabolism's movement speed bonus (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_burrow_triples_scarab_metabolism_movement_bonus() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [nyx, _]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(18)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(600).passive(),
+    ])
+    .build();
+    s.hero(nyx)
+        .cast(Ab::BURROW)
+        .until_effect(nyx, Ef::NYX_BURROW);
+    s.advance(166.ms());
+    s.observe(nyx).rooted.assert_true();
+    // Nyx has base speed 310 and gains 3 × (5 + 18) from Scarab Metabolism.
+    s.observe(nyx).move_speed.assert_eq(fixed!(379));
+}

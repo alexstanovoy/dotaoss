@@ -473,3 +473,30 @@ fn luna_lunar_blessing_is_global_only_at_night() {
     s.time_of_day(true);
     s.wait_effect(sven, Ef::LUNAR_BLESSING);
 }
+
+/// Dota 7.42a casts Eclipse and spends its mana while Lucent Beam is unlearned.
+/// `crates/dotaoss_server/src/game/systems/cast.rs:812` rejects the order on that skill check.
+/// Bug class is an extra ability prerequisite.
+#[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
+fn dotaoss_bug_eclipse_casts_without_lucent_beam() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [luna, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(18)
+            .learn(Ab::ECLIPSE, 3)
+            .mana(450)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(240).passive(),
+    ])
+    .build();
+    s.observe(luna).ability(Ab::LUCENT_BEAM).level.assert_eq(0);
+    s.hero(luna).try_cast(Ab::ECLIPSE).allow_rejected();
+    s.advance(1.s());
+    s.observe(luna).mana.assert_lt(300);
+}

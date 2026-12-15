@@ -424,3 +424,38 @@ fn morphling_waveform_width_is_the_hit_radius_from_the_path() {
         .by_ability(Ab::WAVEFORM)
         .assert_eq(219);
 }
+
+/// Morphling Waveform sets `invulnerable` and `phased` while traveling (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_morphling_waveform_missing_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [morph, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_morphling"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("morphling_waveform"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(900)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(morph)
+        .cast_on(ab("morphling_waveform"), arena_east(800));
+    s.advance(0.3.s());
+
+    let obs = s.observe(morph);
+    obs.invulnerable.assert_true();
+    obs.phased.assert_true();
+}

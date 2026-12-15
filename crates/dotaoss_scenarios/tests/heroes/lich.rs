@@ -644,3 +644,73 @@ fn lich_frost_shield_heals_ice_spire_pip() {
     s.advance(2.s());
     s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
 }
+
+/// [Track 2 / Run #1 C0079, C0157] Lich Sinister Gaze sets victim MS to ~90 and `silenced, muted, disarmed, phased` (NOT +200 MS / `stunned`).
+///
+/// - Dota `7.42a`: Sinister Gaze pulls victim at ~90 MS with `silenced, muted, disarmed, phased` and `stunned=false`.
+/// - `DotaOSS`: stashes pixel pull speed in `StatDelta.move_speed` (+200 MS boost -> 500+ MS!) and sets `STUNNED`.
+/// - Root cause: `crates/dotaoss_server/src/game/systems/lich.rs:292-298`.
+#[test]
+fn dotaoss_bug_lich_sinister_gaze_ms_and_status_flags() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lich, axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_lich"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("lich_sinister_gaze"), 4)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe")).east(350).level(18),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(lich).cast_on(ab("lich_sinister_gaze"), axe);
+    s.advance(0.6.s());
+
+    let obs = s.observe(axe);
+    obs.stunned.assert_false();
+    obs.silenced.assert_true();
+    obs.muted.assert_true();
+    obs.disarmed.assert_true();
+    obs.phased.assert_true();
+    obs.move_speed
+        // Rank four covers 50% of 350 in two seconds, truncated to whole speed.
+        .assert_eq(Fixed::from_int(87));
+}
+
+/// Dota 7.42a delays Chain Frost's next launch after the first impact. `DotaOSS` relaunches
+/// immediately from `crates/dotaoss_server/src/game/systems/lich.rs:640`.
+/// Bug class: tracking projectile bounce cadence.
+#[test]
+fn dotaoss_bug_chain_frost_waits_before_bouncing() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lich, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LICH)
+            .level(6)
+            .learn(Ab::CHAIN_FROST, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(240).level(15).passive(),
+        Seat::dire(HeroId::SVEN)
+            .offset(240, 100)
+            .level(15)
+            .passive(),
+    ])
+    .build();
+    let hp_before = s.observe(sven).hp;
+    s.hero(lich).cast_on(Ab::CHAIN_FROST, axe).until_hit_on(axe);
+    s.advance(200.ms());
+    (hp_before - s.observe(sven).hp).assert_eq(0);
+}

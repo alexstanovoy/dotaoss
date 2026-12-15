@@ -875,3 +875,27 @@ fn rattletrap_hookshot_latches_first_creep_in_path() {
     s.observe(foe).stunned.assert_false();
     s.observe_damage_since(mark, foe).assert_eq(0);
 }
+
+/// Dota moves Clockwerk forward throughout Jetpack. The modifier applied in
+/// `crates/dotaoss_server/src/game/systems/rattletrap.rs:393` leaves him parked if he has no move order.
+#[test]
+fn dotaoss_bug_jetpack_moves_forward_without_a_move_order() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [clockwerk]) =
+        TestServer::arena([Seat::rad(HeroId::RATTLETRAP).shard().passive()]).build();
+    s.hero(clockwerk).face_toward(arena_east(500));
+    s.hero(clockwerk).cast(Ab::JETPACK).until_cast();
+    s.advance(1.s());
+    s.observe(clockwerk).disarmed.assert_true();
+    s.observe(clockwerk)
+        .pos
+        .assert_outside(ARENA_WEST, fixed!(1));
+}

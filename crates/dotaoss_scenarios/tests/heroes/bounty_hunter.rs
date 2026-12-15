@@ -200,7 +200,7 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
     s.wait_effect(foe, Ef::SHADOW_BLADE_INVIS);
     s.advance(500.ms());
     // Track ends the invisibility of whoever it marks, as Dota 7.42a reports it on its own view
-    // (known_red_dotaoss_bugs_part3::dotaoss_bug_track_clears_invisible_status_during_windwalk).
+    // (heroes::bounty_hunter::dotaoss_bug_track_clears_invisible_status_during_windwalk).
     assert!(!s.view(foe).is_invisible());
     assert!(s.view_of(b).seat_hero(foe).is_some());
 
@@ -600,4 +600,87 @@ fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
         s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).mana_cost,
         Some(150)
     );
+}
+
+/// Dota 7.42a exposes a tracked hero as visible while Silver Edge's windwalk is active.
+/// `crates/dotaoss_server/src/game/project.rs:3601` reports raw concealment as invisibility even
+/// when Track supplies True Sight. Bug class: client-visible status projection.
+#[test]
+fn dotaoss_bug_track_clears_invisible_status_during_windwalk() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [bounty, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(18)
+            .learn(Ab::TRACK, 3)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(260)
+            .item("item_silver_edge")
+            .passive(),
+    ])
+    .build();
+    s.hero(bounty).cast_on(Ab::TRACK, pudge).until_cast();
+    s.hero(pudge).use_item("item_silver_edge").until_cast();
+    s.advance(700.ms());
+    s.observe(pudge)
+        .has_effect(Ef::SILVER_EDGE_INVIS)
+        .assert_true();
+    s.observe(pudge).invisible.assert_false();
+}
+
+/// Friendly Shadow refuses to target Bounty Hunter himself in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_friendly_shadow_refuses_its_caster() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [bounty]) = TestServer::arena([Seat::rad(HeroId::BOUNTY_HUNTER)
+        .learn(Ab::SHADOW_WALK, 1)
+        .shard()
+        .mana(200)
+        .passive()])
+    .build();
+    s.observe(bounty)
+        .ability(Ab::FRIENDLY_SHADOW)
+        .level
+        .assert_eq(1);
+    s.hero(bounty)
+        .try_cast_on(Ab::FRIENDLY_SHADOW, bounty)
+        .allow_rejected();
+    s.advance(800.ms());
+    s.observe(bounty).mana.assert_ge(200);
+}
+
+/// Friendly Shadow grants no invisibility in Dota 7.42a build 6997 while Shadow Walk is unlearned.
+#[test]
+fn dotaoss_bug_friendly_shadow_invisibility_requires_learned_shadow_walk() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [bounty, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER).shard().passive(),
+        Seat::rad(HeroId::AXE).east(160).passive(),
+    ])
+    .build();
+    s.observe(bounty)
+        .ability(Ab::SHADOW_WALK)
+        .level
+        .assert_eq(0);
+    s.hero(bounty)
+        .cast_on(Ab::FRIENDLY_SHADOW, axe)
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(axe).invisible.assert_false();
 }

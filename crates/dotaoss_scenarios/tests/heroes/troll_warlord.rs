@@ -455,3 +455,101 @@ fn troll_switch_stance_bonus_armor_applies_in_ranged_and_persists_under_break() 
     // Battle Stance is not breakable in Dota 7.42a: armor stays 7 under Break.
     s.observe(troll).armor.assert_eq(Fixed::from_int(7));
 }
+
+/// Refutes the DOTA_BUG pin that Dota 7.42a never phases Troll in Battle Trance: Dota phases him
+/// while an enemy is inside the trance's `range` 900 (here Axe at 300), as DotaOSS does. The pin's
+/// Axe stood 3500 away, where Dota rightly leaves Troll unphased (that half is the red test
+/// `skills_dotaoss_bug_battle_trance_does_not_phase_without_an_eligible_target`).
+#[test]
+fn battle_trance_phases_troll_while_an_enemy_is_in_range() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [troll, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::TROLL_WARLORD)
+            .level(7)
+            .learn(Ab::BATTLE_TRANCE, 1),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .passive()
+    .build();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(166.ms());
+    s.observe(troll).phased.assert_true();
+}
+
+/// Trance phases Troll only while it controls an eligible attack target.
+#[test]
+fn skills_dotaoss_bug_battle_trance_does_not_phase_without_an_eligible_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [troll, enemy]) = TestServer::arena([
+        Seat::rad(HeroId::TROLL_WARLORD)
+            .level(6)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(enemy).invulnerable(true);
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(166.ms());
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+    s.observe(troll).phased.assert_false();
+}
+
+#[test]
+fn skills_battle_trance_prevents_death_only_during_the_buff() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [troll, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TROLL_WARLORD)
+            .level(6)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.set_hp(troll, 100);
+    s.deal_damage(sven, troll, 1000, DamageKind::Pure);
+    s.observe(troll).alive.assert_true();
+    s.advance(8.s());
+    s.set_hp(troll, 100);
+    s.deal_damage(sven, troll, 1000, DamageKind::Pure);
+    s.observe(troll).alive.assert_false();
+}
+
+#[test]
+fn skills_extra_battle_trance_survives_a_strong_buff_dispel() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [troll, _]) = TestServer::arena([
+        Seat::rad(HeroId::TROLL_WARLORD)
+            .level(6)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.dispel(troll, true, true);
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+}

@@ -813,3 +813,31 @@ fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invi
     };
     assert_eq!(run_turn(1), run_turn(-1));
 }
+
+#[test]
+fn default_maps_spawn_expected_lane_wave_counts() {
+    use dotaoss_core::DEMO_ID;
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_core::wave_plan;
+    use dotaoss_proto::RulePreset;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::TestServer;
+
+    let plan = wave_plan(1);
+    let per_side = (plan.melee + plan.ranged + plan.siege) as usize;
+    for (map_id, lane_count) in [(DOTA_ID, 3usize), (DEMO_ID, 1usize)] {
+        let (mut s, [r, _]) = TestServer::builder()
+            .map(map_id)
+            .preset(RulePreset::Default)
+            .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(30))
+            .all_vision(true)
+            .seats(sf_pair())
+            .build();
+        s.wait_for_wave(r, Team::Radiant, 10.s());
+        assert_eq!(
+            s.lane_creeps(r, Team::Radiant).len() + s.lane_creeps(r, Team::Dire).len(),
+            2 * lane_count * per_side
+        );
+    }
+}

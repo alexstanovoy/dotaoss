@@ -341,3 +341,28 @@ fn flamebreak_knockback_does_not_interrupt_channeling() {
         .has_effect(Ef::BANE_FIENDS_GRIP)
         .assert_true();
 }
+
+/// Dota leaves the victim's stunned flag clear during Flamebreak's knockback.
+/// Rule class is forced-movement control.
+#[test]
+fn dotaoss_bug_flamebreak_knockback_does_not_stun() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [batrider, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .learn(Ab::FLAMEBREAK, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(220).passive(),
+    ])
+    .build();
+    s.hero(batrider)
+        .cast_on(Ab::FLAMEBREAK, arena_east(185))
+        .until_damage_on(axe);
+    s.advance(100.ms());
+    s.observe(axe).stunned.assert_false();
+}

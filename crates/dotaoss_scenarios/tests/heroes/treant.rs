@@ -1132,3 +1132,36 @@ fn treant_natures_grasp_ticks_every_quarter_second() {
         .by_ability(Ab::NATURES_GRASP)
         .assert_eq(45);
 }
+
+/// Nature's Grasp on bare ground does not count as a nearby tree for Nature's Guise.
+/// Treant keeps his data-defined 280 movement speed while standing on those vines
+/// (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [treant, _]) = TestServer::arena([
+        Seat::rad(HeroId::TREANT)
+            .learn(Ab::NATURES_GRASP, 1)
+            .at(Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(Vec2::from_ints(11248, 13948))
+            .passive(),
+    ])
+    .build();
+    // Exact integer base move speed from hero data (280, no percentage modifiers).
+    s.observe(treant).move_speed.assert_eq(fixed!(280));
+    s.hero(treant)
+        .cast_on(Ab::NATURES_GRASP, Vec2::from_ints(12048, 14948))
+        .until_cast();
+    s.observe(treant).mana.assert_lt(279);
+    s.advance(1.s());
+    s.observe(treant).move_speed.assert_eq(fixed!(280));
+}

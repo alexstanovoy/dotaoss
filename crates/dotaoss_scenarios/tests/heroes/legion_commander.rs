@@ -581,3 +581,78 @@ fn overwhelming_odds_slows_its_victims_to_the_least_move_speed() {
     s.hero(lc).cast(Ab::OVERWHELMING_ODDS).until_damage_on(axe);
     s.observe(axe).move_speed.assert_eq(Fixed::from_int(100));
 }
+
+#[test]
+fn skills_duel_mutes_both_and_taunts_only_the_challenged_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [legion, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(6)
+            .learn(Ab::DUEL, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(legion).cast_on(Ab::DUEL, sven).until_cast();
+    s.advance(166.ms());
+    s.observe(legion).muted.assert_true();
+    s.observe(sven).muted.assert_true();
+    s.observe(legion).silenced.assert_false();
+    s.observe(sven).silenced.assert_true();
+    s.observe(sven).taunted.assert_true();
+    s.observe(legion).taunted.assert_false();
+}
+
+#[test]
+fn duel_victory_and_scepter_synthesis_persist_through_death_and_aegis() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId;
+    use dotaoss_testkit::ARENA_EAST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [lc, cm]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(6)
+            .learn(Ab::DUEL, 1),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN).east(120).level(1),
+    ])
+    .fixed_respawn(1.s())
+    .build();
+    s.hero(cm).set_pools(1, 0);
+    s.hero(lc)
+        .cast_on(Ab::DUEL, cm)
+        .until_effect(lc, Ef::DUEL_DAMAGE_BOOST);
+
+    s.hero(lc).item(ItemId::AEGIS);
+    s.hero(cm).respawn();
+    s.hero(cm).destroy(lc);
+    s.wait_until(8.s(), "Aegis reincarnates LC", |s| s.is_alive(lc));
+    s.expect_effect(lc, Ef::DUEL_DAMAGE_BOOST);
+
+    s.hero(cm).destroy(lc);
+    s.wait_for_respawn(lc, 3.s());
+    s.expect_effect(lc, Ef::DUEL_DAMAGE_BOOST);
+
+    let (mut sa, [alc, axe, dire]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST).item("item_ultimate_scepter"),
+        Seat::rad(HeroId::AXE).east(120),
+        Seat::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
+    ])
+    .fixed_respawn(1.s())
+    .build();
+    sa.hero(alc)
+        .use_item_on("item_ultimate_scepter", axe)
+        .until_effect(alc, Ef::ALCHEMIST_SCEPTER_SYNTH);
+    sa.hero(dire).destroy(alc);
+    sa.wait_for_respawn(alc, 3.s());
+    sa.expect_effect(alc, Ef::ALCHEMIST_SCEPTER_SYNTH);
+}

@@ -655,3 +655,48 @@ fn scan_detects_spirit_bear_and_spirit_bear_breaks_smoke() {
     s.unit(bear).at(offset(ARENA_WEST, 500, 0));
     s.wait_effect_end(axe, Ef::RUNE_DISGUISE);
 }
+
+#[test]
+fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
+    use dotaoss_client::IssuedOrder;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::MapId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::RejectReason;
+    use dotaoss_proto::Team;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [rad]) = TestServer::builder()
+        .map(MapId(1))
+        .no_creeps()
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
+        .seats([Seat::rad(HeroId::SHADOW_FIEND)])
+        .build();
+    let rad_charges = |s: &TestServer| {
+        s.view_of(rad)
+            .glyphs
+            .iter()
+            .find(|g| g.team == Team::Radiant)
+            .unwrap()
+            .charges
+    };
+    s.wait_until(550.s(), "2 Glyph charges", |s| rad_charges(s) == Some(2));
+
+    let glyph = IssuedOrder::hero(Order::Glyph);
+    assert_eq!(
+        s.step_seat_orders_raw(&[(rad, glyph), (rad, glyph)])[0],
+        [RejectReason::OnCooldown]
+    );
+    assert_eq!(rad_charges(&s), Some(1));
+
+    s.advance(6.5.s());
+    assert_eq!(
+        s.step_seat_orders_raw(&[(rad, glyph)])[0],
+        [RejectReason::OnCooldown]
+    );
+    s.advance(0.6.s());
+    assert!(s.step_seat_orders_raw(&[(rad, glyph)])[0].is_empty());
+    assert_eq!(rad_charges(&s), Some(0));
+}

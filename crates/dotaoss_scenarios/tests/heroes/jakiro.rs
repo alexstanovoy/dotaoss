@@ -364,3 +364,30 @@ fn jakiro_double_trouble_continues_firing_second_attack_while_broken() {
     s.expect_status(jak, StatusFlags::BROKEN);
     assert_eq!(hits, 2);
 }
+
+/// Dota starts Liquid Ice's cooldown when the empowered attack is released.
+/// `crates/dotaoss_server/src/game/systems/jakiro.rs:187` spends it at the order's execution.
+#[test]
+fn dotaoss_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [jakiro, sven]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(18)
+            .learn(Ab::LIQUID_FIRE, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.observe(jakiro).ability(Ab::LIQUID_ICE).level.assert_eq(4);
+    s.hero(jakiro).cast_on(Ab::LIQUID_ICE, sven);
+    s.advance(366.ms());
+    s.observe(jakiro)
+        .ability(Ab::LIQUID_ICE)
+        .cooldown
+        .assert_eq(0.ms());
+}

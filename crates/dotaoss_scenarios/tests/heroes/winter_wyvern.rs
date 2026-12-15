@@ -519,3 +519,55 @@ fn winter_wyvern_edda_and_witch_doctor_grisgris_do_not_occupy_main_inventory_slo
     assert!(!s.view(ww).bag_item_ids().contains(&Item::ELDWURMS_EDDA));
     assert!(!s.view(wd).bag_item_ids().contains(&Item::GRISGRIS));
 }
+
+/// Known Dota 7.42a bug: Eldwurm's Edda erroneously includes bonus item Intelligence in Dota 7.42a.
+/// `DotaOSS` enforces the intended Patch 7.41 rule: scales from base Intelligence only.
+#[test]
+fn dota_bug_eldwurms_edda_scales_base_int_only() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemSlot;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::Target;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let run = |with_staffs: bool| -> (Fixed, Fixed) {
+        let (mut s, [ww, _axe]) = TestServer::arena([
+            Seat::rad(HeroId::WINTER_WYVERN).learn(Ab::ARCTIC_BURN, 1),
+            Seat::dire(HeroId::AXE).east(1200),
+        ])
+        .at_game_time(605)
+        .expect_dota_bug(
+            "dota-742a-eldwurms-edda-base-int",
+            "Eldwurm's Edda scales from base Intelligence only, not item Intelligence (Dota 7.42a includes item Int)",
+        )
+        .build();
+        let base_int = s.view(ww).attributes.intelligence;
+        if with_staffs {
+            s.hero(ww)
+                .item("item_mystic_staff")
+                .item("item_mystic_staff");
+        }
+        s.hero(ww).consume_edda(Ab::ARCTIC_BURN);
+        s.observe(ww).has_effect(Ef::ELDWURMS_EDDA).assert_true();
+        if with_staffs {
+            for idx in 0..2u8 {
+                s.hero(ww).order(Order::Put {
+                    slot: ItemSlot(idx),
+                    target: Target::None,
+                });
+            }
+            s.advance(100.ms());
+        }
+        (base_int, s.view(ww).attributes.intelligence)
+    };
+    let (base_int, int_naked) = run(false);
+    let (_, int_staffs) = run(true);
+    let expected_bonus = Fixed::from_int((base_int * Fixed::from_ratio(25, 100)).to_int());
+    assert_eq!(int_naked, base_int + expected_bonus);
+    assert_eq!(int_staffs, int_naked);
+}

@@ -415,3 +415,27 @@ fn kotl_will_o_wisp_beacon_destroyed_in_eight_hero_attacks_and_ends_hypnosis() {
         .has_effect(Ef::WILL_O_WISP)
         .assert_false();
 }
+
+/// Will-O-Wisp lowers the pulled target's movement speed to 60 (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [keeper, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).scepter().passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(keeper)
+        .cast_on(Ab::WILL_O_WISP, arena_east(145))
+        .until_effect(foe, Ef::WILL_O_WISP);
+    s.advance(100.ms());
+    s.observe(foe).move_speed.assert_eq(fixed!(60));
+}

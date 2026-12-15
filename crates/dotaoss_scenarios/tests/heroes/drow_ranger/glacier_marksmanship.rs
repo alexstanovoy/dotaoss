@@ -272,3 +272,51 @@ fn marksmanship_disable_range_illusion_exemption_break_and_true_strike() {
         .level
         .assert_eq(1);
 }
+
+/// The caster phases on Glacier's hill. The hilltop modifier omits phasing
+/// at `crates/dotaoss_server/src/game/systems/drow_ranger.rs:626`.
+#[test]
+fn dotaoss_bug_glacier_phases_drow_on_the_hill() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [drow, _]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).shard().passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    s.hero(drow).cast(Ab::GLACIER).until_cast();
+    s.advance(166.ms());
+    s.observe(drow).phased.assert_true();
+}
+
+/// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
+/// cooldown after it; DotaOSS casts Glacier on the order.
+#[test]
+fn dotaoss_bug_glacier_waits_for_its_cast_point() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [drow, _]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).shard().passive(),
+        Seat::dire(HeroId::SVEN).east(900).passive(),
+    ])
+    .build();
+    s.hero(drow).try_cast(Ab::GLACIER).expect_accepted();
+    s.advance(33.ms());
+    s.observe(drow)
+        .ability(Ab::GLACIER)
+        .cooldown
+        .assert_eq(0.ms());
+    s.advance(200.ms());
+    s.observe(drow)
+        .ability(Ab::GLACIER)
+        .cooldown
+        .assert_gt(0.ms());
+}

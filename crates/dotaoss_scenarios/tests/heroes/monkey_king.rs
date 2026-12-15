@@ -877,3 +877,64 @@ fn monkey_king_boundless_strike_spends_single_jingu_charge() {
         .count();
     assert_eq!(remaining_charges, 3);
 }
+
+/// Wukong's Command soldiers travel out to the ring before attacking in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_wukongs_command_soldiers_do_not_attack_immediately() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [monkey, beast]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(19)
+            .learn(Ab::WUKONGS_COMMAND, 1)
+            .passive(),
+        Seat::dire(HeroId::PRIMAL_BEAST)
+            .east(240)
+            .level(11)
+            .passive(),
+    ])
+    .build();
+    let hp_before = s.observe(beast).hp;
+    s.hero(monkey)
+        .cast_on(Ab::WUKONGS_COMMAND, arena_east(240))
+        .until_cast();
+    s.advance(500.ms());
+    (hp_before - s.observe(beast).hp).assert_eq(0);
+}
+
+/// Tree Dance phases and disarms Monkey King while he perches in Dota 7.42a build 6997.
+#[test]
+fn dotaoss_bug_tree_dance_disarms_monkey_king_on_the_perch() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let origin = ARENA_WEST;
+    let tree = origin + Vec2::from_ints(145, 0);
+    let (mut s, [monkey_king, _]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .at(origin)
+            .learn(Ab::TREE_DANCE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(origin + Vec2::from_ints(350, 0))
+            .passive(),
+    ])
+    .build();
+    s.plant_tree(monkey_king, tree);
+    s.hero(monkey_king)
+        .cast_on(Ab::TREE_DANCE, tree)
+        .until_cast();
+    s.advance(333.ms());
+    s.observe(monkey_king).phased.assert_true();
+    s.observe(monkey_king).disarmed.assert_true();
+}

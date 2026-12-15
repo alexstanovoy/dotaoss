@@ -677,3 +677,66 @@ fn client_order_legality_does_not_certify_legal_when_server_rejects_ally_cast_in
     res.expect_rejected(RejectReason::WrongTargetKind);
     assert_ne!(verdict, Verdict::Legal);
 }
+
+#[test]
+fn ringmaster_souvenir_client_legality_matches_server_rejection_while_muted() {
+    use dotaoss_core::admission::Verdict;
+    use dotaoss_proto::AbilityId;
+    use dotaoss_proto::AbilitySlot;
+    use dotaoss_proto::EffectId;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Order;
+    use dotaoss_proto::RejectReason;
+    use dotaoss_proto::Target;
+    use dotaoss_scenarios::helpers::arena_all;
+    use dotaoss_testkit::ARENA_WEST as ARENA;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::arena_east as east;
+
+    let (mut s, [ringmaster, disruptor, lina]) = arena_all([
+        Seat::rad(HeroId::RINGMASTER).at(ARENA),
+        Seat::dire(HeroId::DISRUPTOR)
+            .at(east(200))
+            .level(6)
+            .learn(AbilityId::STATIC_STORM, 1)
+            .item("item_ultimate_scepter"),
+        Seat::dire(HeroId::LINA).at(east(160)),
+    ]);
+    let is_souvenir = |id| {
+        matches!(
+            id,
+            AbilityId::FUNHOUSE_MIRROR
+                | AbilityId::STRONGMAN_TONIC
+                | AbilityId::WHOOPEE_CUSHION
+                | AbilityId::SUMMON_UNICYCLE
+        )
+    };
+    s.hero(lina).suicide();
+    s.wait_until(1.s(), "Ringmaster gets Souvenir", |s| {
+        s.view(ringmaster)
+            .abilities
+            .iter()
+            .any(|a| is_souvenir(a.id))
+    });
+    let (slot, souvenir) = s
+        .view(ringmaster)
+        .abilities
+        .iter()
+        .enumerate()
+        .find_map(|(i, a)| is_souvenir(a.id).then_some((AbilitySlot(i as u8), a.id)))
+        .unwrap();
+
+    s.hero(disruptor)
+        .cast_on(AbilityId::STATIC_STORM, ARENA)
+        .until_effect(ringmaster, EffectId::STATIC_STORM);
+    let target = match souvenir {
+        AbilityId::STRONGMAN_TONIC => Target::Unit(s.view(ringmaster).id),
+        _ => Target::None,
+    };
+    let (verdict, outcome) = s
+        .hero(ringmaster)
+        .try_order_with_parity(Order::Cast { slot, target });
+    assert_eq!(verdict, Verdict::Illegal(RejectReason::Disabled));
+    outcome.expect_rejected(RejectReason::Disabled);
+}

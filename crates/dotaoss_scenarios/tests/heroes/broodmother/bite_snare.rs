@@ -441,3 +441,40 @@ fn broodmother_sticky_snare_count_cap_evicts_oldest_and_invis_enemy_is_rooted() 
     s.wait_for_status(foe, StatusFlags::ROOTED, 1.5.s());
     s.observe(foe).rooted.assert_true();
 }
+
+/// Dota places Sticky Snare on bare ground. The placement check in
+/// `crates/dotaoss_server/src/game/systems/broodmother.rs:217` requires a web.
+#[test]
+fn dotaoss_bug_sticky_snare_can_be_placed_without_a_web() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let origin = ARENA_WEST;
+    let (mut s, [broodmother, _]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .at(origin)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(origin + Vec2::from_ints(145, 0))
+            .passive(),
+    ])
+    .build();
+    s.hero(broodmother)
+        .try_cast_vector(
+            Ab::STICKY_SNARE,
+            origin + Vec2::from_ints(145, 0),
+            origin + Vec2::from_ints(410, 0),
+        )
+        .allow_rejected();
+    s.advance(600.ms());
+    s.observe(broodmother)
+        .ability(Ab::STICKY_SNARE)
+        .charges
+        .assert_eq(1);
+}

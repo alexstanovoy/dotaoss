@@ -629,3 +629,164 @@ fn withering_mist_cuts_a_heal_by_its_cut_at_the_wearers_missing_health() {
         -heal,
     ));
 }
+
+#[test]
+fn skills_borrowed_time_strong_dispels_a_stun_and_expires() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [abaddon, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(6)
+            .learn(Ab::BORROWED_TIME, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(abaddon).stun(abaddon, 3.s());
+    s.hero(abaddon).cast(Ab::BORROWED_TIME).until_cast();
+    s.observe(abaddon).stunned.assert_false();
+    s.observe(abaddon)
+        .has_effect(Ef::BORROWED_TIME)
+        .assert_true();
+    s.advance(5.s());
+    s.observe(abaddon)
+        .has_effect(Ef::BORROWED_TIME)
+        .assert_false();
+}
+
+#[test]
+fn skills_extra_borrowed_time_survives_a_strong_buff_dispel() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::EffectId as Ef;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [abaddon, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(6)
+            .learn(Ab::BORROWED_TIME, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.hero(abaddon).cast(Ab::BORROWED_TIME).until_cast();
+    s.dispel(abaddon, true, true);
+    s.observe(abaddon)
+        .has_effect(Ef::BORROWED_TIME)
+        .assert_true();
+}
+
+/// [Track 1 / Hunter #1] Abaddon Borrowed Time passive auto-trigger takes the triggering hit first.
+///
+/// - Dota `7.42a`: when a single non-lethal hit lowers Abaddon from 500 HP below the 400 HP
+///   threshold, the triggering damage lands first (~37 HP) and then Borrowed Time activates.
+/// - `DotaOSS`: negates and converts the triggering hit itself into healing (500 -> ~981 HP).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/hitting.rs:2145-2156` (`defer_health_loss`).
+#[test]
+fn dotaoss_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [abaddon, lina]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_abaddon"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("abaddon_borrowed_time"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_lina"))
+            .east(350)
+            .level(18)
+            .learn(ab("lina_laguna_blade"), 3)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(abaddon).set_vitals(Some(500), None);
+    s.advance(0.2.s());
+    s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
+    s.advance(1.0.s());
+
+    s.observe(abaddon).alive.assert_true();
+    s.observe(abaddon).disarmed.assert_false();
+    // 690 magical at 25% + (19 + 17 × 2) / 800 resistance. Regen is
+    // (1 + 65.2 × 0.1)/s over the setup and cast. Bound whole HP at both ends.
+    s.observe(abaddon)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "690 magical damage and setup/cast regen",
+            37..=38,
+        ));
+}
+
+/// [Track 1 / Hunter #8] Abaddon Borrowed Time active heal uses pre-mitigation damage.
+///
+/// - Dota `7.42a`: Borrowed Time heals for pre-armor / pre-MR incoming damage (300 Physical vs
+///   ~27 armor heals ~+300 HP; 690 Magical heals ~+690 HP).
+/// - `DotaOSS`: heals post-mitigation `loss.raw` (+115 HP Physical, +473 HP Magical).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/hitting.rs:2152-2155` (`defer_health_loss`).
+#[test]
+fn dotaoss_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [abaddon, lina, slardar]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_abaddon"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("abaddon_borrowed_time"), 3)
+            .item("item_platemail")
+            .item("item_platemail")
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_lina"))
+            .east(350)
+            .level(18)
+            .learn(ab("lina_laguna_blade"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_slardar"))
+            .east(150)
+            .level(18)
+            .learn(ab("slardar_slithereen_crush"), 4)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(abaddon).set_vitals(Some(300), None);
+    s.advance(0.2.s());
+    s.hero(abaddon).cast(ab("abaddon_borrowed_time"));
+    s.advance(0.2.s());
+    s.hero(slardar).cast(ab("slardar_slithereen_crush"));
+    s.advance(0.6.s());
+    // 300 initial + 300 Crush + (1 + 65.2 × 0.1) regen/s over 33–34 ticks.
+    s.observe(abaddon)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "300 initial + 300 Crush + 33-34 ticks regen",
+            608..=609,
+        ));
+
+    s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
+    s.advance(0.9.s());
+    // Add 690 Laguna and another 28 ticks of regen, with whole-HP truncation.
+    s.observe(abaddon)
+        .hp
+        .assert_in(dotaoss_testkit::Interval::data(
+            "690 Laguna + 28 ticks regen",
+            1305..=1306,
+        ));
+}

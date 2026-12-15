@@ -1,4 +1,5 @@
 //! Vision, Fog of War, wards, True Sight, and fog/disguise privacy.
 
-mod vision;
+mod fog_and_sight;
+mod privacy_and_redaction;
 mod wards_and_true_sight;

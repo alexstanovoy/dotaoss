@@ -1330,3 +1330,28 @@ fn tp_scroll_is_spent_when_a_cancelled_channel_ends() {
         before - 1
     );
 }
+
+/// Dota subtracts Raindrop's block before magic resistance. The inventory block at
+/// `crates/dotaoss_server/src/game/systems/hitting.rs:3823` subtracts it from mitigated damage.
+#[test]
+fn dotaoss_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
+    use dotaoss_proto::DamageKind;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(18)
+            .item("item_infused_raindrop")
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(145).passive(),
+    ])
+    .build();
+    let before = s.checkpoint();
+    s.hero(foe).hit(axe, 400, DamageKind::Magical);
+    s.advance(33.ms());
+    // The damage event rounds (400 - 120) × (1 - 0.3065) up to 195.
+    s.observe_damage_since(before, axe).assert_eq(195);
+}

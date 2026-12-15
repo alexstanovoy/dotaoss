@@ -312,3 +312,44 @@ fn phantasm_recast_replaces_previous_illusions() {
     s.advance(0.7.s());
     s.observe(ill0).alive.assert_false();
 }
+
+/// Chaos Knight Phantasm split invulnerability must set `stunned` and `disarmed`.
+///
+/// - Dota `7.42a`: During Phantasm's split invulnerability, Chaos Knight has `stunned=true,
+///   disarmed=true, invulnerable=true`.
+/// - `DotaOSS`: `PHANTASM_INVULN` omits `stunned` and `disarmed` (and returns early after
+///   `banish_out_of_world` in `stats.rs:4509`).
+/// - Root cause: `crates/dotaoss_server/src/game/systems/chaos_knight.rs:614` and
+///   `crates/dotaoss_server/src/game/systems/stats.rs:4508-4511`.
+/// - Bug class: Hero ability ModFlags omission & early stats return.
+#[test]
+fn dotaoss_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [ck, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_chaos_knight"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("chaos_knight_phantasm"), 3),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(ck).cast(ab("chaos_knight_phantasm"));
+    s.advance(0.55.s());
+
+    let obs = s.observe(ck);
+    obs.invulnerable.assert_true();
+    obs.stunned.assert_true();
+    obs.disarmed.assert_true();
+}

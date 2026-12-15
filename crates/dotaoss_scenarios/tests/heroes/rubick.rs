@@ -1015,3 +1015,102 @@ fn rubick_telekinesis_sets_stunned_and_phased() {
     s.observe(axe).stunned.assert_true();
     s.observe(axe).phased.assert_true();
 }
+
+#[test]
+fn skills_spell_steal_grants_the_last_cast_basic_at_the_donors_rank() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [rubick, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(6)
+            .learn(Ab::SPELL_STEAL, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .learn(Ab::WARCRY, 1)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(sven).cast(Ab::WARCRY).until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+    s.advance(500.ms());
+    s.observe(rubick).ability(Ab::WARCRY).level.assert_eq(1);
+}
+
+#[test]
+fn skills_extra_spell_steal_keeps_two_spells_only_with_scepter() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    for has_scepter in [false, true] {
+        let rubick_seat = Seat::rad(HeroId::RUBICK)
+            .level(6)
+            .learn(Ab::SPELL_STEAL, 1)
+            .passive();
+        let rubick_seat = if has_scepter {
+            rubick_seat.scepter()
+        } else {
+            rubick_seat
+        };
+        let (mut s, [rubick, sven, victim]) = TestServer::arena([
+            rubick_seat,
+            Seat::dire(HeroId::SVEN)
+                .level(2)
+                .learn(Ab::WARCRY, 1)
+                .learn(Ab::STORM_BOLT, 1)
+                .east(300)
+                .passive(),
+            Seat::rad(HeroId::SVEN).east(600).passive(),
+        ])
+        .build();
+        s.hero(sven).cast(Ab::WARCRY).until_cast();
+        s.hero(rubick).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+        s.advance(500.ms());
+        s.observe(rubick).ability(Ab::WARCRY).level.assert_eq(1);
+        s.hero(rubick).refresh();
+        s.hero(sven).cast_on(Ab::STORM_BOLT, victim).until_cast();
+        s.hero(rubick).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+        s.advance(500.ms());
+        s.observe(rubick).ability(Ab::STORM_BOLT).level.assert_eq(1);
+        s.observe(rubick)
+            .ability(Ab::WARCRY)
+            .level
+            .assert_eq(u8::from(has_scepter));
+    }
+}
+
+#[test]
+fn skills_edges_spell_steal_loses_the_stolen_spell_on_death() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [rubick, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(6)
+            .learn(Ab::SPELL_STEAL, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .learn(Ab::WARCRY, 1)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(sven).cast(Ab::WARCRY).until_cast();
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+    s.advance(1.s());
+    s.observe(rubick).ability(Ab::WARCRY).level.assert_eq(1);
+    s.hero(rubick).suicide();
+    s.advance(166.ms());
+    s.observe(rubick).alive.assert_false();
+    s.observe(rubick).ability(Ab::WARCRY).level.assert_eq(0);
+}

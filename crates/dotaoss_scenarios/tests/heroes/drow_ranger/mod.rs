@@ -222,3 +222,30 @@ fn precision_aura_ally_share_uses_fractional_drow_agility() {
         "Sniper (27 + 50% * 28% * 71.6) AGI / 6",
     );
 }
+
+/// Precision Aura at level one gives Drow (10 + 1)% of her 24 agility: 26.64. Dota 7.42a reports
+/// 26.64 (GetAgility); DotaOSS truncates the bonus to whole points (26).
+#[test]
+fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (s, [drow]) = TestServer::builder()
+        .arena_defaults()
+        .day()
+        .seats([Seat::rad(HeroId::DROW_RANGER)])
+        .build();
+    // Dota shows it in her armor too: 26.64 agility / 6 = 4.44 (DotaOSS: 26 / 6 = 4.333).
+    s.observe(drow)
+        .armor
+        .assert_ratio(2664, 600, "26.64 agility / 6");
+    // One Q16.16 division can drop less than one low bit from the exact 26.64.
+    let value = i64::from(s.view(drow).attributes.agility.raw) * 100;
+    let exact = i64::from(Fixed::ONE.raw) * 2664;
+    assert!(
+        (exact - 100..=exact).contains(&value),
+        "agility × 100 in fixed-point units was {value}"
+    );
+}

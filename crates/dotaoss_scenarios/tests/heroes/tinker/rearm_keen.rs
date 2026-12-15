@@ -168,3 +168,72 @@ fn keen_conveyance_l20l_channel_global_under_warp_flare_and_root_disable() {
         ),
     );
 }
+
+#[test]
+fn skills_rearm_refreshes_laser_but_keeps_blink_on_cooldown() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::ItemId as Item;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [tinker, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(6)
+            .learn(Ab::LASER, 1)
+            .learn(Ab::REARM, 1)
+            .item(Item::BLINK_DAGGER)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(tinker).cast_on(Ab::LASER, sven).until_cast();
+    s.hero(tinker)
+        .use_item_on(Item::BLINK_DAGGER, arena_east(-200))
+        .until_cast();
+    s.hero(tinker).cast(Ab::REARM).until_cast();
+    s.advance(3.s());
+    s.observe(tinker)
+        .ability(Ab::LASER)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(tinker)
+        .item(Item::BLINK_DAGGER)
+        .cooldown
+        .assert_gt(0.ms());
+}
+
+#[test]
+fn skills_rules_rearm_starts_cooldown_during_its_channel_and_stop_prevents_refresh() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [tinker, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(6)
+            .learn(Ab::LASER, 1)
+            .learn(Ab::REARM, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(tinker).cast_on(Ab::LASER, sven).until_cast();
+    s.hero(tinker).cast(Ab::REARM).until_cast();
+    s.advance(166.ms());
+    s.observe(tinker)
+        .ability(Ab::REARM)
+        .cooldown
+        .assert_gt(0.ms());
+    s.observe(tinker).stunned.assert_false();
+    s.hero(tinker).stop();
+    s.advance(3.s());
+    s.observe(tinker)
+        .ability(Ab::LASER)
+        .cooldown
+        .assert_gt(0.ms());
+}

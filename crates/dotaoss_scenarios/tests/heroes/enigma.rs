@@ -596,3 +596,77 @@ fn enigma_black_hole_sets_stunned_silenced_phased() {
     s.observe(axe).silenced.assert_true();
     s.observe(axe).phased.assert_true();
 }
+
+/// Refutes the red case that Event Horizon slows an idle enemy facing Enigma: Dota 7.42a slows by
+/// the level-one 6 % only an enemy facing away from him (325 -> 305.5); one facing him keeps 325,
+/// as in DotaOSS. The red case asked for a facing the oracle did not keep (the hero faced away).
+#[test]
+fn event_horizon_leaves_an_idle_enemy_facing_enigma_at_full_speed() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [_, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).at(arena_east(500)).passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_east(0))
+            .facing(arena_east(1000))
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    s.observe(sven).move_speed.assert_eq(fixed!(325));
+}
+
+/// The other half of the Event Horizon rule: an idle enemy facing away from Enigma is slowed by 6 %.
+#[test]
+fn event_horizon_slows_an_idle_enemy_facing_away_from_enigma() {
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::fixed;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [_, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).at(arena_east(0)).passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_east(500))
+            .facing(arena_east(1000))
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    s.observe(sven).move_speed.assert_eq(fixed!(305.5));
+}
+
+/// Demonic Conversion pays HP without a damage event in Dota. The shared health-cost path
+/// at `crates/dotaoss_server/src/game/systems/hitting.rs:744` queues the cost as landed damage.
+#[test]
+fn dotaoss_bug_demonic_conversion_pays_health_without_a_damage_event() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [enigma, _]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .learn(Ab::DEMONIC_CONVERSION, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(650).passive(),
+    ])
+    .build();
+    let hp = s.observe(enigma).hp;
+    let before = s.checkpoint();
+    s.hero(enigma)
+        .cast_on(Ab::DEMONIC_CONVERSION, arena_east(140))
+        .until_cast();
+    s.advance(100.ms());
+    (hp - s.observe(enigma).hp).assert_gt(0);
+    s.observe_damage_since(before, enigma).assert_eq(0);
+}

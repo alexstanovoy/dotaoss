@@ -482,3 +482,66 @@ fn leshrac_lightning_storm_does_not_bounce_to_invisible_enemies() {
     s.advance(1.5.s());
     assert_eq!(s.view(bh).hp, invis_hp_before);
 }
+
+/// Refutes the DOTA_BUG pin that Dota 7.42a over-extends level-4 Split Earth's stun: Dota stuns for
+/// its data's 1.7 s (51 ticks), as DotaOSS does. Still stunned 1.6 s after the stun starts, free 1.75 s
+/// after it.
+#[test]
+fn split_earth_stuns_for_its_data_duration() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [lesh, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .level(8)
+            .learn(Ab::SPLIT_EARTH, 4),
+        Seat::dire(HeroId::AXE).east(300),
+    ])
+    .passive()
+    .build();
+    s.hero(lesh)
+        .cast_on(Ab::SPLIT_EARTH, arena_east(300))
+        .until_cast();
+    s.wait_status(axe, dotaoss_proto::StatusFlags::STUNNED);
+    s.advance(1.6.s());
+    s.observe(axe).stunned.assert_true();
+    s.advance(150.ms());
+    s.observe(axe).stunned.assert_false();
+}
+
+/// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
+#[test]
+fn dotaoss_bug_lightning_storm_waits_before_striking_its_first_target() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [leshrac, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .learn(Ab::LIGHTNING_STORM, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(170).hp(500).passive(),
+        Seat::dire(HeroId::SVEN).east(400).hp(500).passive(),
+    ])
+    .build();
+    s.hero(leshrac)
+        .cast_on(Ab::LIGHTNING_STORM, axe)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(axe).hp.assert_ge(500);
+    // jump_delay = 0.25 s × 30 Hz = 7.5 ticks, rounded up to 8. Three have elapsed.
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(4)));
+    s.observe(axe).hp.assert_ge(500);
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(1)));
+    s.observe(axe).hp.assert_lt(500);
+    s.observe(sven).hp.assert_ge(500);
+    // Two jumps take 0.5 s in total, exactly 15 ticks after cast.
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(7)));
+    s.observe(sven).hp.assert_lt(500);
+}

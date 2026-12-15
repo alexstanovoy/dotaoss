@@ -513,3 +513,38 @@ fn medusa_gorgons_grasp_volleys_advance_forward_by_volley_spread() {
     assert!(hit_time.saturating_sub(t_start) >= 1150.ms());
     s.expect_effect(axe, Ef::GORGON_GRASP_ROOT);
 }
+
+/// The first volley lands behind the aim point. The second lands on it.
+#[test]
+fn dotaoss_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    // With 170% spread and radii 150, 200, 250 the centers are
+    // 120 - 150 × 1.7, 120, and 120 + 200 × 1.7.
+    let (mut s, [medusa, axe, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .learn(Ab::GORGON_GRASP, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(120).passive(),
+        Seat::dire(HeroId::SVEN).east(-135).passive(),
+        Seat::dire(HeroId::PUDGE).east(460).passive(),
+    ])
+    .build();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(120))
+        .until_cast();
+    // delay = 0.8 s, then volley_interval = 0.25 s between impacts.
+    s.advance(900.ms());
+    s.observe(sven).rooted.assert_true();
+    s.observe(axe).rooted.assert_false();
+    s.advance(150.ms());
+    s.observe(axe).rooted.assert_true();
+    s.observe(pudge).rooted.assert_false();
+    s.advance(250.ms());
+    s.observe(pudge).rooted.assert_true();
+}

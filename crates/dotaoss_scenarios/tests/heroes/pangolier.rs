@@ -745,3 +745,143 @@ fn pangolier_shard_rollup_collision_damage_is_magical() {
             105..=145,
         ));
 }
+
+/// Rolling Thunder disables unit collision on an enemy during its collision knockback.
+#[test]
+fn dotaoss_bug_rolling_thunder_phases_the_knocked_back_enemy() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_proto::Vec2;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pango, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PANGOLIER)
+            .level(6)
+            .learn(Ab::GYROSHELL, 1)
+            .at(Vec2::from_ints(11248, 14948))
+            .facing(Vec2::from_ints(12248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(Vec2::from_ints(11648, 14948))
+            .passive(),
+    ])
+    .build();
+    s.hero(pango).cast(Ab::GYROSHELL).until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
+/// Pangolier Roll Up (Shard) sets `phased` alongside `debuff_immune` and `disarmed`
+/// (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_pangolier_rollup_sets_phased() {
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pango, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_pangolier"))
+            .level(18)
+            .learn(ab("pangolier_gyroshell"), 3)
+            .shard(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(pango).cast(ab("pangolier_rollup"));
+    s.advance(0.5.s());
+
+    s.observe(pango).debuff_immune.assert_true();
+    s.observe(pango).disarmed.assert_true();
+    s.observe(pango).phased.assert_true();
+}
+
+/// Pangolier Rolling Thunder locks walk move speed to `0.001` while rolling via its motion
+/// controller (Dota 7.42a build 6997).
+#[test]
+fn dotaoss_bug_pangolier_gyroshell_sets_forward_move_speed() {
+    use dotaoss_proto::Fixed;
+    use dotaoss_scenarios::helpers::ab_key as ab;
+    use dotaoss_scenarios::helpers::hero_key as hero;
+    use dotaoss_testkit::ARENA_WEST;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pango, _axe]) = TestServer::arena([
+        Seat::rad(hero("npc_dota_hero_pangolier"))
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(ab("pangolier_gyroshell"), 3)
+            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe"))
+            .east(800)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(pango).cast(ab("pangolier_gyroshell"));
+    s.advance(1.5.s());
+
+    // Dota 7.42a build 6997 locks Rolling Thunder walk speed to 0.001 u/s.
+    s.observe(pango)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(1, 1000));
+}
+
+/// Dota 7.42a build 6997 stuns and phases Pangolier during the Shield Crash jump.
+#[test]
+fn dotaoss_bug_shield_crash_stuns_pangolier_in_flight() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+
+    let (mut s, [pangolier]) = TestServer::arena([Seat::rad(HeroId::PANGOLIER)
+        .learn(Ab::SHIELD_CRASH, 1)
+        .passive()])
+    .build();
+    s.hero(pangolier).cast(Ab::SHIELD_CRASH).until_cast();
+    s.advance(166.ms());
+    s.observe(pangolier).phased.assert_true();
+    s.observe(pangolier).stunned.assert_true();
+}
+
+/// Dota 7.42a build 6997 stuns Pangolier through Swashbuckle's slashes.
+#[test]
+fn dotaoss_bug_swashbuckle_stuns_pangolier_while_slashing() {
+    use dotaoss_proto::AbilityId as Ab;
+    use dotaoss_proto::HeroId;
+    use dotaoss_testkit::DurationExt;
+    use dotaoss_testkit::Seat;
+    use dotaoss_testkit::TestServer;
+    use dotaoss_testkit::arena_east;
+
+    let (mut s, [pangolier, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::PANGOLIER)
+            .learn(Ab::SWASHBUCKLE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(240).passive(),
+    ])
+    .build();
+    s.hero(pangolier)
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(130), arena_east(400))
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(pangolier).stunned.assert_true();
+}
