@@ -107,21 +107,20 @@ fn chaos_knight_base_stats_level_growth_and_l15l_strength_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.1 STR/level under-truncates L11 attack damage to 96 instead of 97 (live Dota 7029: 97, dotaoss: 96)"]
-fn chaos_knight_l11_exact_strength_growth_attack_damage() {
-    // Control: L10 (24 + 9*3.1 = 51.9 -> 51 STR -> 1220 HP, 93 dmg) matches in both engines.
-    // L11 (+10 level-ups: STR = 24 + 31.0 = 55.0 exact -> 1300 HP, 42 + 55 = 97 dmg).
-    // Live Dota 7029 reports 97 dmg; dotaoss Q16.16 3.1*10 = 30.9999 floors STR to 54 -> 96 dmg.
+fn chaos_knight_l11_float_strength_growth_floors_attack_damage_like_live_dota() {
+    // Live Dota 7029 accumulates `AttributeStrengthGain` as float32 per level: f32(3.1) = 3.0999999,
+    // so L11 STR = 24 + 10 * 3.0999999 = 54.99999: max HP rounds to 1300 while attack damage floors
+    // STR to 54 (captured 91..101 -> 96). dotaoss's Q16.16 gain sits below 3.1 too: both agree.
     let (mut s, [ck, _pudge]) = ck_passive_vs_pudge(1, &[], 500);
+    // L10: 24 + 9 * 3.1 = 51.9 -> 1220 HP, 42 + 51 = 93 dmg.
     s.hero(ck).level(10);
     s.advance(100.ms());
     s.observe(ck).max_hp.assert_eq(1220);
     s.observe(ck).attack_damage.assert_eq(93);
-
     s.hero(ck).level(11);
     s.advance(100.ms());
     s.observe(ck).max_hp.assert_eq(1300);
-    s.observe(ck).attack_damage.assert_eq(97);
+    s.observe(ck).attack_damage.assert_eq(96);
 }
 
 // =============================================================================
@@ -293,11 +292,13 @@ fn armageddon_active_phantasm_gate_windup_charge_cancel_trees_root_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Armageddon charge ignores charge_decel_time (0.5s); stops immediately at 1.0s instead of decelerating (live Dota 7029: >700u east, dotaoss: 623u)"]
+#[ignore = "pv3 RED: Armageddon's charge stops dead at ~2.0s instead of running full speed to ~2.65s and gliding through charge_decel_time (live Dota 7029: rests past the 1200u target point at east(1271..1311), dotaoss: east(623))"]
 fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
-    // Control: at t = 2.05s (1.0s windup + 1.0s max_charge_time), CK has charged ~550..650u east in both engines.
-    // Live Dota 7029: `charge_decel_time = 0.5s` continues gliding CK past 700u east over the next 0.6s.
-    // dotaoss: `charge_decel_time` is unwired (`tools/import_items/unwired.txt`); CK stops immediately at 623u.
+    // Live Dota 7029 position timeline after the cast: still through the 1.0s windup, ~714 u/s from
+    // ~1.5s to ~2.65s, then a `charge_decel_time = 0.5s` glide to rest past the 1200u target point
+    // (east(1271) and east(1311) in two runs: live charge distance itself jitters by ~40u).
+    // dotaoss stops dead at ~2.0s on east(623) (`charge_decel_time` is unwired in
+    // `tools/import_items/unwired.txt`).
     let (mut s, [ck, _pudge]) = ck_passive_vs_pudge(6, &[(Ab::PHANTASM, 1)], 1500);
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
     s.advance(0.7.s());
@@ -313,15 +314,10 @@ fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
     s.hero(ck)
         .cast_on(Ab::ARMAGEDDON, arena_east(1200))
         .until_cast();
-    // 1.0s windup + 1.0s max_charge_time = 2.0s: CK moved during charge in both engines (~450..650u).
-    s.advance(2.05.s());
-    s.observe(ck).pos.assert_within(
-        arena_east(550),
-        Interval::data("CK position at end of 1.0s charge", fx(0)..=fx(250)),
-    );
-    // Over the next 0.6s (`charge_decel_time = 0.5s`), CK glides past 700u east in live Dota 7029!
-    s.advance(0.6.s());
-    s.observe(ck)
-        .pos
-        .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(700));
+    // Control: the 1.0s windup holds CK on its spot in both engines.
+    s.advance(500.ms());
+    s.observe(ck).pos.assert_eq(ARENA_WEST);
+    // Every phase is over by 4.0s after the cast in both engines.
+    s.advance(3.5.s());
+    s.observe(ck).pos.assert_outside(ARENA_WEST, fx(1200));
 }

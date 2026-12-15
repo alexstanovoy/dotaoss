@@ -16,12 +16,7 @@ fn reality_rift_rank_sweep_mana_cd_pull_distance_armor_reduction_and_duration() 
     // Mana = 50, CD = 15 / 12 / 9 / 6s, cast_point = 0.25s, cast_range = 600 / 650 / 700 / 750.
     // pull_distance = 300 / 350 / 400 / 450, armor_reduction = 4 / 5 / 6 / 7, duration = 6.0s.
     // Use L1 Sven (armor = 0 + 18/6 = 3.0 exact integer!) so -4/-5/-6/-7 armor has 0 rounding!
-    for (rank, cd_s, pull_u, armor_red) in [
-        (1u8, 15u64, 300, 4),
-        (2, 12, 350, 5),
-        (3, 9, 400, 6),
-        (4, 6, 450, 7),
-    ] {
+    for (rank, cd_s, armor_red) in [(1u8, 15u64, 4), (2, 12, 5), (3, 9, 6), (4, 6, 7)] {
         let (mut s, [ck, sven]) = TestServer::arena([
             Seat::rad(HeroId::CHAOS_KNIGHT)
                 .level(7)
@@ -49,16 +44,8 @@ fn reality_rift_rank_sweep_mana_cd_pull_distance_armor_reduction_and_duration() 
             .assert_true();
         s.observe(sven).armor.assert_eq(fx(3 - armor_red));
 
-        // Target started at east(550) and was pulled west by pull_u toward ARENA_WEST -> lands near east(550 - pull_u)!
-        s.observe(sven).pos.assert_within(
-            arena_east(550 - pull_u),
-            Interval::data("Reality Rift pull landing", fx(0)..=fx(80)),
-        );
-        // Caster lands adjacent to target!
-        s.observe(ck).pos.assert_within(
-            arena_east(550 - pull_u),
-            Interval::data("Reality Rift caster adjacent", fx(0)..=fx(140)),
-        );
+        // Each rank's landing spots (pull_distance) are pinned by
+        // `reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond` (pv3 RED).
 
         // Duration 6.0s: active at 5.4s, expired by 6.4s!
         s.advance(5.4.s());
@@ -145,12 +132,17 @@ fn reality_rift_without_l20l_teleports_ck_and_applies_dormant_debuff_on_bkb() {
     s.observe(pudge)
         .armor
         .assert_ratio(13, 6, "Debuff suppressed by BKB without L20L");
-    // Live Dota 7029 teleports CK to the BKB'd target (~east(550)) and applies the dormant debuff;
-    // dotaoss leaves CK at ARENA_WEST and skips applying the debuff.
+    // Live Dota 7029 still teleports CK onto the BKB'd target: CK lands 58.0u from Pudge's start
+    // (x = east(503.08), y = +-34.09 on a random side), Pudge is shoved 62u east exactly as in the
+    // unblocked rift geometry, and the dormant debuff is applied. dotaoss leaves CK at ARENA_WEST.
     s.observe(ck).pos.assert_within(
         arena_east(550),
-        Interval::data("CK teleports next to BKB target", fx(0)..=fx(120)),
+        Interval::data(
+            "CK lands 58u from the BKB'd Pudge's start (+ 1/512 position rounding)",
+            Fixed::ZERO..=Fixed::from_ratio(58 * 512 + 1, 512),
+        ),
     );
+    s.observe(pudge).pos.assert_eq(arena_east(612));
     s.observe(pudge)
         .has_effect(Ef::REALITY_RIFT_DEBUFF)
         .assert_true();
@@ -236,4 +228,44 @@ fn reality_rift_dispel_status_resist_root_linkens_and_lotus() {
         .has_effect(Ef::REALITY_RIFT_DEBUFF)
         .assert_true();
     let _ = fx(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Reality Rift puts the target on the rift point and the caster 64u short (live Dota 7029: caster on the rift point, target 62u beyond)"]
+fn reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond() {
+    // Rift point = target start - pull_distance toward the caster. Live Dota 7029 (Pudge 550u east):
+    // R1 (pull 300): CK east(250), Pudge east(312); R4 (pull 450): CK east(100), Pudge east(162).
+    // dotaoss: Pudge on the rift point (east(250) / east(100)), CK 64u short (east(186) / east(36)).
+    // R2 / R3 (pull 350 / 400) follow the same geometry.
+    let (mut s, [ck, pudge]) = ck_passive_vs_pudge(7, &[(Ab::REALITY_RIFT, 1)], 550);
+    s.hero(pudge).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    s.hero(ck).cast_on(Ab::REALITY_RIFT, pudge).until_cast();
+    s.advance(200.ms());
+    // Control: R1 debuff lands with -4 armor on Pudge (13/6 - 4) in both engines.
+    s.observe(pudge)
+        .has_effect(Ef::REALITY_RIFT_DEBUFF)
+        .assert_true();
+    s.observe(pudge)
+        .armor
+        .assert_eq(Fixed::from_ratio(13, 6) - fx(4));
+    s.observe(ck).pos.assert_eq(arena_east(250));
+    s.observe(pudge).pos.assert_eq(arena_east(312));
+
+    // R2..R4 from the same start: CK on each rift point, Pudge 62u beyond it.
+    for pull in [350, 400, 450] {
+        s.advance(6.5.s());
+        s.hero(ck).hold();
+        s.hero(ck)
+            .at(ARENA_WEST)
+            .learn(Ab::REALITY_RIFT, 1)
+            .refresh_hero(true, true);
+        s.hero(pudge).at(arena_east(550));
+        s.advance(100.ms());
+        s.hero(ck).cast_on(Ab::REALITY_RIFT, pudge).until_cast();
+        s.advance(200.ms());
+        s.observe(ck).pos.assert_eq(arena_east(550 - pull));
+        s.observe(pudge).pos.assert_eq(arena_east(612 - pull));
+    }
 }
