@@ -1102,3 +1102,33 @@ fn treant_shard_eyes_in_the_forest_charges_host_tree_overgrowth_and_two_hits() {
     s.wait_death(eye2);
     s.observe(eye2).alive.assert_false();
 }
+
+/// Nature's Grasp damage cadence (R4 80 DPS on a Heart Lina, `0.715` magical): live Dota 7029 ticks
+/// every 0.25s for 15 (cumulative 15 / 30 / 45 at 0.6s / 0.9s / 1.1s after the cast, each read
+/// between two ticks); `dotaoss` ticks every 0.5s for 29 (29 / 29 / 58). Control: the vines' R4 40%
+/// slow holds Lina at 174 MS in both engines.
+#[test]
+#[ignore = "pv3 RED: Nature's Grasp ticks every 0.5s in dotaoss (every 0.25s in Dota 7029)"]
+fn treant_natures_grasp_ticks_every_quarter_second() {
+    let (mut s, [hero, foe]) = duel(
+        me().level(7).learn(Ab::NATURES_GRASP, 4),
+        lina_at(350).item("item_heart"),
+    );
+    let mark = s.checkpoint();
+    s.hero(hero)
+        .cast_on(Ab::NATURES_GRASP, arena_east(350))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(foe).move_speed.assert_eq(fixed!(174));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_eq(15);
+    s.advance(300.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_eq(30);
+    s.advance(200.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::NATURES_GRASP)
+        .assert_eq(45);
+}
