@@ -114,7 +114,30 @@ fn batrider_base_stats_level_1_and_level_10_growth() {
         .armor
         .assert_ratio(37, 6, "L10 Batrider armor 1 + 31/6");
     s.observe(bat).move_speed.assert_eq(fx(310));
-    s.observe(bat).attack_damage.assert_eq(73);
+    // L10 attack damage (live Dota 72, dotaoss 73) is pinned by the RED below.
+}
+
+#[test]
+#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L5 54 / L10 72 / L11 77, dotaoss: 55 / 73 / 76)"]
+fn batrider_universal_attack_damage_matches_live_dota_per_level() {
+    // Live Dota 7029 captured GetBaseDamageMin/Max (base 12..16 + universal bonus):
+    // L1 38..42, L5 52..56, L10 70..74, L11 75..79. Batrider's whole L1..L30 curve fits
+    // `floor(0.45 * (STR + AGI + floor(INT)))` with float32 per-level gains; dotaoss instead floors
+    // `0.45 * (STR + AGI + INT)` over Q16.16 fractions (one point high at L5/L10, one low at L11).
+    // NOTE: the oracle reads `attack_damage` with +-1 whole-point slack, so only the logged
+    // `act` (not the verdict) separates 54 from 55 on Dota.
+    let (mut s, [bat, _axe]) = bat_passive_vs_axe(1, &[], 500);
+    // Control: L1 (59 attributes, all integral) is 12..16 + floor(26.55) = 38..42 in both engines.
+    s.observe(bat).attack_damage.assert_eq(40);
+    s.hero(bat).level(5);
+    s.advance(100.ms());
+    s.observe(bat).attack_damage.assert_eq(54);
+    s.hero(bat).level(10);
+    s.advance(100.ms());
+    s.observe(bat).attack_damage.assert_eq(72);
+    s.hero(bat).level(11);
+    s.advance(100.ms());
+    s.observe(bat).attack_damage.assert_eq(77);
 }
 
 // =============================================================================
@@ -315,7 +338,7 @@ fn smoldering_resin_break_bkb_death_creep_and_napalm_trigger() {
 #[test]
 #[ignore = "pv3 RED: Smoldering Resin overwrites instead of stacking independently across attacks"]
 fn smoldering_resin_stacks_independently_across_multiple_attacks() {
-    // Live Dota 7029: 2 hits stack Smoldering Resin independently -> 4 ticks (56..=72).
+    // Live Dota 7029: 2 hits stack Smoldering Resin independently -> 4 ticks (66).
     // dotaoss: put_modifier overwrites the single modifier -> only 2 ticks (34).
     let (mut s, [bat, axe]) = bat_vs_axe(1, &[], 250);
     s.hero(bat).item("item_relic").item("item_moon_shard");
@@ -329,21 +352,22 @@ fn smoldering_resin_stacks_independently_across_multiple_attacks() {
         .has_effect(Ef::SMOLDERING_RESIN)
         .assert_true();
 
-    // 2nd hit right away adds a 2nd independent instance -> 4 total ticks (56..=72).
+    // 2nd hit right away adds a 2nd independent instance -> 4 total ticks. Each tick is 20% of a
+    // hit of (38..42 base + 55 Relic) * 100/118 on 3-armor Axe = 15.76..16.44 -> 63.0..65.8 (+0.5 rounding).
     land_one_hit(&mut s, bat, axe);
     s.advance(2.5.s());
     s.observe_damage_since(m, axe)
         .by_ability(Ab::SMOLDERING_RESIN)
         .assert_in(Interval::data(
-            "2 hits Smoldering Resin total (4 ticks)",
-            56..=72,
+            "2 hits Smoldering Resin total: 4 ticks of 20% of (93..97) * 100/118",
+            63..=66,
         ));
 }
 
 #[test]
 #[ignore = "pv3 RED: Smoldering Resin is basic-dispellable in dotaoss instead of undispellable"]
 fn smoldering_resin_is_undispellable_by_basic_dispel() {
-    // Live Dota 7029: Smoldering Resin has no SpellDispellableType -> survives basic dispel (28..=44 dmg).
+    // Live Dota 7029: Smoldering Resin has no SpellDispellableType -> survives basic dispel (40..42 dmg).
     // dotaoss: definition.rs registers it as dispellable_debuff -> removed by basic dispel (0 dmg).
     let (mut s, [bat, axe]) = bat_vs_axe(7, &[(Ab::STICKY_NAPALM, 4)], 250);
     s.hero(bat).item("item_relic");
@@ -372,38 +396,52 @@ fn smoldering_resin_is_undispellable_by_basic_dispel() {
     s.observe_damage_since(m_disp, axe)
         .by_ability(Ab::SMOLDERING_RESIN)
         .assert_in(Interval::data(
-            "Undispelled Smoldering Resin 2 ticks",
-            28..=44,
+            "Undispelled Smoldering Resin: 2 ticks of 20% of L7 hit (60..64 base + 55 Relic) * 100/118 (+1 rounding)",
+            39..=42,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Batrider illusions do not apply Smoldering Resin"]
+#[ignore = "pv3 RED: Batrider illusions do not apply Smoldering Resin (live Dota 7029: one Manta illusion hit applies the debuff, dotaoss: none)"]
 fn smoldering_resin_applied_by_batrider_illusions() {
-    // Live Dota 7029: Batrider Manta illusions apply Smoldering Resin debuff and deal Resin damage.
-    // dotaoss: on_attack_landed_batrider returns early on wears_illusion(by) -> false, 0 dmg.
-    let (mut s, [bat, axe]) = bat_vs_axe(1, &[], 800);
-    s.hero(bat).item("item_manta").item("item_relic");
-    s.hero(axe).item(ItemId::HEART);
+    // Live Dota 7029: one Manta illusion hit applies the Smoldering Resin debuff (its 2 ticks deal
+    // 10..12, varying with the hit's base-damage roll). dotaoss: on_attack_landed_batrider returns
+    // early on wears_illusion(by), so no debuff. Held illusions still auto-attack anything inside
+    // their range on Dota, so the second illusion and the hero are parked out of range, Axe steps
+    // into range of the first illusion only for its single hit, then leaves (illusion held).
+    let (mut s, [bat, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER)
+            .held()
+            .no_auto_attack()
+            .item("item_manta")
+            .item("item_relic"),
+        Seat::dire(HeroId::AXE)
+            .east(1600)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
     s.hero(bat).use_item("item_manta").until_cast();
     s.advance(0.2.s());
     let illu0 = s.illusion(bat, 0);
     let illu1 = s.illusion(bat, 1);
     s.unit(illu0).hold();
     s.unit(illu1).hold();
-    s.hero(axe).at(arena_east(200));
+    s.unit(illu1).at(arena_east(1100));
+    s.hero(bat).at(arena_east(700));
+    s.unit(illu0).at(ARENA_WEST);
     s.advance(100.ms());
+    // Control: nothing has applied Resin to Axe before the illusion's hit (both engines).
+    s.observe(axe)
+        .has_effect(Ef::SMOLDERING_RESIN)
+        .assert_false();
 
-    // Control: illusion exists and lands an attack on Axe.
-    s.observe(illu0).alive.assert_true();
-    let m = s.checkpoint();
+    s.hero(axe).at(arena_east(300));
     s.unit(illu0).attack(axe).until_hit_on(axe);
-    s.unit(illu0).stop();
+    s.hero(axe).at(arena_east(1600));
+    s.unit(illu0).hold();
     s.observe(axe)
         .has_effect(Ef::SMOLDERING_RESIN)
         .assert_true();
-    s.advance(2.4.s());
-    s.observe_damage_since(m, axe)
-        .by_ability(Ab::SMOLDERING_RESIN)
-        .assert_in(Interval::data("Illusion Smoldering Resin 2 ticks", 1..=20));
 }
