@@ -1,4 +1,8 @@
 //! Lua owns historical identities; host indexes never keep their tables alive.
+#![expect(
+    clippy::disallowed_types,
+    reason = "point-lookup bijective handle indexes only; iteration order never exposed"
+)]
 use luagee::{LuaError, TableId, Value, Vm};
 use std::{
     collections::HashMap,

@@ -170,13 +170,11 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
 #[test]
 fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "dotaoss_stage3_desire_clamp_{}_{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -291,13 +289,11 @@ fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_
 #[test]
 fn prepared_seat_modules_share_tables_and_the_first_bot_capture() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "dotaoss_stage3_mod_share_{}_{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

@@ -1,5 +1,4 @@
 //! Drawn unit transforms between snapshots. Queries allocate no memory.
-#![allow(clippy::float_arithmetic)]
 
 use dotaoss_proto::{Angle, EntityId, UnitView, WorldView};
 
@@ -65,6 +64,10 @@ pub(crate) fn units_at<'a>(
         .map(move |unit| sample(previous, unit, alpha))
 }
 
+#[expect(
+    clippy::float_arithmetic,
+    reason = "render-frame transform interpolation, never feeds simulation"
+)]
 fn sample<'a>(
     previous: Option<&WorldView>,
     unit: &'a UnitView,
@@ -96,15 +99,27 @@ fn sample<'a>(
 }
 
 /// Radians of a wire angle.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "render-frame transform interpolation, never feeds simulation"
+)]
 pub fn radians(angle: Angle) -> f32 {
     f32::from(angle.brads) / 65536.0 * std::f32::consts::TAU
 }
 
+#[expect(
+    clippy::float_arithmetic,
+    reason = "render-frame transform interpolation, never feeds simulation"
+)]
 fn shortest_turn(from: Angle, to: Angle, alpha: f32) -> f32 {
     let delta = to.brads.wrapping_sub(from.brads) as i16;
     radians(from) + f32::from(delta) / 65536.0 * std::f32::consts::TAU * alpha
 }
 
+#[expect(
+    clippy::float_arithmetic,
+    reason = "render-frame transform interpolation, never feeds simulation"
+)]
 pub(crate) fn between(from: [f32; 2], to: [f32; 2], alpha: f32) -> ([f32; 2], bool) {
     let jump = INSTANT_MOVE_DISTANCE as f32;
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);

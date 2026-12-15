@@ -11,7 +11,6 @@ mod support;
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::Path;
-use std::time::Instant;
 
 #[cfg(feature = "native")]
 use dotaoss_client::Lobby;
@@ -613,9 +612,7 @@ fn purchase_projection_stays_bounded_under_spam() {
             .unwrap();
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
-    let t0 = Instant::now();
     let turn = lua.think(&sessions[0]).unwrap();
-    let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let stats = turn.statistics.as_ref().expect("stats");
     let purchase_calls = stats
         .api
@@ -623,7 +620,7 @@ fn purchase_projection_stays_bounded_under_spam() {
         .find(|e| e.name == "ActionImmediate_PurchaseItem")
         .map_or(0, |e| e.calls);
     eprintln!(
-        "[DOS_PROBE_FIXED] purchase_calls={purchase_calls} wall_ms={wall_ms:.2} cpu_ms={:.2} fuel={} (budget 2M)",
+        "[DOS_PROBE_FIXED] purchase_calls={purchase_calls} cpu_ms={:.2} fuel={} (budget 2M)",
         stats.cpu_ns as f64 / 1e6,
         stats.fuel
     );

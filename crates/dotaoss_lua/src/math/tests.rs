@@ -148,6 +148,10 @@ fn nonfinite_inputs_have_pinned_nan_and_infinity_behavior() {
 
 #[test]
 fn dekker_hypot_matches_fma_reference_bit_for_bit() {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test-only FMA reference oracle verifying portable Dekker hypot"
+    )]
     fn fma_hypot(a: f64, b: f64) -> f64 {
         let (a, b) = (a.abs(), b.abs());
         let (large, small) = if a < b { (b, a) } else { (a, b) };

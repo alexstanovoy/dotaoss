@@ -51,7 +51,9 @@ pub fn extrapolated(position: Vec2, velocity: Option<VelocityEstimate>, delay: f
 }
 
 fn squared(a: Point, b: Point) -> f64 {
-    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    dx * dx + dy * dy
 }
 
 fn intersections(a: Point, ar: f64, b: Point, br: f64) -> Option<[Point; 2]> {
@@ -211,7 +213,8 @@ impl AoeQuery {
                 continue;
             }
             let position = extrapolated(known.last_visible.1, known.velocity, delay);
-            if squared(base, position) <= (range + radius).powi(2) {
+            let reach = range + radius;
+            if squared(base, position) <= reach * reach {
                 points.push(position);
             }
         }

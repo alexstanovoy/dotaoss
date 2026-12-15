@@ -305,6 +305,10 @@ impl NativeTeam {
     pub fn retired(&self) -> bool {
         self.requests.is_none()
     }
+    #[expect(
+        clippy::disallowed_types,
+        reason = "opt-in live host wall-clock deadline outside deterministic mode"
+    )]
     pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, NativeError> {
         if self.retired() {
             return Err(NativeError::Retired);
@@ -356,6 +360,10 @@ impl NativeTeam {
 
     /// The reply to the request just sent: its turn when it came within the deadline, else a
     /// late tick whose turn, if any, is discarded.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "opt-in live host wall-clock deadline outside deterministic mode"
+    )]
     fn answer(&mut self, began: Instant, waited_on_initialization: bool) -> Reply {
         match self.receive(began) {
             Ok(turn) if began.elapsed() <= self.timeout => {
@@ -447,12 +455,20 @@ impl NativeTeam {
         }
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "opt-in live host wall-clock deadline outside deterministic mode"
+    )]
     fn remaining(&self, began: Instant) -> Option<Duration> {
         self.timeout
             .checked_sub(began.elapsed())
             .filter(|left| !left.is_zero())
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "opt-in live host wall-clock deadline outside deterministic mode"
+    )]
     fn receive(&mut self, began: Instant) -> Reply {
         #[cfg(test)]
         if let Some(before_wait) = self.before_wait.take() {
