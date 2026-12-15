@@ -1,7 +1,7 @@
 use super::*;
 use crate::session::tests::{test_match_info, test_shop_zone, unit_row, view_at};
 use dotaoss_core::Berth;
-use dotaoss_proto::{Fixed, Kit, SlotId, Team, UnitKind, Vec2};
+use dotaoss_proto::{Kit, SlotId, UnitKind, Vec2};
 use std::sync::Arc;
 
 fn shop_statics(universal: bool) -> Arc<MatchStatic> {
@@ -202,70 +202,6 @@ fn only_what_the_seat_bought_and_keeps_counts_toward_the_price() {
         held_items(&view, &view.players[0]),
         vec![ItemId::BOOTS, ItemId::BLADES_OF_ATTACK],
         "a part marked for sale or bought by another seat is not spent on a build"
-    );
-}
-
-#[test]
-fn the_next_hit_is_what_the_server_would_land() {
-    use crate::{HitRange, next_hit_raised};
-    let next_hit =
-        |attacker: &UnitView, target: &UnitView| next_hit_raised(attacker, target, target.armor, 0);
-    let blade = |mute_left| ItemView {
-        id: ItemId::QUELLING_BLADE,
-        mute_left,
-        ..boots()
-    };
-    let mut hero = unit_row(1, UnitKind::Hero, 600);
-    hero.attack_damage = 45;
-    hero.attack_damage_min = 40;
-    hero.attack_damage_max = 50;
-    // Two working blades, one muted, one in the backpack: the two quell once ("Effects of multiple
-    // quelling blades do not stack", the install's Quelling Blade note; each kind of quell counts once).
-    hero.items = vec![
-        Some(blade(0)),
-        Some(blade(30)),
-        Some(blade(0)),
-        None,
-        None,
-        None,
-        Some(blade(0)),
-    ];
-    let mut creep = unit_row(1, UnitKind::Hero, 600);
-    creep.kind = UnitKind::CreepMelee;
-    creep.team = Team::Dire;
-    creep.armor = Fixed::from_int(2);
-    // (40 + 8), (45 + 8) and (50 + 8), each times 100 / 112, rounded down.
-    assert_eq!(
-        next_hit(&hero, &creep),
-        HitRange {
-            least: 42,
-            mid: 47,
-            most: 51
-        }
-    );
-    // A ranged hero's blade adds 4, not 8: (40 + 4), (45 + 4), (50 + 4).
-    let mut fiend = hero.clone();
-    fiend.hero = Some(dotaoss_proto::HeroId::SHADOW_FIEND);
-    assert_eq!(
-        next_hit(&fiend, &creep),
-        HitRange {
-            least: 39,
-            mid: 43,
-            most: 48
-        }
-    );
-
-    // The creep bonus is worth nothing against a tower, which also takes half.
-    let mut tower = creep.clone();
-    tower.kind = UnitKind::Tower;
-    tower.armor = Fixed::ZERO;
-    assert_eq!(
-        next_hit(&hero, &tower),
-        HitRange {
-            least: 20,
-            mid: 22,
-            most: 25
-        }
     );
 }
 

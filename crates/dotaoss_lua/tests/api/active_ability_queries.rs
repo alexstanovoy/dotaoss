@@ -1,11 +1,12 @@
 use crate::support;
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{AbilityId, AbilitySlot, Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_accepted as step;
 
-fn seen_unit(session: &ClientSession, slot: usize) -> dotaoss_proto::EntityId {
+fn seen_unit(session: &BotSession, slot: usize) -> dotaoss_proto::EntityId {
     session
         .current()
         .expect("view")
@@ -70,7 +71,7 @@ fn reader(side: Team, slot: SlotId, caster: usize) -> LuaTeam {
 }
 fn think(
     readers: &mut [LuaTeam],
-    sessions: &[ClientSession],
+    sessions: &[BotSession],
     expect_move: bool,
 ) -> Vec<Vec<IssuedOrder>> {
     readers

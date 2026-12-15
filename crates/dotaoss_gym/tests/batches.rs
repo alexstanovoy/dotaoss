@@ -2,7 +2,8 @@
 
 mod support;
 
-use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{
     Episode, EpisodeConfig, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, Privileged,
     SeatBatches, SeatEpisode,
@@ -17,7 +18,7 @@ use dotaoss_world::{MatchConfig, OrderDelay};
 use support::{duel, picks};
 
 /// A seat's session, built from its opening stream as a connected client builds it.
-fn session(seat: usize, opening: &[ServerMsg]) -> ClientSession {
+fn session(seat: usize, opening: &[ServerMsg]) -> BotSession {
     let ServerMsg::MatchStart { info } = &opening[0] else {
         panic!("an opening begins with MatchStart");
     };
@@ -27,7 +28,7 @@ fn session(seat: usize, opening: &[ServerMsg]) -> ClientSession {
         ..SessionOptions::default()
     };
     let slot = SlotId(u8::try_from(seat).expect("a seat"));
-    let mut session = ClientSession::seat(statics, slot, None, options).expect("a seat");
+    let mut session = BotSession::seat(statics, slot, None, options).expect("a seat");
     for message in &opening[1..] {
         session.ingest(message.clone(), &mut ()).expect("folds");
     }
@@ -84,7 +85,7 @@ fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     LocalMatch::new(&config, &[OrderDelay::NONE]).expect("a reference match")
 }
 
-fn issue_unchecked(session: &mut ClientSession, order: IssuedOrder) -> OutgoingOrder {
+fn issue_unchecked(session: &mut BotSession, order: IssuedOrder) -> OutgoingOrder {
     let mut seat = session.seated().expect("seated");
     let seen = seat.latest();
     let mut sent = None;
@@ -137,7 +138,7 @@ fn a_seats_batch_is_what_the_server_makes_of_the_same_orders_in_one_turn() {
 fn a_batch_over_the_servers_bound_is_refused_whole_before_anything_is_given() {
     let (mut game, opening) = Game::<Privileged>::new(&duel(5, 60)).expect("a game");
     let mut client = session(0, &opening[0]);
-    let walk = |client: &mut ClientSession| {
+    let walk = |client: &mut BotSession| {
         issue_unchecked(
             client,
             IssuedOrder::hero(Order::Move {
@@ -315,7 +316,7 @@ fn buy_then_sell() -> [Order; 2] {
     ]
 }
 
-fn holds_tango(session: &ClientSession) -> bool {
+fn holds_tango(session: &BotSession) -> bool {
     session
         .own_hero()
         .expect("a hero")
@@ -399,7 +400,7 @@ fn five_v_five() -> dotaoss_gym::MatchSpec {
     dotaoss_gym::MatchSpec::new(dotaoss_proto::MapId(0), picks, 83, 120)
 }
 
-fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[ClientSession]) {
+fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[BotSession]) {
     use std::collections::BTreeSet;
     let local_allocations: BTreeSet<_> = (0..10)
         .map(|seat| std::ptr::from_ref(env.seat(seat).current().unwrap()))

@@ -100,7 +100,8 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
 
 #[test]
 fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
-    use dotaoss_client::{ClientSession, IssuedOrder};
+    use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
     use dotaoss_proto::{Cheat, Order};
     let (base, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut a = base.clone();
@@ -134,7 +135,7 @@ fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
             .any(|unit| unit.kind == dotaoss_proto::UnitKind::Hero && unit.team == Team::Dire),
         "the modified enemy must be hidden"
     );
-    fn query(session: &ClientSession) -> Vec<IssuedOrder> {
+    fn query(session: &BotSession) -> Vec<IssuedOrder> {
         let mut lua = support::seat_team(
             Team::Radiant,
             SlotId(0),

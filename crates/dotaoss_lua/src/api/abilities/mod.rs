@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 pub(super) use dotaoss_bot::estimate::fully_castable;
-use dotaoss_client::AbilityEvalContext;
+use dotaoss_bot::AbilityEvalContext;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, EntityId, ItemId, ItemSlot, Order, TalentSlot, Target,
 };
@@ -553,7 +553,7 @@ fn ability_view(
         base_mana
     } else {
         let context = owner_context(state, owner);
-        dotaoss_client::ability_exact_value_with(id, level.max(1), "AbilityManaCost", &context)
+        dotaoss_bot::ability_exact_value_with(id, level.max(1), "AbilityManaCost", &context)
             .map_or(0, |dec| dec.0 / 1000)
     };
     Some(View {
@@ -1573,11 +1573,11 @@ fn ability_damage(state: &State, identity: Identity, level: u8) -> i32 {
             } else {
                 "AbilityDamage"
             };
-        return dotaoss_client::ability_exact_value_with(id, level, key, &context)
+        return dotaoss_bot::ability_exact_value_with(id, level, key, &context)
             .map_or(0, |v| v.0 / 1000);
     }
     if let Some(id) = identity.ability_id() {
-        dotaoss_client::ability_base_damage(id, level)
+        dotaoss_bot::ability_base_damage(id, level)
     } else if identity.item_id().is_some() {
         special(identity, level, b"damage", &AbilityEvalContext::default())
     } else {
@@ -1641,7 +1641,7 @@ pub(super) fn special_exact(
         return 0;
     };
     let value = if let Some(id) = identity.ability_id() {
-        dotaoss_client::ability_exact_value_with(id, level, key, context)
+        dotaoss_bot::ability_exact_value_with(id, level, key, context)
     } else if let Some(id) = identity.item_id() {
         dotaoss_core::item_def(id)
             .and_then(|item| item.value(key))
@@ -1668,7 +1668,7 @@ pub(super) fn special(
         return 0;
     };
     let value = if let Some(id) = identity.ability_id() {
-        dotaoss_client::ability_value_with(id, level, key, context)
+        dotaoss_bot::ability_value_with(id, level, key, context)
     } else if let Some(id) = identity.item_id() {
         dotaoss_core::item_def(id)
             .and_then(|item| item.value(key))

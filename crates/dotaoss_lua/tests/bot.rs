@@ -2,11 +2,12 @@
 mod support;
 
 use dotaoss_bot::{Bot, BotRng, Commands, Turn, memory::Memory, stock::StockBot};
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{BotSeat, LuaTeam, SCRIPT_LIMITS};
 use dotaoss_proto::{HeroId, SlotId, Team};
 
-fn decide(bot: &mut dyn Bot, session: &ClientSession) -> Vec<IssuedOrder> {
+fn decide(bot: &mut dyn Bot, session: &BotSession) -> Vec<IssuedOrder> {
     let mut out = Commands::for_seats(bot.seats()).unwrap();
     bot.think(
         Turn {

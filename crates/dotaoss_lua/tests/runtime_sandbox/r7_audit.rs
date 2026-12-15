@@ -18,7 +18,7 @@ fn item(key: &str) -> ItemId {
     dotaoss_core::item_by_key(key).expect("item key")
 }
 
-fn ability_slot_of(session: &dotaoss_client::ClientSession, id: AbilityId) -> AbilitySlot {
+fn ability_slot_of(session: &dotaoss_bot::BotSession, id: AbilityId) -> AbilitySlot {
     let idx = session
         .own_hero()
         .expect("own hero")

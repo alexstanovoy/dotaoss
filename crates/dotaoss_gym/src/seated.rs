@@ -4,11 +4,11 @@ use crate::{
     Truth, seat_seed,
 };
 use dotaoss_bot::{
-    Bot, BotRng, Commands, Turn,
+    Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };
 use dotaoss_client::{
-    AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView,
+    AckPolicy, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView,
 };
 use dotaoss_proto::{Line, MatchInfo, MatchStats, OutgoingOrder, ServerMsg, SlotId, Team};
 use dotaoss_world::local::{LocalMatch, LocalMessage};
@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// Every seat receives only its projected stream, including order rejections and chat.
 pub struct Seated<A: Access = Player> {
     pub(crate) game: Game<A>,
-    sessions: Vec<ClientSession>,
+    sessions: Vec<BotSession>,
     orders: Vec<Vec<OutgoingOrder>>,
     lines: Vec<Vec<Line>>,
     seed: u64,
@@ -82,7 +82,7 @@ impl<A: Access> Seated<A> {
             .iter()
             .enumerate()
             .map(|(seat, pick)| {
-                ClientSession::seat(Arc::clone(&statics), pick.slot, None, options)
+                BotSession::seat(Arc::clone(&statics), pick.slot, None, options)
                     .map_err(|error| session_error(seat, error))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -123,11 +123,11 @@ impl<A: Access> Seated<A> {
         self.sessions.len()
     }
 
-    pub fn session(&self, slot: SlotId) -> Result<&ClientSession, GymError> {
+    pub fn session(&self, slot: SlotId) -> Result<&BotSession, GymError> {
         Ok(&self.sessions[self.position(slot)?])
     }
 
-    pub(crate) fn seat_at(&self, position: usize) -> &ClientSession {
+    pub(crate) fn seat_at(&self, position: usize) -> &BotSession {
         &self.sessions[position]
     }
 
@@ -360,7 +360,7 @@ impl Controller {
     fn think(
         &mut self,
         bot: &mut dyn Bot,
-        sessions: &[ClientSession],
+        sessions: &[BotSession],
         tick: u32,
     ) -> Result<(), GymError> {
         self.commands.clear();
@@ -446,13 +446,13 @@ pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchRe
 }
 
 fn fold_tick(
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     mut streams: Vec<Vec<LocalMessage>>,
     local: &mut LocalMatch,
 ) -> Result<(), GymError> {
     // Once the seats accept a new view, their previous views can be returned.
     let mut retired = [None, None];
-    for view in sessions.iter().filter_map(ClientSession::previous_arc) {
+    for view in sessions.iter().filter_map(|s| s.previous_arc()) {
         if let Some(side) = view.viewer.and_then(dotaoss_core::side_index) {
             retired[side].get_or_insert_with(|| Arc::clone(view));
         }
@@ -464,7 +464,7 @@ fn fold_tick(
 }
 
 fn fold_local(
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     streams: &mut [Vec<LocalMessage>],
 ) -> Result<(), GymError> {
     let mut frames = Vec::new();
@@ -529,7 +529,7 @@ mod tests {
             .picks
             .iter()
             .map(|pick| {
-                ClientSession::seat(statics.clone(), pick.slot, None, SessionOptions::default())
+                BotSession::seat(statics.clone(), pick.slot, None, SessionOptions::default())
                     .unwrap()
             })
             .collect();

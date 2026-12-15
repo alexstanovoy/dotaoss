@@ -42,7 +42,7 @@ pub(crate) const MAX_CM_ACTIONS_PER_FRAME: usize = 8;
 
 pub(crate) struct State {
     pub activity_profiles:
-        std::sync::Arc<std::collections::BTreeMap<String, dotaoss_client::ActivityProfile>>,
+        std::sync::Arc<std::collections::BTreeMap<String, dotaoss_bot::ActivityProfile>>,
     pub planted_tree_ids: std::collections::BTreeMap<u32, dotaoss_proto::Vec2>,
     pub next_planted_tree_id: u32,
     pub workshop_layout: bool,
@@ -562,7 +562,7 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        action: dotaoss_client::bot_actions::BotAction,
+        action: dotaoss_bot::bot_actions::BotAction,
     ) -> Result<(), LuaError> {
         let body = self.controller_body_or_err(vm, id)?;
         let index = self.bot_index();
@@ -576,8 +576,8 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        action: dotaoss_client::bot_actions::BotAction,
-        mode: dotaoss_client::bot_actions::BotActionMode,
+        action: dotaoss_bot::bot_actions::BotAction,
+        mode: dotaoss_bot::bot_actions::BotActionMode,
     ) -> Result<(), LuaError> {
         self.request_actions(vm, id, &[action], mode)
     }
@@ -585,10 +585,10 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        actions: &[dotaoss_client::bot_actions::BotAction],
-        mode: dotaoss_client::bot_actions::BotActionMode,
+        actions: &[dotaoss_bot::bot_actions::BotAction],
+        mode: dotaoss_bot::bot_actions::BotActionMode,
     ) -> Result<(), LuaError> {
-        use dotaoss_client::bot_actions::{BOT_ACTION_CAPACITY, BotActionMode};
+        use dotaoss_bot::bot_actions::{BOT_ACTION_CAPACITY, BotActionMode};
         let units = self
             .snapshot
             .as_ref()
@@ -628,7 +628,7 @@ impl State {
         stop: bool,
     ) -> Result<(), LuaError> {
         vm.charge_fuel(
-            16 + dotaoss_client::bot_actions::BOT_ACTION_CAPACITY as u64
+            16 + dotaoss_bot::bot_actions::BOT_ACTION_CAPACITY as u64
                 + self
                     .snapshot
                     .as_ref()

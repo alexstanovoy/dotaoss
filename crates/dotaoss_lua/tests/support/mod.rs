@@ -1,4 +1,5 @@
-use dotaoss_client::{AckPolicy, ClientSession, Ingested, MatchStatic, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{AckPolicy, Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
 use dotaoss_world::local::LocalMatch;
@@ -14,7 +15,7 @@ pub const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
 #[allow(dead_code, reason = "shared transactional seat issue helper for tests")]
 pub fn try_issue(
-    session: &mut ClientSession,
+    session: &mut BotSession,
     order: dotaoss_client::IssuedOrder,
 ) -> Result<dotaoss_proto::OutgoingOrder, dotaoss_client::IssueError> {
     let mut ready = session.seated()?;
@@ -35,7 +36,7 @@ pub fn try_issue(
 #[allow(dead_code, reason = "shared transactional seat issue helper for tests")]
 #[track_caller]
 pub fn issue(
-    session: &mut ClientSession,
+    session: &mut BotSession,
     order: dotaoss_client::IssuedOrder,
 ) -> dotaoss_proto::OutgoingOrder {
     try_issue(session, order).expect("issue order")
@@ -119,7 +120,7 @@ fn opening_match(
     dead_code,
     reason = "shared fixture also used by the transport driver test"
 )]
-pub fn local(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local(teams: &[Team]) -> (LocalMatch, Vec<BotSession>) {
     let (local, opening) = opening(teams);
     (
         local,
@@ -134,7 +135,7 @@ pub fn local(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
 pub fn local_with_modifiers(
     heroes: &[(Team, HeroId)],
     modifiers: Vec<SpawnModifier>,
-) -> (LocalMatch, Vec<ClientSession>) {
+) -> (LocalMatch, Vec<BotSession>) {
     let (local, opening) = opening_match(heroes, modifiers, DOTA_ID, RulePreset::SoloMid, true);
     (
         local,
@@ -234,7 +235,7 @@ pub fn pregame_laning_goal_on_line(
     *prefix.last().expect("lane endpoint")
 }
 
-pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSession> {
+pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<BotSession> {
     opening
         .into_iter()
         .enumerate()
@@ -242,7 +243,7 @@ pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSe
             let ServerMsg::MatchStart { info } = &stream[0] else {
                 panic!("start")
             };
-            let mut session = ClientSession::seat(
+            let mut session = BotSession::seat(
                 MatchStatic::new(info).expect("statics"),
                 SlotId(slot as u8),
                 Some(heroes[slot]),
@@ -259,7 +260,7 @@ pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSe
 }
 
 pub fn fold(
-    session: &mut ClientSession,
+    session: &mut BotSession,
     stream: impl IntoIterator<Item = ServerMsg>,
 ) -> Option<Team> {
     let mut won = None;
@@ -298,7 +299,7 @@ pub fn bare_native_call_fuel() -> u64 {
 #[allow(dead_code, reason = "shared real-order encounter fixture")]
 pub fn durable_creep_encounter(
     hero: HeroId,
-) -> (LocalMatch, Vec<ClientSession>, dotaoss_proto::EntityId) {
+) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{Fixed, ModifierSpec, Order, Target};
     use dotaoss_world::{
@@ -369,7 +370,7 @@ pub fn durable_creep_encounter(
     dead_code,
     reason = "shared by courier integration and worker continuation contracts"
 )]
-pub fn courier_delivery_setup() -> (LocalMatch, Vec<ClientSession>) {
+pub fn courier_delivery_setup() -> (LocalMatch, Vec<BotSession>) {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{ItemId, Order, Target, Vec2};
     let (mut local, mut sessions) = local(&[Team::Radiant, Team::Dire]);
@@ -443,7 +444,7 @@ pub fn courier_modules(fail_level_once: bool) -> dotaoss_lua::ModuleBank {
 }
 
 #[allow(dead_code, reason = "shared fixture used by match metadata queries")]
-pub fn local_on_map(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local_on_map(teams: &[Team], map: MapId) -> (LocalMatch, Vec<BotSession>) {
     let heroes: Vec<_> = teams
         .iter()
         .map(|&team| (team, HeroId::SHADOW_FIEND))
@@ -459,7 +460,7 @@ pub fn local_on_map(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientSessio
     dead_code,
     reason = "shared fixture of scenarios reached by cheat orders"
 )]
-pub fn local_with_cheats(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local_with_cheats(teams: &[Team], map: MapId) -> (LocalMatch, Vec<BotSession>) {
     let heroes: Vec<_> = teams
         .iter()
         .map(|&team| (team, HeroId::SHADOW_FIEND))
@@ -475,7 +476,7 @@ pub fn local_with_cheats(teams: &[Team], map: MapId) -> (LocalMatch, Vec<ClientS
     dead_code,
     reason = "shared fixture of solo-mid scenarios reached by cheat orders"
 )]
-pub fn local_solo_mid_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local_solo_mid_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<BotSession>) {
     let heroes: Vec<_> = teams
         .iter()
         .map(|&team| (team, HeroId::SHADOW_FIEND))
@@ -491,7 +492,7 @@ pub fn local_solo_mid_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSess
     dead_code,
     reason = "shared fixture of hero-demo scenarios reached by cheat orders"
 )]
-pub fn local_hero_demo_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local_hero_demo_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<BotSession>) {
     let heroes: Vec<_> = teams
         .iter()
         .map(|&team| (team, HeroId::SHADOW_FIEND))
@@ -513,7 +514,7 @@ pub fn local_hero_demo_with_cheats(teams: &[Team]) -> (LocalMatch, Vec<ClientSes
     dead_code,
     reason = "the observed damage contract needs another hero's self-damage ability"
 )]
-pub fn local_for_heroes_with_cheats(heroes: &[(Team, HeroId)]) -> (LocalMatch, Vec<ClientSession>) {
+pub fn local_for_heroes_with_cheats(heroes: &[(Team, HeroId)]) -> (LocalMatch, Vec<BotSession>) {
     let (local, opening) = opening_match(heroes, Vec::new(), DOTA_ID, RulePreset::SoloMid, true);
     (
         local,
@@ -530,7 +531,7 @@ pub fn local_for_heroes_with_cheats(heroes: &[(Team, HeroId)]) -> (LocalMatch, V
 )]
 pub fn stationary_creep_encounter(
     hero: HeroId,
-) -> (LocalMatch, Vec<ClientSession>, dotaoss_proto::EntityId) {
+) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{Cheat, ControlKind, Fixed, ModifierSpec, Order, Target, Vec2};
     let (mut local, mut sessions) =
@@ -654,10 +655,10 @@ pub fn sf_slots_team(
     dotaoss_lua::LuaTeam::new(side, &seats, limits, DEFAULT_KEYS).expect("lua team")
 }
 
-#[allow(dead_code, reason = "shared LocalMatch + ClientSession step helper")]
+#[allow(dead_code, reason = "shared LocalMatch + BotSession step helper")]
 pub fn step_sessions(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     orders: &[&[dotaoss_proto::OutgoingOrder]],
 ) {
     let streams = local.step(orders).expect("step");
@@ -669,7 +670,7 @@ pub fn step_sessions(
 #[allow(dead_code, reason = "shared step helper asserting no order rejections")]
 pub fn step_accepted(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     orders: &[&[dotaoss_proto::OutgoingOrder]],
 ) {
     for (session, stream) in sessions.iter_mut().zip(local.step(orders).expect("step")) {
@@ -689,7 +690,7 @@ pub fn step_accepted(
 )]
 pub fn step_issued(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     orders: &[dotaoss_client::IssuedOrder],
 ) {
@@ -706,7 +707,7 @@ pub fn step_issued(
 #[allow(dead_code, reason = "shared among the tests that stage heroes")]
 pub fn face_toward(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     toward: Vec2,
 ) {
@@ -724,7 +725,7 @@ pub fn face_toward(
 #[allow(dead_code, reason = "shared protocol cheat batch helper")]
 pub fn apply_cheats(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     cheats: &[dotaoss_proto::Cheat],
 ) {
@@ -738,7 +739,7 @@ pub fn apply_cheats(
 #[allow(dead_code, reason = "shared gold staging helper")]
 pub fn set_gold(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     target_gold: i32,
 ) {
@@ -760,7 +761,7 @@ pub fn set_gold(
 #[allow(dead_code, reason = "shared courier teleport + stop staging helper")]
 pub fn teleport_courier(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     at: Vec2,
 ) {
@@ -783,7 +784,7 @@ pub fn teleport_courier(
 }
 
 #[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
-pub fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize, at: Vec2) {
+pub fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     let orders = [
         dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Cheat {
             cheat: dotaoss_proto::Cheat::Teleport { at },
@@ -796,7 +797,7 @@ pub fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: us
 }
 
 #[allow(dead_code, reason = "shared no-order tick advance helper")]
-pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [ClientSession], ticks: u32) {
+pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [BotSession], ticks: u32) {
     let empty: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; sessions.len()];
     for _ in 0..ticks {
         step_sessions(local, sessions, &empty);
@@ -805,7 +806,7 @@ pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [ClientSession], 
 
 /// Completes the next tick of `session` with its current view, one tick later and edited by `change`, and no events.
 #[allow(dead_code, reason = "shared observed-view edit")]
-pub fn advance(session: &mut ClientSession, change: impl FnOnce(&mut dotaoss_proto::WorldView)) {
+pub fn advance(session: &mut BotSession, change: impl FnOnce(&mut dotaoss_proto::WorldView)) {
     let mut view = session.current().expect("current view").clone();
     view.tick += 1;
     change(&mut view);
@@ -815,7 +816,7 @@ pub fn advance(session: &mut ClientSession, change: impl FnOnce(&mut dotaoss_pro
 /// Completes one tick of `session` the way the server sends it: the snapshot, then that tick's events.
 #[allow(dead_code, reason = "shared observed-tick ingestion")]
 pub fn ingest_tick(
-    session: &mut ClientSession,
+    session: &mut BotSession,
     view: dotaoss_proto::WorldView,
     events: Vec<dotaoss_proto::EventKind>,
 ) {
@@ -829,7 +830,7 @@ pub fn ingest_tick(
 }
 
 /// Strips own-side-only fields from a synthetic enemy `UnitView` cloned from an own-side hero so
-/// `ClientSession::ingest`'s FoW validator accepts it as an enemy observation.
+/// `BotSession::ingest`'s FoW validator accepts it as an enemy observation.
 #[allow(dead_code, reason = "shared synthetic enemy unit redaction helper")]
 pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
     unit.queue.clear();

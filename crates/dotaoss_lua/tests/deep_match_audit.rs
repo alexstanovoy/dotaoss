@@ -15,7 +15,8 @@ use std::time::Instant;
 
 #[cfg(feature = "native")]
 use dotaoss_client::Lobby;
-use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{MatchStatic, SessionOptions};
 use dotaoss_core::DOTA_ID;
 #[cfg(feature = "native")]
 use dotaoss_core::{Catalogue, rules_for};
@@ -36,7 +37,7 @@ use dotaoss_world::{Event as GameEvent, MatchConfig, OrderDelay, local::LocalMat
 
 const KEYS: Keys = support::DEFAULT_KEYS;
 
-fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSession> {
+fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<BotSession> {
     opening
         .into_iter()
         .enumerate()
@@ -45,7 +46,7 @@ fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec
                 panic!("expected MatchStart as first message for slot {i}");
             };
             let statics = MatchStatic::new(info).expect("statics");
-            let mut s = ClientSession::seat(
+            let mut s = BotSession::seat(
                 statics,
                 SlotId(i as u8),
                 heroes.get(i).copied(),
@@ -418,14 +419,14 @@ fn stale_distance_returns_dota_zero() {
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
     let (mut local, opening) = support::opening_heroes_with_cheats(&heroes, Vec::new(), DOTA_ID);
-    let mut sessions: Vec<ClientSession> = opening
+    let mut sessions: Vec<BotSession> = opening
         .into_iter()
         .enumerate()
         .map(|(i, msgs)| {
             let ServerMsg::MatchStart { info } = &msgs[0] else {
                 panic!("MatchStart");
             };
-            let mut s = ClientSession::seat(
+            let mut s = BotSession::seat(
                 MatchStatic::new(info).unwrap(),
                 SlotId(i as u8),
                 Some(HeroId::SHADOW_FIEND),
@@ -721,9 +722,9 @@ fn fow_enemy_hero_is_null_invalid_and_zero_distance_matching_dota_742a() {
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
 }
 
-/// Finding [H4 — Engine/ClientSession]: When Chen dominates a ranged neutral creep (Harpy Scout)
+/// Finding [H4 — Engine/BotSession]: When Chen dominates a ranged neutral creep (Harpy Scout)
 /// and it attacks an enemy unit, its `ProjectileModel::Neutral(..)` attack missile on
-/// `Team::Radiant` must ingest cleanly in both teams' `ClientSession`s without error.
+/// `Team::Radiant` must ingest cleanly in both teams' `BotSession`s without error.
 #[test]
 fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
     let heroes = [

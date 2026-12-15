@@ -4,7 +4,8 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Link, Transport, greet, join, play};
+use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_client::{Link, Transport, greet, join};
 use dotaoss_proto::{ClientMsg, HeroId, Role, SeatKey, ServerMsg, SlotId, Team};
 use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
@@ -98,7 +99,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
             let mut leaving = LeaveAndHangUp { link, leave_at: 60 };
             assert!(matches!(
                 play(&mut leaving, seated, &mut (), |_| Vec::new()),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
         })
     };
@@ -133,7 +134,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
             };
             assert!(matches!(
                 play(&mut leaving, seated, &mut (), |_| Vec::new()),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
         })
     };
@@ -178,7 +179,8 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
     use std::thread;
     use std::time::Duration;
 
-    use dotaoss_client::{IssuedOrder, Link, Redial, Transport, greet, play};
+    use dotaoss_bot::play_seat;
+    use dotaoss_client::{IssuedOrder, Link, Redial, Transport, greet};
     use dotaoss_proto::{
         Cheat, ClientMsg, FrameReader, HeroId, Order, PREAMBLE_LEN, Role, ServerMsg, Target, Team,
         UnitKind, WIRE_PREAMBLE_MAGIC, decode_preamble, encode_frame_to_vec, encode_preamble,
@@ -284,7 +286,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
     )
     .expect("player joins the Solo Mid match");
     let mut decision = 0;
-    let outcome = play(&mut player, seated, &mut (), |session| {
+    let outcome = play_seat(&mut player, seated, &mut (), |session| {
         decision += 1;
         let cheat = match decision {
             1 => Cheat::AllVision { on: true },

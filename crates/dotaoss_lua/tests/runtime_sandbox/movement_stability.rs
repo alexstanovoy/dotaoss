@@ -54,7 +54,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     use dotaoss_proto::{Cheat, Order, Target, Vec2};
     fn setup() -> (
         dotaoss_world::local::LocalMatch,
-        Vec<dotaoss_client::ClientSession>,
+        Vec<dotaoss_bot::BotSession>,
         LuaTeam,
     ) {
         let (mut local, mut sessions) =
@@ -204,7 +204,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     let hero = sessions[0].own_hero().unwrap().id;
     fn advance(
         local: &mut dotaoss_world::local::LocalMatch,
-        sessions: &mut [dotaoss_client::ClientSession],
+        sessions: &mut [dotaoss_bot::BotSession],
         orders: &[IssuedOrder],
     ) {
         let outgoing: Vec<_> = orders

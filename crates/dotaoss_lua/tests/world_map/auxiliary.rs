@@ -277,7 +277,7 @@ fn upgraded_equipment_satisfies_its_component_goals() {
 
 fn low_health_step(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [dotaoss_client::ClientSession],
+    sessions: &mut [dotaoss_bot::BotSession],
 ) {
     let source = sessions[0].own_hero().expect("hero").id;
     let mut streams = local.step(&[&[], &[]]).expect("observation step");

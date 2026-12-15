@@ -1,6 +1,7 @@
 use super::NativeTeam;
 use crate::{HookActivity, TeamTurn};
-use dotaoss_client::{ClientSession, Outcome, Seated, Transport};
+use dotaoss_bot::{BotSession, Outcome};
+use dotaoss_client::{Seated, Transport};
 use dotaoss_proto::AbortReason;
 use std::io;
 
@@ -72,7 +73,7 @@ pub fn play_team_recorded<T: Transport>(
 
 fn decide(
     worker: &mut NativeTeam,
-    session: &ClientSession,
+    session: &BotSession,
     (result, failures_before): (&mut TeamOutcome, u64),
     warned: &mut bool,
 ) -> Option<TeamTurn> {

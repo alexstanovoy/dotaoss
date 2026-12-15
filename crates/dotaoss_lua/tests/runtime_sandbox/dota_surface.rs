@@ -429,7 +429,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
          end",
     );
     let send_sell = |local: &mut dotaoss_world::local::LocalMatch,
-                     sessions: &mut [dotaoss_client::ClientSession],
+                     sessions: &mut [dotaoss_bot::BotSession],
                      lua: &mut dotaoss_lua::LuaTeam| {
         let turn = lua.think(&sessions[0]).expect("sell think");
         support::assert_ran_clean(&turn);
@@ -441,7 +441,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
         support::step_accepted(local, sessions, &[&issued, &[]]);
         support::advance_sessions(local, sessions, 2);
     };
-    let item_selling = |sessions: &[dotaoss_client::ClientSession]| {
+    let item_selling = |sessions: &[dotaoss_bot::BotSession]| {
         sessions[0]
             .current()
             .unwrap()

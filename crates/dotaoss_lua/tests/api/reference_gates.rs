@@ -2,23 +2,23 @@
 //! declares instead of inventing a value. Every case runs a script against a seat that was told
 //! the scenario (edited views folded through the session, as a server would send them).
 use crate::support;
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use dotaoss_proto::{
     DamageKind, EntityId, EventKind, HeroId, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 /// Seat 0 is the bot; seat 1 is an ally; seat 2 is the enemy. All start at their fountains.
-fn trio() -> Vec<ClientSession> {
+fn trio() -> Vec<BotSession> {
     support::local(&[Team::Radiant, Team::Radiant, Team::Dire]).1
 }
 
 /// The trio plus a second enemy seat, for tests that need two enemy players.
-fn quartet() -> Vec<ClientSession> {
+fn quartet() -> Vec<BotSession> {
     support::local(&[Team::Radiant, Team::Radiant, Team::Dire, Team::Dire]).1
 }
 
-fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
+fn run(session: &BotSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     let mut team = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
@@ -36,7 +36,7 @@ fn run(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn 
     team.think(session).unwrap()
 }
 
-fn passes(session: &ClientSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
+fn passes(session: &BotSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     let turn = run(session, declared, source);
     support::assert_ran_clean(&turn);
     turn
@@ -54,7 +54,7 @@ fn declined(turn: &TeamTurn) -> Vec<(String, u64)> {
 }
 
 /// Folds one more tick: the given edit of the last view, then the events of that tick.
-fn tick(session: &mut ClientSession, edit: impl FnOnce(&mut WorldView), events: Vec<EventKind>) {
+fn tick(session: &mut BotSession, edit: impl FnOnce(&mut WorldView), events: Vec<EventKind>) {
     let mut view = session.current().expect("view").clone();
     view.tick += 1;
     edit(&mut view);
@@ -100,7 +100,7 @@ fn damage(source: EntityId, target: EntityId) -> EventKind {
     }
 }
 
-fn own_body(session: &ClientSession) -> UnitView {
+fn own_body(session: &BotSession) -> UnitView {
     session.own_hero().expect("own hero").clone()
 }
 

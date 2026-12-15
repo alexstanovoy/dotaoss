@@ -92,18 +92,6 @@ pub fn item_stock(
         .map(|row| i32::from(row.left))
 }
 
-impl crate::EntityTrack {
-    /// A currently observed attack target: the unit it has begun to swing at, not one it only walks up to. O(1); the
-    /// folded aggro record names visible units only.
-    pub fn attack_target(&self) -> Option<dotaoss_proto::EntityId> {
-        if !self.visible || self.unit.hp <= 0 {
-            return None;
-        }
-        self.fight
-            .and_then(|fight| fight.target.filter(|_| fight.engaged))
-    }
-}
-
 /// A finite path expressed through the ordinary ordered movement queue. O(MAX_QUEUED_ORDERS).
 /// The first waypoint interrupts; each following one waits for its predecessor to finish.
 pub fn movement_path_orders(points: &[dotaoss_proto::Vec2]) -> Option<Vec<crate::IssuedOrder>> {

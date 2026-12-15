@@ -1,7 +1,7 @@
 //! Bounded setup-only model timing metadata from the local install.
 
 use crate::{BindingError, ModuleBank};
-use dotaoss_client::ActivityProfile;
+use dotaoss_bot::ActivityProfile;
 use heatel::{
     DirSource, Resource, Vpk,
     keyvalues::{parse_kv, text},

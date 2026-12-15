@@ -1,11 +1,12 @@
 use crate::support;
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{LuaTeam, ScriptKind};
 use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind, Vec2};
 use dotaoss_world::local::LocalMatch;
 fn step(
     world: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     commands: &[Vec<dotaoss_proto::OutgoingOrder>],
 ) {
     support::step_accepted(world, sessions, &[&commands[0], &commands[1]]);

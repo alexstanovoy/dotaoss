@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use dotaoss_client::VelocityEstimate;
+use crate::VelocityEstimate;
 use dotaoss_proto::{Fixed, UnitKind, UnitView, Vec2};
 
 pub fn fixed_f64(value: Fixed) -> f64 {

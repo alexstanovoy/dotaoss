@@ -11,7 +11,7 @@ const KEYS: Keys = support::DEFAULT_KEYS;
 
 fn step_all(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [dotaoss_client::ClientSession],
+    sessions: &mut [dotaoss_bot::BotSession],
     orders: &[&[dotaoss_proto::OutgoingOrder]],
 ) {
     let streams = local.step(orders).expect("server step");

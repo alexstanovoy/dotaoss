@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     use crate::test_support as support;
     use dotaoss_bot::estimate::{magic_reaches, mitigated, spell_damage, spell_reaches};
-    use dotaoss_client::{AbilityEvalContext, AbilityObservation};
+    use dotaoss_bot::{AbilityEvalContext, AbilityObservation};
     use dotaoss_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, rules};
     use dotaoss_proto::AbilityId;
     use dotaoss_proto::DamageKind;

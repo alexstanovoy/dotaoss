@@ -7,7 +7,7 @@
 
 use dotaoss_bot::geometry::{AoeQuery, Point, extrapolated, point};
 
-use dotaoss_client::VelocityEstimate;
+use dotaoss_bot::VelocityEstimate;
 use dotaoss_proto::Vec2;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

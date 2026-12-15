@@ -1,19 +1,19 @@
 use crate::support;
 
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{AbilityId, EntityId, HeroId, SlotId, Team};
 use std::sync::LazyLock;
 
 /// The Radiant seat of a fresh match. Building the match dominates the catalogue sweeps, and the match is deterministic,
 /// so every case starts from a clone of this one session.
-static OPENING: LazyLock<ClientSession> = LazyLock::new(|| {
+static OPENING: LazyLock<BotSession> = LazyLock::new(|| {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     sessions.remove(0)
 });
 
 /// The Radiant seat after buying one Healing Salve, the item slot each item case rewrites.
-static STOCKED: LazyLock<ClientSession> = LazyLock::new(|| {
+static STOCKED: LazyLock<BotSession> = LazyLock::new(|| {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let buy = crate::support::issue(
         &mut sessions[0],
@@ -28,7 +28,7 @@ static STOCKED: LazyLock<ClientSession> = LazyLock::new(|| {
     sessions.remove(0)
 });
 
-fn ability_session(id: AbilityId, level: u8) -> ClientSession {
+fn ability_session(id: AbilityId, level: u8) -> BotSession {
     let mut session = OPENING.clone();
     let own = session.own_hero().expect("hero").id;
     support::advance(&mut session, |view| {
@@ -64,7 +64,7 @@ fn ability_session(id: AbilityId, level: u8) -> ClientSession {
     session
 }
 
-fn assert_script(session: &ClientSession, source: &str) {
+fn assert_script(session: &BotSession, source: &str) {
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -234,7 +234,7 @@ fn every_damaging_neutral_cast_uses_its_typed_core_values_in_lua() {
     }
 }
 
-fn item_session(id: dotaoss_proto::ItemId, level: u8) -> ClientSession {
+fn item_session(id: dotaoss_proto::ItemId, level: u8) -> BotSession {
     let mut session = STOCKED.clone();
     let own = session.own_hero().expect("hero").id;
     support::advance(&mut session, |view| {
@@ -330,9 +330,9 @@ fn utility_abilities_expose_core_effect_values_separately_from_channel_time() {
 }
 
 fn changed_view(
-    mut session: ClientSession,
+    mut session: BotSession,
     change: impl FnOnce(&mut dotaoss_proto::WorldView, EntityId),
-) -> ClientSession {
+) -> BotSession {
     let own = session.own_hero().expect("actor").id;
     support::advance(&mut session, |view| change(view, own));
     session

@@ -1,5 +1,6 @@
 //! A locally seated team and an independently serialized stream must agree.
-use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{Game, MatchSpec, Player, Seated};
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use dotaoss_proto::{
@@ -8,13 +9,13 @@ use dotaoss_proto::{
 };
 use std::sync::Arc;
 
-fn fold(session: &mut ClientSession, stream: impl IntoIterator<Item = ServerMsg>) {
+fn fold(session: &mut BotSession, stream: impl IntoIterator<Item = ServerMsg>) {
     for message in stream {
         session.ingest(message, &mut ()).unwrap();
     }
 }
 
-fn host(team: Team, seats: &[ClientSession]) -> LuaTeam {
+fn host(team: Team, seats: &[BotSession]) -> LuaTeam {
     let bots: Vec<_> = seats
         .iter()
         .map(|session| BotSeat {
@@ -49,7 +50,7 @@ fn host(team: Team, seats: &[ClientSession]) -> LuaTeam {
     lua
 }
 
-fn sessions(opening: Vec<Vec<ServerMsg>>) -> Vec<ClientSession> {
+fn sessions(opening: Vec<Vec<ServerMsg>>) -> Vec<BotSession> {
     let ServerMsg::MatchStart { info } = &opening[0][0] else {
         panic!("match start")
     };
@@ -58,7 +59,7 @@ fn sessions(opening: Vec<Vec<ServerMsg>>) -> Vec<ClientSession> {
         .into_iter()
         .enumerate()
         .map(|(index, stream)| {
-            let mut session = ClientSession::seat(
+            let mut session = BotSession::seat(
                 statics.clone(),
                 SlotId(index as u8),
                 None,

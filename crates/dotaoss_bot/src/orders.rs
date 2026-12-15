@@ -1,6 +1,7 @@
 //! Persistent Workshop action queues, bound to the bodies a seat controls.
+use crate::bot_actions::BotActions;
 use crate::memory::{KnownUnit, Snapshot};
-use dotaoss_client::{ClientSession, IssuedOrder, bot_actions::BotActions};
+use dotaoss_client::{ClientSession, IssuedOrder};
 use dotaoss_proto::{EntityId, SlotId, UnitKind, limits::MAX_ORDERS_PER_TICK};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and

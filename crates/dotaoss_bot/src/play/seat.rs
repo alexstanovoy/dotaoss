@@ -1,19 +1,16 @@
-//! A bot's whole match in one call: [`play`] drives a seat from the lobby to
-//! the end and asks the bot for its orders once per tick.
+//! A single seat's whole match in one call: [`play_seat`] drives a seat from
+//! the lobby to the end and asks the caller for its orders once per tick.
 
 use core::convert::Infallible;
 use core::fmt;
 
+use dotaoss_client::{
+    IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Seat, Seated,
+    SessionError, SessionOptions, SubmitError, Transport,
+};
 use dotaoss_proto::{ClientMsg, ServerMsg, SlotId, Team};
 
-use crate::lobby::Seated;
-use crate::observer::Observer;
-use crate::orders::IssuedOrder;
-use crate::seat::Seat;
-use crate::session::{
-    ClientSession, IngestError, Ingested, IssueError, SessionError, SessionOptions, SubmitError,
-};
-use crate::transport::Transport;
+use crate::BotSession;
 
 /// How a match ended for the seat that played it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,20 +81,7 @@ impl<E> From<IngestError<E>> for PlayError<E> {
 }
 
 /// Plays a joined seat to the end of its match.
-///
-/// Every tick, once its events are in, `decide` is shown the session and
-/// returns the orders it wants: none, one (an `Option`) or several. An order
-/// that repeats the one standing is not sent again, nor is an order for the
-/// hero while it is dead that needs its body (counted in
-/// [`Outcome::unsent_while_dead`]; buying, selling, swapping and learning go out); the
-/// rest go out numbered, and the tick is acknowledged. The observer sees the
-/// stream as [`ClientSession::ingest`] folds it.
-///
-/// A transport that dials again after a break (a [`Link`](crate::Link) does)
-/// hands on the fresh connection's welcome and match start; the seat picks
-/// the match up from them and the standing orders go out again. A ping that
-/// reaches the loop is answered.
-pub fn play<T, O, D, I>(
+pub fn play_seat<T, O, D, I>(
     transport: &mut T,
     seated: Seated,
     observer: &mut O,
@@ -106,7 +90,7 @@ pub fn play<T, O, D, I>(
 where
     T: Transport,
     O: Observer,
-    D: FnMut(&ClientSession) -> I,
+    D: FnMut(&BotSession) -> I,
     I: IntoIterator<Item = IssuedOrder>,
 {
     let mut stream = TurnStream::new(seated);
@@ -135,10 +119,118 @@ pub enum PauseResponse {
     Resume,
 }
 
+enum StreamSeat {
+    Lobby(Box<Seat>),
+    Started {
+        seated: Option<Seated>,
+        session: Box<BotSession>,
+        resuming: bool,
+        broken: bool,
+    },
+}
+
+impl StreamSeat {
+    fn new(seated: Seated, options: SessionOptions) -> Self {
+        Self::Lobby(Box::new(Seat::new(seated, options)))
+    }
+
+    fn session(&self) -> Option<&BotSession> {
+        match self {
+            Self::Lobby(_) => None,
+            Self::Started { session, .. } => Some(session),
+        }
+    }
+
+    fn session_mut(&mut self) -> Option<&mut BotSession> {
+        match self {
+            Self::Lobby(_) => None,
+            Self::Started { session, .. } => Some(session),
+        }
+    }
+
+    fn ingest<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        match self {
+            Self::Lobby(seat) => {
+                let ingested = seat.ingest(msg, obs)?;
+                if matches!(ingested, Ingested::Started { .. }) {
+                    let placeholder = Seat::watching(SessionOptions::default());
+                    let prev = std::mem::replace(seat.as_mut(), placeholder);
+                    let (seated, started_session) = prev.into_parts();
+                    if let Some(client_session) = started_session {
+                        *self = Self::Started {
+                            seated,
+                            session: Box::new(BotSession::new(client_session)),
+                            resuming: false,
+                            broken: false,
+                        };
+                    }
+                }
+                Ok(ingested)
+            }
+            Self::Started {
+                seated,
+                session,
+                resuming,
+                broken,
+            } => {
+                if *broken {
+                    return Err(
+                        SessionError::Stream("server stream already broke the match rules").into(),
+                    );
+                }
+                let result = match msg {
+                    ServerMsg::Welcome {
+                        player_id, slot, ..
+                    } => {
+                        if slot != session.slot() {
+                            Err(SessionError::Stream(
+                                "server welcomed a reconnect to another seat",
+                            )
+                            .into())
+                        } else {
+                            if let Some(seat_info) = seated.as_mut() {
+                                seat_info.player = player_id;
+                            }
+                            session.bind_connection(player_id);
+                            *resuming = true;
+                            Ok(Ingested::Passed(Box::new(msg)))
+                        }
+                    }
+                    ServerMsg::MatchStart { info } if *resuming => {
+                        match MatchStatic::new(&info) {
+                            Ok(statics) if *statics == **session.statics() => {
+                                *resuming = false;
+                                session
+                                    .resume()
+                                    .map(|resend| Ingested::Resumed { resend })
+                                    .map_err(Into::into)
+                            }
+                            Ok(_) => Err(SessionError::Stream("server resumed another match").into()),
+                            Err(err) => Err(err.into()),
+                        }
+                    }
+                    other => {
+                        if matches!(other, ServerMsg::Snapshot { .. }) {
+                            *resuming = false;
+                        }
+                        session.ingest(other, obs)
+                    }
+                };
+                *broken = matches!(result, Err(IngestError::Session(_)));
+                result
+            }
+        }
+    }
+}
+
 /// The part of a joined connection that folds messages up to a complete turn.
 /// Both single-seat clients and coordinated teams use the same receive path.
 pub struct TurnStream {
-    seat: Seat,
+    seat: StreamSeat,
     match_id: Option<u64>,
     rejections: u32,
     unsent: u32,
@@ -147,17 +239,18 @@ pub struct TurnStream {
 impl TurnStream {
     pub fn new(seated: Seated) -> Self {
         Self {
-            seat: Seat::new(seated, SessionOptions::default()),
+            seat: StreamSeat::new(seated, SessionOptions::default()),
             match_id: None,
             rejections: 0,
             unsent: 0,
         }
     }
 
-    pub fn session(&self) -> Option<&ClientSession> {
+    pub fn session(&self) -> Option<&BotSession> {
         self.seat.session()
     }
-    pub fn session_mut(&mut self) -> Option<&mut ClientSession> {
+
+    pub fn session_mut(&mut self) -> Option<&mut BotSession> {
         self.seat.session_mut()
     }
 
@@ -250,8 +343,8 @@ impl TurnStream {
 /// refused locally before hitting the wire.
 fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     transport: &mut impl Transport,
-    session: &mut ClientSession,
-    decide: &mut impl FnMut(&ClientSession) -> I,
+    session: &mut BotSession,
+    decide: &mut impl FnMut(&BotSession) -> I,
 ) -> Result<(u32, u32), PlayError<E>> {
     let hero_down = session.own_hero().is_none();
     let own_hero_id = session.own_player().and_then(|player| player.unit);
@@ -311,36 +404,34 @@ fn issue_to_play_error<E>(error: IssueError) -> PlayError<E> {
     }
 }
 
-#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
-impl crate::socket::Link {
-    /// Connects, takes a seat with `hero` and plays the match to its end, as
-    /// [`play`] does.
-    pub fn play<I: IntoIterator<Item = IssuedOrder>>(
-        address: &str,
-        name: &str,
-        hero: dotaoss_proto::HeroId,
-        decide: impl FnMut(&ClientSession) -> I,
-    ) -> Result<Outcome, PlayError> {
-        Self::play_at(crate::socket::Endpoint::parse(address)?, name, hero, decide)
-    }
+/// Connects, takes a seat with `hero`, and plays the match to its end.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn play_link<I: IntoIterator<Item = IssuedOrder>>(
+    address: &str,
+    name: &str,
+    hero: dotaoss_proto::HeroId,
+    decide: impl FnMut(&BotSession) -> I,
+) -> Result<Outcome, PlayError> {
+    play_at(dotaoss_client::Endpoint::parse(address)?, name, hero, decide)
+}
 
-    /// Connects to `endpoint` and plays, as [`Link::play`](crate::socket::Link::play) does.
-    pub fn play_at<I: IntoIterator<Item = IssuedOrder>>(
-        endpoint: crate::socket::Endpoint,
-        name: &str,
-        hero: dotaoss_proto::HeroId,
-        decide: impl FnMut(&ClientSession) -> I,
-    ) -> Result<Outcome, PlayError> {
-        let (mut link, seated) = Self::join_at(
-            endpoint,
-            name,
-            hero,
-            None,
-            crate::transport::DEFAULT_IO_TIMEOUT,
-            crate::redial::Redial::DEFAULT,
-        )?;
-        play(&mut link, seated, &mut (), decide)
-    }
+/// Connects to `endpoint` and plays, as [`play_link`] does.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn play_at<I: IntoIterator<Item = IssuedOrder>>(
+    endpoint: dotaoss_client::Endpoint,
+    name: &str,
+    hero: dotaoss_proto::HeroId,
+    decide: impl FnMut(&BotSession) -> I,
+) -> Result<Outcome, PlayError> {
+    let (mut link, seated) = dotaoss_client::Link::join_at(
+        endpoint,
+        name,
+        hero,
+        None,
+        dotaoss_client::DEFAULT_IO_TIMEOUT,
+        dotaoss_client::Redial::DEFAULT,
+    )?;
+    play_seat(&mut link, seated, &mut (), decide)
 }
 
 #[cfg(test)]
@@ -451,7 +542,7 @@ mod tests {
             rejoin: None,
         };
         let outcome =
-            play(&mut transport, seated, &mut (), |_| std::iter::empty()).expect("played");
+            play_seat(&mut transport, seated, &mut (), |_| std::iter::empty()).expect("played");
         assert_eq!(outcome.winner, Team::Radiant);
         assert_eq!(
             transport.outbound,
@@ -507,7 +598,7 @@ mod tests {
         let legal = IssuedOrder::hero(Order::Move {
             target: Target::None,
         });
-        let outcome = play(&mut transport, seated, &mut (), |_| [illegal, legal])
+        let outcome = play_seat(&mut transport, seated, &mut (), |_| [illegal, legal])
             .expect("refused order must not abort play");
         assert_eq!(outcome.winner, Team::Radiant);
         assert_eq!(outcome.rejections, 1);
@@ -578,7 +669,7 @@ mod tests {
                 })
             })
             .collect();
-        let outcome = play(&mut transport, seated, &mut (), |_| burst.clone())
+        let outcome = play_seat(&mut transport, seated, &mut (), |_| burst.clone())
             .expect("TooManyPending must end the turn cleanly, not abort the match");
         assert_eq!(outcome.winner, Team::Radiant);
         let sent = transport

@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{IssuedOrder, Link, Transport, join, play};
+use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_client::{IssuedOrder, Link, Transport, join};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
     ClientMsg, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team, Vec2,
@@ -112,7 +113,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
                         target: Target::Pos(enemy),
                     }))
                 }),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
             transport.injected
         })
@@ -148,7 +149,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
             };
             assert!(matches!(
                 play(&mut leaving, seated, &mut (), |_| Vec::new()),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
         })
     };

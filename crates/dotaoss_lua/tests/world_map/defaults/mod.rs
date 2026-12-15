@@ -27,7 +27,7 @@ fn body(order: &IssuedOrder) -> bool {
         )
 }
 
-fn observation(session: &mut dotaoss_client::ClientSession, mut view: dotaoss_proto::WorldView) {
+fn observation(session: &mut dotaoss_bot::BotSession, mut view: dotaoss_proto::WorldView) {
     view.tick = session.current().expect("previous view").tick + 1;
     support::ingest_tick(session, view, Vec::new());
 }

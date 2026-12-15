@@ -390,6 +390,11 @@ impl Seat {
     pub const fn session_mut(&mut self) -> Option<&mut ClientSession> {
         self.session.as_mut()
     }
+
+    /// Consumes the seat wrapper and returns the seated metadata and started session, if any.
+    pub fn into_parts(self) -> (Option<Seated>, Option<ClientSession>) {
+        (self.seated, self.session)
+    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use super::{
     context::{ApiContext, register_named_units, register_unit},
     *,
 };
-use dotaoss_client::DamageSource;
+use dotaoss_bot::DamageSource;
 use dotaoss_proto::UnitKind;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_units(

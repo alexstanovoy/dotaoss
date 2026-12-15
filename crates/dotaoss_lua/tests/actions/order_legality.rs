@@ -1,6 +1,7 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{
     AbilitySlot, Aim, Cheat, EffectId, EffectView, Fixed, HeroId, ItemId, Order, RuneKind, SlotId,
@@ -152,7 +153,7 @@ fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
     "#);
 }
 
-fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
+fn assert_lua(session: &BotSession, hero: HeroId, source: &[u8]) {
     let mut lua = crate::support::default_team(Team::Radiant, SlotId(0), hero);
     lua.add_script(SlotId(0), ScriptKind::Takeover, "castability", source)
         .expect("script");
@@ -160,7 +161,7 @@ fn assert_lua(session: &ClientSession, hero: HeroId, source: &[u8]) {
     support::assert_ran_clean(&turn);
 }
 
-fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> ClientSession {
+fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> BotSession {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     support::apply_cheats(

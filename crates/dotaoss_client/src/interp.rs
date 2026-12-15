@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{Angle, EntityId, UnitView, WorldView};
 
-use crate::INSTANT_MOVE_DISTANCE;
+/// A received move larger than this is a position discontinuity, not a run segment.
+/// Front ends use the same cutoff when snapping between snapshots.
+pub const INSTANT_MOVE_DISTANCE: u32 = 450;
 
 /// One unit's transform for the render frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

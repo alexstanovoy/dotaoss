@@ -7,7 +7,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Net, Outcome, Redial, Transport, join};
+use dotaoss_bot::{Outcome, play_seat};
+use dotaoss_client::{ClientSession, IssuedOrder, Link, Net, Redial, Transport, join};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{ClientMsg, HeroId, Order, ServerMsg, Target};
 use dotaoss_server::game_loop::run;
@@ -125,7 +126,7 @@ fn reconnect(
     };
     let mut cut = Some(cut);
     let mut last = 0;
-    let outcome = dotaoss_client::play(&mut transport, seated, &mut (), |session| {
+    let outcome = play_seat(&mut transport, seated, &mut (), |session| {
         let tick = session.current().unwrap().tick;
         assert!(tick > last);
         last = tick;
@@ -200,7 +201,7 @@ fn play_through_reset(wire: Wire, threaded: bool) {
         link: steady,
         departure: Some((old_left, play_on)),
     };
-    let outcome = dotaoss_client::play(&mut steady, seated, &mut (), attack_move).unwrap();
+    let outcome = play_seat(&mut steady, seated, &mut (), |s| attack_move(s)).unwrap();
     assert!(steady.departure.is_none());
     assert_eq!(returning.join().unwrap().winner, outcome.winner);
     line.join().unwrap();

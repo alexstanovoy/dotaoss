@@ -5,12 +5,13 @@ use std::collections::VecDeque;
 use std::io::Cursor;
 use std::time::Duration;
 
-use dotaoss_client::bot_actions::{
+use dotaoss_bot::bot_actions::{
     BotAction, BotActionEffect, BotActionMode, BotActionType, BotActions,
 };
+use dotaoss_bot::{BotSession, play_seat};
 use dotaoss_client::courier::CourierCommand;
 use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
-use dotaoss_client::{IssuedOrder, Seated, Transport, play};
+use dotaoss_client::{IssuedOrder, Seated, Transport};
 use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::projection::{SideProjector, project_view_for_team};
 use dotaoss_core::{BAG_SLOTS, DOTA_ID, map_of};
@@ -458,7 +459,7 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
         hero: Some(HeroId::SHADOW_FIEND),
         rejoin: None,
     };
-    let outcome = play(&mut transport, seated, &mut (), |_| {
+    let outcome = play_seat(&mut transport, seated, &mut (), |_| {
         [IssuedOrder {
             unit: Some(hero_id),
             order: Order::Move {
@@ -520,7 +521,8 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
         effect: Some(BotActionEffect::Ability(Ab::RAZE_MID)),
     };
     actions.request(queued, BotActionMode::Queue).unwrap();
-    assert_eq!(actions.update(s.session(sf)), Some(queued.order));
+    let bot = BotSession::new(s.session(sf).clone());
+    assert_eq!(actions.update(&bot), Some(queued.order));
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
 
     s.advance(50.ms());
@@ -529,7 +531,8 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
             .cast
             .is_some_and(|c| c.ability == Some(Ab::RAZE_NEAR))
     );
-    let _ = actions.update(s.session(sf));
+    let bot = BotSession::new(s.session(sf).clone());
+    let _ = actions.update(&bot);
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
 }
 
@@ -547,13 +550,26 @@ fn bot_actions_tracks_neutral_slot_activation() {
     let action = BotAction::ordinary(order, s.view(axe).as_view()).expect("ordinary neutral use");
     assert_eq!(action.effect, Some(BotActionEffect::Item(artifact)));
 
+    let mut bot = BotSession::new(s.session(axe).clone());
     let mut actions = BotActions::default();
     actions.bind(Some(s.view(axe).id));
     actions.request(action, BotActionMode::Replace).unwrap();
-    assert_eq!(actions.start_ready(s.session(axe)), Some(order));
+    assert_eq!(actions.start_ready(&bot), Some(order));
 
+    let prev_tick = s.view_of(axe).as_view().tick;
     s.step_issued(axe, &[IssuedOrder::hero(order)]);
-    assert_eq!(actions.update(s.session(axe)), None);
+    let next_view = s.view_of(axe).as_view().clone();
+    let next_tick = next_view.tick;
+    let next_events: Vec<_> = s
+        .session(axe)
+        .recent_events()
+        .iter()
+        .filter(|e| e.tick > prev_tick && e.tick <= next_tick)
+        .map(|e| e.kind.clone())
+        .collect();
+    bot.ingest_snapshot(next_view, &mut ()).unwrap();
+    bot.ingest_events(next_tick, &next_events, &mut ()).unwrap();
+    assert_eq!(actions.update(&bot), None);
     assert_eq!(actions.current_type(), BotActionType::Idle);
 }
 

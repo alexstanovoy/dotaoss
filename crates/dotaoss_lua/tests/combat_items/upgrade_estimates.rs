@@ -2,7 +2,7 @@
 
 use crate::support;
 
-use dotaoss_client::{AbilityEvalContext, AbilityObservation, ability_damage_projection_with};
+use dotaoss_bot::{AbilityEvalContext, AbilityObservation, ability_damage_projection_with};
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{AbilityId, HeroId, HeroUpgrades, Order, SlotId, Target, Team, UnitView};
 

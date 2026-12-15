@@ -1,6 +1,7 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{LuaTeam, ScriptKind};
 use dotaoss_proto::{
     Cheat, CreepTier, DemoUnit, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitKind,
@@ -16,7 +17,7 @@ fn team(side: Team, slot: SlotId) -> LuaTeam {
     crate::support::default_team(side, slot, HeroId::SHADOW_FIEND)
 }
 
-fn move_both(local: &mut LocalMatch, sessions: &mut [ClientSession], positions: [Vec2; 2]) {
+fn move_both(local: &mut LocalMatch, sessions: &mut [BotSession], positions: [Vec2; 2]) {
     let orders: Vec<_> = sessions
         .iter_mut()
         .zip(positions)
@@ -35,7 +36,7 @@ fn move_both(local: &mut LocalMatch, sessions: &mut [ClientSession], positions: 
     }
 }
 
-fn sees_enemy(session: &ClientSession) -> bool {
+fn sees_enemy(session: &BotSession) -> bool {
     session
         .current()
         .expect("view")

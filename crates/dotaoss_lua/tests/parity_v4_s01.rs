@@ -36,7 +36,7 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
         support::OPEN_MID + Vec2::from_ints(0, 600),
     );
     let step = |local: &mut dotaoss_world::local::LocalMatch,
-                sessions: &mut [dotaoss_client::ClientSession],
+                sessions: &mut [dotaoss_bot::BotSession],
                 orders: &[&[dotaoss_proto::OutgoingOrder]]| {
         let streams = local.step(orders).expect("fixture: step");
         for (session, stream) in sessions.iter_mut().zip(streams) {

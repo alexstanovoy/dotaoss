@@ -1,6 +1,7 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
 use dotaoss_proto::{
     Cheat, EntityId, HeroId, ItemId, ModifierSpec, Order, SlotId, Target, Team, Vec2,
@@ -9,7 +10,7 @@ use dotaoss_world::local::LocalMatch;
 
 use crate::support::step_accepted as step;
 
-fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [ClientSession], index: usize) {
+fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [BotSession], index: usize) {
     let other = 1 - index;
     support::apply_cheats(
         local,
@@ -54,7 +55,7 @@ fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [ClientSession], index:
 
 fn kill_and_expire(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     index: usize,
     own: EntityId,
 ) {

@@ -8,14 +8,49 @@
     reason = "kinematic intercept geometry and millisecond-to-second projections use floats"
 )]
 
-use dotaoss_core::{Behavior, TargetTeam, UseSpec, rules};
+use dotaoss_core::{rules, tactics as core_tactics};
 use dotaoss_proto::{
-    AbilityId, DamageKind, Fixed, Inflictor, ProjectileView, StatusFlags, Team, UnitKind, UnitView,
+    AbilityId, BarrierKind, DamageKind, Inflictor, ProjectileView, StatusFlags, Team, UnitView,
     Vec2, WorldView,
 };
 
-pub use dotaoss_client::tactics::{BarrierTotals, barrier_totals, is_attack_immune};
-use dotaoss_client::{AbilityEvalContext, MissileTrack, ability_area_radius, ability_base_damage};
+pub use dotaoss_core::tactics::{AbilityTacticalFacts, ability_static_facts};
+
+use crate::ability_read::{AbilityEvalContext, ability_area_radius, eval_ability_value};
+use crate::session::MissileTrack;
+
+/// Summed remaining barrier absorption on a unit, kept strictly separated by [`BarrierKind`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BarrierTotals {
+    pub physical: i32,
+    pub magical: i32,
+    pub all: i32,
+}
+
+/// Sums the visible barriers worn by `unit`, separated by [`BarrierKind`].
+#[must_use]
+pub fn barrier_totals(unit: &UnitView) -> BarrierTotals {
+    let mut totals = BarrierTotals::default();
+    for barrier in &unit.barriers {
+        let amount = i32::try_from(barrier.remaining).unwrap_or(i32::MAX);
+        match barrier.kind {
+            BarrierKind::Physical => totals.physical = totals.physical.saturating_add(amount),
+            BarrierKind::Magical => totals.magical = totals.magical.saturating_add(amount),
+            BarrierKind::All => totals.all = totals.all.saturating_add(amount),
+        }
+    }
+    totals
+}
+
+/// Whether `unit` cannot currently be targeted or damaged by plain attacks.
+#[must_use]
+pub fn is_attack_immune(unit: &UnitView) -> bool {
+    const IMMUNE: u32 = StatusFlags::ETHEREAL
+        | StatusFlags::INVULNERABLE
+        | StatusFlags::UNTARGETABLE
+        | StatusFlags::OUT_OF_GAME;
+    unit.statuses.bits & IMMUNE != 0
+}
 
 /// Observed displacement and elapsed match ticks. Subtract in a wider type since a path can
 /// span both ends of the coordinate range.
@@ -30,75 +65,15 @@ pub fn displacement(track: &MissileTrack) -> Option<([i64; 2], u32)> {
 
 /// Default collision radius in world units for linear projectiles whose ability data carries no
 /// explicit width or radius key.
-pub const DEFAULT_LINEAR_PROJECTILE_RADIUS: f64 = 100.0;
-
-/// Ability data keys naming a linear projectile's collision width/radius, in priority order.
-const LINEAR_RADIUS_KEYS: &[&str] = &[
-    "arrow_width",
-    "spear_width",
-    "hook_width",
-    "dragon_slave_width_initial",
-    "blast_width_initial",
-    "requiem_line_width_start",
-    "wave_width",
-    "shock_width",
-    "dagger_width",
-    "axe_width",
-    "ghostship_width",
-    "crack_width",
-    "projectile_width",
-    "missile_width",
-    "start_width",
-    "width",
-    "start_radius",
-    "radius_start",
-    "starting_aoe",
-    "collision_radius",
-    "latch_radius",
-    "dagger_radius",
-    "twister_radius",
-    "path_radius",
-    "radius",
-];
-
-/// Ability data keys naming a linear projectile's travel speed, in priority order.
-const LINEAR_SPEED_KEYS: &[&str] = &[
-    "arrow_speed",
-    "spear_speed",
-    "hook_speed",
-    "dragon_slave_speed",
-    "orb_speed",
-    "wave_speed",
-    "shock_speed",
-    "dagger_speed",
-    "axe_speed",
-    "blast_speed",
-    "ghostship_speed",
-    "requiem_line_speed",
-    "projectile_speed",
-    "travel_speed",
-    "speed",
-];
-
-/// Ability data keys naming a primary effect or disable duration in seconds.
-const DURATION_KEYS: &[&str] = &[
-    "stun_duration",
-    "duration",
-    "slow_duration",
-    "debuff_duration",
-    "buff_duration",
-    "silence_duration",
-    "root_duration",
-    "hex_duration",
-    "AbilityDuration",
-];
+pub const DEFAULT_LINEAR_PROJECTILE_RADIUS: f64 =
+    core_tactics::DEFAULT_LINEAR_PROJECTILE_RADIUS as f64;
 
 /// Estimated linear projectile motion in world units per second and collision radius.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearProjectileMotion {
     /// Velocity vector `[vx, vy]` in world units per second.
     pub velocity: [f64; 2],
-    /// Euclidean travel speed in world units per second (`velocity[0].hypot(velocity[1])`).
+    /// Euclidean travel speed in world units per second (`(vx * vx + vy * vy).sqrt()`).
     pub speed: f64,
     /// Estimated collision radius in world units.
     pub radius: f64,
@@ -114,28 +89,6 @@ pub struct ProjectileThreat {
     pub miss_distance: f64,
     /// Whether `miss_distance <= projectile_radius + target_bound`.
     pub hits: bool,
-}
-
-/// Static and context-evaluated tactical properties of one ability at a given level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AbilityTacticalFacts {
-    pub damage_kind: Option<DamageKind>,
-    pub base_damage: i32,
-    pub cast_point_ms: u32,
-    pub channel_time_ms: u32,
-    pub full_cooldown_ms: u32,
-    pub aoe_radius: i32,
-    pub duration_ms: u32,
-    pub is_aoe: bool,
-    pub is_channelled: bool,
-    pub is_immediate: bool,
-    pub is_toggle: bool,
-    pub is_passive: bool,
-    pub is_ultimate: bool,
-    pub root_disables: bool,
-    pub pierces_bkb: bool,
-    pub targets_allies: bool,
-    pub targets_enemies: bool,
 }
 
 /// Proximity of a position to the nearest hostile ground hazard in the snapshot.
@@ -154,20 +107,24 @@ pub struct GroundHazardProximity {
     pub radius: i32,
 }
 
+fn projectile_level_idx(view: &WorldView, proj: &ProjectileView) -> usize {
+    let Some(Inflictor::Ability(id)) = proj.inflictor else {
+        return 0;
+    };
+    proj.source
+        .and_then(|src| view.unit(src))
+        .and_then(|unit| unit.abilities.iter().find(|ab| ab.id == id))
+        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)))
+}
+
 /// Collision radius in world units for a linear projectile, read from observed ability/item data.
 #[must_use]
 pub fn linear_projectile_radius(view: &WorldView, proj: &ProjectileView) -> f64 {
-    match proj.inflictor {
-        Some(Inflictor::Ability(_)) => ability_float_value(view, proj, LINEAR_RADIUS_KEYS)
-            .unwrap_or(DEFAULT_LINEAR_PROJECTILE_RADIUS),
-        Some(Inflictor::Item(id)) => dotaoss_core::item_def(id)
-            .and_then(|def| match def.effect {
-                UseSpec::Grenade(grenade) if grenade.radius > 0 => Some(f64::from(grenade.radius)),
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_LINEAR_PROJECTILE_RADIUS),
-        _ => DEFAULT_LINEAR_PROJECTILE_RADIUS,
-    }
+    let dec = core_tactics::linear_projectile_radius_dec_at(
+        proj.inflictor,
+        projectile_level_idx(view, proj),
+    );
+    f64::from(dec.0) / 1000.0
 }
 
 /// Linear projectile velocity `[vx, vy]` in world units per second.
@@ -184,23 +141,11 @@ pub fn linear_projectile_velocity(
         let scale = f64::from(rules::TICKS_PER_SECOND) / (f64::from(ticks) * 65_536.0);
         return delta.map(|raw| raw as f64 * scale);
     }
-    let speed = match proj.inflictor {
-        Some(Inflictor::Ability(_)) => ability_float_value(view, proj, LINEAR_SPEED_KEYS),
-        Some(Inflictor::Item(id)) => dotaoss_core::item_def(id).and_then(|def| match def.effect {
-            UseSpec::Grenade(grenade) if grenade.speed > 0 => Some(f64::from(grenade.speed)),
-            _ => None,
-        }),
-        _ => None,
-    };
-    let Some(speed) = speed.filter(|&s| s.is_finite() && s > 0.0) else {
-        return [0.0, 0.0];
-    };
-    let fixed_speed = Fixed {
-        raw: (speed * 65_536.0)
-            .round_ties_even()
-            .clamp(0.0, f64::from(i32::MAX)) as i32,
-    };
-    let delta = dotaoss_core::point_ahead(Vec2::ZERO, proj.facing, fixed_speed);
+    let delta = core_tactics::linear_projectile_static_velocity(
+        proj.inflictor,
+        projectile_level_idx(view, proj),
+        proj.facing,
+    );
     [
         f64::from(delta.x.raw) / 65_536.0,
         f64::from(delta.y.raw) / 65_536.0,
@@ -215,7 +160,7 @@ pub fn linear_projectile_motion(
     track: Option<&MissileTrack>,
 ) -> LinearProjectileMotion {
     let velocity = linear_projectile_velocity(view, proj, track);
-    let speed = velocity[0].hypot(velocity[1]);
+    let speed = (velocity[0] * velocity[0] + velocity[1] * velocity[1]).sqrt();
     let radius = linear_projectile_radius(view, proj);
     LinearProjectileMotion {
         velocity,
@@ -250,7 +195,7 @@ pub fn projectile_threat(
     let t = ((rx * vx + ry * vy) / speed_sq).clamp(0.0, horizon_s);
     let cx = rx - vx * t;
     let cy = ry - vy * t;
-    let miss_distance = cx.hypot(cy);
+    let miss_distance = (cx * cx + cy * cy).sqrt();
     let hits = miss_distance <= motion.radius.max(0.0) + target_bound;
     Some(ProjectileThreat {
         time_to_closest_s: t,
@@ -269,78 +214,14 @@ pub fn ability_tactical_facts(
     level: u8,
     ctx: &AbilityEvalContext<'_>,
 ) -> Option<AbilityTacticalFacts> {
-    let def = dotaoss_core::ability_def(id)?;
     let eval_level = level.max(1);
-    let rank = usize::from(eval_level - 1);
-    let data = dotaoss_core::ability_data(def.key);
-
-    let damage_kind = def.damage.or_else(|| data.and_then(|d| d.damage));
-    let base_damage = ability_base_damage(id, eval_level).max(0);
-    let cast_point_ms = data
-        .and_then(|d| d.cast_point.get(rank).or_else(|| d.cast_point.last()))
-        .map_or(def.point, |ms| ms.0);
-    let channel_time_ms = dotaoss_core::ability_channel_time(id, eval_level).map_or(0, |ms| ms.0);
-    let full_cooldown_ms = data
-        .and_then(|d| d.cooldown.get(rank).or_else(|| d.cooldown.last()))
-        .map(|ms| ms.0)
-        .filter(|&ms| ms > 0)
-        .unwrap_or_else(|| {
-            let ticks = dotaoss_core::ability_cooldown(id, eval_level);
-            ticks.saturating_mul(1000) / rules::TICKS_PER_SECOND
-        });
-    let aoe_radius = ability_area_radius(id, eval_level, ctx).max(0);
-    let duration_ms = data
-        .and_then(|d| {
-            DURATION_KEYS
-                .iter()
-                .find_map(|&key| {
-                    let entry = d.find(key)?;
-                    let dec = dotaoss_client::eval_ability_value(entry, rank, ctx);
-                    (dec.0 > 0).then_some(dec.0 as u32)
-                })
-                .or_else(|| {
-                    d.values.iter().find_map(|entry| {
-                        (entry.name.ends_with("_duration") && entry.name != "fade_duration")
-                            .then(|| dotaoss_client::eval_ability_value(entry, rank, ctx))
-                            .and_then(|dec| (dec.0 > 0).then_some(dec.0 as u32))
-                    })
-                })
-        })
-        .unwrap_or_else(|| def.duration.saturating_mul(1000) / rules::TICKS_PER_SECOND);
-
-    let behavior = def.behavior;
-    let target_team = def.target_team.or_else(|| data.and_then(|d| d.target_team));
-    let targets_allies = matches!(target_team, Some(TargetTeam::Friendly | TargetTeam::Both));
-    let targets_enemies = matches!(target_team, Some(TargetTeam::Enemy | TargetTeam::Both))
-        || (target_team.is_none() && def.at_an_enemy);
-    let pierces_bkb = def.pierces.reaches(Some(UnitKind::Hero))
-        || data.and_then(|d| d.pierces_immunity).unwrap_or(false);
-
-    Some(AbilityTacticalFacts {
-        damage_kind,
-        base_damage,
-        cast_point_ms,
-        channel_time_ms,
-        full_cooldown_ms,
+    let aoe_radius = ability_area_radius(id, eval_level, ctx);
+    core_tactics::ability_tactical_facts_with(
+        id,
+        eval_level,
+        |entry, rank| eval_ability_value(entry, rank, ctx),
         aoe_radius,
-        duration_ms,
-        is_aoe: behavior.has(Behavior::AOE) || aoe_radius > 0,
-        is_channelled: behavior.has(Behavior::CHANNELLED) || channel_time_ms > 0,
-        is_immediate: behavior.has(Behavior::IMMEDIATE),
-        is_toggle: behavior.has(Behavior::TOGGLE),
-        is_passive: def.passive || behavior.has(Behavior::PASSIVE),
-        is_ultimate: def.ultimate,
-        root_disables: behavior.has(Behavior::ROOT_DISABLES),
-        pierces_bkb,
-        targets_allies,
-        targets_enemies,
-    })
-}
-
-/// Convenience wrapper for [`ability_tactical_facts`] with default (un-upgraded) hero context.
-#[must_use]
-pub fn ability_static_facts(id: AbilityId, level: u8) -> Option<AbilityTacticalFacts> {
-    ability_tactical_facts(id, level, &AbilityEvalContext::default())
+    )
 }
 
 /// Effective raw pre-mitigation damage of `kind` required to kill `unit`, combining its current
@@ -398,7 +279,7 @@ pub fn nearest_hostile_ground_hazard(
         }
         let dx = (i64::from(pos.x.raw) - i64::from(zone.center.x.raw)) as f64 / 65_536.0;
         let dy = (i64::from(pos.y.raw) - i64::from(zone.center.y.raw)) as f64 / 65_536.0;
-        let edge = dx.hypot(dy) - f64::from(zone.radius.max(0)) - bound;
+        let edge = (dx * dx + dy * dy).sqrt() - f64::from(zone.radius.max(0)) - bound;
         let candidate = GroundHazardProximity {
             inside: edge <= 0.0,
             distance_to_edge: edge,
@@ -420,37 +301,12 @@ pub fn nearest_hostile_ground_hazard(
     best
 }
 
-fn ability_float_value(view: &WorldView, proj: &ProjectileView, keys: &[&str]) -> Option<f64> {
-    let Inflictor::Ability(id) = proj.inflictor? else {
-        return None;
-    };
-    let def = dotaoss_core::ability_def(id)?;
-    let data = dotaoss_core::ability_data(def.key)?;
-    let level_idx = proj
-        .source
-        .and_then(|src| view.unit(src))
-        .and_then(|unit| unit.abilities.iter().find(|ab| ab.id == id))
-        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)));
-    for &key in keys {
-        let Some(entry) = data.find(key) else {
-            continue;
-        };
-        if entry.levels.is_empty() {
-            continue;
-        }
-        let dec = entry.levels[level_idx.min(entry.levels.len() - 1)];
-        if dec.0 > 0 {
-            return Some(f64::from(dec.0) / 1000.0);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use dotaoss_proto::{
-        Angle, Attributes, BarrierKind, BarrierView, EntityId, GroundZoneView, ItemId,
+        Angle, Attributes, BarrierKind, BarrierView, EntityId, Fixed, GroundZoneView, ItemId,
+        UnitKind,
     };
 
     fn empty_view() -> WorldView {

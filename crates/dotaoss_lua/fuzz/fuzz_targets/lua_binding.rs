@@ -1,6 +1,7 @@
 //! Lua source and filtered game-state variations through the public binding API.
 #![no_main]
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{EventKind, HeroId, ItemId, Order, ServerMsg, SlotId, Team};
 use libfuzzer_sys::fuzz_target;
@@ -8,8 +9,8 @@ use std::sync::{Mutex, OnceLock};
 #[path = "../../tests/support/mod.rs"]
 mod support;
 
-fn fresh() -> ClientSession {
-    static INITIAL: OnceLock<Mutex<ClientSession>> = OnceLock::new();
+fn fresh() -> BotSession {
+    static INITIAL: OnceLock<Mutex<BotSession>> = OnceLock::new();
     INITIAL
         .get_or_init(|| {
             let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);

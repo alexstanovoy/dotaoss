@@ -36,9 +36,9 @@ name = "matchmaking"
 required-features = ["e2e"]
 
 [dev-dependencies]
+dotaoss_bot = { workspace = true, features = ["play"] }
 dotaoss_client = { workspace = true, features = ["replay"] }   # as the client crate's own test build has it
 dotaoss_dev_features.workspace = true
-dotaoss_core = { workspace = true }
 dotaoss_replay = { workspace = true, features = ["reader"] }
 radovid_proto = { workspace = true }
 

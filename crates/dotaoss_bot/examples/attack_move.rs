@@ -2,16 +2,17 @@
 //!
 //! ```text
 //! cargo run --release -p dotaoss_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
-//! cargo run --release -p dotaoss_client --example attack_move [ADDRESS]
+//! cargo run --release -p dotaoss_bot --features play --example attack_move [ADDRESS]
 //! ```
 
-use dotaoss_client::{IssuedOrder, Link, PlayError};
+use dotaoss_bot::{PlayError, play_link};
+use dotaoss_client::IssuedOrder;
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{HeroId, Order, Target};
 
 fn main() -> Result<(), PlayError> {
     let address = std::env::args().nth(1).unwrap_or("127.0.0.1:4455".into());
-    let outcome = Link::play(&address, "attack-move", HeroId::SHADOW_FIEND, |session| {
+    let outcome = play_link(&address, "attack-move", HeroId::SHADOW_FIEND, |session| {
         let enemy = fountain_pos(session.map(), session.enemy());
         Some(IssuedOrder::hero(Order::Attack {
             target: Target::Pos(enemy),

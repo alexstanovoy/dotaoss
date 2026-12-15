@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
-use dotaoss_client::{ClientSession, IssuedOrder, Lobby, MatchStatic, ReplayPlayer};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder, Lobby, MatchStatic, ReplayPlayer};
 use dotaoss_lua::{
     BotSeat, Keys, ModuleBank, SCRIPT_LIMITS, TeamTurn,
     native::{NativeConfig, NativeTeam, refeed_team},
@@ -300,7 +301,7 @@ impl Observed {
     fn issue(
         &mut self,
         turn: &SeatOrders,
-        sessions: &mut [ClientSession],
+        sessions: &mut [BotSession],
         pending: &mut [Vec<dotaoss_proto::OutgoingOrder>],
     ) {
         for (slot, issued) in turn {
@@ -332,7 +333,7 @@ fn observe_opening(
         .iter()
         .enumerate()
         .map(|(slot, &(_, hero))| {
-            ClientSession::seat(
+            BotSession::seat(
                 statics.clone(),
                 SlotId(slot as u8),
                 Some(hero),
@@ -377,7 +378,7 @@ fn observe_opening(
 }
 
 fn fold_streams(
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     tapes: &mut [Vec<u8>; 2],
     streams: impl Iterator<Item = Vec<ServerMsg>>,
     observed: &mut Observed,
@@ -454,7 +455,7 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
         let ServerMsg::MatchStart { info } = &streams[0][0] else {
             panic!("match start");
         };
-        let mut session = ClientSession::seat(
+        let mut session = BotSession::seat(
             MatchStatic::new(info).unwrap(),
             SlotId(0),
             Some(group[0].id),

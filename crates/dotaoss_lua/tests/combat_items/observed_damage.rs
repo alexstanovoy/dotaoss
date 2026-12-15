@@ -1,16 +1,17 @@
 use crate::support;
-use dotaoss_client::{ClientSession, DamageSource, IssuedOrder};
+use dotaoss_bot::{BotSession, DamageSource};
+use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{Cheat, EntityId, HeroId, Order, SlotId, Target, Team, Vec2};
 use dotaoss_world::local::LocalMatch;
 fn advance(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     commands: &[Vec<dotaoss_proto::OutgoingOrder>; 2],
 ) {
     support::step_accepted(local, sessions, &[&commands[0], &commands[1]]);
 }
-fn check_own(session: &ClientSession, source: &[u8]) {
+fn check_own(session: &BotSession, source: &[u8]) {
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -23,7 +24,7 @@ fn check_own(session: &ClientSession, source: &[u8]) {
     let turn = lua.think(session).unwrap();
     support::assert_ran_clean(&turn);
 }
-fn creep_encounter() -> (LocalMatch, Vec<ClientSession>) {
+fn creep_encounter() -> (LocalMatch, Vec<BotSession>) {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let line = dotaoss_core::lane_polyline(sessions[0].map(), dotaoss_core::rules::LANE_MID);
@@ -84,7 +85,7 @@ fn creep_damage_reaches_the_shared_history_and_the_lua_query_through_real_orders
     assert!(track.recent_damage.within(last, 1, DamageSource::Creep));
     check_own(&sessions[0],b"function Think() assert(GetBot():WasRecentlyDamagedByCreep(10)); assert(not GetBot():WasRecentlyDamagedByHero(GetBot(),10)) end");
 }
-fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, usize) {
+fn hidden_caster(observer: usize) -> (LocalMatch, Vec<BotSession>, EntityId, usize) {
     let enemy = 1 - observer;
     let heroes = if observer == 0 {
         [
@@ -148,7 +149,7 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<ClientSession>, EntityId, 
         .unwrap();
     (local, sessions, enemy_id, slot)
 }
-fn fork_hidden_damage(observer: usize) -> (Vec<ClientSession>, Vec<ClientSession>, EntityId) {
+fn fork_hidden_damage(observer: usize) -> (Vec<BotSession>, Vec<BotSession>, EntityId) {
     let enemy = 1 - observer;
     let (local, sessions, enemy_id, slot) = hidden_caster(observer);
     let mut a = local.clone();

@@ -5,7 +5,7 @@
     reason = "the API projects damage over a finite fractional duration"
 )]
 
-use dotaoss_client::{AbilityEvalContext, AbilityObservation, DamageCadence, OwnerUpgrades};
+use crate::{AbilityEvalContext, AbilityObservation, DamageCadence, OwnerUpgrades};
 use dotaoss_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
 use dotaoss_proto::{DamageKind, StatusFlags, UnitKind, UnitView};
 
@@ -155,7 +155,7 @@ pub fn spell_damage(
         if duration == 0.0 {
             continue;
         }
-        let Some(projection) = dotaoss_client::ability_damage_projection_with(
+        let Some(projection) = crate::ability_damage_projection_with(
             ability.id,
             level,
             duration,

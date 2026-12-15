@@ -5,11 +5,12 @@
 //! The clocks a script reads: `DotaTime()` is the match clock less the horn, `GameTime()` and `RealTime()` count ticks.
 
 use crate::support;
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{Cheat, Order, SlotId, Team};
 
-fn think(session: &ClientSession, source: &str) {
+fn think(session: &BotSession, source: &str) {
     let mut lua = support::sf_team();
     lua.add_script(SlotId(0), ScriptKind::Takeover, "clocks", source.as_bytes())
         .expect("script");

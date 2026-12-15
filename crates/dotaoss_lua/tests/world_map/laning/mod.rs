@@ -1,7 +1,8 @@
 mod conditions;
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank};
 use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 use dotaoss_world::local::LocalMatch;
@@ -28,11 +29,11 @@ use crate::support::step_issued as advance;
 /// (7982, 7984)).
 const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
-fn target(session: &ClientSession, side: Team) -> Vec2 {
+fn target(session: &BotSession, side: Team) -> Vec2 {
     support::pregame_laning_goal(session.map(), side)
 }
 
-fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize, at: Vec2) {
+fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     advance(
         local,
         sessions,
@@ -53,7 +54,7 @@ fn teleport(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize,
     );
 }
 
-fn orders(team: &mut LuaTeam, session: &ClientSession) -> Vec<IssuedOrder> {
+fn orders(team: &mut LuaTeam, session: &BotSession) -> Vec<IssuedOrder> {
     let turn = team.think(session).expect("turn");
     support::assert_ran_clean(&turn);
     turn.bots.into_iter().next().expect("seat").orders

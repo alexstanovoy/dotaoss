@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Observer, Transport, play};
+use dotaoss_bot::{BotSession, PlayError, play_seat as play};
+use dotaoss_client::{ClientSession, IssuedOrder, Link, Observer, Transport};
 use dotaoss_proto::{Cheat, HeroId, MapId, Order, Target, UnitKind, Vec2};
 use dotaoss_server::game_loop::{ServerOpts, run};
 use dotaoss_server::spectators::Spectators;
@@ -64,7 +65,7 @@ fn spawn_player(
         let mut decisions = 0u32;
         let mut stop = StopWhen(done);
         assert!(matches!(
-            play(&mut link, seated, &mut stop, move |_: &ClientSession| {
+            play(&mut link, seated, &mut stop, move |_: &BotSession| {
                 decisions += 1;
                 let order = match (decisions, walk_to) {
                     (1, _) => Order::Cheat {
@@ -77,7 +78,7 @@ fn spawn_player(
                 };
                 vec![IssuedOrder::hero(order)]
             }),
-            Err(dotaoss_client::PlayError::Observer(()))
+            Err(PlayError::Observer(()))
         ));
     })
 }

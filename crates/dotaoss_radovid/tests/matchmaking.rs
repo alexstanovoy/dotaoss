@@ -5,7 +5,8 @@ mod common;
 use std::thread::{self, JoinHandle};
 
 use common::*;
-use dotaoss_client::{ClientSession, IssuedOrder, Outcome as Played, Transport, play};
+use dotaoss_bot::{Outcome as Played, play_seat as drive_seat};
+use dotaoss_client::{ClientSession, IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{ClientMsg, HeroId, Order, ServerMsg, Target};
 use dotaoss_radovid::proto::*;
@@ -432,7 +433,8 @@ fn play_seat(handoff: Handoff, hero: HeroId, tls: Tls) -> JoinHandle<Played> {
         } else {
             take_seat(&handoff, hero, &tls).expect("bot seat")
         };
-        play(&mut link, seated, &mut (), attack_move).expect("the match is played to its end")
+        drive_seat(&mut link, seated, &mut (), |s| attack_move(s))
+            .expect("the match is played to its end")
     })
 }
 

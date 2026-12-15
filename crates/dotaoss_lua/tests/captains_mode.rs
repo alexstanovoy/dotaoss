@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use dotaoss_client::{ClientSession, Lobby, MatchStatic, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{Lobby, MatchStatic, SessionOptions};
 use dotaoss_core::{CM_DRAFT_ORDER, CaptainsModeConfig, DOTA_ID, DraftAction};
 use dotaoss_lua::{BotSeat, CmAction, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS};
 use dotaoss_proto::{CaptainsModePhase, HeroId, RulePreset, ServerMsg, SlotId, Team};
@@ -311,11 +312,11 @@ fn lua_captains_mode_full_draft_exercises_all_742a_apis_and_enters_live_match() 
         other => panic!("expected MatchStart, got {other:?}"),
     };
     let statics = MatchStatic::new(&info).expect("statics");
-    let mut sessions: Vec<ClientSession> = streams
+    let mut sessions: Vec<BotSession> = streams
         .into_iter()
         .enumerate()
         .map(|(i, stream)| {
-            let mut session = ClientSession::seat(
+            let mut session = BotSession::seat(
                 statics.clone(),
                 SlotId(i as u8),
                 None,
@@ -799,7 +800,7 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
                     let msg = link.recv().expect("recv opening").expect("open");
                     if let ServerMsg::MatchStart { info } = msg {
                         assert_eq!(info.rules.preset, RulePreset::CaptainsMode);
-                        return ClientSession::start(seated, &info, SessionOptions::default())
+                        return BotSession::start(seated, &info, SessionOptions::default())
                             .expect("start session");
                     }
                 }

@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, DEFAULT_FORGET_AFTER_TICKS};
+use dotaoss_bot::{BotSession, DEFAULT_FORGET_AFTER_TICKS};
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, HeroId, SlotId, Team};
 
@@ -18,7 +18,7 @@ fn team(source: &[u8], stress: GcStress) -> LuaTeam {
     lua
 }
 
-fn wave(session: &mut ClientSession, first: u32, generation: u32, count: u32) {
+fn wave(session: &mut BotSession, first: u32, generation: u32, count: u32) {
     let mut view = session.current().expect("view").clone();
     view.tick += DEFAULT_FORGET_AFTER_TICKS + 1;
     let template = session.own_hero().expect("hero").clone();

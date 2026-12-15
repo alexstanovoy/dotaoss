@@ -1,6 +1,7 @@
 //! Re-executes recorded seat views without sockets, deadlines or a game simulation.
 use crate::{BotSeat, Keys, LuaTeam, ModuleBank, TeamTurn};
-use dotaoss_client::{ClientSession, Ingested, MatchStatic, ReplayPlayer, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{Ingested, MatchStatic, ReplayPlayer, SessionOptions};
 use dotaoss_proto::{AbortReason, MatchInfo, ServerMsg, SlotId, Team};
 use std::io;
 #[derive(Default)]
@@ -13,7 +14,7 @@ pub struct RefeedOutcome {
     pub orders: u64,
 }
 struct Refeed {
-    session: Option<ClientSession>,
+    session: Option<BotSession>,
     host: Option<LuaTeam>,
     modules: Option<ModuleBank>,
     slot: SlotId,
@@ -152,7 +153,7 @@ impl Refeed {
             .find(|pick| pick.slot == self.slot)
             .ok_or_else(|| io::Error::other("recording has no selected seat"))?;
         self.session = Some(
-            ClientSession::seat(
+            BotSession::seat(
                 MatchStatic::new(info).map_err(failed)?,
                 self.slot,
                 Some(pick.hero),
@@ -223,7 +224,7 @@ impl Refeed {
             return self.start(info);
         }
         if let ServerMsg::Snapshot { view } = &message
-            && view.viewer != self.session.as_ref().map(ClientSession::team)
+            && view.viewer != self.session.as_ref().map(|s| s.team())
         {
             return Err(io::Error::other(
                 "re-feed requires recorded filtered seat views; fogless replay is not a seat recording",

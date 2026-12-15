@@ -26,6 +26,7 @@ rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]
 criterion = { workspace = true }
+dotaoss_bot = { workspace = true }
 dotaoss_client = { workspace = true }
 dotaoss_dev_features.workspace = true
 proc-macro2 = { workspace = true, features = ["span-locations"] }

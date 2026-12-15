@@ -34,13 +34,6 @@
     clippy::unreachable
 )]
 
-use dotaoss_core::roshan_data;
-
-mod direction_stability;
-pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
-mod ability_read;
-pub mod bot_actions;
-pub mod candidate_table;
 mod catalog;
 pub mod chat;
 mod commands;
@@ -51,9 +44,6 @@ pub mod hero_demo;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::inbox;
 pub mod interp;
-mod lair;
-pub mod lanes;
-mod lasthit;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::latency;
 mod session_bounds;
@@ -61,16 +51,9 @@ use session_bounds as limits;
 mod lobby;
 mod match_static;
 mod observer;
-pub mod pseudo_queue;
-mod reservations;
-pub use reservations::{
-    Reservations, order_mana_is_affordable, order_mana_is_affordable_with_neutral,
-};
 mod orders;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::ping;
-#[cfg(any(feature = "transport", feature = "web"))]
-mod play;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::receipts;
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
@@ -79,17 +62,16 @@ mod seat;
 pub mod select;
 mod session;
 pub mod shop;
-pub mod tactics;
 mod tree_query;
 mod unit_queries;
 pub mod unit_state;
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 use connection::socket;
+pub use interp::INSTANT_MOVE_DISTANCE;
 pub use tree_query::TreeQuery;
 pub use unit_queries::*;
 #[cfg(any(feature = "transport", feature = "web"))]
 mod source;
-pub use ability_read::*;
 pub use chat::*;
 pub use dotaoss_core::projection::project_view_for_team;
 #[cfg(feature = "replay")]
@@ -105,8 +87,6 @@ pub fn unit_definition(
 ) -> Option<&'static dotaoss_core::UnitDef> {
     dotaoss_core::unit_definition_of_view(map, unit)
 }
-pub use lair::*;
-pub use lasthit::*;
 pub use limits::*;
 pub use lobby::*;
 pub use match_static::*;
@@ -128,7 +108,6 @@ pub use {
     inbox::{Inbox, InboxOverflow},
     latency::*,
     ping::*,
-    play::*,
     receipts::*,
     source::*,
     transport::*,

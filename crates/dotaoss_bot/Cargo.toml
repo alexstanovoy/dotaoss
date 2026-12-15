@@ -25,5 +25,9 @@ dotaoss_dev_features.workspace = true
 # Match the server's ChaCha features in test builds only.
 rand_chacha = { version = "=0.10.0", default-features = false, features = ["default"] }
 
+[[example]]
+name = "attack_move"
+required-features = ["play"]
+
 [lints]
 workspace = true

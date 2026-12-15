@@ -5,7 +5,8 @@
 use std::net::TcpListener;
 use std::thread;
 
-use dotaoss_client::{IssuedOrder, Transport, play};
+use dotaoss_bot::play_seat as play;
+use dotaoss_client::{IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
     ClientMsg, Codec, HeroId, ItemId, Order, ServerMsg, SlotId, Target, Team, TickMode,

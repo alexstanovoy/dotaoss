@@ -3,9 +3,10 @@
 
 use core::convert::Infallible;
 
+use dotaoss_bot::{AttackLaunchObservation, BotSession};
 use dotaoss_client::{
-    AckPolicy, AttackLaunchObservation, ClientSession, Inbox, IngestError, IssuedOrder,
-    MAX_RECENT_EVENTS, Observer, SessionError, SessionOptions,
+    AckPolicy, ClientSession, Inbox, IngestError, IssuedOrder, MAX_RECENT_EVENTS, Observer,
+    SessionError, SessionOptions,
 };
 use dotaoss_core::{
     DEMO_ID, DOTA_ID, ITEMS, ability_mana_cost, assist_gold, fountain_landing_aim, hero_bounty,
@@ -701,8 +702,9 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
     );
 
     for skipped in [false, true] {
-        let mut cs = sf_session(&statics, Some(AckPolicy::Never));
-        fold_view(&mut cs, base_view.clone()).unwrap();
+        let mut cs = BotSession::new(sf_session(&statics, Some(AckPolicy::Never)));
+        cs.ingest_snapshot(base_view.clone(), &mut ()).unwrap();
+        cs.ingest_events(base_view.tick, &[], &mut ()).unwrap();
         let attacker = cs.own_hero().unwrap().id;
         let cast_ev = EventKind::AbilityCast {
             caster: attacker,
@@ -713,7 +715,9 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
             level: None,
             audience: None,
         };
-        fold_events(&mut cs, later(&base_view, 1), vec![cast_ev]).unwrap();
+        let v1 = later(&base_view, 1);
+        cs.ingest_snapshot(v1.clone(), &mut ()).unwrap();
+        cs.ingest_events(v1.tick, &[cast_ev], &mut ()).unwrap();
         let before = cs.recent_events().clone();
         let mut v2 = later(cs.current().unwrap(), if skipped { 2 } else { 1 });
         let launch_t = if skipped { v2.tick - 1 } else { v2.tick };
@@ -729,9 +733,13 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
                 tick: launch_t,
                 events: burst,
             }];
-            fold_view(&mut cs, v2).unwrap();
+            let v2_tick = v2.tick;
+            cs.ingest_snapshot(v2, &mut ()).unwrap();
+            cs.ingest_events(v2_tick, &[], &mut ()).unwrap();
         } else {
-            fold_events(&mut cs, v2, burst).unwrap();
+            let v2_tick = v2.tick;
+            cs.ingest_snapshot(v2, &mut ()).unwrap();
+            cs.ingest_events(v2_tick, &burst, &mut ()).unwrap();
         }
         assert_eq!(cs.recent_events(), &before);
         assert_eq!(

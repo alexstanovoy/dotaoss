@@ -1,7 +1,7 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
+use dotaoss_bot::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
 use dotaoss_proto::{EntityId, ItemId, ItemSlot, Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
@@ -528,7 +528,7 @@ fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
         .owner
         .and_then(|owner| state.seat_index(owner))
         .and_then(|index| state.bots[index].actions.for_unit(id))
-        .map(dotaoss_client::bot_actions::BotActions::current_type)
+        .map(dotaoss_bot::bot_actions::BotActions::current_type)
         .filter(|&kind| kind != BotActionType::Idle)
     {
         return Some(kind);

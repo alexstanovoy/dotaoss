@@ -1,13 +1,14 @@
 //! Joined-seat driver for one team. Only this feature performs wire I/O.
 pub mod lobby;
+mod seat;
+pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
+#[cfg(not(target_arch = "wasm32"))]
+pub use seat::{play_at, play_link};
 use crate::{
-    Bot, BotRng, Commands, Turn,
+    Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };
-use dotaoss_client::IssuedOrder;
-use dotaoss_client::{
-    ClientSession, Outcome, PauseResponse, PlayError, Seated, Transport, TurnStream,
-};
+use dotaoss_client::{IssuedOrder, Seated, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target};
 use std::io;
 
@@ -58,7 +59,7 @@ pub fn drive<T: Transport>(
     connections: Vec<(T, Seated)>,
     draft_frames: &[ServerMsg],
     recording: Option<&mut dyn io::Write>,
-    mut decide: impl FnMut(&[&ClientSession], &mut Commands) -> io::Result<bool>,
+    mut decide: impl FnMut(&[&BotSession], &mut Commands) -> io::Result<bool>,
 ) -> io::Result<Played> {
     if connections.is_empty() || connections.len() > dotaoss_proto::limits::MAX_SEATS / 2 {
         return Err(io::Error::other(crate::CommandError::InvalidSeatSet));
@@ -252,7 +253,7 @@ fn collect_tick<T: Transport>(
 // Retirement is a host decision, so it uses only ordinary stop orders for the controlled bodies.
 fn stand(
     transport: &mut impl Transport,
-    session: &mut ClientSession,
+    session: &mut BotSession,
     result: &mut Played,
 ) -> io::Result<u32> {
     let stop = Order::Move {

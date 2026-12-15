@@ -96,8 +96,6 @@ fn extreme_swing_duration_is_refused_without_overflow() {
         chasing: false,
     }];
     assert_eq!(accept(view), Err(SessionError::AggroOutOfRange(striker.id)));
-    let hit = crate::next_hit_raised(&striker, &target, Fixed::ZERO, i32::MAX);
-    assert!(hit.least <= hit.most);
 }
 
 /// A unit told to see farther than any unit of the game can lights no more than the farthest
@@ -242,64 +240,6 @@ fn spectator() -> crate::ClientSession {
         crate::MatchStatic::new(&test_match_info()).unwrap(),
         SessionOptions::default(),
     )
-}
-
-#[test]
-fn a_seat_is_known_by_the_last_body_it_stood_in() {
-    let mut session = spectator();
-    for (idx, start, end) in [(1, 10, 60), (2, 600, 601)] {
-        let hero = unit_row(idx, UnitKind::Hero, 600);
-        let id = hero.id;
-        session
-            .ingest_snapshot(
-                WorldView {
-                    tick: start,
-                    ..view(vec![hero])
-                },
-                &mut (),
-            )
-            .unwrap();
-        session
-            .ingest_snapshot(
-                WorldView {
-                    tick: end,
-                    ..view(vec![])
-                },
-                &mut (),
-            )
-            .unwrap();
-        assert_eq!(session.body_of(SlotId(0)), Some(id));
-        assert_eq!(session.body_of(SlotId(1)), None);
-        let (held, stale) = session.known(id).expect("remember the last body");
-        assert_eq!((held.id, stale), (id, end - start));
-    }
-}
-
-#[test]
-fn a_thousand_heroes_of_one_seat_leave_one_memory_after_expiry() {
-    let mut session = spectator();
-    let units = (1..=1000)
-        .map(|idx| unit_row(idx, UnitKind::Hero, 600))
-        .collect();
-    let mut snapshot = view(units);
-    let ids: Vec<_> = snapshot.units.iter().map(|body| body.id).collect();
-    snapshot.players[0].unit = None;
-    session.ingest_snapshot(snapshot, &mut ()).unwrap();
-    session
-        .ingest_snapshot(
-            WorldView {
-                tick: 2000,
-                ..view(vec![])
-            },
-            &mut (),
-        )
-        .unwrap();
-    assert_eq!(
-        ids.iter()
-            .filter(|id| session.known(**id).is_some())
-            .count(),
-        1
-    );
 }
 
 #[test]
@@ -525,8 +465,7 @@ fn issue_refuses_future_or_stale_seen() {
 fn issue_sends_and_records_exact_seen() {
     use crate::{ClientSession, IssuedOrder, MatchStatic};
     use dotaoss_proto::{
-        ItemId, ItemSlot, ItemView, Order, OrderDelayView, OrderSettlement, RejectReason, Target,
-        Tick,
+        ItemId, ItemSlot, ItemView, Order, OrderDelayView, OrderSettlement, Target, Tick,
     };
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
@@ -605,21 +544,6 @@ fn issue_sends_and_records_exact_seen() {
     player.ingest_snapshot(exact_seen, &mut ()).unwrap();
     player.ingest_events(52, &[], &mut ()).unwrap();
     assert_eq!(player.confirmed_sequence(), seq);
-
-    // Item-use refusal tracking must also retain the exact `seen` tick (45).
-    player
-        .ingest(
-            ServerMsg::OrderRejected {
-                seq,
-                reason: RejectReason::OnCooldown,
-            },
-            &mut (),
-        )
-        .unwrap();
-    let refusal = player.item_use_refusals()[0].expect("recorded item use refusal");
-    assert_eq!(refusal.sequence, seq);
-    assert_eq!(refusal.issued_at, 45);
-    assert_eq!(refusal.reason, RejectReason::OnCooldown);
 }
 
 #[test]
@@ -960,8 +884,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     assert_eq!(admit(&facts, None, Order::Glyph, false), Verdict::Legal);
 
     // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState)
-    // in both ReadySeat::check and SeatCandidateTable::from_session, yet ReadySeat::issue does
-    // not refuse Unknown so the host can arbitrate.
+    // in ReadySeat::check, yet ReadySeat::issue does not refuse Unknown so the host can arbitrate.
     let mut sent = Vec::new();
     let seq1 = session
         .seated()
@@ -979,13 +902,6 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
             .expect("seated")
             .check(&IssuedOrder::hero(Order::Glyph)),
         Ok(Verdict::Unknown(UnknownReason::QueueState))
-    );
-    let table = crate::candidate_table::SeatCandidateTable::from_session(&session)
-        .expect("candidate table with pending glyph");
-    assert_eq!(
-        table.seat_actions().glyph,
-        Verdict::Unknown(UnknownReason::QueueState),
-        "SeatCandidateTable must observe PendingOrders via session.admission_facts()"
     );
 
     // Issue a conflicting same-body Buy while Glyph is pending, then prove a snapshot-Illegal

@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
+use dotaoss_client::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
     Cheat, ClientMsg, EventKind, HeroId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind,
 };
@@ -46,7 +46,7 @@ enum Decider {
 }
 
 /// The orders of a lone Radiant player that end the match by `decider`, one decision a tick.
-fn deciding(decider: Decider) -> impl FnMut(&ClientSession) -> Vec<IssuedOrder> {
+fn deciding(decider: Decider) -> impl FnMut(&dotaoss_bot::BotSession) -> Vec<IssuedOrder> {
     let mut decisions = 0u32;
     move |session| {
         decisions += 1;
@@ -110,7 +110,7 @@ fn solo_mid_ended_by(decider: Decider) -> (Vec<ReplayRecord>, MatchEnd) {
     let server = thread::spawn(move || run_with(listener, options, Outside::default()));
     let (mut link, seated) =
         crate::common::join_seat(&address, "decider", HeroId::SHADOW_FIEND, None).expect("a seat");
-    let outcome = dotaoss_client::play(&mut link, seated, &mut (), deciding(decider))
+    let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(decider))
         .expect("the match is played to its end");
     let end = ended(server).expect("it ran");
     let winner = match decider {
@@ -217,7 +217,7 @@ fn decided_and_lingering() -> Lingering {
     let (mut link, seated) =
         crate::common::join_seat(&address, "lingering", HeroId::SHADOW_FIEND, None)
             .expect("a seat");
-    let outcome = dotaoss_client::play(&mut link, seated, &mut (), deciding(Decider::Tower))
+    let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     assert_eq!(outcome.winner, Team::Radiant, "{outcome:?}");
     Lingering {
@@ -335,7 +335,7 @@ fn a_request_to_stop_ends_the_linger() {
     let server = thread::spawn(move || run_with(listener, opts(None), outside));
     let (mut link, seated) =
         crate::common::join_seat(&address, "stopped", HeroId::SHADOW_FIEND, None).expect("a seat");
-    dotaoss_client::play(&mut link, seated, &mut (), deciding(Decider::Tower))
+    dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     assert!(answers(&mut link), "kept within the linger");
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -426,7 +426,7 @@ fn the_binary_prints_its_result_at_the_decision_and_exits_0_once_its_player_has_
     let (mut binary, address) = Binary::start("120");
     let (mut link, seated) =
         crate::common::join_seat(&address, "launched", HeroId::SHADOW_FIEND, None).expect("a seat");
-    dotaoss_client::play(&mut link, seated, &mut (), deciding(Decider::Tower))
+    dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(Decider::Tower))
         .expect("the match is played to its end");
     let result = binary.line();
     assert!(result.starts_with("RESULT winner=0 "), "{result}");

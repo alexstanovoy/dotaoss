@@ -12,6 +12,7 @@ test = false
 doctest = false
 
 [dev-dependencies]
+dotaoss_bot = { workspace = true, features = ["play"] }
 dotaoss_client = { workspace = true, features = ["transport", "replay"] }
 dotaoss_core.workspace = true
 dotaoss_dev_features.workspace = true

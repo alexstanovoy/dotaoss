@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use dotaoss_client::candidate_table::{
+use dotaoss_bot::candidate_table::{
     BodyVerb, CandidateOrder, CandidateTarget, OrderLegality, SeatCandidateTable,
 };
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
@@ -96,7 +96,7 @@ impl Counts {
         &mut self,
         local: &LocalMatch,
         facts: &dotaoss_core::admission::Facts<'_>,
-        resolved: dotaoss_client::candidate_table::ResolvedCandidate,
+        resolved: dotaoss_bot::candidate_table::ResolvedCandidate,
     ) -> Option<Result<(), dotaoss_proto::RejectReason>> {
         let issued = resolved.issued;
         if !issued.queue {

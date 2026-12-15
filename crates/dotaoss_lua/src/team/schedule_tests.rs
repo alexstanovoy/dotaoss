@@ -46,8 +46,9 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
         .expect("test pack");
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
+    let session = BotSession::new(server.session(first).clone());
     assert!(
-        lua.think(server.session(first))
+        lua.think(&session)
             .expect("schedule paths")
             .failures
             .is_empty()
@@ -59,8 +60,9 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
         .set_limits(limits.with_fuel_per_call(0))
         .expect("setup fuel");
     server.hero(first).stop();
+    let session = BotSession::new(server.session(first).clone());
     let turn = lua
-        .think(server.session(first))
+        .think(&session)
         .expect("both seats can finish their turn");
     assert_eq!(turn.bots.len(), 2);
     assert_eq!(turn.failures.len(), 3, "{:?}", turn.failures);
@@ -80,7 +82,8 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
 
     lua.lua.set_limits(limits).expect("restore setup fuel");
     server.hero(first).stop();
-    let turn = lua.think(server.session(first)).expect("reuse path slots");
+    let session = BotSession::new(server.session(first).clone());
+    let turn = lua.think(&session).expect("reuse path slots");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
     let state = lua.state.borrow();
     let paths = state

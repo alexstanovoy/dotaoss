@@ -1558,7 +1558,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
 }
 
 /// BUG-05 [P1]: `UnitView::barriers` is hardcoded to `Vec::new()` in `convert.rs:5153`, violating
-/// `dotaoss_proto::contract` and starving `dotaoss_client::tactics::effective_hp` of active shields.
+/// `dotaoss_proto::contract` and starving `dotaoss_bot::tactics::effective_hp` of active shields.
 #[test]
 fn red_active_barrier_modifier_must_populate_unit_barriers() {
     let mut m = SyntheticMatch::new(CLS_HERO_ABADDON, CLS_HERO_WINDRUNNER);

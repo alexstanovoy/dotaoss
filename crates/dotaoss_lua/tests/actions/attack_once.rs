@@ -1,6 +1,7 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
 use dotaoss_world::local::LocalMatch;
@@ -112,7 +113,7 @@ fn once_script() -> LuaTeam {
 
 fn step(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     orders: &[dotaoss_proto::OutgoingOrder],
 ) {
     let streams = local.step(&[orders, &[]]).expect("step");
@@ -122,7 +123,7 @@ fn step(
 }
 
 fn issued(
-    session: &mut ClientSession,
+    session: &mut BotSession,
     turn: dotaoss_lua::TeamTurn,
 ) -> Vec<dotaoss_proto::OutgoingOrder> {
     support::assert_ran_clean(&turn);
@@ -134,7 +135,7 @@ fn issued(
 }
 
 fn an_attack_arrived(
-    session: &ClientSession,
+    session: &BotSession,
     source: EntityId,
     target: EntityId,
     after: u32,

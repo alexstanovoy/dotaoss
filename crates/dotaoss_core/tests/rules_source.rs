@@ -632,16 +632,16 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
         "authoritative shared data remains in the rules graph"
     );
     control.write(
-        "crates/dotaoss_client/src/ability_read.rs",
+        "crates/dotaoss_bot/src/ability_read.rs",
         "fn read_only_projection() -> u8 { 1 }",
     );
     assert_eq!(
         control.identity(),
         expected,
-        "client projections are outside the rules graph"
+        "bot projections are outside the rules graph"
     );
     control.write(
-        "crates/dotaoss_client/src/ability_read.rs",
+        "crates/dotaoss_bot/src/ability_read.rs",
         "fn read_only_projection() -> u8 { 2 }",
     );
     assert_eq!(

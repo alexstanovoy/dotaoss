@@ -5,12 +5,14 @@
 )]
 
 use dotaoss_core::{
-    AbilityData, AbilityValue, Act, Afflicts, Buff, Dec, NeutralAbility, Spell, Stat, Strike,
-    Throe, at_level, rules,
+    AbilityValue, Act, Afflicts, Buff, Dec, NeutralAbility, Spell, Stat, Strike, Throe, at_level,
+    rules,
+    tactics::{ability_area_radius_with, is_primary_aoe_value, primary_damage_value},
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, HeroId, UnitKind, UnitView, WorldView};
 
 pub use dotaoss_core::admission::{OwnerUpgrades, TargetingContext};
+pub use dotaoss_core::tactics::ability_base_damage;
 
 /// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
 /// and Area of Effect bonus).
@@ -513,52 +515,6 @@ fn cast_damage(
     }
 }
 
-/// The base damage reported by an ability's catalogue, without caster-dependent bonuses.
-pub fn ability_base_damage(id: AbilityId, level: u8) -> i32 {
-    let Some(def) = dotaoss_core::ability_def(id) else {
-        return 0;
-    };
-    if let Some(ability) = NeutralAbility::of(id) {
-        return match *ability.spell() {
-            Spell::Cast {
-                act:
-                    Act::Stomp { damage, .. }
-                    | Act::Chain { damage, .. }
-                    | Act::Smash { damage, .. }
-                    | Act::Pulses { damage, .. }
-                    | Act::Ricochet { damage, .. }
-                    | Act::Spikes { damage, .. },
-                ..
-            } => at_level(&damage, level),
-            Spell::Cast {
-                act: Act::Bolt { hero_damage, .. },
-                ..
-            } => hero_damage,
-            Spell::Cast {
-                act: Act::Roar(spec),
-                ..
-            } => spec.damage,
-            Spell::Cast {
-                act: Act::Grab(spec),
-                ..
-            } => spec.damage,
-            Spell::Storm { near_dps, .. } => near_dps,
-            Spell::Strike(Strike::Bash { damage, .. }) => at_level(&damage, level),
-            Spell::Strike(Strike::Lay { dps, .. }) => at_level(&dps, level),
-            Spell::Strike(Strike::Petrify { dps, .. }) => dps,
-            _ => 0,
-        };
-    }
-    let Some(data) = dotaoss_core::ability_data(def.key) else {
-        return 0;
-    };
-    if data.damage.is_none() {
-        return 0;
-    }
-    let rank = usize::from(level.saturating_sub(1));
-    primary_damage_value(data).map_or(0, |val| val.at(rank).0 / 1000)
-}
-
 fn integer(value: i32) -> Dec {
     Dec(value.saturating_mul(1000))
 }
@@ -660,13 +616,15 @@ pub fn ability_exact_value_with(
 
 fn neutral_value(ability: NeutralAbility, key: &str, level: u8) -> Option<Dec> {
     let raw = match ability {
-        NeutralAbility::StrengthOfTheImmortal => Some(&crate::roshan_data::ROSHAN_INHERENT_BUFFS),
-        NeutralAbility::Devotion => Some(&crate::roshan_data::ROSHAN_DEVOTION),
-        NeutralAbility::SpellBlock => Some(&crate::roshan_data::ROSHAN_SPELL_BLOCK),
-        NeutralAbility::Bash => Some(&crate::roshan_data::ROSHAN_BASH),
-        NeutralAbility::RoshanSlam => Some(&crate::roshan_data::ROSHAN_SLAM),
-        NeutralAbility::RevengeRoar => Some(&crate::roshan_data::ROSHAN_REVENGEROAR),
-        NeutralAbility::GrabAndThrow => Some(&crate::roshan_data::ROSHAN_GRAB),
+        NeutralAbility::StrengthOfTheImmortal => {
+            Some(&dotaoss_core::roshan_data::ROSHAN_INHERENT_BUFFS)
+        }
+        NeutralAbility::Devotion => Some(&dotaoss_core::roshan_data::ROSHAN_DEVOTION),
+        NeutralAbility::SpellBlock => Some(&dotaoss_core::roshan_data::ROSHAN_SPELL_BLOCK),
+        NeutralAbility::Bash => Some(&dotaoss_core::roshan_data::ROSHAN_BASH),
+        NeutralAbility::RoshanSlam => Some(&dotaoss_core::roshan_data::ROSHAN_SLAM),
+        NeutralAbility::RevengeRoar => Some(&dotaoss_core::roshan_data::ROSHAN_REVENGEROAR),
+        NeutralAbility::GrabAndThrow => Some(&dotaoss_core::roshan_data::ROSHAN_GRAB),
         _ => None,
     };
     if let Some(value) = raw.and_then(|data| {
@@ -1186,65 +1144,12 @@ fn utility_value(id: AbilityId, key: &str) -> Option<Dec> {
     }
 }
 
-/// Selects the primary damage value from an imported hero [`AbilityData`].
-fn primary_damage_value(data: &AbilityData) -> Option<&'static AbilityValue> {
-    for candidate in [
-        "damage",
-        "AbilityDamage",
-        "base_damage",
-        "strike_damage",
-        "damage_per_second",
-    ] {
-        if let Some(val) = data.find(candidate) {
-            return Some(val);
-        }
-    }
-    if let Some(val) = data
-        .values
-        .iter()
-        .find(|v| v.name.ends_with("_initial_damage"))
-    {
-        return Some(val);
-    }
-    data.values.iter().find(|v| {
-        v.name.ends_with("_damage")
-            && !v.name.starts_with("bonus_")
-            && !v.name.starts_with("scepter_")
-            && !v.name.starts_with("shard_")
-            && !v.name.starts_with("stack_")
-            && !v.name.starts_with("bounce_")
-            && !v.name.starts_with("strength_")
-            && !v.name.starts_with("duration_")
-            && !v.name.starts_with("cleave_")
-            && !v.name.contains("_bonus_")
-            && !v.name.contains("_echo_")
-            && !v.name.contains("_per_")
-    })
-}
-
-fn is_primary_aoe_value(name: &str) -> bool {
-    !name.contains("vision")
-        && !name.contains("cleave")
-        && !name.starts_with("knockback_")
-        && !name.contains("_line_width_")
-        && !name.ends_with("_width_creep")
-        && !name.ends_with("_width_hero")
-}
-
 /// Primary area-of-effect radius for a hero ability at `level`, derived generically from
 /// `dotaoss_core::ability_data` and its `aoe` flags (widened by `ctx.aoe_bonus` via
 /// [`dotaoss_core::widened`] when marked `affected_by_aoe_increase`). Returns `0` when the
 /// ability has no active area radius.
 pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_>) -> i32 {
-    let Some(def) = dotaoss_core::ability_def(id) else {
-        return 0;
-    };
-    let Some(data) = dotaoss_core::ability_data(def.key) else {
-        return 0;
-    };
-    let rank = usize::from(level.saturating_sub(1));
-
-    let eval_int = |val: &AbilityValue| -> i32 {
+    ability_area_radius_with(id, level, |val, rank| {
         if val.aoe && ctx.aoe_pct_permille != 0 {
             let base = eval_ability_value(
                 val,
@@ -1262,65 +1167,7 @@ pub fn ability_area_radius(id: AbilityId, level: u8, ctx: &AbilityEvalContext<'_
         } else {
             eval_ability_value(val, rank, ctx).0 / 1000
         }
-    };
-
-    // Tier 1: primary `aoe`-flagged radius/area values (e.g. `radius`, `bolt_aoe`, `rot_radius`,
-    // `area_of_effect`, `shadowraze_radius`, `presence_radius`, `requiem_radius`,
-    // `flesh_heap_range`, `aftershock_range`, `echo_slam_damage_range`, `speed_aoe`,
-    // `splash_radius`, `aoe_radius`, `shard_aoe`, `bounce_range`, `bounce_radius`, `final_aoe`,
-    // `width`).
-    let mut best_primary = 0;
-    let mut has_gated_primary = false;
-    for val in data
-        .values
-        .iter()
-        .filter(|v| v.aoe && is_primary_aoe_value(v.name))
-    {
-        let evaluated = eval_int(val);
-        if evaluated > best_primary {
-            best_primary = evaluated;
-        } else if evaluated == 0 && !val.bonuses.is_empty() {
-            has_gated_primary = true;
-        }
-    }
-    if best_primary > 0 {
-        return best_primary;
-    }
-    // If a primary AoE value exists but is gated behind an unowned talent/Scepter/Shard
-    // (e.g. Lion Hex L25, Finger Scepter, QoP Shadow Strike Scepter, Blink Shard, Death Ward
-    // Scepter), do not fall back to secondary cleave/cone fields.
-    if has_gated_primary {
-        return 0;
-    }
-
-    // Tier 2: non-`aoe`-flagged `*_radius` fields (e.g. Earthshaker Fissure's `fissure_radius`).
-    if let Some(val) = data.values.iter().find(|v| {
-        v.name.ends_with("_radius")
-            && !v.name.contains("vision")
-            && !v.name.starts_with("projectile_body_")
-            && !v.name.starts_with("spread_")
-            && !v.name.starts_with("soul_collection_")
-    }) {
-        let evaluated = eval_int(val);
-        if evaluated > 0 {
-            return evaluated;
-        }
-    }
-
-    // Tier 3: cleave/cone `aoe`-flagged distance values (e.g. Sven Great Cleave, Earthshaker
-    // Enchant Totem Scepter cleave).
-    let mut best_cleave = 0;
-    for val in data
-        .values
-        .iter()
-        .filter(|v| v.aoe && v.name.contains("cleave") && v.name.ends_with("_distance"))
-    {
-        let evaluated = eval_int(val);
-        if evaluated > best_cleave {
-            best_cleave = evaluated;
-        }
-    }
-    best_cleave
+    })
 }
 
 fn hero_value(

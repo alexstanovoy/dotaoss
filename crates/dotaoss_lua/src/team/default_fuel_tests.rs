@@ -275,13 +275,13 @@ fn a_native_launch_observed_at_lease_expiry_still_emits_its_completion_stop() {
     );
 }
 
-fn receive_promotion_tick(session: &mut ClientSession, view: &mut dotaoss_proto::WorldView) {
+fn receive_promotion_tick(session: &mut BotSession, view: &mut dotaoss_proto::WorldView) {
     view.tick = session.current().expect("previous view").tick + 1;
     support::ingest_tick(session, view.clone(), Vec::new());
 }
 
 fn native_promotion_observation() -> (
-    ClientSession,
+    BotSession,
     dotaoss_proto::WorldView,
     dotaoss_proto::EntityId,
 ) {

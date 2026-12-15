@@ -25,10 +25,6 @@ websocket = ["transport", "dotaoss_wire/websocket"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.
 web = ["dep:dotaoss_wire", "dotaoss_wire/web"]
 
-[[example]]
-name = "attack_move"
-required-features = ["transport"]
-
 [lints]
 workspace = true
 

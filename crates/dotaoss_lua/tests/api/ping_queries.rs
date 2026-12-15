@@ -5,7 +5,7 @@
 //! `GetMostRecentPing` on a player's handle: the latest ping that player made, as this seat heard it.
 
 use crate::support;
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
     Audience, Body, EntityId, Heard, HeroId, Line, OutgoingOrder, Ping, PingAt, PingKind,
@@ -27,7 +27,7 @@ fn ping(kind: PingKind, at: PingAt) -> Line {
 }
 
 /// `speaker` says `line` on the next tick; returns the tick it was watching when it spoke, which stamps the line.
-fn say(local: &mut LocalMatch, sessions: &mut [ClientSession], speaker: usize, line: Line) -> u32 {
+fn say(local: &mut LocalMatch, sessions: &mut [BotSession], speaker: usize, line: Line) -> u32 {
     let spoken = sessions[speaker].current().expect("speaker's view").tick;
     let mut lines: Vec<&[Line]> = vec![&[]; sessions.len()];
     lines[speaker] = std::slice::from_ref(&line);
@@ -44,7 +44,7 @@ fn seconds(tick: u32) -> f64 {
 }
 
 /// Runs `think` of `source` as `seat` of `team` over `session`, with the Workshop bindings.
-fn think(team: LuaTeam, seat: SlotId, session: &ClientSession, source: &str) {
+fn think(team: LuaTeam, seat: SlotId, session: &BotSession, source: &str) {
     let mut lua = team;
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
@@ -54,7 +54,7 @@ fn think(team: LuaTeam, seat: SlotId, session: &ClientSession, source: &str) {
     support::assert_ran_clean(&lua.think(session).expect("think"));
 }
 
-fn radiant_think(session: &ClientSession, source: &str) {
+fn radiant_think(session: &BotSession, source: &str) {
     think(support::sf_team(), SlotId(0), session, source);
 }
 

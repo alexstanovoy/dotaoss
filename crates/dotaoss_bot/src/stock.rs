@@ -355,7 +355,7 @@ impl Seat<'_> {
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
-                    dotaoss_client::bot_actions::BotAction::ordinary(order.order, unit)
+                    crate::bot_actions::BotAction::ordinary(order.order, unit)
                 });
             let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
             let controller = &mut self.bot.actions[body];

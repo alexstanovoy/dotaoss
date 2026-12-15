@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{SlotId, Team};
 use dotaoss_world::local::LocalMatch;
@@ -12,7 +12,7 @@ fn team(side: Team, slots: &[SlotId]) -> LuaTeam {
     lua
 }
 
-fn advance(local: &mut LocalMatch, sessions: &mut [ClientSession]) {
+fn advance(local: &mut LocalMatch, sessions: &mut [BotSession]) {
     support::advance_sessions(local, sessions, 1);
 }
 

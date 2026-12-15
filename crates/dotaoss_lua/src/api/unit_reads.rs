@@ -1,6 +1,7 @@
 //! Unit getters, bot state, control/combat predicates, and nearby-unit queries.
 
-use dotaoss_client::{AbilityEvalContext, NearbyCreeps, carried_of};
+use dotaoss_bot::{AbilityEvalContext, carried_of};
+use dotaoss_client::NearbyCreeps;
 use dotaoss_core::UnitDef;
 use dotaoss_proto::{EffectId, EntityId, ItemView, StatusFlags, UnitKind, UnitView};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -480,8 +481,8 @@ fn direction_stability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let rate = snapshot.statics.metadata().tick_rate;
-    let window = dotaoss_client::DirectionHistory::window_positions(rate)
-        .unwrap_or(dotaoss_client::DIRECTION_HISTORY_CAPACITY);
+    let window = dotaoss_bot::DirectionHistory::window_positions(rate)
+        .unwrap_or(dotaoss_bot::DIRECTION_HISTORY_CAPACITY);
     vm.charge_fuel(8 + snapshot.units.len() as u64 + window as u64 * 32)?;
     let value = state
         .visible_unit(id)
@@ -1153,7 +1154,7 @@ fn offensive_power(unit: &UnitView) -> f64 {
                     && ab.mana_cost.is_some_and(|cost| cost <= unit.mana)
             })
             .map(|ab| {
-                f64::from(dotaoss_client::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
+                f64::from(dotaoss_bot::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
             })
             .sum()
     };

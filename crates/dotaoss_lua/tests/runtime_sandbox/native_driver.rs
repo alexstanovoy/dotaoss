@@ -1,5 +1,6 @@
 use crate::support;
-use dotaoss_client::{ClientSession, IssuedOrder, MatchStatic, Seated, SessionOptions, Transport};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder, MatchStatic, Seated, SessionOptions, Transport};
 use dotaoss_lua::native::{NativeConfig, NativeTeam, play_team};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
 use dotaoss_proto::{
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex};
 struct LocalTransport {
     local: dotaoss_world::local::LocalMatch,
     queue: VecDeque<ServerMsg>,
-    opponent: ClientSession,
+    opponent: BotSession,
     pending: Vec<OutgoingOrder>,
     sent: Arc<Mutex<Vec<Order>>>,
 }
@@ -101,7 +102,7 @@ fn fixture() -> (LocalTransport, Seated, Arc<Mutex<Vec<Order>>>) {
     let ServerMsg::MatchStart { info } = &streams[1][0] else {
         panic!("start")
     };
-    let mut opponent = ClientSession::seat(
+    let mut opponent = BotSession::seat(
         MatchStatic::new(info).expect("statics"),
         SlotId(1),
         Some(HeroId::SHADOW_FIEND),

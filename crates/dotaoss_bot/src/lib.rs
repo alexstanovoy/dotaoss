@@ -22,22 +22,41 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod ability_read;
+pub mod bot_actions;
+pub mod candidate_table;
+mod direction_stability;
 pub mod draft;
 pub mod estimate;
 pub mod geometry;
+mod lair;
 pub mod lanes;
 pub mod lasthit;
 pub mod memory;
 pub mod orders;
 #[cfg(feature = "play")]
 pub mod play;
+pub mod pseudo_queue;
+mod reservations;
+mod session;
 pub mod shop;
 pub mod stock;
 pub mod tactics;
-#[cfg(feature = "play")]
-pub use play::play;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+pub use ability_read::*;
+pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
+pub use lair::{LairState, LairStatus, lair_status};
+pub use lasthit::{HitRange, carried_of, hit_count_share, magic_taken, next_hit_raised};
+#[cfg(feature = "play")]
+pub use play::{Outcome, PauseResponse, PlayError, TurnStream, play, play_seat};
+#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+pub use play::{play_at, play_link};
+pub use reservations::{
+    Reservations, order_mana_is_affordable, order_mana_is_affordable_with_neutral,
+};
+pub use session::*;
+
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{
     Line, SlotId,
     limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},
@@ -57,7 +76,7 @@ pub trait Bot {
 /// The runner supplies only the controller's seats, in the order returned by [`Bot::seats`].
 pub struct Turn<'a> {
     pub tick: u32,
-    pub sessions: &'a [&'a ClientSession],
+    pub sessions: &'a [&'a BotSession],
     pub rng: &'a mut BotRng,
 }
 
@@ -198,7 +217,7 @@ impl<'a> Turn<'a> {
         &self,
         seats: &[SlotId],
         out: &Commands,
-    ) -> Result<&'a ClientSession, BotError> {
+    ) -> Result<&'a BotSession, BotError> {
         let invalid = || BotError::new(CommandError::InvalidSeatSet);
         let first = self.sessions.first().copied().ok_or_else(invalid)?;
         if seats != out.seats()

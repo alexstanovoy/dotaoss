@@ -1,6 +1,6 @@
 //! Retained refusal facts for the seat's two controlled bodies. What an item did is an observation of
 //! the unit that used it, kept on its track beside everyone else's.
-use crate::orders::IssuedOrder;
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{EntityId, Order, RejectReason};
 
 /// A received refusal, correlated with the locally numbered request it rejected.

@@ -3,7 +3,7 @@ use dotaoss_proto::{
     AbilityId, AbilitySlot, EffectId, Fixed, ItemId, ModifierSpec, StatusFlags, UnitKind,
 };
 
-fn cheats(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize, values: &[Cheat]) {
+fn cheats(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, values: &[Cheat]) {
     let sent: Vec<_> = values
         .iter()
         .map(|&cheat| IssuedOrder::hero(Order::Cheat { cheat }))
@@ -13,7 +13,7 @@ fn cheats(local: &mut LocalMatch, sessions: &mut [ClientSession], seat: usize, v
 
 fn equip(
     local: &mut LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     seat: usize,
     items: &[ItemId],
     spec: ModifierSpec,
@@ -33,7 +33,7 @@ fn equip(
     cheats(local, sessions, seat, &[Cheat::Refresh]);
 }
 
-fn attack(local: &mut LocalMatch, sessions: &mut [ClientSession], target: dotaoss_proto::EntityId) {
+fn attack(local: &mut LocalMatch, sessions: &mut [BotSession], target: dotaoss_proto::EntityId) {
     advance(
         local,
         sessions,

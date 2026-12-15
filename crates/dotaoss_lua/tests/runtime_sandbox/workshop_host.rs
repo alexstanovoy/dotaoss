@@ -32,7 +32,8 @@ fn workshop(seats: &[SeatHandle], scripts: &[(&str, &str)]) -> LuaTeam {
 
 #[track_caller]
 fn think(lua: &mut LuaTeam, server: &TestServer, viewer: SeatHandle) -> TeamTurn {
-    let turn = lua.think(server.session(viewer)).expect("think");
+    let session = dotaoss_bot::BotSession::new(server.session(viewer).clone());
+    let turn = lua.think(&session).expect("think");
     crate::support::assert_ran_clean(&turn);
     turn
 }

@@ -205,7 +205,7 @@ fn duel(
     distance: i32,
 ) -> (
     dotaoss_world::local::LocalMatch,
-    Vec<dotaoss_client::ClientSession>,
+    Vec<dotaoss_bot::BotSession>,
 ) {
     let (mut local, mut sessions) = support::local_with_modifiers(
         &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
@@ -374,7 +374,7 @@ fn courier_trip(
     courier_at: Vec2,
 ) -> (
     dotaoss_world::local::LocalMatch,
-    Vec<dotaoss_client::ClientSession>,
+    Vec<dotaoss_bot::BotSession>,
 ) {
     courier_trip_with_gold(courier_at, 5000)
 }
@@ -385,7 +385,7 @@ fn courier_trip_with_gold(
     gold: i32,
 ) -> (
     dotaoss_world::local::LocalMatch,
-    Vec<dotaoss_client::ClientSession>,
+    Vec<dotaoss_bot::BotSession>,
 ) {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);

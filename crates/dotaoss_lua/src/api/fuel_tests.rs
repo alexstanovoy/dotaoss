@@ -33,7 +33,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     state.borrow_mut().activity_profiles =
         std::sync::Arc::new(std::collections::BTreeMap::from([(
             "npc_dota_hero_nevermore".to_owned(),
-            dotaoss_client::ActivityProfile {
+            dotaoss_bot::ActivityProfile {
                 idle_ms: Some(1000),
                 ..Default::default()
             },

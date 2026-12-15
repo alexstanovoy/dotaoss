@@ -1,6 +1,7 @@
 use crate::support;
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
 
@@ -18,7 +19,7 @@ fn assert_query_move(turn: &dotaoss_lua::TeamTurn, attack_speed: i32) {
 
 fn fold_step(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [ClientSession],
+    sessions: &mut [BotSession],
     by_seat: &[&[dotaoss_proto::OutgoingOrder]],
 ) {
     for (session, stream) in sessions.iter_mut().zip(local.step(by_seat).expect("step")) {

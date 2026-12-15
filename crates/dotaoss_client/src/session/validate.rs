@@ -3,7 +3,7 @@
 use dotaoss_core::rules;
 use dotaoss_proto::{
     EntityId, EventKind, HeroId, LobbySlot, ProjectileModel, SlotId, StatusFlags, StockView, Team,
-    UnitKind, WorldView,
+    UnitKind, UnitView, WorldView,
 };
 
 use crate::limits::{
@@ -14,8 +14,7 @@ use crate::limits::{
     PROJECTILE_MAP_MARGIN, STASH_ITEM_SLOTS,
 };
 use crate::match_static::{MatchStatic, RawExtent, check_limit, validate_positions};
-use crate::session::SessionError;
-use crate::session::tracks::{EntityTrack, Owner, pair_tracked};
+use crate::session::{Owner, SessionError};
 
 /// What a snapshot is checked against.
 pub(crate) struct Expect<'a> {
@@ -1215,19 +1214,22 @@ fn own_courier(
     Ok(courier)
 }
 
-/// Every position difference to a tracked unit must fit the wire vector type.
+/// Every position difference to a previously visible unit must fit the wire vector type.
 pub(crate) fn position_deltas(
-    entities: &[EntityTrack],
+    previous: &[UnitView],
     view: &WorldView,
 ) -> Result<(), SessionError> {
-    for (_, unit, tracked) in pair_tracked(entities, &view.units) {
-        if let Some(entity) = tracked {
-            let previous = entity.unit.pos;
-            if unit.pos.x.checked_sub(previous.x).is_none()
-                || unit.pos.y.checked_sub(previous.y).is_none()
-            {
+    let mut prev_idx = 0usize;
+    for unit in &view.units {
+        while prev_idx < previous.len() && previous[prev_idx].id < unit.id {
+            prev_idx += 1;
+        }
+        if prev_idx < previous.len() && previous[prev_idx].id == unit.id {
+            let old = previous[prev_idx].pos;
+            if unit.pos.x.checked_sub(old.x).is_none() || unit.pos.y.checked_sub(old.y).is_none() {
                 return Err(SessionError::PositionDeltaOverflow(unit.id));
             }
+            prev_idx += 1;
         }
     }
     Ok(())

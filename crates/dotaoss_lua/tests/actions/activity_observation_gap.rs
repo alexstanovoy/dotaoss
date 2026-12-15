@@ -1,5 +1,6 @@
 use crate::support;
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{IssuedOrder};
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
     Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, UnitActionPhase, UnitKind, Vec2,
@@ -15,7 +16,7 @@ fn team(index: usize) -> Team {
 }
 use crate::support::step_sessions as step;
 
-fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>) {
+fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
     let actor = 1 - observer;
     let heroes = [
         (Team::Radiant, HeroId::SHADOW_FIEND),
@@ -212,7 +213,7 @@ fn reader(observer: usize) -> LuaTeam {
     modules
         .set_activity_profile(
             "npc_dota_hero_nevermore",
-            dotaoss_client::ActivityProfile {
+            dotaoss_bot::ActivityProfile {
                 idle_ms: Some(1000),
                 ..Default::default()
             },
@@ -254,7 +255,7 @@ fn reader(observer: usize) -> LuaTeam {
         .expect("script");
     reader
 }
-fn think(reader: &mut LuaTeam, session: &ClientSession) {
+fn think(reader: &mut LuaTeam, session: &BotSession) {
     let turn = reader.think(session).expect("think");
     support::assert_ran_clean(&turn);
     assert_eq!(

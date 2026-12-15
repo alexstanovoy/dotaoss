@@ -6,27 +6,16 @@
 //! acknowledgements are returned for the caller to transmit, and a client's
 //! own state rides along through an [`Observer`].
 
-mod activity;
 mod submit;
 pub use submit::{IssueError, MAX_SEEN_LAG, ReadySeat, SubmitError};
 #[cfg(test)]
 mod contracts;
-mod damage;
-pub use damage::{DamageSource, RecentDamage};
 mod error;
-mod item_uses;
-mod memory;
-pub use item_uses::ItemUseRefusal;
-mod missiles;
 mod neutral;
 #[cfg(test)]
 #[cfg(feature = "replay")]
 mod replay;
 mod scan;
-pub use activity::{
-    Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity, INSTANT_MOVE_DISTANCE,
-};
-mod tracks;
 mod validate;
 
 use std::collections::VecDeque;
@@ -36,18 +25,12 @@ use dotaoss_core::{MapDef, map_of};
 use dotaoss_proto::{
     AbortReason, Body, EntityId, EventKind, Heard, HeroId, LobbySlot, MAX_SEATS, MatchInfo,
     MatchStats, OutgoingOrder, PlayerView, RejectReason, Role, SeatIdentity, ServerMsg, SlotId,
-    Talents, Team, TickMode, UnitView, WorldView,
+    Team, TickMode, UnitKind, UnitView, WorldView,
 };
 
 pub use error::{IngestError, SessionError};
-pub use missiles::{LootTrack, MissileTrack};
 pub use neutral::neutral_as_item;
 pub use scan::ScanSide;
-pub use tracks::{
-    AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
-    EntityTrack, HealObservation, ItemUseObservation, ManaRestorationObservation, ObservedEvent,
-    PossibleAttackLanded, VelocityEstimate,
-};
 pub use validate::validate_snapshot;
 pub(crate) use validate::{
     lobby as validate_lobby, match_stats_bounds as validate_match_stats_bounds,
@@ -62,9 +45,26 @@ use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
 use crate::orders::{IssuedOrder, OrderLedger};
 use dotaoss_core::admission::{Facts, PendingOrders, ScanState, UnknownReason, Verdict, admit};
-use memory::BodyMemory;
-use missiles::Missiles;
-use tracks::{Owner, Tracks};
+
+/// One event retained with its game tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedEvent {
+    pub tick: u32,
+    pub kind: EventKind,
+}
+
+/// The seat whose own bodies are replaced when they respawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Owner {
+    pub slot: SlotId,
+    pub team: Team,
+}
+
+impl Owner {
+    pub(crate) fn owns_courier(self, unit: &UnitView) -> bool {
+        unit.kind == UnitKind::Courier && unit.team == self.team && unit.owner == Some(self.slot)
+    }
+}
 
 /// When a session hands out the acknowledgement a lockstep server waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,16 +215,13 @@ pub struct ClientSession {
     hero: Option<HeroId>,
     current: Option<Arc<WorldView>>,
     previous: Option<Arc<WorldView>>,
-    tracks: Tracks,
-    memory: BodyMemory,
-    missiles: Missiles,
+    recent_deaths: Vec<(u32, EntityId)>,
     recent_events: VecDeque<ObservedEvent>,
     recent_team_lines: VecDeque<Heard>,
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
     pending: PendingOrders,
-    item_uses: item_uses::ItemUses,
     pending_learning: Option<u32>,
     stream: StreamState,
     ended: Option<SessionEnd>,
@@ -284,16 +281,13 @@ impl ClientSession {
             hero,
             current: None,
             previous: None,
-            tracks: Tracks::default(),
-            memory: BodyMemory::default(),
-            missiles: Missiles::default(),
+            recent_deaths: Vec::new(),
             recent_events: VecDeque::with_capacity(MAX_RECENT_EVENTS),
             recent_team_lines: VecDeque::new(),
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
             pending: PendingOrders::default(),
-            item_uses: item_uses::ItemUses::default(),
             pending_learning: None,
             stream: StreamState::default(),
             ended: None,
@@ -303,11 +297,27 @@ impl ClientSession {
         }
     }
 
-    pub(crate) fn bind_connection(&mut self, player: dotaoss_proto::PlayerId) {
+    /// Rebinds this session to a reconnected peer's connection identity, clearing any in-flight
+    /// state tied to the previous connection. Returns `true` when the connection changed.
+    pub fn bind_connection(&mut self, player: dotaoss_proto::PlayerId) -> bool {
         if self.pending.bind_connection(player) {
-            self.item_uses = Default::default();
             self.pending_learning = None;
+            true
+        } else {
+            false
         }
+    }
+
+    /// The options this session was created with.
+    #[inline]
+    pub const fn options(&self) -> SessionOptions {
+        self.options
+    }
+
+    pub(crate) fn died_since(&self, id: EntityId, tick: u32) -> bool {
+        self.recent_deaths
+            .iter()
+            .any(|&(death_tick, unit)| unit == id && death_tick >= tick)
     }
 
     #[cfg(test)]
@@ -566,9 +576,7 @@ impl ClientSession {
 
     /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
     fn reset_viewer_caches(&mut self, view: &WorldView) {
-        self.tracks = Tracks::default();
-        self.memory = BodyMemory::default();
-        self.missiles = Missiles::default();
+        self.recent_deaths.clear();
         self.recent_events.clear();
         self.recent_team_lines.clear();
         self.scan = scan::ScanFacts::default();
@@ -591,11 +599,11 @@ impl ClientSession {
     /// 1. Validates the incoming snapshot; when `O::MODIFIES_VIEW` is `true`, calls
     ///    [`Observer::prepare`] on a mutable copy and re-validates reshaped bounds and sorting;
     ///    when `false`, [`Observer::prepare`] is skipped without cloning the [`Arc`].
-    /// 2. Checks position deltas against the tracks of the same viewer.
+    /// 2. Checks position deltas against the previous snapshot of the same viewer.
     /// 3. Calls [`Observer::before_snapshot`] while [`Self::current`] still holds the previous view.
     /// 4. Resets team-scoped caches if `viewer` changed, then calls [`Observer::on_events`]
     ///    before folding each `skipped_ticks` batch.
-    /// 5. Folds tracks, memory, missiles, and item uses, then updates [`Self::current`].
+    /// 5. Prunes team-scoped caches, then updates [`Self::current`].
     /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
     ///
     /// Any error leaves the session unchanged. The observer owns any side effects of its hooks.
@@ -664,8 +672,8 @@ impl ClientSession {
             .current
             .as_ref()
             .is_some_and(|prev| prev.viewer != view.viewer);
-        if !viewer_changed {
-            validate::position_deltas(self.tracks.all(), &view)?;
+        if !viewer_changed && let Some(prev) = self.current.as_deref() {
+            validate::position_deltas(&prev.units, &view)?;
         }
         obs.before_snapshot(self, &view)
             .map_err(IngestError::Observer)?;
@@ -719,10 +727,13 @@ impl ClientSession {
             .skipped_ticks
             .saturating_add(u32::try_from(view.skipped_ticks.len()).unwrap_or(u32::MAX));
         self.previous = self.current.replace(view);
-        let bodies = self.item_bodies();
-        self.item_uses.bind(bodies);
-        self.ledger.bind_hero(bodies[0]);
-        self.pending.bind_hero(bodies[0]);
+        if let Some(prev) = self.previous.as_deref() {
+            let cutoff = prev.tick;
+            self.recent_deaths.retain(|&(t, _)| t >= cutoff);
+        }
+        let hero_body = self.own_player().and_then(|player| player.unit);
+        self.ledger.bind_hero(hero_body);
+        self.pending.bind_hero(hero_body);
         let body_changed = self.owner.is_some() && body_before != self.own_body();
         if body_changed {
             self.ledger.clear(None);
@@ -775,17 +786,9 @@ impl ClientSession {
         if self.pending_learning == Some(seq) {
             self.pending_learning = None;
         }
-        self.item_uses.reject(seq, reason);
         self.pending.reject(seq);
         self.ledger.reject(seq);
         Ingested::Rejected { seq, reason }
-    }
-
-    fn item_bodies(&self) -> [Option<EntityId>; 2] {
-        [
-            self.own_player().and_then(|player| player.unit),
-            self.own_courier().map(|unit| unit.id),
-        ]
     }
 
     /// Under [`AckPolicy::AfterTurn`], the tick to acknowledge now that the
@@ -838,14 +841,6 @@ impl ClientSession {
 
     fn fold_snapshot(&mut self, view: &WorldView) {
         let viewer = self.owner.map_or(view.viewer, |owner| Some(owner.team));
-        self.tracks
-            .fold_snapshot(view, self.owner, viewer, self.options.forget_after_ticks);
-        self.tracks.refresh_activities(
-            map_of(self.statics.metadata().map),
-            self.statics.metadata().tick_rate,
-        );
-        self.memory.fold(view);
-        self.missiles.fold(view.tick, &view.projectiles, &view.loot);
         self.neutral.prune(view, viewer);
     }
 
@@ -877,11 +872,6 @@ impl ClientSession {
         incoming: Option<&WorldView>,
     ) {
         assert!(self.last_event_tick.is_none_or(|previous| previous < tick));
-        self.tracks.fold_events(tick, events);
-        self.tracks.refresh_activities(
-            map_of(self.statics.metadata().map),
-            self.statics.metadata().tick_rate,
-        );
         let ctx_view = incoming.or(self.current.as_deref());
         let viewer = match self.owner {
             Some(owner) => Some(owner.team),
@@ -895,6 +885,9 @@ impl ClientSession {
         self.scan.take(events, game_tick);
         self.neutral.take(events, ctx_view, viewer);
         for event in events {
+            if let EventKind::Died { unit, .. } = event {
+                self.recent_deaths.push((tick, *unit));
+            }
             // What is restated every batch would crowd out what happened.
             if matches!(
                 event,
@@ -927,11 +920,6 @@ impl ClientSession {
 
 /// What the session reads out.
 impl ClientSession {
-    /// Refusal of each body's latest unqueued item request, correlated by its sequence.
-    pub fn item_use_refusals(&self) -> [Option<ItemUseRefusal>; 2] {
-        self.item_uses.refusals()
-    }
-
     /// The match's immutable inputs.
     #[inline]
     pub fn statics(&self) -> &Arc<MatchStatic> {
@@ -1088,77 +1076,10 @@ impl ClientSession {
             .find(|unit| owner.owns_courier(unit))
     }
 
-    /// The learned talents last told of a tracked hero; empty for an untracked entity.
-    #[inline]
-    pub fn talents_of(&self, id: EntityId) -> Talents {
-        self.tracks
-            .get(id)
-            .map_or(Talents::default(), |track| track.talents)
-    }
-
-    /// One remembered entity by its full opaque handle.
-    #[inline]
-    pub fn entity(&self, id: EntityId) -> Option<&EntityTrack> {
-        self.tracks.get(id)
-    }
-
-    /// All remembered entities, sorted by full opaque handle.
-    #[inline]
-    pub fn entities(&self) -> &[EntityTrack] {
-        self.tracks.all()
-    }
-
-    /// What is known of a unit and how many ticks ago that was true: it in
-    /// view, else the entity's track, else the body its seat last had.
-    #[inline]
-    pub fn known(&self, id: EntityId) -> Option<(&UnitView, u32)> {
-        let view = self.current.as_ref()?;
-        if let Some(unit) = view.unit(id) {
-            return Some((unit, 0));
-        }
-        if let Some(track) = self.tracks.get(id) {
-            return Some((&track.unit, view.tick.saturating_sub(track.last_seen_tick)));
-        }
-        let held = self.memory.get(id)?;
-        Some((&held.unit, view.tick.saturating_sub(held.tick)))
-    }
-
-    /// The body a seat last stood in, whether or not it still stands.
-    pub fn body_of(&self, slot: SlotId) -> Option<EntityId> {
-        let view = self.current.as_ref()?;
-        view.player(slot)
-            .and_then(|player| player.unit)
-            .or_else(|| self.memory.hero_of(slot))
-    }
-
-    /// The courier a seat last had, whether or not it stands: a courier lying dead is no unit of the view, yet it is
-    /// the same unit when it stands again.
-    pub fn courier_of(&self, slot: SlotId) -> Option<EntityId> {
-        let view = self.current.as_ref()?;
-        view.units
-            .iter()
-            .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(slot))
-            .map(|unit| unit.id)
-            .or_else(|| self.memory.courier_of(slot))
-    }
-
     /// Recent visible events in stream order.
-    /// Attack launches are retained on `EntityTrack::last_attack_launched` instead.
     #[inline]
     pub fn recent_events(&self) -> &VecDeque<ObservedEvent> {
         &self.recent_events
-    }
-
-    /// Live projectiles, sorted by handle.
-    #[inline]
-    pub fn missiles(&self) -> &[MissileTrack] {
-        self.missiles.missiles()
-    }
-
-    /// Items on the ground, sorted by handle.
-    #[inline]
-    pub fn loot(&self) -> &[LootTrack] {
-        self.missiles.loot()
     }
 
     /// Ticks the latest applied order of the seat took effect past the tick
@@ -1305,11 +1226,10 @@ impl ClientSession {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::pseudo_queue::PseudoQueue;
     use dotaoss_proto::{
-        Angle, Attributes, CastView, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet,
-        Order, Pick, PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind,
-        UnitView, Vec2, WorldView,
+        Angle, Attributes, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet, Order, Pick,
+        PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, UnitView,
+        Vec2, WorldView,
     };
 
     fn test_statics() -> Arc<MatchStatic> {
@@ -1488,7 +1408,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rejected_viewer_switch_keeps_the_previous_snapshot_and_tracks() {
+    fn rejected_viewer_switch_keeps_the_previous_snapshot() {
         struct Reject;
         impl Observer for Reject {
             type Error = &'static str;
@@ -1520,10 +1440,7 @@ pub(crate) mod tests {
         ));
         assert!(Arc::ptr_eq(session.current_arc().unwrap(), &previous));
         assert_eq!(session.team(), Team::Radiant);
-        assert_eq!(
-            session.entity(hero.id).map(|track| &track.unit),
-            Some(&hero)
-        );
+        assert_eq!(session.current().unwrap().unit(hero.id), Some(&hero));
     }
 
     #[test]
@@ -1542,7 +1459,6 @@ pub(crate) mod tests {
             ) -> Result<(), Self::Error> {
                 assert_eq!(source, EventSource::Skipped);
                 assert_eq!(session.current().unwrap().tick, 1);
-                assert!(session.entities().is_empty());
                 if tick == 3 {
                     assert_eq!(session.last_event_tick(), Some(2));
                     assert_eq!(session.recent_events().back().unwrap().tick, 2);
@@ -1661,10 +1577,7 @@ pub(crate) mod tests {
             Err(IngestError::Session(SessionError::PositionDeltaOverflow(id))) if id == hero.id
         ));
         assert!(Arc::ptr_eq(session.current_arc().unwrap(), &previous));
-        assert_eq!(
-            session.entity(hero.id).map(|track| &track.unit),
-            Some(&hero)
-        );
+        assert_eq!(session.current().unwrap().unit(hero.id), Some(&hero));
         session
             .ingest_snapshot(view_at(2, vec![hero]), &mut ())
             .expect("the original tick is still available");
@@ -1750,13 +1663,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ledger_and_pseudo_queue_normalize_explicit_hero_id_to_primary_hero() {
-        let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.statuses.bits |= StatusFlags::CASTING;
-        hero.cast = Some(CastView {
-            ability: Some(dotaoss_proto::AbilityId::MEAT_HOOK),
-            goes_off_in: 10,
-        });
+    fn ledger_normalizes_explicit_hero_id_to_primary_hero() {
+        let hero = unit_row(1, UnitKind::Hero, 600);
         let first = IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(600, 600)),
         });
@@ -1774,13 +1682,6 @@ pub(crate) mod tests {
         assert_eq!(ledger.standing(None).unwrap().0, 2);
         assert_eq!(ledger.standing(Some(hero.id)).unwrap().0, 2);
         assert_eq!(ledger.standing_orders().len(), 1);
-
-        let mut pq = PseudoQueue::default();
-        pq.observe(Some(&hero), None);
-        pq.give(1, first, 1, &hero);
-        pq.give(2, explicit, 2, &hero);
-        assert_eq!(pq.owed_for(None), pq.owed_for(Some(hero.id)));
-        assert!(pq.waits(2));
     }
 
     #[test]

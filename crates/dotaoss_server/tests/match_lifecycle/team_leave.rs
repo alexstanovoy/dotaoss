@@ -9,7 +9,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{Link, Transport, join, play};
+use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_client::{Link, Transport, join};
 use dotaoss_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
 use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
@@ -106,7 +107,7 @@ fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
     // Ends when the link drops itself: the connection goes with it.
     assert!(matches!(
         play(&mut dropping, seated, &mut (), |_| Vec::new()),
-        Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+        Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
     ));
     drop(dropping);
     let started = std::time::Instant::now();
@@ -326,7 +327,7 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
                 assert!(matches!(
                     play(&mut dropping, seated, &mut (), |_| Vec::new()),
                     Ok(_)
-                        | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                        | Err(PlayError::Closed | PlayError::Io(_))
                 ));
             })
         })

@@ -346,7 +346,7 @@ pub trait BotActionView {
         false
     }
 }
-impl BotActionView for crate::ClientSession {
+impl BotActionView for crate::BotSession {
     fn visible_loot(&self, id: EntityId) -> bool {
         self.current().is_some_and(|view| {
             view.loot

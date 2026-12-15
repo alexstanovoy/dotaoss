@@ -6,7 +6,7 @@ use dotaoss_proto::{
     Talents, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
-use crate::limits::MAX_TRACKED_ENTITIES;
+use dotaoss_client::MAX_TRACKED_ENTITIES;
 
 /// Exact displacement observed between two visible snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -154,11 +154,16 @@ pub struct EntityTrack {
     pub casting_since: Option<u32>,
 }
 
-/// One event retained with its game tick.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ObservedEvent {
-    pub tick: u32,
-    pub kind: EventKind,
+/// A currently observed attack target: the unit it has begun to swing at, not one it only walks up to. O(1); the
+/// folded aggro record names visible units only.
+impl EntityTrack {
+    pub fn attack_target(&self) -> Option<EntityId> {
+        if !self.visible || self.unit.hp <= 0 {
+            return None;
+        }
+        self.fight
+            .and_then(|fight| fight.target.filter(|_| fight.engaged))
+    }
 }
 
 /// The seat whose own bodies are replaced when they respawn.

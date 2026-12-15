@@ -40,7 +40,7 @@ fn opts(
 
 /// A lone player's match to its end: levels, the game started, then an attack-move on the enemy
 /// fountain, until the map ends it.
-fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_client::Outcome, u32) {
+fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_bot::Outcome, u32) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let server = thread::spawn(move || run(listener, opts(map, rules, None)));
@@ -48,7 +48,7 @@ fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_client::Ou
     let mut decisions = 0u32;
     let (mut link, seated) =
         crate::common::join_seat(&address, "alone", HeroId::SHADOW_FIEND, None).expect("a seat");
-    let outcome = dotaoss_client::play(&mut link, seated, &mut (), |session| {
+    let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = |order| IssuedOrder::hero(order);
         match decisions {
@@ -159,7 +159,7 @@ fn scripted_with_observer(watched: bool) -> Left {
     let mut decisions = 0u32;
     let (mut link, seated) =
         crate::common::join_seat(&address, "meta", HeroId::SHADOW_FIEND, None).expect("a seat");
-    let outcome = dotaoss_client::play(&mut link, seated, &mut (), |session| {
+    let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = IssuedOrder::hero;
         let cheat = |cheat| hero(Order::Cheat { cheat });

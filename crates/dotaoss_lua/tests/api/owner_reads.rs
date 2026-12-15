@@ -2,11 +2,11 @@
 
 use crate::support;
 
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{AbilityId, HeroId, SlotId, TalentSlot, Team};
 
-fn run(session: &ClientSession, source: &str) {
+fn run(session: &BotSession, source: &str) {
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -59,7 +59,7 @@ fn special_values_include_the_owners_learned_talents() {
         .expect("Shadowraze")
         .level;
     let base =
-        dotaoss_client::ability_value(AbilityId::RAZE_NEAR, level.unwrap(), "stack_bonus_damage")
+        dotaoss_bot::ability_value(AbilityId::RAZE_NEAR, level.unwrap(), "stack_bonus_damage")
             .expect("a stack bonus")
             .0
             / 1000;

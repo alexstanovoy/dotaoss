@@ -1,6 +1,7 @@
 //! A ready-made [`Episode`]: every seat's client session folded on the workers.
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{Line, MatchStats};
 use dotaoss_replay::meta::Meta;
 
@@ -131,7 +132,7 @@ pub struct SeatEpisode<P, A: Access = Player, Act: SeatActions = SeatOrders> {
 impl<P, A: Access, Act: SeatActions> SeatEpisode<P, A, Act> {
     /// What seat `seat`'s client knows: its side's current view, the tracks of what it saw,
     /// its own orders.
-    pub fn seat(&self, seat: usize) -> &ClientSession {
+    pub fn seat(&self, seat: usize) -> &BotSession {
         self.seated.seat_at(seat)
     }
 

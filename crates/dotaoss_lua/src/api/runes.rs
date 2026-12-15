@@ -5,10 +5,8 @@ use super::{
     *,
 };
 use crate::state::Snapshot;
-use dotaoss_client::{
-    IssuedOrder,
-    bot_actions::{BotAction, BotActionMode, BotActionType},
-};
+use dotaoss_bot::bot_actions::{BotAction, BotActionMode, BotActionType};
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{Order, RuneKind, Target, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -144,7 +142,7 @@ fn pick_up(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
 }
 
 /// `Action_PickUpRune` and its Push and Queue forms: walk to the rune at a spot and take it; nothing when the spot
-/// holds no rune. Routes through [`BotActions`](dotaoss_client::bot_actions::BotActions) so `NumQueuedActions()`
+/// holds no rune. Routes through [`BotActions`](dotaoss_bot::bot_actions::BotActions) so `NumQueuedActions()`
 /// and `GetQueuedActionType()` observe queued rune pickups.
 pub(super) fn pick_up_rune(
     context: &ApiContext,

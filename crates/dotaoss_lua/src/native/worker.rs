@@ -2,7 +2,7 @@ use crate::{
     BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, modules::Sources,
     state::Snapshot,
 };
-use dotaoss_client::ClientSession;
+use dotaoss_bot::BotSession;
 use dotaoss_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -305,7 +305,7 @@ impl NativeTeam {
     pub fn retired(&self) -> bool {
         self.requests.is_none()
     }
-    pub fn think(&mut self, session: &ClientSession) -> Result<TeamTurn, NativeError> {
+    pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, NativeError> {
         if self.retired() {
             return Err(NativeError::Retired);
         }
@@ -375,7 +375,7 @@ impl NativeTeam {
         }
     }
 
-    fn capture_request(&mut self, session: &ClientSession) -> Result<(Snapshot, u64), NativeError> {
+    fn capture_request(&mut self, session: &BotSession) -> Result<(Snapshot, u64), NativeError> {
         if session.team() != self.team {
             return Err(NativeError::Input(
                 "worker needs its team's filtered session".to_owned(),
@@ -401,7 +401,7 @@ impl NativeTeam {
         Ok((snapshot, capture_ns))
     }
 
-    fn think_deterministic(&mut self, session: &ClientSession) -> Reply {
+    fn think_deterministic(&mut self, session: &BotSession) -> Reply {
         let (snapshot, capture_ns) = self.capture_request(session)?;
         self.requests
             .as_ref()

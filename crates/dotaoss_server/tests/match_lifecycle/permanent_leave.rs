@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use dotaoss_client::{Link, Transport, join, play};
+use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_client::{Link, Transport, join};
 use dotaoss_proto::{ClientMsg, HeroId, SeatKey, ServerMsg, Team};
 use dotaoss_replay::meta::{MetaRecord, decode};
 use dotaoss_server::OrderDelay;
@@ -95,7 +96,7 @@ fn host_leaves_then_asks_again(address: &str) -> Verdict {
     let mut leaving = LeaveAndHangUp { link, leave_at: 60 };
     assert!(matches!(
         play(&mut leaving, seated, &mut (), |_| Vec::new()),
-        Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+        Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
     ));
     drop(leaving);
     let started = Instant::now();
@@ -166,7 +167,7 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
             };
             assert!(matches!(
                 play(&mut leaving, seated, &mut (), |_| Vec::new()),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
         })
     };
@@ -231,7 +232,7 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
         };
         assert!(matches!(
             play(&mut leaving, seated, &mut (), |_| Vec::new()),
-            Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
         ));
         let end = server.join().expect("the server").expect("it ran");
         let MatchEnd::Over {
@@ -346,7 +347,7 @@ fn public_profile_provenance_survives_full_and_capped_replays_without_seat_secre
             };
             assert!(matches!(
                 play(&mut leaving, seated, &mut (), |_| Vec::new()),
-                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
             ));
             let end = server
                 .join()

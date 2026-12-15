@@ -1,10 +1,11 @@
 use crate::support;
-use dotaoss_client::{Activity, ActivityPhase, ActivityProfile, IssuedOrder};
+use dotaoss_bot::{Activity, ActivityPhase, ActivityProfile};
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{AbilitySlot, Cheat, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_sessions as step;
 
-fn seen_unit(session: &dotaoss_client::ClientSession, slot: usize) -> dotaoss_proto::EntityId {
+fn seen_unit(session: &dotaoss_bot::BotSession, slot: usize) -> dotaoss_proto::EntityId {
     session
         .current()
         .expect("current view")
@@ -28,7 +29,7 @@ fn profile() -> ActivityProfile {
 // This fixture supplies its own one-second clips; no installed content is needed.
 /// One turn of an observer that asserts the actor's activity in Lua and moves to a point that names the actor's cycle.
 fn query_turn(
-    session: &dotaoss_client::ClientSession,
+    session: &dotaoss_bot::BotSession,
     observer: usize,
     actor: usize,
     expected: i32,
@@ -77,7 +78,7 @@ fn query_turn(
 }
 /// The cycle the actor is at, read back from the move [`query_turn`] sends.
 fn query(
-    session: &dotaoss_client::ClientSession,
+    session: &dotaoss_bot::BotSession,
     observer: usize,
     actor: usize,
     expected: i32,
@@ -353,7 +354,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
             },
         );
         let orders_for =
-            |home: Vec2, turn_off_vision: bool, session: &mut dotaoss_client::ClientSession| {
+            |home: Vec2, turn_off_vision: bool, session: &mut dotaoss_bot::BotSession| {
                 let mut v = Vec::new();
                 if turn_off_vision {
                     v.push(crate::support::issue(

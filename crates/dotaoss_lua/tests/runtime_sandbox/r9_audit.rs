@@ -12,7 +12,7 @@ fn hero(key: &str) -> HeroId {
     dotaoss_core::hero_by_key(key).expect("hero key")
 }
 
-fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
+fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot::BotSession> {
     let h = hero(hero_key);
     let opp = if h == HeroId::AXE {
         HeroId::SVEN
@@ -51,7 +51,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_client::ClientSession> {
     sessions
 }
 
-fn run_workshop_on_session(session: &dotaoss_client::ClientSession, hero_key: &str, body: &str) {
+fn run_workshop_on_session(session: &dotaoss_bot::BotSession, hero_key: &str, body: &str) {
     let source = format!("function Think()\n  local bot = GetBot()\n  {body}\nend\n");
     let mut lua = workshop_team(Team::Radiant, SlotId(0), hero(hero_key), &source);
     let turn = lua.think(session).expect("workshop think");

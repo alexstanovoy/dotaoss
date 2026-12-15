@@ -147,7 +147,7 @@ pub struct OrderLedger {
     last_seq: Option<u32>,
 }
 
-pub(crate) fn upsert_bounded_body<T: Default>(
+pub fn upsert_bounded_body<T: Default>(
     bodies: &mut Vec<(Option<EntityId>, T)>,
     selector: Option<EntityId>,
     is_idle: impl Fn(&T) -> bool,
@@ -404,16 +404,19 @@ pub fn reconcile_directive(
     {
         return Some(issued);
     }
-    let observed = session.entity(target)?;
+    if current.unit(target).is_some() {
+        return None;
+    }
+    let previous = session.previous()?;
     // Gaps and same-tick deaths can hide a newer server last-seen position.
-    if observed.last_seen_tick.checked_add(1) != Some(current.tick)
-        || observed
-            .last_death
-            .is_some_and(|death| death.tick >= observed.last_seen_tick)
+    if previous.viewer != current.viewer
+        || previous.tick.checked_add(1) != Some(current.tick)
+        || session.died_since(target, previous.tick)
     {
         return None;
     }
-    *aim = Target::Pos(observed.unit.pos);
+    let observed = previous.unit(target)?;
+    *aim = Target::Pos(observed.pos);
     Some(issued)
 }
 

@@ -6,7 +6,7 @@ use super::{
     unit_names,
 };
 use crate::BindingError;
-use dotaoss_client::Activity;
+use dotaoss_bot::Activity;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -34,7 +34,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
         .and_then(|key| state.activity_profiles.get(&key).copied())
     {
         Some(profile) => profile,
-        None if state.workshop_layout && !cycle => dotaoss_client::ActivityProfile::default(),
+        None if state.workshop_layout && !cycle => dotaoss_bot::ActivityProfile::default(),
         None => return vm.results(&[Value::Number(-1.0)]),
     };
     let Some(observation) = known.activity.sample(profile) else {

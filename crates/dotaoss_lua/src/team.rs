@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use dotaoss_client::{ClientSession, IssuedOrder};
+use dotaoss_bot::BotSession;
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{HeroId, MapId, SlotId, Team};
 use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
@@ -748,7 +749,7 @@ impl LuaTeam {
         result
     }
 
-    pub fn think(&mut self, session: &ClientSession) -> Result<TeamTurn, BindingError> {
+    pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, BindingError> {
         if session.team() != self.state.borrow().team {
             return Err(BindingError::Configuration(
                 "think needs this team's filtered session",

@@ -11,7 +11,7 @@ use dotaoss_proto::{
     TalentSlot, Target, Team, UnitKind, UnitView, Vec2,
 };
 
-use crate::{ClientSession, IssuedOrder};
+use dotaoss_client::{ClientSession, IssuedOrder, neutral_as_item};
 pub use dotaoss_core::admission::Verdict as OrderLegality;
 use dotaoss_core::admission::{Facts, UnknownReason, admit, item_readiness};
 
@@ -433,7 +433,7 @@ fn bodies(context: &Facts<'_>, courier: Option<&UnitView>) -> Vec<BodyCandidate>
         } else if let Some(kit) = &context.player().kit {
             let neutral = kit
                 .neutral
-                .and_then(|eq| crate::neutral_as_item(eq, context.player().slot));
+                .and_then(|eq| neutral_as_item(eq, context.player().slot));
             bodies.push(body_row(
                 context,
                 None,
@@ -507,7 +507,7 @@ fn live_body(context: &Facts<'_>, unit: &UnitView) -> BodyCandidate {
     let named = (Some(unit.id) != context.player().unit).then_some(unit.id);
     let neutral = unit
         .neutral
-        .and_then(|eq| crate::neutral_as_item(eq, unit.owner.unwrap_or(context.player().slot)));
+        .and_then(|eq| neutral_as_item(eq, unit.owner.unwrap_or(context.player().slot)));
     body_row(
         context,
         named,

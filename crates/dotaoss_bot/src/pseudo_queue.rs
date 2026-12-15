@@ -10,7 +10,7 @@ use dotaoss_proto::{
 };
 
 use crate::reservations::order_mana_is_affordable_with_neutral;
-use crate::{ControlledUnit, IssuedOrder};
+use dotaoss_client::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounded_body};
 
 /// Adds complete, next-tick issued-order evidence for the selected body's pseudo-queue.
 /// Do not supply a ledger if input delay or another controller could make it incomplete.
@@ -187,7 +187,7 @@ impl PseudoQueue {
         let neutral = body
             .neutral
             .zip(body.owner)
-            .and_then(|(equipment, owner)| crate::neutral_as_item(equipment, owner));
+            .and_then(|(equipment, owner)| neutral_as_item(equipment, owner));
         self.give_with_neutral(seq, issued, tick, body, neutral.as_ref());
     }
 
@@ -317,7 +317,7 @@ impl PseudoQueue {
 
     fn record_mut(&mut self, selector: Option<EntityId>) -> &mut BodyRecord {
         let selector = self.normalize(selector);
-        crate::orders::upsert_bounded_body(&mut self.bodies, selector, |rec| {
+        upsert_bounded_body(&mut self.bodies, selector, |rec| {
             rec.taken.is_none() && rec.owed.is_empty()
         })
     }

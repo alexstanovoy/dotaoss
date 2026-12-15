@@ -119,14 +119,6 @@ impl ClientSession {
             },
             seen,
         );
-        if matches!(order.order, Order::Use { .. }) && !order.waits() {
-            let bodies = self.item_bodies();
-            self.item_uses.bind(bodies);
-            let source = order.unit.or(bodies[0]);
-            if let Some(source) = source {
-                self.item_uses.record(seq, seen, order, source);
-            }
-        }
         if order.unit.is_none()
             && matches!(
                 order.order,

@@ -1,11 +1,8 @@
 //! Current action observations and clocks, independent of a renderer or script API.
 
 use super::tracks::EntityTrack;
+use dotaoss_client::INSTANT_MOVE_DISTANCE;
 use dotaoss_proto::{AbilityId, AbilitySlot, EntityId, Fixed, StatusFlags, UnitView};
-
-/// A received move larger than this is a position discontinuity, not a run segment.
-/// Front ends use the same cutoff when snapping between snapshots.
-pub const INSTANT_MOVE_DISTANCE: u32 = 450;
 
 /// Which observable activity a body is performing. These are not engine activity ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +128,7 @@ impl ActivityClock {
             self.attack_ordinal = self.attack_ordinal.wrapping_add(1);
         }
         if attack {
-            let definition = crate::unit_definition(map, unit);
+            let definition = dotaoss_client::unit_definition(map, unit);
             self.point = definition.map_or_else(
                 || ms_ticks(unit.attack_point, rate),
                 |def| ms_ticks(def.attack_point, rate),

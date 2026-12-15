@@ -2,7 +2,7 @@ use crate::support;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{HeroId, SlotId, Team};
 
-fn seen_unit(session: &dotaoss_client::ClientSession, slot: usize) -> dotaoss_proto::EntityId {
+fn seen_unit(session: &dotaoss_bot::BotSession, slot: usize) -> dotaoss_proto::EntityId {
     session
         .current()
         .unwrap()
@@ -28,7 +28,7 @@ fn control_queries_read_the_visible_rule_facts() {
 }
 fn step(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [dotaoss_client::ClientSession],
+    sessions: &mut [dotaoss_bot::BotSession],
     commands: &[Vec<dotaoss_proto::OutgoingOrder>; 2],
 ) -> Vec<Vec<dotaoss_proto::ServerMsg>> {
     let streams = local.step(&[&commands[0], &commands[1]]).unwrap();

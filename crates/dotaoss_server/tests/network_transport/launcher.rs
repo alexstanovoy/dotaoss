@@ -8,7 +8,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Outcome};
+use dotaoss_bot::{Outcome, play_seat};
+use dotaoss_client::{ClientSession, IssuedOrder, Link};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
     AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target,
@@ -152,7 +153,7 @@ fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
 fn play(addr: String, key: SeatKey, hero: HeroId) -> thread::JoinHandle<Outcome> {
     thread::spawn(move || {
         let (mut link, seated) = join_seat(&addr, hero, key);
-        dotaoss_client::play(&mut link, seated, &mut (), attack_move)
+        play_seat(&mut link, seated, &mut (), |s| attack_move(s))
             .expect("the match is played to its end")
     })
 }

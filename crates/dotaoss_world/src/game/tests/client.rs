@@ -2,8 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use dotaoss_bot::BotSession;
 use dotaoss_client::{
-    AckPolicy, ClientSession, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions,
+    AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions,
 };
 use dotaoss_core::{ModifierKind, NeutralAbility, rules};
 use dotaoss_proto::{EntityId, HeroId, MatchInfo, ServerMsg, SlotId, Team, WorldView};
@@ -12,7 +13,7 @@ use super::local::mid_config;
 use crate::game::{Modifier, OrderDelay};
 use crate::local::LocalMatch;
 
-fn session_for(info: &MatchInfo, slot: u8) -> ClientSession {
+fn session_for(info: &MatchInfo, slot: u8) -> BotSession {
     let options = SessionOptions {
         ack: AckPolicy::Never,
         ..SessionOptions::default()
@@ -20,9 +21,9 @@ fn session_for(info: &MatchInfo, slot: u8) -> ClientSession {
     session_with(info, slot, options)
 }
 
-fn session_with(info: &MatchInfo, slot: u8, options: SessionOptions) -> ClientSession {
+fn session_with(info: &MatchInfo, slot: u8, options: SessionOptions) -> BotSession {
     let statics = MatchStatic::new(info).expect("valid terms");
-    ClientSession::seat(statics, SlotId(slot), Some(HeroId::SHADOW_FIEND), options).expect("a seat")
+    BotSession::seat(statics, SlotId(slot), Some(HeroId::SHADOW_FIEND), options).expect("a seat")
 }
 
 fn info_of(stream: &[ServerMsg]) -> &MatchInfo {
@@ -33,14 +34,14 @@ fn info_of(stream: &[ServerMsg]) -> &MatchInfo {
 }
 
 /// A map-2 match and a session of seat 0 holding everything it was first sent.
-fn seated() -> (LocalMatch, ClientSession) {
+fn seated() -> (LocalMatch, BotSession) {
     seated_with(SessionOptions {
         ack: AckPolicy::Never,
         ..SessionOptions::default()
     })
 }
 
-fn seated_with(options: SessionOptions) -> (LocalMatch, ClientSession) {
+fn seated_with(options: SessionOptions) -> (LocalMatch, BotSession) {
     let cfg = mid_config();
     let (local, mut seats) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
     let mut session = session_with(info_of(&seats[0]), 0, options);
@@ -58,7 +59,7 @@ fn later(base: &WorldView, ticks: u32) -> WorldView {
 }
 
 /// Folds a hostile `view` and the events that complete its tick.
-fn fold_view(session: &mut ClientSession, view: WorldView) -> Result<(), SessionError> {
+fn fold_view(session: &mut BotSession, view: WorldView) -> Result<(), SessionError> {
     let tick = view.tick;
     session.ingest(ServerMsg::Snapshot { view }, &mut ())?;
     session.ingest(
@@ -160,7 +161,7 @@ const LINEAR_RATIO: u32 = 5;
 
 /// What folding `view` into a copy of `session` costs.
 #[allow(clippy::disallowed_types)]
-fn cost(session: &ClientSession, view: WorldView) -> Duration {
+fn cost(session: &BotSession, view: WorldView) -> Duration {
     let mut copy = session.clone();
     let started = Instant::now();
     fold_view(&mut copy, view).expect("a crowd folds");
@@ -169,7 +170,7 @@ fn cost(session: &ClientSession, view: WorldView) -> Duration {
 
 /// The cheapest of several folds of each of two views into copies of `session`,
 /// taken in turns.
-fn costs(session: &ClientSession, one: WorldView, other: WorldView) -> (Duration, Duration) {
+fn costs(session: &BotSession, one: WorldView, other: WorldView) -> (Duration, Duration) {
     let (mut one_cost, mut other_cost) = (Duration::MAX, Duration::MAX);
     for _ in 0..FOLD_REPEATS {
         one_cost = one_cost.min(cost(session, one.clone()));
@@ -246,7 +247,7 @@ fn a_unit_wears_no_more_effects_than_the_contract_bounds_and_the_client_folds_th
 #[test]
 fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence() {
     use crate::game::World;
-    use dotaoss_client::LairState;
+    use dotaoss_bot::LairState;
     use dotaoss_proto::{DamageKind, MapId, ObjectiveKind, ObjectiveSet};
     let ticks = |seconds| seconds * rules::TICKS_PER_SECOND;
     for (falls, seconds, expected) in [

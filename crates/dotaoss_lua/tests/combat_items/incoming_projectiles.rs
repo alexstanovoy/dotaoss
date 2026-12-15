@@ -5,7 +5,7 @@ use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::support::step_sessions as step;
 
-fn seen_unit(session: &dotaoss_client::ClientSession, slot: usize) -> dotaoss_proto::EntityId {
+fn seen_unit(session: &dotaoss_bot::BotSession, slot: usize) -> dotaoss_proto::EntityId {
     session
         .current()
         .expect("view")

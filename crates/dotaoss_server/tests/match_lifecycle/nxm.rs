@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Outcome, Transport};
+use dotaoss_bot::{Outcome, play_seat};
+use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
 use dotaoss_core::{creep_spawn_pos, map_of, rules};
 use dotaoss_proto::{
     Cheat, ClientMsg, CreepTier, EntityId, EventKind, HeroId, MapId, Order, ReplayRecord, SeatKey,
@@ -140,7 +141,7 @@ fn play_lineup(radiant: u8, dire: u8) {
                 let leave_at = (team == leaver).then_some(seen_at + 10);
                 let mut transport = Leaving { link, leave_at };
                 let mut lanes = [0; 3];
-                let outcome = dotaoss_client::play(&mut transport, seated, &mut (), |session| {
+                let outcome = play_seat(&mut transport, seated, &mut (), |session| {
                     if session.current().is_some_and(|view| view.tick == seen_at) {
                         lanes = own_creeps_by_lane(session);
                         let players = session.current().map_or(0, |view| view.players.len());
@@ -382,7 +383,7 @@ fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
                 } else {
                     Box::new(|_: &ClientSession| Vec::new())
                 };
-                dotaoss_client::play(&mut link, seated, &mut (), &mut *decide)
+                play_seat(&mut link, seated, &mut (), |session| decide(session))
                     .expect("the match is played to its end")
             })
         })

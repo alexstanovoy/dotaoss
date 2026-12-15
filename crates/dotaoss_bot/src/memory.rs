@@ -1,5 +1,9 @@
 //! Bounded observations derived exclusively from a seat's projected stream.
-use dotaoss_client::{ClientSession, VelocityEstimate};
+use crate::{
+    ActivityClock, BotSession, DirectionHistory, EntityTrack, ItemUseObservation, ItemUseRefusal,
+    OwnerUpgrades, RecentDamage, VelocityEstimate,
+    bot_actions::{BotActionImpact, BotActionView},
+};
 use dotaoss_proto::{
     AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemView, Kit, PingAt,
     PingKind, SlotId, Speaker, StockView, TalentView, Team, UnitView, Vec2,
@@ -57,8 +61,8 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn owner_upgrades(&self, talents: &[TalentView]) -> dotaoss_client::OwnerUpgrades {
-        dotaoss_client::OwnerUpgrades {
+    pub fn owner_upgrades(&self, talents: &[TalentView]) -> OwnerUpgrades {
+        OwnerUpgrades {
             scepter_active: self.scepter_active,
             upgrades: self.upgrades,
             talents: talents
@@ -121,13 +125,13 @@ pub struct KnownUnit {
     pub visible: bool,
     pub last_visible: (u32, dotaoss_proto::Vec2),
     pub velocity: Option<VelocityEstimate>,
-    pub activity: dotaoss_client::ActivityClock,
-    pub recent_damage: dotaoss_client::RecentDamage,
+    pub activity: ActivityClock,
+    pub recent_damage: RecentDamage,
     pub attack_target: Option<EntityId>,
     pub last_attack_at: Option<u32>,
     pub damage_dealt_at: Option<u32>,
-    pub last_item_use: Option<dotaoss_client::ItemUseObservation>,
-    pub direction_history: dotaoss_client::DirectionHistory,
+    pub last_item_use: Option<ItemUseObservation>,
+    pub direction_history: DirectionHistory,
     pub offensive_power: f64,
 }
 
@@ -178,8 +182,8 @@ pub struct Snapshot {
     pub attacks: Vec<AttackFact>,
     pub workshop_events: Vec<Observed>,
     pub workshop_castability: Vec<(EntityId, dotaoss_proto::WorkshopCastability)>,
-    pub action_impacts: Vec<dotaoss_client::bot_actions::BotActionImpact>,
-    pub item_refusals: [Option<dotaoss_client::ItemUseRefusal>; 2],
+    pub action_impacts: Vec<BotActionImpact>,
+    pub item_refusals: [Option<ItemUseRefusal>; 2],
     pub projectiles: Vec<dotaoss_proto::ProjectileView>,
     /// Observed velocity (world units/sec) for visible non-homing projectiles, sorted by id.
     pub linear_velocities: Vec<(EntityId, [f64; 2])>,
@@ -254,7 +258,7 @@ impl Snapshot {
         }
     }
 
-    pub fn capture(session: &ClientSession) -> Result<Self, MemoryError> {
+    pub fn capture(session: &BotSession) -> Result<Self, MemoryError> {
         let view = session
             .current()
             .ok_or(MemoryError("a current view is required"))?;
@@ -313,13 +317,11 @@ impl Snapshot {
     }
 }
 
-fn action_impacts(session: &ClientSession) -> Vec<dotaoss_client::bot_actions::BotActionImpact> {
+fn action_impacts(session: &BotSession) -> Vec<BotActionImpact> {
     session
         .recent_events()
         .iter()
-        .filter_map(|event| {
-            dotaoss_client::bot_actions::BotActionImpact::observed(event.tick, &event.kind)
-        })
+        .filter_map(|event| BotActionImpact::observed(event.tick, &event.kind))
         .collect()
 }
 
@@ -328,7 +330,7 @@ fn action_impacts(session: &ClientSession) -> Vec<dotaoss_client::bot_actions::B
     reason = "linear projectile velocity is exposed to Lua in world units per second"
 )]
 fn capture_linear_velocities(
-    session: &ClientSession,
+    session: &BotSession,
     view: &dotaoss_proto::WorldView,
 ) -> Vec<(EntityId, [f64; 2])> {
     let rate = session.statics().schedule().tick_rate();
@@ -389,7 +391,7 @@ fn visible_loot(team: Team, view: &dotaoss_proto::WorldView) -> Vec<dotaoss_prot
 }
 
 fn validate_capture(
-    session: &ClientSession,
+    session: &BotSession,
     view: &dotaoss_proto::WorldView,
 ) -> Result<(), MemoryError> {
     for side in [Team::Radiant, Team::Dire] {
@@ -411,7 +413,7 @@ fn validate_capture(
 }
 
 fn capture_player(
-    session: &ClientSession,
+    session: &BotSession,
     tick: u32,
     player: &dotaoss_proto::PlayerView,
 ) -> Player {
@@ -453,7 +455,7 @@ fn capture_player(
     }
 }
 
-fn capture_units(session: &ClientSession, view: &dotaoss_proto::WorldView) -> Vec<KnownUnit> {
+fn capture_units(session: &BotSession, view: &dotaoss_proto::WorldView) -> Vec<KnownUnit> {
     let units: Vec<KnownUnit> = session
         .entities()
         .iter()
@@ -466,7 +468,7 @@ fn capture_units(session: &ClientSession, view: &dotaoss_proto::WorldView) -> Ve
     units
 }
 
-fn capture_unit(view: &dotaoss_proto::WorldView, track: &dotaoss_client::EntityTrack) -> KnownUnit {
+fn capture_unit(view: &dotaoss_proto::WorldView, track: &EntityTrack) -> KnownUnit {
     KnownUnit {
         unit: track.unit.clone(),
         visible: view
@@ -487,7 +489,7 @@ fn capture_unit(view: &dotaoss_proto::WorldView, track: &dotaoss_client::EntityT
 }
 
 /// The latest ping of each teammate seat among the pings and calls this seat heard last, newest first.
-fn capture_pings(session: &ClientSession, units: &[KnownUnit]) -> Vec<HeardPing> {
+fn capture_pings(session: &BotSession, units: &[KnownUnit]) -> Vec<HeardPing> {
     let mut latest: Vec<HeardPing> = Vec::new();
     for heard in session.recent_team_lines().rev() {
         let (Speaker::Seat(from), Body::Ping(ping), Audience::Team, Some(tick)) =
@@ -519,7 +521,7 @@ fn capture_pings(session: &ClientSession, units: &[KnownUnit]) -> Vec<HeardPing>
     latest
 }
 
-fn snapshot_bytes(session: &ClientSession, view: &dotaoss_proto::WorldView) -> Option<usize> {
+fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Option<usize> {
     fn rows<T>(rows: usize) -> Option<usize> {
         rows.checked_mul(std::mem::size_of::<T>())
     }
@@ -530,7 +532,7 @@ fn snapshot_bytes(session: &ClientSession, view: &dotaoss_proto::WorldView) -> O
         .checked_add(rows::<(u32, EntityId, EntityId)>(
             session.recent_events().len(),
         )?)?
-        .checked_add(rows::<dotaoss_client::bot_actions::BotActionImpact>(
+        .checked_add(rows::<BotActionImpact>(
             session.recent_events().len(),
         )?)?
         .checked_add(rows::<Observed>(session.recent_events().len() + 1)?)?
@@ -572,7 +574,7 @@ fn snapshot_bytes(session: &ClientSession, view: &dotaoss_proto::WorldView) -> O
     })
 }
 
-fn attack_facts(session: &ClientSession, view: &dotaoss_proto::WorldView) -> Vec<AttackFact> {
+fn attack_facts(session: &BotSession, view: &dotaoss_proto::WorldView) -> Vec<AttackFact> {
     let owned = |source| {
         view.unit(source)
             .is_some_and(|unit| unit.team == session.team())
@@ -596,15 +598,15 @@ fn attack_facts(session: &ClientSession, view: &dotaoss_proto::WorldView) -> Vec
     facts
 }
 
-impl dotaoss_client::bot_actions::BotActionView for Snapshot {
-    fn item_use_refusal(&self, id: EntityId) -> Option<dotaoss_client::ItemUseRefusal> {
+impl BotActionView for Snapshot {
+    fn item_use_refusal(&self, id: EntityId) -> Option<ItemUseRefusal> {
         self.item_refusals
             .iter()
             .flatten()
             .copied()
             .find(|fact| fact.source == id)
     }
-    fn item_use_observation(&self, id: EntityId) -> Option<dotaoss_client::ItemUseObservation> {
+    fn item_use_observation(&self, id: EntityId) -> Option<ItemUseObservation> {
         self.known_unit(id)?.last_item_use
     }
     fn deaths(&self, id: EntityId) -> Option<u16> {
@@ -624,7 +626,7 @@ impl dotaoss_client::bot_actions::BotActionView for Snapshot {
     fn damage_dealt_at(&self, id: EntityId) -> Option<u32> {
         self.known_unit(id).and_then(|known| known.damage_dealt_at)
     }
-    fn impacts(&self) -> impl Iterator<Item = dotaoss_client::bot_actions::BotActionImpact> {
+    fn impacts(&self) -> impl Iterator<Item = BotActionImpact> {
         self.action_impacts.iter().copied()
     }
     fn visible_loot(&self, id: EntityId) -> bool {
@@ -679,7 +681,7 @@ fn capture_public_roshan_death(snapshot: &mut Snapshot, previous: &Snapshot) {
     }
 }
 
-fn observed_events(session: &ClientSession) -> Vec<Observed> {
+fn observed_events(session: &BotSession) -> Vec<Observed> {
     session
         .recent_events()
         .iter()
@@ -754,7 +756,7 @@ impl Memory {
 
     /// Accept one complete baseline followed by contiguous turns. A bad frame leaves the last
     /// accepted observation intact.
-    pub fn observe(&mut self, session: &ClientSession) -> Result<&Snapshot, MemoryError> {
+    pub fn observe(&mut self, session: &BotSession) -> Result<&Snapshot, MemoryError> {
         let slot = session
             .slot()
             .ok_or(MemoryError("expected a player's session"))?;
