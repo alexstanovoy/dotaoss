@@ -837,26 +837,10 @@ impl Match {
         }
     }
 
-    /// Immediately force-completes the draft/strategy (operator `start_after`) and spawns tick 0.
-    pub fn force_complete_draft(&mut self) -> bool {
-        let Some(mut draft) = self.draft.take() else {
-            return false;
-        };
-        let done = draft.force_complete();
-        self.spawn_from_draft(done);
-        true
-    }
-
     /// Whether the match was cancelled (e.g. a seat left during draft/strategy).
     #[inline]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled
-    }
-
-    /// Whether the match has not yet spawned tick 0 (still in Draft or Strategy).
-    #[inline]
-    pub fn is_in_draft_or_strategy(&self) -> bool {
-        self.draft.is_some()
     }
 
     /// Wire [`PickPhase`] projection for `ServerMsg::LobbyState`.
@@ -869,21 +853,15 @@ impl Match {
         )
     }
 
-    /// Deterministic hash of active draft state (for detecting state-changing submissions).
+    /// Structural hash of active draft state excluding running countdowns (for detecting
+    /// state-changing submissions and phase/turn transitions without broadcasting every tick).
     pub fn draft_hash(&self) -> u64 {
-        self.draft.as_deref().map_or(0, ActiveDraft::hash)
+        self.draft.as_deref().map_or(0, ActiveDraft::broadcast_hash)
     }
 
     /// Active or completed Captains Mode draft reference, when running Captains Mode.
     pub fn cm_draft(&self) -> Option<&CaptainsModeDraft> {
         self.draft.as_deref().and_then(ActiveDraft::cm_draft)
-    }
-
-    /// Advances an active Captains Mode draft by `delta_ms` milliseconds (local lobby helper).
-    pub fn advance_cm_ms(&mut self, delta_ms: u32) -> bool {
-        self.draft
-            .as_deref_mut()
-            .is_some_and(|draft| draft.advance_cm_ms(delta_ms))
     }
 
     /// Clears a forced hero assignment on `slot` (rollback if lobby seating fails).

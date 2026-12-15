@@ -23,7 +23,7 @@ fn opts(reserved: Vec<ReservedSeat>) -> ServerOpts {
     }
 }
 
-/// Acknowledges every tick; once `leave_at` is acknowledged it sends LeaveGame and hangs up.
+/// Acknowledges every tick; once `leave_at` is acknowledged it sends `MatchAction::Leave` and hangs up.
 struct LeaveAndHangUp {
     link: Link,
     leave_at: u32,

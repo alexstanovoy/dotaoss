@@ -386,11 +386,13 @@ impl Connection {
         &self,
         frame: Vec<u8>,
         tick: dotaoss_proto::Tick,
+        events: Arc<[dotaoss_proto::EventKind]>,
         workshop: Option<Vec<u8>>,
         pause_update: bool,
     ) {
         self.ticks_sent.fetch_add(1, Ordering::Relaxed);
-        self.outbox.push_tick(frame, tick, workshop, pause_update);
+        self.outbox
+            .push_tick(frame, tick, events, workshop, pause_update);
     }
 
     /// Ends the connection at the end of the match: wakes any reader waiting on the

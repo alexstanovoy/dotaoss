@@ -70,10 +70,10 @@ pub enum Parting {
 ///
 /// The simulation thread pushes and never blocks; a writer thread drains onto
 /// the socket at whatever pace the peer accepts, and pings the peer every
-/// [`PING_INTERVAL`] so it hears from the server even when nothing happens. A
-/// tick, its snapshot and its events, is coalescible: queueing a new one
-/// replaces any older tick still waiting, whose events then ride along in the
-/// new snapshot's [`skipped_ticks`](dotaoss_proto::WorldView::skipped_ticks), so
+/// [`PING_INTERVAL`] so it hears from the server even when nothing happens. An
+/// atomic tick frame (`ServerMsg::Tick` / `ServerMsg::Spectate`) is coalescible:
+/// queueing a new one replaces any older tick still waiting, whose events then
+/// ride along in the new view's [`skipped_ticks`](dotaoss_proto::WorldView::skipped_ticks), so
 /// a slow consumer skips states but no events. The first tick queued is never
 /// replaced: it is the state the peer starts from, and a peer still reading
 /// the opening when the match moves on would otherwise start further in.
@@ -127,7 +127,7 @@ enum Queued {
     Frame(Vec<u8>),
     /// A lobby state frame: latest wins when an older one is still waiting in the queue.
     Lobby(Vec<u8>),
-    /// A tick: its snapshot frame, its events and the ticks it replaced.
+    /// An atomic tick frame, its shared events slice, and any ticks it replaced.
     Tick(Box<QueuedTick>),
     /// A chat frame, never compressed.
     Chat(Vec<u8>),
@@ -139,6 +139,9 @@ struct QueuedTick {
     /// The encoded atomic `ServerMsg::Tick` or `ServerMsg::Spectate` frame, without skipped ticks.
     frame: Vec<u8>,
     tick: Tick,
+    /// Events of `tick`, kept beside the encoded frame so slow-peer coalescing never decodes
+    /// `frame` under the simulation lock.
+    events: Arc<[EventKind]>,
     /// An observation of this tick's snapshot alone. Dropped when the tick is skipped.
     workshop: Option<Vec<u8>>,
     /// Ticks this one replaced, oldest first.
@@ -229,12 +232,14 @@ impl Outbox {
         &self,
         frame: Vec<u8>,
         tick: Tick,
+        events: Arc<[EventKind]>,
         workshop: Option<Vec<u8>>,
         pause_update: bool,
     ) {
         self.enqueue(Queued::Tick(Box::new(QueuedTick {
             frame,
             tick,
+            events,
             workshop,
             skipped: Vec::new(),
             first: false,
@@ -262,9 +267,8 @@ impl Outbox {
                         queued,
                         Queued::Tick(older) if older.pause_update && older.tick == newer.tick
                     )
-                }) && let Some(Queued::Tick(older)) = state.queue.remove(at)
-                {
-                    newer.skipped = older.skipped;
+                }) {
+                    state.queue.remove(at);
                 }
             } else {
                 newer.first = !state.ticked;
@@ -276,9 +280,7 @@ impl Outbox {
                         Queued::Tick(older) if older.pause_update && older.tick < newer.tick
                     )
                 }) {
-                    if let Some(Queued::Tick(older)) = state.queue.remove(at) {
-                        newer.skipped.extend(older.skipped);
-                    }
+                    state.queue.remove(at);
                 }
                 if let Some(at) = state.queue.iter().position(|queued| {
                     matches!(
@@ -289,18 +291,11 @@ impl Outbox {
                     match state.queue.remove(at) {
                         Some(Queued::Tick(older)) if older.tick < newer.tick => {
                             let older = *older;
-                            let Some(events) = extract_tick_events(&older.frame) else {
-                                state.aborted = true;
-                                drop(state);
-                                self.wake.notify_one();
-                                return;
-                            };
                             let mut skipped = older.skipped;
                             skipped.push(SkippedTick {
                                 tick: older.tick,
-                                events,
+                                events: older.events.to_vec(),
                             });
-                            skipped.extend(std::mem::take(&mut newer.skipped));
                             newer.skipped = skipped;
                             if newer.skipped.len() > MAX_SKIPPED_TICKS {
                                 state.aborted = true;
@@ -559,14 +554,6 @@ struct SentOnExit<'a>(&'a Outbox);
 impl Drop for SentOnExit<'_> {
     fn drop(&mut self) {
         self.0.mark_sent();
-    }
-}
-
-fn extract_tick_events(frame: &[u8]) -> Option<Vec<EventKind>> {
-    match decode_payload::<ServerMsg>(frame.get(LEN_PREFIX..)?).ok()? {
-        ServerMsg::Tick(record) => Some(record.events),
-        ServerMsg::Spectate(record) => Some(record.events),
-        _ => None,
     }
 }
 

@@ -17,8 +17,8 @@ use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, TickMode, Vec2};
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
-    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match,
-    MatchCommand, MatchSecrets, MatchSetup, Phase, Side, SideRecord,
+    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match, MatchCommand,
+    MatchSecrets, MatchSetup, Phase, Side, SideRecord,
 };
 
 struct CountingAlloc {

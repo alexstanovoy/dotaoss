@@ -906,18 +906,6 @@ impl ActiveDraft {
         }
     }
 
-    pub(crate) fn advance_cm_ms(&mut self, delta_ms: u32) -> bool {
-        let Stage::Drafting(ModeState::CaptainsMode(cm)) = &mut self.stage else {
-            return false;
-        };
-        let changed = cm.draft.advance(delta_ms);
-        if cm.draft.is_complete() {
-            let result = cm.finish();
-            self.enter_post_draft(result);
-        }
-        changed
-    }
-
     pub(crate) fn ability_draft_pool(&self) -> Option<&AbilityDraftPool> {
         match &self.stage {
             Stage::Waiting(ModeState::AbilityDraft(ad))
@@ -1038,6 +1026,16 @@ impl ActiveDraft {
     }
 
     pub(crate) fn hash(&self) -> u64 {
+        self.hash_with(true)
+    }
+
+    /// Structural draft hash excluding running countdowns so server broadcasts only fire on real
+    /// state changes plus the periodic timer.
+    pub(crate) fn broadcast_hash(&self) -> u64 {
+        self.hash_with(false)
+    }
+
+    fn hash_with(&self, include_countdowns: bool) -> u64 {
         let mut h = Fnv::new();
         h.u32(self.strategy_ticks);
         for seat in &self.seats {
@@ -1048,17 +1046,29 @@ impl ActiveDraft {
             Stage::Waiting(mode) => {
                 h.u32(0);
                 match mode {
-                    ModeState::AllPick(ap) => Self::hash_all_pick(&mut h, ap),
-                    ModeState::CaptainsMode(cm) => Self::hash_captains_mode(&mut h, cm),
-                    ModeState::AbilityDraft(ad) => Self::hash_ability_draft(&mut h, ad),
+                    ModeState::AllPick(ap) => Self::hash_all_pick(&mut h, ap, include_countdowns),
+                    ModeState::CaptainsMode(cm) => {
+                        Self::hash_captains_mode(&mut h, cm, include_countdowns);
+                    }
+                    ModeState::AbilityDraft(ad) => {
+                        Self::hash_ability_draft(&mut h, ad, include_countdowns);
+                    }
                 }
             }
-            Stage::Drafting(ModeState::AllPick(ap)) => Self::hash_all_pick(&mut h, ap),
-            Stage::Drafting(ModeState::CaptainsMode(cm)) => Self::hash_captains_mode(&mut h, cm),
-            Stage::Drafting(ModeState::AbilityDraft(ad)) => Self::hash_ability_draft(&mut h, ad),
+            Stage::Drafting(ModeState::AllPick(ap)) => {
+                Self::hash_all_pick(&mut h, ap, include_countdowns);
+            }
+            Stage::Drafting(ModeState::CaptainsMode(cm)) => {
+                Self::hash_captains_mode(&mut h, cm, include_countdowns);
+            }
+            Stage::Drafting(ModeState::AbilityDraft(ad)) => {
+                Self::hash_ability_draft(&mut h, ad, include_countdowns);
+            }
             Stage::Strategy { ticks_left, result } => {
                 h.u32(4);
-                h.u32(*ticks_left);
+                if include_countdowns {
+                    h.u32(*ticks_left);
+                }
                 result.hash_into(&mut h);
             }
             Stage::PendingStart(result) => {
@@ -1069,20 +1079,24 @@ impl ActiveDraft {
         h.done()
     }
 
-    fn hash_all_pick(h: &mut Fnv, ap: &AllPickState) {
+    fn hash_all_pick(h: &mut Fnv, ap: &AllPickState, include_countdowns: bool) {
         h.u32(1);
         match ap.stage {
             AllPickStage::Selecting { ticks_left } => {
                 h.u32(0);
-                h.u32(ticks_left);
+                if include_countdowns {
+                    h.u32(ticks_left);
+                }
             }
             AllPickStage::Late {
                 elapsed_ticks,
                 ticks_left,
             } => {
                 h.u32(1);
-                h.u32(elapsed_ticks);
-                h.u32(ticks_left);
+                if include_countdowns {
+                    h.u32(elapsed_ticks);
+                    h.u32(ticks_left);
+                }
             }
         }
         for seat in &ap.seats {
@@ -1092,9 +1106,11 @@ impl ActiveDraft {
         }
     }
 
-    fn hash_captains_mode(h: &mut Fnv, cm: &CmState) {
+    fn hash_captains_mode(h: &mut Fnv, cm: &CmState, include_countdowns: bool) {
         h.u32(2);
-        h.u64(cm.cm_ticks);
+        if include_countdowns {
+            h.u64(cm.cm_ticks);
+        }
         if let Some(state) = cm.draft.state() {
             match state.phase {
                 CaptainsModePhase::Intro => h.u32(0),
@@ -1114,9 +1130,11 @@ impl ActiveDraft {
             h.u32(u32::from(state.first_pick == Team::Dire));
             h.u32(state.radiant_captain.map_or(u32::MAX, |s| u32::from(s.0)));
             h.u32(state.dire_captain.map_or(u32::MAX, |s| u32::from(s.0)));
-            h.u32(state.phase_left.millis());
-            h.u32(state.radiant_reserve.millis());
-            h.u32(state.dire_reserve.millis());
+            if include_countdowns {
+                h.u32(state.phase_left.millis());
+                h.u32(state.radiant_reserve.millis());
+                h.u32(state.dire_reserve.millis());
+            }
             h.u32(state.bans.len() as u32);
             for hero in &state.bans {
                 h.u32(u32::from(hero.0));
@@ -1137,10 +1155,12 @@ impl ActiveDraft {
         }
     }
 
-    fn hash_ability_draft(h: &mut Fnv, ad: &AdState) {
+    fn hash_ability_draft(h: &mut Fnv, ad: &AdState, include_countdowns: bool) {
         h.u32(3);
         h.u32(u32::from(ad.session.current_turn()));
-        h.u32(ad.session.ticks_remaining());
+        if include_countdowns {
+            h.u32(ad.session.ticks_remaining());
+        }
         for seat in &ad.session.snapshot().seats {
             h.u32(seat.hero.map_or(u32::MAX, |id| u32::from(id.0)));
             for ab in &seat.basics {

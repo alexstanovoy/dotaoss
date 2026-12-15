@@ -60,15 +60,7 @@ impl RawExtent {
     }
 }
 
-/// The largest raw coordinate on a map of `cells` terrain cells a side.
-/// Matches [`dotaoss_core::clamp_to_map`] and [`dotaoss_core::CellGrid::cell_of`].
-#[inline]
-pub fn map_maximum_raw(cells: u32) -> i64 {
-    i64::from(cells)
-        .saturating_mul(i64::from(rules::GRID_CELL_SIZE))
-        .saturating_mul(i64::from(Fixed::ONE.raw))
-        .min(i64::from(i32::MAX))
-}
+pub use dotaoss_core::match_info::map_maximum_raw;
 
 /// The public terms of a match, without its identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -252,7 +252,8 @@ fn maximum_payload_record() -> ReplayRecord {
                 let extra_idx = usize::from(rem >= 3);
                 let extra_gen = rem - extra_idx;
                 if let Some(EventKind::LevelUp { unit, .. }) = events.last_mut() {
-                    *unit = EntityId::new(varint_of_len(4 + extra_idx), varint_of_len(3 + extra_gen));
+                    *unit =
+                        EntityId::new(varint_of_len(4 + extra_idx), varint_of_len(3 + extra_gen));
                 }
             }
             break;

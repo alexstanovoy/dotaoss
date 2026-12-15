@@ -1,5 +1,6 @@
 use super::engine::{
-    project_events_for_team, project_events_without_view, project_msg_for_team_with_view,
+    EventProjectionCtx, SightOracle, UnitVisibility, project_events_inner,
+    project_events_without_view, project_heard, sort_level_up_runs, unit_visibility,
 };
 use super::*;
 use dotaoss_proto::{
@@ -8,6 +9,107 @@ use dotaoss_proto::{
     NeutralOfferView, OrderDelayView, PlayerView, ScanView, SeenBy, StatusFlags, StockView,
     SwingView, TalentView, Talents, TeleportView, TetherView, Ticks, UnitKind, UnitView,
 };
+
+fn project_events_for_team(events: &[EventKind], view: &WorldView, team: Team) -> Vec<EventKind> {
+    project_events_for_team_with_sight(events, view, team, None)
+}
+
+fn project_events_for_team_with_sight(
+    events: &[EventKind],
+    view: &WorldView,
+    team: Team,
+    sight: Option<&SightGround>,
+) -> Vec<EventKind> {
+    let oracle = SightOracle::from_view(view, team, None, sight, &[]);
+    let UnitVisibility {
+        visible_units,
+        raw_unit_meta,
+        disguise_bodies,
+        disguised_heroes,
+        visible_mischief_units,
+        visible_disguise_illusions,
+        ..
+    } = unit_visibility(view, team, None);
+    let team_slots = view
+        .players
+        .iter()
+        .filter(|pl| pl.team == team)
+        .map(|pl| pl.slot)
+        .collect();
+    let scoreboard_units = view.players.iter().filter_map(|pl| pl.unit).collect();
+    let ctx = EventProjectionCtx {
+        team,
+        team_slots: &team_slots,
+        teleports: &view.teleports,
+        prev_teleports: &[],
+        visible_units: &visible_units,
+        visible_objects: &view
+            .loot
+            .iter()
+            .filter(|item| item.seen_by.is_none_or(|seen| seen.by(team)))
+            .map(|item| item.id)
+            .chain(
+                view.runes
+                    .iter()
+                    .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
+                    .map(|rune| rune.id),
+            )
+            .collect(),
+        prev_visible_units: None,
+        prev_disguise_bodies: None,
+        raw_unit_meta: &raw_unit_meta,
+        prev_raw_units: None,
+        projectiles: &view.projectiles,
+        prev_projectiles: &[],
+        scoreboard_units: &scoreboard_units,
+        disguise_bodies: &disguise_bodies,
+        disguised_heroes: &disguised_heroes,
+        visible_mischief_units: &visible_mischief_units,
+        visible_disguise_illusions: &visible_disguise_illusions,
+        oracle: &oracle,
+    };
+    let (mut out, runs) = project_events_inner(events, &ctx);
+    sort_level_up_runs(&mut out, &runs);
+    out
+}
+
+fn project_msg_for_team_with_view(
+    msg: &ServerMsg,
+    view: Option<&WorldView>,
+    team: Team,
+) -> Option<ServerMsg> {
+    Some(match msg {
+        ServerMsg::Tick(_) | ServerMsg::Spectate(_) | ServerMsg::WorkshopCastability(_) => {
+            return None;
+        }
+        ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
+            tick: *tick,
+            orders: match view {
+                Some(v) => {
+                    let team_slots: BTreeSet<SlotId> = v
+                        .players
+                        .iter()
+                        .filter(|p| p.team == team)
+                        .map(|p| p.slot)
+                        .collect();
+                    orders
+                        .iter()
+                        .filter(|o| team_slots.contains(&o.slot))
+                        .copied()
+                        .collect()
+                }
+                None => Vec::new(),
+            },
+        },
+        ServerMsg::Heard(heard) => ServerMsg::Heard(project_heard(
+            heard,
+            team,
+            |slot| view?.player(slot).map(|player| player.team),
+            |_| None,
+        )?),
+        other => other.clone(),
+    })
+}
 
 fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: SeenBy) -> UnitView {
     UnitView {
@@ -4148,17 +4250,10 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
 }
 
 #[test]
-fn full_record_strips_settled_audiences_orders_and_side_facts() {
-    use dotaoss_proto::{Order, OrderSettlement, SceneAudience, SlotOrder, Target};
+fn redact_open_view_strips_settled_and_private_neutral_offers() {
+    use dotaoss_proto::OrderSettlement;
 
     let unit_id = EntityId::new(1, 1);
-    let audience = SceneAudience {
-        event: SEEN_BY_BOTH,
-        source: SEEN_BY_BOTH,
-        target: SEEN_BY_BOTH,
-        point: SEEN_BY_BOTH,
-        level: SEEN_BY_BOTH,
-    };
     let mut seated = test_player(SlotId(0), Team::Radiant, HeroId::AXE, unit_id);
     seated.neutral_offer = Some(NeutralOfferView {
         madstone: 6,
@@ -4170,69 +4265,31 @@ fn full_record_strips_settled_audiences_orders_and_side_facts() {
         artifacts: vec![ItemId::GRISGRIS],
         enchantments: Vec::new(),
     });
-    let rec = SpectatorRecord {
+    let view = WorldView {
         tick: Tick::new(5),
-        view: WorldView {
-            tick: Tick::new(5),
-            players: vec![seated],
-            order_delays: vec![OrderDelayView {
-                slot: SlotId(0),
-                ticks: Ticks::new(3),
-                settled: Some(OrderSettlement {
-                    connection: Some(dotaoss_proto::PlayerId(7)),
-                    sequence: 12,
-                    seen: Some(Tick::new(4)),
-                    tick: Tick::new(5),
-                }),
-            }],
-            ..Default::default()
-        },
-        side_facts: SideFacts {
-            tick: Tick::new(5),
-            images: vec![(EntityId::new(9, 1), unit_id)],
-            enemy_bars: vec![(unit_id, vec![AbilityId::BERSERKERS_CALL])],
-        },
-        events: vec![
-            EventKind::AbilityCast {
-                caster: unit_id,
-                ability: AbilityId::BERSERKERS_CALL,
-                point: None,
-                target: None,
-                facing: None,
-                level: Some(1),
-                audience: Some(audience),
-            },
-            EventKind::UnitRespawned {
-                unit: unit_id,
-                at: Vec2::from_ints(1000, 1000),
-                facing: Angle::default(),
-                audience: Some(audience),
-            },
-        ],
-        orders: vec![SlotOrder {
+        players: vec![seated],
+        order_delays: vec![OrderDelayView {
             slot: SlotId(0),
-            unit: Some(unit_id),
-            order: Order::Move {
-                target: Target::None,
-            },
-            queue: false,
+            ticks: Ticks::new(3),
+            settled: Some(OrderSettlement {
+                connection: Some(dotaoss_proto::PlayerId(7)),
+                sequence: 12,
+                seen: Some(Tick::new(4)),
+                tick: Tick::new(5),
+            }),
         }],
+        ..Default::default()
     };
 
-    let full = full_record(&rec);
-    assert_eq!(full.tick, Tick::new(5));
-    assert_eq!(full.view.order_delays[0].settled, None);
+    assert!(open_view_needs_redaction(&view));
+    let open = redact_open_view(&view);
+    assert!(!open_view_needs_redaction(&open));
+    assert_eq!(open.tick, Tick::new(5));
+    assert_eq!(open.order_delays[0].settled, None);
     assert_eq!(
-        full.view.players[0].neutral_offer, None,
-        "open-spectator FullRecord must strip private neutral_offer"
+        open.players[0].neutral_offer, None,
+        "open-spectator view must strip private neutral_offer"
     );
-    for ev in &full.events {
-        match ev {
-            EventKind::AbilityCast { audience, .. } => assert_eq!(*audience, None),
-            EventKind::UnitRespawned { audience, .. } => assert_eq!(*audience, None),
-            other => panic!("unexpected event {other:?}"),
-        }
-    }
 }
 
 #[test]

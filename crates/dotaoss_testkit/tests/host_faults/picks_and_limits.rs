@@ -813,6 +813,62 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
 }
 
 #[test]
+fn ability_draft_pong_traffic_does_not_broadcast_lobby_at_20hz() {
+    use dotaoss_testkit::draft_match::AbilityDraftConfig;
+
+    let mut o = opts(442);
+    o.players = 2;
+    o.rules = RulePreset::Default;
+    o.same_heroes = false;
+    o.tactical_time = Duration::ZERO;
+    let mut host =
+        MemoryHost::new_ability_draft(o, Some(AbilityDraftConfig::default())).expect("ad host");
+    let p0 = connect_and_hello(&mut host, Role::Bot, "ad0", None);
+    let p1 = connect_and_hello(&mut host, Role::Bot, "ad1", None);
+    let _ = drain_replies(&mut host, p0);
+    let _ = drain_replies(&mut host, p1);
+    assert!(host.advance(LOBBY_BROADCAST_INTERVAL).unwrap().is_none());
+    let initial = drain_replies(&mut host, p0);
+    assert!(
+        initial.iter().any(|m| matches!(
+            m,
+            ServerMsg::LobbyState {
+                pick: PickPhase::AbilityDraft(_),
+                ..
+            }
+        )),
+        "initial AbilityDraft LobbyState must flush"
+    );
+
+    // Send Pong every 60ms across 420ms (< 500ms periodic CM/AD timer): no structural draft
+    // change happened, so the server must NOT re-broadcast LobbyState at 20 Hz.
+    let mut broadcasts = 0usize;
+    for _ in 0..7 {
+        send_msg(&mut host, p0, &ClientMsg::Pong);
+        assert!(host.advance(Duration::from_millis(60)).unwrap().is_none());
+        broadcasts += drain_replies(&mut host, p0)
+            .into_iter()
+            .filter(|m| matches!(m, ServerMsg::LobbyState { .. }))
+            .count();
+    }
+    assert_eq!(
+        broadcasts, 0,
+        "Pong wakes inside the 500ms interval must not trigger extra LobbyState broadcasts"
+    );
+
+    // Crossing the 500ms periodic timer MUST still emit a countdown broadcast.
+    assert!(host.advance(Duration::from_millis(120)).unwrap().is_none());
+    let after_500ms = drain_replies(&mut host, p0)
+        .into_iter()
+        .filter(|m| matches!(m, ServerMsg::LobbyState { .. }))
+        .count();
+    assert!(
+        after_500ms >= 1,
+        "periodic 500ms broadcast must still fire after 500ms"
+    );
+}
+
+#[test]
 fn forged_entity_id_generation_rejected_with_unknown_target() {
     use dotaoss_proto::{EntityId, Order, Target, Vec2};
 

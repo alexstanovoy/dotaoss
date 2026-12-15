@@ -2,8 +2,8 @@
 
 use dotaoss_core::{CaptainsModeConfig, CaptainsModeDraft, Catalogue, DOTA_ID, HEROES, rules};
 use dotaoss_proto::{
-    CaptainsModeState, DraftAction, GameSpan, HeroId, LobbySlot, MapId, PickPhase, Role,
-    RulePreset, ServerMsg, SlotId, Team, TickMode,
+    CaptainsModeState, DraftAction, HeroId, LobbySlot, MapId, Role, RulePreset, ServerMsg, SlotId,
+    Team, TickMode,
 };
 
 use super::{LocalError, LocalMatch, LocalMessage};
@@ -20,6 +20,8 @@ pub struct LocalLobby {
     game: Match,
     names: Vec<String>,
     same_heroes: bool,
+    elapsed_ms: u32,
+    stepped_ticks: u32,
 }
 
 impl LocalLobby {
@@ -114,6 +116,8 @@ impl LocalLobby {
             game,
             names,
             same_heroes,
+            elapsed_ms: 0,
+            stepped_ticks: 0,
         })
     }
 
@@ -170,28 +174,39 @@ impl LocalLobby {
             .is_ok()
     }
 
-    /// Advances the Captains Mode phase/reserve clock by `delta_ms` milliseconds.
-    /// Returns `true` if a phase transition or auto-action occurred.
-    pub fn advance_cm(&mut self, delta_ms: u32) -> bool {
-        self.game.advance_cm_ms(delta_ms)
+    /// Steps the wrapped [`Match`]'s draft clock up to `elapsed_ms` milliseconds.
+    /// Returns `true` if a structural phase/turn/pick transition occurred.
+    fn step_to_ms(&mut self, elapsed_ms: u32) -> bool {
+        let target_ticks = ((u64::from(elapsed_ms) * u64::from(rules::TICKS_PER_SECOND)) / 1000)
+            .min(u64::from(u32::MAX)) as u32;
+        let phase_before = self.game.draft_pick_phase();
+        let hash_before = self.game.draft_hash();
+        while self.stepped_ticks < target_ticks && !self.game.draft_pending_start() {
+            let _ = self.game.step_draft_tick();
+            self.stepped_ticks = self.stepped_ticks.saturating_add(1);
+        }
+        let phase_after = self.game.draft_pick_phase();
+        self.game.draft_hash() != hash_before
+            || core::mem::discriminant(&phase_before) != core::mem::discriminant(&phase_after)
     }
 
-    /// The same public lobby message a network seat would read during selection.
-    pub fn state(&self, elapsed_ms: u32) -> ServerMsg {
-        let pick_ms = rules::PICK_SECS as u32 * 1000;
-        let pick = if self.is_captains_mode() || self.game.draft_pending_start() {
-            self.game.draft_pick_phase()
-        } else if elapsed_ms >= pick_ms {
-            PickPhase::Late {
-                left: GameSpan::from_millis(
-                    (pick_ms + rules::PICK_PENALTY_SECS as u32 * 1000).saturating_sub(elapsed_ms),
-                ),
-            }
-        } else {
-            PickPhase::Selecting {
-                left: GameSpan::from_millis(pick_ms - elapsed_ms),
-            }
-        };
+    /// Advances the Captains Mode phase/reserve clock by `delta_ms` milliseconds by stepping the
+    /// wrapped [`Match`]'s own draft clock. Returns `true` if a phase transition or auto-action
+    /// occurred.
+    pub fn advance_cm(&mut self, delta_ms: u32) -> bool {
+        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
+        self.step_to_ms(self.elapsed_ms)
+    }
+
+    /// The same public lobby message a network seat would read during selection, advancing the
+    /// wrapped [`Match`]'s All Pick draft clock to `elapsed_ms` so displayed phase and rules
+    /// never diverge.
+    pub fn state(&mut self, elapsed_ms: u32) -> ServerMsg {
+        if !self.is_captains_mode() && elapsed_ms > self.elapsed_ms {
+            self.elapsed_ms = elapsed_ms;
+            let _ = self.step_to_ms(elapsed_ms);
+        }
+        let pick = self.game.draft_pick_phase();
         let slots = self
             .game
             .info()
@@ -234,23 +249,35 @@ impl LocalLobby {
                 )
                 .is_ok();
         }
-        self.game
+        if self
+            .game
             .submit(
                 slot,
                 0,
                 None,
                 MatchCommand::Draft(DraftAction::PickHero(hero)),
             )
-            .is_ok()
-            && self
+            .is_err()
+        {
+            return false;
+        }
+        // A late-window pick auto-readies the seat and may immediately complete the draft.
+        if self.game.draft_pending_start()
+            || self
                 .game
-                .submit(
-                    slot,
-                    0,
-                    None,
-                    MatchCommand::Draft(DraftAction::SetReady(true)),
-                )
-                .is_ok()
+                .draft_seat_state(slot)
+                .is_some_and(|(_, ready)| ready)
+        {
+            return true;
+        }
+        self.game
+            .submit(
+                slot,
+                0,
+                None,
+                MatchCommand::Draft(DraftAction::SetReady(true)),
+            )
+            .is_ok()
     }
 
     /// Starts lockstep once every seat is ready. Bot-only lobbies skip the tactical wait.

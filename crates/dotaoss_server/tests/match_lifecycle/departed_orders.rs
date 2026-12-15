@@ -28,7 +28,7 @@ fn opts(reserved: Vec<ReservedSeat>, replay: PathBuf) -> ServerOpts {
     }
 }
 
-/// Acknowledges every tick. At `leave_at` it sends LeaveGame; then, three ticks apart, it sends an
+/// Acknowledges every tick. At `leave_at` it sends `MatchAction::Leave`; then, three ticks apart, it sends an
 /// order of its own for its hero, as a client that kept playing would.
 struct LeaveThenOrder {
     link: Link,
@@ -200,7 +200,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     );
     assert!(
         after.is_empty(),
-        "the seat left for good at tick {left_tick}, yet {} of its orders were applied afterwards, first at tick {}; {} of them are the raw orders it sent after LeaveGame, first applied at tick {}",
+        "the seat left for good at tick {left_tick}, yet {} of its orders were applied afterwards, first at tick {}; {} of them are the raw orders it sent after MatchAction::Leave, first applied at tick {}",
         after.len(),
         after.first().copied().unwrap_or(0),
         raw.len(),
@@ -208,7 +208,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     );
 }
 
-/// Acknowledges every tick; once `leave_at` is acknowledged it sends LeaveGame and hangs up.
+/// Acknowledges every tick; once `leave_at` is acknowledged it sends `MatchAction::Leave` and hangs up.
 struct LeaveAndHangUp {
     link: Link,
     leave_at: u32,

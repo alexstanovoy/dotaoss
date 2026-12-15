@@ -48,50 +48,32 @@ pub struct SpectatorRecord {
     pub orders: Vec<SlotOrder>,
 }
 
-/// Redact an omniscient [`SpectatorRecord`] into a safe open-spectator [`FullRecord`].
-///
-/// Strips `order_delays[*].settled`, strips per-seat `neutral_offer`, strips spatial
-/// `EventKind::*::audience` fields, and omits `side_facts` (disguise mappings and enemy bars)
-/// and `orders`.
+/// Whether `view` carries any per-seat private fields that an open-eyed spectator must not see.
 #[must_use]
-pub fn full_record(record: &SpectatorRecord) -> FullRecord {
-    let mut view = record.view.clone();
-    for delay in &mut view.order_delays {
-        delay.settled = None;
-    }
-    for player in &mut view.players {
-        player.neutral_offer = None;
-    }
-    let mut events = record.events.clone();
-    for event in &mut events {
-        strip_event_audience(event);
-    }
-    FullRecord {
-        tick: record.tick,
-        view,
-        events,
-    }
+pub fn open_view_needs_redaction(view: &WorldView) -> bool {
+    view.order_delays
+        .iter()
+        .any(|delay| delay.settled.is_some())
+        || view
+            .players
+            .iter()
+            .any(|player| player.neutral_offer.is_some())
 }
 
-fn strip_event_audience(event: &mut EventKind) {
-    match event {
-        EventKind::AbilityCast { audience, .. } => {
-            *audience = None;
-        }
-        EventKind::ProjectileLaunched { audience, .. } => {
-            *audience = None;
-        }
-        EventKind::ProjectileEnded { audience, .. } => {
-            *audience = None;
-        }
-        EventKind::UnitSpawned { audience, .. } => {
-            *audience = None;
-        }
-        EventKind::UnitRespawned { audience, .. } | EventKind::UnitDeathPose { audience, .. } => {
-            *audience = None;
-        }
-        _ => {}
+/// Redacts a [`WorldView`] for an open-eyed spectator.
+///
+/// Open spectators borrow sight, never per-seat input acknowledgements (`order_delays[*].settled`)
+/// or private neutral crafting offers (`players[*].neutral_offer`).
+#[must_use]
+pub fn redact_open_view(view: &WorldView) -> WorldView {
+    let mut open = view.clone();
+    for delay in &mut open.order_delays {
+        delay.settled = None;
     }
+    for player in &mut open.players {
+        player.neutral_offer = None;
+    }
+    open
 }
 
 /// Why [`SideProjector`] construction, resumption, or projection failed.

@@ -270,7 +270,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
 
 #[test]
 fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
-    // 1. LeaveGame queued behind SetReady(true) before lobby closes -> Cancelled, NOT forfeited!
+    // 1. MatchAction::Leave queued behind SetReady(true) before lobby closes -> Cancelled, NOT forfeited!
     let mut host = MemoryHost::new(opts(207)).expect("host");
     let (p0, _, _) = join_bot(&mut host, "ready", None, HeroId::SHADOW_FIEND, true);
     let (p1, _, _) = join_bot(&mut host, "leaves", None, HeroId::SHADOW_FIEND, false);
@@ -302,7 +302,7 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
             .any(|m| matches!(m, ServerMsg::MatchStart { .. }))
     );
 
-    // 2. Disconnect + rejoin + LeaveGame during picks cancels match cleanly (even with queued Hello).
+    // 2. Disconnect + rejoin + MatchAction::Leave during picks cancels match cleanly (even with queued Hello).
     let mut h2 = MemoryHost::new(reserved_opts(208)).expect("h2");
     let (stayer, _, _) = join_bot(&mut h2, "stays", Some(KEYS[1]), HeroId::SHADOW_FIEND, false);
     let (leaver, _, _) = join_bot(

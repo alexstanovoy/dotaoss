@@ -807,7 +807,7 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
 
     assert!(
         replay.pauses.len() >= 2,
-        "pause entry and unpause must emit PauseChanged"
+        "pause entry and unpause must emit pause views"
     );
     assert_eq!(
         replay.pauses[0].1.paused_by,
@@ -819,6 +819,44 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
         Some(SlotId(0)),
         "pause resume must preserve paused_by"
     );
+}
+
+#[test]
+fn pre_tick_pause_before_first_snapshot_is_preserved() {
+    let mut m = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    m.base_server_tick = 100 * 30;
+    m.game_start_time = 90.0;
+    m.start_paused = true;
+    let chat_paused = pb_msg(&[
+        pb_varint(1, 34), // CHAT_MESSAGE_PAUSED
+        pb_sint32(3, 0),  // SlotId(0)
+    ]);
+    m.tick1_msgs.push((DOTA_UM_CHAT_EVENT, chat_paused));
+    // Unpause on the next tick so a real tick snapshot follows the pre-tick pause.
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 100 * 30 + 60,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![
+                (&[0, 1], Val::Bool(false)),
+                (&[0, 2], Val::I32(60)),
+                (&[0, 3], Val::I32(0)),
+            ],
+        )],
+        msgs: Vec::new(),
+    });
+    let replay = convert_and_validate(m.build());
+    assert!(
+        replay.pauses.len() >= 2,
+        "pre-tick pause entry and unpause must be preserved in replay, got {:?}",
+        replay.pauses
+    );
+    assert_eq!(replay.pauses[0].0, replay.pauses[1].0);
+    assert_eq!(
+        replay.pauses[0].1.resume_countdown,
+        dotaoss_proto::Ticks::ZERO
+    );
+    assert!(replay.pauses[1].1.resume_countdown > dotaoss_proto::Ticks::ZERO);
 }
 
 fn build_rich_buffered_test_demo() -> Vec<u8> {
@@ -1274,7 +1312,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         .map(|b| format!("{b:02x}"))
         .collect();
     const EXPECTED_GAMEPLAY_DIGEST: &str =
-        "69dad014e790bcba1d22b4387820958528eeb5c35f9dd0f43890112523bb23df";
+        "0ec5e5057bde47f80de082d3906bd4e86419558d67e03d111d500ecd52901be9";
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"

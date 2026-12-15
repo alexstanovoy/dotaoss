@@ -1266,6 +1266,7 @@ pub struct SyntheticMatch {
     pub modifiers: Vec<ModSpec>,
     pub tick1_msgs: Vec<(u32, Vec<u8>)>,
     pub extra_ticks: Vec<ExtraTick>,
+    pub start_paused: bool,
 }
 
 impl SyntheticMatch {
@@ -1288,6 +1289,7 @@ impl SyntheticMatch {
             modifiers: Vec::new(),
             tick1_msgs: Vec::new(),
             extra_ticks: Vec::new(),
+            start_paused: false,
         }
     }
 
@@ -1377,7 +1379,7 @@ impl SyntheticMatch {
         let gr_fields: Vec<FieldWrite> = vec![
             (&[0], Val::Bool(true)),
             (&[0, 0], Val::I32(5)),
-            (&[0, 1], Val::Bool(false)),
+            (&[0, 1], Val::Bool(self.start_paused)),
             (&[0, 2], Val::I32(0)),
             (&[0, 3], Val::I32(0)),
             (&[0, 4], Val::F32(self.game_start_time)),

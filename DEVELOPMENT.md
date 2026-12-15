@@ -175,7 +175,7 @@ provides the compact 64-bit fingerprint for matchmaker handoffs.
 checks in generated values, or renumbers it after merging another rule change. `dotaoss_core/build.rs` hashes
 `crates/dotaoss_proto/registry/wire.txt` together with canonicalized production module declarations from
 `dotaoss_core/src/lib.rs` (including `src/data/`), `dotaoss_world/src/{draft, engine, game, pause, session}`,
-and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby (including `LobbyClock`), chat,
+and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby plumbing, chat,
 CLI, profiling, local harness, and spectator plumbing remain outside `BUILD_ID`. New `dotaoss_world` root modules must
 be classified explicitly in `crates/dotaoss_core/rules_source.rs` (`WORLD_RULE_MODULES` vs `WORLD_PLUMBING_MODULES`).
 Decision helpers in the world belong under `game` or `engine`.

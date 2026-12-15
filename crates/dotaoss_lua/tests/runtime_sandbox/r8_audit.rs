@@ -404,7 +404,7 @@ fn r8_hero_selection_and_cm_apis_do_not_raise_on_oob_or_nil() {
     // and nil hero names never raise: GetSelectedHeroName -> "", IsPlayerInHeroSelectionControl
     // (-1 / GetCMCaptain()) -> false, SelectHero / SetCMCaptain / CMBanHero / CMPickHero -> no-op,
     // IsCMBannedHero(nil) / IsCMPickedHero(0/99, ...) -> false.
-    let lobby =
+    let mut lobby =
         LocalLobby::with_cm_config(DOTA_ID, 42, CaptainsModeConfig::standard(Team::Radiant))
             .expect("CM LocalLobby");
     let msg: ServerMsg = lobby.state(100);
@@ -465,7 +465,7 @@ fn r8_world_queries_succeed_during_hero_selection() {
     // Dota 7.42a: GetUnitList, GetWorldBounds, GetShopLocation, GetRuneSpawnLocation, GetAncient,
     // GetTower, and GetNeutralSpawners all succeed during GAME_STATE_HERO_SELECTION without
     // raising "a current view is required".
-    let lobby =
+    let mut lobby =
         LocalLobby::with_cm_config(DOTA_ID, 42, CaptainsModeConfig::standard(Team::Radiant))
             .expect("CM LocalLobby");
     let msg: ServerMsg = lobby.state(100);

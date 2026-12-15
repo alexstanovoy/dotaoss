@@ -422,14 +422,7 @@ pub(crate) fn run_hooked(
     opts: ServerOpts,
     hooks: TestHooks,
 ) -> std::io::Result<MatchEnd> {
-    run_inner(
-        listeners,
-        opts,
-        None,
-        Outside::default(),
-        None,
-        hooks,
-    )
+    run_inner(listeners, opts, None, Outside::default(), None, hooks)
 }
 
 fn run_inner(
@@ -1352,9 +1345,7 @@ fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
     }
     if opts.ability_draft {
         if opts.rules == RulePreset::CaptainsMode {
-            return Err(
-                "--ability-draft cannot be combined with rules 'captains_mode'".to_owned(),
-            );
+            return Err("--ability-draft cannot be combined with rules 'captains_mode'".to_owned());
         }
         if opts.seated_start {
             return Err("--ability-draft does not allow a seated start".to_owned());
@@ -1396,7 +1387,7 @@ fn mint_rejoin_key() -> Result<SeatKey, RejectReason> {
     Ok(SeatKey(bytes))
 }
 
-type SideProjection = (Team, Option<Vec<u8>>, Option<Vec<u8>>);
+type SideProjection = (Team, Option<Vec<u8>>, Option<Vec<u8>>, Arc<[EventKind]>);
 
 /// A connection that said Hello as a spectator.
 struct Watcher {
@@ -2384,9 +2375,10 @@ impl Server {
         true
     }
 
-    /// The lobby closes: what was already said in it is heard in it first, so a LeaveGame
-    /// queued behind the last readiness cancels the match instead of forfeiting one that never
-    /// began. Then hands off the delegated [`WorldMatch`], or abandons when a seat left.
+    /// The lobby closes: what was already said in it is heard in it first, so a
+    /// [`MatchAction::Leave`] queued behind the last readiness cancels the match instead of
+    /// forfeiting one that never began. Then hands off the delegated [`WorldMatch`], or abandons
+    /// when a seat left.
     fn close_lobby(&mut self) -> Lobby {
         let phase_before = self.draft_pick_phase();
         for _ in 0..MAX_LOBBY_DRAIN {
@@ -3045,7 +3037,13 @@ impl Server {
             };
             let at = sight(viewing);
             if let Some(frame) = &held.frames[at] {
-                conn.send_tick(frame.clone(), tick, None, false);
+                conn.send_tick(
+                    frame.clone(),
+                    tick,
+                    Arc::clone(&held.events[at]),
+                    None,
+                    false,
+                );
             }
             if at == 0 && !held.orders.is_empty() {
                 conn.send(&ServerMsg::Orders {
@@ -3099,6 +3097,7 @@ impl Server {
         Some(build_held_tick(
             sim_tick(game),
             told.open_full_frame,
+            told.full_events,
             told.sides,
             taken,
         ))
@@ -3119,28 +3118,26 @@ impl Server {
             let seat = self.roster.seat_of(conn.id);
             let side = told.sides.iter().find(|(team, ..)| Some(*team) == viewing);
             let open = seat.is_none() && !locked(conn.id);
-            let frame = match side {
-                Some((_, frame, open_frame)) => {
-                    if open {
-                        open_frame
-                    } else {
-                        frame
-                    }
-                }
-                None => {
+            let (frame, events) = match side {
+                Some((_, frame, open_frame, side_events)) => (
+                    if open { open_frame } else { frame },
+                    Arc::clone(side_events),
+                ),
+                None => (
                     if open {
                         &told.open_full_frame
                     } else {
                         &told.full_frame
-                    }
-                }
+                    },
+                    Arc::clone(&told.full_events),
+                ),
             };
             if let Some(frame) = frame {
                 let workshop = seat
                     .filter(|seat| seat.role == Some(Role::Bot))
                     .and_then(|seat| dotaoss_core::side_index(seat.team))
                     .and_then(|side| told.castability[side].clone());
-                conn.send_tick(frame.clone(), wire_tick, workshop, false);
+                conn.send_tick(frame.clone(), wire_tick, events, workshop, false);
                 if let Some(seat) = seat {
                     acks.note_sent(seat.slot, tick);
                 }
@@ -3279,7 +3276,7 @@ impl Server {
                     }
                 };
                 if let Some(frame) = frame {
-                    conn.send_tick(frame.clone(), tick, None, true);
+                    conn.send_tick(frame.clone(), tick, Arc::from([]), None, true);
                 }
             }
             inbox.last_pause_notice = Some(view);
@@ -3318,7 +3315,7 @@ impl Server {
             }
         };
         if let Some(frame) = frame {
-            conn.send_tick(frame, tick, None, true);
+            conn.send_tick(frame, tick, Arc::from([]), None, true);
         }
     }
 
@@ -3332,7 +3329,7 @@ impl Server {
     }
 
     /// Drives [`WorldMatch`]'s host-tick pause state machine from the host clock while paused,
-    /// broadcasting `PauseChanged` whenever the visible countdown or lock changes.
+    /// broadcasting same-tick pause updates whenever the visible countdown or lock changes.
     fn update_pause(
         &self,
         game: &mut WorldMatch,
@@ -3724,13 +3721,18 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> &str {
 fn build_held_tick(
     tick: u32,
     open_full_frame: Option<Vec<u8>>,
+    full_events: Arc<[EventKind]>,
     sides: [SideProjection; 2],
     taken: &[SlotOrder],
 ) -> HeldTick {
-    let [(_, _, radiant_open_frame), (_, _, dire_open_frame)] = sides;
+    let [
+        (_, _, radiant_open_frame, radiant_events),
+        (_, _, dire_open_frame, dire_events),
+    ] = sides;
     HeldTick {
         tick,
         frames: [open_full_frame, radiant_open_frame, dire_open_frame],
+        events: [full_events, radiant_events, dire_events],
         orders: taken.to_vec(),
         heard: Vec::new(),
     }
@@ -3759,40 +3761,18 @@ fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
     }
 }
 
-fn open_view_needs_redaction(view: &WorldView) -> bool {
-    view.order_delays
-        .iter()
-        .any(|delay| delay.settled.is_some())
-        || view
-            .players
-            .iter()
-            .any(|player| player.neutral_offer.is_some())
-}
-
-/// Open spectators borrow sight, never input acknowledgements or private neutral offers.
-fn redact_open_view(view: &WorldView) -> WorldView {
-    let mut open = view.clone();
-    for delay in &mut open.order_delays {
-        delay.settled = None;
-    }
-    for player in &mut open.players {
-        player.neutral_offer = None;
-    }
-    open
-}
-
 fn open_spectate_frame_of(
     tick: Tick,
     view: &WorldView,
     events: &[EventKind],
     raw_frame: Option<&Vec<u8>>,
 ) -> Option<Vec<u8>> {
-    if !open_view_needs_redaction(view) {
+    if !dotaoss_core::projection::open_view_needs_redaction(view) {
         return raw_frame
             .cloned()
             .or_else(|| spectate_frame(tick, view, events));
     }
-    let open = redact_open_view(view);
+    let open = dotaoss_core::projection::redact_open_view(view);
     spectate_frame(tick, &open, events)
 }
 
@@ -3803,12 +3783,12 @@ fn open_tick_parts_frame_of(
     events: &[EventKind],
     raw_frame: Option<&Vec<u8>>,
 ) -> Option<Vec<u8>> {
-    if !open_view_needs_redaction(view) {
+    if !dotaoss_core::projection::open_view_needs_redaction(view) {
         return raw_frame
             .cloned()
             .or_else(|| tick_parts_frame(tick, team, view, events));
     }
-    let open = redact_open_view(view);
+    let open = dotaoss_core::projection::redact_open_view(view);
     tick_parts_frame(tick, team, &open, events)
 }
 
@@ -3817,6 +3797,7 @@ struct ToldTick {
     full_frame: Option<Vec<u8>>,
     /// The view of everything for open-eyed spectators, when any may watch.
     open_full_frame: Option<Vec<u8>>,
+    full_events: Arc<[EventKind]>,
     sides: [SideProjection; 2],
     castability: [Option<Vec<u8>>; 2],
 }
@@ -3831,7 +3812,7 @@ fn tell_tick(
     replay: &mut ReplayWriter,
 ) -> ToldTick {
     let recorded = replay.takes_records();
-    let (full_frame, open_full_frame) = {
+    let (full_frame, open_full_frame, full_events) = {
         let rec = game.record();
         let full_frame = spectate_frame(rec.tick, &rec.view, &rec.events);
         let open_full_frame = open_eyes(None)
@@ -3843,7 +3824,8 @@ fn tell_tick(
             }
             replay.record_spectate(rec.tick, &rec.view, &rec.events, frame);
         }
-        (full_frame, open_full_frame)
+        let full_events: Arc<[EventKind]> = Arc::from(rec.events.as_slice());
+        (full_frame, open_full_frame, full_events)
     };
     let mut observations = Vec::new();
     let mut castability = [None, None];
@@ -3874,7 +3856,8 @@ fn tell_tick(
                 )
             })
             .flatten();
-        (team, frame, open_frame)
+        let side_events: Arc<[EventKind]> = Arc::from(side_rec.events.as_slice());
+        (team, frame, open_frame, side_events)
     });
     if full_frame.is_some() {
         for observation in observations {
@@ -3886,6 +3869,7 @@ fn tell_tick(
     ToldTick {
         full_frame,
         open_full_frame,
+        full_events,
         sides,
         castability,
     }
@@ -4264,7 +4248,7 @@ mod tests {
 
     fn told_bytes(told: &super::ToldTick) -> Vec<Option<&[u8]>> {
         let mut bytes = vec![told.full_frame.as_deref(), told.open_full_frame.as_deref()];
-        for (_, frame, open_frame) in &told.sides {
+        for (_, frame, open_frame, _) in &told.sides {
             bytes.push(frame.as_deref());
             bytes.push(open_frame.as_deref());
         }

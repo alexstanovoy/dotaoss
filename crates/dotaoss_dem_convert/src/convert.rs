@@ -1766,7 +1766,7 @@ impl PendingPing {
     }
 }
 
-/// One active Scan radar tracked for `EventKind::Scan`.
+/// One active Scan radar tracked for [`WorldView::scans`].
 #[derive(Clone, Copy, Debug)]
 struct ActiveRadar {
     at: Vec2,
@@ -3032,7 +3032,7 @@ impl Converter {
         );
         let raw_dotaoss_tick = game_time_to_tick(now_secs, horn_time, pregame_ticks);
 
-        // Ensure strictly increasing tick; emit `PauseChanged` on both pause entry and unpause
+        // Ensure strictly increasing tick; emit pause views on both pause entry and unpause
         // exit (matching `dotaoss_server`'s pause protocol) while preserving pause-legal orders and
         // combat-log purchases across paused ticks.
         if paused {
@@ -3723,13 +3723,57 @@ impl Converter {
     }
 
     fn write_pause(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
-        let Some(mut view) = self.last_written_view.clone() else {
-            return;
-        };
         let tick = Tick::new(tick);
-        view.tick = tick;
-        view.pause = Some(pause);
-        view.skipped_ticks.clear();
+        let view = match self.last_written_view.clone() {
+            Some(mut view) => {
+                view.tick = tick;
+                view.pause = Some(pause);
+                view.skipped_ticks.clear();
+                view
+            }
+            None => {
+                let mut players: Vec<PlayerView> = self
+                    .active_picks
+                    .iter()
+                    .map(|pick| PlayerView {
+                        slot: pick.slot,
+                        team: pick.team,
+                        hero: pick.hero,
+                        unit: None,
+                        level: 1,
+                        xp: 0,
+                        gold: Some(0),
+                        stash: Some(vec![None; STASH_SLOTS]),
+                        kit: None,
+                        kills: 0,
+                        deaths: 0,
+                        assists: 0,
+                        respawn_left: Ticks::ZERO,
+                        creep_score: None,
+                        seen_at: None,
+                        backpack: None,
+                        bought_back_at: None,
+                        buyback: None,
+                        upgrades: Some(dotaoss_proto::HeroUpgrades::default()),
+                        scepter_active: Some(false),
+                        current_net_worth: Some(0),
+                        courier_bag: None,
+                        courier_respawn_left: None,
+                        reliable_gold: Some(0),
+                        abandoned: false,
+                        death_time: None,
+                        neutral_offer: None,
+                    })
+                    .collect();
+                players.sort_by_key(|p| p.slot.0);
+                WorldView {
+                    tick,
+                    players,
+                    pause: Some(pause),
+                    ..WorldView::default()
+                }
+            }
+        };
         writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
             tick,
             view,

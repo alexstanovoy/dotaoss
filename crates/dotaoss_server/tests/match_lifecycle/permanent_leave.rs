@@ -26,7 +26,7 @@ fn opts(reserved: Vec<ReservedSeat>) -> ServerOpts {
     }
 }
 
-/// Acknowledges every tick; once `leave_at` is acknowledged it sends LeaveGame and hangs up.
+/// Acknowledges every tick; once `leave_at` is acknowledged it sends `MatchAction::Leave` and hangs up.
 struct LeaveAndHangUp {
     link: Link,
     leave_at: u32,
@@ -50,7 +50,7 @@ impl Transport for LeaveAndHangUp {
     }
 }
 
-/// Acknowledges every tick; once `leave_at` is acknowledged it sends LeaveGame and plays on.
+/// Acknowledges every tick; once `leave_at` is acknowledged it sends `MatchAction::Leave` and plays on.
 struct LeaveAndStay {
     link: Link,
     leave_at: u32,
@@ -210,7 +210,7 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
     assert_eq!(
         verdict,
         Verdict::Refused,
-        "the host sent LeaveGame at tick 60 and its departure is recorded at {:?}; \
+        "the host sent MatchAction::Leave at tick 60 and its departure is recorded at {:?}; \
          its key still took the seat back",
         report.stats.leaves
     );

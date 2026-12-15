@@ -315,7 +315,7 @@ impl<A: Access> Game<A> {
     }
 
     /// Gives each seat at most one order and advances one tick; returns each seat's stream of
-    /// the tick: rejections of its orders, `Snapshot`, `Events`, and `MatchOver` once the
+    /// the tick: rejections of its orders, `Tick`, and `MatchOver` once the
     /// match ended (a [`Team::Neutral`] winner is a draw). [`Self::step_batches`] with one order
     /// or none per seat.
     pub fn step(

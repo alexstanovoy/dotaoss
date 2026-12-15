@@ -28,6 +28,7 @@ fn opts() -> ServerOpts {
         pick_penalty_time: Duration::from_millis(20),
         tactical_time: Duration::ZERO,
         same_heroes: false,
+        ability_draft: false,
         chat: dotaoss_server::chat::ChatOpts::DEFAULT,
         mode: TickMode::Realtime,
         tick_rate: 1000,

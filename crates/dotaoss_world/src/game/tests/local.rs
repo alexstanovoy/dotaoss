@@ -243,3 +243,32 @@ fn neutral_items_enabled_by_default_in_standard_dota_match() {
         "standard Dota 7.42a match must enable neutral item crafting (Madstone) by default"
     );
 }
+
+#[test]
+fn local_lobby_state_steps_underlying_match_into_late_phase() {
+    let mut lobby = crate::local::LocalLobby::new(
+        dotaoss_core::DOTA_ID,
+        dotaoss_proto::RulePreset::Default,
+        71,
+        true,
+    )
+    .expect("local lobby");
+    // Advance 90s (15s into Late window: 75s select + 15s late => 15s left, 30 gold penalty).
+    let msg = lobby.state(90_000);
+    assert!(matches!(
+        msg,
+        dotaoss_proto::ServerMsg::LobbyState {
+            pick: dotaoss_proto::PickPhase::Late { left },
+            ..
+        } if left == dotaoss_proto::GameSpan::from_millis(15_000)
+    ));
+    for s in 0..10u8 {
+        assert!(lobby.pick_and_ready(dotaoss_proto::SlotId(s), dotaoss_proto::HeroId::AXE));
+    }
+    let (local, _) = lobby.start().expect("match starts");
+    assert_eq!(
+        local.world().seats[0].unreliable_gold(),
+        dotaoss_core::rules::STARTING_GOLD - 30,
+        "LocalLobby must advance Match's own draft clock so late picks incur the 2g/s penalty"
+    );
+}

@@ -181,14 +181,21 @@ impl TurnStream {
                 record(&msg)?;
             }
             match self.seat.ingest(msg, observer)? {
-                Ingested::Tick { .. } => return Ok(None),
+                Ingested::Tick { .. } => {
+                    if let Some(state) = self
+                        .seat
+                        .session()
+                        .and_then(|session| session.current())
+                        .and_then(|view| view.pause)
+                        && should_unpause(pause, state)
+                    {
+                        transport.send(&ClientMsg::Match(MatchAction::Unpause))?;
+                    }
+                    return Ok(None);
+                }
                 Ingested::Paused {
                     pause: Some(state), ..
-                } if pause == PauseResponse::Resume
-                    && state.paused_by.is_some()
-                    && state.unpause_lock.is_zero()
-                    && state.resume_countdown.is_zero() =>
-                {
+                } if should_unpause(pause, state) => {
                     transport.send(&ClientMsg::Match(MatchAction::Unpause))?;
                 }
                 Ingested::Rejected { .. } => self.rejections = self.rejections.saturating_add(1),
@@ -274,6 +281,13 @@ pub(super) fn issue_orders<E>(
         }
     }
     Ok(counts)
+}
+
+fn should_unpause(pause: PauseResponse, state: dotaoss_proto::PauseView) -> bool {
+    pause == PauseResponse::Resume
+        && state.paused_by.is_some()
+        && state.unpause_lock.is_zero()
+        && state.resume_countdown.is_zero()
 }
 
 /// Sends what the bot decided on the tick, then the acknowledgement, and
@@ -572,5 +586,58 @@ mod tests {
             issue_to_play_error::<Infallible>(IssueError::NotSeated),
             PlayError::Session(_)
         ));
+    }
+
+    #[test]
+    fn bot_joining_settled_pause_unpauses_on_initial_tick() {
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{PauseView, UnitKind};
+
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.owner = Some(SlotId(0));
+        let mut view = view_at(10, vec![hero]);
+        view.viewer = Some(Team::Radiant);
+        view.players[0].unit = Some(view.units[0].id);
+        view.pause = Some(PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::ZERO,
+        });
+
+        let info = test_match_info();
+        let hero_id = info.picks[0].hero;
+        let mut transport = ScriptedTransport {
+            inbound: VecDeque::from([
+                ServerMsg::MatchStart { info },
+                ServerMsg::Tick(side_record(view)),
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: Ticks::new(10),
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                },
+            ]),
+            outbound: Vec::new(),
+        };
+        let seated = Seated {
+            player: PlayerId(1),
+            slot: SlotId(0),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+            hero: Some(hero_id),
+            rejoin: None,
+        };
+        let outcome = play_seat(&mut transport, seated, &mut (), |_| [])
+            .expect("bot must survive settled pause on join");
+        assert_eq!(outcome.winner, Team::Radiant);
+        assert!(
+            transport
+                .outbound
+                .contains(&ClientMsg::Match(MatchAction::Unpause)),
+            "bot joining an already-settled pause must send Unpause, sent: {:?}",
+            transport.outbound
+        );
     }
 }

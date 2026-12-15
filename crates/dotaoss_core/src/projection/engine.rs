@@ -19,8 +19,6 @@ use crate::visibility::{
     mischief_disguise, mischief_revealed_to, project_ground_zone, redact_item_used, redact_jump,
     team_knows_prognosticate, teleport_visible_to,
 };
-#[cfg(test)]
-use dotaoss_proto::ServerMsg;
 use dotaoss_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
     LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId, Speaker, Team,
@@ -439,21 +437,25 @@ fn find_disguised_enemy_slot(
 }
 
 #[derive(Default)]
-struct UnitVisibility {
-    raw_unit_meta: BTreeMap<EntityId, RawUnitMeta>,
-    visible_units: BTreeSet<EntityId>,
+pub(super) struct UnitVisibility {
+    pub(super) raw_unit_meta: BTreeMap<EntityId, RawUnitMeta>,
+    pub(super) visible_units: BTreeSet<EntityId>,
     real_enemy_slots: BTreeMap<EntityId, SlotId>,
-    disguise_bodies: BTreeSet<EntityId>,
-    disguised_heroes: BTreeSet<EntityId>,
+    pub(super) disguise_bodies: BTreeSet<EntityId>,
+    pub(super) disguised_heroes: BTreeSet<EntityId>,
     disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
     mischief_slots: BTreeSet<SlotId>,
     seats_with_images: BTreeSet<SlotId>,
-    visible_mischief_units: BTreeSet<EntityId>,
+    pub(super) visible_mischief_units: BTreeSet<EntityId>,
     disguising_illusion_slots: BTreeMap<EntityId, SlotId>,
-    visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
+    pub(super) visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
 }
 
-fn unit_visibility(raw: &WorldView, team: Team, facts: Option<&SideFacts>) -> UnitVisibility {
+pub(super) fn unit_visibility(
+    raw: &WorldView,
+    team: Team,
+    facts: Option<&SideFacts>,
+) -> UnitVisibility {
     let all_vision = raw.cheats.is_some_and(|c| c.all_vision);
     let images: BTreeMap<EntityId, EntityId> = facts
         .map(|facts| facts.images.iter().copied().collect())
@@ -1639,83 +1641,6 @@ pub(super) fn project_events_inner(
     (out, level_up_runs)
 }
 
-/// Projects an event batch against a tick's [`WorldView`] (either already team-projected or raw
-/// spectator) so enemy private events (`ItemBought`, `NeutralCrafting`,
-/// fogged casts/damage/heals/trees/runes,
-/// fogged non-hero `Died`, fogged `Teleported`/`GateWarped`/`LotusPlucked`, opposing `Scan`,
-/// and opposing `Died::awards`) never leak across teams.
-#[cfg(test)]
-#[must_use]
-pub(super) fn project_events_for_team(
-    events: &[EventKind],
-    view: &WorldView,
-    team: Team,
-) -> Vec<EventKind> {
-    project_events_for_team_with_sight(events, view, team, None)
-}
-
-/// Like [`project_events_for_team`], using geometric [`SightGround`] visibility when available.
-#[cfg(test)]
-#[must_use]
-pub(super) fn project_events_for_team_with_sight(
-    events: &[EventKind],
-    view: &WorldView,
-    team: Team,
-    sight: Option<&SightGround>,
-) -> Vec<EventKind> {
-    let oracle = SightOracle::from_view(view, team, None, sight, &[]);
-    let UnitVisibility {
-        visible_units,
-        raw_unit_meta,
-        disguise_bodies,
-        disguised_heroes,
-        visible_mischief_units,
-        visible_disguise_illusions,
-        ..
-    } = unit_visibility(view, team, None);
-    let team_slots = view
-        .players
-        .iter()
-        .filter(|pl| pl.team == team)
-        .map(|pl| pl.slot)
-        .collect();
-    let scoreboard_units = view.players.iter().filter_map(|pl| pl.unit).collect();
-    let ctx = EventProjectionCtx {
-        team,
-        team_slots: &team_slots,
-        teleports: &view.teleports,
-        prev_teleports: &[],
-        visible_units: &visible_units,
-        visible_objects: &view
-            .loot
-            .iter()
-            .filter(|item| item.seen_by.is_none_or(|seen| seen.by(team)))
-            .map(|item| item.id)
-            .chain(
-                view.runes
-                    .iter()
-                    .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
-                    .map(|rune| rune.id),
-            )
-            .collect(),
-        prev_visible_units: None,
-        prev_disguise_bodies: None,
-        raw_unit_meta: &raw_unit_meta,
-        prev_raw_units: None,
-        projectiles: &view.projectiles,
-        prev_projectiles: &[],
-        scoreboard_units: &scoreboard_units,
-        disguise_bodies: &disguise_bodies,
-        disguised_heroes: &disguised_heroes,
-        visible_mischief_units: &visible_mischief_units,
-        visible_disguise_illusions: &visible_disguise_illusions,
-        oracle: &oracle,
-    };
-    let (mut out, runs) = project_events_inner(events, &ctx);
-    sort_level_up_runs(&mut out, &runs);
-    out
-}
-
 /// Projects an event batch without an accompanying [`WorldView`], keeping only strictly
 /// public match-wide announcements with unverified killer handles cleared.
 #[must_use]
@@ -1738,51 +1663,6 @@ pub(super) fn project_events_without_view(events: &[EventKind]) -> Vec<EventKind
             _ => None,
         })
         .collect()
-}
-
-/// Projects a [`ServerMsg`] of a fogless spectator stream into a single-team perspective, using
-/// the current tick's [`WorldView`] for order and chat visibility, or failing closed on view-dependent
-/// orders without one. Returns `None` for chat outside the team's audience or requiring a viewer-local
-/// entity handle, and for tick/spectate frames: a team's record is made by [`super::SideProjector`],
-/// which has the side facts of its tick.
-#[cfg(test)]
-#[must_use]
-pub(super) fn project_msg_for_team_with_view(
-    msg: &ServerMsg,
-    view: Option<&WorldView>,
-    team: Team,
-) -> Option<ServerMsg> {
-    Some(match msg {
-        ServerMsg::Tick(_) | ServerMsg::Spectate(_) | ServerMsg::WorkshopCastability(_) => {
-            return None;
-        }
-        ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
-            tick: *tick,
-            orders: match view {
-                Some(v) => {
-                    let team_slots: BTreeSet<SlotId> = v
-                        .players
-                        .iter()
-                        .filter(|p| p.team == team)
-                        .map(|p| p.slot)
-                        .collect();
-                    orders
-                        .iter()
-                        .filter(|o| team_slots.contains(&o.slot))
-                        .copied()
-                        .collect()
-                }
-                None => Vec::new(),
-            },
-        },
-        ServerMsg::Heard(heard) => ServerMsg::Heard(project_heard(
-            heard,
-            team,
-            |slot| view?.player(slot).map(|player| player.team),
-            |_| None,
-        )?),
-        other => other.clone(),
-    })
 }
 
 pub(super) fn project_heard(

@@ -123,7 +123,7 @@ impl SwappedContext<'_, '_> {
 }
 
 /// Stateful order decoder handling two-step vector targeting (`VECTOR_TARGET_POSITION` followed by
-/// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `EventKind::Scan`.
+/// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `WorldView::scans`.
 #[derive(Default)]
 pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
@@ -139,7 +139,7 @@ impl OrderDecoder {
         Self::default()
     }
 
-    /// Drains any `RADAR` (Scan) orders issued during the active tick for `EventKind::Scan`.
+    /// Drains any `RADAR` (Scan) orders issued during the active tick for `WorldView::scans`.
     pub(crate) fn drain_scans(&mut self) -> Vec<(SlotId, Vec2)> {
         std::mem::take(&mut self.tick_scans)
     }

@@ -81,6 +81,8 @@ pub struct HeldTick {
     /// Atomic tick frames: full-map `Spectate`, Radiant `Tick`, Dire `Tick` (see [`sight`]).
     /// None for one that did not encode.
     pub frames: [Option<Vec<u8>>; 3],
+    /// Shared per-audience events matching `frames`, avoiding wire re-decoding on slow-peer skip.
+    pub events: [std::sync::Arc<[dotaoss_proto::EventKind]>; 3],
     /// Every order taken on the tick, told with the whole map.
     pub orders: Vec<SlotOrder>,
     /// The lines said live while the match stood on this tick that late

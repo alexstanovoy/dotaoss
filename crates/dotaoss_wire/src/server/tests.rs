@@ -316,7 +316,8 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             rec.view.tick = tick_id;
             rec.view.viewer = Some(dotaoss_proto::Team::Radiant);
             let bytes = encode_frame_to_vec(&ServerMsg::Tick(rec)).unwrap();
-            net.server.send_tick(bytes, tick_id, None, false);
+            net.server
+                .send_tick(bytes, tick_id, Arc::from([]), None, false);
         }
         net.elapsed += PING_INTERVAL;
         for tick in [1, 4] {
@@ -409,6 +410,7 @@ fn coalescing_keeps_castability_with_its_snapshot() {
         host.send_tick(
             encode_frame_to_vec(&msg).expect("tick encodes"),
             tick_id,
+            Arc::from([]),
             Some(encode_frame_to_vec(&observation).expect("observation encodes")),
             false,
         );
