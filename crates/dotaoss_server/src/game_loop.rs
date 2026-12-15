@@ -1433,14 +1433,14 @@ struct Server {
     panic_on_receive_order: bool,
     referees: Vec<PlayerId>,
     rx: Receiver<NetEvent>,
-    /// Cloned into every connection's reader thread; keeps `rx` open.
+    /// Cloned into every connection's async reader task; keeps `rx` open.
     tx: Sender<NetEvent>,
     inbound: crate::net::InboundBudget,
     conns: Vec<Connection>,
     /// Connections let go that are still read on (see [`Linger`]): strangers of their source,
     /// the first to be cut short for a newcomer. One leaves once its reader has ended.
     parting: Vec<Connection>,
-    /// Connections that still hold threads, those let go among them.
+    /// Connections that still hold live transport tasks, those let go among them.
     live: LiveConnections,
     /// How long a peer let go is read on.
     linger: Linger,
@@ -1451,7 +1451,7 @@ struct Server {
     told: participants::Told,
     /// The ticks held back for late spectators, when they may watch.
     delayed: Option<DelayedFeed>,
-    /// The tick the world stands on, for the connections' network threads to date the orders
+    /// The tick the world stands on, for the connections' async reader tasks to date the orders
     /// they read. Written by the tick loop and never read by it.
     world_tick: Arc<AtomicU32>,
     /// Delegated [`WorldMatch`] owning all lobby draft rules, timers, and hero assignments.
@@ -1859,9 +1859,9 @@ impl Server {
     /// still read on first; then one of the source that holds the most, so that a source flooding
     /// the server lets its own go and not a fair client's that is about to say Hello; among
     /// sources holding as many, another's than the newcomer's; then the oldest. A newcomer that
-    /// would only let its own source's go takes no place: it would churn its own. Whether there is room then: a connection let go
-    /// still holds threads for a moment, so the live ones may pass `most` by those, never by
-    /// more than `most` again.
+    /// would only let its own source's go takes no place: it would churn its own. Whether there is
+    /// room then: a connection let go still holds live transport tasks for a moment, so the live
+    /// ones may pass `most` by those, never by more than `most` again.
     fn make_room(&mut self, most: usize, from: Option<crate::net::Group>) -> bool {
         // The strangers, lingering ones marked, and how many each source holds, in one pass.
         let mut held: HashMap<Option<crate::net::Group>, usize> = HashMap::new();

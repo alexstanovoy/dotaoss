@@ -66,6 +66,7 @@ struct Shares {
     unseated: Arc<Semaphore>,
     seated: Arc<Semaphore>,
     wait_limit: Duration,
+    #[cfg(test)]
     waiters: AtomicUsize,
     #[cfg(test)]
     waiters_watch: watch::Sender<usize>,
@@ -83,39 +84,33 @@ impl Shares {
             unseated: Arc::new(Semaphore::new(MAX_QUEUED_CLIENT_MESSAGES)),
             seated: Arc::new(Semaphore::new(MAX_QUEUED_SEATED_MESSAGES)),
             wait_limit,
+            #[cfg(test)]
             waiters: AtomicUsize::new(0),
             #[cfg(test)]
             waiters_watch: watch::channel(0).0,
         }
     }
 
+    #[cfg(test)]
     fn enter_wait(&self) -> WaiterGuard<'_> {
         let next = self.waiters.fetch_add(1, Ordering::AcqRel) + 1;
-        #[cfg(test)]
-        {
-            self.waiters_watch.send_replace(next);
-        }
-        #[cfg(not(test))]
-        let _ = next;
+        self.waiters_watch.send_replace(next);
         WaiterGuard { shares: self }
     }
 }
 
+#[cfg(test)]
 struct WaiterGuard<'a> {
     shares: &'a Shares,
 }
 
+#[cfg(test)]
 impl Drop for WaiterGuard<'_> {
     fn drop(&mut self) {
         let prev = self.shares.waiters.fetch_sub(1, Ordering::AcqRel);
-        #[cfg(test)]
-        {
-            self.shares
-                .waiters_watch
-                .send_replace(prev.saturating_sub(1));
-        }
-        #[cfg(not(test))]
-        let _ = prev;
+        self.shares
+            .waiters_watch
+            .send_replace(prev.saturating_sub(1));
     }
 }
 
@@ -292,6 +287,9 @@ impl PeerBudget {
 
     /// Asynchronously queues `message`, waiting in strict FIFO order up to `wait_limit` when the
     /// peer's share is full, and waking immediately on promotion (`greet`/`seat`) or `close`.
+    ///
+    /// Cancel-safe: if dropped while awaiting a slot, [`QueuedGuard`] immediately returns the
+    /// per-peer reservation.
     pub(super) async fn queue_async(
         self: &Arc<Self>,
         message: ClientMsg,
@@ -302,19 +300,16 @@ impl PeerBudget {
         if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
             return Err(Refused::PeerBacklog);
         }
-        match self.acquire_slot_async().await {
-            Ok(permit) => Ok(QueuedClientMessage {
-                message,
-                _reservation: Reservation {
-                    peer: Arc::clone(self),
-                    _permit: permit,
-                },
-            }),
-            Err(refused) => {
-                self.queued.fetch_sub(1, Ordering::AcqRel);
-                Err(refused)
-            }
-        }
+        let guard = QueuedGuard::new(&self.queued);
+        let permit = self.acquire_slot_async().await?;
+        guard.disarm();
+        Ok(QueuedClientMessage {
+            message,
+            _reservation: Reservation {
+                peer: Arc::clone(self),
+                _permit: permit,
+            },
+        })
     }
 
     fn try_acquire_slot(&self, standing: Standing) -> Option<Option<OwnedSemaphorePermit>> {
@@ -393,6 +388,7 @@ impl PeerBudget {
     ) -> WaitOutcome {
         let mut changed = pin!(state_rx.changed());
         let mut sleep = pin!(tokio::time::sleep_until(due));
+        #[cfg(test)]
         let mut guard: Option<WaiterGuard<'_>> = None;
         poll_fn(|cx| {
             if let Poll::Ready(res) = changed.as_mut().poll(cx) {
@@ -401,6 +397,7 @@ impl PeerBudget {
                     Err(_) => WaitOutcome::Closed,
                 });
             }
+            #[cfg(test)]
             if guard.is_none() {
                 guard = Some(self.shares.enter_wait());
             }
@@ -421,6 +418,7 @@ impl PeerBudget {
         let mut acquire = pin!(semaphore.acquire_owned());
         let mut changed = pin!(state_rx.changed());
         let mut sleep = pin!(tokio::time::sleep_until(due));
+        #[cfg(test)]
         let mut guard: Option<WaiterGuard<'_>> = None;
         poll_fn(|cx| {
             if let Poll::Ready(res) = changed.as_mut().poll(cx) {
@@ -437,6 +435,7 @@ impl PeerBudget {
             }
             // Only advertise this waiter AFTER `acquire.poll(cx)` returned `Pending`, proving
             // its FIFO node is registered in `tokio::sync::Semaphore` so no fresh arrival can barge.
+            #[cfg(test)]
             if guard.is_none() {
                 guard = Some(self.shares.enter_wait());
             }
@@ -446,6 +445,33 @@ impl PeerBudget {
             Poll::Pending
         })
         .await
+    }
+}
+
+/// Releases a peer's reserved inbound count if `queue_async` returns an error or is cancelled.
+struct QueuedGuard<'a> {
+    counter: &'a AtomicUsize,
+    armed: bool,
+}
+
+impl<'a> QueuedGuard<'a> {
+    fn new(counter: &'a AtomicUsize) -> Self {
+        Self {
+            counter,
+            armed: true,
+        }
+    }
+
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for QueuedGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.counter.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 

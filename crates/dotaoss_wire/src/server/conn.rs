@@ -1049,6 +1049,7 @@ impl Conn {
 
     /// Consume at most one frame. A control or fragment yields no event.
     pub fn receive(&mut self, now: MonoTime, bytes: &mut &[u8]) -> Option<NetEvent> {
+        self.outbox_reader.drain();
         if let Some(end) = self.on_timeout(now) {
             return Some(end);
         }
@@ -1129,6 +1130,7 @@ impl Conn {
     }
 
     pub fn on_timeout(&mut self, now: MonoTime) -> Option<NetEvent> {
+        self.outbox_reader.drain();
         if now < self.now || self.expires().is_some_and(|deadline| now >= deadline) {
             return self.disconnect();
         }
@@ -1145,6 +1147,9 @@ impl Conn {
             ));
         }
         self.now = now;
+        // Drain newly pushed commands immediately so ticks coalesce inside `OutboxState` even
+        // while a partial transmission is still stalled in flight.
+        self.outbox_reader.drain();
         if self.closed {
             return Ok(None);
         }

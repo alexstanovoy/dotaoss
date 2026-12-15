@@ -1,4 +1,4 @@
-//! Low-level OS-socket, writer-thread linger, and WebSocket transport heartbeat tests.
+//! Low-level OS-socket, writer-task linger, and WebSocket transport heartbeat tests.
 //!
 //! All deterministic host policy and bad-network suites live in `dotaoss_testkit::host_faults`
 //! (`MemoryHost` + `FaultPipe` + `MonoTime`) and `dotaoss_scenarios::draft_modes`.

@@ -174,7 +174,7 @@ pub(super) struct QueuedTick {
     frame: Vec<u8>,
     tick: Tick,
     /// Events of `tick`, kept beside the encoded frame so slow-peer coalescing never decodes
-    /// `frame` under the simulation lock.
+    /// `frame` on the simulation thread.
     events: Arc<[EventKind]>,
     /// An observation of this tick's snapshot alone. Dropped when the tick is skipped.
     workshop: Option<Vec<u8>>,

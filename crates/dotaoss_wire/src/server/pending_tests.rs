@@ -35,17 +35,20 @@ fn connect_from(source: u8, port: u16, websocket: bool) -> TcpStream {
     stream
 }
 
-fn listeners() -> (u16, u16, mpsc::Receiver<NetEvent>) {
+fn listeners() -> (u16, u16, mpsc::Receiver<NetEvent>, AdmissionDeadlines) {
     let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
     let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let ports = (
         tcp.local_addr().unwrap().port(),
         ws.local_addr().unwrap().port(),
     );
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
     let listeners = Listeners::with_websocket(tcp, WsListener::new(ws, None));
     let (send, recv) = mpsc::channel();
-    listeners.start(&send).expect("listeners start");
-    (ports.0, ports.1, recv)
+    listeners
+        .start_with_deadlines(&send, deadlines.clone())
+        .expect("listeners start");
+    (ports.0, ports.1, recv, deadlines)
 }
 
 fn rejected(stream: &mut TcpStream) {
@@ -66,7 +69,7 @@ fn take_pending(recv: &mpsc::Receiver<NetEvent>) -> Box<dyn FrameStream> {
 
 #[test]
 fn pending_admissions_share_a_source_bound_across_tcp_and_websocket() {
-    let (tcp, ws, recv) = listeners();
+    let (tcp, ws, recv, _deadlines) = listeners();
     let mut clients = Vec::new();
     let mut held = Vec::new();
     for n in 0..MAX_PER_IPV4 {
@@ -96,7 +99,7 @@ fn pending_admissions_share_a_source_bound_across_tcp_and_websocket() {
 
 #[test]
 fn pending_admissions_share_a_global_bound_across_tcp_and_websocket() {
-    let (tcp, ws, recv) = listeners();
+    let (tcp, ws, recv, _deadlines) = listeners();
     let mut clients = Vec::new();
     let mut held = Vec::new();
     for n in 0..MAX_PENDING_CONNECTIONS {
@@ -129,8 +132,9 @@ fn stalled_websocket_handshakes_leave_tcp_adoption_capacity() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
+    let _deadlines = AdmissionDeadlines::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start(&events)
+        .start_with_deadlines(&events, _deadlines.clone())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 4 + 1, ws_port, false))
@@ -153,8 +157,9 @@ fn idle_websocket_sockets_from_four_sources_cannot_block_an_honest_upgrade() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
+    let _deadlines = AdmissionDeadlines::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start(&events)
+        .start_with_deadlines(&events, _deadlines.clone())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 16 + 1, ws_port, false))
@@ -178,8 +183,9 @@ fn full_websocket_handshake_pool_evicts_busiest_source_for_newcomer() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
+    let _deadlines = AdmissionDeadlines::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start(&events)
+        .start_with_deadlines(&events, _deadlines.clone())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 4 + 1, ws_port, false))

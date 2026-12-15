@@ -29,7 +29,7 @@ fn server(mode: TickMode, tick_rate: u16, idle: Option<Duration>) -> Server {
         replay: ReplayWriter::disabled(),
         channels: channel(),
         outside: Outside::default(),
-        admission_deadlines: AdmissionDeadlines::default(),
+        admission_deadlines: AdmissionDeadlines::start().expect("test runtime"),
         cm_config: None,
         ad_config: None,
         hooks: TestHooks::default(),

@@ -61,14 +61,15 @@ fn connection_with_linger(
         messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
         build_id: crate::test_config().build_id,
     };
+    let deadlines = AdmissionDeadlines::start().expect("test runtime");
     let connection = Connection::spawn(
         dotaoss_proto::PlayerId(id),
         Box::new(WatchedStream(stream, ended)),
         &terms,
-        &AdmissionDeadlines::default(),
+        &deadlines,
         HELLO_DEADLINE,
     )
-    .expect("connection threads");
+    .expect("connection tasks");
     (connection, peer, done)
 }
 

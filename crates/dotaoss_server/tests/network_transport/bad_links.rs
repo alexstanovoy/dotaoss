@@ -371,7 +371,9 @@ fn malformed_bytes_drop_offender_alone(wire: Wire) {
 fn tcp_idle_timeout_abort_lets_redial_client_reclaim_seat() {
     let (listeners, server_addr) = listen(Wire::Tcp);
     let mut opts = crate::common::server_opts();
-    opts.idle_timeout = Some(Duration::from_millis(250));
+    // TCP pings go out every 1 s, so 1.5 s keeps `steady` alive even during lobby startup while
+    // `quiet` (which stops reading/acking after tick 1) deterministically hits the idle timeout.
+    opts.idle_timeout = Some(Duration::from_millis(1_500));
     opts.empty_after = Some(Duration::ZERO);
     opts.ack_timeout_ticks = 1_000_000;
     let server = thread::spawn(move || run(listeners, opts));

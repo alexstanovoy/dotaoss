@@ -471,7 +471,7 @@ fn tcp_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::default();
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
 
     let client_thread = std::thread::spawn(move || {
         let cfg = crate::ClientConfig {
@@ -1105,42 +1105,229 @@ fn slow_but_steady_tcp_reader_survives_write_longer_than_idle_timeout() {
 
 #[test]
 fn server_transport_has_zero_std_mutex_condvar_or_per_connection_threads() {
+    fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read src/server") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Strips comments while preserving string/raw-string literals (so `"ws://..."` does not
+    /// swallow subsequent code on the same line) and replaces string contents with empty quotes.
+    fn strip_comments_and_strings(src: &str) -> String {
+        let b = src.as_bytes();
+        let mut out = String::with_capacity(src.len());
+        let mut i = 0;
+        while i < b.len() {
+            // Line comment `// ...`
+            if b[i] == b'/' && b.get(i + 1) == Some(&b'/') {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            // Nested block comment `/* ... */`
+            if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                let mut depth = 1usize;
+                i += 2;
+                while i + 1 < b.len() && depth > 0 {
+                    if b[i] == b'/' && b[i + 1] == b'*' {
+                        depth += 1;
+                        i += 2;
+                    } else if b[i] == b'*' && b[i + 1] == b'/' {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        if b[i] == b'\n' {
+                            out.push('\n');
+                        }
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            // Raw string literal `r"..."`, `r#"..."#`, `br#"..."#`
+            if (b[i] == b'r' || (b[i] == b'b' && b.get(i + 1) == Some(&b'r')))
+                && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'))
+            {
+                let start = if b[i] == b'b' { i + 2 } else { i + 1 };
+                let mut hashes = 0usize;
+                while b.get(start + hashes) == Some(&b'#') {
+                    hashes += 1;
+                }
+                if b.get(start + hashes) == Some(&b'"') {
+                    out.push_str("\"\"");
+                    i = start + hashes + 1;
+                    while i < b.len() {
+                        if b[i] == b'"'
+                            && i + hashes < b.len()
+                            && b[i + 1..=i + hashes].iter().all(|&c| c == b'#')
+                        {
+                            i += hashes + 1;
+                            break;
+                        }
+                        if b[i] == b'\n' {
+                            out.push('\n');
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+            }
+            // Normal string literal `"..."`
+            if b[i] == b'"' {
+                out.push_str("\"\"");
+                i += 1;
+                while i < b.len() {
+                    if b[i] == b'\\' {
+                        i = (i + 2).min(b.len());
+                    } else if b[i] == b'"' {
+                        i += 1;
+                        break;
+                    } else {
+                        if b[i] == b'\n' {
+                            out.push('\n');
+                        }
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            out.push(b[i] as char);
+            i += 1;
+        }
+        out
+    }
+
+    /// Removes only test-only items (`#[cfg(test)]` and `#[cfg(any(test, feature = "test-support"))]`,
+    /// brace-balanced or semicolon-terminated) without discarding production items that follow them.
+    fn strip_cfg_test_items(code: &str) -> String {
+        const TEST_CFGS: [&str; 2] = ["#[cfg(test)]", "#[cfg(any(test, feature = \"\"))]"];
+        let mut out = String::with_capacity(code.len());
+        let bytes = code.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if let Some(prefix) = TEST_CFGS.iter().find(|p| code[i..].starts_with(*p)) {
+                i += prefix.len();
+                // Skip any chained attributes like `#[test]`, `#[expect(...)]`, etc.
+                loop {
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if code[i..].starts_with("#[") {
+                        let mut bracket = 0usize;
+                        while i < bytes.len() {
+                            if bytes[i] == b'[' {
+                                bracket += 1;
+                            } else if bytes[i] == b']' {
+                                bracket -= 1;
+                                if bracket == 0 {
+                                    i += 1;
+                                    break;
+                                }
+                            }
+                            i += 1;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                // Skip the annotated item: either `{ ... }` block or `;`-terminated statement/field.
+                let mut brace = 0usize;
+                let mut saw_brace = false;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'{' => {
+                            saw_brace = true;
+                            brace += 1;
+                        }
+                        b'}' if saw_brace => {
+                            brace -= 1;
+                            if brace == 0 {
+                                i += 1;
+                                break;
+                            }
+                        }
+                        b';' | b',' if !saw_brace => {
+                            i += 1;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            } else {
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+        }
+        out
+    }
+
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server");
     let test_files = ["tests.rs", "inbound_tests.rs", "pending_tests.rs"];
-    for entry in std::fs::read_dir(&dir).expect("read src/server") {
-        let path = entry.expect("dir entry").path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-            continue;
-        }
+    let mut files = Vec::new();
+    collect_rs_files(&dir, &mut files);
+    assert!(
+        !files.is_empty(),
+        "expected production files under src/server"
+    );
+
+    for path in files {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if test_files.contains(&name) {
             continue;
         }
         let content = std::fs::read_to_string(&path).expect("read server source");
-        // Strip trailing `#[cfg(test)]` module and line comments from production scan.
-        let prod = content
-            .split("#[cfg(test)]\nmod tests")
-            .next()
-            .unwrap_or(&content);
-        let prod = prod.split("#[cfg(test)]\n#[test]").next().unwrap_or(prod);
-        let code: String = prod
-            .lines()
-            .map(|line| line.split("//").next().unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for forbidden in ["Mutex", "Condvar"] {
+        let code = strip_cfg_test_items(&strip_comments_and_strings(&content));
+
+        for forbidden in ["Mutex", "Condvar", "RwLock", "Barrier"] {
             assert!(
                 !code.contains(forbidden),
                 "{name} must not use `{forbidden}` in production server transport code"
             );
         }
-        if name != "admission_deadlines.rs" && name != "listeners.rs" {
-            for forbidden in ["thread::spawn", "thread::Builder"] {
+        if name != "admission_deadlines.rs" {
+            for forbidden in [
+                "thread::spawn",
+                "thread::Builder",
+                "thread::scope",
+                "spawn_blocking",
+            ] {
                 assert!(
                     !code.contains(forbidden),
                     "{name} must not spawn OS threads (`{forbidden}`) in production server transport code"
                 );
             }
+        }
+        for forbidden in ["recv_timeout", "blocking_", "sync_channel"] {
+            assert!(
+                !code.contains(forbidden),
+                "{name} must not use blocking call `{forbidden}` in production server transport code"
+            );
+        }
+        // Any `.recv()` call in production server transport code must be async (`.recv().await`
+        // or a `tokio::select!` arm followed by `=>` or `, if `); synchronous `.recv()` is banned.
+        let mut rest = code.as_str();
+        while let Some(at) = rest.find(".recv()") {
+            let after = rest[at + ".recv()".len()..].trim_start();
+            let is_async =
+                after.starts_with(".await") || after.starts_with("=>") || after.starts_with(", if");
+            assert!(
+                is_async,
+                "{name} must not use synchronous `.recv()` without `.await` in production server transport code"
+            );
+            rest = &rest[at + ".recv()".len()..];
+        }
+        if name != "outbox.rs" {
+            assert!(
+                !code.contains("std_mpsc::Receiver") && !code.contains("mpsc::Receiver"),
+                "{name} must not hold a blocking std::sync::mpsc::Receiver in production server transport code"
+            );
         }
     }
 }

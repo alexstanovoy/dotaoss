@@ -113,7 +113,7 @@ impl Sub<MonoTime> for MonoTime {
     }
 }
 
-/// Process-wide monotonic wall-clock bridge for live OS socket threads.
+/// Process-wide monotonic wall-clock bridge for live async transport tasks.
 ///
 /// In-memory and deterministic host tests bypass this completely and supply [`MonoTime`] directly.
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -130,12 +130,6 @@ impl WallClock {
     #[inline]
     pub fn now() -> MonoTime {
         MonoTime::ZERO.saturating_add(Self::origin().elapsed())
-    }
-
-    /// Convert a live [`MonoTime`] back to the corresponding [`std::time::Instant`] for OS timers.
-    #[inline]
-    pub fn to_instant(at: MonoTime) -> Option<std::time::Instant> {
-        Self::origin().checked_add(Duration::from_nanos(at.0))
     }
 }
 
@@ -183,14 +177,11 @@ impl VirtualClock {
     #[inline]
     pub fn advance(&self, delta: Duration) -> MonoTime {
         let add = u64::try_from(delta.as_nanos()).unwrap_or(u64::MAX);
-        let result = self
-            .0
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
-                Some(current.saturating_add(add))
-            });
-        let previous = match result {
-            Ok(previous) | Err(previous) => previous,
-        };
+        let (Ok(previous) | Err(previous)) =
+            self.0
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                    Some(current.saturating_add(add))
+                });
         MonoTime::from_nanos(previous.saturating_add(add))
     }
 }

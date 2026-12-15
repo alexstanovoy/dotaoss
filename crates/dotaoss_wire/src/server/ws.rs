@@ -64,11 +64,6 @@ const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
 /// before tripping [`Breach::Flood`]; comfortably above the 10 ms heartbeat floor.
 const MAX_CONTROL_FRAMES_PER_SEC: NonZeroU32 = NonZeroU32::new(128).expect("nonzero");
 
-/// Bound source tracking even when each upgrade comes from a different IP.
-const MAX_LOG_SOURCES: usize = 64;
-const PEER_LOG_LINES: u8 = 4;
-const LOG_WINDOW: Duration = Duration::from_secs(1);
-
 /// The largest message a client may send: one frame of the largest payload.
 const MAX_CLIENT_MESSAGE: usize = LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN;
 /// Bytes read from the socket at once.
@@ -142,39 +137,28 @@ impl WsListener {
         self
     }
 
-    /// Converts the bound std listener into a tokio listener on `handle` and prepares the
-    /// async WebSocket accept loop to run on that same runtime.
-    pub(super) fn into_accept_future(
-        self,
-        handle: &Handle,
-        events: std_mpsc::Sender<NetEvent>,
-        pending: super::pending::PendingAdmissions,
-    ) -> io::Result<impl Future<Output = ()> + Send + 'static> {
-        self.listener.set_nonblocking(true)?;
-        let listener = {
-            let _entered = handle.enter();
-            TcpListener::from_std(self.listener)?
-        };
-        let tls = self.tls.map(|tls| TlsAcceptor::from(tls.0));
-        Ok(accept_all(
-            listener,
-            tls,
-            events,
-            pending,
-            #[cfg(test)]
-            self.held_handshakes,
-        ))
-    }
-
-    /// Spawns the WebSocket accept loop on `handle`.
+    /// Converts the bound std listener into a tokio listener and spawns the WebSocket accept
+    /// loop on `handle`.
     pub(super) fn spawn_on(
         self,
         handle: &Handle,
         events: std_mpsc::Sender<NetEvent>,
         pending: super::pending::PendingAdmissions,
     ) -> io::Result<()> {
-        let future = self.into_accept_future(handle, events, pending)?;
-        handle.spawn(future);
+        self.listener.set_nonblocking(true)?;
+        let listener = {
+            let _entered = handle.enter();
+            TcpListener::from_std(self.listener)?
+        };
+        let tls = self.tls.map(|tls| TlsAcceptor::from(tls.0));
+        handle.spawn(accept_all(
+            listener,
+            tls,
+            events,
+            pending,
+            #[cfg(test)]
+            self.held_handshakes,
+        ));
         Ok(())
     }
 }
@@ -313,24 +297,13 @@ async fn accept_all(
 ) {
     let mut handshakes = HandshakeTable::default();
     let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
-    let (log_tx, mut log_rx) = mpsc::unbounded_channel::<LogEvent>();
-    let mut log_window = LogWindow::default();
     let server_gone = Arc::new(AtomicBool::new(false));
-    let mut log_tick =
-        tokio::time::interval_at(tokio::time::Instant::now() + LOG_WINDOW, LOG_WINDOW);
-    log_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     while !server_gone.load(Ordering::Relaxed) {
         tokio::select! {
             biased;
             Some(id) = release_rx.recv() => {
                 handshakes.release(id);
-            }
-            Some(event) = log_rx.recv() => {
-                log_window.record_event(&event);
-            }
-            _ = log_tick.tick() => {
-                log_window.report_suppressed(|line| tracing::warn!("{line}"));
             }
             accepted = listener.accept() => {
                 while let Ok(id) = release_rx.try_recv() {
@@ -353,14 +326,12 @@ async fn accept_all(
                 let (tls, events, server_gone) =
                     (tls.clone(), events.clone(), Arc::clone(&server_gone));
                 let pending = pending.clone();
-                let logs = log_tx.clone();
                 #[cfg(test)]
                 let held_handshakes = held_handshakes.clone();
                 let task = tokio::spawn(async move {
                     let opened = open_timed(
                         tcp,
                         tls,
-                        logs,
                         #[cfg(test)]
                         held_handshakes,
                     )
@@ -390,7 +361,6 @@ async fn wait_first_byte(tcp: &TcpStream) -> io::Result<()> {
 async fn open_timed(
     tcp: TcpStream,
     tls: Option<TlsAcceptor>,
-    logs: mpsc::UnboundedSender<LogEvent>,
     #[cfg(test)] held: Option<std_mpsc::Sender<()>>,
 ) -> io::Result<Box<dyn FrameStream>> {
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
@@ -401,7 +371,7 @@ async fn open_timed(
                 reason = "test hook observer may have timed out and dropped its receiver"
             )]
             let _ = started.send(());
-            return open(tcp, tls, logs).await;
+            return open(tcp, tls).await;
         }
         tokio::time::timeout(HANDSHAKE_FIRST_BYTE, wait_first_byte(&tcp))
             .await
@@ -411,18 +381,14 @@ async fn open_timed(
                     "WebSocket handshake first-byte deadline",
                 )
             })??;
-        open(tcp, tls, logs).await
+        open(tcp, tls).await
     })
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket handshake deadline"))?
 }
 
 /// The TLS handshake when there is TLS, then the WebSocket upgrade.
-async fn open(
-    tcp: TcpStream,
-    tls: Option<TlsAcceptor>,
-    logs: mpsc::UnboundedSender<LogEvent>,
-) -> io::Result<Box<dyn FrameStream>> {
+async fn open(tcp: TcpStream, tls: Option<TlsAcceptor>) -> io::Result<Box<dyn FrameStream>> {
     // Either failure only costs latency, as on the TCP port.
     if let Err(err) = tcp.set_nodelay(true) {
         tracing::warn!(error = %err, "WebSocket set_nodelay(true) failed");
@@ -439,16 +405,12 @@ async fn open(
         StdTcpStream::from(socket.try_clone()?)
     };
     match tls {
-        None => upgrade(tcp, socket, logs).await,
-        Some(tls) => upgrade(tls.accept(tcp).await?, socket, logs).await,
+        None => upgrade(tcp, socket).await,
+        Some(tls) => upgrade(tls.accept(tcp).await?, socket).await,
     }
 }
 
-async fn upgrade<S>(
-    stream: S,
-    socket: StdTcpStream,
-    logs: mpsc::UnboundedSender<LogEvent>,
-) -> io::Result<Box<dyn FrameStream>>
+async fn upgrade<S>(stream: S, socket: StdTcpStream) -> io::Result<Box<dyn FrameStream>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -461,7 +423,7 @@ where
     let ws = tokio_tungstenite::accept_async_with_config(stream, Some(config))
         .await
         .map_err(io::Error::other)?;
-    Ok(Box::new(WsStream { ws, socket, logs }))
+    Ok(Box::new(WsStream { ws, socket }))
 }
 
 /// An upgraded connection, not yet read from.
@@ -469,7 +431,6 @@ struct WsStream<S> {
     ws: WebSocketStream<S>,
     /// Underlying TCP socket handle kept solely for setting `SO_LINGER = 0` on hard abort.
     socket: StdTcpStream,
-    logs: mpsc::UnboundedSender<LogEvent>,
 }
 
 impl<S> FrameStream for WsStream<S>
@@ -481,7 +442,7 @@ where
     }
 
     fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
-        let Self { ws, socket, logs } = *self;
+        let Self { ws, socket } = *self;
         let SpawnContext {
             runtime,
             events,
@@ -492,11 +453,7 @@ where
             idle_timeout,
             build_id,
         } = ctx;
-        let log = Arc::new(SocketLog::new(
-            receiver.id,
-            socket.peer_addr().ok().map(|peer| peer.ip()),
-            logs,
-        ));
+        let log = Arc::new(SocketLog::new(receiver.id));
         let (sink, stream) = ws.split();
         let (shut_read_tx, shut_read_rx) = watch::channel(false);
 
@@ -542,117 +499,31 @@ enum LogEnd {
     Failure,
 }
 
-struct LogEvent {
-    id: PlayerId,
-    source: Option<IpAddr>,
-    end: LogEnd,
-    first_failure: bool,
-    reason: String,
-}
-
-#[derive(Default)]
-struct LogWindow {
-    from_peer: HashMap<Option<IpAddr>, u8>,
-    suppressed: u64,
-}
-
-impl LogWindow {
-    fn admit_peer_end(&mut self, source: Option<IpAddr>) -> bool {
-        if self.from_peer.len() >= MAX_LOG_SOURCES && !self.from_peer.contains_key(&source) {
-            return false;
-        }
-        let used = self.from_peer.entry(source).or_default();
-        if *used >= PEER_LOG_LINES {
-            return false;
-        }
-        *used += 1;
-        true
-    }
-
-    fn emit_end(
-        &mut self,
-        id: PlayerId,
-        source: Option<IpAddr>,
-        end: LogEnd,
-        first_failure: bool,
-        reason: std::fmt::Arguments<'_>,
-        emit: impl FnOnce(std::fmt::Arguments<'_>),
-    ) {
-        let allowed = first_failure
-            || if matches!(end, LogEnd::Peer) && self.admit_peer_end(source) {
-                true
-            } else {
-                self.suppressed = self.suppressed.saturating_add(1);
-                false
-            };
-        if allowed {
-            emit(format_args!(
-                "dotaoss_server: game WebSocket connection {} {reason}",
-                id.0
-            ));
-        }
-    }
-
-    fn record_event(&mut self, event: &LogEvent) {
-        self.emit_end(
-            event.id,
-            event.source,
-            event.end,
-            event.first_failure,
-            format_args!("{}", event.reason),
-            |line| match event.end {
-                LogEnd::Failure => tracing::warn!("{line}"),
-                LogEnd::Peer => tracing::debug!("{line}"),
-            },
-        );
-    }
-
-    fn report_suppressed(&mut self, emit: impl FnOnce(std::fmt::Arguments<'_>)) {
-        self.from_peer.clear();
-        let suppressed = std::mem::take(&mut self.suppressed);
-        if suppressed != 0 {
-            emit(format_args!(
-                "dotaoss_server: suppressed {suppressed} game WebSocket transport log lines"
-            ));
-        }
-    }
-}
-
 struct SocketLog {
     id: PlayerId,
-    source: Option<IpAddr>,
-    tx: mpsc::UnboundedSender<LogEvent>,
     failure_reported: AtomicBool,
 }
 
 impl SocketLog {
-    fn new(id: PlayerId, source: Option<IpAddr>, tx: mpsc::UnboundedSender<LogEvent>) -> Self {
+    fn new(id: PlayerId) -> Self {
         Self {
             id,
-            source,
-            tx,
             failure_reported: AtomicBool::new(false),
         }
     }
 
     fn ended(&self, end: LogEnd, reason: std::fmt::Arguments<'_>) {
-        // Read and write can both fail as a connection dies. Its first
-        // server-side diagnosis has its own slot, even on a noisy shared IP.
-        let first_failure = match end {
-            LogEnd::Failure => !self.failure_reported.swap(true, Ordering::Relaxed),
-            LogEnd::Peer => false,
-        };
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "log coordinator exits during listener shutdown"
-        )]
-        let _ = self.tx.send(LogEvent {
-            id: self.id,
-            source: self.source,
-            end,
-            first_failure,
-            reason: reason.to_string(),
-        });
+        match end {
+            LogEnd::Failure => {
+                // Read and write can both fail as a connection dies; warn at most once.
+                if !self.failure_reported.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(player = self.id.0, "game WebSocket connection {reason}");
+                }
+            }
+            LogEnd::Peer => {
+                tracing::debug!(player = self.id.0, "game WebSocket connection {reason}");
+            }
+        }
     }
 }
 
@@ -1129,109 +1000,6 @@ mod tests {
     };
 
     #[test]
-    fn noisy_websocket_closes_do_not_hide_another_connections_idle_reason() {
-        let mut window = LogWindow::default();
-        let source = Some(IpAddr::from([127, 0, 0, 1]));
-        let mut noise = 0;
-        for id in 1..=16 {
-            window.emit_end(
-                PlayerId(id),
-                source,
-                LogEnd::Peer,
-                false,
-                format_args!("closed by its peer"),
-                |_| noise += 1,
-            );
-        }
-        assert_eq!(noise, usize::from(PEER_LOG_LINES));
-
-        // The player shares an IP with the peer churning through connections.
-        let mut lines = Vec::new();
-        window.emit_end(
-            PlayerId(17),
-            source,
-            LogEnd::Failure,
-            true,
-            format_args!("closed after going idle"),
-            |line| lines.push(line.to_string()),
-        );
-        window.emit_end(
-            PlayerId(17),
-            source,
-            LogEnd::Failure,
-            false,
-            format_args!("write also failed"),
-            |line| lines.push(line.to_string()),
-        );
-        assert_eq!(
-            lines,
-            ["dotaoss_server: game WebSocket connection 17 closed after going idle"]
-        );
-
-        window.emit_end(
-            PlayerId(18),
-            Some(IpAddr::from([127, 0, 0, 2])),
-            LogEnd::Peer,
-            false,
-            format_args!("closed by its peer"),
-            |line| lines.push(line.to_string()),
-        );
-        assert_eq!(
-            lines.last().unwrap(),
-            "dotaoss_server: game WebSocket connection 18 closed by its peer"
-        );
-
-        let mut summary = None;
-        window.report_suppressed(|line| summary = Some(line.to_string()));
-        let suppressed = 16 - PEER_LOG_LINES + 1;
-        assert_eq!(
-            summary.unwrap(),
-            format!("dotaoss_server: suppressed {suppressed} game WebSocket transport log lines")
-        );
-    }
-
-    #[test]
-    fn websocket_log_window_reports_suppression_and_bounds_source_tracking() {
-        let mut window = LogWindow::default();
-        for index in 0..MAX_LOG_SOURCES {
-            assert!(window.admit_peer_end(Some(IpAddr::from([
-                127,
-                0,
-                0,
-                u8::try_from(index).unwrap()
-            ]))));
-        }
-        window.emit_end(
-            PlayerId(100),
-            Some(IpAddr::from([127, 0, 0, 255])),
-            LogEnd::Peer,
-            false,
-            format_args!("closed by its peer"),
-            |_| panic!("source table is full"),
-        );
-        assert_eq!(window.from_peer.len(), MAX_LOG_SOURCES);
-
-        let mut summaries = Vec::new();
-        window.report_suppressed(|line| summaries.push(line.to_string()));
-        window.report_suppressed(|line| summaries.push(line.to_string()));
-        assert_eq!(
-            summaries,
-            ["dotaoss_server: suppressed 1 game WebSocket transport log lines"]
-        );
-
-        let mut allowed = false;
-        window.emit_end(
-            PlayerId(100),
-            Some(IpAddr::from([127, 0, 0, 255])),
-            LogEnd::Peer,
-            false,
-            format_args!("closed by its peer"),
-            |_| allowed = true,
-        );
-        assert!(allowed, "the new window admits the source");
-    }
-
-    #[test]
     fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
         use tokio_tungstenite::tungstenite::client;
 
@@ -1247,18 +1015,13 @@ mod tests {
         socket.set_nonblocking(true).expect("asynchronous socket");
         let deadlines = AdmissionDeadlines::start().expect("runtime");
         let (handle, _) = deadlines.runtime_handle().expect("handle");
-        let (log_tx, _log_rx) = mpsc::unbounded_channel();
         let (stream_tx, stream_rx) = std_mpsc::channel();
         handle.spawn(async move {
             let tcp =
                 TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
             let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
             stream_tx
-                .send(Box::new(WsStream {
-                    ws,
-                    socket,
-                    logs: log_tx,
-                }) as Box<dyn FrameStream>)
+                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
                 .expect("send ws stream");
         });
         let ws_stream = stream_rx
@@ -1316,18 +1079,13 @@ mod tests {
         socket.set_nonblocking(true).expect("asynchronous socket");
         let deadlines = AdmissionDeadlines::start().expect("runtime");
         let (handle, _) = deadlines.runtime_handle().expect("handle");
-        let (log_tx, _log_rx) = mpsc::unbounded_channel();
         let (stream_tx, stream_rx) = std_mpsc::channel();
         handle.spawn(async move {
             let tcp =
                 TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
             let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
             stream_tx
-                .send(Box::new(WsStream {
-                    ws,
-                    socket,
-                    logs: log_tx,
-                }) as Box<dyn FrameStream>)
+                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
                 .expect("send ws stream");
         });
         let ws_stream = stream_rx
@@ -1403,17 +1161,12 @@ fn ws_hang_up_flushes_match_over_before_returning() {
     socket.set_nonblocking(true).expect("asynchronous socket");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (log_tx, _log_rx) = mpsc::unbounded_channel();
     let (stream_tx, stream_rx) = std_mpsc::channel();
     handle.spawn(async move {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                socket,
-                logs: log_tx,
-            }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx
@@ -1525,17 +1278,12 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     socket.set_nonblocking(true).expect("nonblocking");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (log_tx, _log_rx) = mpsc::unbounded_channel();
     let (stream_tx, stream_rx) = std_mpsc::channel();
     handle.spawn(async move {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                socket,
-                logs: log_tx,
-            }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx
@@ -1628,17 +1376,12 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     socket.set_nonblocking(true).expect("nonblocking");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (log_tx, _log_rx) = mpsc::unbounded_channel();
     let (stream_tx, stream_rx) = std_mpsc::channel();
     handle.spawn(async move {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                socket,
-                logs: log_tx,
-            }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx

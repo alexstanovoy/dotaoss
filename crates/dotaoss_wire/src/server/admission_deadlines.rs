@@ -4,7 +4,7 @@
 //! and WebSocket/TLS streams — zero per-connection OS threads, zero `Mutex`, zero `Condvar`.
 
 use std::io;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -64,18 +64,6 @@ impl Drop for DriverRuntime {
     }
 }
 
-/// Process-wide lazy fallback runtime used ONLY when a caller spawns a live connection on an
-/// unstarted [`AdmissionDeadlines::default`] (e.g. isolated unit tests). `MemoryHost` never calls
-/// `Connection::spawn`, so it starts zero runtimes and zero threads.
-fn fallback_runtime() -> io::Result<Arc<DriverRuntime>> {
-    static FALLBACK: OnceLock<Arc<DriverRuntime>> = OnceLock::new();
-    if let Some(runtime) = FALLBACK.get() {
-        return Ok(Arc::clone(runtime));
-    }
-    let started = DriverRuntime::start()?;
-    Ok(Arc::clone(FALLBACK.get_or_init(|| started)))
-}
-
 /// Handle to the server's single async I/O runtime and its admission timers.
 ///
 /// [`Default`] starts no runtime or thread (used by deterministic in-memory `MemoryHost`).
@@ -116,11 +104,9 @@ impl AdmissionDeadlines {
         if let Some(handle) = &self.test_handle {
             return Ok((handle.clone(), None));
         }
-        if let Ok(current) = Handle::try_current() {
-            return Ok((current, None));
-        }
-        let fallback = fallback_runtime()?;
-        Ok((fallback.handle(), Some(fallback)))
+        Err(io::Error::other(
+            "AdmissionDeadlines::start() must be called before spawning live connections",
+        ))
     }
 
     /// Arms a one-shot timer on the `tokio` runtime; dropping or cancelling the returned
