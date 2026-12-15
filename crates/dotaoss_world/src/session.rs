@@ -8,16 +8,16 @@ use core::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dotaoss_core::Catalogue;
 use dotaoss_core::admission::Verdict;
 pub use dotaoss_core::projection::{
     ProjectionKey, ProjectorState, Side, SideRecord, SpectatorRecord,
 };
+use dotaoss_core::{CaptainsModeDraft, Catalogue};
 use dotaoss_proto::{
-    AbilityDraftPool, Cheat, DraftedKit, EntityId, EventKind, Fixed, GameTick, Heard, HeroId, Line,
-    MAX_SEATS, MapId, MatchInfo, MatchLeave, MatchRules, MatchStats, Order, PauseView, Pick,
-    PlayerId, RejectReason, SayRefusal, SlotId, SlotOrder, Speaker, Team, Tick, TickMode, Vec2,
-    WorkshopCastabilityView, WorldView,
+    AbilityDraftPool, Cheat, DraftedKit, EntityId, EventKind, Fixed, GameSpan, GameTick, Heard,
+    HeroId, Line, MAX_SEATS, MapId, MatchInfo, MatchLeave, MatchRules, MatchStats, Order,
+    PauseView, Pick, PickPhase, PlayerId, RejectReason, SayRefusal, SlotId, SlotOrder, Speaker,
+    Team, Tick, TickMode, Vec2, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::{SeatChat, SeatRates};
@@ -744,9 +744,7 @@ impl Match {
     /// Whether the match is waiting for seats to connect before the draft clock begins.
     #[inline]
     pub fn draft_waiting(&self) -> bool {
-        self.draft
-            .as_deref()
-            .is_some_and(ActiveDraft::is_waiting)
+        self.draft.as_deref().is_some_and(ActiveDraft::is_waiting)
     }
 
     /// Whether the draft/strategy finished and the world is ready to spawn at tick 0.
@@ -760,9 +758,7 @@ impl Match {
     /// Whether every seat in the active draft is a bot or dummy (skips Strategy phase).
     #[inline]
     pub fn draft_only_bots(&self) -> bool {
-        self.draft
-            .as_deref()
-            .is_some_and(ActiveDraft::is_only_bots)
+        self.draft.as_deref().is_some_and(ActiveDraft::is_only_bots)
     }
 
     /// Host ticks remaining until the next draft/strategy phase boundary, if any.
@@ -861,6 +857,65 @@ impl Match {
     #[inline]
     pub fn is_in_draft_or_strategy(&self) -> bool {
         self.draft.is_some()
+    }
+
+    /// Wire [`PickPhase`] projection for `ServerMsg::LobbyState`.
+    pub fn draft_pick_phase(&self) -> PickPhase {
+        self.draft.as_deref().map_or(
+            PickPhase::Tactical {
+                left: GameSpan::ZERO,
+            },
+            ActiveDraft::draft_pick_phase,
+        )
+    }
+
+    /// Deterministic hash of active draft state (for detecting state-changing submissions).
+    pub fn draft_hash(&self) -> u64 {
+        self.draft.as_deref().map_or(0, ActiveDraft::hash)
+    }
+
+    /// Active or completed Captains Mode draft reference, when running Captains Mode.
+    pub fn cm_draft(&self) -> Option<&CaptainsModeDraft> {
+        self.draft.as_deref().and_then(ActiveDraft::cm_draft)
+    }
+
+    /// Advances an active Captains Mode draft by `delta_ms` milliseconds (local lobby helper).
+    pub fn advance_cm_ms(&mut self, delta_ms: u32) -> bool {
+        self.draft
+            .as_deref_mut()
+            .is_some_and(|draft| draft.advance_cm_ms(delta_ms))
+    }
+
+    /// Clears a forced hero assignment on `slot` (rollback if lobby seating fails).
+    pub fn clear_forced_seat(&mut self, slot: SlotId) {
+        if let Some(draft) = self.draft.as_deref_mut() {
+            draft.clear_forced_seat(slot);
+        }
+    }
+
+    /// Advances an active draft or strategy countdown by one 30 Hz host tick without spawning
+    /// tick 0 yet. Returns `true` once the match is ready for [`Self::spawn_if_pending`].
+    pub fn step_draft_tick(&mut self) -> bool {
+        if self.world.is_some() {
+            return true;
+        }
+        let Some(draft) = self.draft.as_deref_mut() else {
+            return false;
+        };
+        if !draft.is_waiting() {
+            self.host_tick = self.host_tick.saturating_add(1);
+            draft.step_to_pending();
+        }
+        draft.is_pending_start()
+    }
+
+    /// Forces the draft / strategy phase into `PendingStart` without spawning tick 0 yet.
+    pub fn force_complete_to_pending(&mut self) -> bool {
+        let Some(draft) = self.draft.as_deref_mut() else {
+            return false;
+        };
+        draft.force_complete_to_pending();
+        true
     }
 
     /// Active Ability Draft pool during an interactive Ability Draft, if any.
@@ -2300,11 +2355,7 @@ mod tests {
             });
             let (full_view, full_events, side_facts) = {
                 let rec = machine.record();
-                (
-                    rec.view.clone(),
-                    rec.events.clone(),
-                    rec.side_facts.clone(),
-                )
+                (rec.view.clone(), rec.events.clone(), rec.side_facts.clone())
             };
             if !side_facts.is_empty() {
                 match_tape.push(ReplayRecord::SideFacts(side_facts));

@@ -32,8 +32,11 @@ fn server(mode: TickMode, tick_rate: u16, idle: Option<Duration>) -> Server {
         channel(),
         Outside::default(),
         AdmissionDeadlines::default(),
+        None,
+        None,
         TestHooks::default(),
     )
+    .expect("configured server")
 }
 
 fn peer(server: &mut Server) -> PlayerId {
@@ -116,7 +119,6 @@ fn seated_with_rejoin(msg: &ServerMsg) -> Option<(Seated, SeatKey)> {
 
 struct Match {
     server: Server,
-    cfg: MatchConfig,
     game: WorldMatch,
     inbox: Inbox,
     pace: Pace,
@@ -125,21 +127,16 @@ struct Match {
 
 impl Match {
     fn start(mut server: Server) -> Self {
-        assert!(server.run_pick_clock(server.clock.now()));
-        let Lobby::Match(cfg) = server.close_lobby() else {
+        assert!(server.run_draft_clock(server.clock.now()));
+        let Lobby::Match(mut game) = server.close_lobby() else {
             panic!("both seats are ready");
         };
-        cfg.validate().unwrap();
-        let mut game =
-            WorldMatch::from_config(&cfg, &server.opts.order_delays, server.opts.chat.seats)
-                .expect("valid match");
-        server.sync_match_seats(&mut game);
+        server.spawn_match(&mut game);
         let mut replay = ReplayWriter::disabled();
-        let (pace, inbox) = server.begin_match(&cfg, &mut replay);
+        let (pace, inbox) = server.begin_match(&game, &mut replay);
         Self {
             server,
-            cfg: *cfg,
-            game,
+            game: *game,
             inbox,
             pace,
             replay,
@@ -158,13 +155,11 @@ impl Match {
     }
 
     fn event(&mut self, event: NetEvent) {
-        assert!(!self.server.match_event(
-            event,
-            &mut self.game,
-            &self.cfg,
-            &mut self.inbox,
-            &mut self.replay
-        ));
+        assert!(
+            !self
+                .server
+                .match_event(event, &mut self.game, &mut self.inbox, &mut self.replay)
+        );
     }
 
     fn input(&mut self, id: PlayerId, msg: ClientMsg) {
@@ -184,7 +179,6 @@ impl Match {
             self.server
                 .gather_input(
                     &mut self.game,
-                    &self.cfg,
                     &mut self.inbox,
                     &self.pace,
                     &mut self.replay
@@ -199,7 +193,7 @@ impl Match {
     fn finish(&mut self) -> Team {
         let winner = self.game.victor().expect("the world decided the match");
         self.server
-            .finish_match(&self.game, &self.cfg, &mut self.replay, winner, None);
+            .finish_match(&self.game, &mut self.replay, winner, None);
         winner
     }
 }
@@ -806,12 +800,14 @@ mod launcher {
                 .expire_lobby(due - Duration::from_nanos(1), start_by, &mut abandon_by)
                 .is_none()
         );
-        let Some(Lobby::Match(cfg)) = server.expire_lobby(due, start_by, &mut abandon_by) else {
+        let Some(Lobby::Match(mut game)) = server.expire_lobby(due, start_by, &mut abandon_by)
+        else {
             panic!(
                 "players holding both seats start at the deadline even if they have not readied"
             );
         };
-        server.begin_match(&cfg, &mut ReplayWriter::disabled());
+        server.spawn_match(&mut game);
+        server.begin_match(&game, &mut ReplayWriter::disabled());
         for id in ids {
             assert!(
                 output(&server, id)

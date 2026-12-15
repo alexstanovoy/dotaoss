@@ -711,3 +711,191 @@ fn ungreeted_peers_receive_no_ticks_mid_match_stranger_order_closes_and_order_re
     assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, Tick::new(2));
     assert!(drain_replies(&mut host, silent_stranger).is_empty());
 }
+
+#[test]
+fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
+    use dotaoss_proto::DraftChoice;
+    use dotaoss_testkit::draft_match::AbilityDraftConfig;
+
+    let mut o = opts(441);
+    o.players = 2;
+    o.rules = RulePreset::Default;
+    o.tactical_time = Duration::ZERO;
+    let ad_cfg = AbilityDraftConfig {
+        seat_count: 2,
+        extra_heroes: 2,
+        pick_timeout_ticks: 30,
+        ..AbilityDraftConfig::default()
+    };
+    let mut host = MemoryHost::new_ability_draft(o, Some(ad_cfg)).expect("ad host");
+    let p0 = connect_and_hello(&mut host, Role::Bot, "ad0", None);
+    let p1 = connect_and_hello(&mut host, Role::Bot, "ad1", None);
+    let _ = drain_replies(&mut host, p0);
+    let _ = drain_replies(&mut host, p1);
+
+    // Both seats connected: draft starts and broadcasts PickPhase::AbilityDraft.
+    assert!(
+        host.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("begin ad")
+            .is_none()
+    );
+    let snap = drain_replies(&mut host, p0)
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::LobbyState {
+                pick: PickPhase::AbilityDraft(ad),
+                ..
+            } => Some(ad),
+            _ => None,
+        })
+        .expect("PickPhase::AbilityDraft broadcast");
+    assert_eq!(snap.active_slot, Some(SlotId(0)));
+    assert_eq!(snap.pool.heroes.len(), 4);
+
+    // Seat 0 explicitly picks a hero body and a basic ability across turns; seat 1 times out to
+    // verify turn-timeout auto-pick over live MemoryHost.
+    let chosen_hero = snap.pool.heroes[0].hero;
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Draft(DraftAction::TakeAbility(DraftChoice::Hero(chosen_hero))),
+    );
+    assert!(
+        host.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("turn 1")
+            .is_none()
+    );
+    let after_pick = drain_replies(&mut host, p0)
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::LobbyState {
+                pick: PickPhase::AbilityDraft(ad),
+                ..
+            } => Some(ad),
+            _ => None,
+        })
+        .expect("updated AD state");
+    assert_eq!(after_pick.active_slot, Some(SlotId(1)));
+    assert_eq!(after_pick.seats[0].hero, Some(chosen_hero));
+
+    // Advance past remaining 9 turns (9 * 1s = 9s) so turn-timeout auto-picks complete the draft.
+    assert!(
+        host.advance(Duration::from_secs(10))
+            .expect("finish ad")
+            .is_none()
+    );
+    let _ = drain_replies(&mut host, p1);
+    assert!(host.advance(TICK).expect("tick 1").is_none());
+    let replies = drain_replies(&mut host, p0);
+    let info = replies
+        .iter()
+        .find_map(|m| match m {
+            ServerMsg::MatchStart { info } => Some(info),
+            _ => None,
+        })
+        .expect("Ability Draft MatchStart");
+    assert_eq!(info.picks[0].hero, chosen_hero);
+    let view = last_snapshot(&replies).expect("tick 1 snapshot");
+    let hero_unit = view
+        .players
+        .iter()
+        .find(|p| p.slot == SlotId(0))
+        .and_then(|p| p.unit)
+        .and_then(|id| view.units.iter().find(|u| u.id == id))
+        .expect("seat 0 hero unit");
+    assert!(
+        hero_unit.abilities.len() >= 4,
+        "drafted Ability Draft kit must populate abilities on spawned hero"
+    );
+}
+
+#[test]
+fn forged_entity_id_generation_rejected_with_unknown_target() {
+    use dotaoss_proto::{EntityId, Order, Target, Vec2};
+
+    let mut host = MemoryHost::new(make_lockstep(opts(442))).expect("host");
+    let (p0, _, _) = join_bot(&mut host, "a", None, HeroId::SHADOW_FIEND, true);
+    let (p1, _, _) = join_bot(&mut host, "b", None, HeroId::SHADOW_FIEND, true);
+    let t1 = start_lockstep_match(&mut host, &[p0, p1]);
+    let view = last_snapshot(&t1[0]).expect("tick 1 view");
+    let own_hero = view
+        .players
+        .iter()
+        .find(|p| p.slot == SlotId(0))
+        .and_then(|p| p.unit)
+        .expect("seat 0 hero id");
+    assert_eq!(own_hero.generation(), 0);
+    let forged = EntityId::new(own_hero.index(), 1);
+
+    // Forged unit receiver with non-zero generation resolves to NOBODY -> NotYourUnit.
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Order {
+            seq: 10,
+            unit: Some(forged),
+            order: Order::Move {
+                target: Target::Pos(Vec2::from_ints(9_000, 9_000)),
+            },
+            seen: Some(Tick::new(1)),
+            queue: false,
+        },
+    );
+    // Forged target EntityId with non-zero generation resolves to NOBODY -> UnknownTarget.
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Order {
+            seq: 11,
+            unit: None,
+            order: Order::Attack {
+                target: Target::Unit(forged),
+            },
+            seen: Some(Tick::new(1)),
+            queue: false,
+        },
+    );
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Order {
+            seq: 12,
+            unit: None,
+            order: Order::Move {
+                target: Target::Unit(forged),
+            },
+            seen: Some(Tick::new(1)),
+            queue: false,
+        },
+    );
+
+    let replies = drain_replies(&mut host, p0);
+    let mut rejected_seqs: Vec<(u32, RejectReason)> = replies
+        .iter()
+        .filter_map(|m| match *m {
+            ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+            _ => None,
+        })
+        .collect();
+    if rejected_seqs.len() < 3 {
+        let t2 = step_lockstep(&mut host, &[p0, p1], 1);
+        rejected_seqs.extend(t2[0].iter().filter_map(|m| match *m {
+            ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+            _ => None,
+        }));
+    }
+    assert!(
+        rejected_seqs.contains(&(10, RejectReason::NotYourUnit)),
+        "forged unit receiver generation!=0 must be rejected with NotYourUnit: {rejected_seqs:?}"
+    );
+    assert!(
+        rejected_seqs.contains(&(11, RejectReason::UnknownTarget)),
+        "forged attack target EntityId generation!=0 must be rejected with UnknownTarget: {rejected_seqs:?}"
+    );
+    assert!(
+        rejected_seqs.contains(&(12, RejectReason::UnknownTarget)),
+        "forged move target EntityId generation!=0 must be rejected with UnknownTarget: {rejected_seqs:?}"
+    );
+}

@@ -33,7 +33,6 @@ pub use crate::game::{
     OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
     SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
 };
-pub use crate::lobby::{LobbyClock, lobby_ms_to_ticks_ceil};
 pub use crate::pause::{
     DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,
     PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS,

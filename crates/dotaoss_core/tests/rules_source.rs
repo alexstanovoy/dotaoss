@@ -284,7 +284,7 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
     assert_ne!(sources.identity(), bound);
 
     // Deterministic draft, pause, and session modules are classified as rule inputs;
-    // lobby (including LobbyClock) stays excluded, and unclassified root modules are refused.
+    // lobby (network roster metadata) stays excluded, and unclassified root modules are refused.
     sources.write(
         "crates/dotaoss_world/src/lib.rs",
         "pub mod chat; pub mod draft; pub mod engine; pub mod game; pub mod lobby; pub mod local; pub mod pause; pub mod profile; mod session;",
@@ -312,12 +312,12 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
     sources.write("crates/dotaoss_world/src/pause.rs", "const PAUSE: u32 = 1;");
     sources.write(
         "crates/dotaoss_world/src/lobby.rs",
-        "pub enum LobbyClock { Waiting }",
+        "pub struct RosterSeat { pub slot: u8 }",
     );
     assert_eq!(
         sources.identity(),
         with_match_rules,
-        "lobby.rs (including LobbyClock) stays outside BUILD_ID"
+        "lobby.rs stays outside BUILD_ID"
     );
     sources.write(
         "crates/dotaoss_world/src/lib.rs",

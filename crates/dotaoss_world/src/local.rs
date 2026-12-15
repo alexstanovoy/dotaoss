@@ -222,23 +222,32 @@ impl LocalMatch {
         delays: &[OrderDelay],
         recorded: bool,
     ) -> Result<(Self, Vec<Vec<LocalMessage>>), LocalError> {
-        let mut machine = match kits {
+        let machine = match kits {
             Some(kits) => Match::from_ability_draft_kits(cfg, kits, delays, SeatChat::Pings),
             None => Match::from_config(cfg, delays, SeatChat::Pings),
         }
         .map_err(|error| LocalError::Config {
             message: error.to_string(),
         })?;
+        Ok(Self::from_spawned(machine, recorded))
+    }
+
+    pub(crate) fn from_spawned(
+        mut machine: Match,
+        recorded: bool,
+    ) -> (Self, Vec<Vec<LocalMessage>>) {
         let before = machine.sim_tick().map_or(0, Tick::index);
         let _ = machine.step();
         let start = ServerMsg::MatchStart {
             info: machine.info().clone(),
         };
+        let seats = machine.info().picks.iter().map(|pick| pick.slot).collect();
+        let teams = machine.info().picks.iter().map(|pick| pick.team).collect();
         let mut local = Self {
             machine,
             tick_limit: None,
-            seats: cfg.picks.iter().map(|pick| pick.slot).collect(),
-            teams: cfg.picks.iter().map(|pick| pick.team).collect(),
+            seats,
+            teams,
             snapshots: Default::default(),
             streams: Vec::new(),
             tape: recorded.then(Vec::new),
@@ -250,7 +259,7 @@ impl LocalMatch {
             .collect::<Vec<_>>();
         let workshop = local.publish(&mut streams, true);
         local.record_tick(before, workshop);
-        Ok((local, streams))
+        (local, streams)
     }
 
     /// Borrow the underlying host-agnostic [`Match`] state machine.
@@ -971,10 +980,8 @@ mod tests {
             let a = recycled.step_shared(&orders, &[]).unwrap();
             let b = fresh.step_shared(&orders, &[]).unwrap();
             for (seat, (actual, expected)) in a.streams.iter().zip(&b.streams).enumerate() {
-                let actual =
-                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(actual)).unwrap();
-                let expected =
-                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(expected)).unwrap();
+                let actual = dotaoss_proto::encode_frame_to_vec(seat_snapshot(actual)).unwrap();
+                let expected = dotaoss_proto::encode_frame_to_vec(seat_snapshot(expected)).unwrap();
                 assert_eq!(actual, expected, "tick {tick}, seat {seat}");
             }
             recycled.recycle_snapshots(a.streams);

@@ -445,10 +445,15 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
 
     // 60 toggles in one instant + one LOBBY_BROADCAST_INTERVAL yields one coalesced LobbyState.
     for i in 0..60usize {
+        let hero = if i.is_multiple_of(2) {
+            HeroId::AXE
+        } else {
+            HeroId::PUDGE
+        };
         send_msg(
             &mut host,
             attacker,
-            &ClientMsg::Draft(DraftAction::SetReady(i.is_multiple_of(2))),
+            &ClientMsg::Draft(DraftAction::PickHero(hero)),
         );
     }
     assert!(
@@ -467,15 +472,16 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
     );
 
     // 1,550 toggles across 50 bursts while bystander never reads (> QUEUE_LIMIT = 1024).
-    let mut next_ready = true;
+    let mut pick_axe = true;
     for _ in 0..50 {
         for _ in 0..31 {
+            let hero = if pick_axe { HeroId::AXE } else { HeroId::PUDGE };
             send_msg(
                 &mut host,
                 attacker,
-                &ClientMsg::Draft(DraftAction::SetReady(next_ready)),
+                &ClientMsg::Draft(DraftAction::PickHero(hero)),
             );
-            next_ready = !next_ready;
+            pick_axe = !pick_axe;
         }
         assert!(
             host.advance(LOBBY_BROADCAST_INTERVAL)
@@ -583,7 +589,11 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         p0,
         &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, p0, &ClientMsg::Draft(DraftAction::SetReady(true)));
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
     let (p1, _, _) = join_bot(&mut host, "beta", None, HeroId::SHADOW_FIEND, true);
 
     let opening = start_lockstep_match(&mut host, &[p0, p1]);
@@ -598,11 +608,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             tick: Tick::new(u32::MAX),
         },
     );
-    send_msg(
-        &mut host,
-        p1,
-        &ClientMsg::Ack { tick: Tick::new(1) },
-    );
+    send_msg(&mut host, p1, &ClientMsg::Ack { tick: Tick::new(1) });
     assert!(host.advance(Duration::ZERO).expect("blocked").is_none());
     assert_eq!(host.tick(), Some(1), "future Ack must not advance lockstep");
 
@@ -823,9 +829,7 @@ fn fault_compressed_link_carries_snapshots_compressed_and_chat_plain() {
         }
     }
     assert!(parts > 10, "expected compressed parts, got {parts}");
-    assert!(
-        !outer.iter().any(|m| matches!(m, ServerMsg::Tick(_)))
-    );
+    assert!(!outer.iter().any(|m| matches!(m, ServerMsg::Tick(_))));
     assert!(outer.iter().any(|m| matches!(
         m,
         ServerMsg::Heard(h) if h.line.body == Body::Text("gg wp — ありがとう".into())
