@@ -293,7 +293,10 @@ impl OrderLedger {
     }
 
     /// Returns a cloned ledger with each standing directive mapped or dropped through `f`.
-    pub fn map_standing(&self, mut f: impl FnMut(IssuedOrder) -> Option<IssuedOrder>) -> OrderLedger {
+    pub fn map_standing(
+        &self,
+        mut f: impl FnMut(IssuedOrder) -> Option<IssuedOrder>,
+    ) -> OrderLedger {
         let mut bodies = self.bodies.clone();
         for (_, body) in &mut bodies {
             body.current = map_standing_entry(body.current, &mut f);

@@ -516,7 +516,10 @@ fn survives_recorded_corpus() {
 
     let (stats, buffers) = writer.finish_buffered();
     assert!(!stats.truncated);
-    assert!(lane_creeps_seen > 0, "recorded match must enter post-horn play");
+    assert!(
+        lane_creeps_seen > 0,
+        "recorded match must enter post-horn play"
+    );
     let replay_bytes = buffers.expect("buffered replay").replay;
 
     let mut player = ReplayPlayer::from_reader(Cursor::new(replay_bytes));

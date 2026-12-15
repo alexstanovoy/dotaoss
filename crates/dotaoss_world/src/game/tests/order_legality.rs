@@ -216,7 +216,10 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         }
         other => other,
     };
-    assert_eq!(verdict, Verdict::Illegal(dotaoss_proto::RejectReason::QueueFull));
+    assert_eq!(
+        verdict,
+        Verdict::Illegal(dotaoss_proto::RejectReason::QueueFull)
+    );
     let stream = send(&mut local, cast, 1000);
     assert!(stream.iter().any(|msg| matches!(
         msg,

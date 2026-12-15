@@ -409,8 +409,7 @@ mod tests {
             let pos = lane_point(map, expected, 0.35);
             let (found_rad, rad) =
                 nearest_lane(map, pos, Team::Radiant).expect("radiant nearest lane");
-            let (found_dire, dire) =
-                nearest_lane(map, pos, Team::Dire).expect("dire nearest lane");
+            let (found_dire, dire) = nearest_lane(map, pos, Team::Dire).expect("dire nearest lane");
             assert_eq!(found_rad, expected);
             assert_eq!(found_dire, expected);
             assert!((rad.amount - 0.35).abs() < 1e-3, "rad={rad:?}");
@@ -503,7 +502,8 @@ mod tests {
             })
             .find(|&point| {
                 let mid_distance = along_polyline(&mid_line, point).1;
-                (1.0..1_000_000.0).contains(&mid_distance) && along_polyline(&bot_line, point).1 > 1.0
+                (1.0..1_000_000.0).contains(&mid_distance)
+                    && along_polyline(&bot_line, point).1 > 1.0
             })
             .expect("full-map lanes approach each other in base");
         let mut view = empty_view(Team::Radiant);

@@ -292,18 +292,20 @@ impl BotSession {
     ) -> Result<Ingested, IngestError<O::Error>> {
         let tracks = &self.tracks;
         let mut changed = false;
-        let ingested =
-            self.session
-                .ingest_shared_snapshot_checked(view, obs, |validated, viewer_changed| {
-                    changed = viewer_changed;
-                    if !viewer_changed {
-                        validate_position_deltas(
-                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                            validated,
-                        )?;
-                    }
-                    Ok(())
-                })?;
+        let ingested = self.session.ingest_shared_snapshot_checked(
+            view,
+            obs,
+            |validated, viewer_changed| {
+                changed = viewer_changed;
+                if !viewer_changed {
+                    validate_position_deltas(
+                        tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                        validated,
+                    )?;
+                }
+                Ok(())
+            },
+        )?;
         if let Some(current) = self.session.current_arc().cloned() {
             self.fold_tracking(&current, changed);
         }
@@ -471,10 +473,10 @@ impl BotSession {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    pub(crate) use dotaoss_client::test_fixtures::{test_match_info, unit_row, view_at};
     use super::*;
     use crate::lasthit::{HitRange, next_hit_raised};
     use crate::pseudo_queue::PseudoQueue;
+    pub(crate) use dotaoss_client::test_fixtures::{test_match_info, unit_row, view_at};
     use dotaoss_proto::{CastView, Fixed, ItemId, ItemSlot, ItemView, StatusFlags, Target, Vec2};
 
     #[test]

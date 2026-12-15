@@ -158,10 +158,7 @@ pub fn linear_projectile_radius_dec_at(inflictor: Option<Inflictor>, level_idx: 
 /// Static travel speed (in thousandths of a world unit per second) for a linear projectile from
 /// `inflictor` at zero-based ability `level_idx`, if known from static data.
 #[must_use]
-fn linear_projectile_speed_dec_at(
-    inflictor: Option<Inflictor>,
-    level_idx: usize,
-) -> Option<Dec> {
+fn linear_projectile_speed_dec_at(inflictor: Option<Inflictor>, level_idx: usize) -> Option<Dec> {
     match inflictor {
         Some(Inflictor::Ability(id)) => {
             ability_first_positive_value(id, level_idx, LINEAR_SPEED_KEYS)
@@ -503,7 +500,10 @@ mod tests {
                     .iter()
                     .filter_map(|def| ability_data(def.key))
                     .any(|data| data.find(key).is_some());
-                assert!(exists, "stale tactics key not present in any ability: {key}");
+                assert!(
+                    exists,
+                    "stale tactics key not present in any ability: {key}"
+                );
             }
         }
         // Abilities with a positive linear-projectile speed whose data declares a width/radius key

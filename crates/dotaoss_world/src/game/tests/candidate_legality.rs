@@ -2145,8 +2145,8 @@ fn candidate_table_observes_pending_orders_from_session() {
         .expect("seated")
         .issue(IssuedOrder::hero(Order::Glyph), seen, |_| Ok::<_, ()>(()))
         .expect("issue glyph");
-    let table = SeatCandidateTable::from_session(&session)
-        .expect("candidate table with pending glyph");
+    let table =
+        SeatCandidateTable::from_session(&session).expect("candidate table with pending glyph");
     assert_eq!(
         table.seat_actions().glyph,
         OrderLegality::Unknown(UnknownReason::QueueState),

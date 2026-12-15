@@ -221,10 +221,7 @@ pub fn reconcile_ledger(session: &BotSession) -> OrderLedger {
 /// A standing order as the bot session's view and entity tracks now hold it: dropped when its
 /// body is dead, and when it follows or attacks a unit no longer in sight turned to the place
 /// the unit was last seen there, or dropped if that is not known to be its latest place.
-pub fn reconcile_directive(
-    session: &BotSession,
-    mut issued: IssuedOrder,
-) -> Option<IssuedOrder> {
+pub fn reconcile_directive(session: &BotSession, mut issued: IssuedOrder) -> Option<IssuedOrder> {
     if !body_alive(session, issued.unit) {
         return None;
     }
@@ -291,7 +288,10 @@ mod reconcile_tests {
         });
 
         session
-            .ingest_snapshot(test_fixtures::view_at(1, vec![hero.clone(), enemy.clone()]), &mut ())
+            .ingest_snapshot(
+                test_fixtures::view_at(1, vec![hero.clone(), enemy.clone()]),
+                &mut (),
+            )
             .unwrap();
         session.ingest_events(1, &[], &mut ()).unwrap();
         assert_eq!(reconcile_directive(&session, order), Some(order));
@@ -310,7 +310,10 @@ mod reconcile_tests {
 
         // Enemy reappears on tick 3, dies on tick 3, disappears on tick 4: directive drops.
         session
-            .ingest_snapshot(test_fixtures::view_at(3, vec![hero.clone(), enemy]), &mut ())
+            .ingest_snapshot(
+                test_fixtures::view_at(3, vec![hero.clone(), enemy]),
+                &mut (),
+            )
             .unwrap();
         session
             .ingest_events(

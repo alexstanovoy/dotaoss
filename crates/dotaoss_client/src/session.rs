@@ -1393,9 +1393,7 @@ pub mod test_fixtures {
 pub(crate) mod tests {
     pub(crate) use super::test_fixtures::{test_match_info, unit_row, view_at};
     use super::*;
-    use dotaoss_proto::{
-        EntityId, Fixed, Order, SlotId, Target, Team, UnitKind, Vec2, WorldView,
-    };
+    use dotaoss_proto::{EntityId, Fixed, Order, SlotId, Target, Team, UnitKind, Vec2, WorldView};
 
     fn test_statics() -> Arc<MatchStatic> {
         MatchStatic::new(&test_match_info()).expect("statics")
