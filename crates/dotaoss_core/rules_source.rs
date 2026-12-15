@@ -33,6 +33,10 @@ const NEUTRAL_ABILITIES: &str = "crates/dotaoss_core/src/ability_neutral.rs";
 const NEUTRAL_UNITS: &str = "crates/dotaoss_core/src/unit_neutral.rs";
 
 pub const SIM_ROOTS: [&str; 3] = ["crates/dotaoss_core/src/lib.rs", PROTO_MODULE, WORLD_LIB];
+/// Root modules of `dotaoss_world` that define deterministic match/simulation rules (hashed into `BUILD_ID`).
+const WORLD_RULE_MODULES: &[&str] = &["draft", "engine", "game", "pause", "session"];
+/// Root modules of `dotaoss_world` that are host/lobby/tool plumbing (excluded from `BUILD_ID`).
+const WORLD_PLUMBING_MODULES: &[&str] = &["bench_support", "chat", "lobby", "local", "profile"];
 const TRANSPORT_CODEC_FILES: &[&str] = &[
     "crates/dotaoss_wire/src/unpack.rs",
     "crates/dotaoss_wire/src/frame.rs",
@@ -685,9 +689,18 @@ impl Normalize<'_> {
         if root_module
             && self.name == WORLD_LIB
             && let Some(name) = &module
-            && ["bench_support", "chat", "lobby", "local", "profile"].contains(&name.as_str())
         {
-            return false;
+            if WORLD_PLUMBING_MODULES.contains(&name.as_str()) {
+                return false;
+            }
+            if matches!(item, syn::Item::Mod(m) if m.content.is_none())
+                && !WORLD_RULE_MODULES.contains(&name.as_str())
+            {
+                self.error = Some(format!(
+                    "unclassified dotaoss_world root module `{name}`; add it to WORLD_RULE_MODULES or WORLD_PLUMBING_MODULES"
+                ));
+                return false;
+            }
         }
         true
     }

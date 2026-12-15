@@ -381,6 +381,9 @@ impl LocalMatch {
         self.give_orders(&mut streams, orders);
         let before = self.tick();
         let _ = self.machine.step();
+        if self.machine.pause().is_some() {
+            self.machine.clear_pause_lock();
+        }
         for refusal in self.machine.last_refused() {
             let seat = self
                 .seats

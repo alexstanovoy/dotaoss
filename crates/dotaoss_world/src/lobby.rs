@@ -1,6 +1,8 @@
 //! Seats, picks, readiness, and the mapping between wire and match identity.
 
-use dotaoss_proto::{HeroId, LobbySlot, PlayerId, Role, SeatKey, SlotId, Team};
+use dotaoss_proto::{
+    GameSpan, HeroId, LobbySlot, PickPhase, PlayerId, Role, SeatKey, SlotId, Team, TickRate, Ticks,
+};
 
 /// The hero a dummy seat plays: Shadow Fiend.
 pub const DUMMY_HERO: HeroId = HeroId::SHADOW_FIEND;
@@ -345,5 +347,151 @@ impl Roster {
                 hero: s.hero.expect("picks are read only when all are ready"),
             })
             .collect()
+    }
+}
+
+const fn ticks_to_left_ms(rem_ticks: u64) -> u32 {
+    let clamped = if rem_ticks > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        rem_ticks as u32
+    };
+    match TickRate::DOTA.span(Ticks::new(clamped)) {
+        Ok(span) => span.millis(),
+        Err(_) => u32::MAX,
+    }
+}
+
+/// Pure host-tick lobby selection clock used by network hosts before `Match` starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyClock {
+    /// Not every seat has been held yet; selection has not started.
+    Waiting,
+    /// Seats pick freely until `ends_tick`.
+    Selecting { ends_tick: u64 },
+    /// Captains Mode draft and hero assignment (driven on 30 Hz host ticks).
+    CaptainsMode,
+    /// Selection ran out at `since_tick`; unpicked seats lose starting gold until `ends_tick`.
+    Late { since_tick: u64, ends_tick: u64 },
+    /// Every pick is final; the match starts at `ends_tick`.
+    Tactical { ends_tick: u64 },
+}
+
+impl LobbyClock {
+    /// Starts selection at `now_tick` for `select_ticks` host ticks.
+    #[inline]
+    pub const fn start(now_tick: u64, select_ticks: u32) -> Self {
+        Self::Selecting {
+            ends_tick: now_tick.saturating_add(select_ticks as u64),
+        }
+    }
+
+    /// Transitions from selection expiry at `ends_tick` into the late-pick penalty window.
+    #[inline]
+    pub const fn run_out(ends_tick: u64, penalty_ticks: u32) -> Self {
+        Self::Late {
+            since_tick: ends_tick,
+            ends_tick: ends_tick.saturating_add(penalty_ticks as u64),
+        }
+    }
+
+    /// Transitions into the strategy / tactical phase at `now_tick`.
+    #[inline]
+    pub const fn tactical(now_tick: u64, tactical_ticks: u32) -> Self {
+        Self::Tactical {
+            ends_tick: now_tick.saturating_add(tactical_ticks as u64),
+        }
+    }
+
+    /// Host tick at which the clock next transitions on its own.
+    #[inline]
+    pub const fn due_tick(&self) -> Option<u64> {
+        match *self {
+            Self::Selecting { ends_tick }
+            | Self::Late { ends_tick, .. }
+            | Self::Tactical { ends_tick } => Some(ends_tick),
+            Self::Waiting | Self::CaptainsMode => None,
+        }
+    }
+
+    /// Whole seconds elapsed in the late-pick penalty window at `now_tick`, capped at its end.
+    #[inline]
+    pub const fn late_secs(&self, now_tick: u64) -> u32 {
+        match *self {
+            Self::Late {
+                since_tick,
+                ends_tick,
+            } => {
+                let capped = if now_tick < ends_tick {
+                    now_tick
+                } else {
+                    ends_tick
+                };
+                (capped.saturating_sub(since_tick) / (TickRate::DOTA.per_second() as u64)) as u32
+            }
+            _ => 0,
+        }
+    }
+
+    /// Whether picks become immediately locked as soon as they are made.
+    #[inline]
+    pub const fn is_past_selection(&self) -> bool {
+        !matches!(
+            self,
+            Self::Waiting | Self::Selecting { .. } | Self::CaptainsMode
+        )
+    }
+
+    /// Wire [`PickPhase`] projection at `now_tick`.
+    #[inline]
+    pub const fn phase(&self, now_tick: u64) -> PickPhase {
+        match *self {
+            Self::Waiting | Self::CaptainsMode => PickPhase::Waiting,
+            Self::Selecting { ends_tick } => PickPhase::Selecting {
+                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+            },
+            Self::Late { ends_tick, .. } => PickPhase::Late {
+                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+            },
+            Self::Tactical { ends_tick } => PickPhase::Tactical {
+                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+            },
+        }
+    }
+}
+
+/// Converts a millisecond wait to 30 Hz host ticks, rounding up via [`TickRate::DOTA`].
+#[inline]
+pub const fn lobby_ms_to_ticks_ceil(ms: u32) -> u32 {
+    TickRate::DOTA.ticks_ceil(GameSpan::from_millis(ms)).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draft::{
+        AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS, STRATEGY_TICKS,
+    };
+
+    #[test]
+    fn lobby_clock_ticks_match_dota_7029_constants() {
+        assert_eq!(ALL_PICK_SELECT_TICKS, 2_250);
+        assert_eq!(ALL_PICK_PENALTY_TICKS, 900);
+        assert_eq!(STRATEGY_TICKS, 900);
+        assert_eq!(AD_PICK_TIMEOUT_TICKS, 210);
+
+        let clock = LobbyClock::start(100, ALL_PICK_SELECT_TICKS);
+        assert_eq!(clock.due_tick(), Some(2_350));
+        assert_eq!(clock.phase(100), PickPhase::Selecting { left_ms: 75_000 });
+        assert!(!clock.is_past_selection());
+
+        let late = LobbyClock::run_out(2_350, ALL_PICK_PENALTY_TICKS);
+        assert_eq!(late.due_tick(), Some(3_250));
+        assert!(late.is_past_selection());
+        assert_eq!(late.late_secs(2_350 + 29), 0);
+        assert_eq!(late.late_secs(2_350 + 30), 1);
+        assert_eq!(late.late_secs(2_350 + 900), 30);
+        assert_eq!(late.late_secs(2_350 + 9_000), 30);
+        assert_eq!(late.phase(2_350 + 300), PickPhase::Late { left_ms: 20_000 });
     }
 }

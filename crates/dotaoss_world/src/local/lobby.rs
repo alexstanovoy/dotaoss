@@ -83,22 +83,15 @@ impl LocalLobby {
         let cm = if rules == RulePreset::CaptainsMode {
             let cm_seed = secrets.hero_stream().next_u64();
             let config = cm_config.unwrap_or_else(|| CaptainsModeConfig::from_seed(cm_seed));
-            let radiant_slots: Vec<SlotId> = roster
-                .seats
-                .iter()
-                .filter(|s| s.team == Team::Radiant)
-                .map(|s| s.slot)
-                .collect();
-            let dire_slots: Vec<SlotId> = roster
-                .seats
-                .iter()
-                .filter(|s| s.team == Team::Dire)
-                .map(|s| s.slot)
-                .collect();
             let pool: Vec<HeroId> = (0..HEROES.len() as u16).map(HeroId).collect();
             Some(
-                CaptainsModeDraft::new(config, cm_seed, pool, &radiant_slots, &dire_slots)
-                    .map_err(|err| config_error(&format!("invalid captains mode setup: {err}")))?,
+                CaptainsModeDraft::from_seats(
+                    config,
+                    cm_seed,
+                    pool,
+                    roster.seats.iter().map(|s| (s.slot, s.team)),
+                )
+                .map_err(|err| config_error(&format!("invalid captains mode setup: {err}")))?,
             )
         } else {
             None

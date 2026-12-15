@@ -25,6 +25,8 @@ server = [
     "dep:socket2",
 ]
 phase-profile = ["dotaoss_world/phase-profile"]
+# Exposes deterministic in-memory `MemoryHost` and `FaultPipe` harnesses for test suites only.
+test-support = ["server", "dotaoss_wire/test-support"]
 # A WebSocket listener (plain or TLS 1.3) beside the TCP one, on by default so the server a service launches has it: `--ws-port`, `--tls-cert`, `--tls-key`.
 websocket = [
     "server",

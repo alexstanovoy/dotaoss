@@ -174,11 +174,11 @@ provides the compact 64-bit fingerprint for matchmaker handoffs.
 `BUILD_ID` is a content-derived SHA-256 identity (`"dotaoss-build/v1"`), never an ordered counter. No author bumps it,
 checks in generated values, or renumbers it after merging another rule change. `dotaoss_core/build.rs` hashes
 `crates/dotaoss_proto/registry/wire.txt` together with canonicalized production module declarations from
-`dotaoss_core/src/lib.rs` (including `src/data/`), `dotaoss_server/src/game/mod.rs`, `dotaoss_server/src/engine/mod.rs`,
-and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby, chat, CLI, profiling and
-spectator plumbing, as well as protocol framing/codec/credential modules, remain outside `BUILD_ID`. New protocol root
-modules must be classified explicitly as simulation/limit inputs or wire plumbing. Decision helpers in the server belong
-under `game` or `engine`.
+`dotaoss_core/src/lib.rs` (including `src/data/`), `dotaoss_world/src/{draft, engine, game, pause, session}`,
+and the simulation/limit modules of `dotaoss_proto/src/lib.rs`. Server transport, lobby (including `LobbyClock`), chat,
+CLI, profiling, local harness, and spectator plumbing remain outside `BUILD_ID`. New `dotaoss_world` root modules must
+be classified explicitly in `crates/dotaoss_core/rules_source.rs` (`WORLD_RULE_MODULES` vs `WORLD_PLUMBING_MODULES`).
+Decision helpers in the world belong under `game` or `engine`.
 
 The graph includes order validation, per-side visibility/event mapping, map/configuration decisions, and literal
 `include!`, `include_str!` and `include_bytes!` inputs, including qualified standard-library macros. Module bindings
@@ -293,9 +293,11 @@ What the main suites cover:
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash
   must not automatically approve changed output. A merge needs new pins only when its actual output changes;
   hashes of two changed matches cannot predict the output of their combined rules.
-- `dotaoss_server/tests/match_lifecycle/client.rs` plays a lockstep match over a real socket; `tests/network_transport/bad_links.rs`
-  through a proxy that delays, jitters, stalls and resets the line; `tests/network_transport/malformed.rs` against hostile peers. With
-  `--features websocket` they also run over `ws://` and `wss://` (test certificate in `dotaoss_server/tests/tls`).
+- `dotaoss_testkit/tests/host_faults/` exercises host admission, chat, spectators, picks, pause/leave, and `FaultPipe`
+  bad-network modes deterministically in memory; `dotaoss_server/tests/match_lifecycle/client.rs` plays a lockstep match
+  over a real socket; `dotaoss_server/tests/network_transport/bad_links.rs` runs tick-5 reconnect, half-open idle, and
+  malformed/oversize loopback socket smokes (and with `--features websocket` over `ws://` and `wss://`, test certificate
+  in `dotaoss_server/tests/tls`).
 - `dotaoss_scenarios/tests/` runs black-box causal gameplay, view-contract, and replay-parity suites through `dotaoss_testkit`.
 
 The `phase-profile` feature of `dotaoss_server` times the regions of a tick. For profile-guided release builds of

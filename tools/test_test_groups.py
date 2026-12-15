@@ -461,13 +461,13 @@ class SourceListing(unittest.TestCase):
         overlay = {"crates/dotaoss_server/tests/fresh.rs": "#[test]\nfn added() {}\n"}
         listings, _, _ = self.listing("dotaoss_server", overlay, self.with_target("dotaoss_server", "fresh", ["phase-profile"]))
         holding = sorted(b.features for b, listed in listings.items() if "test:fresh" in listed.tests)
-        self.assertEqual(holding, [("phase-profile", "server", "websocket")])
+        self.assertEqual(holding, [("phase-profile", "server", "test-support", "websocket")])
 
     def test_a_test_gated_on_a_feature_is_read_only_in_the_builds_that_have_it(self):
         lib = "crates/dotaoss_server/src/lib.rs"
         overlay = {lib: test_groups.read_source(lib) + '\n#[cfg(all(test, feature = "phase-profile"))]\n#[test]\nfn timed() {}\n'}
         listings, _, _ = self.listing("dotaoss_server", overlay)
-        self.assertEqual(sorted(b.features for b, listed in listings.items() if "timed" in listed.tests["lib"]), [("phase-profile", "server", "websocket")])
+        self.assertEqual(sorted(b.features for b, listed in listings.items() if "timed" in listed.tests["lib"]), [("phase-profile", "server", "test-support", "websocket")])
 
     def test_the_files_a_feature_compiles_in_are_that_builds_alone(self):
         listings, _, _ = self.listing("dotaoss_world")

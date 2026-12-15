@@ -252,10 +252,7 @@ fn game_websocket(
     let address = ws.local_addr().expect("bound");
     let listeners =
         crate::net::Listeners::with_websocket(tcp, crate::net::WsListener::new(ws, None));
-    let hooks = crate::game_loop::TestHooks {
-        hello_deadline,
-        ..Default::default()
-    };
+    let hooks = crate::game_loop::TestHooks { hello_deadline };
     thread::spawn(move || crate::game_loop::run_hooked(listeners, opts, hooks));
     let socket = std::net::TcpStream::connect(address).expect("connection");
     socket

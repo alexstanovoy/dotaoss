@@ -69,7 +69,6 @@ pub struct FaultPipe {
     up_buf: Vec<u8>,
     down_buf: Vec<u8>,
     up_stall_until: MonoTime,
-    down_stall_until: MonoTime,
     up_max_chunk: Option<usize>,
     down_max_chunk: Option<usize>,
     up_eof: bool,
@@ -83,7 +82,6 @@ impl FaultPipe {
             up_buf: Vec::new(),
             down_buf: Vec::new(),
             up_stall_until: MonoTime::ZERO,
-            down_stall_until: MonoTime::ZERO,
             up_max_chunk: None,
             down_max_chunk: None,
             up_eof: false,
@@ -146,11 +144,6 @@ impl FaultPipe {
     /// Hold upstream delivery silent until `until` (for virtual-tick stalls & idle timeout tests).
     pub fn stall_up_until(&mut self, until: MonoTime) {
         self.up_stall_until = until;
-    }
-
-    /// Hold downstream reading silent until `until` (for slow-peer outbox backpressure/eviction).
-    pub fn stall_down_until(&mut self, until: MonoTime) {
-        self.down_stall_until = until;
     }
 
     /// Half-close the client->server write direction while keeping server->client reads open.
@@ -221,9 +214,9 @@ impl FaultPipe {
         None
     }
 
-    /// Receive at most one decoded [`ServerMsg`] downstream, honoring stalls, half-close, and splits.
+    /// Receive at most one decoded [`ServerMsg`] downstream, honoring half-close and splits.
     pub fn recv(&mut self, now: MonoTime) -> io::Result<Option<ServerMsg>> {
-        if self.down_eof || now < self.down_stall_until {
+        if self.down_eof {
             return Ok(None);
         }
         loop {

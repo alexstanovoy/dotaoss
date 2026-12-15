@@ -48,6 +48,7 @@ routed = true
 
 [crate.dotaoss_server]
 routed = true
+features = ["test-support"]
 # dotaoss_radovid's end-to-end tests launch the release dotaoss_server.
 dependents = ["dotaoss_radovid"]
 
@@ -246,6 +247,11 @@ paths = [
     "crates/dotaoss_server/src/replay.rs",
 ]
 groups = ["server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
+
+[[route]]
+# Match owns draft, pause, leave, and projections across local and networked hosts.
+paths = ["crates/dotaoss_world/src/session.rs"]
+groups = ["game_match", "server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
 
 [[route]]
 paths = [
@@ -947,6 +953,7 @@ name = "game_match"
 about = "a match as a whole: its flow, the maps, gold and bounties, economic events, cheats, a side's view, local matches"
 paths = [
     "crates/dotaoss_world/src/draft.rs",
+    "crates/dotaoss_world/src/lobby.rs",
     "crates/dotaoss_world/src/pause.rs",
     "crates/dotaoss_world/src/game/systems/cheats.rs",
     "crates/dotaoss_world/src/game/systems/demo.rs",
@@ -976,6 +983,7 @@ paths = [
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "draft::tests::",
+    "lobby::tests::",
     "pause::tests::",
     "game::tests::match_flow::",
     "game::tests::buyback::",

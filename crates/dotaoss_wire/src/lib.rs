@@ -14,7 +14,11 @@ compile_error!("dotaoss_wire/server is not supported on wasm32");
 mod frame;
 mod unpack;
 pub use unpack::Unpacker;
-#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "server",
+    not(target_arch = "wasm32"),
+    any(test, feature = "test-support")
+))]
 pub mod memory;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod server;

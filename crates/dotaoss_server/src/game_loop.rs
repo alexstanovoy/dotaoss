@@ -1,6 +1,7 @@
 //! The server: lobby phase, then the tick loop in either mode.
 
 use std::collections::HashMap;
+#[cfg(any(test, feature = "test-support"))]
 use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use dotaoss_proto::{
     Team, TickMode, WorldView, encode_frame_to_vec,
 };
 use dotaoss_wire::MonoTime;
+#[cfg(any(test, feature = "test-support"))]
 use dotaoss_wire::memory::FaultPipe;
 use dotaoss_wire::time::WallClock;
 use rand_chacha::rand_core::Rng as _;
@@ -33,6 +35,7 @@ use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight
 use dotaoss_world::{
     HostFact, LobbyClock, Match as WorldMatch, MatchAction, MatchCommand, MatchConfig,
     MatchSecrets, OrderDelay, RefusedOrder, Side, SubmitError, clamp_event_batch, cm_tick_ms,
+    late_pick_gold_lost, lobby_ms_to_ticks_ceil,
 };
 
 mod chat;
@@ -52,11 +55,8 @@ fn duration_to_host_ticks(duration: Duration) -> u32 {
     if duration.is_zero() {
         return 0;
     }
-    let ticks = duration
-        .as_nanos()
-        .saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND))
-        .div_ceil(1_000_000_000);
-    u32::try_from(ticks).unwrap_or(u32::MAX)
+    let ms = u32::try_from(duration.as_nanos().div_ceil(1_000_000)).unwrap_or(u32::MAX);
+    lobby_ms_to_ticks_ceil(ms)
 }
 
 /// Elapsed 30 Hz host ticks from `origin` to `now` (floor).
@@ -74,9 +74,10 @@ fn host_ticks_duration(ticks: u64) -> Duration {
     let nanos = u128::from(ticks)
         .saturating_mul(1_000_000_000)
         .div_ceil(u128::from(dotaoss_world::draft::TICKS_PER_SECOND));
-    let secs = u64::try_from(nanos / 1_000_000_000).unwrap_or(u64::MAX);
-    let subsec = (nanos % 1_000_000_000) as u32;
-    Duration::new(secs, subsec)
+    Duration::new(
+        u64::try_from(nanos / 1_000_000_000).unwrap_or(u64::MAX),
+        (nanos % 1_000_000_000) as u32,
+    )
 }
 
 /// How long a connection may stay silent before it is dropped as dead.
@@ -380,22 +381,19 @@ pub fn run_ability_draft(
     )
 }
 
-/// What a test holds of a server's clocks.
+/// What a test overrides on a listening server.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub hello_deadline: Option<Duration>,
-    /// The lobby's time.
-    pub clock: Clock,
-    /// A peer let go is read on until this fires, not for [`Linger::SERVED`]'s span.
-    pub linger: Option<crate::net::LingerSwitch>,
 }
 
-/// Only a driven host uses the injected time for both lobby and play.
+/// Only a driven test host uses injected virtual time for both lobby and play.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Clock {
     #[default]
     Wall,
+    #[cfg(any(test, feature = "test-support"))]
     Driven(MonoTime),
 }
 
@@ -403,14 +401,17 @@ impl Clock {
     fn now(&self) -> MonoTime {
         match self {
             Clock::Wall => WallClock::now(),
+            #[cfg(any(test, feature = "test-support"))]
             Clock::Driven(now) => *now,
         }
     }
 
-    fn live_now(&self) -> MonoTime {
+    #[inline]
+    const fn is_driven(&self) -> bool {
         match self {
-            Self::Driven(now) => *now,
-            Self::Wall => WallClock::now(),
+            Clock::Wall => false,
+            #[cfg(any(test, feature = "test-support"))]
+            Clock::Driven(_) => true,
         }
     }
 }
@@ -483,9 +484,6 @@ fn configured_server(
     admission_deadlines: AdmissionDeadlines,
     #[cfg(test)] hooks: TestHooks,
 ) -> Server {
-    #[cfg(test)]
-    let clock = hooks.clock;
-    #[cfg(not(test))]
     let clock = Clock::Wall;
     let roster = match_roster(&opts);
     let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
@@ -496,7 +494,7 @@ fn configured_server(
     }
     Server {
         scenery: scenery(opts.map),
-        rates: Rates::new(clock.live_now()),
+        rates: Rates::new(clock.now()),
         heard: Vec::new(),
         lobby_dirty: false,
         last_lobby_flush: None,
@@ -509,10 +507,7 @@ fn configured_server(
         conns: Vec::new(),
         parting: Vec::new(),
         live: LiveConnections::default(),
-        #[cfg(not(test))]
         linger: Linger::SERVED,
-        #[cfg(test)]
-        linger: hooks.linger.map_or(Linger::SERVED, Linger::Held),
         spectators: Vec::new(),
         referees: Vec::new(),
         roster,
@@ -550,14 +545,15 @@ fn configured_server(
 /// An in-process match with the same admission, lobby and tick turns as
 /// the listening server. The caller supplies elapsed time (`MonoTime(u64)`) and framed bytes.
 /// No listener, per-peer worker, file writer or timer thread is started.
+#[cfg(any(test, feature = "test-support"))]
 pub struct MemoryHost {
     server: Server,
     peers: std::collections::BTreeMap<PlayerId, FaultPipe>,
     phase: MemoryPhase,
     finished_replay: Option<dotaoss_replay::writer::ReplayBuffers>,
-    outside_clock: Option<crate::outside::ManualClock>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 enum MemoryPhase {
     Lobby {
         start: Option<MonoTime>,
@@ -568,6 +564,7 @@ enum MemoryPhase {
     Finished,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 struct Running {
     cfg: MatchConfig,
     game: WorldMatch,
@@ -577,6 +574,7 @@ struct Running {
     replay: ReplayWriter,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl MemoryHost {
     /// A seeded host with no file output. Virtual time starts at [`MonoTime::ZERO`]
     /// and only durations passed to [`Self::advance`] move its clock.
@@ -603,7 +601,6 @@ impl MemoryHost {
         recorded: bool,
         cm_config: Option<CaptainsModeConfig>,
     ) -> std::io::Result<Self> {
-        use crate::outside::{LimitClock, ManualClock, StopRequest};
         let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
         check_opts(&opts).map_err(std::io::Error::other)?;
         if opts.seed.is_none() {
@@ -618,17 +615,12 @@ impl MemoryHost {
         } else {
             ReplayWriter::disabled()
         };
-        let manual_outside = ManualClock::new();
         let mut server = configured_server(
             opts,
             secrets,
             replay,
             channel(),
-            Outside::on_clock(
-                None,
-                StopRequest::NEVER,
-                LimitClock::Manual(manual_outside.clone()),
-            ),
+            Outside::default(),
             AdmissionDeadlines::default(),
             #[cfg(test)]
             TestHooks::default(),
@@ -643,19 +635,7 @@ impl MemoryHost {
             peers: Default::default(),
             phase: MemoryPhase::Lobby { start, abandon },
             finished_replay: None,
-            outside_clock: Some(manual_outside),
         })
-    }
-
-    /// Attach a custom [`Outside`] time limit / stop request (alongside its manual clock if any).
-    pub fn set_outside(&mut self, outside: Outside, clock: Option<crate::outside::ManualClock>) {
-        self.server.outside = outside;
-        self.outside_clock = clock;
-    }
-
-    /// Configure a custom per-connection Hello admission deadline for subsequent peers.
-    pub fn set_hello_deadline(&mut self, window: Duration) {
-        self.server.hello_deadline = window.clamp(Duration::from_nanos(1), HELLO_DEADLINE);
     }
 
     /// Current virtual timestamp of this host.
@@ -859,19 +839,9 @@ impl MemoryHost {
         self.server.conn(peer).is_some()
     }
 
-    /// Number of active connections currently held by the host.
-    pub fn connection_count(&self) -> usize {
-        self.server.conns.len()
-    }
-
     /// Number of parting (lingering stranger) connections currently tracked by the host.
     pub fn parting_count(&self) -> usize {
         self.server.parting.len()
-    }
-
-    /// Total live connections (active + parting) counted against admission caps.
-    pub fn live_count(&self) -> usize {
-        self.server.live.count()
     }
 
     /// Take the finished buffered replay (`.drp` + `.meta`) produced by [`Self::new_recorded`].
@@ -951,9 +921,6 @@ impl MemoryHost {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "host clock overflow")
             })?;
         self.server.clock = Clock::Driven(now);
-        if let Some(clock) = &self.outside_clock {
-            clock.set(now.saturating_duration_since(MonoTime::ZERO));
-        }
         self.server.drop_strangers(now);
         let expired: Vec<_> = self
             .peers
@@ -966,62 +933,20 @@ impl MemoryHost {
         self.reap_evicted_pipes();
         let end = match &mut self.phase {
             MemoryPhase::Lobby { start, abandon } => {
-                let Some(lobby) = self
-                    .server
-                    .lobby_turn()
-                    .or_else(|| self.server.expire_lobby(now, *start, abandon))
-                else {
-                    return Ok(None);
-                };
-                if let Lobby::Match(mut cfg) = lobby {
-                    let mut replay =
-                        std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
-                    let game = match self.server.create_match_guarded(&mut cfg) {
-                        Ok(result) => result?,
-                        Err(msg) => {
-                            eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
-                            let end = self.server.abort_panicked_match(&mut replay, false);
-                            let (stats, buffers) = replay.finish_buffered();
-                            self.finished_replay = buffers;
-                            self.server.close_all();
-                            self.phase = MemoryPhase::Finished;
-                            return Ok(Some(with_truncated(end, stats.truncated)));
-                        }
-                    };
-                    let (pace, inbox) = self.server.begin_match(&cfg, &mut replay);
-                    self.phase = MemoryPhase::Playing(Box::new(Running {
-                        cfg: *cfg,
-                        game,
-                        pace,
-                        inbox,
-                        progress: TurnState::default(),
-                        replay,
-                    }));
-                    return Ok(None);
+                let (start, mut abandon) = (*start, *abandon);
+                let result = self.advance_lobby(now, start, &mut abandon)?;
+                if let MemoryPhase::Lobby { abandon: slot, .. } = &mut self.phase {
+                    *slot = abandon;
                 }
-                let replay = std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
-                let (stats, buffers) = replay.finish_buffered();
-                self.finished_replay = buffers;
-                with_truncated(self.server.after_lobby(lobby)?, stats.truncated)
+                match result {
+                    Some(end) => end,
+                    None => return Ok(None),
+                }
             }
-            MemoryPhase::Playing(running) => {
-                running.pace.now = Some(now);
-                let Some(end) = self.server.tick_turn_guarded(
-                    &running.cfg,
-                    &mut running.game,
-                    &mut running.replay,
-                    &mut running.pace,
-                    &mut running.inbox,
-                    &mut running.progress,
-                ) else {
-                    return Ok(None);
-                };
-                let replay = std::mem::replace(&mut running.replay, ReplayWriter::disabled());
-                let (stats, buffers) = replay.finish_buffered();
-                self.finished_replay = buffers;
-                self.server.close_all();
-                with_truncated(end, stats.truncated)
-            }
+            MemoryPhase::Playing(_) => match self.advance_playing(now) {
+                Some(end) => end,
+                None => return Ok(None),
+            },
             MemoryPhase::PendingEnd(_) => {
                 let MemoryPhase::PendingEnd(end) =
                     std::mem::replace(&mut self.phase, MemoryPhase::Finished)
@@ -1034,6 +959,72 @@ impl MemoryHost {
         };
         self.phase = MemoryPhase::Finished;
         Ok(Some(end))
+    }
+
+    fn advance_lobby(
+        &mut self,
+        now: MonoTime,
+        start: Option<MonoTime>,
+        abandon: &mut Option<MonoTime>,
+    ) -> std::io::Result<Option<MatchEnd>> {
+        let Some(lobby) = self
+            .server
+            .lobby_turn()
+            .or_else(|| self.server.expire_lobby(now, start, abandon))
+        else {
+            return Ok(None);
+        };
+        if let Lobby::Match(mut cfg) = lobby {
+            let mut replay = std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
+            let game = match self.server.create_match_guarded(&mut cfg) {
+                Ok(result) => result?,
+                Err(msg) => {
+                    eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
+                    let end = self.server.abort_panicked_match(&mut replay, false);
+                    let (stats, buffers) = replay.finish_buffered();
+                    self.finished_replay = buffers;
+                    self.server.close_all();
+                    return Ok(Some(with_truncated(end, stats.truncated)));
+                }
+            };
+            let (pace, inbox) = self.server.begin_match(&cfg, &mut replay);
+            self.phase = MemoryPhase::Playing(Box::new(Running {
+                cfg: *cfg,
+                game,
+                pace,
+                inbox,
+                progress: TurnState::default(),
+                replay,
+            }));
+            return Ok(None);
+        }
+        let replay = std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
+        let (stats, buffers) = replay.finish_buffered();
+        self.finished_replay = buffers;
+        Ok(Some(with_truncated(
+            self.server.after_lobby(lobby)?,
+            stats.truncated,
+        )))
+    }
+
+    fn advance_playing(&mut self, now: MonoTime) -> Option<MatchEnd> {
+        let MemoryPhase::Playing(running) = &mut self.phase else {
+            return None;
+        };
+        running.pace.now = Some(now);
+        let end = self.server.tick_turn_guarded(
+            &running.cfg,
+            &mut running.game,
+            &mut running.replay,
+            &mut running.pace,
+            &mut running.inbox,
+            &mut running.progress,
+        )?;
+        let replay = std::mem::replace(&mut running.replay, ReplayWriter::disabled());
+        let (stats, buffers) = replay.finish_buffered();
+        self.finished_replay = buffers;
+        self.server.close_all();
+        Some(with_truncated(end, stats.truncated))
     }
 }
 
@@ -1503,7 +1494,6 @@ struct TurnState {
     empty_since: Option<MonoTime>,
     waiting_since: Option<MonoTime>,
     recorded_leaves: usize,
-    applied_leaves: usize,
 }
 
 /// The wall-clock or virtual timing of the tick loop.
@@ -1720,10 +1710,6 @@ impl Server {
         }
     }
 
-    fn hello_deadline(&self) -> Duration {
-        self.hello_deadline
-    }
-
     /// Lets go of every connection that has not said Hello within
     /// [`HELLO_DEADLINE`].
     fn drop_strangers(&mut self, now: MonoTime) {
@@ -1787,7 +1773,7 @@ impl Server {
             stream,
             &self.connection_terms(),
             &self.admission_deadlines,
-            self.hello_deadline(),
+            self.hello_deadline,
         );
         match spawned {
             Ok(conn) => self.conns.push(conn),
@@ -2366,23 +2352,9 @@ impl Server {
             ClientMsg::Hello { .. } => unreachable!(),
             ClientMsg::PickHero { hero } => {
                 if self.opts.rules == RulePreset::CaptainsMode {
-                    let now = self.clock.now();
-                    let ticked = self.advance_cm_clock(now);
-                    let assigned =
-                        self.roster
-                            .seat_of(id)
-                            .map(|seat| seat.slot)
-                            .is_some_and(|slot| {
-                                self.cm_draft
-                                    .as_mut()
-                                    .is_some_and(|draft| draft.assign_hero(slot, hero))
-                            });
-                    if assigned {
-                        self.sync_cm_roster();
-                    }
-                    if ticked || assigned {
-                        self.broadcast_lobby();
-                    }
+                    self.apply_cm_lobby_action(id, true, |draft, slot| {
+                        draft.assign_hero(slot, hero)
+                    });
                 } else {
                     // A pick of nobody, of a hero not allowed or after the pick
                     // was locked leaves whatever was picked before.
@@ -2407,58 +2379,15 @@ impl Server {
                 }
             }
             ClientMsg::SetCaptain { slot } => {
-                if self.opts.rules == RulePreset::CaptainsMode {
-                    let now = self.clock.now();
-                    let ticked = self.advance_cm_clock(now);
-                    let changed =
-                        self.roster
-                            .seat_of(id)
-                            .map(|seat| seat.slot)
-                            .is_some_and(|sender| {
-                                self.cm_draft
-                                    .as_mut()
-                                    .is_some_and(|draft| draft.set_captain(sender, slot))
-                            });
-                    if ticked || changed {
-                        self.broadcast_lobby();
-                    }
-                }
+                self.apply_cm_lobby_action(id, false, |draft, sender| {
+                    draft.set_captain(sender, slot)
+                });
             }
             ClientMsg::CmBan { hero } => {
-                if self.opts.rules == RulePreset::CaptainsMode {
-                    let now = self.clock.now();
-                    let ticked = self.advance_cm_clock(now);
-                    let changed =
-                        self.roster
-                            .seat_of(id)
-                            .map(|seat| seat.slot)
-                            .is_some_and(|sender| {
-                                self.cm_draft
-                                    .as_mut()
-                                    .is_some_and(|draft| draft.ban(sender, hero))
-                            });
-                    if ticked || changed {
-                        self.broadcast_lobby();
-                    }
-                }
+                self.apply_cm_lobby_action(id, false, |draft, sender| draft.ban(sender, hero));
             }
             ClientMsg::CmPick { hero } => {
-                if self.opts.rules == RulePreset::CaptainsMode {
-                    let now = self.clock.now();
-                    let ticked = self.advance_cm_clock(now);
-                    let changed =
-                        self.roster
-                            .seat_of(id)
-                            .map(|seat| seat.slot)
-                            .is_some_and(|sender| {
-                                self.cm_draft
-                                    .as_mut()
-                                    .is_some_and(|draft| draft.pick(sender, hero))
-                            });
-                    if ticked || changed {
-                        self.broadcast_lobby();
-                    }
-                }
+                self.apply_cm_lobby_action(id, false, |draft, sender| draft.pick(sender, hero));
             }
             ClientMsg::Say(line) => self.say(id, line, None),
             ClientMsg::Compress(_) => self.compress(id),
@@ -2490,13 +2419,40 @@ impl Server {
                 .is_none_or(|heroes| heroes.contains(&hero))
     }
 
+    fn apply_cm_lobby_action(
+        &mut self,
+        id: PlayerId,
+        sync_roster: bool,
+        action: impl FnOnce(&mut CaptainsModeDraft, SlotId) -> bool,
+    ) {
+        if self.opts.rules != RulePreset::CaptainsMode {
+            return;
+        }
+        let ticked = self.advance_cm_clock(self.clock.now());
+        let changed = self
+            .roster
+            .seat_of(id)
+            .map(|seat| seat.slot)
+            .is_some_and(|slot| {
+                self.cm_draft
+                    .as_mut()
+                    .is_some_and(|draft| action(draft, slot))
+            });
+        if sync_roster && changed {
+            self.sync_cm_roster();
+        }
+        if ticked || changed {
+            self.broadcast_lobby();
+        }
+    }
+
     /// The next thing the network says in the lobby, or nothing once the
     /// lobby's time is up. Connections that never said Hello are let go
     /// meanwhile.
     fn lobby_event(&mut self, deadline: Option<MonoTime>) -> Option<NetEvent> {
         loop {
-            self.drop_strangers(self.clock.live_now());
             let now = self.clock.now();
+            self.drop_strangers(now);
             if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
             }
@@ -2506,7 +2462,7 @@ impl Server {
                 .into_iter()
                 .chain(
                     self.next_stranger_deadline()
-                        .map(|due| due.saturating_duration_since(self.clock.live_now())),
+                        .map(|due| due.saturating_duration_since(now)),
                 )
                 .min();
             let Some(wait) = wait else {
@@ -2601,26 +2557,11 @@ impl Server {
         let cfg = self
             .cm_config_override
             .unwrap_or_else(|| CaptainsModeConfig::from_seed(cm_seed));
-        let radiant_slots: Vec<SlotId> = self
-            .roster
-            .seats
-            .iter()
-            .filter(|s| s.team == Team::Radiant)
-            .map(|s| s.slot)
-            .collect();
-        let dire_slots: Vec<SlotId> = self
-            .roster
-            .seats
-            .iter()
-            .filter(|s| s.team == Team::Dire)
-            .map(|s| s.slot)
-            .collect();
-        let draft = CaptainsModeDraft::new(
+        let draft = CaptainsModeDraft::from_seats(
             cfg,
             cm_seed,
             self.allowed_heroes(),
-            &radiant_slots,
-            &dire_slots,
+            self.roster.seats.iter().map(|s| (s.slot, s.team)),
         )
         .expect("captains mode options were validated by check_opts");
         self.cm_draft = Some(draft);
@@ -2678,7 +2619,7 @@ impl Server {
         let draft = self.cm_draft.as_ref()?;
         let origin = self.cm_origin?;
         let boundary_ms = draft.next_clock_boundary_ms()?;
-        let extra_ticks = u64::from(dotaoss_world::ms_to_ticks_ceil(u64::from(boundary_ms)));
+        let extra_ticks = u64::from(lobby_ms_to_ticks_ceil(boundary_ms));
         let boundary_due = origin + host_ticks_duration(self.cm_ticks.saturating_add(extra_ticks));
         let tick_due = self
             .last_lobby_flush
@@ -2774,15 +2715,7 @@ impl Server {
                 .seats
                 .iter()
                 .filter(|s| s.late_secs > 0)
-                .map(|s| {
-                    (
-                        s.slot,
-                        i32::try_from(s.late_secs)
-                            .unwrap_or(i32::MAX)
-                            .saturating_mul(rules::PICK_PENALTY_GOLD_PER_SEC)
-                            .min(rules::STARTING_GOLD),
-                    )
-                })
+                .map(|s| (s.slot, late_pick_gold_lost(s.late_secs)))
                 .collect(),
         }
     }
@@ -2873,7 +2806,7 @@ impl Server {
         self.record_identities(replay);
         let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
         let pace = Pace {
-            started: self.clock.live_now(),
+            started: self.clock.now(),
             period,
             ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
             now: None,
@@ -2939,7 +2872,7 @@ impl Server {
         if game.pause().is_some() && inbox.pause_clock.is_none() {
             let _ = self.update_pause(game, inbox, pace, replay);
         }
-        if matches!(self.clock, Clock::Driven(_)) {
+        if self.clock.is_driven() {
             if let Some(reason) = self.outside_ends() {
                 return Some(self.abort_match(reason, game, cfg, replay));
             }
@@ -2962,10 +2895,6 @@ impl Server {
             });
         }
         state.recorded_leaves = self.left.len();
-        for left in &self.left[state.applied_leaves..] {
-            game.host(HostFact::Abandoned(left.slot));
-        }
-        state.applied_leaves = self.left.len();
         let forfeit = game.pending_forfeit();
         if game.victor().is_none()
             && forfeit.is_none()
@@ -2979,6 +2908,9 @@ impl Server {
         }
         let was_paused = inbox.pause_clock.is_some() || game.pause().is_some();
         let paused = self.update_pause(game, inbox, pace, replay);
+        if was_paused && !paused {
+            state.waiting_since = Some(pace.now());
+        }
         if (paused || was_paused) && forfeit.is_none() {
             return None;
         }
@@ -3441,6 +3373,15 @@ impl Server {
         false
     }
 
+    fn finish_pause_clock(inbox: &mut Inbox, pace: &mut Pace, now: MonoTime) {
+        if let Some(clock) = inbox.pause_clock.take() {
+            pace.started = pace
+                .started
+                .saturating_add(now.saturating_duration_since(clock.started));
+        }
+        inbox.last_pause_notice = None;
+    }
+
     /// Drives [`WorldMatch`]'s host-tick pause state machine from the host clock while paused,
     /// broadcasting `PauseChanged` whenever the visible countdown or lock changes.
     fn update_pause(
@@ -3452,12 +3393,7 @@ impl Server {
     ) -> bool {
         let now = pace.now();
         if game.pause().is_none() {
-            if let Some(clock) = inbox.pause_clock.take() {
-                pace.started = pace
-                    .started
-                    .saturating_add(now.saturating_duration_since(clock.started));
-                inbox.last_pause_notice = None;
-            }
+            Self::finish_pause_clock(inbox, pace, now);
             return false;
         }
         if inbox.pause_clock.is_none() {
@@ -3468,12 +3404,7 @@ impl Server {
         }
         self.advance_pause_ticks(game, inbox, now);
         if game.pause().is_none() {
-            if let Some(clock) = inbox.pause_clock.take() {
-                pace.started = pace
-                    .started
-                    .saturating_add(now.saturating_duration_since(clock.started));
-            }
-            inbox.last_pause_notice = None;
+            Self::finish_pause_clock(inbox, pace, now);
             return false;
         }
         self.maybe_broadcast_pause(game, inbox, replay);
@@ -3589,7 +3520,7 @@ impl Server {
             }
             self.receive_in_match(id, msg, game, cfg, inbox, replay);
         } else if let Some(slot) = disconnected_slot {
-            self.advance_pause_ticks(game, inbox, self.clock.live_now());
+            self.advance_pause_ticks(game, inbox, self.clock.now());
             game.host(HostFact::Disconnected(slot));
             self.maybe_broadcast_pause(game, inbox, replay);
         }
@@ -3615,7 +3546,7 @@ impl Server {
         else {
             return false;
         };
-        self.advance_pause_ticks(game, inbox, self.clock.live_now());
+        self.advance_pause_ticks(game, inbox, self.clock.now());
         game.submit(seat.slot, 0, None, MatchCommand::Match(action))
             .is_ok()
     }
@@ -3714,7 +3645,9 @@ impl Server {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let slot = seat.slot;
                     if self.depart(slot, tick) {
-                        game.cancel_seat_orders(slot);
+                        self.advance_pause_ticks(game, inbox, self.clock.now());
+                        game.host(HostFact::Abandoned(slot));
+                        self.maybe_broadcast_pause(game, inbox, replay);
                     }
                 }
             }
@@ -3804,7 +3737,7 @@ impl Server {
             let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
             inbox.acks.reset_on_reconnect(slot, tick);
-            self.advance_pause_ticks(game, inbox, self.clock.live_now());
+            self.advance_pause_ticks(game, inbox, self.clock.now());
             game.host(HostFact::Reconnected(slot));
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }

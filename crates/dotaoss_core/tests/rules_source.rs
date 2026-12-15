@@ -282,6 +282,53 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
         "const RULE: u8 = 2;",
     );
     assert_ne!(sources.identity(), bound);
+
+    // Deterministic draft, pause, and session modules are classified as rule inputs;
+    // lobby (including LobbyClock) stays excluded, and unclassified root modules are refused.
+    sources.write(
+        "crates/dotaoss_world/src/lib.rs",
+        "pub mod chat; pub mod draft; pub mod engine; pub mod game; pub mod lobby; pub mod local; pub mod pause; pub mod profile; mod session;",
+    );
+    sources.write("crates/dotaoss_world/src/draft.rs", "const DRAFT: u32 = 1;");
+    sources.write("crates/dotaoss_world/src/pause.rs", "const PAUSE: u32 = 1;");
+    sources.write(
+        "crates/dotaoss_world/src/session.rs",
+        "const SESSION: u32 = 1;",
+    );
+    let with_match_rules = sources.identity();
+    sources.write("crates/dotaoss_world/src/draft.rs", "const DRAFT: u32 = 2;");
+    assert_ne!(
+        sources.identity(),
+        with_match_rules,
+        "draft.rs rule changes must move BUILD_ID"
+    );
+    sources.write("crates/dotaoss_world/src/draft.rs", "const DRAFT: u32 = 1;");
+    sources.write("crates/dotaoss_world/src/pause.rs", "const PAUSE: u32 = 2;");
+    assert_ne!(
+        sources.identity(),
+        with_match_rules,
+        "pause.rs rule changes must move BUILD_ID"
+    );
+    sources.write("crates/dotaoss_world/src/pause.rs", "const PAUSE: u32 = 1;");
+    sources.write(
+        "crates/dotaoss_world/src/lobby.rs",
+        "pub enum LobbyClock { Waiting }",
+    );
+    assert_eq!(
+        sources.identity(),
+        with_match_rules,
+        "lobby.rs (including LobbyClock) stays outside BUILD_ID"
+    );
+    sources.write(
+        "crates/dotaoss_world/src/lib.rs",
+        "pub mod engine; pub mod game; mod mystery;",
+    );
+    sources.write("crates/dotaoss_world/src/mystery.rs", "const X: u8 = 1;");
+    let err = rules_source::identity(&sources.0).err().expect("refused");
+    assert!(
+        err.contains("unclassified dotaoss_world root module `mystery`"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]

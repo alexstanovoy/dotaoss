@@ -71,7 +71,7 @@ pub mod draft_match {
         MatchCommand, MatchConfig, MatchPause, MatchSecrets, MatchSetup, OrderDelay, Outcome,
         PAUSE_COOLDOWN_TICKS, PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS, Phase,
         STRATEGY_TICKS, Sandbox, SetupError, Side, SubmitError, WorldHash, cm_tick_ms,
-        ms_to_ticks_ceil, ticks_to_ms,
+        late_pick_gold_lost,
     };
 }
 

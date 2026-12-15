@@ -23,8 +23,7 @@ mod session;
 pub use crate::draft::{
     AD_EXTRA_HEROES, AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS,
     AdTimings, AllPickTimings, CmTimings, DraftAction, DraftPhase, DraftSeat, DraftSetupError,
-    DraftSubmitError, LobbyClock, MatchAction, STRATEGY_TICKS, cm_tick_ms, ms_to_ticks_ceil,
-    ticks_to_ms,
+    DraftSubmitError, MatchAction, STRATEGY_TICKS, cm_tick_ms, late_pick_gold_lost,
 };
 pub use crate::game::perspective::clamp_event_batch;
 pub use crate::game::{
@@ -34,6 +33,7 @@ pub use crate::game::{
     OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
     SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
 };
+pub use crate::lobby::{LobbyClock, lobby_ms_to_ticks_ceil};
 pub use crate::pause::{
     DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,
     PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS,

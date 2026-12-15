@@ -25,9 +25,10 @@ parity = [
 ]
 host = [
     "dep:dotaoss_server",
-    "dotaoss_server/server",
+    "dotaoss_server/test-support",
     "dep:dotaoss_wire",
     "dotaoss_wire/server",
+    "dotaoss_wire/test-support",
 ]
 
 [dependencies]

@@ -317,6 +317,25 @@ pub struct CaptainsModeDraft {
 }
 
 impl CaptainsModeDraft {
+    /// Creates a new Captains Mode draft by partitioning `(SlotId, Team)` seats into Radiant and Dire.
+    pub fn from_seats(
+        config: CaptainsModeConfig,
+        seed: u64,
+        pool: Vec<HeroId>,
+        seats: impl IntoIterator<Item = (SlotId, Team)>,
+    ) -> Result<Self, CaptainsModeError> {
+        let mut radiant = Vec::with_capacity(CM_TEAM_PICKS);
+        let mut dire = Vec::with_capacity(CM_TEAM_PICKS);
+        for (slot, team) in seats {
+            match team {
+                Team::Radiant => radiant.push(slot),
+                Team::Dire => dire.push(slot),
+                _ => {}
+            }
+        }
+        Self::new(config, seed, pool, &radiant, &dire)
+    }
+
     /// Creates a new Captains Mode draft for 5 Radiant seats and 5 Dire seats.
     pub fn new(
         config: CaptainsModeConfig,

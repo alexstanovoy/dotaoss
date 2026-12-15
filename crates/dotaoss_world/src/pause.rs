@@ -54,12 +54,6 @@ impl MatchPause {
         self.active.as_ref().map(|active| active.team)
     }
 
-    /// The seat that initiated the active pause, if paused.
-    #[inline]
-    pub fn paused_by(&self) -> Option<SlotId> {
-        self.active.as_ref().map(|active| active.slot)
-    }
-
     /// Remaining host ticks until the active resume countdown completes, if resuming.
     pub fn ticks_until_resume(&self, host_tick: u64) -> Option<u32> {
         let end = self.active.as_ref()?.resume_at?;
@@ -98,6 +92,14 @@ impl MatchPause {
     /// Clears an active pause immediately (used for local debug-pause resume).
     pub fn clear_immediate(&mut self) -> bool {
         self.active.take().is_some()
+    }
+
+    /// Clears the unpause lock on an active pause (used by `LocalMatch` debug pause).
+    pub fn clear_unpause_lock(&mut self, host_tick: u64) {
+        if let Some(active) = &mut self.active {
+            active.normal_lock_until = host_tick;
+            active.lock_until = None;
+        }
     }
 
     fn begin(&mut self, slot: SlotId, team: Team, host_tick: u64) {
@@ -187,15 +189,7 @@ impl MatchPause {
 }
 
 impl ActivePause {
-    fn observe_disconnect(&mut self, host_tick: u64) {
-        self.lock_until
-            .get_or_insert(host_tick.saturating_add(u64::from(PAUSE_UNPAUSE_LOCK_TICKS)));
-    }
-
     fn request_resume(&mut self, team: Team, disconnected: bool, host_tick: u64) -> bool {
-        if disconnected {
-            self.observe_disconnect(host_tick);
-        }
         if self.resume_at.is_some()
             || host_tick.saturating_sub(self.started_host_tick) < u64::from(PAUSE_MIN_TICKS)
             || (team != self.team && self.lock_left(disconnected, host_tick) != 0)

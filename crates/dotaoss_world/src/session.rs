@@ -165,13 +165,6 @@ impl MatchSetup {
         setup
     }
 
-    /// Configure an unpaused disconnect grace window in simulation ticks before auto-abandon.
-    #[must_use]
-    pub const fn with_disconnect_grace(mut self, grace_ticks: Option<u32>) -> Self {
-        self.disconnect_grace_ticks = grace_ticks;
-        self
-    }
-
     fn to_config_with_picks(&self, secrets: &MatchSecrets, picks: Vec<Pick>) -> MatchConfig {
         let sandbox = self.sandbox.as_ref();
         MatchConfig {
@@ -394,6 +387,52 @@ pub struct Match {
 
 impl Clone for Match {
     fn clone(&self) -> Self {
+        let mut cloned = Self::assemble(MatchParts {
+            world: self.world.clone(),
+            horn_tick: self.horn_tick,
+            draft: self.draft.clone(),
+            pending_setup: self.pending_setup.clone(),
+            disconnect_grace_ticks: self.disconnect_grace_ticks,
+            info: self.info.clone(),
+            projection_key: self.projection_key,
+            line: self.line.clone(),
+            handles: self.handles.clone(),
+            chat_mode: self.chat_mode,
+            seats: self.seats.clone(),
+        });
+        cloned.host_tick = self.host_tick;
+        cloned.pause = self.pause.clone();
+        cloned.leaves = self.leaves.clone();
+        cloned.cancelled = self.cancelled;
+        cloned.forfeit_winner = self.forfeit_winner;
+        cloned.chat_rates = self.chat_rates.clone();
+        cloned.released = self.released.clone();
+        cloned.recorded_cmds = self.recorded_cmds.clone();
+        cloned.recorded_slot_orders = self.recorded_slot_orders.clone();
+        cloned.events = self.events.clone();
+        cloned.refused = self.refused.clone();
+        cloned.heard = self.heard.clone();
+        cloned.pending_heard = self.pending_heard.clone();
+        cloned
+    }
+}
+
+struct MatchParts {
+    world: Option<Box<World>>,
+    horn_tick: u32,
+    draft: Option<Box<ActiveDraft>>,
+    pending_setup: Option<Box<PendingWorld>>,
+    disconnect_grace_ticks: Option<u32>,
+    info: MatchInfo,
+    projection_key: ProjectionKey,
+    line: Option<DelayLine>,
+    handles: Option<Handles>,
+    chat_mode: SeatChat,
+    seats: Vec<SeatState>,
+}
+
+impl Match {
+    fn assemble(parts: MatchParts) -> Self {
         let pool_owner = next_pool_owner();
         let empty_cast = |team| WorkshopCastabilityView {
             tick: 0,
@@ -401,31 +440,31 @@ impl Clone for Match {
             units: Vec::new(),
         };
         Self {
-            world: self.world.clone(),
-            host_tick: self.host_tick,
-            horn_tick: self.horn_tick,
-            draft: self.draft.clone(),
-            pending_setup: self.pending_setup.clone(),
-            pause: self.pause.clone(),
-            disconnect_grace_ticks: self.disconnect_grace_ticks,
-            leaves: self.leaves.clone(),
-            cancelled: self.cancelled,
-            forfeit_winner: self.forfeit_winner,
-            info: self.info.clone(),
-            projection_key: self.projection_key,
+            world: parts.world,
+            host_tick: 0,
+            horn_tick: parts.horn_tick,
+            draft: parts.draft,
+            pending_setup: parts.pending_setup,
+            pause: MatchPause::default(),
+            disconnect_grace_ticks: parts.disconnect_grace_ticks,
+            leaves: Vec::new(),
+            cancelled: false,
+            forfeit_winner: None,
+            info: parts.info,
+            projection_key: parts.projection_key,
             pool_owner,
-            line: self.line.clone(),
-            handles: self.handles.clone(),
-            chat_mode: self.chat_mode,
-            chat_rates: self.chat_rates.clone(),
-            seats: self.seats.clone(),
-            released: self.released.clone(),
-            recorded_cmds: self.recorded_cmds.clone(),
-            recorded_slot_orders: self.recorded_slot_orders.clone(),
-            events: self.events.clone(),
-            refused: self.refused.clone(),
-            heard: self.heard.clone(),
-            pending_heard: self.pending_heard.clone(),
+            line: parts.line,
+            handles: parts.handles,
+            chat_mode: parts.chat_mode,
+            chat_rates: SeatRates::default(),
+            seats: parts.seats,
+            released: Vec::new(),
+            recorded_cmds: Vec::new(),
+            recorded_slot_orders: Vec::new(),
+            events: Vec::new(),
+            refused: Vec::new(),
+            heard: Vec::new(),
+            pending_heard: Vec::new(),
             projection: ProjectScratch::default(),
             side_events_scratch: SideEventsScratch::default(),
             spectator: SpectatorRecord::default(),
@@ -441,9 +480,7 @@ impl Clone for Match {
             castability_ticks: [None, None],
         }
     }
-}
 
-impl Match {
     /// Construct a new match at host tick 0 without panicking on invalid configuration.
     pub fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
         match &setup.draft {
@@ -507,7 +544,6 @@ impl Match {
         let info = base_cfg.info();
         let projection_key = base_cfg.projection_key();
         let horn_tick = base_cfg.effective_rules().pregame_ticks;
-        let pool_owner = next_pool_owner();
         let seats = draft
             .seats()
             .iter()
@@ -521,54 +557,22 @@ impl Match {
                 abandoned: false,
             })
             .collect();
-        let empty_cast = |team| WorkshopCastabilityView {
-            tick: 0,
-            team,
-            units: Vec::new(),
-        };
-        Ok(Self {
+        Ok(Self::assemble(MatchParts {
             world: None,
-            host_tick: 0,
             horn_tick,
             draft: Some(Box::new(draft)),
             pending_setup: Some(Box::new(PendingWorld {
                 base_cfg,
                 delays: setup.delays.clone(),
             })),
-            pause: MatchPause::default(),
             disconnect_grace_ticks: setup.disconnect_grace_ticks,
-            leaves: Vec::new(),
-            cancelled: false,
-            forfeit_winner: None,
             info,
             projection_key,
-            pool_owner,
             line: None,
             handles: None,
             chat_mode: setup.chat,
-            chat_rates: SeatRates::default(),
             seats,
-            released: Vec::new(),
-            recorded_cmds: Vec::new(),
-            recorded_slot_orders: Vec::new(),
-            events: Vec::new(),
-            refused: Vec::new(),
-            heard: Vec::new(),
-            pending_heard: Vec::new(),
-            projection: ProjectScratch::default(),
-            side_events_scratch: SideEventsScratch::default(),
-            spectator: SpectatorRecord::default(),
-            spectator_tick: None,
-            sides: [
-                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Radiant)),
-                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Dire)),
-            ],
-            spare_sides: [None, None],
-            side_ticks: [None, None],
-            raw_castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
-            castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
-            castability_ticks: [None, None],
-        })
+        }))
     }
 
     /// Construct a match directly from a [`MatchConfig`] without panicking on invalid configuration.
@@ -619,7 +623,6 @@ impl Match {
         let info = cfg.info();
         let projection_key = handles.key();
         let horn_tick = world.schedule().horn;
-        let pool_owner = next_pool_owner();
         let seats = cfg
             .picks
             .iter()
@@ -633,51 +636,19 @@ impl Match {
                 abandoned: false,
             })
             .collect();
-        let empty_cast = |team| WorkshopCastabilityView {
-            tick: 0,
-            team,
-            units: Vec::new(),
-        };
-        Ok(Self {
+        Ok(Self::assemble(MatchParts {
             world: Some(Box::new(world)),
-            host_tick: 0,
             horn_tick,
             draft: None,
             pending_setup: None,
-            pause: MatchPause::default(),
             disconnect_grace_ticks,
-            leaves: Vec::new(),
-            cancelled: false,
-            forfeit_winner: None,
             info,
             projection_key,
-            pool_owner,
             line: Some(line),
             handles: Some(handles),
             chat_mode,
-            chat_rates: SeatRates::default(),
             seats,
-            released: Vec::new(),
-            recorded_cmds: Vec::new(),
-            recorded_slot_orders: Vec::new(),
-            events: Vec::new(),
-            refused: Vec::new(),
-            heard: Vec::new(),
-            pending_heard: Vec::new(),
-            projection: ProjectScratch::default(),
-            side_events_scratch: SideEventsScratch::default(),
-            spectator: SpectatorRecord::default(),
-            spectator_tick: None,
-            sides: [
-                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Radiant)),
-                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Dire)),
-            ],
-            spare_sides: [None, None],
-            side_ticks: [None, None],
-            raw_castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
-            castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
-            castability_ticks: [None, None],
-        })
+        }))
     }
 
     fn spawn_from_draft(&mut self, done: DraftComplete) {
@@ -693,12 +664,17 @@ impl Match {
                 cfg.starting_gold_lost.push((slot, lost));
             }
         }
-        let world = match done.kits {
+        let mut world = match done.kits {
             Some(kits) => World::new_ability_draft(&cfg, &kits)
                 .expect("validated ability draft must produce a valid world"),
             None => World::try_for_match(&cfg, cfg.rng())
                 .expect("validated draft must produce a valid world"),
         };
+        for seat in &self.seats {
+            if seat.abandoned {
+                world.abandon_seat(seat.slot);
+            }
+        }
         let line = DelayLine::new(&cfg, &pending.delays)
             .expect("validated delays must produce a valid delay line");
         let mut handles = Handles::new(&cfg, &world);
@@ -770,19 +746,23 @@ impl Match {
         self.forfeit_winner.map(|(_, slot)| slot)
     }
 
+    fn team_all_abandoned(&self, team: Team) -> bool {
+        let mut held = self
+            .seats
+            .iter()
+            .filter(|seat| seat.seated_at_start && seat.team == team)
+            .peekable();
+        held.peek().is_some() && held.all(|seat| seat.abandoned)
+    }
+
     /// Pending team forfeit `(winner, first_leaver_slot)` if every seated-at-start slot on
     /// exactly one side has abandoned, even before the closing simulation tick finishes.
     pub fn pending_forfeit(&self) -> Option<(Team, SlotId)> {
         self.world.as_ref()?;
-        let team_gone = |team: Team| {
-            let mut held = self
-                .seats
-                .iter()
-                .filter(|seat| seat.seated_at_start && seat.team == team)
-                .peekable();
-            held.peek().is_some() && held.all(|seat| seat.abandoned)
-        };
-        let (loser, winner) = match (team_gone(Team::Radiant), team_gone(Team::Dire)) {
+        let (loser, winner) = match (
+            self.team_all_abandoned(Team::Radiant),
+            self.team_all_abandoned(Team::Dire),
+        ) {
             (true, false) => (Team::Radiant, Team::Dire),
             (false, true) => (Team::Dire, Team::Radiant),
             _ => return None,
@@ -814,6 +794,12 @@ impl Match {
         }
     }
 
+    /// Clears the unpause lock on an active debug pause (`LocalMatch` debug-pause parity).
+    pub(crate) fn clear_pause_lock(&mut self) {
+        self.pause.clear_unpause_lock(u64::from(self.host_tick));
+        self.sync_pause_view();
+    }
+
     /// Remaining host ticks until an active resume countdown completes, if resuming.
     pub fn pause_ticks_until_resume(&self) -> Option<u32> {
         self.pause.ticks_until_resume(u64::from(self.host_tick))
@@ -825,13 +811,6 @@ impl Match {
             return world.seat(seat).map(|s| (s.team, s.hero));
         }
         self.draft.as_ref().and_then(|draft| draft.seat_hero(seat))
-    }
-
-    /// Cancel any delayed orders queued for `seat` (e.g. immediately upon `LeaveGame`).
-    pub fn cancel_seat_orders(&mut self, seat: SlotId) {
-        if let Some(line) = self.line.as_mut() {
-            line.cancel_slot(seat);
-        }
     }
 
     /// Orders released on the most recent [`Self::step`].
@@ -1010,21 +989,10 @@ impl Match {
         self.world.as_deref().and_then(|world| world.pause)
     }
 
-    /// Take and clear any pending `Order::DebugPause` request from the last tick.
-    pub fn take_debug_pause_request(&mut self) -> Option<SlotId> {
-        self.world
-            .as_deref_mut()
-            .and_then(|world| world.debug_pause_request.take())
-    }
-
     fn team_disconnected(&self, team: Team) -> bool {
-        self.seats.iter().any(|seat| {
-            seat.team == team
-                && !seat.dummy
-                && seat.seated_at_start
-                && seat.disconnected
-                && !seat.abandoned
-        })
+        self.seats
+            .iter()
+            .any(|seat| seat.team == team && !seat.dummy && seat.disconnected && !seat.abandoned)
     }
 
     fn teams_disconnected(&self) -> [bool; 2] {
@@ -1061,6 +1029,12 @@ impl Match {
             slot,
             tick: leave_tick,
         });
+        if self.world.is_none() {
+            self.cancelled = true;
+            self.draft = None;
+            self.pending_setup = None;
+            return;
+        }
         if let Some(line) = self.line.as_mut() {
             line.cancel_slot(slot);
         }
@@ -1073,7 +1047,14 @@ impl Match {
     }
 
     fn update_forfeit(&mut self) {
-        self.forfeit_winner = self.pending_forfeit();
+        if let Some(winner) = self.pending_forfeit() {
+            self.forfeit_winner = Some(winner);
+        } else if self.world.is_some()
+            && self.team_all_abandoned(Team::Radiant)
+            && self.team_all_abandoned(Team::Dire)
+        {
+            self.cancelled = true;
+        }
     }
 
     /// Submit a player/bot command without connection identity.
@@ -1110,73 +1091,89 @@ impl Match {
             .is_some_and(|s| s.abandoned);
         match cmd {
             MatchCommand::Draft(action) => {
+                if abandoned {
+                    return Err(SubmitError::Draft(DraftSubmitError::NotApplicable));
+                }
                 let Some(draft) = self.draft.as_deref_mut() else {
                     return Err(SubmitError::Draft(DraftSubmitError::NotInDraft));
                 };
                 draft.submit(seat, action).map_err(SubmitError::Draft)
             }
             MatchCommand::Match(action) => self.submit_match_action(seat, team, abandoned, action),
-            MatchCommand::Unit { unit, order, queue } => {
-                let (Some(world), Some(line), Some(handles)) = (
-                    self.world.as_deref(),
-                    self.line.as_mut(),
-                    self.handles.as_ref(),
-                ) else {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                };
-                if abandoned || self.pause.is_active() || world.pause.is_some() {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                let (unit, order) = handles.heard(team, unit, order);
-                let command = Command {
-                    slot: seat,
-                    unit,
-                    order,
-                    queue,
-                    seq,
-                };
-                line.give_from(world, command, seen.map(Tick::index), connection)
-                    .map_err(SubmitError::Order)
-            }
-            MatchCommand::Cheat { unit, cheat } => {
-                let (Some(world), Some(line), Some(handles)) = (
-                    self.world.as_deref(),
-                    self.line.as_mut(),
-                    self.handles.as_ref(),
-                ) else {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                };
-                if abandoned || self.pause.is_active() || world.pause.is_some() {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                let (unit, order) = handles.heard(team, unit, Order::Cheat { cheat });
-                let command = Command {
-                    slot: seat,
-                    unit,
-                    order,
-                    queue: false,
-                    seq,
-                };
-                line.give_from(world, command, seen.map(Tick::index), connection)
-                    .map_err(SubmitError::Order)
-            }
-            MatchCommand::Say(line) => {
-                let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_ref())
-                else {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                };
-                let (canonical, _replay) = self
-                    .chat_rates
-                    .tactical(self.chat_mode, seat, team, world, handles, &line)
-                    .map_err(SubmitError::Chat)?;
-                self.pending_heard.push(Heard {
-                    tick: Some(world.tick),
-                    from: Speaker::Seat(seat),
-                    line: canonical,
-                });
-                Ok(())
-            }
+            MatchCommand::Unit { unit, order, queue } => self.submit_unit_order(
+                seat,
+                team,
+                abandoned,
+                (seq, unit, order, queue),
+                seen,
+                connection,
+            ),
+            MatchCommand::Cheat { unit, cheat } => self.submit_unit_order(
+                seat,
+                team,
+                abandoned,
+                (seq, unit, Order::Cheat { cheat }, false),
+                seen,
+                connection,
+            ),
+            MatchCommand::Say(line) => self.submit_say(seat, team, abandoned, &line),
         }
+    }
+
+    fn submit_unit_order(
+        &mut self,
+        seat: SlotId,
+        team: Team,
+        abandoned: bool,
+        (seq, unit, order, queue): (u32, Option<EntityId>, Order, bool),
+        seen: Option<Tick>,
+        connection: Option<PlayerId>,
+    ) -> Result<(), SubmitError> {
+        let (Some(world), Some(line), Some(handles)) = (
+            self.world.as_deref(),
+            self.line.as_mut(),
+            self.handles.as_ref(),
+        ) else {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        };
+        if abandoned || self.pause.is_active() || world.pause.is_some() {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        let (unit, order) = handles.heard(team, unit, order);
+        let command = Command {
+            slot: seat,
+            unit,
+            order,
+            queue,
+            seq,
+        };
+        line.give_from(world, command, seen.map(Tick::index), connection)
+            .map_err(SubmitError::Order)
+    }
+
+    fn submit_say(
+        &mut self,
+        seat: SlotId,
+        team: Team,
+        abandoned: bool,
+        line: &Line,
+    ) -> Result<(), SubmitError> {
+        if abandoned {
+            return Err(SubmitError::Chat(SayRefusal::NotAllowed));
+        }
+        let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_ref()) else {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        };
+        let (canonical, _replay) = self
+            .chat_rates
+            .tactical(self.chat_mode, seat, team, world, handles, line)
+            .map_err(SubmitError::Chat)?;
+        self.pending_heard.push(Heard {
+            tick: Some(world.tick),
+            from: Speaker::Seat(seat),
+            line: canonical,
+        });
+        Ok(())
     }
 
     fn submit_match_action(
@@ -1188,76 +1185,79 @@ impl Match {
     ) -> Result<(), SubmitError> {
         match action {
             MatchAction::Leave => {
-                if self.world.is_none() {
-                    self.cancelled = true;
-                    self.draft = None;
-                    self.pending_setup = None;
-                    if !self.leaves.iter().any(|left| left.slot == seat) {
-                        self.leaves.push(MatchLeave {
-                            slot: seat,
-                            tick: 0,
-                        });
-                    }
-                    return Ok(());
-                }
                 self.abandon_seat(seat);
                 Ok(())
             }
-            MatchAction::Pause => {
-                if abandoned {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                let Some(world) = self.world.as_deref() else {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                };
-                let any_dc =
-                    self.team_disconnected(Team::Radiant) || self.team_disconnected(Team::Dire);
-                let early_banned = !any_dc
-                    && world.clock() < world.schedule().horn.saturating_add(EARLY_PAUSE_BAN_TICKS);
-                let sim_tick = world.tick;
-                let host_tick = u64::from(self.host_tick);
-                if !self
-                    .pause
-                    .start(seat, team, sim_tick, early_banned, host_tick)
-                {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                if self.team_disconnected(team) {
-                    self.pause.observe_disconnect(host_tick);
-                }
-                self.sync_pause_view();
-                Ok(())
-            }
-            MatchAction::Unpause => {
-                if abandoned || self.world.is_none() {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                let Some(active_team) = self.pause.active_team() else {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                };
-                let host_tick = u64::from(self.host_tick);
-                let disconnected = self.team_disconnected(active_team);
-                if !self.pause.request_resume(team, disconnected, host_tick) {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                self.sync_pause_view();
-                Ok(())
-            }
-            MatchAction::DebugPause => {
-                if abandoned || self.world.is_none() {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                let host_tick = u64::from(self.host_tick);
-                if !self.pause.start_debug(seat, team, host_tick) {
-                    return Err(SubmitError::Order(RejectReason::NotReady));
-                }
-                if self.team_disconnected(team) {
-                    self.pause.observe_disconnect(host_tick);
-                }
-                self.sync_pause_view();
-                Ok(())
-            }
+            MatchAction::Pause => self.start_pause(seat, team, abandoned),
+            MatchAction::Unpause => self.request_unpause(team, abandoned),
+            MatchAction::DebugPause => self.start_debug_pause(seat, team, abandoned),
         }
+    }
+
+    fn start_pause(
+        &mut self,
+        seat: SlotId,
+        team: Team,
+        abandoned: bool,
+    ) -> Result<(), SubmitError> {
+        if abandoned {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        let Some(world) = self.world.as_deref() else {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        };
+        let any_dc = self.team_disconnected(Team::Radiant) || self.team_disconnected(Team::Dire);
+        let early_banned =
+            !any_dc && world.clock() < world.schedule().horn.saturating_add(EARLY_PAUSE_BAN_TICKS);
+        let sim_tick = world.tick;
+        let host_tick = u64::from(self.host_tick);
+        if !self
+            .pause
+            .start(seat, team, sim_tick, early_banned, host_tick)
+        {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        if self.team_disconnected(team) {
+            self.pause.observe_disconnect(host_tick);
+        }
+        self.sync_pause_view();
+        Ok(())
+    }
+
+    fn request_unpause(&mut self, team: Team, abandoned: bool) -> Result<(), SubmitError> {
+        if abandoned || self.world.is_none() {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        let Some(active_team) = self.pause.active_team() else {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        };
+        let host_tick = u64::from(self.host_tick);
+        let disconnected = self.team_disconnected(active_team);
+        if !self.pause.request_resume(team, disconnected, host_tick) {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        self.sync_pause_view();
+        Ok(())
+    }
+
+    fn start_debug_pause(
+        &mut self,
+        seat: SlotId,
+        team: Team,
+        abandoned: bool,
+    ) -> Result<(), SubmitError> {
+        if abandoned || self.world.is_none() {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        let host_tick = u64::from(self.host_tick);
+        if !self.pause.start_debug(seat, team, host_tick) {
+            return Err(SubmitError::Order(RejectReason::NotReady));
+        }
+        if self.team_disconnected(team) {
+            self.pause.observe_disconnect(host_tick);
+        }
+        self.sync_pause_view();
+        Ok(())
     }
 
     /// Admit a tactical ping line using the match's chat budget, returning `(team_line, replay_line)`.
@@ -1312,116 +1312,23 @@ impl Match {
     }
 
     /// Advance the match by one host tick, reusing internal step and projection buffers
-    /// (zero steady-state heap allocations in non-projectile ticks; bounded `ProjectileLaunched`
-    /// event boxing remains until the wire/event layout cleanup).
+    /// (zero steady-state heap allocations in Draft, Strategy, Paused, and non-projectile Playing ticks).
     pub fn step(&mut self) -> StepReport<'_> {
         self.refused.clear();
         self.heard.clear();
         if !self.pending_heard.is_empty() {
             self.heard.append(&mut self.pending_heard);
         }
-        if self.is_over() {
-            return StepReport {
-                tick: self.tick(),
-                game: self.game_tick(),
-                rejected: &self.refused,
-                heard: &self.heard,
-                outcome: self.outcome(),
-            };
-        }
-        self.host_tick = self.host_tick.saturating_add(1);
-        if self.draft.is_some() {
-            self.recorded_cmds.clear();
-            self.recorded_slot_orders.clear();
-            self.events.clear();
-            let finished = self.draft.as_deref_mut().and_then(ActiveDraft::step);
-            if let Some(done) = finished {
-                self.spawn_from_draft(done);
-            }
-            return StepReport {
-                tick: self.tick(),
-                game: self.game_tick(),
-                rejected: &self.refused,
-                heard: &self.heard,
-                outcome: self.outcome(),
-            };
-        }
-        if self.pause.is_active() {
-            self.recorded_cmds.clear();
-            self.recorded_slot_orders.clear();
-            self.events.clear();
-            let team_dc = self.teams_disconnected();
-            let next_view = self.pause.advance(team_dc, u64::from(self.host_tick));
-            if let Some(world) = self.world.as_deref_mut()
-                && world.pause != next_view
-            {
-                world.pause = next_view;
-                self.spectator_tick = None;
-                self.side_ticks = [None, None];
-            }
-            if !self.leaves.is_empty() {
-                self.update_forfeit();
-            }
-            return StepReport {
-                tick: self.tick(),
-                game: self.game_tick(),
-                rejected: &self.refused,
-                heard: &self.heard,
-                outcome: self.outcome(),
-            };
-        }
-        if let (Some(world), Some(line), Some(handles)) = (
-            self.world.as_deref_mut(),
-            self.line.as_mut(),
-            self.handles.as_mut(),
-        ) {
-            line.advance_into(
-                world,
-                &mut self.refused,
-                &mut self.released,
-                &mut self.recorded_cmds,
-                &mut self.events,
-            );
-            let debug_pause = world.debug_pause_request.take();
-            self.recorded_slot_orders.clear();
-            self.recorded_slot_orders
-                .extend(self.recorded_cmds.iter().map(Command::told));
-            handles.learn_disguises(world);
-            self.spectator_tick = None;
-            self.side_ticks = [None, None];
-            self.castability_ticks = [None, None];
-
-            if let Some(slot) = debug_pause
-                && let Some(team) = self.seat_team(slot)
-            {
-                let host_tick = u64::from(self.host_tick);
-                self.pause.start_debug(slot, team, host_tick);
-                if self.team_disconnected(team) {
-                    self.pause.observe_disconnect(host_tick);
-                }
-                self.sync_pause_view();
-            }
-            if let Some(grace) = self.disconnect_grace_ticks {
-                let mut timed_out = [SlotId(0); MAX_SEATS];
-                let mut count = 0usize;
-                for seat in &mut self.seats {
-                    if seat.disconnected && !seat.abandoned && !seat.dummy && seat.seated_at_start {
-                        seat.disconnected_ticks = seat.disconnected_ticks.saturating_add(1);
-                        if seat.disconnected_ticks >= grace && count < MAX_SEATS {
-                            timed_out[count] = seat.slot;
-                            count += 1;
-                        }
-                    }
-                }
-                for &slot in &timed_out[..count] {
-                    self.abandon_seat(slot);
-                }
-            }
-            if !self.leaves.is_empty() {
-                self.update_forfeit();
+        if !self.is_over() {
+            self.host_tick = self.host_tick.saturating_add(1);
+            if self.draft.is_some() {
+                self.step_draft();
+            } else if self.pause.is_active() {
+                self.step_paused();
+            } else {
+                self.step_world();
             }
         }
-
         let outcome = self.outcome();
         StepReport {
             tick: self.tick(),
@@ -1429,6 +1336,89 @@ impl Match {
             rejected: &self.refused,
             heard: &self.heard,
             outcome,
+        }
+    }
+
+    fn step_draft(&mut self) {
+        self.recorded_cmds.clear();
+        self.recorded_slot_orders.clear();
+        self.events.clear();
+        let finished = self.draft.as_deref_mut().and_then(ActiveDraft::step);
+        if let Some(done) = finished {
+            self.spawn_from_draft(done);
+        }
+    }
+
+    fn step_paused(&mut self) {
+        self.recorded_cmds.clear();
+        self.recorded_slot_orders.clear();
+        self.events.clear();
+        let team_dc = self.teams_disconnected();
+        let next_view = self.pause.advance(team_dc, u64::from(self.host_tick));
+        if let Some(world) = self.world.as_deref_mut()
+            && world.pause != next_view
+        {
+            world.pause = next_view;
+            self.spectator_tick = None;
+            self.side_ticks = [None, None];
+        }
+        if !self.leaves.is_empty() {
+            self.update_forfeit();
+        }
+    }
+
+    fn step_world(&mut self) {
+        let (Some(world), Some(line), Some(handles)) = (
+            self.world.as_deref_mut(),
+            self.line.as_mut(),
+            self.handles.as_mut(),
+        ) else {
+            return;
+        };
+        line.advance_into(
+            world,
+            &mut self.refused,
+            &mut self.released,
+            &mut self.recorded_cmds,
+            &mut self.events,
+        );
+        let debug_pause = world.debug_pause_request.take();
+        self.recorded_slot_orders.clear();
+        self.recorded_slot_orders
+            .extend(self.recorded_cmds.iter().map(Command::told));
+        handles.learn_disguises(world);
+        self.spectator_tick = None;
+        self.side_ticks = [None, None];
+        self.castability_ticks = [None, None];
+
+        if let Some(slot) = debug_pause
+            && let Some(team) = self.seat_team(slot)
+        {
+            let _started = self.start_debug_pause(slot, team, false);
+        }
+        self.advance_disconnect_grace();
+        if !self.leaves.is_empty() {
+            self.update_forfeit();
+        }
+    }
+
+    fn advance_disconnect_grace(&mut self) {
+        let Some(grace) = self.disconnect_grace_ticks else {
+            return;
+        };
+        let mut timed_out = [SlotId(0); MAX_SEATS];
+        let mut count = 0usize;
+        for seat in &mut self.seats {
+            if seat.disconnected && !seat.abandoned && !seat.dummy {
+                seat.disconnected_ticks = seat.disconnected_ticks.saturating_add(1);
+                if seat.disconnected_ticks >= grace && count < MAX_SEATS {
+                    timed_out[count] = seat.slot;
+                    count += 1;
+                }
+            }
+        }
+        for &slot in &timed_out[..count] {
+            self.abandon_seat(slot);
         }
     }
 
