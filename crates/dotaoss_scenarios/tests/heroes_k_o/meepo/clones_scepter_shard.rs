@@ -5,7 +5,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
-use super::{MEEPO_CLONE_KEY, fx};
+use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
 
 #[test]
 fn meepo_divided_we_stand_clones_apportionment_shared_cd_and_moon_shard() {
@@ -410,4 +410,42 @@ fn meepo_shard_fling_rank_sweep_hold_travel_damage_share_slow_dispel_bkb_kaya_an
         "R4 Fling + Kaya vs BKB: 250 * 0.30952 = 77.4",
         76..=79,
     ));
+}
+
+#[test]
+fn meepo_divided_we_stand_r1_halves_item_damage_and_mana_but_not_armor_or_speed() {
+    // Divided We Stand R1 `dps_penalty_pct` = 50: flat item damage and mana reach each Meepo at half value
+    // (item HP and attributes are covered above), while item armor and movement speed arrive in full.
+    // L4 Meepo + 1 clone on dirt (Geomancy, 2 bodies = +4% MS): mana 351, armor 3 + 23/6, damage 56.5.
+    let (mut s, [meepo, _foe]) = meepo_vs(4, &[(Ab::DIVIDED_WE_STAND, 1)], HeroId::SVEN, 900);
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(clone).at(arena_east(-200)).hold();
+    s.advance(300.ms());
+    s.observe(meepo).max_mana.assert_eq(351);
+
+    // Broadsword +15 damage -> +7.5 on each body (56.5 -> 64 average).
+    s.hero(meepo).item("item_broadsword");
+    s.advance(100.ms());
+    s.observe(meepo).attack_damage.assert_eq(64);
+    s.observe(clone).attack_damage.assert_eq(64);
+
+    // Energy Booster +250 mana -> +125.
+    s.hero(meepo).item("item_energy_booster");
+    s.advance(100.ms());
+    s.observe(meepo).max_mana.assert_eq(476);
+
+    // Chainmail +4 armor is not penalized: 3 + 23/6 + 4 = 65/6.
+    s.hero(meepo).item("item_chainmail");
+    s.advance(100.ms());
+    s.observe(meepo)
+        .armor
+        .assert_ratio(65, 6, "L4 Meepo armor 3 + 23/6 + 4 Chainmail");
+    s.observe(clone)
+        .armor
+        .assert_ratio(65, 6, "Clone armor 3 + 23/6 + 4 Chainmail");
+
+    // Boots +45 MS is not penalized: (305 + 45) * 1.04 (Geomancy, 2 bodies on dirt) = 364.
+    s.hero(meepo).item("item_boots");
+    s.advance(100.ms());
+    s.observe(meepo).move_speed.assert_eq(fx(364));
 }

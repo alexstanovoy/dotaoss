@@ -383,10 +383,12 @@ fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
     // Ransack (E): Pure health steal 7/10/13/16 (+6 L20L `TalentSlot(4)` = 22) vs heroes,
     // 60% vs creeps (4.2/6/7.8/9.6; 13.2 with L20L), pierces BKB, heals ALL living Meepo bodies,
     // disabled by Break (Nyx Vendetta).
+    // No auto-attacks: an idle Meepo next to Sven would land extra Ransack heals at random phases.
     let (mut s, [meepo, foe, nyx]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO)
             .level(20)
-            .skills(&[(Ab::RANSACK, 1), (Ab::DIVIDED_WE_STAND, 2)]),
+            .skills(&[(Ab::RANSACK, 1), (Ab::DIVIDED_WE_STAND, 2)])
+            .no_auto_attack(),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(110)
@@ -421,7 +423,9 @@ fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
     }
 
     // L20L (`TalentSlot(4)` +6 -> 22 Pure) + heals ALL living Meepo bodies (main + both distant clones)!
+    // Wait out the attack cooldown first, so the window from `set_hp` to the hit is one attack point.
     s.hero(meepo).talent(TalentSlot(4));
+    s.advance(2.s());
     s.set_hp(meepo, 600);
     s.set_hp(c0, 600);
     s.set_hp(c1, 600);
@@ -431,19 +435,12 @@ fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
     s.observe_damage_since(m_l20, foe)
         .by_ability(Ab::RANSACK)
         .assert_eq(22);
-    // Meepo L20 regen ~6.8/s -> over ~0.35s attack point (~2.4 HP) + 22 Ransack heal -> 623..629!
-    s.observe(meepo).hp.assert_in(Interval::data(
-        "Main Meepo healed +22 by Ransack",
-        622..=630,
-    ));
-    s.observe(c0).hp.assert_in(Interval::data(
-        "Distant clone 0 healed +22 by Ransack",
-        622..=630,
-    ));
-    s.observe(c1).hp.assert_in(Interval::data(
-        "Distant clone 1 healed +22 by Ransack",
-        622..=630,
-    ));
+    // 600 + 22 Ransack heal + 2..4 L20 regen (6.35/s) until the hit: live Dota 7029 reads 626 on
+    // all three bodies; dotaoss reads 625/624/624 because each `set_hp` costs it one regen tick.
+    let healed = || Interval::data("Every Meepo body healed +22 by one Ransack hit", 624..=626);
+    s.observe(meepo).hp.assert_in(healed());
+    s.observe(c0).hp.assert_in(healed());
+    s.observe(c1).hp.assert_in(healed());
 
     // 60% against creeps: L20L 22 * 0.60 = 13.2 -> 13!
     let creep = s.spawn_demo_melee_creep(meepo, Team::Dire, arena_offset(0, -110));
