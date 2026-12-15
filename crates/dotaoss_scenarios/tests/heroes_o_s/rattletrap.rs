@@ -844,3 +844,34 @@ fn rattletrap_shard_jetpack_toggle_cooldown_and_modifier_removal() {
     s.observe(cw).disarmed.assert_true();
     s.observe(cw).move_speed.assert_eq(fixed!(372));
 }
+
+// =============================================================================
+// 7. Meta-review probes
+// =============================================================================
+
+/// Hookshot latches onto the first unit in its path (`latch_radius = 125`): an enemy lane creep
+/// standing between Clockwerk and Lina catches the hook and takes the R3 hit (1.6s stun, 275
+/// magical raised by L18 Armor Power: armor `1 + (13 + 2.3 * 17) / 6 = 9.683`, `275 * (1 + 0.558% *
+/// 9.683) = 290`), so Lina 450u beyond it is neither stunned nor damaged. Where Clockwerk stops next
+/// to the creep is not asserted: live Dota stops 68u from it, `dotaoss` 50u (no derivable value).
+#[test]
+fn rattletrap_hookshot_latches_first_creep_in_path() {
+    let (mut s, [cw, foe]) = duel(
+        me().level(18).skills(&[(Ab::HOOKSHOT, 3)]),
+        lina_at(900).items(["item_heart", "item_heart"]),
+    );
+    let creep = s.spawn_demo_melee_creep(foe, dotaoss_proto::Team::Dire, arena_east(450));
+    s.advance(100.ms());
+    s.unit(creep).hold();
+    let mark = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(900))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(creep).stunned.assert_true();
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_eq(290);
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(mark, foe).assert_eq(0);
+}
