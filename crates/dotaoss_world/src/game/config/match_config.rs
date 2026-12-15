@@ -60,7 +60,7 @@ impl core::fmt::Display for MatchConfigError {
                 write!(f, "spawn modifier {at} is refused: {error}")
             }
             MatchConfigError::UnsupportedMap { map } => match dotaoss_core::validate_map_id(*map) {
-                Err(message) => f.write_str(&message),
+                Err(error) => write!(f, "{error}"),
                 Ok(def) => write!(f, "unexpected map {} ({})", map.0, def.name),
             },
             MatchConfigError::WaveLanes { refused, map } => {

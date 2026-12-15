@@ -12,6 +12,7 @@ categories.workspace = true
 
 [dependencies]
 dotaoss_proto = { workspace = true }
+thiserror.workspace = true
 unicode-segmentation = "1.13.3"
 
 [build-dependencies]

@@ -577,7 +577,7 @@ impl fmt::Display for SessionError {
                 item.0
             ),
             Self::UnsupportedMap(map) => match dotaoss_core::validate_map_id(*map) {
-                Err(message) => f.write_str(&message),
+                Err(error) => write!(f, "{error}"),
                 Ok(def) => write!(f, "unexpected map id {} ({})", map.0, def.name),
             },
         }

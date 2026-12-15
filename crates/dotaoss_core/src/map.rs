@@ -549,38 +549,86 @@ fn supported_map_names() -> String {
         .join(" or ")
 }
 
+/// Error returned by [`validate_map_id`] when a wire [`MapId`] is retired or unsupported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum MapIdError {
+    /// A retired legacy map id that was replaced by a map plus a rule preset.
+    #[error(
+        "map id {id} is retired; use map '{replacement_map}' (id {replacement_id}) with --rules {rules_preset}"
+    )]
+    Retired {
+        id: u16,
+        replacement_map: &'static str,
+        replacement_id: u16,
+        rules_preset: &'static str,
+    },
+    /// Any other unrecognized wire map id.
+    #[error("unsupported map id {id}; expected {}", supported_map_ids())]
+    Unsupported { id: u16 },
+}
+
+/// Error returned by [`parse_map_name`] when a CLI map name is retired or unsupported.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum MapNameError {
+    /// A retired legacy map or mode name that was replaced by `--map` plus `--rules`.
+    #[error(
+        "unsupported map '{input}'; expected {} (use --map {replacement_map} --rules {rules_preset})",
+        supported_map_names()
+    )]
+    Retired {
+        input: String,
+        replacement_map: &'static str,
+        rules_preset: &'static str,
+    },
+    /// Any other unrecognized map name.
+    #[error("unsupported map '{input}'; expected {}", supported_map_names())]
+    Unsupported { input: String },
+}
+
 /// Validates a wire [`MapId`], rejecting retired legacy ids (`2`, `3`) and unknown ids
-/// with a clear message naming the supported maps and rule presets.
-pub fn validate_map_id(id: MapId) -> Result<&'static MapDef, String> {
+/// with a clear error naming the supported maps and rule presets.
+pub fn validate_map_id(id: MapId) -> Result<&'static MapDef, MapIdError> {
     if let Some(map) = map_by_id(id) {
         return Ok(map);
     }
     match id.0 {
-        2 => Err("map id 2 is retired; use map 'dota' (id 0) with --rules solo_mid".to_owned()),
-        3 => Err("map id 3 is retired; use map 'demo' (id 1) with --rules hero_demo".to_owned()),
-        other => Err(format!(
-            "unsupported map id {other}; expected {}",
-            supported_map_ids()
-        )),
+        2 => Err(MapIdError::Retired {
+            id: 2,
+            replacement_map: "dota",
+            replacement_id: 0,
+            rules_preset: "solo_mid",
+        }),
+        3 => Err(MapIdError::Retired {
+            id: 3,
+            replacement_map: "demo",
+            replacement_id: 1,
+            rules_preset: "hero_demo",
+        }),
+        other => Err(MapIdError::Unsupported { id: other }),
     }
 }
 
 /// Parses a CLI map name (`dota` or `demo`), rejecting numeric ids and retired mode names
-/// with an error naming the supported values.
-pub fn parse_map_name(value: &str) -> Result<MapId, String> {
+/// with a typed error naming the supported values.
+pub fn parse_map_name(value: &str) -> Result<MapId, MapNameError> {
     let trimmed = value.trim();
     if let Some(entry) = MAP_TABLE.iter().find(|entry| entry.def.name == trimmed) {
         return Ok(entry.def.id);
     }
-    let supported = supported_map_names();
     match trimmed {
-        "2" | "solo_mid" | "solo-mid" => Err(format!(
-            "unsupported map '{trimmed}'; expected {supported} (use --map dota --rules solo_mid)"
-        )),
-        "3" | "hero_demo" | "hero-demo" => Err(format!(
-            "unsupported map '{trimmed}'; expected {supported} (use --map demo --rules hero_demo)"
-        )),
-        _ => Err(format!("unsupported map '{trimmed}'; expected {supported}")),
+        "2" | "solo_mid" | "solo-mid" => Err(MapNameError::Retired {
+            input: trimmed.to_owned(),
+            replacement_map: "dota",
+            rules_preset: "solo_mid",
+        }),
+        "3" | "hero_demo" | "hero-demo" => Err(MapNameError::Retired {
+            input: trimmed.to_owned(),
+            replacement_map: "demo",
+            rules_preset: "hero_demo",
+        }),
+        _ => Err(MapNameError::Unsupported {
+            input: trimmed.to_owned(),
+        }),
     }
 }
 
@@ -722,19 +770,89 @@ mod tests {
         assert!(default_rules(&MAPS[0]).base_blockers);
         assert!(!default_rules(&MAPS[1]).base_blockers);
 
-        for bad in ["0", "1", "2", "3", "4", "solo_mid", "hero_demo"] {
-            let err = parse_map_name(bad).expect_err("numeric and retired names must fail");
-            assert!(
-                err.contains("'dota'") && err.contains("'demo'"),
-                "{bad}: {err}"
+        for bad in ["0", "1", "4"] {
+            let err = parse_map_name(bad).expect_err("numeric and unknown names must fail");
+            assert_eq!(
+                err,
+                MapNameError::Unsupported {
+                    input: bad.to_owned()
+                }
+            );
+            assert_eq!(
+                err.to_string(),
+                format!("unsupported map '{bad}'; expected 'dota' or 'demo'")
             );
         }
-        assert!(validate_map_id(MapId(2)).unwrap_err().contains("retired"));
-        assert!(validate_map_id(MapId(3)).unwrap_err().contains("retired"));
-        assert!(
-            validate_map_id(MapId(99))
-                .unwrap_err()
-                .contains("0 ('dota') or 1 ('demo')")
+        for retired_mid in ["2", "solo_mid", "solo-mid"] {
+            let err = parse_map_name(retired_mid).expect_err("retired solo_mid name must fail");
+            assert_eq!(
+                err,
+                MapNameError::Retired {
+                    input: retired_mid.to_owned(),
+                    replacement_map: "dota",
+                    rules_preset: "solo_mid",
+                }
+            );
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "unsupported map '{retired_mid}'; expected 'dota' or 'demo' (use --map dota --rules solo_mid)"
+                )
+            );
+        }
+        for retired_demo in ["3", "hero_demo", "hero-demo"] {
+            let err = parse_map_name(retired_demo).expect_err("retired hero_demo name must fail");
+            assert_eq!(
+                err,
+                MapNameError::Retired {
+                    input: retired_demo.to_owned(),
+                    replacement_map: "demo",
+                    rules_preset: "hero_demo",
+                }
+            );
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "unsupported map '{retired_demo}'; expected 'dota' or 'demo' (use --map demo --rules hero_demo)"
+                )
+            );
+        }
+
+        let err2 = validate_map_id(MapId(2)).expect_err("retired map id 2 must fail");
+        assert_eq!(
+            err2,
+            MapIdError::Retired {
+                id: 2,
+                replacement_map: "dota",
+                replacement_id: 0,
+                rules_preset: "solo_mid",
+            }
+        );
+        assert_eq!(
+            err2.to_string(),
+            "map id 2 is retired; use map 'dota' (id 0) with --rules solo_mid"
+        );
+
+        let err3 = validate_map_id(MapId(3)).expect_err("retired map id 3 must fail");
+        assert_eq!(
+            err3,
+            MapIdError::Retired {
+                id: 3,
+                replacement_map: "demo",
+                replacement_id: 1,
+                rules_preset: "hero_demo",
+            }
+        );
+        assert_eq!(
+            err3.to_string(),
+            "map id 3 is retired; use map 'demo' (id 1) with --rules hero_demo"
+        );
+
+        let err99 = validate_map_id(MapId(99)).expect_err("unknown map id must fail");
+        assert_eq!(err99, MapIdError::Unsupported { id: 99 });
+        assert_eq!(
+            err99.to_string(),
+            "unsupported map id 99; expected 0 ('dota') or 1 ('demo')"
         );
     }
 }
