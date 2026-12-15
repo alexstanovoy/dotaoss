@@ -959,8 +959,9 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let facts = session.admission_facts().expect("facts");
     assert_eq!(admit(&facts, None, Order::Glyph, false), Verdict::Legal);
 
-    // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState),
-    // yet ReadySeat::issue does not refuse Unknown so the host can arbitrate.
+    // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState)
+    // in both ReadySeat::check and SeatCandidateTable::from_session, yet ReadySeat::issue does
+    // not refuse Unknown so the host can arbitrate.
     let mut sent = Vec::new();
     let seq1 = session
         .seated()
@@ -979,8 +980,31 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
             .check(&IssuedOrder::hero(Order::Glyph)),
         Ok(Verdict::Unknown(UnknownReason::QueueState))
     );
+    let table = crate::candidate_table::SeatCandidateTable::from_session(&session)
+        .expect("candidate table with pending glyph");
+    assert_eq!(
+        table.seat_actions().glyph,
+        Verdict::Unknown(UnknownReason::QueueState),
+        "SeatCandidateTable must observe PendingOrders via session.admission_facts()"
+    );
 
-    // Proven refusal (empty slot) is NEVER downgraded to QueueState by pending orders.
+    // Issue a conflicting same-body Buy while Glyph is pending, then prove a snapshot-Illegal
+    // same-body Use (empty slot) is NEVER downgraded to QueueState even by a conflicting pending
+    // order on the same body.
+    let seq_buy = session
+        .seated()
+        .expect("seated")
+        .issue(
+            IssuedOrder::hero(Order::Buy {
+                item: dotaoss_proto::ItemId::CIRCLET,
+            }),
+            Tick::new(1),
+            |o| {
+                sent.push(*o);
+                Ok::<_, ()>(())
+            },
+        )
+        .expect("issue buy");
     let empty_use = IssuedOrder::hero(Order::Use {
         slot: dotaoss_proto::ItemSlot(0),
         target: Target::None,
@@ -989,6 +1013,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         session.seated().expect("seated").check(&empty_use),
         Ok(Verdict::Illegal(RejectReason::EmptySlot))
     );
+    session.ingest_rejection(seq_buy, RejectReason::InventoryFull);
 
     // Server rejection removes seq 1 immediately and restores Legal.
     session.ingest_rejection(seq1, RejectReason::OnCooldown);
@@ -1001,7 +1026,8 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         Ok(Verdict::Legal)
     );
 
-    // Issue seq 2 and settle it via OrderSettlement on tick 2 -> pending clears.
+    // Proven refusal on the EXACT same conflicting order (Glyph on cooldown while Glyph is
+    // pending) must still return Illegal(OnCooldown), never QueueState.
     let seq2 = session
         .seated()
         .expect("seated")
@@ -1012,21 +1038,35 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         .expect("issue glyph 2");
     assert_eq!(session.pending_orders().len(), 1);
     session
+        .ingest_snapshot(make_view(2, 120, None), &mut ())
+        .expect("snap 2 cooldown");
+    session.ingest_events(2, &[], &mut ()).expect("events 2");
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::hero(Order::Glyph)),
+        Ok(Verdict::Illegal(RejectReason::OnCooldown)),
+        "conflicting pending Glyph must never mask snapshot OnCooldown refusal"
+    );
+
+    // Settle seq 2 via OrderSettlement on tick 3 -> pending clears.
+    session
         .ingest_snapshot(
             make_view(
-                2,
+                3,
                 0,
                 Some(OrderSettlement {
                     connection: Some(PlayerId(7)),
                     sequence: seq2,
                     seen: Some(1),
-                    tick: 2,
+                    tick: 3,
                 }),
             ),
             &mut (),
         )
-        .expect("snap 2");
-    session.ingest_events(2, &[], &mut ()).expect("events 2");
+        .expect("snap 3");
+    session.ingest_events(3, &[], &mut ()).expect("events 3");
     assert!(
         session.pending_orders().is_empty(),
         "settled order must be cleared from pending_orders"
@@ -1036,7 +1076,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let _seq3 = session
         .seated()
         .expect("seated")
-        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(2), |o| {
+        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(3), |o| {
             sent.push(*o);
             Ok::<_, ()>(())
         })

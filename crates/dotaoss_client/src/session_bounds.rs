@@ -27,7 +27,7 @@ pub const MAX_MESSAGES_WITHOUT_SNAPSHOT: usize = 4_096;
 /// A stash's slots.
 pub const STASH_ITEM_SLOTS: usize = rules::STASH_SLOTS;
 /// Number of own hero, stash, and courier item slots.
-pub const OWN_ITEM_SLOTS: usize = HERO_ITEM_SLOTS + STASH_ITEM_SLOTS + COURIER_ITEM_SLOTS;
+pub use dotaoss_core::OWN_ITEM_SLOTS;
 /// Maximum number of recent events retained.
 pub const MAX_RECENT_EVENTS: usize = 64;
 /// Largest accepted manual health or mana restoration report, in whole pool units.

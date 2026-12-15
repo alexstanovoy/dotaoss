@@ -7,7 +7,7 @@ use crate::{ClientSession, IssuedOrder};
 pub fn driven(session: &ClientSession) -> impl Iterator<Item = &UnitView> {
     session.admission_facts().into_iter().flat_map(|facts| {
         facts
-            .view
+            .view()
             .units
             .iter()
             .filter(move |unit| unit.hp > 0 && facts.controls(unit))

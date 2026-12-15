@@ -1,16 +1,23 @@
 //! Proves that `dotaoss_core::admission` performs zero steady-state heap allocations across
-//! `Facts::new`, `admit` (including `Order::Buy`, `Order::Cast`, `Order::Use`, `Order::Scan`),
-//! `prepare`, and `Prepared::{check, check_unit, check_vector_unit}`.
+//! `Facts::new`, `Facts::from_spectator`, non-empty `PendingOrders`, dead-hero and delegated
+//! shared-control paths, stock overflow (> 32 stock shelves), `admit` (`Buy`, `Cast`, `Use`,
+//! `Scan`, `Glyph`, `Sell`, `Swap`, `Learn`, `Take`, `Put`, `CraftNeutral`), `prepare`, and
+//! `Prepared::{check, check_unit, check_vector_unit}`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use dotaoss_core::admission::{Facts, ScanState, TargetQuery, Verdict, admit, prepare};
+use dotaoss_core::admission::{
+    Facts, PendingOrder, PendingOrders, ScanState, TargetQuery, Verdict, admit, prepare,
+};
+use dotaoss_core::match_info::MatchGeometry;
+use dotaoss_core::projection::SpectatorRecord;
 use dotaoss_core::{Catalogue, ScanLedger, default_rules, map_of};
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, AbilityView, Aim, Angle, Attributes, EntityId, Fixed, HeroId, ItemId,
-    ItemSlot, ItemView, MapId, Order, PlayerView, SlotId, StatusFlags, StockView, Target, Team,
-    UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, AbilityView, Aim, Angle, Attributes, EntityId, EventKind, Fixed,
+    GlyphView, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, Kit, MapId, MatchInfo,
+    NeutralCraftingView, Order, Pick, PlayerView, SlotId, StatusFlags, StockView, Target, Team,
+    TickMode, UnitKind, UnitView, Vec2, WorldView,
 };
 
 struct CountingAlloc;
@@ -45,7 +52,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 }
 
-fn sample_unit(id: u32, team: Team, kind: UnitKind, pos: Vec2) -> UnitView {
+fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: Vec2) -> UnitView {
     UnitView {
         activity: Default::default(),
         objective_ready: None,
@@ -102,7 +109,7 @@ fn sample_unit(id: u32, team: Team, kind: UnitKind, pos: Vec2) -> UnitView {
         attributes: Attributes::ZERO,
         primary: None,
         hero: (kind == UnitKind::Hero).then_some(HeroId::LINA),
-        owner: (team == Team::Radiant).then_some(SlotId(0)),
+        owner,
         level: 6,
         abilities: Vec::new(),
         items: vec![None; 9],
@@ -117,11 +124,49 @@ fn sample_unit(id: u32, team: Team, kind: UnitKind, pos: Vec2) -> UnitView {
     }
 }
 
+fn sample_player(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView {
+    PlayerView {
+        slot,
+        team,
+        hero: HeroId::LINA,
+        unit,
+        level: 6,
+        xp: 0,
+        gold: Some(10_000),
+        stash: Some(vec![None; 6]),
+        kit: None,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        respawn_left: 0,
+        creep_score: None,
+        seen_at: Some(1),
+        backpack: None,
+        bought_back_at: None,
+        buyback: None,
+        upgrades: Some(HeroUpgrades::default()),
+        scepter_active: Some(false),
+        current_net_worth: None,
+        courier_bag: None,
+        courier_respawn_left: None,
+        reliable_gold: None,
+        abandoned: false,
+        death_cost: None,
+        death_time: None,
+    }
+}
+
 #[test]
 fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries() {
     let map = map_of(MapId(0));
     let rules = default_rules(map);
-    let mut hero = sample_unit(1, Team::Radiant, UnitKind::Hero, map.fountains[0]);
+    let mut hero = sample_unit(
+        1,
+        Team::Radiant,
+        Some(SlotId(0)),
+        UnitKind::Hero,
+        map.fountains[0],
+    );
     hero.abilities.push(AbilityView {
         alternate_action: None,
         enabled: None,
@@ -135,7 +180,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         aim: Aim::Unit,
         passive: false,
         on: false,
-        learnable: Some(false),
+        learnable: Some(true),
         charges: 0,
         charge_restore_left: 0,
         courier_role: None,
@@ -160,57 +205,143 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         level: 1,
         sell_price: None,
     });
-    let courier = sample_unit(2, Team::Radiant, UnitKind::Courier, map.secret_shops[0].pos);
-    let enemy = sample_unit(3, Team::Dire, UnitKind::Hero, map.fountains[1]);
-    let player = PlayerView {
-        slot: SlotId(0),
-        team: Team::Radiant,
-        hero: HeroId::LINA,
-        unit: Some(hero.id),
-        level: 6,
-        xp: 0,
-        gold: Some(10_000),
-        stash: Some(vec![None; 6]),
-        kit: None,
-        kills: 0,
-        deaths: 0,
-        assists: 0,
-        respawn_left: 0,
-        creep_score: None,
-        seen_at: Some(1),
-        backpack: None,
-        bought_back_at: None,
-        buyback: None,
-        upgrades: None,
-        scepter_active: None,
-        current_net_worth: None,
-        courier_bag: None,
-        courier_respawn_left: None,
-        reliable_gold: None,
-        abandoned: false,
-        death_cost: None,
-        death_time: None,
-    };
+    let courier = sample_unit(
+        2,
+        Team::Radiant,
+        Some(SlotId(0)),
+        UnitKind::Courier,
+        map.secret_shops[0].pos,
+    );
+    let mut shared_ally = sample_unit(
+        3,
+        Team::Radiant,
+        Some(SlotId(1)),
+        UnitKind::Hero,
+        map.fountains[0],
+    );
+    shared_ally.controllable_by = Some(0b11);
+    let enemy = sample_unit(
+        4,
+        Team::Dire,
+        Some(SlotId(2)),
+        UnitKind::Hero,
+        map.fountains[1],
+    );
+
+    let hero_id = hero.id;
+    let shared_ally_id = shared_ally.id;
+    let enemy_id = enemy.id;
+    let player0 = sample_player(SlotId(0), Team::Radiant, Some(hero_id));
+    let player1 = sample_player(SlotId(1), Team::Radiant, Some(shared_ally_id));
+    let mut dead_player = sample_player(SlotId(2), Team::Dire, Some(enemy_id));
+    dead_player.respawn_left = 120;
+    let mut dead_items = hero.items.clone();
+    if let Some(item) = dead_items[0].as_mut() {
+        item.owner = SlotId(2);
+    }
+    dead_player.kit = Some(Kit {
+        abilities: hero.abilities.clone(),
+        items: dead_items,
+        town_portal: None,
+        sellable_slots: 1,
+        reincarnating: false,
+        neutral: None,
+        max_hp: 600,
+        max_mana: 400,
+        recap: None,
+    });
+
+    // Include 38 (> INLINE_STOCK_CAP = 32) stock shelves to exercise the overflow fallback.
+    let stock: Vec<StockView> = Catalogue::FULL
+        .sold_items()
+        .take(38)
+        .map(|item| StockView {
+            team: Team::Radiant,
+            item,
+            left: 2,
+            max: 4,
+            restock_left: 0,
+        })
+        .collect();
     let view = WorldView {
-        tick: 100,
+        tick: 15_000,
         viewer: Some(Team::Radiant),
-        units: vec![hero, courier, enemy],
-        players: vec![player],
-        glyphs: vec![dotaoss_proto::GlyphView {
+        units: vec![hero, courier, shared_ally, enemy],
+        players: vec![player0, player1, dead_player],
+        glyphs: vec![GlyphView {
             team: Team::Radiant,
             active_for: 0,
             ready_after: Some(0),
             charges: Some(1),
         }],
-        stock: vec![StockView {
-            team: Team::Radiant,
-            item: ItemId::OBSERVER_WARD,
-            left: 2,
-            max: 4,
-            restock_left: 0,
-        }],
+        stock,
         ..Default::default()
     };
+    let mut spectator_view = view.clone();
+    spectator_view.viewer = None;
+    let record = SpectatorRecord {
+        tick: dotaoss_proto::Tick::new(spectator_view.tick),
+        view: spectator_view,
+        side_facts: Default::default(),
+        events: vec![
+            EventKind::Scan {
+                team: Team::Radiant,
+                charges: 1,
+                next_charge_in: Some(900),
+                radars: Vec::new(),
+            },
+            EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+                slot: SlotId(0),
+                madstone: 10,
+                madstone_cap: Some(15),
+                crafted_tier: 0,
+                recrafts: 0,
+                offer_tier: Some(1),
+                craft_cost: Some(5),
+                artifacts: vec![ItemId::GRISGRIS],
+                enchantments: vec![dotaoss_proto::NeutralEnchantmentView {
+                    item: ItemId::GRISGRIS,
+                    level: 1,
+                }],
+            })),
+        ],
+        orders: Vec::new(),
+    };
+    let match_info = MatchInfo {
+        match_id: 1,
+        map: MapId(0),
+        tick_rate: 30,
+        trees: Vec::new(),
+        terrain_cells: 128,
+        terrain_rle: vec![(16_384, 0x80)],
+        opaque_cells: Vec::new(),
+        mode: TickMode::Lockstep,
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::LINA,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: HeroId::LINA,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Dire,
+                hero: HeroId::LINA,
+            },
+        ],
+        shop: Vec::new(),
+        fountains: map.fountains,
+        secret_shops: Vec::new(),
+        neutral_items: true,
+        cheats: false,
+        catalogue: Catalogue::FULL.items(),
+        rules,
+    };
+    let geometry = MatchGeometry::new(&match_info).expect("geometry");
     let scan = ScanState::new(
         ScanLedger {
             charges: 1,
@@ -218,16 +349,34 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         },
         0,
     );
+    let mut pending = PendingOrders::default();
+    pending.bind_hero(Some(hero_id));
+    pending.push(PendingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Unit(enemy_id),
+        },
+        queue: false,
+    });
+    pending.push(PendingOrder {
+        seq: 2,
+        unit: None,
+        order: Order::Glyph,
+        queue: false,
+    });
 
     ALLOC_COUNT.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
 
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
-        .with_scan(Some(scan));
+        .with_scan(Some(scan))
+        .with_pending(&pending);
 
     let mut legal_count = 0usize;
     for item in Catalogue::FULL.sold_items() {
-        if admit(&facts, None, Order::Buy { item }, false) == Verdict::Legal {
+        if !admit(&facts, None, Order::Buy { item }, false).is_illegal() {
             legal_count += 1;
         }
     }
@@ -240,6 +389,85 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         false,
     );
     let glyph_verdict = admit(&facts, None, Order::Glyph, false);
+    let cast_verdict = admit(
+        &facts,
+        None,
+        Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Unit(enemy_id),
+        },
+        false,
+    );
+    let use_verdict = admit(
+        &facts,
+        None,
+        Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(map.fountains[1]),
+        },
+        false,
+    );
+    let mut body_admit_checks = 0usize;
+    for order in [
+        Order::Sell { slot: ItemSlot(0) },
+        Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot(1),
+        },
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::Take {
+            target: Target::Unit(enemy_id),
+        },
+        Order::Put {
+            slot: ItemSlot(0),
+            target: Target::Pos(map.fountains[0]),
+        },
+        Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        },
+    ] {
+        if !admit(&facts, None, order, false).is_illegal() {
+            body_admit_checks += 1;
+        }
+    }
+
+    // Delegated shared-control ally path.
+    let delegated_verdict = admit(
+        &facts,
+        Some(shared_ally_id),
+        Order::Move {
+            target: Target::Pos(map.fountains[1]),
+        },
+        false,
+    );
+
+    // Dead-hero path (on omniscient spectator view so Dire seat's kit is readable).
+    let dead_facts = Facts::new(
+        &record.view,
+        &record.view.players[2],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    );
+    let dead_sell = admit(&dead_facts, None, Order::Sell { slot: ItemSlot(0) }, false);
+
+    // SpectatorRecord oracle path (event-derived ScanState + NeutralCraftingView).
+    let spec_facts = Facts::from_spectator(&record, SlotId(0), &geometry);
+    let spec_craft = spec_facts.as_ref().map(|f| {
+        admit(
+            f,
+            None,
+            Order::CraftNeutral {
+                artifact: 0,
+                enchantment: 0,
+            },
+            false,
+        )
+    });
 
     let mut prepared_checks = 0usize;
     let mut prepared_non_illegal = 0usize;
@@ -272,7 +500,13 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
 
     assert!(legal_count > 0);
     assert_eq!(scan_verdict, Verdict::Legal);
-    assert_eq!(glyph_verdict, Verdict::Legal);
+    assert!(!glyph_verdict.is_illegal());
+    assert!(!cast_verdict.is_illegal());
+    assert!(!use_verdict.is_illegal());
+    assert!(body_admit_checks > 0);
+    assert_eq!(delegated_verdict, Verdict::Legal);
+    assert_eq!(dead_sell, Verdict::Legal);
+    assert_eq!(spec_craft, Some(Verdict::Legal));
     assert!(prepared_checks > 0 && prepared_non_illegal > 0);
     assert_eq!(
         allocs, 0,

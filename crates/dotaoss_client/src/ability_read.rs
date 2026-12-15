@@ -5,40 +5,44 @@
 )]
 
 use dotaoss_core::{
-    AbilityData, AbilityValue, Act, Afflicts, Bonus, Buff, Dec, NeutralAbility, Spell, Stat,
-    Strike, TalentTree, Throe, at_level, rules,
+    AbilityData, AbilityValue, Act, Afflicts, Buff, Dec, NeutralAbility, Spell, Stat, Strike,
+    Throe, at_level, rules,
 };
-use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, HeroId, HeroUpgrades, Talents, UnitKind, UnitView, WorldView,
-};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, HeroId, UnitKind, UnitView, WorldView};
 
-pub use dotaoss_core::admission::OwnerUpgrades;
+pub use dotaoss_core::admission::{OwnerUpgrades, TargetingContext};
 
 /// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
 /// and Area of Effect bonus).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AbilityEvalContext<'a> {
-    pub hero_level: u8,
-    pub scepter: bool,
-    pub shard: bool,
-    pub scepter_option: u8,
-    pub shard_option: u8,
+    pub targeting: TargetingContext,
     pub aoe_bonus: i32,
     /// Innate flat AoE bonus in milli-units (e.g. Leshrac Defilement `0.6 * int`, Rubick Curiosity `2 * level`).
     pub aoe_bonus_milli: i32,
     /// Innate multiplicative AoE bonus in per-mille (e.g. Primal Beast Colossal `5 * (max_hp / 100)`).
     pub aoe_pct_permille: i32,
-    pub talent_tree: Option<&'static TalentTree>,
-    pub talent_keys: Option<&'static [&'static str; 8]>,
-    pub learned_talents: Talents,
     pub extra_bonus_keys: &'a [&'static str],
+}
+
+impl core::ops::Deref for AbilityEvalContext<'_> {
+    type Target = TargetingContext;
+
+    fn deref(&self) -> &Self::Target {
+        &self.targeting
+    }
+}
+
+impl core::ops::DerefMut for AbilityEvalContext<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.targeting
+    }
 }
 
 impl AbilityEvalContext<'_> {
     /// Builds an evaluation context from public observations on `actor`.
     pub fn from_unit(actor: &UnitView) -> Self {
-        let mut ctx = Self::from_unit_for_targeting(actor);
-        ctx.aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
+        let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
         let (aoe_bonus_milli, aoe_pct_permille) = match actor.hero {
             Some(HeroId::LESHRAC) => {
                 // Leshrac Defilement: +0.6 AoE per intelligence point (600 milli-units per int).
@@ -56,31 +60,11 @@ impl AbilityEvalContext<'_> {
             }
             _ => (0, 0),
         };
-        ctx.aoe_bonus_milli = aoe_bonus_milli;
-        ctx.aoe_pct_permille = aoe_pct_permille;
-        ctx
-    }
-
-    /// Builds the subset of [`Self::from_unit`] used by [`Self::targeting`], avoiding item bonus
-    /// summation for callers that do not evaluate numeric radius values.
-    fn from_unit_for_targeting(actor: &UnitView) -> Self {
-        let talent_tree = actor
-            .hero
-            .and_then(dotaoss_core::hero_def)
-            .and_then(|def| def.talents);
-        let talent_keys = actor.hero.and_then(dotaoss_core::hero_talent_keys);
         Self {
-            hero_level: actor.level,
-            scepter: dotaoss_core::admission::carries_scepter(actor),
-            shard: false,
-            scepter_option: 0,
-            shard_option: 0,
-            aoe_bonus: 0,
-            aoe_bonus_milli: 0,
-            aoe_pct_permille: 0,
-            talent_tree,
-            talent_keys,
-            learned_talents: Talents::default(),
+            targeting: TargetingContext::from_unit(actor),
+            aoe_bonus,
+            aoe_bonus_milli,
+            aoe_pct_permille,
             extra_bonus_keys: &[],
         }
     }
@@ -96,22 +80,7 @@ impl AbilityEvalContext<'_> {
     /// Applies what is known of the owner's upgrades and talents.
     #[must_use]
     pub fn with_owner(mut self, owner: OwnerUpgrades) -> Self {
-        if let Some(active) = owner.scepter_active {
-            self.scepter = active;
-        } else if owner
-            .upgrades
-            .is_some_and(|upgrades| upgrades.scepter_blessing)
-        {
-            self.scepter = true;
-        }
-        if let Some(upgrades) = owner.upgrades {
-            self.shard = upgrades.shard;
-            self.scepter_option = upgrades.scepter_option;
-            self.shard_option = upgrades.shard_option;
-        }
-        if let Some(talents) = owner.talents {
-            self.learned_talents = talents;
-        }
+        self.targeting = self.targeting.with_owner(owner);
         self
     }
 
@@ -120,52 +89,17 @@ impl AbilityEvalContext<'_> {
         def: &dotaoss_core::AbilityDef,
         alt_cast: bool,
     ) -> dotaoss_core::AbilityDef {
-        dotaoss_core::effective_targeting(
-            def,
-            HeroUpgrades {
-                scepter_blessing: self.scepter,
-                shard: self.shard,
-                scepter_option: self.scepter_option,
-                shard_option: self.shard_option,
-                ..Default::default()
-            },
-            alt_cast,
-            |key| self.has_bonus(key),
-        )
-    }
-
-    fn has_bonus(&self, key: &str) -> bool {
-        (key == "special_bonus_scepter" && self.scepter)
-            || (key == "special_bonus_shard" && self.shard)
-            || self
-                .talent_tree
-                .is_some_and(|tree| dotaoss_core::has_talent_key(tree, self.learned_talents, key))
-            || self.talent_keys.is_some_and(|keys| {
-                dotaoss_core::has_talent_key_in(keys, self.learned_talents, key)
-            })
-            || self.extra_bonus_keys.contains(&key)
+        self.targeting
+            .targeting_with(def, alt_cast, |key| self.extra_bonus_keys.contains(&key))
     }
 }
 
 /// Evaluates one imported [`AbilityValue`] at zero-based `rank`, applying `Bonus::HeroLevels`,
 /// `special_bonus_scepter`, `special_bonus_shard`, learned talents, and AoE widening when `val.aoe`.
 pub fn eval_ability_value(val: &AbilityValue, rank: usize, ctx: &AbilityEvalContext<'_>) -> Dec {
-    let mut out = val.at(rank);
-    for &(bonus_key, bonus) in val.bonuses {
-        match bonus {
-            Bonus::HeroLevels { add, every } => {
-                if ctx.hero_level > 0 && every > 0 {
-                    let steps = i32::from(ctx.hero_level / every);
-                    out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
-                }
-            }
-            _ => {
-                if ctx.has_bonus(bonus_key) {
-                    out = bonus.applied(out, rank);
-                }
-            }
-        }
-    }
+    let mut out = ctx
+        .targeting
+        .eval_value_with(val, rank, |key| ctx.extra_bonus_keys.contains(&key));
     if val.aoe && out.0 > 0 {
         if ctx.aoe_bonus != 0 {
             out = Dec(dotaoss_core::widened(out.0 / 1000, ctx.aoe_bonus)
@@ -1572,7 +1506,10 @@ mod courier_handoff_tests {
         assert_eq!(bolt.cadence, DamageCadence::Cast);
         // Bonus::HeroLevels on Wrath of God: 0.08 + 0.02 * 7 = 0.22
         let sven_ctx = AbilityEvalContext {
-            hero_level: 7,
+            targeting: TargetingContext {
+                hero_level: 7,
+                ..TargetingContext::default()
+            },
             ..AbilityEvalContext::default()
         };
         assert_eq!(
@@ -1604,7 +1541,10 @@ mod courier_handoff_tests {
         assert_eq!(finger.amount, 800.0);
         assert_eq!(finger.kind, DamageKind::Magical);
         let scepter_ctx = AbilityEvalContext {
-            scepter: true,
+            targeting: TargetingContext {
+                scepter: true,
+                ..TargetingContext::default()
+            },
             ..AbilityEvalContext::default()
         };
         assert_eq!(

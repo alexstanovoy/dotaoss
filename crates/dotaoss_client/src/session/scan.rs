@@ -1,6 +1,7 @@
 //! What a stream tells of each side's Scan, restated in every batch of events once a side has
 //! used or touched it, and what the clock alone says before.
 
+use dotaoss_core::admission::ScanState;
 use dotaoss_core::{ScanLedger, rules::Schedule, side_index};
 use dotaoss_proto::{EventKind, RadarView, Team};
 
@@ -37,11 +38,9 @@ impl ScanFacts {
             let Some(index) = side_index(*team) else {
                 continue;
             };
+            let state = ScanState::from_event(*charges, *next_charge_in, radars.len(), game_tick);
             self.told[index] = Some(ScanSide {
-                ledger: ScanLedger {
-                    charges: *charges,
-                    next_charge: next_charge_in.map(|left| game_tick.saturating_add(left)),
-                },
+                ledger: state.ledger,
                 radars: radars.clone(),
             });
         }
@@ -50,17 +49,13 @@ impl ScanFacts {
     /// A side's Scan at game-clock tick `game_tick`: what was told, with the charges that have
     /// arrived since, or what the clock alone says of a side no batch named.
     pub(crate) fn of(&self, team: Team, schedule: Schedule, game_tick: u32) -> Option<ScanSide> {
-        let index = side_index(team)?;
-        Some(match &self.told[index] {
-            Some(side) => {
-                let mut side = side.clone();
-                side.ledger.catch_up(game_tick);
-                side
-            }
-            None => ScanSide {
-                ledger: ScanLedger::untouched(schedule, game_tick),
-                radars: Vec::new(),
-            },
+        let state = self.state_of(team, schedule, game_tick)?;
+        let radars = self.told[side_index(team)?]
+            .as_ref()
+            .map_or_else(Vec::new, |side| side.radars.clone());
+        Some(ScanSide {
+            ledger: state.ledger,
+            radars,
         })
     }
 
@@ -70,19 +65,12 @@ impl ScanFacts {
         team: Team,
         schedule: Schedule,
         game_tick: u32,
-    ) -> Option<dotaoss_core::admission::ScanState> {
+    ) -> Option<ScanState> {
         let index = side_index(team)?;
-        Some(match &self.told[index] {
-            Some(side) => {
-                let mut ledger = side.ledger;
-                ledger.catch_up(game_tick);
-                dotaoss_core::admission::ScanState::new(ledger, side.radars.len())
-            }
-            None => dotaoss_core::admission::ScanState::new(
-                ScanLedger::untouched(schedule, game_tick),
-                0,
-            ),
-        })
+        let told = self.told[index]
+            .as_ref()
+            .map(|side| ScanState::new(side.ledger, side.radars.len()));
+        ScanState::at_tick(told, team, schedule, game_tick)
     }
 }
 

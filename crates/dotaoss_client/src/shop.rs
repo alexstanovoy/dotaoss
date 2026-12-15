@@ -10,14 +10,14 @@ mod tests;
 use core::fmt;
 use core::ops::Deref;
 
+use dotaoss_core::admission::PreparedBuy;
 use dotaoss_core::{
     Catalogue, MAX_PURCHASE_TREE, PurchaseContext, ShopAccess, bounded_purchase_parts, parts_price,
-    purchase_pool, purchase_pool_iter, purchase_stock_available, purchase_upgrade_restricted, sold,
-    view_carriers, view_courier_items, view_place_parts, view_primary_of, view_purchase_carrier,
-    view_purchase_context,
+    purchase_pool, purchase_stock_available, purchase_upgrade_restricted, sold, view_own_stacks,
+    view_place_parts, view_primary_of, view_purchase_carrier, view_purchase_context,
 };
 use dotaoss_proto::{
-    Attribute, ItemId, ItemView, PlayerView, RejectReason, SlotId, Team, UnitView, WorldView,
+    Attribute, ItemId, ItemView, PlayerView, RejectReason, SlotId, UnitView, WorldView,
 };
 
 use crate::MatchStatic;
@@ -65,19 +65,7 @@ pub fn sold_items(catalogue: Catalogue) -> impl Iterator<Item = ItemId> {
 /// not marked for sale, in its hero's bag (the kit it carried while it lies dead), its stash and
 /// its courier, as the server buys. As in Dota, a purchase counts everything the player owns.
 pub fn held_items(view: &WorldView, p: &PlayerView) -> Vec<ItemId> {
-    let [hero, courier] = view_carriers(view, p);
-    let bag = hero
-        .map(|u| u.items.as_slice())
-        .or_else(|| p.kit.as_ref().map(|kit| kit.items.as_slice()))
-        .unwrap_or_default();
-    let courier = view_courier_items(courier, p).unwrap_or_default();
-    purchase_pool(
-        p.slot,
-        bag.iter()
-            .chain(p.stash.iter().flatten())
-            .chain(courier)
-            .flatten(),
-    )
+    purchase_pool(p.slot, view_own_stacks(view, p, false))
 }
 
 /// What the shop asks for one item whole, before anything already in hand; nothing for an item it
@@ -266,19 +254,16 @@ pub struct Quote {
 
 /// Zero-allocation buyer context over a single snapshot and seat.
 ///
-/// Computes the held component pool, owned items, primary attribute, shop access, and gold
-/// once so quoting the entire shop catalog performs zero heap allocations.
+/// Wraps [`PreparedBuy`] so the held component pool, stock shelves, shop access, and owned items
+/// are computed once and quoting the entire shop catalog performs zero heap allocations.
 pub struct Buyer<'s> {
     view: &'s WorldView,
     player: &'s PlayerView,
     statics: &'s MatchStatic,
-    context: PurchaseContext<'s, ItemView>,
-    held: [ItemId; crate::OWN_ITEM_SLOTS],
-    held_len: usize,
+    prepared: PreparedBuy<'s>,
     owned: [ItemId; crate::OWN_ITEM_SLOTS + 1],
     owned_len: usize,
     owned_overflow: bool,
-    primary: Option<Attribute>,
     access: ShopAccess,
     gold: Option<i32>,
     free_purchases: bool,
@@ -299,40 +284,15 @@ impl<'s> Buyer<'s> {
     #[must_use]
     pub fn for_view(view: &'s WorldView, seat: SlotId, statics: &'s MatchStatic) -> Option<Self> {
         let player = view.player(seat)?;
-        let [hero, courier] = view_carriers(view, player);
-        let bag = hero
-            .map(|u| u.items.as_slice())
-            .or_else(|| player.kit.as_ref().map(|kit| kit.items.as_slice()))
-            .unwrap_or_default();
-        let courier_bag = view_courier_items(courier, player).unwrap_or_default();
-        let town_portal = hero
-            .and_then(|u| u.town_portal.as_ref())
-            .or_else(|| player.kit.as_ref().and_then(|kit| kit.town_portal.as_ref()));
-
-        let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
-        let mut held_len = 0;
-        for id in purchase_pool_iter(
-            player.slot,
-            bag.iter()
-                .chain(player.stash.iter().flatten())
-                .chain(courier_bag)
-                .flatten(),
-        ) {
-            let slot = held.get_mut(held_len)?;
-            *slot = id;
-            held_len += 1;
+        let context = purchase_context(view, player, statics);
+        let prepared = PreparedBuy::build(view, player, context);
+        if prepared.held_overflow() {
+            return None;
         }
-
         let mut owned = [ItemId(0); crate::OWN_ITEM_SLOTS + 1];
         let mut owned_len = 0;
         let mut owned_overflow = false;
-        for stack in bag
-            .iter()
-            .chain(player.stash.iter().flatten())
-            .chain(courier_bag)
-            .flatten()
-            .chain(town_portal)
-        {
+        for stack in view_own_stacks(view, player, true) {
             if stack.owner == player.slot && stack.selling != Some(true) {
                 if let Some(slot) = owned.get_mut(owned_len) {
                     *slot = stack.id;
@@ -343,24 +303,19 @@ impl<'s> Buyer<'s> {
                 }
             }
         }
-
-        let context = purchase_context(view, player, statics);
+        let ctx = prepared.context();
         let access = ShopAccess {
-            base: at_home_shop(&context) || context.respawning,
-            secret: secret_shop_accessible(&context),
+            base: at_home_shop(ctx) || ctx.respawning,
+            secret: secret_shop_accessible(ctx),
         };
-
         Some(Self {
             view,
             player,
             statics,
-            context,
-            held,
-            held_len,
+            prepared,
             owned,
             owned_len,
             owned_overflow,
-            primary: primary_of(player),
             access,
             gold: player.gold,
             free_purchases: statics.metadata().rules.free_purchases,
@@ -379,41 +334,16 @@ impl<'s> Buyer<'s> {
 
     #[must_use]
     pub fn held(&self) -> &[ItemId] {
-        &self.held[..self.held_len]
-    }
-
-    fn stock_left(&self, item: ItemId) -> Option<u8> {
-        self.view
-            .stock
-            .iter()
-            .find(|stock| stock.team == self.player.team && stock.item == item)
-            .map(|stock| stock.left)
+        self.prepared.held()
     }
 
     fn owns_item(&self, item: ItemId) -> bool {
         if !self.owned_overflow {
             return self.owned[..self.owned_len].contains(&item);
         }
-        let [hero, courier] = view_carriers(self.view, self.player);
-        let bag = hero
-            .map(|u| u.items.as_slice())
-            .or_else(|| self.player.kit.as_ref().map(|kit| kit.items.as_slice()))
-            .unwrap_or_default();
-        let courier_bag = view_courier_items(courier, self.player).unwrap_or_default();
-        let town_portal = hero.and_then(|u| u.town_portal.as_ref()).or_else(|| {
-            self.player
-                .kit
-                .as_ref()
-                .and_then(|kit| kit.town_portal.as_ref())
-        });
-        bag.iter()
-            .chain(self.player.stash.iter().flatten())
-            .chain(courier_bag)
-            .flatten()
-            .chain(town_portal)
-            .any(|stack| {
-                stack.id == item && stack.owner == self.player.slot && stack.selling != Some(true)
-            })
+        view_own_stacks(self.view, self.player, true).any(|stack| {
+            stack.id == item && stack.owner == self.player.slot && stack.selling != Some(true)
+        })
     }
 
     /// Quotes one item sold in this match with zero heap allocations.
@@ -424,25 +354,32 @@ impl<'s> Buyer<'s> {
         let def = catalogue.sold(item)?;
         let plan = bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(
             item,
-            &self.held[..self.held_len],
-            self.primary,
+            self.prepared.held(),
+            self.prepared.primary(),
         )?;
         let parts = Parts::from_bounded(&plan);
         let recipe_cost = parts_price(parts.as_slice());
         let recipe_gold = u32::try_from(recipe_cost).unwrap_or(0);
         let gold = if self.free_purchases { 0 } else { recipe_gold };
+        // UI quoting treats hidden gold (`None`, e.g. inspected enemy) as not gold-blocked so
+        // placement/restriction/stock indicators remain visible; order admission requires `Some`.
         let affordable = self.free_purchases || self.gold.is_none_or(|g| recipe_cost <= g);
+        let upgrades = self.prepared.effective_upgrades();
         let availability = availability_from_result(dotaoss_core::purchase_order_of_checks(
             catalogue,
             item,
-            self.player.upgrades,
+            upgrades,
             parts.as_slice(),
             affordable,
-            || view_place_parts(self.player, parts.as_slice(), &self.context),
-            || purchase_stock_available(parts.as_slice(), |part| self.stock_left(part)),
+            || view_place_parts(self.player, parts.as_slice(), self.prepared.context()),
+            || {
+                purchase_stock_available(parts.as_slice(), |part| {
+                    self.prepared.stock_left(self.view, self.player.team, part)
+                })
+            },
         ));
-        let stock = self.stock_left(item);
-        let owned = self.owns_item(item) || purchase_upgrade_restricted(def, self.player.upgrades);
+        let stock = self.prepared.stock_left(self.view, self.player.team, item);
+        let owned = self.owns_item(item) || purchase_upgrade_restricted(def, upgrades);
         Some(Quote {
             gold,
             recipe_gold,
@@ -475,10 +412,6 @@ fn availability_from_result(result: Result<(), RejectReason>) -> PurchaseAvailab
     }
 }
 
-fn purchase_parts(view: &WorldView, player: &PlayerView, item: ItemId) -> Vec<ItemId> {
-    missing_for(item, &held_items(view, player), primary_of(player))
-}
-
 /// Predicts whether the buyer can receive and pay for a purchase on this snapshot.
 pub fn purchase_availability(
     view: &WorldView,
@@ -486,35 +419,19 @@ pub fn purchase_availability(
     statics: &MatchStatic,
     item: ItemId,
 ) -> PurchaseAvailability {
-    purchase_availability_for_team(view, player, statics, item, Some(player.team))
-}
-
-pub(crate) fn purchase_availability_for_team(
-    view: &WorldView,
-    player: &PlayerView,
-    statics: &MatchStatic,
-    item: ItemId,
-    stock_team: Option<Team>,
-) -> PurchaseAvailability {
-    let catalogue = statics.catalogue();
-    let parts = purchase_parts(view, player, item);
+    let context = purchase_context(view, player, statics);
+    let prepared = PreparedBuy::build(view, player, context);
+    let parts = missing_for(item, prepared.held(), prepared.primary());
     let affordable = statics.metadata().rules.free_purchases
         || player.gold.is_none_or(|gold| parts_price(&parts) <= gold);
     availability_from_result(dotaoss_core::purchase_order_of_checks(
-        catalogue,
+        statics.catalogue(),
         item,
-        player.upgrades,
+        prepared.effective_upgrades(),
         &parts,
         affordable,
-        || view_place_parts(player, &parts, &purchase_context(view, player, statics)),
-        || {
-            purchase_stock_available(&parts, |part| {
-                view.stock
-                    .iter()
-                    .find(|stock| Some(stock.team) == stock_team && stock.item == part)
-                    .map(|stock| stock.left)
-            })
-        },
+        || view_place_parts(player, &parts, prepared.context()),
+        || purchase_stock_available(&parts, |part| prepared.stock_left(view, player.team, part)),
     ))
 }
 
@@ -529,7 +446,7 @@ pub fn purchase_fits(
     statics: &MatchStatic,
     item: ItemId,
 ) -> bool {
-    let parts = purchase_parts(view, p, item);
+    let parts = missing_for(item, &held_items(view, p), primary_of(p));
     view_place_parts(p, &parts, &purchase_context(view, p, statics)).is_ok()
 }
 

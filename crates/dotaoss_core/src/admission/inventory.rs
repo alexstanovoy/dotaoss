@@ -269,8 +269,13 @@ impl<'a> InventoryContext<'a> {
             && held
                 .and_then(|item| crate::item_def(item.id))
                 .is_some_and(|def| def.limits.initially_sellable);
-        let charge_unknown = checked.is_legal()
-            && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0));
+        // `sale_refusal` checks hidden `free_charges > 0` (`Unsellable`) before `HoldsRune` and
+        // `NotAtShop`, so any charged stack reaching those checks has an uncertain exact reason.
+        let charge_unknown = matches!(
+            checked,
+            Verdict::Legal | Verdict::Illegal(RejectReason::NotAtShop | RejectReason::HoldsRune)
+        ) && held
+            .is_some_and(|item| item.charges.is_some_and(|count| count > 0));
         if self.seat_dead && (self.fallen_hero || stash(slot)) {
             if let Some(mask) = self.dead_sellable_slots {
                 if bit_sellable(mask) && (checked.is_legal() || refund_unknown) {

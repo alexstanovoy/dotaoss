@@ -108,16 +108,17 @@ impl ClientSession {
         self.ledger
             .record(seq, order, crate::ends_body(self, order))
             .map_err(|_| IssueError::SeqExhausted)?;
-        self.confirmations.record(seq, seen);
         self.pending
             .bind_hero(self.own_player().and_then(|player| player.unit));
-        self.pending.push(PendingOrder {
-            seq,
+        self.pending.push_at(
+            PendingOrder {
+                seq,
+                unit: order.unit,
+                order: order.order,
+                queue: order.queue,
+            },
             seen,
-            unit: order.unit,
-            order: order.order,
-            queue: order.queue,
-        });
+        );
         if matches!(order.order, Order::Use { .. }) && !order.waits() {
             let bodies = self.item_bodies();
             self.item_uses.bind(bodies);
@@ -185,7 +186,7 @@ impl ReadySeat<'_> {
         if let Some(reason) = self.check(&command).map_err(SubmitError::Issue)?.refusal() {
             return Err(SubmitError::Issue(IssueError::Refused(reason)));
         }
-        if self.session.confirmations.full() {
+        if self.session.pending.is_full() {
             return Err(SubmitError::Issue(IssueError::TooManyPending));
         }
         self.submit_validated(command, seen, enqueue)

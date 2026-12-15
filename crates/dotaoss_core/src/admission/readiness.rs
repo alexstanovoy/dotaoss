@@ -52,7 +52,7 @@ impl OwnerUpgrades {
 
 /// Zero-float targeting evaluation context for one unit in a snapshot view.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct TargetingContext {
+pub struct TargetingContext {
     pub hero_level: u8,
     pub scepter: bool,
     pub shard: bool,
@@ -65,7 +65,7 @@ pub(crate) struct TargetingContext {
 
 impl TargetingContext {
     #[must_use]
-    pub(crate) fn from_unit(actor: &UnitView) -> Self {
+    pub fn from_unit(actor: &UnitView) -> Self {
         let talent_tree = actor
             .hero
             .and_then(crate::hero_def)
@@ -84,12 +84,12 @@ impl TargetingContext {
     }
 
     #[must_use]
-    pub(crate) fn observed(actor: &UnitView, view: &WorldView) -> Self {
+    pub fn observed(actor: &UnitView, view: &WorldView) -> Self {
         Self::from_unit(actor).with_owner(OwnerUpgrades::of(actor, &view.players, &view.talents))
     }
 
     #[must_use]
-    pub(crate) fn with_owner(mut self, owner: OwnerUpgrades) -> Self {
+    pub fn with_owner(mut self, owner: OwnerUpgrades) -> Self {
         if let Some(active) = owner.scepter_active {
             self.scepter = active;
         } else if owner
@@ -110,7 +110,17 @@ impl TargetingContext {
     }
 
     #[must_use]
-    pub(crate) fn targeting(&self, def: &AbilityDef, alt_cast: bool) -> AbilityDef {
+    pub fn targeting(&self, def: &AbilityDef, alt_cast: bool) -> AbilityDef {
+        self.targeting_with(def, alt_cast, |_| false)
+    }
+
+    #[must_use]
+    pub fn targeting_with(
+        &self,
+        def: &AbilityDef,
+        alt_cast: bool,
+        extra_bonus: impl Fn(&str) -> bool,
+    ) -> AbilityDef {
         crate::effective_targeting(
             def,
             HeroUpgrades {
@@ -121,11 +131,12 @@ impl TargetingContext {
                 ..Default::default()
             },
             alt_cast,
-            |key| self.has_bonus(key),
+            |key| self.has_bonus(key) || extra_bonus(key),
         )
     }
 
-    fn has_bonus(&self, key: &str) -> bool {
+    #[must_use]
+    pub fn has_bonus(&self, key: &str) -> bool {
         (key == "special_bonus_scepter" && self.scepter)
             || (key == "special_bonus_shard" && self.shard)
             || self
@@ -136,7 +147,18 @@ impl TargetingContext {
                 .is_some_and(|keys| crate::has_talent_key_in(keys, self.learned_talents, key))
     }
 
-    fn eval_value(&self, val: &AbilityValue, rank: usize) -> Dec {
+    #[must_use]
+    pub fn eval_value(&self, val: &AbilityValue, rank: usize) -> Dec {
+        self.eval_value_with(val, rank, |_| false)
+    }
+
+    #[must_use]
+    pub fn eval_value_with(
+        &self,
+        val: &AbilityValue,
+        rank: usize,
+        extra_bonus: impl Fn(&str) -> bool,
+    ) -> Dec {
         let mut out = val.at(rank);
         for &(bonus_key, bonus) in val.bonuses {
             match bonus {
@@ -147,7 +169,7 @@ impl TargetingContext {
                     }
                 }
                 _ => {
-                    if self.has_bonus(bonus_key) {
+                    if self.has_bonus(bonus_key) || extra_bonus(bonus_key) {
                         out = bonus.applied(out, rank);
                     }
                 }

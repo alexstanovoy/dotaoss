@@ -10,9 +10,7 @@ use crate::control::{Act, observed_control};
 use crate::{AbilityDef, ItemDef, ItemTarget, ability_aimed_right, item_def};
 
 use super::readiness::{TargetingContext, item_in, neutral_as_item};
-use super::{
-    Facts, UnknownReason, Verdict, ally_block_verdict, command_control, readiness, targeting,
-};
+use super::{Facts, UnknownReason, Verdict, command_control, readiness};
 
 /// A targeted action kind whose target-independent readiness and effective targeting definition
 /// can be prepared once and checked against many candidate targets.
@@ -42,18 +40,33 @@ impl TargetQuery {
 
 /// Target-independent state prepared once for one `(body, TargetQuery)` on a [`Facts`] adapter.
 ///
-/// Produces exact admission verdicts matching [`super::admit`] (with `queue = false`) while
-/// reusing body resolution, control checks, readiness, and effective ability/item definitions
-/// with zero heap allocations.
+/// Produces exact admission verdicts (including exact [`UnknownReason`] ordering when
+/// [`super::PendingOrders`] is non-empty) matching [`super::admit`] (`queue = false`) with zero
+/// heap allocations.
 pub struct Prepared<'f, 'a> {
     facts: &'f Facts<'a>,
     unit: Option<EntityId>,
     query: TargetQuery,
+    /// Trailing pending-order verdict applied last on every body-path check (`Verdict::Legal` for
+    /// `Constant` and `Direct`, which handle pending themselves).
+    pending: Verdict,
     kind: PreparedKind<'f>,
 }
 
-/// Alias kept for callers migrating from `PreparedTargetQuery`.
-pub type PreparedTargetQuery<'f, 'a> = Prepared<'f, 'a>;
+enum EarlyPrepared {
+    Constant(Verdict),
+    Direct,
+}
+
+impl EarlyPrepared {
+    const fn into_result<'a>(self) -> (PreparedKind<'a>, Verdict) {
+        let kind = match self {
+            Self::Constant(v) => PreparedKind::Constant(v),
+            Self::Direct => PreparedKind::Direct,
+        };
+        (kind, Verdict::Legal)
+    }
+}
 
 #[allow(
     clippy::large_enum_variant,
@@ -114,11 +127,12 @@ pub fn prepare<'f, 'a>(
     unit: Option<EntityId>,
     query: TargetQuery,
 ) -> Prepared<'f, 'a> {
-    let kind = facts.build_prepared_query(unit, query);
+    let (kind, pending) = facts.build_prepared_query(unit, query);
     Prepared {
         facts,
         unit,
         query,
+        pending,
         kind,
     }
 }
@@ -132,59 +146,84 @@ impl<'a> Facts<'a> {
         prepare(self, unit, query)
     }
 
-    fn build_prepared_query<'f>(
-        &'f self,
+    fn resolve_prepared_body(
+        &self,
         unit: Option<EntityId>,
         query: TargetQuery,
-    ) -> PreparedKind<'f> {
+    ) -> Result<&UnitView, EarlyPrepared> {
         if !self.bounded() {
-            return PreparedKind::Constant(Verdict::Unknown(UnknownReason::MalformedView));
+            return Err(EarlyPrepared::Constant(Verdict::Unknown(
+                UnknownReason::MalformedView,
+            )));
         }
         if self
             .view
             .viewer
             .is_some_and(|side| side != self.player.team)
         {
-            return PreparedKind::Constant(Verdict::Unknown(UnknownReason::HiddenState));
+            return Err(EarlyPrepared::Constant(Verdict::Unknown(
+                UnknownReason::HiddenState,
+            )));
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
         {
-            return PreparedKind::Constant(self.dead(query.order(Target::None)));
+            return Err(EarlyPrepared::Constant(
+                self.dead(query.order(Target::None)),
+            ));
         }
         let Some(body) = body else {
-            return PreparedKind::Constant(self.missing_body_verdict(unit));
+            return Err(EarlyPrepared::Constant(self.missing_body_verdict(unit)));
         };
         if !self.controls(body) {
-            return PreparedKind::Constant(
+            return Err(EarlyPrepared::Constant(
                 if self.cheats && body.team != self.player.team && body.owner.is_some() {
                     Verdict::Unknown(UnknownReason::HiddenState)
                 } else {
                     Verdict::Illegal(RejectReason::NotYourUnit)
                 },
-            );
+            ));
         }
         if body.hp <= 0 {
-            return PreparedKind::Constant(Verdict::Illegal(RejectReason::HeroDead));
+            return Err(EarlyPrepared::Constant(Verdict::Illegal(
+                RejectReason::HeroDead,
+            )));
         }
         if let Some(owner) = body.owner.and_then(|slot| self.view.player(slot))
             && owner.slot != self.player.slot
         {
-            return PreparedKind::Direct;
+            return Err(EarlyPrepared::Direct);
         }
+        Ok(body)
+    }
+
+    fn build_prepared_query<'f>(
+        &'f self,
+        unit: Option<EntityId>,
+        query: TargetQuery,
+    ) -> (PreparedKind<'f>, Verdict) {
+        let body = match self.resolve_prepared_body(unit, query) {
+            Ok(body) => body,
+            Err(early) => return early.into_result(),
+        };
         if let TargetQuery::Cast(slot) = query
             && body
                 .abilities
                 .get(usize::from(slot.0))
                 .is_some_and(|ability| ability.id == AbilityId::EMPTY)
         {
-            return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
+            return (
+                PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot)),
+                Verdict::Legal,
+            );
         }
         let sample = query.order(Target::Pos(Vec2::ZERO));
         let ctrl = command_control(body, sample);
         if ctrl.is_illegal() {
-            return PreparedKind::Constant(ctrl);
+            return (PreparedKind::Constant(ctrl), Verdict::Legal);
         }
+        // Keep `pending` out of `prefix` and compose it last, matching `Facts::admit_bounded`
+        // so target-dependent `UnknownReason`s take precedence over `QueueState`.
         let pending = self
             .pending
             .pending_for_body(body, self.player.unit, sample, false);
@@ -193,21 +232,26 @@ impl<'a> Facts<'a> {
         } else {
             Verdict::Legal
         };
-        let prefix = queue_prefix.and(ctrl).and(pending);
+        let prefix = queue_prefix.and(ctrl);
 
-        match query {
+        let kind = match query {
             TargetQuery::Move | TargetQuery::Attack => PreparedKind::Navigation {
                 body,
                 attack: matches!(query, TargetQuery::Attack),
                 prefix,
-                halt_prefix: ctrl.and(pending),
+                halt_prefix: ctrl,
                 attack_loot_verdict: self.attack_on_loot(body),
             },
-            TargetQuery::Cast(slot) => self.prepare_cast(body, slot, prefix),
-            TargetQuery::Use(slot) => self.prepare_use(body, slot, prefix),
+            TargetQuery::Cast(slot) => self.prepare_cast(body, slot, prefix, pending),
+            TargetQuery::Use(slot) => self.prepare_use(body, slot, prefix, pending),
             TargetQuery::Put(slot) => self.prepare_put(body, slot, prefix),
             TargetQuery::Take => self.prepare_take(body, prefix),
-        }
+        };
+        let trailing = match kind {
+            PreparedKind::Constant(_) | PreparedKind::Direct => Verdict::Legal,
+            _ => pending,
+        };
+        (kind, trailing)
     }
 
     fn prepare_cast<'f>(
@@ -215,19 +259,21 @@ impl<'a> Facts<'a> {
         body: &'f UnitView,
         slot: AbilitySlot,
         prefix: Verdict,
+        pending: Verdict,
     ) -> PreparedKind<'f> {
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
         let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
             return PreparedKind::Constant(
-                prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
+                prefix
+                    .and(Verdict::Unknown(UnknownReason::HiddenState))
+                    .and(pending),
             );
         };
         if !blocked.is_legal() {
-            return PreparedKind::Constant(prefix.and(blocked));
+            return PreparedKind::Constant(prefix.and(blocked).and(pending));
         }
-        // Keep rare custom-target spells on the exact canonical path.
         if matches!(
             ability.id,
             AbilityId::REINCARNATION
@@ -245,35 +291,76 @@ impl<'a> Facts<'a> {
             return PreparedKind::Direct;
         }
         let Some(base_def) = crate::ability_def(ability.id) else {
-            return PreparedKind::Constant(prefix.and(blocked).and(mana));
+            return PreparedKind::Constant(prefix.and(blocked).and(mana).and(pending));
         };
-        let eval = TargetingContext::observed(body, self.view);
-        let def = eval.targeting(base_def, ability.on);
-        let ally_nova_possible = ability.id == AbilityId::SUPERNOVA;
+        let def = TargetingContext::observed(body, self.view).targeting(base_def, ability.on);
         let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST && ability.on;
         let dummy = EntityId {
             idx: 0,
             generation: 0,
         };
-        let accepts_unit = familiar_alt || ability_aimed_right(&def, &Target::Unit(dummy));
-        let accepts_vector_unit = ability_aimed_right(
-            &def,
-            &Target::VectorUnit {
-                unit: dummy,
-                end: Vec2::ZERO,
-            },
-        );
         PreparedKind::Cast {
             body,
+            accepts_unit: familiar_alt || ability_aimed_right(&def, &Target::Unit(dummy)),
+            accepts_vector_unit: ability_aimed_right(
+                &def,
+                &Target::VectorUnit {
+                    unit: dummy,
+                    end: Vec2::ZERO,
+                },
+            ),
             def,
             blocked,
             mana,
             prefix,
-            ally_nova_possible,
+            ally_nova_possible: ability.id == AbilityId::SUPERNOVA,
             familiar_alt,
-            accepts_unit,
-            accepts_vector_unit,
         }
+    }
+
+    fn resolve_prepared_use_item(
+        &self,
+        body: &UnitView,
+        slot: ItemSlot,
+        prefix: Verdict,
+        pending: Verdict,
+    ) -> Result<ItemView, EarlyPrepared> {
+        let at = usize::from(slot.0);
+        if !crate::valid_item_slot(at) || crate::in_stash(at) {
+            return Err(EarlyPrepared::Constant(Verdict::Illegal(
+                RejectReason::WrongTargetKind,
+            )));
+        }
+        if slot == ItemSlot::NEUTRAL {
+            if self.neutral_items == Some(false) {
+                return Err(EarlyPrepared::Constant(Verdict::Illegal(
+                    RejectReason::NeutralItemsDisabled,
+                )));
+            }
+            let Some(neutral) = body.neutral else {
+                return Err(EarlyPrepared::Constant(Verdict::Illegal(
+                    RejectReason::EmptySlot,
+                )));
+            };
+            let hidden = EarlyPrepared::Constant(
+                prefix
+                    .and(Verdict::Unknown(UnknownReason::HiddenState))
+                    .and(pending),
+            );
+            if neutral.mana_cost.is_none() {
+                return Err(hidden);
+            }
+            return neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot)).ok_or(hidden);
+        }
+        let Some(item) = item_in(body, slot) else {
+            return Err(EarlyPrepared::Constant(Verdict::Illegal(
+                RejectReason::EmptySlot,
+            )));
+        };
+        if item.id == crate::SCEPTER_ITEM {
+            return Err(EarlyPrepared::Direct);
+        }
+        Ok(*item)
     }
 
     fn prepare_use<'f>(
@@ -281,45 +368,16 @@ impl<'a> Facts<'a> {
         body: &'f UnitView,
         slot: ItemSlot,
         prefix: Verdict,
+        pending: Verdict,
     ) -> PreparedKind<'f> {
-        let at = usize::from(slot.0);
-        if !crate::valid_item_slot(at) || crate::in_stash(at) {
-            return PreparedKind::Constant(Verdict::Illegal(RejectReason::WrongTargetKind));
-        }
-        let item = if slot == ItemSlot::NEUTRAL {
-            if self.neutral_items == Some(false) {
-                return PreparedKind::Constant(Verdict::Illegal(
-                    RejectReason::NeutralItemsDisabled,
-                ));
-            }
-            let Some(neutral) = body.neutral else {
-                return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
-            };
-            if neutral.mana_cost.is_none() {
-                return PreparedKind::Constant(
-                    prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
-                );
-            }
-            let Some(item) = neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot))
-            else {
-                return PreparedKind::Constant(
-                    prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
-                );
-            };
-            item
-        } else {
-            let Some(item) = item_in(body, slot) else {
-                return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
-            };
-            if item.id == crate::SCEPTER_ITEM {
-                return PreparedKind::Direct;
-            }
-            *item
+        let item = match self.resolve_prepared_use_item(body, slot, prefix, pending) {
+            Ok(item) => item,
+            Err(early) => return early.into_result().0,
         };
         let Some(def) = item_def(item.id) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
-        if !crate::can_use_item_slot(at, def) {
+        if !crate::can_use_item_slot(usize::from(slot.0), def) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::WrongTargetKind));
         }
         if self.item_muted_by_owner(body, &item) {
@@ -338,7 +396,11 @@ impl<'a> Facts<'a> {
         }
         let Some(aim) = item.aim else {
             return PreparedKind::Constant(
-                prefix.and(pre_non_give).and(mana_non_give).and(post_ctrl),
+                prefix
+                    .and(pre_non_give)
+                    .and(mana_non_give)
+                    .and(post_ctrl)
+                    .and(pending),
             );
         };
         let dummy = EntityId {
@@ -418,8 +480,9 @@ impl Prepared<'_, '_> {
             | PreparedKind::Navigation { .. }
             | PreparedKind::Put { .. }
             | PreparedKind::Take { .. } => true,
-            PreparedKind::Cast { accepts_unit, .. } => *accepts_unit,
-            PreparedKind::Use { accepts_unit, .. } => *accepts_unit,
+            PreparedKind::Cast { accepts_unit, .. } | PreparedKind::Use { accepts_unit, .. } => {
+                *accepts_unit
+            }
         }
     }
 
@@ -443,6 +506,10 @@ impl Prepared<'_, '_> {
     /// Checks an arbitrary target with the same admission outcome as [`super::admit`]
     /// (`queue = false`).
     pub fn check(&self, target: Target) -> Verdict {
+        self.check_without_pending(target).and(self.pending)
+    }
+
+    fn check_without_pending(&self, target: Target) -> Verdict {
         match &self.kind {
             PreparedKind::Constant(v) => *v,
             PreparedKind::Direct => {
@@ -455,31 +522,19 @@ impl Prepared<'_, '_> {
                 prefix,
                 halt_prefix,
                 attack_loot_verdict,
-            } => {
-                if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
-                    return Verdict::Illegal(RejectReason::WrongTargetKind);
+            } => match target {
+                Target::Vector { .. } | Target::VectorUnit { .. } => {
+                    Verdict::Illegal(RejectReason::WrongTargetKind)
                 }
-                if target == Target::None {
-                    return *halt_prefix;
+                Target::None => *halt_prefix,
+                Target::Pos(_) => *prefix,
+                Target::Unit(id) => {
+                    prefix.and(
+                        self.facts
+                            .navigation_id_target(body, id, *attack, || *attack_loot_verdict),
+                    )
                 }
-                let Target::Unit(id) = target else {
-                    return *prefix;
-                };
-                if let Some(mark) = self.facts.seen_unit(id) {
-                    return prefix.and(self.facts.objective_navigation(body, mark));
-                }
-                if self.facts.seen_loot(id).is_some() {
-                    return if *attack {
-                        prefix.and(*attack_loot_verdict)
-                    } else {
-                        *prefix
-                    };
-                }
-                if self.facts.seen_rune(id).is_some() {
-                    return *prefix;
-                }
-                Verdict::Illegal(RejectReason::UnknownTarget)
-            }
+            },
             PreparedKind::Cast {
                 body,
                 def,
@@ -495,47 +550,25 @@ impl Prepared<'_, '_> {
                 if !fam_alt && !ability_aimed_right(def, &target) {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
-                    return prefix.and(*blocked).and(*mana);
+                let verdict = match target {
+                    Target::Unit(id) | Target::VectorUnit { unit: id, .. } => self
+                        .facts
+                        .cast_id_target(body, id, def, ally_nova, fam_alt, *blocked, *mana),
+                    _ => blocked.and(*mana),
                 };
-                if let Some(mark) = self.facts.seen_unit(id) {
-                    return prefix
-                        .and(self.facts.cast_unit_target(
-                            body, mark, def, ally_nova, fam_alt, *blocked, *mana,
-                        ));
-                }
-                if self.facts.seen_rune(id).is_some() {
-                    return prefix.and(
-                        blocked
-                            .and(Verdict::from_check(
-                                def.behavior.has(crate::Behavior::RUNE_TARGET),
-                                RejectReason::WrongTargetKind,
-                            ))
-                            .and(*mana),
-                    );
-                }
-                if self.facts.seen_loot(id).is_some() {
-                    return prefix.and(
-                        blocked
-                            .and(Verdict::Unknown(UnknownReason::HiddenState))
-                            .and(*mana),
-                    );
-                }
-                Verdict::Illegal(RejectReason::UnknownTarget)
+                prefix.and(verdict)
             }
             PreparedKind::Use { .. } => self.check_use(target, None),
-            PreparedKind::Put {
-                body, item, prefix, ..
-            } => match target {
+            PreparedKind::Put { body, item, prefix } => match target {
                 Target::Vector { .. } | Target::VectorUnit { .. } => {
                     Verdict::Illegal(RejectReason::WrongTargetKind)
                 }
                 Target::None => *prefix,
                 Target::Pos(_) => prefix.and(Verdict::Unknown(UnknownReason::DynamicGround)),
+                Target::Unit(id) if !self.facts.seen(id) => {
+                    Verdict::Illegal(RejectReason::UnknownTarget)
+                }
                 Target::Unit(id) => {
-                    if !self.facts.seen(id) {
-                        return Verdict::Illegal(RejectReason::UnknownTarget);
-                    }
                     let mark = self.facts.seen_unit(id);
                     prefix.and(
                         crate::put_recipient_refusal(
@@ -555,30 +588,28 @@ impl Prepared<'_, '_> {
                 let Target::Unit(id) = target else {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 };
-                if let Some(loot) = self.facts.seen_loot(id) {
-                    return prefix.and(
-                        crate::take_refusal(
-                            false,
-                            *can_take_rune,
-                            self.facts.receives(body, loot.item),
-                        )
-                        .into(),
-                    );
-                }
-                if self.facts.seen_rune(id).is_some() {
-                    return prefix.and(crate::take_refusal(true, *can_take_rune, false).into());
-                }
-                if self.facts.seen_unit(id).is_some() {
-                    return prefix.and(crate::take_refusal(false, *can_take_rune, false).into());
-                }
-                Verdict::Illegal(RejectReason::UnknownTarget)
+                let verdict = if let Some(loot) = self.facts.seen_loot(id) {
+                    crate::take_refusal(false, *can_take_rune, self.facts.receives(body, loot.item))
+                        .into()
+                } else if self.facts.seen_rune(id).is_some() {
+                    crate::take_refusal(true, *can_take_rune, false).into()
+                } else if self.facts.seen_unit(id).is_some() {
+                    crate::take_refusal(false, *can_take_rune, false).into()
+                } else {
+                    return Verdict::Illegal(RejectReason::UnknownTarget);
+                };
+                prefix.and(verdict)
             }
         }
     }
 
     /// Fast path for `Target::Unit(mark.id)` when `mark` is already a resolved `&UnitView` from
-    /// `self.facts.view.units`, skipping `WorldView::unit` binary search.
+    /// `self.facts.view().units`, skipping `WorldView::unit` binary search.
     pub fn check_unit(&self, mark: &UnitView) -> Verdict {
+        self.check_unit_without_pending(mark).and(self.pending)
+    }
+
+    fn check_unit_without_pending(&self, mark: &UnitView) -> Verdict {
         if !self.facts.unit_visible_to_seat(mark) {
             return match &self.kind {
                 PreparedKind::Constant(v) => *v,
@@ -633,9 +664,7 @@ impl Prepared<'_, '_> {
                 }
                 self.check_use(Target::Unit(mark.id), Some(mark))
             }
-            PreparedKind::Put {
-                body, item, prefix, ..
-            } => prefix.and(
+            PreparedKind::Put { body, item, prefix } => prefix.and(
                 crate::put_recipient_refusal(
                     mark.id == body.id,
                     mark.team == self.facts.player.team,
@@ -652,8 +681,13 @@ impl Prepared<'_, '_> {
     }
 
     /// Fast path for `Target::VectorUnit { unit: mark.id, end }` when `mark` is already a
-    /// resolved `&UnitView` from `self.facts.view.units`.
+    /// resolved `&UnitView` from `self.facts.view().units`.
     pub fn check_vector_unit(&self, mark: &UnitView, end: Vec2) -> Verdict {
+        self.check_vector_unit_without_pending(mark, end)
+            .and(self.pending)
+    }
+
+    fn check_vector_unit_without_pending(&self, mark: &UnitView, end: Vec2) -> Verdict {
         if !self.facts.unit_visible_to_seat(mark) {
             return match &self.kind {
                 PreparedKind::Constant(v) => *v,
@@ -726,83 +760,25 @@ impl Prepared<'_, '_> {
             .ally
             .filter(|_| matches!(target, Target::Unit(id) if id != body.id));
         let gives = matches!(ally, Some(crate::AllyUse::Give { .. }));
-        let pre = if gives { *pre_give } else { *pre_non_give };
+        let (pre, mana) = if gives {
+            (*pre_give, *mana_give)
+        } else {
+            (*pre_non_give, *mana_non_give)
+        };
         if pre.is_illegal() {
             return pre;
         }
-        let mana = if gives { *mana_give } else { *mana_non_give };
-        if (ally.is_some() || def.is_allied_unit_mend())
-            && resolved_mark.is_none()
-            && let Target::Unit(id) = target
-            && !self.facts.seen(id)
-        {
-            return Verdict::Illegal(RejectReason::UnknownTarget);
-        }
-        if item.id == ItemId::CHAINMAIL && target != Target::Unit(body.id) {
-            return Verdict::Illegal(RejectReason::WrongTargetKind);
-        }
-        let mark = match (resolved_mark, target) {
-            (Some(mark), _) => Some(mark),
-            (None, Target::Unit(id)) => self.facts.seen_unit(id),
-            (None, _) => None,
-        };
-        let fits = match crate::item_target(def, ally) {
-            ItemTarget::AlliedCombatant => mark.is_some_and(|mark| {
-                mark.team == body.team && mark.hp > 0 && crate::is_mendable_unit(mark.kind)
-            }),
-            ItemTarget::Ally(ally) => mark.is_some_and(|mark| {
-                mark.id != body.id
-                    && mark.team == body.team
-                    && mark.hp > 0
-                    && crate::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
-            }),
-            ItemTarget::OwnPools => target == Target::None || target == Target::Unit(body.id),
-            ItemTarget::Shape => {
-                crate::item_aimed_right(def, *aim, &target)
-                    && mark.is_none_or(|mark| crate::item_reaches_kind(def.id, mark.kind))
-            }
-        };
-        if !fits {
-            return Verdict::Illegal(RejectReason::WrongTargetKind);
-        }
-        if resolved_mark.is_none()
-            && let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target
-            && !self.facts.seen(id)
-        {
-            return Verdict::Illegal(RejectReason::UnknownTarget);
-        }
-        let omniscient = self.facts.is_omniscient();
-        let mut verdict = mark.map_or(pre, |mark| {
-            pre.and(ally_block_verdict(body, mark))
-                .and(targeting::item_unit_target(
-                    body, mark, def, gives, omniscient,
-                ))
-        });
-        if verdict.is_illegal() {
-            return verdict;
-        }
-        verdict = verdict.and(mana).and(*post_ctrl);
-        if verdict.is_illegal() {
-            return verdict;
-        }
-        if def.mana_deficit {
-            let receiver = match target {
-                Target::Unit(id) if id != body.id => mark,
-                _ => Some(*body),
-            };
-            verdict = verdict.and(receiver.map_or(
-                Verdict::Unknown(UnknownReason::HiddenState),
-                readiness::mana_deficit,
-            ));
-        }
-        if *aim == Aim::Building {
-            let destination = if def.scroll().is_some() {
-                self.facts.scroll_target(body, target)
-            } else {
-                Verdict::Illegal(RejectReason::WrongTargetKind)
-            };
-            verdict = verdict.and(destination);
-        }
-        prefix.and(verdict)
+        prefix.and(self.facts.use_target(
+            body,
+            item,
+            def,
+            *aim,
+            target,
+            resolved_mark,
+            ally,
+            pre,
+            mana,
+            *post_ctrl,
+        ))
     }
 }

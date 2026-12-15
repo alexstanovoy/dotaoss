@@ -1542,7 +1542,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
         Catalogue::FULL,
         false,
     );
-    let verdict = ctx.check(
+    let verdict = ctx.admit(
         Some(hybrid_unit.id),
         Order::Cast {
             slot: AbilitySlot(0),
@@ -1696,7 +1696,7 @@ fn red_synthesize_attribute_bonus_must_not_emit_illegal_order_without_skill_poin
     for (tick, batch) in &replay.orders {
         for rec in batch {
             if rec.slot == SlotId(0) && rec.order == Order::LearnAttributeBonus {
-                let verdict = ctx.check(rec.unit, rec.order, rec.queue);
+                let verdict = ctx.admit(rec.unit, rec.order, rec.queue);
                 assert_eq!(
                     verdict,
                     Verdict::Legal,
@@ -2315,7 +2315,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
         Catalogue::FULL,
         false,
     );
-    let verdict = ctx.check(
+    let verdict = ctx.admit(
         Some(clone_unit.id),
         Order::Cast {
             slot: AbilitySlot(1),

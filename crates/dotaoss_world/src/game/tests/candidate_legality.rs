@@ -175,8 +175,15 @@ impl Counts {
 
 #[test]
 fn differential_admission_from_projected_seat_candidates() {
+    use dotaoss_core::admission::{PendingOrder, PendingOrders, TargetQuery, admit, prepare};
+    use dotaoss_proto::{AbilitySlot, Target};
+
     let mut counts = Counts::default();
+    let mut pending_prepared_checks = 0usize;
+    let mut cheats_off_states = 0usize;
+    let mut cheats_on_states = 0usize;
     for (seed_index, seed) in SEEDS.into_iter().enumerate() {
+        let cheats = seed_index % 2 == 1;
         let mut entropy = seed;
         for (index, def) in HEROES.iter().enumerate() {
             let bits = random(&mut entropy);
@@ -187,9 +194,10 @@ fn differential_admission_from_projected_seat_candidates() {
             } else {
                 def.id
             };
-            let mut local = scenario(hero, state, bits);
+            let mut local = scenario_with_cheats(hero, state, bits, cheats);
             let session = session_of(&mut local);
             let facts = session.admission_facts().expect("admission facts");
+            assert_eq!(facts.cheats(), cheats);
             let table = SeatCandidateTable::from_session(&session).expect("authorized table");
             assert_projection(&session, &table, state);
             let mut compare = |candidate, expected| {
@@ -201,20 +209,117 @@ fn differential_admission_from_projected_seat_candidates() {
                     if let Some(admission) = counts.compare(&local, &facts, resolved) {
                         let shape = order_shape(&table, candidate, resolved.issued.order);
                         counts.examples.insert(format!(
-                            "hero={hero:?} state={state:?} queue={queue} {shape}: {:?} vs {admission:?}",
+                            "hero={hero:?} state={state:?} cheats={cheats} queue={queue} {shape}: {:?} vs {admission:?}",
                             resolved.legality,
                         ));
                     }
                 }
             };
             check_candidates(&table, points(bits), &mut compare);
+
+            // P1-1 differential pass: attach representative PendingOrders (Cast, Buy, Glyph) and
+            // assert exact Verdict + UnknownReason equality between Prepared and admit.
+            let mut pending = PendingOrders::default();
+            pending.bind_hero(facts.player().unit);
+            pending.push(PendingOrder {
+                seq: 1,
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(points(bits)[0]),
+                },
+                queue: false,
+            });
+            pending.push(PendingOrder {
+                seq: 2,
+                unit: None,
+                order: Order::Buy {
+                    item: ItemId::CIRCLET,
+                },
+                queue: false,
+            });
+            pending.push(PendingOrder {
+                seq: 3,
+                unit: None,
+                order: Order::Glyph,
+                queue: false,
+            });
+            let pending_facts = session
+                .admission_facts()
+                .expect("admission facts")
+                .with_pending(&pending);
+            for query in [
+                TargetQuery::Move,
+                TargetQuery::Attack,
+                TargetQuery::Cast(AbilitySlot(0)),
+                TargetQuery::Cast(AbilitySlot(1)),
+                TargetQuery::Use(ItemSlot(0)),
+                TargetQuery::Use(ItemSlot::TOWN_PORTAL),
+                TargetQuery::Put(ItemSlot(0)),
+                TargetQuery::Take,
+            ] {
+                let prep = prepare(&pending_facts, None, query);
+                for target in [Target::None, Target::Pos(points(bits)[0])] {
+                    let actual = prep.check(target);
+                    let expected = admit(&pending_facts, None, query.order(target), false);
+                    pending_prepared_checks += 1;
+                    if actual != expected {
+                        counts.prepared_mismatch += 1;
+                        counts.examples.insert(format!(
+                            "pending prepared mismatch hero={hero:?} state={state:?} {query:?} {target:?}: {actual:?} vs {expected:?}"
+                        ));
+                    }
+                }
+                for unit in &pending_facts.view().units {
+                    let u_actual = prep.check_unit(unit);
+                    let u_expected = admit(
+                        &pending_facts,
+                        None,
+                        query.order(Target::Unit(unit.id)),
+                        false,
+                    );
+                    let v_actual = prep.check_vector_unit(unit, points(bits)[1]);
+                    let v_expected = admit(
+                        &pending_facts,
+                        None,
+                        query.order(Target::VectorUnit {
+                            unit: unit.id,
+                            end: points(bits)[1],
+                        }),
+                        false,
+                    );
+                    pending_prepared_checks += 2;
+                    if u_actual != u_expected {
+                        counts.prepared_mismatch += 1;
+                        counts.examples.insert(format!(
+                            "pending check_unit mismatch hero={hero:?} state={state:?} {query:?} {:?}: {u_actual:?} vs {u_expected:?}",
+                            unit.id
+                        ));
+                    }
+                    if v_actual != v_expected {
+                        counts.prepared_mismatch += 1;
+                        counts.examples.insert(format!(
+                            "pending check_vector_unit mismatch hero={hero:?} state={state:?} {query:?} {:?}: {v_actual:?} vs {v_expected:?}",
+                            unit.id
+                        ));
+                    }
+                }
+            }
             counts.states += 1;
+            if cheats {
+                cheats_on_states += 1;
+            } else {
+                cheats_off_states += 1;
+            }
         }
     }
     println!(
-        "states_tested={} orders_checked={} legal_count={} illegal_count={} unknown_count={} false_legal={} false_illegal={} reason_mismatch={} prepared_mismatch={} queued={}",
+        "states_tested={} (cheats_off={} cheats_on={}) orders_checked={} pending_prepared_checks={} legal_count={} illegal_count={} unknown_count={} false_legal={} false_illegal={} reason_mismatch={} prepared_mismatch={} queued={}",
         counts.states,
+        cheats_off_states,
+        cheats_on_states,
         counts.orders,
+        pending_prepared_checks,
         counts.legal,
         counts.illegal,
         counts.unknown,
@@ -224,6 +329,7 @@ fn differential_admission_from_projected_seat_candidates() {
         counts.prepared_mismatch,
         counts.queued,
     );
+    assert!(cheats_off_states > 0 && cheats_on_states > 0 && pending_prepared_checks > 10_000);
     assert_eq!(
         (
             counts.false_legal,
@@ -413,13 +519,19 @@ fn random(entropy: &mut u64) -> u64 {
 }
 
 fn scenario(hero: HeroId, state: State, bits: u64) -> LocalMatch {
+    scenario_with_cheats(hero, state, bits, true)
+}
+
+fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> LocalMatch {
     let mut config = mid_config();
     config.master_key[..8].copy_from_slice(&bits.to_le_bytes());
     config.picks[0].hero = hero;
-    config.cheats = true;
+    config.cheats = cheats;
     config.neutral_items = true;
     let (mut local, _) = LocalMatch::new(&config, &[]).expect("local match");
-    let cheats = [
+    // Enable cheats strictly for fixture setup when testing production `cheats = false` matches.
+    local.world_mut().cheats = true;
+    let setup_cheats = [
         Cheat::StartGame,
         Cheat::AllVision {
             on: !matches!(state, State::Baseline | State::Poor | State::QueueFull),
@@ -433,7 +545,7 @@ fn scenario(hero: HeroId, state: State, bits: u64) -> LocalMatch {
             amount: if state == State::LowMadstone { 1 } else { 12 },
         },
     ];
-    let orders: Vec<_> = cheats
+    let orders: Vec<_> = setup_cheats
         .into_iter()
         .enumerate()
         .map(|(index, cheat)| OutgoingOrder {
@@ -472,6 +584,7 @@ fn scenario(hero: HeroId, state: State, bits: u64) -> LocalMatch {
     let hero = local.hero_of(0).unwrap();
     let foe = local.hero_of(1).unwrap();
     arrange(local.world_mut(), hero, foe, state, bits);
+    local.world_mut().cheats = cheats;
     local
 }
 
@@ -690,6 +803,7 @@ fn session_of(local: &mut LocalMatch) -> ClientSession {
             config.info()
         })
         .clone();
+    info.cheats = local.world().cheats;
     info.picks[0].hero = local.world().seats[0].hero;
     session_from(local, &info)
 }
@@ -1306,13 +1420,15 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     use crate::chat::SeatChat;
     use crate::game::OrderDelay;
     use crate::session::Match;
-    use dotaoss_core::admission::{Facts, TargetQuery, UnknownReason, Verdict, admit, prepare};
+    use dotaoss_core::admission::{
+        Facts, PendingOrder, PendingOrders, TargetQuery, UnknownReason, Verdict, admit, prepare,
+    };
     use dotaoss_core::match_info::MatchGeometry;
-    use dotaoss_proto::{AbilitySlot, Pick, TalentSlot, Target};
+    use dotaoss_proto::{AbilitySlot, Pick, TalentSlot, Target, UpgradeKind};
 
     let mut cfg = mid_config();
-    cfg.cheats = true;
-    cfg.neutral_items = false;
+    cfg.cheats = false;
+    cfg.neutral_items = true;
     cfg.picks = vec![
         Pick {
             slot: SlotId(0),
@@ -1341,16 +1457,56 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     // Step 1 tick so initial units and sight settle.
     let _ = m.step();
 
-    let assert_spectator_phase = |m: &mut Match, label: &str| {
+    // NeutralCrafting events are emitted on change (not restated every tick); track the latest
+    // per-seat view across ticks while also asserting direct extraction on change ticks.
+    let mut tracked_crafting: [Option<dotaoss_proto::NeutralCraftingView>; 4] =
+        [None, None, None, None];
+    let fold_crafting =
+        |events: &[dotaoss_proto::EventKind],
+         tracked: &mut [Option<dotaoss_proto::NeutralCraftingView>; 4]| {
+            for event in events {
+                if let dotaoss_proto::EventKind::NeutralCrafting(nc) = event
+                    && let Some(slot) = tracked.get_mut(usize::from(nc.slot.0))
+                {
+                    *slot = Some((**nc).clone());
+                }
+            }
+        };
+    fold_crafting(&m.record().events, &mut tracked_crafting);
+
+    let assert_spectator_phase = |m: &mut Match,
+                                  tracked: &[Option<dotaoss_proto::NeutralCraftingView>; 4],
+                                  label: &str| {
         let mut checked = 0usize;
         let mut legal = 0usize;
         let mut illegal = 0usize;
+        let mut unknown_purchase_history = 0usize;
+        let mut unknown_dynamic_ground = 0usize;
+        let mut unknown_delegated_crafting = 0usize;
         let record = m.record().clone();
+        let rad_courier = m.world.seats[0].courier.map(wire_id);
+        let rad_ally_id = m.world.seats[1].unit.map(wire_id);
+        let dire_hero_id = m.world.seats[2].unit.map(wire_id);
+
         for seat in [SlotId(0), SlotId(1), SlotId(2), SlotId(3)] {
-            let facts = Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
             let player = record.view.player(seat).expect("player");
+            // Abandoned seats cannot submit orders in `dotaoss_server` and have their bit
+            // removed from `controllable_by` (`project_control_mask`); their hero is still
+            // exercised as a shared-control named target from `SlotId(0)`.
+            if player.abandoned {
+                continue;
+            }
+            let base_facts =
+                Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
+            let facts = if base_facts.neutral_crafting().is_some() {
+                base_facts
+            } else {
+                base_facts.with_neutral(true, tracked[usize::from(seat.0)].as_ref())
+            };
+            assert!(!facts.cheats());
+            assert_eq!(facts.neutral_items(), Some(true));
             let hero_id = player.unit;
-            let fountain = dotaoss_core::fountain_pos(facts.map, player.team);
+            let fountain = dotaoss_core::fountain_pos(facts.map(), player.team);
 
             let mut orders: Vec<(Option<EntityId>, Order, bool)> = vec![
                 (
@@ -1374,6 +1530,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     },
                     true,
                 ),
+                (None, Order::MoveDirection { toward: fountain }, false),
+                (None, Order::Patrol { to: fountain }, false),
                 (
                     None,
                     Order::Attack {
@@ -1400,7 +1558,63 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     false,
                 ),
                 (None, Order::LearnAttributeBonus, false),
+                (
+                    None,
+                    Order::ChooseUpgrade {
+                        upgrade: UpgradeKind::Shard,
+                        option: 0,
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::ChooseUpgrade {
+                        upgrade: UpgradeKind::Scepter,
+                        option: 0,
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::Cheat {
+                        cheat: Cheat::Gold { amount: 100 },
+                    },
+                    false,
+                ),
+                (None, Order::DebugPause, false),
+                (rad_courier, Order::DebugPause, false),
+                (None, Order::EjectFromStash { slot: ItemSlot(9) }, false),
+                (None, Order::EjectFromStash { slot: ItemSlot(0) }, false),
             ];
+            // Named-unit selectors: own courier, enemy hero, and shared ally hero (P1-2).
+            for named in [rad_courier, rad_ally_id, dire_hero_id]
+                .into_iter()
+                .flatten()
+            {
+                orders.push((
+                    Some(named),
+                    Order::CraftNeutral {
+                        artifact: 0,
+                        enchantment: 0,
+                    },
+                    false,
+                ));
+                orders.push((
+                    Some(named),
+                    Order::Move {
+                        target: Target::Pos(fountain),
+                    },
+                    false,
+                ));
+                orders.push((
+                    Some(named),
+                    Order::Buy {
+                        item: ItemId::CIRCLET,
+                    },
+                    false,
+                ));
+                orders.push((Some(named), Order::Sell { slot: ItemSlot(0) }, false));
+            }
             let hud_slots = hero_id
                 .and_then(|id| record.view.unit(id))
                 .map_or(0, |unit| unit.abilities.len());
@@ -1425,6 +1639,17 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     Order::Cast {
                         slot: AbilitySlot(slot),
                         target: Target::Pos(fountain),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Cast {
+                        slot: AbilitySlot(slot),
+                        target: Target::Vector {
+                            start: fountain,
+                            end: Vec2::from_ints(7_000, 7_000),
+                        },
                     },
                     false,
                 ));
@@ -1460,6 +1685,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             for slot in [
                 ItemSlot(0),
                 ItemSlot(1),
+                ItemSlot(2),
                 ItemSlot(6),
                 ItemSlot::TOWN_PORTAL,
                 ItemSlot::NEUTRAL,
@@ -1472,6 +1698,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     },
                     false,
                 ));
+                orders.push((None, Order::Sell { slot }, false));
+                orders.push((None, Order::SwitchWard { slot }, false));
                 orders.push((None, Order::Disassemble { slot }, false));
                 orders.push((None, Order::SetCombineLock { slot, locked: true }, false));
                 orders.push((
@@ -1490,7 +1718,23 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     },
                     false,
                 ));
+                orders.push((
+                    None,
+                    Order::Put {
+                        slot,
+                        target: Target::Pos(fountain),
+                    },
+                    false,
+                ));
             }
+            orders.push((
+                None,
+                Order::Use {
+                    slot: ItemSlot::TOWN_PORTAL,
+                    target: Target::Pos(fountain),
+                },
+                false,
+            ));
             for target_unit in &record.view.units {
                 let visible = target_unit.seen_by.is_none_or(|seen| seen.by(player.team));
                 orders.push((
@@ -1511,6 +1755,17 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     None,
                     Order::Take {
                         target: Target::Unit(target_unit.id),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Cast {
+                        slot: AbilitySlot(0),
+                        target: Target::VectorUnit {
+                            unit: target_unit.id,
+                            end: fountain,
+                        },
                     },
                     false,
                 ));
@@ -1545,25 +1800,52 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 }
             }
 
-            // Verify every view-observable order class has 0 Unknowns and matches server exactly.
+            // Verify every view-observable order class matches server exactly and explicitly
+            // account for every expected non-view Unknown (PurchaseHistory, DynamicGround, and
+            // delegated shared-ally CraftNeutral whose private offer belongs to the ally seat).
             for (unit, order, queue) in orders {
                 let verdict = admit(&facts, unit, order, queue);
                 let expected: Verdict = m.world.check_order(seat, unit, &order, queue).into();
-                // Skip PurchaseHistory on fresh-sold items (not carried by SpectatorRecord)
-                // and DynamicGround on TP scroll `Target::None` outside fountain.
-                if matches!(
-                    verdict,
-                    Verdict::Unknown(UnknownReason::PurchaseHistory | UnknownReason::DynamicGround)
-                ) {
-                    continue;
+                match verdict {
+                    Verdict::Unknown(UnknownReason::PurchaseHistory) => {
+                        assert!(
+                            matches!(order, Order::Sell { .. } | Order::Disassemble { .. }),
+                            "unexpected PurchaseHistory for {order:?}"
+                        );
+                        unknown_purchase_history += 1;
+                        continue;
+                    }
+                    Verdict::Unknown(UnknownReason::DynamicGround) => {
+                        assert!(
+                            matches!(
+                                order,
+                                Order::Use {
+                                    slot: ItemSlot::TOWN_PORTAL,
+                                    ..
+                                } | Order::Put { .. }
+                            ),
+                            "unexpected DynamicGround for {order:?}"
+                        );
+                        unknown_dynamic_ground += 1;
+                        continue;
+                    }
+                    Verdict::Unknown(UnknownReason::HiddenState)
+                        if matches!(order, Order::CraftNeutral { .. })
+                            && unit.is_some_and(|named| player.unit != Some(named)) =>
+                    {
+                        unknown_delegated_crafting += 1;
+                        continue;
+                    }
+                    Verdict::Unknown(_) => {
+                        panic!(
+                            "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue}: SpectatorRecord returned {verdict:?} (server={expected:?})"
+                        );
+                    }
+                    _ => {}
                 }
-                assert!(
-                    !matches!(verdict, Verdict::Unknown(_)),
-                    "phase={label} seat={seat:?} order={order:?} queue={queue}: SpectatorRecord returned {verdict:?} (server={expected:?})"
-                );
                 assert_eq!(
                     verdict, expected,
-                    "phase={label} seat={seat:?} order={order:?} queue={queue}: exactness mismatch"
+                    "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue}: exactness mismatch"
                 );
                 checked += 1;
                 if verdict.is_legal() {
@@ -1573,25 +1855,78 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 }
             }
 
-            // Also verify Prepared::check_unit matches admit for every unit (visible & fogged).
+            // Verify Prepared::{check, check_unit, check_vector_unit} match admit both with an
+            // empty ledger and with non-empty PendingOrders (P1-1).
             if hero_id.is_some() {
-                for query in [
-                    TargetQuery::Move,
-                    TargetQuery::Attack,
-                    TargetQuery::Cast(AbilitySlot(0)),
-                    TargetQuery::Cast(AbilitySlot(1)),
-                    TargetQuery::Use(ItemSlot(0)),
-                    TargetQuery::Put(ItemSlot(0)),
-                    TargetQuery::Take,
-                ] {
-                    let prep = prepare(&facts, None, query);
-                    for mark in &record.view.units {
-                        assert_eq!(
-                            prep.check_unit(mark),
-                            admit(&facts, None, query.order(Target::Unit(mark.id)), false),
-                            "phase={label} seat={seat:?} query={query:?} mark={:?}",
-                            mark.id
-                        );
+                let mut pending = PendingOrders::default();
+                pending.bind_hero(hero_id);
+                pending.push(PendingOrder {
+                    seq: 1,
+                    unit: None,
+                    order: Order::Cast {
+                        slot: AbilitySlot(0),
+                        target: Target::Pos(fountain),
+                    },
+                    queue: false,
+                });
+                pending.push(PendingOrder {
+                    seq: 2,
+                    unit: None,
+                    order: Order::Buy {
+                        item: ItemId::CIRCLET,
+                    },
+                    queue: false,
+                });
+                pending.push(PendingOrder {
+                    seq: 3,
+                    unit: None,
+                    order: Order::Glyph,
+                    queue: false,
+                });
+                let pending_facts = Facts::from_spectator(&record, seat, &geometry)
+                    .expect("spectator facts")
+                    .with_pending(&pending);
+                for (mode, f) in [("empty", &facts), ("pending", &pending_facts)] {
+                    for query in [
+                        TargetQuery::Move,
+                        TargetQuery::Attack,
+                        TargetQuery::Cast(AbilitySlot(0)),
+                        TargetQuery::Cast(AbilitySlot(1)),
+                        TargetQuery::Use(ItemSlot(0)),
+                        TargetQuery::Use(ItemSlot::TOWN_PORTAL),
+                        TargetQuery::Put(ItemSlot(0)),
+                        TargetQuery::Take,
+                    ] {
+                        let prep = prepare(f, None, query);
+                        for target in [Target::None, Target::Pos(fountain)] {
+                            assert_eq!(
+                                prep.check(target),
+                                admit(f, None, query.order(target), false),
+                                "phase={label} mode={mode} seat={seat:?} query={query:?} target={target:?}"
+                            );
+                        }
+                        for mark in &record.view.units {
+                            assert_eq!(
+                                prep.check_unit(mark),
+                                admit(f, None, query.order(Target::Unit(mark.id)), false),
+                                "phase={label} mode={mode} seat={seat:?} query={query:?} mark={:?}",
+                                mark.id
+                            );
+                            assert_eq!(
+                                prep.check_vector_unit(mark, fountain),
+                                admit(
+                                    f,
+                                    None,
+                                    query.order(Target::VectorUnit {
+                                        unit: mark.id,
+                                        end: fountain,
+                                    }),
+                                    false,
+                                ),
+                                "phase={label} mode={mode} seat={seat:?} query={query:?} vec_mark={:?}",
+                                mark.id
+                            );
+                        }
                     }
                 }
             }
@@ -1600,25 +1935,51 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             checked > 500 && legal > 0 && illegal > 0,
             "phase={label}: expected non-trivial coverage (checked={checked}, legal={legal}, illegal={illegal})"
         );
+        (
+            unknown_purchase_history,
+            unknown_dynamic_ground,
+            unknown_delegated_crafting,
+        )
     };
 
-    // Phase 1: pregame (Scan 0 charges, fogged enemies, starting gold 600, shop at fountain).
-    assert_spectator_phase(&mut m, "pregame");
+    // Phase 1: pregame (Scan 0 charges untouched, neutral items before tier 1 -> NotReady,
+    // cheats = false, starting gold 600, shop at fountain). Each of the 4 heroes starts with a
+    // free TP scroll whose `Sell` checks `free_charges` (PurchaseHistory).
+    let (ph1, dg1, dc1) = assert_spectator_phase(&mut m, &tracked_crafting, "pregame");
+    assert_eq!(
+        (ph1, dc1),
+        (4, 0),
+        "expected 4 pregame starting-TP PurchaseHistory checks and 0 delegated crafts"
+    );
+    assert!(
+        dg1 <= 16,
+        "unexpected DynamicGround count in pregame: {dg1}"
+    );
 
-    // Phase 2: post-horn with Scan charges, learned spells, active items, nearby ally & visible foe.
+    // Phase 2: post-horn (>= 7:00) with neutral crafting offer, active Scan radar (active_radars > 0),
+    // shared control of abandoned ally Abaddon, stash item, ward dispenser, and visible + fogged foes.
     let rad_hero = m.world.seats[0].unit.expect("lina");
     let rad_ally = m.world.seats[1].unit.expect("abaddon");
     let dire_hero = m.world.seats[2].unit.expect("lion");
     let dire_pudge = m.world.seats[3].unit.expect("pudge");
+    m.world.cheats = true;
     m.world.cheat(
         SlotId(0),
         None,
-        Cheat::SetGameTime { seconds: 120 },
+        Cheat::SetGameTime { seconds: 500 },
+        &mut Vec::new(),
+    );
+    m.world.cheat(
+        SlotId(0),
+        None,
+        Cheat::Madstone { amount: 10 },
         &mut Vec::new(),
     );
     m.world.transform.get_mut(rad_hero).unwrap().pos = Vec2::from_ints(7_000, 7_000);
     m.world.transform.get_mut(rad_ally).unwrap().pos = Vec2::from_ints(7_120, 7_000);
     m.world.transform.get_mut(dire_hero).unwrap().pos = Vec2::from_ints(7_250, 7_000);
+    // Abandon Radiant Abaddon so Radiant Lina has genuine cheats-off shared control over him.
+    m.world.abandon_seat(SlotId(1));
     // Keep Dire Pudge deep in Dire fountain (fogged to Radiant).
     for (idx, e) in [rad_hero, rad_ally, dire_hero, dire_pudge]
         .into_iter()
@@ -1628,6 +1989,9 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         let bag = m.world.inventory.get_mut(e).unwrap();
         bag.slots[0] = ItemStack::bought(ItemId::BLINK_DAGGER, SlotId(idx as u8), m.world.tick);
         bag.slots[1] = ItemStack::bought(ItemId::MANGO, SlotId(idx as u8), m.world.tick);
+        bag.slots[2] = ItemStack::bought(ItemId::WARD_DISPENSER, SlotId(idx as u8), m.world.tick);
+        m.world.seats[idx].stash.slots[0] =
+            ItemStack::bought(ItemId::CIRCLET, SlotId(idx as u8), m.world.tick);
         m.world.cheat(
             SlotId(idx as u8),
             Some(e),
@@ -1640,10 +2004,81 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             }
         }
     }
+    m.world.cheats = false;
     m.world.settle();
     m.invalidate_projections();
     let _ = m.step();
-    assert_spectator_phase(&mut m, "midgame_combat");
+    fold_crafting(&m.record().events, &mut tracked_crafting);
+
+    // On the tick where Madstone + tier-1 unlock occurred, `from_spectator` extracts
+    // `EventKind::NeutralCrafting` directly without needing `.with_neutral(...)`.
+    let rec_offer = m.record().clone();
+    let lina_offer =
+        Facts::from_spectator(&rec_offer, SlotId(0), &geometry).expect("lina offer facts");
+    assert!(
+        lina_offer.neutral_crafting().is_some(),
+        "from_spectator must derive NeutralCraftingView directly on a change tick"
+    );
+    assert_eq!(
+        admit(
+            &lina_offer,
+            None,
+            Order::CraftNeutral {
+                artifact: 0,
+                enchantment: 0,
+            },
+            false,
+        ),
+        Verdict::Legal
+    );
+
+    // Spend Radiant's Scan charges so `EventKind::Scan` carries `active_radars == 2` and `charges == 0`.
+    for seq in 1..=2u32 {
+        m.submit(
+            SlotId(0),
+            seq,
+            Some(m.tick()),
+            crate::session::MatchCommand::Unit {
+                unit: None,
+                order: Order::Scan {
+                    at: Vec2::from_ints(7_250, 7_000),
+                },
+                queue: false,
+            },
+        )
+        .expect("submit scan");
+        let _ = m.step();
+        fold_crafting(&m.record().events, &mut tracked_crafting);
+    }
+
+    let rec_mid = m.record().clone();
+    let lina_mid = Facts::from_spectator(&rec_mid, SlotId(0), &geometry).expect("lina mid facts");
+    let lina_scan = lina_mid.scan_state().expect("event-derived scan state");
+    assert_eq!(
+        lina_scan.active_radars, 2,
+        "from_spectator must derive active_radars > 0 from EventKind::Scan"
+    );
+    assert_eq!(
+        admit(
+            &lina_mid,
+            None,
+            Order::Scan {
+                at: Vec2::from_ints(7_000, 7_000),
+            },
+            false,
+        ),
+        Verdict::Illegal(dotaoss_proto::RejectReason::NoScanCharge)
+    );
+
+    let (ph2, dg2, dc2) = assert_spectator_phase(
+        &mut m,
+        &tracked_crafting,
+        "midgame_scan_spent_and_neutral_offer",
+    );
+    assert!(
+        dg2 > 0 && dc2 > 0,
+        "midgame phase must exercise DynamicGround ({dg2}) and delegated ally CraftNeutral ({dc2}); PurchaseHistory={ph2}"
+    );
 
     // Verify hostile spell on visible Dire hero yields HostilitySight (shows vs can_see),
     // while the same spell on fogged Dire Pudge yields exact Illegal(UnknownTarget).
@@ -1684,10 +2119,11 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         Verdict::Illegal(dotaoss_proto::RejectReason::UnknownTarget)
     );
 
-    // Phase 3: kill Radiant Lina -> verify dead-hero buyback / buy / swap / glyph / scan parity.
+    // Phase 3: kill Radiant Lina -> verify dead-hero buyback / buy / swap / craft_neutral / glyph / scan parity.
     m.world.kill_by_hp_removal(dire_hero, rad_hero);
     m.world.settle();
     m.invalidate_projections();
     let _ = m.step();
-    assert_spectator_phase(&mut m, "dead_hero");
+    fold_crafting(&m.record().events, &mut tracked_crafting);
+    let _ = assert_spectator_phase(&mut m, &tracked_crafting, "dead_hero");
 }

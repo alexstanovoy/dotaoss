@@ -1,25 +1,32 @@
-//! Zero-allocation purchase admission over snapshot views.
+//! Zero-allocation purchase admission and reusable inline shop-state cache over snapshot views.
 
-use dotaoss_proto::{Attribute, ItemId, ItemView, PlayerView, RejectReason, Team, WorldView};
+use dotaoss_proto::{
+    Attribute, HeroUpgrades, ItemId, ItemView, PlayerView, RejectReason, Team, WorldView,
+};
 
 use crate::{
     HeldItem, OWN_ITEM_SLOTS, PurchaseContext, bounded_purchase_parts, item_def, purchase_cost,
     purchase_order_of_checks, purchase_pool_iter, purchase_stock_available,
-    purchase_upgrade_restricted, view_place_parts, view_primary_of, view_purchase_context,
+    purchase_upgrade_restricted, view_effective_upgrades, view_place_parts, view_primary_of,
+    view_purchase_context,
 };
 
 use super::{Facts, UnknownReason, Verdict};
 
 /// Inline stock-shelf cache capacity (covers every stock-limited item in Dota without heap
 /// allocation; synthetic oversized views fall back to scanning `view.stock`).
-const INLINE_STOCK_CAP: usize = 32;
+pub(super) const INLINE_STOCK_CAP: usize = 32;
 
-pub(super) struct PreparedBuy<'a> {
+/// Zero-allocation purchase snapshot cache shared between [`Facts`] admission and client shop
+/// quoting.
+pub struct PreparedBuy<'a> {
     context: PurchaseContext<'a, ItemView>,
     stacks_valid: bool,
     held: [ItemId; OWN_ITEM_SLOTS],
     held_len: usize,
+    held_overflow: bool,
     primary: Option<Attribute>,
+    effective_upgrades: Option<HeroUpgrades>,
     /// Sorted by `ItemId` for this player's team: `(item, left)`.
     stock: [(ItemId, u8); INLINE_STOCK_CAP],
     stock_len: usize,
@@ -27,64 +34,77 @@ pub(super) struct PreparedBuy<'a> {
 }
 
 impl<'a> PreparedBuy<'a> {
-    fn build(
+    pub fn build(
         view: &WorldView,
         player: &PlayerView,
         context: PurchaseContext<'a, ItemView>,
     ) -> Self {
-        let mut stacks_valid = !stacks(&context).any(|item| !purchase_facts_valid(item));
+        let mut stacks_valid = true;
         let mut held = [ItemId(0); OWN_ITEM_SLOTS];
         let mut held_len = 0;
-        if stacks_valid {
-            for item in purchase_pool_iter(player.slot, stacks(&context)) {
-                let Some(place) = held.get_mut(held_len) else {
-                    stacks_valid = false;
-                    break;
-                };
-                *place = item;
-                held_len += 1;
+        let mut held_overflow = false;
+        for item in crate::view_own_stacks(view, player, false) {
+            if !purchase_facts_valid(item) {
+                stacks_valid = false;
+            }
+            if let Some(id) = purchase_pool_iter(player.slot, core::iter::once(item)).next() {
+                if let Some(place) = held.get_mut(held_len) {
+                    *place = id;
+                    held_len += 1;
+                } else {
+                    held_overflow = true;
+                }
             }
         }
-        let mut stock = [(ItemId(0), 0u8); INLINE_STOCK_CAP];
-        let mut stock_len = 0;
-        let mut stock_overflow = false;
-        for entry in view
-            .stock
-            .iter()
-            .take(dotaoss_proto::limits::MAX_VIEW_STOCK)
-            .filter(|stock| stock.team == player.team)
-        {
-            // Keep the first report of each item, matching linear lookup semantics.
-            if stock[..stock_len]
-                .iter()
-                .any(|&(item, _)| item == entry.item)
-            {
-                continue;
-            }
-            if let Some(slot) = stock.get_mut(stock_len) {
-                *slot = (entry.item, entry.left);
-                stock_len += 1;
-            } else {
-                stock_overflow = true;
-                break;
-            }
-        }
-        if !stock_overflow {
-            stock[..stock_len].sort_unstable_by_key(|entry| entry.0);
-        }
+        let (stock, stock_len, stock_overflow) = build_stock_cache(view, player.team);
         Self {
             context,
             stacks_valid,
             held,
             held_len,
+            held_overflow,
             primary: view_primary_of(player),
+            effective_upgrades: view_effective_upgrades(view, player),
             stock,
             stock_len,
             stock_overflow,
         }
     }
 
-    fn stock_left(&self, view: &WorldView, team: Team, id: ItemId) -> Option<u8> {
+    #[must_use]
+    pub const fn context(&self) -> &PurchaseContext<'a, ItemView> {
+        &self.context
+    }
+
+    #[must_use]
+    pub fn held(&self) -> &[ItemId] {
+        &self.held[..self.held_len]
+    }
+
+    #[must_use]
+    pub const fn primary(&self) -> Option<Attribute> {
+        self.primary
+    }
+
+    #[must_use]
+    pub const fn effective_upgrades(&self) -> Option<HeroUpgrades> {
+        self.effective_upgrades
+    }
+
+    #[must_use]
+    pub const fn stacks_valid(&self) -> bool {
+        self.stacks_valid && !self.held_overflow
+    }
+
+    #[must_use]
+    pub const fn held_overflow(&self) -> bool {
+        self.held_overflow
+    }
+
+    /// Remaining team stock for `id`, using the inline sorted cache or the bounded linear fallback
+    /// when a synthetic snapshot carries more than 32 distinct team stock shelves.
+    #[must_use]
+    pub fn stock_left(&self, view: &WorldView, team: Team, id: ItemId) -> Option<u8> {
         if !self.stock_overflow {
             return self.stock[..self.stock_len]
                 .binary_search_by_key(&id, |&(item, _)| item)
@@ -99,25 +119,53 @@ impl<'a> PreparedBuy<'a> {
     }
 }
 
+fn build_stock_cache(
+    view: &WorldView,
+    team: Team,
+) -> ([(ItemId, u8); INLINE_STOCK_CAP], usize, bool) {
+    let mut stock = [(ItemId(0), 0u8); INLINE_STOCK_CAP];
+    let mut stock_len = 0;
+    let mut stock_overflow = false;
+    for entry in view
+        .stock
+        .iter()
+        .take(dotaoss_proto::limits::MAX_VIEW_STOCK)
+        .filter(|stock| stock.team == team)
+    {
+        // Keep the first report of each item, matching linear lookup semantics.
+        if stock[..stock_len]
+            .iter()
+            .any(|&(item, _)| item == entry.item)
+        {
+            continue;
+        }
+        if let Some(slot) = stock.get_mut(stock_len) {
+            *slot = (entry.item, entry.left);
+            stock_len += 1;
+        } else {
+            stock_overflow = true;
+            break;
+        }
+    }
+    if !stock_overflow {
+        stock[..stock_len].sort_unstable_by_key(|entry| entry.0);
+    }
+    (stock, stock_len, stock_overflow)
+}
+
 impl Facts<'_> {
     pub(super) fn buy(&self, item: ItemId) -> Verdict {
         let Some(def) = self.catalogue.sold(item) else {
             return Verdict::Illegal(RejectReason::UnknownItem);
         };
-        let held = self
-            .player
-            .upgrades
-            .map(|upgrades| dotaoss_proto::HeroUpgrades {
-                shard: upgrades.shard || self.waiting_shard(),
-                ..upgrades
-            });
+        let held = view_effective_upgrades(self.view, self.player);
         if purchase_upgrade_restricted(def, held) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if self.player.stash.is_none() || self.player.gold.is_none() {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let build = || {
+        let prepared = self.purchase.get_or_init(|| {
             let context = view_purchase_context(
                 self.view,
                 self.player,
@@ -125,22 +173,13 @@ impl Facts<'_> {
                 self.rules.universal_shop,
             );
             PreparedBuy::build(self.view, self.player, context)
-        };
-        let rebound;
-        let prepared = if self.prepared_shop() {
-            self.purchase.get_or_init(build)
-        } else {
-            rebound = build();
-            &rebound
-        };
-        if !prepared.stacks_valid {
+        });
+        if !prepared.stacks_valid() {
             return Verdict::Unknown(UnknownReason::MalformedView);
         }
-        let Some(plan) = bounded_purchase_parts::<OWN_ITEM_SLOTS>(
-            item,
-            &prepared.held[..prepared.held_len],
-            prepared.primary,
-        ) else {
+        let Some(plan) =
+            bounded_purchase_parts::<OWN_ITEM_SLOTS>(item, prepared.held(), prepared.primary())
+        else {
             return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let parts = plan.wanted();
@@ -151,7 +190,7 @@ impl Facts<'_> {
             held,
             parts,
             self.player.gold.is_some_and(|gold| gold >= price),
-            || view_place_parts(self.player, parts, &prepared.context),
+            || view_place_parts(self.player, parts, prepared.context()),
             || {
                 purchase_stock_available(parts, |id| {
                     prepared.stock_left(self.view, self.player.team, id)
@@ -171,39 +210,6 @@ impl Facts<'_> {
         }
         result.into()
     }
-
-    /// Whether the player's hero holds a Shard that waits for its option to be chosen: the kit its
-    /// seat is told of while the hero lies dead, its body while it stands.
-    fn waiting_shard(&self) -> bool {
-        match (
-            &self.player.kit,
-            self.player.unit.and_then(|id| self.view.unit(id)),
-        ) {
-            (Some(kit), _) => kit
-                .items
-                .iter()
-                .take(crate::rules::INVENTORY_SLOTS)
-                .flatten()
-                .any(|item| item.id == crate::SHARD_ITEM && item.mute_left == 0),
-            (None, Some(unit)) => super::readiness::carries_shard(unit),
-            (None, None) => false,
-        }
-    }
-}
-
-fn stacks<'a>(context: &'a PurchaseContext<'_, ItemView>) -> impl Iterator<Item = &'a ItemView> {
-    context
-        .hero
-        .iter()
-        .flat_map(|carrier| carrier.bag.slots.iter())
-        .chain(context.stash.slots)
-        .chain(
-            context
-                .courier
-                .iter()
-                .flat_map(|carrier| carrier.bag.slots.iter()),
-        )
-        .flatten()
 }
 
 fn purchase_facts_valid(item: &ItemView) -> bool {

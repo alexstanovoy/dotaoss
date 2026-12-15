@@ -127,7 +127,7 @@ fn compare_for(
         .iter()
         .find(|p| p.slot == SlotId(0))
         .expect("player");
-    let verdict = ctx(&local, &view, player, true).check(unit, order, queue);
+    let verdict = ctx(&local, &view, player, true).admit(unit, order, queue);
     let given = OutgoingOrder {
         seq: 1000,
         unit,
@@ -200,7 +200,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         target: Target::None,
     };
     assert_eq!(
-        context.check(None, cast, false),
+        context.admit(None, cast, false),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     assert_eq!(
@@ -246,7 +246,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     unit.pos.x = Fixed::MIN;
     let context = ctx(&local, &view, &view.players[0], true);
     assert_eq!(
-        context.check(
+        context.admit(
             None,
             Order::Move {
                 target: Target::None
@@ -259,7 +259,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     view.units
         .resize(dotaoss_proto::limits::MAX_VIEW_UNITS + 1, template);
     assert_eq!(
-        ctx(&local, &view, &view.players[0], true).check(None, Order::Glyph, false),
+        ctx(&local, &view, &view.players[0], true).admit(None, Order::Glyph, false),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
 }

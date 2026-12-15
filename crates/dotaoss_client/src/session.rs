@@ -7,7 +7,6 @@
 //! own state rides along through an [`Observer`].
 
 mod activity;
-mod confirmations;
 mod submit;
 pub use submit::{IssueError, MAX_SEEN_LAG, ReadySeat, SubmitError};
 #[cfg(test)]
@@ -62,9 +61,7 @@ use crate::lobby::{Seated, check_match};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
 use crate::orders::{IssuedOrder, OrderLedger};
-use dotaoss_core::admission::{
-    Facts, PendingOrders, ScanState, UnknownReason, Verdict, craft_neutral_legality,
-};
+use dotaoss_core::admission::{Facts, PendingOrders, ScanState, UnknownReason, Verdict, admit};
 use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::{Owner, Tracks};
@@ -226,7 +223,6 @@ pub struct ClientSession {
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
-    confirmations: confirmations::Confirmations,
     pending: PendingOrders,
     item_uses: item_uses::ItemUses,
     pending_learning: Option<u32>,
@@ -296,8 +292,7 @@ impl ClientSession {
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
-            confirmations: confirmations::Confirmations::default(),
-            pending: PendingOrders::new(),
+            pending: PendingOrders::default(),
             item_uses: item_uses::ItemUses::default(),
             pending_learning: None,
             stream: StreamState::default(),
@@ -309,15 +304,15 @@ impl ClientSession {
     }
 
     pub(crate) fn bind_connection(&mut self, player: dotaoss_proto::PlayerId) {
-        if self.confirmations.bind(player) {
-            self.pending.clear();
+        if self.pending.bind_connection(player) {
             self.item_uses = Default::default();
             self.pending_learning = None;
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn confirmed_sequence(&self) -> u32 {
-        self.confirmations.through()
+        self.pending.confirmed_through()
     }
 
     /// Folds one server message in.
@@ -738,11 +733,10 @@ impl ClientSession {
                 .find(|d| Some(d.slot) == self.slot())
                 .and_then(|d| d.settled)
         });
-        self.confirmations.snapshot(settled, tick);
-        self.pending.settle_through(self.confirmed_sequence());
+        let confirmed = self.pending.settle_snapshot(settled, tick);
         if self
             .pending_learning
-            .is_some_and(|sequence| sequence <= self.confirmed_sequence())
+            .is_some_and(|sequence| sequence <= confirmed)
         {
             self.pending_learning = None;
         }
@@ -1285,25 +1279,25 @@ impl ClientSession {
         let Some(facts) = self.admission_facts() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        facts.check_use_neutral(true, None, target, false)
+        facts.check_use_neutral(None, target, false)
     }
 
     /// Whether the seat's offer and the current match clock permit this choice.
     pub fn can_craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
-        let facts = self.statics.metadata();
-        if !facts.neutral_items {
+        if !self.statics.metadata().neutral_items {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(view) = self.current() else {
+        let Some(facts) = self.admission_facts() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let schedule = dotaoss_core::rules::Schedule::of(facts.pregame_ticks);
-        craft_neutral_legality(
-            facts.neutral_items,
-            dotaoss_core::neutral_game_seconds(view.game_tick(), schedule),
-            self.my_neutral_crafting(),
-            artifact,
-            enchantment,
+        admit(
+            &facts,
+            None,
+            dotaoss_proto::Order::CraftNeutral {
+                artifact,
+                enchantment,
+            },
+            false,
         )
     }
 }

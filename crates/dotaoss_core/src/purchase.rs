@@ -5,6 +5,16 @@
 //! same questions. A base-shop item goes to the hero at home or the stash;
 //! a secret-shop item needs a physical carrier there. Mergeable charges fill a compatible stack first.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 use dotaoss_proto::{Attribute, ItemId, RejectReason, SlotId};
 
 use crate::{item_def, rules, sold};
@@ -751,6 +761,55 @@ pub fn view_courier_items<'a>(
     courier
         .map(|unit| unit.items.as_slice())
         .or(player.courier_bag.as_deref())
+}
+
+/// Iterates all item stacks in `player`'s hero bag (or fallen kit while dead), stash, and courier
+/// bag, plus the hero's town-portal slot when `include_town_portal` is true.
+pub fn view_own_stacks<'a>(
+    view: &'a dotaoss_proto::WorldView,
+    player: &'a dotaoss_proto::PlayerView,
+    include_town_portal: bool,
+) -> impl Iterator<Item = &'a dotaoss_proto::ItemView> {
+    let [hero, courier] = view_carriers(view, player);
+    let bag = hero
+        .map(|unit| unit.items.as_slice())
+        .or_else(|| player.kit.as_ref().map(|kit| kit.items.as_slice()))
+        .unwrap_or_default();
+    let courier_bag = view_courier_items(courier, player).unwrap_or_default();
+    let town_portal = include_town_portal
+        .then(|| {
+            hero.and_then(|unit| unit.town_portal.as_ref())
+                .or_else(|| player.kit.as_ref().and_then(|kit| kit.town_portal.as_ref()))
+        })
+        .flatten();
+    bag.iter()
+        .chain(player.stash.iter().flatten())
+        .chain(courier_bag)
+        .flatten()
+        .chain(town_portal)
+}
+
+/// Consumed permanent upgrades of `player`, counting an unmuted Aghanim's Shard waiting in the
+/// hero's live inventory (or fallen kit while dead) for its upgrade choice.
+#[must_use]
+pub fn view_effective_upgrades(
+    view: &dotaoss_proto::WorldView,
+    player: &dotaoss_proto::PlayerView,
+) -> Option<dotaoss_proto::HeroUpgrades> {
+    let waiting_shard = match (&player.kit, player.unit.and_then(|id| view.unit(id))) {
+        (Some(kit), _) => kit
+            .items
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| item.id == crate::SHARD_ITEM && item.mute_left == 0),
+        (None, Some(unit)) => crate::admission::carries_shard(unit),
+        (None, None) => false,
+    };
+    player.upgrades.map(|upgrades| dotaoss_proto::HeroUpgrades {
+        shard: upgrades.shard || waiting_shard,
+        ..upgrades
+    })
 }
 
 /// Physical shop access of a living unit against `geometry`.

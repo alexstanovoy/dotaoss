@@ -193,19 +193,7 @@ impl<'a> SeatCandidateTable<'a> {
         {
             return None;
         }
-        let context = Facts::new(
-            view,
-            player,
-            session.map(),
-            session.statics().metadata().rules,
-            session.statics().catalogue(),
-            session.statics().metadata().cheats,
-        )
-        .with_scan(session.scan_state(player.team))
-        .with_neutral(
-            session.statics().metadata().neutral_items,
-            session.my_neutral_crafting(),
-        );
+        let context = session.admission_facts()?;
         if !context.bounded() {
             return None;
         }
@@ -294,7 +282,7 @@ impl<'a> SeatCandidateTable<'a> {
         let (unit, order) = match candidate {
             CandidateOrder::Body { body, verb } => {
                 let body = self.controlled_bodies.get(body)?;
-                let unit = (Some(body.id) != self.context.player.unit).then_some(body.id);
+                let unit = (Some(body.id) != self.context.player().unit).then_some(body.id);
                 (unit, self.body_order(body, verb)?)
             }
             CandidateOrder::Buy(index) => (
@@ -337,11 +325,11 @@ impl<'a> SeatCandidateTable<'a> {
     }
 
     pub fn loot_targets(&self) -> &[dotaoss_proto::LootView] {
-        &self.context.view.loot
+        &self.context.view().loot
     }
 
     pub fn rune_targets(&self) -> &[dotaoss_proto::RuneView] {
-        &self.context.view.runes
+        &self.context.view().runes
     }
 
     fn target(&self, key: CandidateTarget) -> Option<Target> {
@@ -437,15 +425,15 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
 }
 
 fn bodies(context: &Facts<'_>, courier: Option<&UnitView>) -> Vec<BodyCandidate> {
-    let main = context.player.unit;
+    let main = context.player().unit;
     let mut bodies = Vec::new();
     if let Some(id) = main {
-        if let Some(hero) = context.view.unit(id) {
+        if let Some(hero) = context.view().unit(id) {
             bodies.push(live_body(context, hero));
-        } else if let Some(kit) = &context.player.kit {
+        } else if let Some(kit) = &context.player().kit {
             let neutral = kit
                 .neutral
-                .and_then(|eq| crate::neutral_as_item(eq, context.player.slot));
+                .and_then(|eq| crate::neutral_as_item(eq, context.player().slot));
             bodies.push(body_row(
                 context,
                 None,
@@ -471,7 +459,7 @@ fn bodies(context: &Facts<'_>, courier: Option<&UnitView>) -> Vec<BodyCandidate>
     }
     bodies.extend(
         context
-            .view
+            .view()
             .units
             .iter()
             .filter(owned)
@@ -516,10 +504,10 @@ impl<'a> BodyKit<'a> {
 }
 
 fn live_body(context: &Facts<'_>, unit: &UnitView) -> BodyCandidate {
-    let named = (Some(unit.id) != context.player.unit).then_some(unit.id);
+    let named = (Some(unit.id) != context.player().unit).then_some(unit.id);
     let neutral = unit
         .neutral
-        .and_then(|eq| crate::neutral_as_item(eq, unit.owner.unwrap_or(context.player.slot)));
+        .and_then(|eq| crate::neutral_as_item(eq, unit.owner.unwrap_or(context.player().slot)));
     body_row(
         context,
         named,
@@ -538,11 +526,11 @@ fn live_body(context: &Facts<'_>, unit: &UnitView) -> BodyCandidate {
 
 fn body_row(context: &Facts<'_>, unit: Option<EntityId>, kit: BodyKit<'_>) -> BodyCandidate {
     let index = context
-        .view
+        .view()
         .units
         .binary_search_by_key(&kit.id, |unit| unit.id)
         .ok();
-    let body = index.map(|index| &context.view.units[index]);
+    let body = index.map(|index| &context.view().units[index]);
     let target_of = |aim| {
         default_target(
             aim,
@@ -693,14 +681,14 @@ fn learn_order(choice: LearnChoice) -> Order {
 fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandidate> {
     let mut rows = Vec::new();
     let check = |choice| admit(context, None, learn_order(choice), false);
-    if let Some(body) = main.filter(|body| Some(body.id) == context.player.unit) {
+    if let Some(body) = main.filter(|body| Some(body.id) == context.player().unit) {
         let projected = context
-            .view
+            .view()
             .unit(body.id)
             .map(|unit| unit.abilities.as_slice())
             .or_else(|| {
                 context
-                    .player
+                    .player()
                     .kit
                     .as_ref()
                     .map(|kit| kit.abilities.as_slice())
@@ -745,8 +733,15 @@ fn seat_actions(session: &ClientSession, context: &Facts<'_>) -> SeatActions {
                     enchantment_index: enchantment_index as u8,
                     artifact,
                     enchantment,
-                    legality: session
-                        .can_craft_neutral(artifact_index as u8, enchantment_index as u8),
+                    legality: admit(
+                        context,
+                        None,
+                        Order::CraftNeutral {
+                            artifact: artifact_index as u8,
+                            enchantment: enchantment_index as u8,
+                        },
+                        false,
+                    ),
                 });
             }
         }

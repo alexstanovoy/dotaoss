@@ -571,7 +571,6 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     );
     assert_eq!(
         facts.check_use_neutral(
-            true,
             Some(courier.id),
             Target::Pos(Vec2::from_ints(500, 500)),
             false,
@@ -613,7 +612,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
         false,
     );
     assert_eq!(
-        facts_inf.check_use_neutral(true, None, Target::Pos(Vec2::from_ints(500, 500)), false),
+        facts_inf.check_use_neutral(None, Target::Pos(Vec2::from_ints(500, 500)), false),
         Verdict::Illegal(RejectReason::Disabled),
         "check_use_neutral must enforce command_control (Infest)"
     );
@@ -1041,10 +1040,9 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
-    let mut pending = PendingOrders::new();
+    let mut pending = PendingOrders::default();
     pending.push(PendingOrder {
         seq: 1,
-        seen: 0,
         unit: None,
         order: scan_order,
         queue: false,
@@ -1079,23 +1077,25 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
 
 #[test]
 fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
-    let mut pending = PendingOrders::new();
+    let mut pending = PendingOrders::default();
     for seq in 1..=(MAX_PENDING_ORDERS as u32 + 5) {
         pending.push(PendingOrder {
             seq,
-            seen: 0,
             unit: None,
             order: Order::Glyph,
             queue: false,
         });
     }
     assert_eq!(pending.len(), MAX_PENDING_ORDERS);
-    assert_eq!(pending.as_slice()[0].seq, 6);
+    assert_eq!(pending.iter().next().expect("oldest").seq, 6);
     assert!(pending.reject(6));
     assert!(!pending.reject(6));
     pending.settle_through(MAX_PENDING_ORDERS as u32 + 4);
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending.as_slice()[0].seq, MAX_PENDING_ORDERS as u32 + 5);
+    assert_eq!(
+        pending.iter().next().expect("latest").seq,
+        MAX_PENDING_ORDERS as u32 + 5
+    );
 
     let map = crate::map_of(MapId(0));
     let mut view = shop_view(map);
@@ -1400,21 +1400,15 @@ fn courier_shop_access_follows_the_current_view() {
     let view = shop_view(map);
     let mut away = view.clone();
     away.units[1].pos = map.fountains[0];
-    let mut facts = Facts::new(
-        &view,
-        &view.players[0],
-        map,
-        crate::default_rules(map),
-        Catalogue::FULL,
-        false,
-    );
+    let rules = crate::default_rules(map);
+    let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
     assert!(
         crate::courier_shop_access(
-            &MapShop::new(map, &facts.rules),
+            &MapShop::new(map, &facts.rules()),
             view.units[1].pos,
             view.units[1].bound,
         )
@@ -1422,12 +1416,11 @@ fn courier_shop_access_follows_the_current_view() {
     );
     assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
 
-    facts.view = &away;
+    let away_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     assert_eq!(
-        admit(&facts, None, order, false),
+        admit(&away_facts, None, order, false),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
-    facts.view = &view;
     assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
 }
 
@@ -1436,14 +1429,8 @@ fn purchase_access_follows_the_current_rules() {
     let map = crate::map_of(MapId(0));
     let mut away = shop_view(map);
     away.units[1].pos = map.fountains[0];
-    let mut facts = Facts::new(
-        &away,
-        &away.players[0],
-        map,
-        crate::default_rules(map),
-        Catalogue::FULL,
-        false,
-    );
+    let mut rules = crate::default_rules(map);
+    let facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     let secret_item = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
@@ -1452,8 +1439,12 @@ fn purchase_access_follows_the_current_rules() {
         Verdict::Illegal(RejectReason::NotAtShop)
     );
 
-    facts.rules.universal_shop = true;
-    assert_eq!(admit(&facts, None, secret_item, false), Verdict::Legal);
+    rules.universal_shop = true;
+    let universal_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
+    assert_eq!(
+        admit(&universal_facts, None, secret_item, false),
+        Verdict::Legal
+    );
 
     let mut far_from_fountain = away.clone();
     far_from_fountain.units[0].pos.x = map.fountains[0].x + Fixed::from_int(2_000);
@@ -1462,7 +1453,7 @@ fn purchase_access_follows_the_current_rules() {
     far_from_fountain.players[0].stash = Some(vec![filler; crate::rules::STASH_SLOTS]);
     let mut wide_rules = crate::default_rules(map);
     wide_rules.shop_range = 2_500;
-    let mut range_facts = Facts::new(
+    let range_facts = Facts::new(
         &far_from_fountain,
         &far_from_fountain.players[0],
         map,
@@ -1474,9 +1465,17 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::CIRCLET,
     };
     assert_eq!(admit(&range_facts, None, home_item, false), Verdict::Legal);
-    range_facts.rules.shop_range = 100;
+    wide_rules.shop_range = 100;
+    let narrow_facts = Facts::new(
+        &far_from_fountain,
+        &far_from_fountain.players[0],
+        map,
+        wide_rules,
+        Catalogue::FULL,
+        false,
+    );
     assert_eq!(
-        admit(&range_facts, None, home_item, false),
+        admit(&narrow_facts, None, home_item, false),
         Verdict::Illegal(RejectReason::InventoryFull)
     );
 }
@@ -1820,5 +1819,633 @@ fn a_unit_of_another_side_has_no_shown_rate_so_its_warp_cost_is_unknown() {
     assert_eq!(
         interaction_verdict(&body_with_mana(0), lamp(), true, false),
         Verdict::Legal
+    );
+}
+
+#[test]
+fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rejection() {
+    use dotaoss_proto::{OrderSettlement, PlayerId};
+
+    let mut pending = PendingOrders::default();
+    assert!(pending.bind_connection(PlayerId(1)));
+    assert!(!pending.bind_connection(PlayerId(1)));
+    pending.push_at(
+        PendingOrder {
+            seq: 1,
+            unit: None,
+            order: Order::Glyph,
+            queue: false,
+        },
+        100,
+    );
+    assert!(pending.bind_connection(PlayerId(2)));
+    assert!(pending.is_empty());
+    pending.push_at(
+        PendingOrder {
+            seq: 1,
+            unit: None,
+            order: Order::Glyph,
+            queue: false,
+        },
+        100,
+    );
+    let mut settled = OrderSettlement {
+        connection: Some(PlayerId(1)),
+        sequence: 1,
+        seen: Some(100),
+        tick: 101,
+    };
+    assert_eq!(pending.settle_snapshot(Some(settled), 101), 0);
+    settled.connection = Some(PlayerId(2));
+    settled.seen = Some(99);
+    assert_eq!(pending.settle_snapshot(Some(settled), 101), 0);
+    settled.seen = Some(100);
+    assert_eq!(pending.settle_snapshot(Some(settled), 100), 0);
+    assert_eq!(pending.settle_snapshot(Some(settled), 101), 1);
+    assert!(pending.is_empty());
+
+    // Rejecting seq 3 before snapshot leaves (3, 102) matchable so seq 2 still settles cleanly.
+    pending.push_at(
+        PendingOrder {
+            seq: 2,
+            unit: None,
+            order: Order::Glyph,
+            queue: false,
+        },
+        102,
+    );
+    pending.push_at(
+        PendingOrder {
+            seq: 3,
+            unit: None,
+            order: Order::Buy {
+                item: ItemId::CIRCLET,
+            },
+            queue: false,
+        },
+        102,
+    );
+    assert!(pending.reject(3));
+    assert_eq!(pending.len(), 1);
+    let batch_settled = OrderSettlement {
+        connection: Some(PlayerId(2)),
+        sequence: 3,
+        seen: Some(102),
+        tick: 103,
+    };
+    assert_eq!(pending.settle_snapshot(Some(batch_settled), 103), 3);
+    assert!(pending.is_empty());
+}
+
+#[test]
+fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
+    let map = crate::map_of(MapId(0));
+    let rules = crate::default_rules(map);
+    let mut view = shop_view(map);
+    view.units[0].cast = None;
+    let hero_id = view.units[0].id;
+    let courier_id = view.units[1].id;
+    view.units[0].abilities = vec![
+        sample_ability_slot(AbilityId::LAGUNA_BLADE, 1, 3, false, Some(false)),
+        sample_ability_slot(AbilityId::SWASHBUCKLE, 1, 4, false, Some(false)),
+    ];
+    view.units[0].abilities[0].aim = Aim::Unit;
+    view.units[0].abilities[0].mana_cost = Some(280);
+    view.units[0].abilities[1].aim = Aim::Vector;
+    view.units[0].abilities[1].mana_cost = Some(80);
+    view.units[0].items[0] = Some(ready_item(ItemId::BLINK_DAGGER));
+    view.units[0].town_portal = Some(ready_item(ItemId::TOWN_PORTAL_SCROLL));
+
+    let mut enemy = dummy_body(400, false);
+    enemy.id = EntityId {
+        idx: 9,
+        generation: 1,
+    };
+    enemy.team = Team::Dire;
+    enemy.owner = Some(SlotId(5));
+    enemy.pos = map.fountains[0];
+    view.units.push(enemy.clone());
+    view.units.sort_by_key(|u| u.id);
+
+    let mut pending = PendingOrders::default();
+    pending.bind_hero(Some(hero_id));
+    pending.push(PendingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Unit(enemy.id),
+        },
+        queue: false,
+    });
+    pending.push(PendingOrder {
+        seq: 2,
+        unit: None,
+        order: Order::Buy {
+            item: ItemId::CIRCLET,
+        },
+        queue: false,
+    });
+    pending.push(PendingOrder {
+        seq: 3,
+        unit: None,
+        order: Order::Glyph,
+        queue: false,
+    });
+
+    let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
+        .with_pending(&pending);
+
+    // P1-1 core regression: target-dependent UnknownReason must take precedence over QueueState!
+    let laguna_prep = prepare(&facts, None, TargetQuery::Cast(AbilitySlot(0)));
+    assert_eq!(
+        laguna_prep.check_unit(&enemy),
+        Verdict::Unknown(UnknownReason::HostilitySight)
+    );
+    assert_eq!(
+        admit(
+            &facts,
+            None,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(enemy.id),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::HostilitySight)
+    );
+    let put_prep = prepare(&facts, None, TargetQuery::Put(ItemSlot(0)));
+    assert_eq!(
+        put_prep.check(Target::Pos(map.fountains[0])),
+        Verdict::Unknown(UnknownReason::DynamicGround)
+    );
+    assert_eq!(
+        admit(
+            &facts,
+            None,
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::Pos(map.fountains[0]),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::DynamicGround)
+    );
+
+    // Exhaustive exact Verdict + UnknownReason sweep across units, queries, and targets.
+    let queries = [
+        TargetQuery::Move,
+        TargetQuery::Attack,
+        TargetQuery::Cast(AbilitySlot(0)),
+        TargetQuery::Cast(AbilitySlot(1)),
+        TargetQuery::Cast(AbilitySlot(5)),
+        TargetQuery::Use(ItemSlot(0)),
+        TargetQuery::Use(ItemSlot::TOWN_PORTAL),
+        TargetQuery::Use(ItemSlot::NEUTRAL),
+        TargetQuery::Put(ItemSlot(0)),
+        TargetQuery::Take,
+    ];
+    let targets = [
+        Target::None,
+        Target::Pos(map.fountains[0]),
+        Target::Unit(hero_id),
+        Target::Unit(courier_id),
+        Target::Unit(enemy.id),
+        Target::Unit(EntityId {
+            idx: 999,
+            generation: 1,
+        }),
+        Target::Vector {
+            start: map.fountains[0],
+            end: map.fountains[1],
+        },
+        Target::VectorUnit {
+            unit: enemy.id,
+            end: map.fountains[1],
+        },
+    ];
+    for selector in [None, Some(hero_id), Some(courier_id), Some(enemy.id)] {
+        for query in queries {
+            let prep = prepare(&facts, selector, query);
+            for target in targets {
+                assert_eq!(
+                    prep.check(target),
+                    admit(&facts, selector, query.order(target), false),
+                    "selector={selector:?} query={query:?} target={target:?}"
+                );
+            }
+            for unit in &view.units {
+                assert_eq!(
+                    prep.check_unit(unit),
+                    admit(&facts, selector, query.order(Target::Unit(unit.id)), false),
+                    "check_unit selector={selector:?} query={query:?} unit={:?}",
+                    unit.id
+                );
+                assert_eq!(
+                    prep.check_vector_unit(unit, map.fountains[1]),
+                    admit(
+                        &facts,
+                        selector,
+                        query.order(Target::VectorUnit {
+                            unit: unit.id,
+                            end: map.fountains[1],
+                        }),
+                        false,
+                    ),
+                    "check_vector_unit selector={selector:?} query={query:?} unit={:?}",
+                    unit.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
+    let map = crate::map_of(MapId(0));
+    let rules = crate::default_rules(map);
+    let mut view = shop_view(map);
+    view.tick = 20_000;
+    view.viewer = None;
+    let courier_id = view.units[1].id;
+    let mut ally = dummy_body(500, false);
+    ally.id = EntityId {
+        idx: 5,
+        generation: 1,
+    };
+    ally.team = Team::Radiant;
+    ally.owner = Some(SlotId(1));
+    ally.controllable_by = Some(0b11);
+    let mut enemy = dummy_body(500, false);
+    enemy.id = EntityId {
+        idx: 6,
+        generation: 1,
+    };
+    enemy.team = Team::Dire;
+    enemy.owner = Some(SlotId(2));
+    view.units.push(ally.clone());
+    view.units.push(enemy.clone());
+    view.units.sort_by_key(|u| u.id);
+    let mut ally_player = view.players[0].clone();
+    ally_player.slot = SlotId(1);
+    ally_player.unit = Some(ally.id);
+    view.players.push(ally_player);
+
+    let offer = NeutralCraftingView {
+        slot: SlotId(0),
+        madstone: 10,
+        madstone_cap: Some(15),
+        crafted_tier: 0,
+        recrafts: 0,
+        offer_tier: Some(1),
+        craft_cost: Some(5),
+        artifacts: vec![ItemId::GRISGRIS],
+        enchantments: vec![dotaoss_proto::NeutralEnchantmentView {
+            item: ItemId::GRISGRIS,
+            level: 1,
+        }],
+    };
+    let order = Order::CraftNeutral {
+        artifact: 0,
+        enchantment: 0,
+    };
+    let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
+        .with_neutral(true, Some(&offer));
+
+    assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
+    assert_eq!(
+        admit(&facts, Some(courier_id), order, false),
+        Verdict::Legal
+    );
+    assert_eq!(
+        admit(&facts, Some(enemy.id), order, false),
+        Verdict::Illegal(RejectReason::NotYourUnit)
+    );
+    assert_eq!(
+        admit(&facts, Some(ally.id), order, false),
+        Verdict::Unknown(UnknownReason::HiddenState),
+        "delegated shared ally hero must not consult issuer's own NeutralCraftingView"
+    );
+
+    // Seat with no spawned hero (respawn_left == 0, unit == None) yields HeroDead when omniscient
+    // and Unknown(HiddenState) when projected.
+    let mut no_hero = view.clone();
+    no_hero.players[0].unit = None;
+    let omni_no_hero = Facts::new(
+        &no_hero,
+        &no_hero.players[0],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    )
+    .with_neutral(true, Some(&offer));
+    assert_eq!(
+        admit(&omni_no_hero, None, order, false),
+        Verdict::Illegal(RejectReason::HeroDead)
+    );
+    no_hero.viewer = Some(Team::Radiant);
+    let proj_no_hero = Facts::new(
+        &no_hero,
+        &no_hero.players[0],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    )
+    .with_neutral(true, Some(&offer));
+    assert_eq!(
+        admit(&proj_no_hero, None, order, false),
+        Verdict::Unknown(UnknownReason::HiddenState)
+    );
+}
+
+#[test]
+fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
+    // 1. Slot >= 16 must never overflow `1u16 << slot.0` in `controls()`.
+    let map = crate::map_of(MapId(0));
+    let rules = crate::default_rules(map);
+    let mut view = shop_view(map);
+    view.units[0].controllable_by = Some(u16::MAX);
+    view.players[0].slot = SlotId(16);
+    let facts16 = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
+    assert!(!facts16.controls(&view.units[0]));
+    view.players[0].slot = SlotId(u8::MAX);
+    let facts255 = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
+    assert!(!facts255.controls(&view.units[0]));
+
+    // 2. Team::Demo and Team::Neutral both fail Scan & Glyph with NotYourUnit.
+    for team in [Team::Neutral, Team::Demo] {
+        let mut v = shop_view(map);
+        v.viewer = Some(team);
+        v.players[0].team = team;
+        let f = Facts::new(&v, &v.players[0], map, rules, Catalogue::FULL, false);
+        assert_eq!(
+            admit(&f, None, Order::Scan { at: Vec2::ZERO }, false),
+            Verdict::Illegal(RejectReason::NotYourUnit),
+            "scan for {team:?}"
+        );
+        assert_eq!(
+            admit(&f, None, Order::Glyph, false),
+            Verdict::Illegal(RejectReason::NotYourUnit),
+            "glyph for {team:?}"
+        );
+    }
+
+    // 3. Pin `may_admit_vector_unit` for Use: no item definition uses `Aim::Vector`.
+    for def in crate::ITEMS {
+        assert_ne!(
+            def.aim,
+            Some(Aim::Vector),
+            "item {:?} gained Aim::Vector; update Prepared::may_admit_vector_unit",
+            def.id
+        );
+    }
+
+    // 4. Pending asymmetries closed: Buy -> Buyback, ChooseUpgrade/Learn -> Buy, Buy -> same-body Use.
+    let mut buy_view = shop_view(map);
+    buy_view.players[0].respawn_left = 100;
+    buy_view.players[0].gold = Some(5_000);
+    buy_view.players[0].buyback = Some(dotaoss_proto::BuybackView {
+        cost: 500,
+        ready_at: 0,
+        respawn_penalty: 0,
+    });
+    buy_view.players[0].kit = Some(dotaoss_proto::Kit {
+        abilities: Vec::new(),
+        items: vec![None; 9],
+        town_portal: None,
+        sellable_slots: 0,
+        reincarnating: false,
+        neutral: None,
+        max_hp: 600,
+        max_mana: 400,
+        recap: None,
+    });
+    let mut p_buy = PendingOrders::default();
+    p_buy.bind_hero(buy_view.players[0].unit);
+    p_buy.push(PendingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Buy {
+            item: ItemId::CIRCLET,
+        },
+        queue: false,
+    });
+    let f_bb = Facts::new(
+        &buy_view,
+        &buy_view.players[0],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    )
+    .with_pending(&p_buy);
+    assert_eq!(
+        admit(&f_bb, None, Order::Buyback, false),
+        Verdict::Unknown(UnknownReason::QueueState)
+    );
+
+    let mut live = shop_view(map);
+    live.units[0].items[0] = Some(ready_item(ItemId::BLINK_DAGGER));
+    let mut p_learn = PendingOrders::default();
+    p_learn.push(PendingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        queue: false,
+    });
+    let f_learn_buy = Facts::new(&live, &live.players[0], map, rules, Catalogue::FULL, false)
+        .with_pending(&p_learn);
+    assert_eq!(
+        admit(
+            &f_learn_buy,
+            None,
+            Order::Buy {
+                item: ItemId::CIRCLET
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::QueueState)
+    );
+    let f_buy_use = Facts::new(&live, &live.players[0], map, rules, Catalogue::FULL, false)
+        .with_pending(&p_buy);
+    assert_eq!(
+        admit(
+            &f_buy_use,
+            None,
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(map.fountains[0]),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::QueueState)
+    );
+
+    // Illegal is strictly snapshot-relative: pending Sell never rescues NotEnoughGold on Buy.
+    let mut broke = shop_view(map);
+    broke.players[0].gold = Some(0);
+    let mut p_sell = PendingOrders::default();
+    p_sell.push(PendingOrder {
+        seq: 1,
+        unit: None,
+        order: Order::Sell { slot: ItemSlot(0) },
+        queue: false,
+    });
+    let f_broke = Facts::new(
+        &broke,
+        &broke.players[0],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    )
+    .with_pending(&p_sell);
+    assert_eq!(
+        admit(
+            &f_broke,
+            None,
+            Order::Buy {
+                item: ItemId::CIRCLET
+            },
+            false,
+        ),
+        Verdict::Illegal(RejectReason::NotEnoughGold)
+    );
+}
+
+#[test]
+fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference() {
+    let map = crate::map_of(MapId(0));
+    let rules = crate::default_rules(map);
+    let mut view = shop_view(map);
+    view.players[0].gold = Some(50_000);
+
+    // Build 40 (> INLINE_STOCK_CAP = 32) distinct Radiant stock entries plus conflicting duplicates.
+    let sold_items: Vec<ItemId> = Catalogue::FULL
+        .sold_items()
+        .filter(|&item| item != ItemId::OBSERVER_WARD && item != ItemId::SMOKE_OF_DECEIT)
+        .take(40)
+        .collect();
+    assert!(sold_items.len() > super::purchase::INLINE_STOCK_CAP);
+    let mut stock = Vec::new();
+    for (idx, &item) in sold_items.iter().enumerate() {
+        stock.push(StockView {
+            team: Team::Radiant,
+            item,
+            left: u8::from(idx % 2 == 0),
+            max: 4,
+            restock_left: 0,
+        });
+    }
+    // Duplicate reports later in the list with opposite `left` values: first report must win!
+    stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::OBSERVER_WARD,
+        left: 0,
+        max: 4,
+        restock_left: 100,
+    });
+    stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::OBSERVER_WARD,
+        left: 3,
+        max: 4,
+        restock_left: 0,
+    });
+    stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::SMOKE_OF_DECEIT,
+        left: 2,
+        max: 3,
+        restock_left: 0,
+    });
+    stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::SMOKE_OF_DECEIT,
+        left: 0,
+        max: 3,
+        restock_left: 100,
+    });
+
+    // Test both inline (<= 32 with duplicates) and overflow (> 32 with duplicates).
+    for (label, rows) in [
+        ("inline_dedup", stock[40..].to_vec()),
+        ("overflow_dedup", stock),
+    ] {
+        view.stock = rows;
+        let shop = MapShop::new(map, &rules);
+        let ctx =
+            crate::view_purchase_context(&view, &view.players[0], &shop, rules.universal_shop);
+        let prepared = PreparedBuy::build(&view, &view.players[0], ctx);
+        let uncached_stock = |id: ItemId| {
+            view.stock
+                .iter()
+                .take(dotaoss_proto::limits::MAX_VIEW_STOCK)
+                .find(|entry| entry.team == Team::Radiant && entry.item == id)
+                .map(|entry| entry.left)
+        };
+        for item in Catalogue::FULL.sold_items() {
+            assert_eq!(
+                prepared.stock_left(&view, Team::Radiant, item),
+                uncached_stock(item),
+                "{label}: stock_left mismatch for {item:?}"
+            );
+        }
+        let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
+        assert_eq!(
+            admit(
+                &facts,
+                None,
+                Order::Buy {
+                    item: ItemId::OBSERVER_WARD
+                },
+                false,
+            ),
+            Verdict::Illegal(RejectReason::OutOfStock),
+            "{label}: first report (left=0) must win over duplicate (left=3)"
+        );
+        assert_eq!(
+            admit(
+                &facts,
+                None,
+                Order::Buy {
+                    item: ItemId::SMOKE_OF_DECEIT
+                },
+                false,
+            ),
+            Verdict::Legal,
+            "{label}: first report (left=2) must win over duplicate (left=0)"
+        );
+    }
+
+    // Charged TP scroll away from shop may hold hidden free_charges (`Unsellable` before
+    // `NotAtShop`), so `Sell` reports `Unknown(PurchaseHistory)` rather than guessing `NotAtShop`.
+    let mut away_tp = shop_view(map);
+    away_tp.units[0].pos = Vec2::from_ints(7_000, 7_000);
+    let mut tp = ready_item(ItemId::TOWN_PORTAL_SCROLL);
+    tp.charges = Some(1);
+    away_tp.units[0].town_portal = Some(tp);
+    let away_facts = Facts::new(
+        &away_tp,
+        &away_tp.players[0],
+        map,
+        rules,
+        Catalogue::FULL,
+        false,
+    );
+    assert_eq!(
+        admit(
+            &away_facts,
+            None,
+            Order::Sell {
+                slot: ItemSlot::TOWN_PORTAL
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::PurchaseHistory)
     );
 }

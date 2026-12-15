@@ -15,6 +15,16 @@
 //! 4. mana (asked last for casts, and before item-control/scroll checks for items);
 //! 5. Shift-queue capacity and in-flight [`PendingOrders`].
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
+
 mod batch;
 mod inventory;
 mod objective;
@@ -43,13 +53,15 @@ use crate::{
     ability_aimed_right, item_def, kind_def, map_of, view_carrier_access,
 };
 
-pub use batch::{Prepared, PreparedTargetQuery, TargetQuery, prepare};
+pub use batch::{Prepared, TargetQuery, prepare};
 pub use inventory::InventoryContext;
 pub use pending::{MAX_PENDING_ORDERS, PendingOrder, PendingOrders};
+pub use purchase::PreparedBuy;
 pub use readiness::{
-    CastDef, OwnerUpgrades, ability_readiness, ability_resources, carries_scepter, carries_shard,
-    cast_def, clone_body, item_in, item_in_with_neutral, item_readiness, item_resources,
-    mana_affordability, mana_deficit, mana_for_costs, neutral_as_item,
+    CastDef, OwnerUpgrades, TargetingContext, ability_readiness, ability_resources,
+    carries_scepter, carries_shard, cast_def, clone_body, item_in, item_in_with_neutral,
+    item_readiness, item_resources, mana_affordability, mana_deficit, mana_for_costs,
+    neutral_as_item,
 };
 pub use rules::{
     CastConditions, Native, NativeFilter, Need, TargetFacts, TargetSpec, admit_target,
@@ -165,6 +177,69 @@ impl ScanState {
             active_radars,
         }
     }
+
+    /// Builds a [`ScanState`] from the fields of a restated [`EventKind::Scan`] at `game_tick`.
+    #[must_use]
+    pub fn from_event(
+        charges: u8,
+        next_charge_in: Option<u32>,
+        active_radars: usize,
+        game_tick: u32,
+    ) -> Self {
+        Self {
+            ledger: ScanLedger {
+                charges,
+                next_charge: next_charge_in.map(|left| game_tick.saturating_add(left)),
+            },
+            active_radars,
+        }
+    }
+
+    /// Advances a previously told [`ScanState`] to `game_tick`, or derives the untouched schedule
+    /// state for a playable side (`Team::Radiant` / `Team::Dire`).
+    #[must_use]
+    pub fn at_tick(
+        told: Option<Self>,
+        team: Team,
+        schedule: impl Into<crate::rules::MatchSchedule>,
+        game_tick: u32,
+    ) -> Option<Self> {
+        let _ = crate::side_index(team)?;
+        let schedule = schedule.into();
+        Some(match told {
+            Some(mut side) => {
+                side.ledger.catch_up_at(game_tick, schedule.tick_rate());
+                side
+            }
+            None => Self::new(ScanLedger::untouched(schedule, game_tick), 0),
+        })
+    }
+
+    /// Extracts `team`'s [`ScanState`] from a tick's event slice (or the untouched schedule when
+    /// no [`EventKind::Scan`] for `team` was emitted).
+    #[must_use]
+    pub fn from_events(
+        events: &[EventKind],
+        team: Team,
+        schedule: impl Into<crate::rules::MatchSchedule>,
+        game_tick: u32,
+    ) -> Option<Self> {
+        let told = events.iter().rev().find_map(|event| match event {
+            EventKind::Scan {
+                team: event_team,
+                charges,
+                next_charge_in,
+                radars,
+            } if *event_team == team => Some(Self::from_event(
+                *charges,
+                *next_charge_in,
+                radars.len(),
+                game_tick,
+            )),
+            _ => None,
+        });
+        Self::at_tick(told, team, schedule, game_tick)
+    }
 }
 
 /// What observed Scan facts prove about admission of [`Order::Scan`] for a side:
@@ -245,6 +320,23 @@ fn is_astral_spirit_candidate(body: &UnitView) -> bool {
         && body.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
+fn may_ignore_taunt(body: &UnitView, order: Order) -> bool {
+    let Order::Cast { slot, .. } = order else {
+        return false;
+    };
+    body.abilities.get(usize::from(slot.0)).is_some_and(|ab| {
+        crate::ability_def(ab.id).is_some_and(|def| def.cast_while_stunned)
+            || matches!(
+                ab.id,
+                AbilityId::OVERWHELMING_ODDS
+                    | AbilityId::URSA_ENRAGE
+                    | AbilityId::REFRACTION
+                    | AbilityId::BATTLE_TRANCE
+            )
+            || targeting::uncertain_book_slot(body, slot, ab.id)
+    })
+}
+
 fn command_control(body: &UnitView, order: Order) -> Verdict {
     if matches!(
         order,
@@ -284,21 +376,7 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
     // The server checks taunt in `check_body_command` before every order, with narrow exceptions
     // for casts that can ignore disable/taunt (`Overwhelming Odds` in Duel, `cast_while_stunned`,
     // Scepter Enrage, Shard Refraction, L25 Battle Trance).
-    let may_ignore_taunt = match order {
-        Order::Cast { slot, .. } => body.abilities.get(usize::from(slot.0)).is_some_and(|ab| {
-            crate::ability_def(ab.id).is_some_and(|def| def.cast_while_stunned)
-                || matches!(
-                    ab.id,
-                    AbilityId::OVERWHELMING_ODDS
-                        | AbilityId::URSA_ENRAGE
-                        | AbilityId::REFRACTION
-                        | AbilityId::BATTLE_TRANCE
-                )
-                || targeting::uncertain_book_slot(body, slot, ab.id)
-        }),
-        _ => false,
-    };
-    if !may_ignore_taunt {
+    if !may_ignore_taunt(body, order) {
         let taunt = |taunted| ActionControl {
             taunted,
             ..ActionControl::default()
@@ -323,17 +401,16 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
 /// binary-search sorted slices, and the first purchase query prepares the hero and courier's
 /// shop access inline with zero steady-state heap allocations.
 pub struct Facts<'a> {
-    pub view: &'a WorldView,
-    pub player: &'a PlayerView,
-    pub map: &'a MapDef,
-    pub rules: MatchRules,
-    pub catalogue: Catalogue,
-    pub cheats: bool,
-    pub pending: &'a PendingOrders,
-    pub scan: Option<ScanState>,
-    pub neutral_items: Option<bool>,
-    pub neutral_crafting: Option<&'a NeutralCraftingView>,
-    prepared_for: (&'a WorldView, &'a PlayerView, &'a MapDef, MatchRules),
+    view: &'a WorldView,
+    player: &'a PlayerView,
+    map: &'a MapDef,
+    rules: MatchRules,
+    catalogue: Catalogue,
+    cheats: bool,
+    pending: &'a PendingOrders,
+    scan: Option<ScanState>,
+    neutral_items: Option<bool>,
+    neutral_crafting: Option<&'a NeutralCraftingView>,
     bounded: bool,
     body: Option<&'a UnitView>,
     purchase: OnceLock<purchase::PreparedBuy<'a>>,
@@ -369,7 +446,6 @@ impl<'a> Facts<'a> {
             scan: None,
             neutral_items: None,
             neutral_crafting: None,
-            prepared_for: (view, player, map, rules),
             bounded,
             body,
             purchase: OnceLock::new(),
@@ -399,8 +475,20 @@ impl<'a> Facts<'a> {
     }
 
     /// Builds an admission adapter for `seat` directly from an omniscient [`SpectatorRecord`],
-    /// extracting that side's [`ScanState`] (or untouched clock schedule) and any restated
-    /// neutral-crafting snapshot from `record.events`.
+    /// extracting that side's [`ScanState`] (restated every tick once touched, or derived from the
+    /// untouched clock schedule) and any [`EventKind::NeutralCrafting`] emitted on this tick.
+    ///
+    /// Because [`EventKind::NeutralCrafting`] is emitted only on state changes (not restated on
+    /// every tick), multi-tick callers tracking neutral crafting across ticks should retain the
+    /// latest [`NeutralCraftingView`] per seat and attach it via [`Facts::with_neutral`].
+    ///
+    /// # Privileged Oracle Warning
+    ///
+    /// A [`SpectatorRecord`] carries `viewer == None` (omniscient state), so verdicts produced
+    /// from this constructor may depend on hidden facts such as enemy illusion flags, dead-body
+    /// existence, and full scoreboard state. **Never** feed verdicts from `from_spectator` to a
+    /// fog-of-war seat policy as an action mask; use [`Facts::for_seat`] on a team-projected
+    /// `WorldView` instead.
     #[must_use]
     pub fn from_spectator(
         record: &'a SpectatorRecord,
@@ -409,33 +497,12 @@ impl<'a> Facts<'a> {
     ) -> Option<Self> {
         let mut facts = Self::for_seat(&record.view, seat, geometry)?;
         let team = facts.player.team;
-        let game_tick = record.view.game_tick();
-        let scan = record
-            .events
-            .iter()
-            .rev()
-            .find_map(|event| match event {
-                EventKind::Scan {
-                    team: event_team,
-                    charges,
-                    next_charge_in,
-                    radars,
-                } if *event_team == team => Some(ScanState {
-                    ledger: ScanLedger {
-                        charges: *charges,
-                        next_charge: next_charge_in.map(|left| game_tick.saturating_add(left)),
-                    },
-                    active_radars: radars.len(),
-                }),
-                _ => None,
-            })
-            .or_else(|| {
-                crate::side_index(team).map(|_| ScanState {
-                    ledger: ScanLedger::untouched(geometry.schedule(), game_tick),
-                    active_radars: 0,
-                })
-            });
-        facts.scan = scan;
+        facts.scan = ScanState::from_events(
+            &record.events,
+            team,
+            geometry.schedule(),
+            record.view.game_tick(),
+        );
         facts.neutral_crafting = record.events.iter().rev().find_map(|event| match event {
             EventKind::NeutralCrafting(nc) if nc.slot == seat => Some(nc.as_ref()),
             _ => None,
@@ -470,27 +537,69 @@ impl<'a> Facts<'a> {
         self
     }
 
+    #[must_use]
+    pub const fn view(&self) -> &'a WorldView {
+        self.view
+    }
+
+    #[must_use]
+    pub const fn player(&self) -> &'a PlayerView {
+        self.player
+    }
+
+    #[must_use]
+    pub const fn map(&self) -> &'a MapDef {
+        self.map
+    }
+
+    #[must_use]
+    pub const fn rules(&self) -> MatchRules {
+        self.rules
+    }
+
+    #[must_use]
+    pub const fn catalogue(&self) -> Catalogue {
+        self.catalogue
+    }
+
+    #[must_use]
+    pub const fn cheats(&self) -> bool {
+        self.cheats
+    }
+
+    #[must_use]
+    pub const fn pending(&self) -> &'a PendingOrders {
+        self.pending
+    }
+
+    #[must_use]
+    pub const fn scan_state(&self) -> Option<ScanState> {
+        self.scan
+    }
+
+    #[must_use]
+    pub const fn neutral_items(&self) -> Option<bool> {
+        self.neutral_items
+    }
+
+    #[must_use]
+    pub const fn neutral_crafting(&self) -> Option<&'a NeutralCraftingView> {
+        self.neutral_crafting
+    }
+
     /// Checks one order against these facts (shorthand for [`admit`]).
     pub fn admit(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
         admit(self, unit, order, queue)
     }
 
-    /// Alias matching legacy `OrderContext::check`.
-    pub fn check(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
-        admit(self, unit, order, queue)
-    }
-
-    /// Checks the acting body's equipped neutral artifact from the current snapshot.
+    /// Checks the acting body's equipped neutral artifact from the current snapshot, honoring
+    /// [`Facts::neutral_items`].
     pub fn check_use_neutral(
         &self,
-        enabled: bool,
         unit: Option<EntityId>,
         target: Target,
         queue: bool,
     ) -> Verdict {
-        if !enabled {
-            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
-        }
         self.admit(
             unit,
             Order::Use {
@@ -503,12 +612,8 @@ impl<'a> Facts<'a> {
 
     /// Whether snapshot bounds and handle ordering passed validation.
     #[must_use]
-    pub fn bounded(&self) -> bool {
-        if self.prepared_snapshot() {
-            self.bounded
-        } else {
-            check_bounded(self.view, self.player)
-        }
+    pub const fn bounded(&self) -> bool {
+        self.bounded
     }
 
     /// Whether the seat drives `body`: its own, or one it is told it shares, which may stand on
@@ -518,7 +623,8 @@ impl<'a> Facts<'a> {
         body.controllable_by.map_or(
             body.team == self.player.team && body.owner == Some(self.player.slot),
             |mask| {
-                mask & (1u16 << self.player.slot.0) != 0
+                1u16.checked_shl(u32::from(self.player.slot.0))
+                    .is_some_and(|bit| mask & bit != 0)
                     && (body.team == self.player.team || self.cheats)
             },
         )
@@ -533,21 +639,9 @@ impl<'a> Facts<'a> {
         MapShop::new(self.map, &self.rules)
     }
 
-    pub(super) fn prepared_shop(&self) -> bool {
-        self.prepared_snapshot()
-            && core::ptr::eq(self.map, self.prepared_for.2)
-            && self.rules == self.prepared_for.3
-    }
-
-    fn prepared_snapshot(&self) -> bool {
-        // Public input fields can be reassigned by callers.
-        core::ptr::eq(self.view, self.prepared_for.0)
-            && core::ptr::eq(self.player, self.prepared_for.1)
-    }
-
     pub(super) fn shop_access_for(&self, body: &UnitView) -> ShopAccess {
         let compute = || view_carrier_access(body, &self.shop());
-        if self.prepared_shop() && self.body.is_some_and(|hero| core::ptr::eq(hero, body)) {
+        if self.body.is_some_and(|hero| core::ptr::eq(hero, body)) {
             *self.hero_shop_access.get_or_init(compute)
         } else {
             compute()
@@ -555,7 +649,7 @@ impl<'a> Facts<'a> {
     }
 
     pub(super) fn copied_bag_for(&self, body: &UnitView) -> bool {
-        if self.prepared_snapshot() && self.body.is_some_and(|hero| core::ptr::eq(hero, body)) {
+        if self.body.is_some_and(|hero| core::ptr::eq(hero, body)) {
             *self
                 .hero_copied_bag
                 .get_or_init(|| readiness::copied_bag(self.view, body))
@@ -564,8 +658,36 @@ impl<'a> Facts<'a> {
         }
     }
 
+    /// Lightweight delegation adapter for a shared-control owner row on the already-validated view.
+    fn delegate(&self, owner: &'a PlayerView) -> Self {
+        let bounded = self.bounded && check_player_bounded(owner);
+        let body = if bounded {
+            owner.unit.and_then(|id| self.view.unit(id))
+        } else {
+            None
+        };
+        Self {
+            view: self.view,
+            player: owner,
+            map: self.map,
+            rules: self.rules,
+            catalogue: self.catalogue,
+            cheats: self.cheats,
+            pending: PendingOrders::empty(),
+            scan: self.scan,
+            neutral_items: self.neutral_items,
+            // Neutral crafting is per-seat; never apply the issuer's private offer to another seat.
+            neutral_crafting: None,
+            bounded,
+            body,
+            purchase: OnceLock::new(),
+            hero_shop_access: OnceLock::new(),
+            hero_copied_bag: OnceLock::new(),
+        }
+    }
+
     pub(super) fn resolve_body(&self, unit: Option<EntityId>) -> Option<&UnitView> {
-        if unit.is_none_or(|named| self.player.unit == Some(named)) && self.prepared_snapshot() {
+        if unit.is_none_or(|named| self.player.unit == Some(named)) {
             self.body
         } else {
             unit.or(self.player.unit).and_then(|id| self.view.unit(id))
@@ -639,6 +761,20 @@ impl<'a> Facts<'a> {
         }
     }
 
+    fn seat_order(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Option<Verdict> {
+        match order {
+            Order::Glyph => Some(self.glyph().and(self.pending.pending_glyph())),
+            Order::Buyback => Some(self.buyback(unit).and(self.pending.pending_buyback())),
+            Order::DebugPause => Some(Verdict::from_check(
+                unit.is_none() && !queue,
+                RejectReason::WrongTargetKind,
+            )),
+            Order::EjectFromStash { slot } => Some(self.stash_ejection(unit, slot)),
+            Order::Scan { .. } => Some(self.scan().and(self.pending.pending_scan(self.scan))),
+            _ => None,
+        }
+    }
+
     pub(super) fn admit_bounded(
         &self,
         unit: Option<EntityId>,
@@ -652,29 +788,8 @@ impl<'a> Facts<'a> {
         {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        if order == Order::Glyph {
-            return self.glyph().and(self.pending.pending_glyph());
-        }
-        if order == Order::Buyback {
-            return self.buyback(unit).and(self.pending.pending_buyback());
-        }
-        if order == Order::DebugPause {
-            return Verdict::from_check(unit.is_none() && !queue, RejectReason::WrongTargetKind);
-        }
-        if let Order::EjectFromStash { slot } = order {
-            return self.stash_ejection(unit, slot);
-        }
-        if matches!(order, Order::Scan { .. }) {
-            return self.scan().and(self.pending.pending_scan(self.scan));
-        }
-        if let Order::CraftNeutral {
-            artifact,
-            enchantment,
-        } = order
-        {
-            return self
-                .craft_neutral(artifact, enchantment)
-                .and(self.pending.pending_craft_neutral());
+        if let Some(verdict) = self.seat_order(unit, order, queue) {
+            return verdict;
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
@@ -697,17 +812,10 @@ impl<'a> Facts<'a> {
             && owner.slot != self.player.slot
             && !matches!(order, Order::Cheat { .. })
         {
-            let mut delegated = Self::new(
-                self.view,
-                owner,
-                self.map,
-                self.rules,
-                self.catalogue,
-                self.cheats,
-            );
-            delegated.neutral_items = self.neutral_items;
-            delegated.neutral_crafting = self.neutral_crafting;
-            delegated.scan = self.scan;
+            let delegated = self.delegate(owner);
+            if !delegated.bounded() {
+                return Verdict::Unknown(UnknownReason::MalformedView);
+            }
             delegated.body_order(body, order)
         } else {
             self.body_order(body, order)
@@ -734,13 +842,23 @@ impl<'a> Facts<'a> {
     }
 
     fn scan(&self) -> Verdict {
-        if self.player.team == Team::Neutral {
+        if crate::side_index(self.player.team).is_none() {
             return Verdict::Illegal(RejectReason::NotYourUnit);
         }
         scan_legality(self.scan)
     }
 
     fn craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
+        if self.neutral_items == Some(false) {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
+        }
+        if self.player.respawn_left == 0 && self.player.unit.is_none() {
+            return if self.is_omniscient() {
+                Verdict::Illegal(RejectReason::HeroDead)
+            } else {
+                Verdict::Unknown(UnknownReason::HiddenState)
+            };
+        }
         let game_seconds = crate::neutral_game_seconds(
             self.view.game_tick(),
             crate::rules::Schedule::of(self.rules.pregame_ticks),
@@ -810,7 +928,6 @@ impl<'a> Facts<'a> {
             Order::Take { target } => self.take(body, target),
             Order::Buy { item } => self.buy(item),
             Order::Sell { slot } => self.inventory(body).sell(slot),
-            Order::EjectFromStash { slot } => self.stash_ejection(Some(body.id), slot),
             Order::Swap { from, to } => self.inventory(body).swap(from, to),
             Order::SwitchWard { slot } => {
                 self.inventory(body).switch(slot).and(Verdict::from_check(
@@ -828,14 +945,16 @@ impl<'a> Facts<'a> {
             Order::LearnAttributeBonus => self.attribute_bonus(body),
             Order::ChooseUpgrade { upgrade, option } => self.upgrade_choice(body, upgrade, option),
             Order::Cheat { cheat } => self.cheat(cheat, true),
-            Order::Glyph => self.glyph(),
-            Order::Buyback => self.buyback(Some(body.id)),
-            Order::DebugPause => Verdict::Illegal(RejectReason::NoCheats),
-            Order::Scan { .. } => self.scan(),
             Order::CraftNeutral {
                 artifact,
                 enchantment,
             } => self.craft_neutral(artifact, enchantment),
+            // Seat-scoped orders are handled before body resolution in `seat_order`.
+            Order::EjectFromStash { .. }
+            | Order::Glyph
+            | Order::Buyback
+            | Order::DebugPause
+            | Order::Scan { .. } => Verdict::Unknown(UnknownReason::MalformedView),
         };
         ctrl.and(verdict)
     }
@@ -895,14 +1014,30 @@ impl<'a> Facts<'a> {
         let Target::Unit(id) = target else {
             return Verdict::Legal;
         };
-        if !self.seen(id) {
-            return Verdict::Illegal(RejectReason::UnknownTarget);
+        self.navigation_id_target(body, id, attack, || self.attack_on_loot(body))
+    }
+
+    pub(super) fn navigation_id_target(
+        &self,
+        body: &UnitView,
+        id: EntityId,
+        attack: bool,
+        attack_loot: impl FnOnce() -> Verdict,
+    ) -> Verdict {
+        if let Some(mark) = self.seen_unit(id) {
+            return self.objective_navigation(body, mark);
         }
-        match self.seen_unit(id) {
-            Some(mark) => self.objective_navigation(body, mark),
-            None if attack && self.seen_loot(id).is_some() => self.attack_on_loot(body),
-            None => Verdict::Legal,
+        if self.seen_loot(id).is_some() {
+            return if attack {
+                attack_loot()
+            } else {
+                Verdict::Legal
+            };
         }
+        if self.seen_rune(id).is_some() {
+            return Verdict::Legal;
+        }
+        Verdict::Illegal(RejectReason::UnknownTarget)
     }
 
     /// The server refuses an attack on a ground item that another seat of the attacker's side
@@ -1035,8 +1170,22 @@ impl<'a> Facts<'a> {
         let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
             return blocked.and(mana);
         };
-        if !self.seen(id) {
-            return Verdict::Illegal(RejectReason::UnknownTarget);
+        self.cast_id_target(body, id, &def, ally_nova, familiar_alt, blocked, mana)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cast_id_target(
+        &self,
+        body: &UnitView,
+        id: EntityId,
+        def: &AbilityDef,
+        ally_nova: bool,
+        familiar_alt: bool,
+        blocked: Verdict,
+        mana: Verdict,
+    ) -> Verdict {
+        if let Some(mark) = self.seen_unit(id) {
+            return self.cast_unit_target(body, mark, def, ally_nova, familiar_alt, blocked, mana);
         }
         if self.seen_rune(id).is_some() {
             return blocked
@@ -1046,12 +1195,12 @@ impl<'a> Facts<'a> {
                 ))
                 .and(mana);
         }
-        let Some(mark) = self.seen_unit(id) else {
+        if self.seen_loot(id).is_some() {
             return blocked
                 .and(Verdict::Unknown(UnknownReason::HiddenState))
                 .and(mana);
-        };
-        self.cast_unit_target(body, mark, &def, ally_nova, familiar_alt, blocked, mana)
+        }
+        Verdict::Illegal(RejectReason::UnknownTarget)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1384,7 +1533,25 @@ impl<'a> Facts<'a> {
         let Some(aim) = item.aim else {
             return pre.and(mana).and(ctrl);
         };
+        self.use_target(body, item, def, aim, target, None, ally, pre, mana, ctrl)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn use_target(
+        &self,
+        body: &UnitView,
+        item: &ItemView,
+        def: &crate::ItemDef,
+        aim: Aim,
+        target: Target,
+        resolved_mark: Option<&UnitView>,
+        ally: Option<crate::AllyUse>,
+        pre: Verdict,
+        mana: Verdict,
+        ctrl: Verdict,
+    ) -> Verdict {
         if (ally.is_some() || def.is_allied_unit_mend())
+            && resolved_mark.is_none()
             && let Target::Unit(id) = target
             && !self.seen(id)
         {
@@ -1393,34 +1560,21 @@ impl<'a> Facts<'a> {
         if item.id == ItemId::CHAINMAIL && target != Target::Unit(body.id) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        let mark = match target {
-            Target::Unit(id) => self.seen_unit(id),
-            _ => None,
+        let mark = match (resolved_mark, target) {
+            (Some(mark), _) => Some(mark),
+            (None, Target::Unit(id)) => self.seen_unit(id),
+            (None, _) => None,
         };
-        let fits = match crate::item_target(def, ally) {
-            ItemTarget::AlliedCombatant => mark.is_some_and(|mark| {
-                mark.team == body.team && mark.hp > 0 && crate::is_mendable_unit(mark.kind)
-            }),
-            ItemTarget::Ally(ally) => mark.is_some_and(|mark| {
-                mark.id != body.id
-                    && mark.team == body.team
-                    && mark.hp > 0
-                    && crate::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
-            }),
-            ItemTarget::OwnPools => target == Target::None || target == Target::Unit(body.id),
-            ItemTarget::Shape => {
-                crate::item_aimed_right(def, aim, &target)
-                    && mark.is_none_or(|mark| crate::item_reaches_kind(def.id, mark.kind))
-            }
-        };
-        if !fits {
+        if !item_target_fits(body, def, aim, target, ally, mark) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target
+        if resolved_mark.is_none()
+            && let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target
             && !self.seen(id)
         {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
+        let gives = matches!(ally, Some(crate::AllyUse::Give { .. }));
         let omniscient = self.is_omniscient();
         let mut verdict = mark.map_or(pre, |mark| {
             pre.and(ally_block_verdict(body, mark))
@@ -1494,7 +1648,7 @@ impl<'a> Facts<'a> {
     }
 
     fn glyph(&self) -> Verdict {
-        if self.player.team == Team::Neutral {
+        if crate::side_index(self.player.team).is_none() {
             return Verdict::Illegal(RejectReason::NotYourUnit);
         }
         self.view
@@ -1654,6 +1808,15 @@ impl<'a> Facts<'a> {
         if let Order::Buy { item } = order {
             return self.buy(item);
         }
+        if let Order::CraftNeutral {
+            artifact,
+            enchantment,
+        } = order
+        {
+            return self
+                .craft_neutral(artifact, enchantment)
+                .and(self.pending.pending_craft_neutral());
+        }
         if let Order::Cheat { cheat } = order {
             return self.cheat(cheat, false);
         }
@@ -1698,8 +1861,34 @@ impl<'a> Facts<'a> {
     }
 }
 
+fn item_target_fits(
+    body: &UnitView,
+    def: &crate::ItemDef,
+    aim: Aim,
+    target: Target,
+    ally: Option<crate::AllyUse>,
+    mark: Option<&UnitView>,
+) -> bool {
+    match crate::item_target(def, ally) {
+        ItemTarget::AlliedCombatant => mark.is_some_and(|mark| {
+            mark.team == body.team && mark.hp > 0 && crate::is_mendable_unit(mark.kind)
+        }),
+        ItemTarget::Ally(ally) => mark.is_some_and(|mark| {
+            mark.id != body.id
+                && mark.team == body.team
+                && mark.hp > 0
+                && crate::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
+        }),
+        ItemTarget::OwnPools => target == Target::None || target == Target::Unit(body.id),
+        ItemTarget::Shape => {
+            crate::item_aimed_right(def, aim, &target)
+                && mark.is_none_or(|mark| crate::item_reaches_kind(def.id, mark.kind))
+        }
+    }
+}
+
 /// Checks one order against `facts`, validating bounds and consulting [`Facts::pending`] and
-/// [`Facts::scan`] with zero steady-state heap allocations.
+/// [`Facts::scan_state`] with zero steady-state heap allocations.
 pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
     if !facts.bounded() {
         return Verdict::Unknown(UnknownReason::MalformedView);
@@ -1707,16 +1896,9 @@ pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: boo
     facts.admit_bounded(unit, order, queue)
 }
 
-fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
+fn check_player_bounded(player: &PlayerView) -> bool {
     use dotaoss_proto::limits::*;
     usize::from(player.slot.0) < MAX_SEATS
-        && view.units.len() <= MAX_VIEW_UNITS
-        && view.players.len() <= MAX_SEATS
-        && view.loot.len() <= MAX_SNAPSHOT_LOOT
-        && view.runes.len() <= MAX_SNAPSHOT_RUNES
-        && view.glyphs.len() <= MAX_SEATS
-        && view.talents.len() <= MAX_SEATS
-        && view.stock.len() <= MAX_VIEW_STOCK
         && player
             .stash
             .as_ref()
@@ -1728,6 +1910,18 @@ fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
             .courier_bag
             .as_ref()
             .is_none_or(|bag| bag.len() <= COURIER_ITEM_SLOTS)
+}
+
+fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
+    use dotaoss_proto::limits::*;
+    check_player_bounded(player)
+        && view.units.len() <= MAX_VIEW_UNITS
+        && view.players.len() <= MAX_SEATS
+        && view.loot.len() <= MAX_SNAPSHOT_LOOT
+        && view.runes.len() <= MAX_SNAPSHOT_RUNES
+        && view.glyphs.len() <= MAX_SEATS
+        && view.talents.len() <= MAX_SEATS
+        && view.stock.len() <= MAX_VIEW_STOCK
         && view.units.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.loot.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.runes.windows(2).all(|pair| pair[0].id < pair[1].id)
