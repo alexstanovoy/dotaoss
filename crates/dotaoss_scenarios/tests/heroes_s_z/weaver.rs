@@ -164,9 +164,16 @@ fn weaver_threads_of_fate_existing_thread_persists_through_break() {
         .assert_true();
     s.observe(w).attack_damage.assert_eq(98);
 
-    // Break on Weaver: live Dota keeps the existing thread's 98 avg damage; dotaoss drops to 86.
+    // Break on Weaver: live Dota keeps the existing thread's 98 avg damage for the whole 2s Break
+    // (read early, mid and late, so a delayed recompute cannot pass as persistence); dotaoss drops to 86.
     s.break_passives(w, 2.s());
     s.advance(0.1.s());
+    s.observe(w).attack_damage.assert_eq(98);
+    s.advance(0.9.s());
+    s.observe(w).broken.assert_true();
+    s.observe(w).attack_damage.assert_eq(98);
+    s.advance(0.8.s());
+    s.observe(w).broken.assert_true();
     s.observe(w).attack_damage.assert_eq(98);
 }
 
@@ -240,11 +247,11 @@ fn weaver_threads_of_fate_death_linger_duration() {
     s.observe(w).attack_damage.assert_eq(73);
 }
 
-/// Live Dota 7029: `modifier_weaver_threads_of_fate_established` is applied immediately on damage
-/// for 7.25s total (`1.25s` setup + `6.0s` established) and expires at 7.25s (no infinite loop).
-/// `dotaoss` delays the modifier until 1.25s and keeps it alive forever with repeating 6s slows.
+/// Live Dota 7029: the thread (`modifier_weaver_threads_of_fate_established`) lasts 7.25s after the
+/// hit (`1.25s` setup + `6.0s` established), then expires and Weaver is back to 86 damage.
+/// `dotaoss` never expires it (still established and 94 at 7.7s).
 #[test]
-#[ignore = "pv3 RED: Threads of Fate established thread never expires after 6s (7.25s total) and delays modifier until 1.25s"]
+#[ignore = "pv3 RED: Threads of Fate established thread never expires in dotaoss (gone 6s after establishing, 7.25s after the hit, in Dota 7029)"]
 fn weaver_threads_of_fate_expires_after_six_seconds_established() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(10).held().no_auto_attack(),
@@ -313,9 +320,16 @@ fn weaver_threads_of_fate_talent_snapshots_on_establish() {
     s.advance(1.5.s());
     s.observe(w).attack_damage.assert_eq(94);
 
-    // Learning L10L mid-thread keeps 94 in live Dota 7029 (dotaoss jumps to 98).
+    // Learning L10L mid-thread keeps 94 in live Dota 7029 for the rest of the thread (dotaoss jumps to 98).
     s.hero(w).talent(TalentSlot(0));
     s.advance(0.2.s());
+    s.observe(w).attack_damage.assert_eq(94);
+    s.advance(1.5.s());
+    s.observe(w).attack_damage.assert_eq(94);
+    s.advance(2.5.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
     s.observe(w).attack_damage.assert_eq(94);
 }
 
@@ -543,38 +557,55 @@ fn weaver_the_swarm_interactions_bkb_and_undispellable() {
         .assert_true();
 }
 
-/// Live Dota 7029: destroying a latched Swarm beetle with Aghanim's Shard does NOT reduce
-/// `weaver_the_swarm` cooldown (remains ~19.4s of 20s CD). `dotaoss` applies the leftover
-/// KV `shard_cooldown_reduction = 2` and drops cooldown to ~17.4s.
+/// The Swarm Shard (`shard_cooldown_reduction = 2` is a leftover KV): in live Dota 7029 a latched
+/// beetle killed by an enemy hero's attacks (5 pips at R4) does NOT refund The Swarm's cooldown, so
+/// the cooldown read 4.0s after the cast is exactly `20 - 4 = 16s`. `dotaoss` subtracts 2s per
+/// beetle death (`14s`). The kill is a real attack kill: a cheat `ForceKill` (no attacker) would not
+/// prove anything about an on-death refund.
 #[test]
 #[ignore = "pv3 RED: The Swarm Shard erroneously reduces Swarm cooldown by 2s on beetle death in dotaoss (no CDR in Dota 7029)"]
 fn weaver_the_swarm_shard_does_not_reduce_cooldown_on_beetle_death() {
-    let (mut s, [w, foe]) = duel(me().level(7).learn(Ab::THE_SWARM, 4).shard(), pudge_at(200));
+    let (mut s, [w, foe, hitter]) = arena_passive([
+        me().level(7).learn(Ab::THE_SWARM, 4).shard(),
+        pudge_at(200),
+        Seat::dire(Hero::LINA).east(450).items([
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+            "item_moon_shard",
+        ]),
+    ]);
     s.hero(w)
         .cast_on(Ab::THE_SWARM, arena_east(200))
-        .until_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
+        .until_cast();
+    // Control (passes in both engines): R4 Swarm enters its full 20s cooldown on the cast tick.
+    s.observe(w)
+        .ability(Ab::THE_SWARM)
+        .cooldown
+        .assert_eq(20.s());
+    s.advance(0.6.s());
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_true();
     let beetle = s.summoned(w, Ab::THE_SWARM, "npc_dota_weaver_swarm", 0);
 
-    // Control (passes in both engines): R4 Swarm entered ~20s CD right after cast.
+    // Lina's attacks pop the latched beetle (5 hero hits at R4) well before the 4.0s read.
+    s.hero(hitter).attack(beetle);
+    s.advance(3.4.s());
+    s.observe(beetle).alive.assert_false();
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_false();
+    // RED: live Dota 7029 refunds nothing (16s left, read up to one 30 Hz frame early on Dota's
+    // float clock); dotaoss refunds 2s (14s left).
     s.observe(w)
         .ability(Ab::THE_SWARM)
         .cooldown
         .assert_in(Interval::data(
-            "R4 Swarm CD before beetle kill",
-            19.0.s()..=20.0.s(),
-        ));
-
-    // Wait 1.0s so the other 11 flying beetles pass Pudge, then destroy the latched beetle.
-    // Live Dota 7029 leaves CD at ~18.0..19.0s (no Shard CDR); dotaoss subtracts 2s (~16.4s).
-    s.advance(1.0.s());
-    s.hero(foe).destroy(beetle);
-    s.wait_effect_end(foe, Ef::WEAVER_SWARM_DEBUFF);
-    s.observe(w)
-        .ability(Ab::THE_SWARM)
-        .cooldown
-        .assert_in(Interval::data(
-            "R4 Swarm CD unchanged on beetle death after ~1.5s elapsed",
-            17.8.s()..=19.2.s(),
+            "20s cooldown minus 4.0s elapsed, within one frame",
+            (16.s() - 33.ms())..=16.s(),
         ));
 }
 
@@ -692,9 +723,16 @@ fn weaver_shukuchi_l10r_talent_snapshots_on_cast() {
     s.hero(w).cast(Ab::SHUKUCHI).until_cast();
     s.observe(w).move_speed.assert_eq(fixed!(550));
 
-    // Learning L10R mid-Shukuchi keeps 550 in live Dota 7029 (dotaoss jumps to 600).
+    // Learning L10R mid-Shukuchi keeps 550 in live Dota 7029 for the rest of the 4s buff
+    // (dotaoss jumps to 600).
     s.hero(w).talent(TalentSlot(1));
     s.advance(100.ms());
+    s.observe(w).move_speed.assert_eq(fixed!(550));
+    s.advance(1.5.s());
+    s.observe(w).has_effect(Ef::WEAVER_SHUKUCHI).assert_true();
+    s.observe(w).move_speed.assert_eq(fixed!(550));
+    s.advance(1.5.s());
+    s.observe(w).has_effect(Ef::WEAVER_SHUKUCHI).assert_true();
     s.observe(w).move_speed.assert_eq(fixed!(550));
 }
 
@@ -1339,4 +1377,35 @@ fn weaver_preserved_windrunner_tailwind_percent_move_speed() {
     s.observe(wr)
         .move_speed
         .assert_eq(Fixed::from_ratio(285 * 135, 100));
+}
+
+// =============================================================================
+// Meta-review probes
+// =============================================================================
+
+/// Threads of Fate: a second hit on an already-threaded hero renews its 6s established thread. The
+/// first hit's thread (established 1.25s..7.25s) is renewed by a hit at ~5s, so live Dota 7029
+/// still shows the 94 thread damage at ~8s and ~11s. `dotaoss` passes only because its threads
+/// never expire (`weaver_threads_of_fate_expires_after_six_seconds_established`): this guards that
+/// fix against dropping renewals.
+#[test]
+fn weaver_threads_of_fate_second_hit_renews_established_thread() {
+    let (mut s, [w, foe]) = arena_facing([
+        me().level(10).held().no_auto_attack(),
+        lina_at(400).item("item_heart").passive(),
+    ]);
+    s.hero(w).attack(foe).until_hit_on(foe);
+    s.hero(w).stop();
+    s.advance(1.5.s());
+    s.observe(w).attack_damage.assert_eq(94);
+    s.advance(3.4.s());
+    s.hero(w).attack(foe).until_hit_on(foe);
+    s.hero(w).stop();
+    s.advance(2.9.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+    s.observe(w).attack_damage.assert_eq(94);
+    s.advance(3.0.s());
+    s.observe(w).attack_damage.assert_eq(94);
 }
