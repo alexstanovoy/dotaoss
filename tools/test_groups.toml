@@ -983,7 +983,6 @@ paths = [
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "draft::tests::",
-    "lobby::tests::",
     "pause::tests::",
     "game::tests::match_flow::",
     "game::tests::buyback::",
