@@ -185,3 +185,21 @@ fn scarab_metabolism_dynamic_ms_combat_break_creep_hit_break_l25r_and_burrow_3x(
     ));
     let _ = ARENA_WEST;
 }
+
+#[test]
+#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L8 78 / L14 100, dotaoss: 79 / 101)"]
+fn nyx_universal_attack_damage_matches_live_dota_per_level() {
+    // Live Dota 7029 captured GetBaseDamageMin/Max: L1 51..55, L8 76..80, L14 98..102; dotaoss's
+    // `0.45 * (STR + AGI + INT)` over Q16.16 fractions lands one point high at L8/L14/L20/L24/L30
+    // and one low at L21. NOTE: the oracle reads `attack_damage` with +-1 whole-point slack, so only
+    // the logged `act` (not the verdict) separates 78 from 79 on Dota.
+    let (mut s, [nyx, _sven]) = nyx_passive_vs(1, &[], HeroId::SVEN, 1200);
+    // Control: L1 (all attributes integral) is 53 in both engines.
+    s.observe(nyx).attack_damage.assert_eq(53);
+    s.hero(nyx).level(8);
+    s.advance(100.ms());
+    s.observe(nyx).attack_damage.assert_eq(78);
+    s.hero(nyx).level(14);
+    s.advance(100.ms());
+    s.observe(nyx).attack_damage.assert_eq(100);
+}

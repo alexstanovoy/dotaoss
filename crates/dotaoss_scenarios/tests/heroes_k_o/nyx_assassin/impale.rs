@@ -188,13 +188,14 @@ fn impale_width_not_widened_by_gleipnir() {
             .learn(Ab::NYX_IMPALE, 4)
             .item("item_gungir"),
         Seat::dire(HeroId::SVEN)
-            .at(offset(ARENA_WEST, 350, -100))
+            .at(offset(ARENA_WEST, 350, -160))
             .item(ItemId::HEART),
     ])
     .passive()
     .build();
 
-    // In-test control: at perpendicular offset y=-100 (<= 140), Impale hits Sven in BOTH engines!
+    // In-test control: at perpendicular offset y=-160 (inside 140 width + 24 hull; both engines also
+    // miss at y=-170 without Gleipnir), Impale hits Sven in BOTH engines -- this pins the base width.
     s.hero(nyx)
         .cast_on(Ab::NYX_IMPALE, arena_east(400))
         .until_cast();
