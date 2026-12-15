@@ -3,6 +3,7 @@
 //! Deterministic host policy and `FaultPipe` bad-network test suite (`< 2 s`, zero sockets,
 //! zero `thread::sleep`, zero `Instant::now`).
 
+mod bad_network_profiles;
 mod fault_matrix;
 mod picks_and_limits;
 mod reserved_and_leave;

@@ -445,3 +445,272 @@ fn tcp_idle_timeout_abort_lets_redial_client_reclaim_seat() {
     quiet.join().expect("quiet thread");
     assert!(server.join().expect("server thread").is_ok());
 }
+
+/// Concurrent real-socket TCP + WebSocket bad-network stress test over the unified single-thread
+/// W10 `tokio` server driver exercising simultaneously:
+/// 1. Healthy playing TCP seat (`Link` + `Redial::OFF`),
+/// 2. Idle TCP seat with `Redial::DEFAULT` recovering after TCP `abort()` (P0-1),
+/// 3. Slow-but-steady TCP spectator surviving past `idle_timeout` via progress reset (P1-4),
+/// 4. Backlogged WebSocket spectator keeping its seat via control `Ping` heartbeats (P1-5),
+/// 5. Refused-hello 4-byte-frame flooder cut off cleanly after 64 KiB drain cap (P1-2),
+/// 6. `dotaoss_client::AsyncLink` spectator enabling `ClientMsg::Compress(Codec::Deflate)` (P1-6).
+#[cfg(feature = "websocket")]
+#[test]
+fn multi_client_tcp_ws_bad_network_stress() {
+    use dotaoss_server::net::WsListener;
+    use dotaoss_server::spectators::Spectators;
+    use tokio_tungstenite::tungstenite::{Bytes, Message, client as ws_client};
+
+    let tcp_listener = TcpListener::bind("127.0.0.1:0").expect("tcp port");
+    let tcp_addr = tcp_listener.local_addr().expect("tcp addr");
+    let ws_listener = TcpListener::bind("127.0.0.1:0").expect("ws port");
+    let ws_addr = ws_listener.local_addr().expect("ws addr");
+    let listeners = Listeners::with_websocket(tcp_listener, WsListener::new(ws_listener, None));
+
+    let mut opts = crate::common::server_opts();
+    opts.players = 2;
+    opts.spectators = Spectators::Open;
+    opts.idle_timeout = Some(Duration::from_millis(1_500));
+    opts.empty_after = Some(Duration::ZERO);
+    opts.ack_timeout_ticks = 1_000_000;
+    let server = thread::spawn(move || run(listeners, opts));
+
+    let (match_live_tx, match_live_rx) = mpsc::channel::<()>();
+    let (evicted_tx, evicted_rx) = mpsc::channel::<()>();
+    let (reclaimed_tx, reclaimed_rx) = mpsc::channel::<()>();
+    let (async_done_tx, async_done_rx) = mpsc::channel::<()>();
+    let (ws_done_tx, ws_done_rx) = mpsc::channel::<()>();
+    let (slow_done_tx, slow_done_rx) = mpsc::channel::<()>();
+    let (flood_done_tx, flood_done_rx) = mpsc::channel::<()>();
+
+    // 2. Idle TCP seat with `Redial::DEFAULT` (P0-1).
+    let quiet_seat = thread::spawn(move || {
+        let mut link = Link::open(endpoint(Wire::Tcp, &tcp_addr.to_string()), WAIT)
+            .expect("open quiet")
+            .with_redial(Redial::DEFAULT);
+        let seated = join(&mut link, "stress-quiet", HERO, None).expect("join quiet");
+        loop {
+            if let ServerMsg::Tick(rec) = link.recv().expect("quiet tick 1").expect("open") {
+                link.send(&ClientMsg::Ack { tick: rec.tick }).expect("ack");
+                break;
+            }
+        }
+        evicted_rx
+            .recv_timeout(WAIT)
+            .expect("server evicted quiet seat on idle timeout");
+        let mut rewelcomed = false;
+        loop {
+            match link
+                .recv()
+                .expect("Redial::DEFAULT must recover after TCP abort")
+                .expect("TCP abort must reset, never clean-EOF")
+            {
+                ServerMsg::Welcome { slot, .. } => {
+                    assert_eq!(slot, Some(seated.slot));
+                    rewelcomed = true;
+                    let _sent = reclaimed_tx.send(());
+                }
+                ServerMsg::Tick(rec) if rewelcomed => {
+                    drop(link.send(&ClientMsg::Ack { tick: rec.tick }));
+                    // Wait until all concurrent stress peers verified their invariants before leaving.
+                    async_done_rx.recv_timeout(WAIT).expect("async done");
+                    ws_done_rx.recv_timeout(WAIT).expect("ws done");
+                    slow_done_rx.recv_timeout(WAIT).expect("slow done");
+                    flood_done_rx.recv_timeout(WAIT).expect("flood done");
+                    drop(link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave)));
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    // 1. Healthy playing TCP seat (`Redial::OFF`).
+    let steady_seat = thread::spawn(move || {
+        let mut steady = Link::open(endpoint(Wire::Tcp, &tcp_addr.to_string()), WAIT)
+            .expect("open steady")
+            .with_redial(Redial::OFF);
+        let _ = join(&mut steady, "stress-steady", HERO, None).expect("join steady");
+        let mut live_signaled = false;
+        let mut eviction_signaled = false;
+        loop {
+            match steady.recv().expect("steady recv") {
+                Some(ServerMsg::ParticipantLeft { slot: Some(_), .. }) if !eviction_signaled => {
+                    eviction_signaled = true;
+                    evicted_tx.send(()).expect("notify quiet");
+                }
+                Some(ServerMsg::Tick(rec)) => {
+                    if !live_signaled {
+                        live_signaled = true;
+                        let _sent = match_live_tx.send(());
+                    }
+                    steady
+                        .send(&ClientMsg::Ack { tick: rec.tick })
+                        .expect("ack steady");
+                }
+                Some(ServerMsg::MatchOver { .. }) | None => break,
+                Some(_) => {}
+            }
+        }
+    });
+
+    match_live_rx
+        .recv_timeout(WAIT)
+        .expect("match reached live tick 1");
+
+    // 6. `dotaoss_client::AsyncLink` spectator enabling `ClientMsg::Compress(Codec::Deflate)` (P1-6).
+    let async_peer = thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .expect("async client rt");
+        rt.block_on(async move {
+            let mut link = dotaoss_client::AsyncLink::connect(&tcp_addr.to_string(), WAIT)
+                .await
+                .expect("AsyncLink connect");
+            let lobby = link
+                .greet(Role::Spectator, "stress-async-spec", None)
+                .await
+                .expect("AsyncLink greet");
+            assert_eq!(lobby.slot, None);
+            link.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
+                .await
+                .expect("send compress");
+            let mut spectate_ticks = 0u32;
+            while spectate_ticks < 10 {
+                match link.recv().await.expect("AsyncLink recv") {
+                    Some(ServerMsg::Spectate(_)) => spectate_ticks += 1,
+                    Some(ServerMsg::Compressed(_)) => {
+                        panic!("AsyncLink must unpack ServerMsg::Compressed transparently")
+                    }
+                    Some(_) => {}
+                    None => panic!("AsyncLink closed before 10 compressed spectate ticks"),
+                }
+            }
+            link.shutdown().await.expect("AsyncLink shutdown");
+        });
+        let _sent = async_done_tx.send(());
+    });
+
+    // 4. Backlogged WebSocket spectator keeping its connection via control Ping heartbeats (P1-5).
+    let ws_peer = thread::spawn(move || {
+        let socket = TcpStream::connect(ws_addr).expect("ws connect");
+        drop(socket2::SockRef::from(&socket).set_recv_buffer_size(64 * 1024));
+        socket.set_read_timeout(Some(WAIT)).expect("ws timeout");
+        let (mut ws, _) = ws_client(format!("ws://{ws_addr}"), socket).expect("ws upgrade");
+        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID);
+        ws.send(Message::Binary(Bytes::copy_from_slice(&preamble)))
+            .expect("ws preamble");
+        let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Spectator, "stress-ws-spec", None))
+            .expect("hello");
+        ws.send(Message::Binary(Bytes::from(hello)))
+            .expect("ws hello");
+        let mut saw_ping = false;
+        let mut binary_msgs = 0usize;
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(3) {
+            match ws.read() {
+                Ok(Message::Ping(_)) => {
+                    saw_ping = true;
+                    if binary_msgs >= 15 {
+                        break;
+                    }
+                }
+                Ok(Message::Binary(_)) => {
+                    binary_msgs += 1;
+                    // Drain slowly so WS stays busy across heartbeat intervals (~500 ms).
+                    thread::sleep(Duration::from_millis(12));
+                    if saw_ping && binary_msgs >= 15 {
+                        break;
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => panic!("backlogged WS spectator failed: {err:?}"),
+            }
+        }
+        assert!(
+            saw_ping,
+            "backlogged WS spectator must receive WebSocket control Ping heartbeats"
+        );
+        drop(ws);
+        let _sent = ws_done_tx.send(());
+    });
+
+    // 3. Slow-but-steady TCP spectator reading past `idle_timeout` (P1-4).
+    let slow_tcp = thread::spawn(move || {
+        let mut sock = TcpStream::connect(tcp_addr).expect("slow tcp connect");
+        drop(socket2::SockRef::from(&sock).set_recv_buffer_size(64 * 1024));
+        sock.set_read_timeout(Some(WAIT))
+            .expect("slow read timeout");
+        sock.write_all(&encode_preamble(
+            WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ))
+        .expect("preamble");
+        let hello =
+            encode_frame_to_vec(&ClientMsg::hello(Role::Spectator, "stress-slow-tcp", None))
+                .expect("hello");
+        sock.write_all(&hello).expect("hello");
+        let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("pong");
+        let mut buf = [0u8; 4096];
+        let mut total = 0usize;
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_millis(1_800) {
+            let n = sock
+                .read(&mut buf)
+                .expect("slow-but-steady TCP spectator must survive past idle_timeout");
+            assert!(n > 0, "slow-but-steady TCP spectator unexpectedly closed");
+            total += n;
+            drop(sock.write_all(&pong));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(total > 16 * 1024, "expected steady stream of ticks");
+        let _sent = slow_done_tx.send(());
+    });
+
+    // 5. Refused-hello 4-byte-frame flooder cut off cleanly after exceeding 64 KiB drain cap (P1-2).
+    let flooder = thread::spawn(move || {
+        let mut sock = TcpStream::connect(tcp_addr).expect("flood connect");
+        sock.set_read_timeout(Some(Duration::from_secs(3)))
+            .expect("flood read timeout");
+        sock.set_write_timeout(Some(Duration::from_secs(3)))
+            .expect("flood write timeout");
+        sock.write_all(&encode_preamble(
+            WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ))
+        .expect("preamble");
+        // Match is full (2/2 seats taken): requesting a Bot seat is Refused + let go.
+        let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "stress-flooder", None))
+            .expect("hello");
+        sock.write_all(&hello).expect("hello");
+        // Blast 96 KiB of 4-byte zero-length frames; server must cut off the flooder promptly.
+        let flood = vec![0u8; 96 * 1024];
+        drop(sock.write_all(&flood));
+        let mut drain = [0u8; 4096];
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(3) {
+            match sock.read(&mut drain) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "refused flooder must be cut off promptly rather than lingering 10 s"
+        );
+        let _sent = flood_done_tx.send(());
+    });
+
+    reclaimed_rx
+        .recv_timeout(WAIT)
+        .expect("idle TCP peer reclaimed its seat via Redial::DEFAULT");
+    async_peer.join().expect("async peer joined");
+    ws_peer.join().expect("ws peer joined");
+    slow_tcp.join().expect("slow tcp peer joined");
+    flooder.join().expect("flooder peer joined");
+    quiet_seat.join().expect("quiet seat joined");
+    steady_seat.join().expect("steady seat joined");
+    assert!(server.join().expect("server thread").is_ok());
+}
