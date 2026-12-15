@@ -232,7 +232,7 @@ impl TestServer {
         let rate = self.tick_rate();
         let live = self.history[seat]
             .iter()
-            .find(|v| v.tick() == mark.tick)
+            .find(|v| v.tick == mark.tick)
             .cloned()
             .unwrap_or_else(|| {
                 panic!(
@@ -280,8 +280,8 @@ impl TestServer {
             format_duration(mark.time)
         );
         for live in live_slice {
-            let live_time = format_duration(instant_to_duration(live.tick(), rate));
-            let projected = replayed.get(&live.tick()).unwrap_or_else(|| {
+            let live_time = format_duration(instant_to_duration(live.tick, rate));
+            let projected = replayed.get(&live.tick).unwrap_or_else(|| {
                 panic!("dotaoss_testkit: missing replayed snapshot for {team:?} at t={live_time}")
             });
             assert_eq!(

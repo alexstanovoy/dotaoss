@@ -94,7 +94,7 @@ fn game_clock_shifts_do_not_change_the_match_instant() {
         day: Ticks::new(100),
     });
     assert_eq!(view.game_time(pregame).unwrap().since_horn(), 0);
-    assert_eq!(view.tick(), Tick::new(10));
+    assert_eq!(view.tick, Tick::new(10));
     view.tick = Tick::new(u32::MAX);
     assert_eq!(view.game_time(pregame), Err(NumberError::Overflow));
 }
@@ -173,7 +173,6 @@ fn draft_and_chat_delays_keep_their_clock_domains() {
     let limit = SayRefusal::TooFast {
         retry_in: GameSpan::from_millis(701),
     };
-    assert_eq!(limit.retry_in_match(), Some(GameSpan::from_millis(701)));
     assert_eq!(
         limit.retry_on_host(),
         Some(core::time::Duration::from_millis(701))

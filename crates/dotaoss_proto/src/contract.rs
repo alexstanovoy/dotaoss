@@ -170,12 +170,14 @@
 //! ([`UnitView::activity`]) are told to every viewer that sees it, distinguishing visual flight
 //! from ground unobstructed movement and expressing movement/attack/cast rates in basis points.
 //! On each ability slot, known bar visibility ([`AbilityView::visible`]) is public, while private
-//! legality ([`AbilityView::enabled`]) and alternate actions ([`AbilityView::alternate_action`],
-//! [`ItemView::alternate_action`]) are told to its own side and full views alone.
-//! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] between their
-//! snapshot and events. It lists ready ability and item slots for visible foreign units
-//! in the receiving side's handles. A skipped snapshot drops its observation with it.
-//! Replays keep each side's observation for the tick in simulation handles.
+//! legality ([`AbilityView::enabled`]) is told to its own side and full views alone. Derived UI
+//! actions (ability/item alternate actions and courier slot roles) are computed client-side via
+//! pure `dotaoss_core` helpers rather than carried on the wire.
+//! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] immediately before
+//! [`ServerMsg::Tick`] on live streams (and after [`ServerMsg::Spectate`] / [`ServerMsg::Tick`]
+//! in replays). It lists ready ability and item slots for visible foreign units in the receiving
+//! side's handles. A skipped tick drops its castability observation with it. Replays keep each
+//! side's observation for the tick in simulation handles.
 //!
 //! [`ServerMsg::WorkshopCastability`]: crate::ServerMsg::WorkshopCastability
 //! [`EffectView::effective_controls`]: crate::EffectView::effective_controls
@@ -183,8 +185,6 @@
 //! [`UnitView::activity`]: crate::UnitView::activity
 //! [`AbilityView::visible`]: crate::AbilityView::visible
 //! [`AbilityView::enabled`]: crate::AbilityView::enabled
-//! [`AbilityView::alternate_action`]: crate::AbilityView::alternate_action
-//! [`ItemView::alternate_action`]: crate::ItemView::alternate_action
 //!
 //! # What a side is told of the other side's seats
 //!
@@ -233,16 +233,17 @@
 //! toggles and bottled rune kinds remain visible. Bottle timers, neutral artifact runtime,
 //! view radii, control permissions and the flying vision and true-sight immunity flags are
 //! private. A side sees only its own talent trees, reliable gold, fallen kits, the
-//! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry and the
-//! [`PlayerView::death_cost`](crate::PlayerView::death_cost) and
-//! [`PlayerView::death_time`](crate::PlayerView::death_time) of its seats.
+//! [`ItemView::sell_price`](crate::ItemView::sell_price) of the items its heroes carry, the
+//! [`PlayerView::death_time`](crate::PlayerView::death_time) of its seats (death gold loss is
+//! derived client-side from net worth and unreliable gold via `dotaoss_core::player_death_cost`),
+//! and each seat's active [`PlayerView::neutral_offer`](crate::PlayerView::neutral_offer)
+//! (withheld from opponents and live open spectators, preserved in `.drp` replay recordings).
 //! An enemy hero's [`AggroView::draw_wait`] is also private, and so is its [`AggroView::target`] until it has
 //! begun to swing at it, as Dota's `GetAttackTarget` names it. How a hero carries itself is not private:
 //! [`AggroView::aggressive`] (an enemy its side sees stands within its attack range and 250 units more, the
 //! enemy's hull counted in) and [`AggroView::chasing`] (it walks up to an enemy hero at a quarter of its health
 //! or less) are on the unit and every client that sees the unit plays them, so both are told for every hero
 //! the view carries, whatever its side. Both may hold at once: which sequence a model plays then is the model's.
-//! [`AggroView`]: crate::AggroView
 //!
 //! # What a cheat match tells of the heroes every player drives
 //!
@@ -419,17 +420,16 @@
 //! # What a side is told of its Scan
 //!
 //! A side's Scan is one ledger of charges, shared by its seats, and the scans that look for it.
-//! Once a side has used its Scan, or a cheat touched it, every batch of events to that side
-//! holds one [`EventKind::Scan`] naming its charges, the wait to the next one and the scans
-//! looking now, each with what its latest look found: whether an enemy hero stands in the area,
-//! and nothing else (no count, no hero, no place). Until then nothing is sent and a client works
-//! the ledger out from the game clock (`dotaoss_core::ScanLedger::untouched`), so a match nobody
-//! scans in is told what it was told before Scan existed. The fact is told to the scanning
-//! side and to a spectator who sees all, and never to the other side: what that side is sent,
-//! its names for entities and the order of its lists included, is byte for byte what it would
-//! be had no scan been used, whether a scan found its hero or not, an invisible one included.
-//! A scan is the scanning side's own record and takes nothing from what the world shares
-//! (entity handles, slots, random draws).
+//! Every [`WorldView`](crate::WorldView) carries [`WorldView::scans`](crate::WorldView::scans):
+//! one [`ScanView`](crate::ScanView) for the viewing side (or both sides in a full-map view),
+//! naming its charges, the wait to the next charge ([`Ticks`](crate::Ticks)), and the active
+//! radars looking now ([`RadarView`](crate::RadarView)), each with what its latest look found:
+//! whether an enemy hero stands in the area, and nothing else (no count, no hero, no place).
+//! The fact is told to the scanning side and to a spectator who sees all, and never to the other
+//! side: what the opposing side is sent, its names for entities and the order of its lists
+//! included, is byte for byte what it would be had no scan been used, whether a scan found its
+//! hero or not, an invisible one included. A scan is the scanning side's own record and takes
+//! nothing from what the world shares (entity handles, slots, random draws).
 //!
 //! # Illusions
 //!
@@ -474,8 +474,6 @@
 //!   map-rule buffs (fountain aura, tower guard, backdoor protection, Glyph fortification, and
 //!   outpost capture guard) and [`Inflictor::Item`] for item actives and procs.
 //!   [`ForcedView::inflictor`](crate::ForcedView::inflictor) carries the driving ability or item.
-//! - [`AbilityView::courier_role`](crate::AbilityView::courier_role) labels each courier ability
-//!   slot's functional role publicly alongside its ability id.
 //! - [`EventKind::ItemProc`](crate::EventKind::ItemProc) reports passive and reactive item
 //!   triggers to sides seeing the carrier or target, withholding any unseen unit handle.
 //! - A [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
@@ -497,16 +495,37 @@
 //! for the tick, or until its acknowledgement timeout runs out, and then
 //! advances without the straggler; a bot may think as long as it needs.
 //!
-//! Every tick a connection is sent [`ServerMsg::Snapshot`] and then
-//! [`ServerMsg::Events`] for the same tick, an empty batch included. An event
-//! may name a unit the snapshot no longer holds: it fell on that tick, and
-//! the previous snapshot is the one to read it against.
+//! Every simulation tick is delivered as one atomic frame: [`ServerMsg::Tick`] carrying a
+//! [`SideRecord`](crate::SideRecord) (view, events, and side tag) for seated players and
+//! team-locked spectators, or [`ServerMsg::Spectate`] carrying a
+//! [`FullRecord`](crate::FullRecord) (whole-map view and events) for open spectators and `.drp`
+//! replay streams. An event may name a unit the snapshot no longer holds: it fell on that tick,
+//! and the previous snapshot is the one to read it against.
+//!
+//! # Pauses and match departures
+//!
+//! Seated players pause and unpause via [`ClientMsg::Match`] with
+//! [`MatchAction::Pause`](crate::MatchAction::Pause) and
+//! [`MatchAction::Unpause`](crate::MatchAction::Unpause) (subject to the 3:00 early-pause ban,
+//! 5-minute per-seat cooldown, 1-second minimum hold, and 5-second/30-second enemy unpause lock);
+//! bot seats may also request a debug pause via [`Order::DebugPause`](crate::Order::DebugPause).
+//! Permanent abandonment uses [`ClientMsg::Match`] with
+//! [`MatchAction::Leave`](crate::MatchAction::Leave), cancelling a match still in draft or
+//! recording a mid-match leave and checking team forfeit.
+//!
+//! While paused, the simulation tick stands still and [`WorldView::pause`](crate::WorldView::pause)
+//! carries the active [`PauseView`](crate::PauseView) (`paused_by`, `resume_countdown`,
+//! `unpause_lock`). Whenever the visible pause notice changes (who paused, or the whole seconds
+//! left on the resume countdown or unpause lock), the server emits another atomic
+//! [`ServerMsg::Tick`] / [`ServerMsg::Spectate`] frame with the same tick number and an empty
+//! event list; receivers treat a same-tick frame with no events as a pause update rather than a
+//! duplicate tick.
 //!
 //! A slow receiver never stalls the match. A tick waiting to be sent is
 //! replaced by the next one, and the events of every tick replaced ride along
 //! in the newer snapshot's
 //! [`WorldView::skipped_ticks`](crate::WorldView::skipped_ticks), each with
-//! its tick. A slow client therefore jumps from state to state but is told
+//! its [`Tick`](crate::Tick). A slow client therefore jumps from state to state but is told
 //! every tick and every event it may know, in order. The first tick a
 //! connection is sent is never replaced: it is the state the client starts
 //! from, so one in the lobby when the match begins starts from tick 1 however
@@ -606,18 +625,33 @@
 //! breach of the contract, and a client refuses it; a `Scenery` after the start is a stream
 //! error.
 //!
-//! Once every seat is held the selection clock runs (`--pick-secs`, Dota's
-//! 75 s): [`LobbyState::pick`](crate::ServerMsg::LobbyState) says how many
-//! milliseconds are left when it is sent, and is sent again whenever the
-//! lobby changes, to a reconnecting client too, which counts down from the
-//! time it was told. A seat that has picked and been ready with its pick is
-//! locked in; when all are, or the time is out, every pick is final. Past the
-//! time a seat without a hero loses two starting gold for every whole second
-//! it keeps the others waiting, and after thirty seconds is given a hero drawn
-//! from the match seed among the allowed ones that are free (the drawing is
-//! the server's, so replays agree). A hero some seat holds is refused to the
-//! others when `LobbyState::same_heroes` is false; Dota's 1v1 Solo Mid and
-//! Mid Only allow it, so it is true by default.
+//! Once every seat is held the draft clock runs on 30 Hz host ticks, and seats submit draft
+//! actions via [`ClientMsg::Draft`] ([`DraftAction`](crate::DraftAction)).
+//! [`LobbyState::pick`](crate::ServerMsg::LobbyState) carries the active
+//! [`PickPhase`](crate::PickPhase) with remaining time as a [`GameSpan`](crate::GameSpan)
+//! (re-sent whenever the lobby changes and periodically during Captains Mode and Ability Draft, so
+//! a reconnecting client counts down from the span it was told):
+//!
+//! - **All Pick (`--pick-secs`, Dota's 75 s):** A seat must pick a hero before readying; once
+//!   ready with its pick, the hero is locked. When all seats are ready or selection time runs out,
+//!   every existing pick is locked. Past selection time (`PickPhase::Late`), a seat without a hero
+//!   loses two starting gold for every whole second elapsed; picking during the late window locks
+//!   and readies the seat immediately (and unreadying is refused). After thirty seconds, missing
+//!   seats are drawn uniformly from the free allowed heroes using the match seed (operator
+//!   `--start-after-secs` deadlines may prefer the preset's default hero such as Shadow Fiend in
+//!   Solo Mid). A hero some seat holds is refused to the others when `LobbyState::same_heroes` is
+//!   false; Dota's 1v1 Solo Mid allows it, so it is true by default.
+//! - **Captains Mode (`PickPhase::CaptainsMode`):** Captains claim via
+//!   [`DraftAction::SetCaptain`](crate::DraftAction::SetCaptain), ban and draft via
+//!   [`DraftAction::Ban`](crate::DraftAction::Ban) and
+//!   [`DraftAction::Draft`](crate::DraftAction::Draft) against per-phase and reserve
+//!   [`GameSpan`](crate::GameSpan) clocks, then seats take heroes from their team's pool via
+//!   [`DraftAction::PickHero`](crate::DraftAction::PickHero).
+//! - **Ability Draft (`PickPhase::AbilityDraft`):** Runs a 5-round snake draft over a pool of
+//!   hero bodies and abilities drawn from an isolated draft random stream. On its turn, the active
+//!   seat submits [`DraftAction::TakeAbility`](crate::DraftAction::TakeAbility) before
+//!   [`AbilityDraftSnapshot::left`](crate::AbilityDraftSnapshot::left) expires; a timeout
+//!   auto-picks legally so the draft always completes deterministically.
 //!
 //! Then comes the tactical phase (Dota's strategy time, `--tactical-secs`,
 //! 30 s): the heroes are known and the seats plan their start; the match
@@ -806,14 +840,30 @@
 //!   could not have been said to it. Chat counts towards none of the bounds
 //!   on messages before the match start or between snapshots.
 //!
-//! [`ServerMsg::Snapshot`]: crate::ServerMsg::Snapshot
-//! [`ServerMsg::Events`]: crate::ServerMsg::Events
+//! [`ClientMsg::Draft`]: crate::ClientMsg::Draft
+//! [`ClientMsg::Match`]: crate::ClientMsg::Match
+//! [`ServerMsg::Tick`]: crate::ServerMsg::Tick
+//! [`ServerMsg::Spectate`]: crate::ServerMsg::Spectate
 //! [`ServerMsg::Ping`]: crate::ServerMsg::Ping
 //! [`ServerMsg::Refused`]: crate::ServerMsg::Refused
 //! [`ServerMsg::Compressed`]: crate::ServerMsg::Compressed
 //! [`ServerMsg::Heard`]: crate::ServerMsg::Heard
 //! [`ServerMsg::SayRefused`]: crate::ServerMsg::SayRefused
 //! [`ServerMsg::Orders`]: crate::ServerMsg::Orders
+//! [`Inflictor::MapRule`]: crate::Inflictor::MapRule
+//! [`Inflictor::Item`]: crate::Inflictor::Item
+//! [`PlayerView::seen_at`]: crate::PlayerView::seen_at
+//! [`PlayerView::creep_score`]: crate::PlayerView::creep_score
+//! [`AggroView::draw_wait`]: crate::AggroView::draw_wait
+//! [`AggroView::target`]: crate::AggroView::target
+//! [`AggroView::aggressive`]: crate::AggroView::aggressive
+//! [`AggroView::chasing`]: crate::AggroView::chasing
+//! [`UnitView::lit_for`]: crate::UnitView::lit_for
+//! [`UnitView::gathering`]: crate::UnitView::gathering
+//! [`ServerMsg::MatchOver`]: crate::ServerMsg::MatchOver
+//! [`ServerMsg::MatchAborted`]: crate::ServerMsg::MatchAborted
+//! [`ServerMsg::TimeLimitNear`]: crate::ServerMsg::TimeLimitNear
+//! [`ServerMsg::Scenery`]: crate::ServerMsg::Scenery
 
 //! [`PlayerView::backpack`](crate::PlayerView::backpack) tells only its own
 //! side which current item stacks have visited this hero's backpack and

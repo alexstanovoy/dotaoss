@@ -36,7 +36,7 @@ pub fn play<T: Transport>(
             .first()
             .and_then(|session| session.current())
             .ok_or_else(|| io::Error::other("missing bot snapshot"))?
-            .tick();
+            .tick;
         if expected.is_some_and(|next| next != tick) {
             return Err(io::Error::other("repeated or missing bot turn"));
         }

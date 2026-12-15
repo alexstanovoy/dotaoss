@@ -748,7 +748,7 @@ impl<'a> Facts<'a> {
         }
         let game_seconds = crate::neutral_game_seconds(
             self.view.game_tick().index(),
-            crate::rules::Schedule::of(self.rules.pregame().count()),
+            crate::rules::Schedule::of(self.rules.pregame_ticks.count()),
         );
         if let Some(reason) = crate::craft_neutral_observable(self.neutral_items, game_seconds) {
             return Verdict::Illegal(reason);

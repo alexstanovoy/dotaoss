@@ -301,6 +301,8 @@ pub fn player_view(slot: u8) -> PlayerView {
             sellable_slots: 1,
             reincarnating: false,
             neutral: None,
+            max_hp: 1400,
+            max_mana: 603,
             recap: Some(DeathRecap {
                 fell_at: Tick::new(1490),
                 killer: RecapKiller {
@@ -1020,7 +1022,6 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Draft(DraftAction::TakeAbility(DraftChoice::Hero(HeroId::AXE))),
         ClientMsg::Match(MatchAction::Pause),
         ClientMsg::Match(MatchAction::Unpause),
-        ClientMsg::Match(MatchAction::DebugPause),
         ClientMsg::Match(MatchAction::Leave),
         ClientMsg::Order {
             unit: None,

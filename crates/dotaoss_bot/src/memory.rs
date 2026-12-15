@@ -253,7 +253,7 @@ impl Snapshot {
             let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
             let previous_power = old.map_or(0.0, |known| known.offensive_power);
             let power = 4_000.0 * f64::from(unit.attack_damage.max(0))
-                / f64::from(unit.attack_time().millis().max(1));
+                / f64::from(unit.attack_time.millis().max(1));
             known.offensive_power = previous_power * retained + power * (1.0 - retained);
         }
     }

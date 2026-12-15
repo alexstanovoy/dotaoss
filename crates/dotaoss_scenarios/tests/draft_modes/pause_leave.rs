@@ -70,15 +70,20 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     );
     assert_eq!(m.phase(), Phase::PreGame);
 
-    // DebugPause bypasses early ban and freezes simulation ticks while host ticks keep advancing.
-    let sim_before = m.sim_tick().expect("sim tick");
-    let host_before = m.tick();
+    // Order::DebugPause bypasses early ban and freezes simulation ticks while host ticks keep advancing.
     submit(
         &mut m,
         SlotId(0),
-        MatchCommand::Match(MatchAction::DebugPause),
+        MatchCommand::Unit {
+            unit: None,
+            order: Order::DebugPause,
+            queue: false,
+        },
     )
-    .expect("debug pause");
+    .expect("debug pause order");
+    m.step();
+    let sim_before = m.sim_tick().expect("sim tick");
+    let host_before = m.tick();
     assert!(matches!(
         m.phase(),
         Phase::Paused {
@@ -145,9 +150,14 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     submit(
         &mut m,
         SlotId(2),
-        MatchCommand::Match(MatchAction::DebugPause),
+        MatchCommand::Unit {
+            unit: None,
+            order: Order::DebugPause,
+            queue: false,
+        },
     )
-    .expect("second debug pause");
+    .expect("second debug pause order");
+    m.step();
     for _ in 0..(PAUSE_MAX_TICKS - 1) {
         m.step();
     }
@@ -229,12 +239,7 @@ fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() 
     assert_eq!(m.outcome(), None);
 
     // Pause for 50 host ticks: disconnect grace MUST NOT tick while paused.
-    submit(
-        &mut m,
-        SlotId(0),
-        MatchCommand::Match(MatchAction::DebugPause),
-    )
-    .expect("debug pause");
+    m.debug_pause(SlotId(0)).expect("debug pause");
     for _ in 0..50 {
         m.step();
     }

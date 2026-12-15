@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AbilityId, HeroId, SlotId, Team, Ticks};
+use crate::{AbilityId, GameSpan, HeroId, SlotId, Team};
 
 /// Maximum heroes in an Ability Draft pool (10 player seats + 2 extra heroes).
 pub const MAX_AD_POOL_HEROES: usize = 12;
@@ -119,7 +119,7 @@ impl SeatDraftState {
     }
 }
 
-/// Serializable snapshot of an in-progress or completed Ability Draft session.
+/// Serializable snapshot of an in-progress Ability Draft session.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AbilityDraftSnapshot {
     pub pool: AbilityDraftPool,
@@ -128,8 +128,7 @@ pub struct AbilityDraftSnapshot {
     pub round: u8,
     pub turn: u8,
     pub active_slot: Option<SlotId>,
-    pub ticks_remaining: Ticks,
-    pub completed: bool,
+    pub left: GameSpan,
 }
 
 #[cfg(test)]
@@ -174,8 +173,7 @@ mod tests {
             round: 4,
             turn: 9,
             active_slot: None,
-            ticks_remaining: Ticks::ZERO,
-            completed: true,
+            left: GameSpan::ZERO,
         };
         let bytes = postcard::to_allocvec(&snap).expect("encode snapshot");
         let decoded: AbilityDraftSnapshot = postcard::from_bytes(&bytes).expect("decode snapshot");

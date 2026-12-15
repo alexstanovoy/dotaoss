@@ -45,8 +45,8 @@ fn game_milestones_follow_the_announced_rate() {
 fn supplied_pregame_ticks_are_already_on_the_match_grid() {
     let rate = TickRate::new(17).unwrap();
     let mut setup = rules_for_rate(DOTA_ID, RulePreset::HeroDemo, rate);
-    assert_eq!(setup.fixed_respawn(), Some(Ticks::new(68)));
-    assert_eq!(setup.pregame(), Ticks::new(1));
+    assert_eq!(setup.fixed_respawn_ticks, Some(Ticks::new(68)));
+    assert_eq!(setup.pregame_ticks, Ticks::new(1));
     setup.pregame_ticks = Ticks::new(103);
     let schedule = rules::MatchSchedule::new(&setup, rate).unwrap();
     assert_eq!(schedule.minute(1), Some(Tick::new(103 + 60 * 17)));

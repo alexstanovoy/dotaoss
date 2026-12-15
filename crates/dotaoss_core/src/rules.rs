@@ -398,7 +398,7 @@ pub fn check_rule_bounds(rules: &dotaoss_proto::MatchRules) -> Result<(), RuleBo
             max: i64::from(MAX_DEATH_LIMIT),
         });
     }
-    if let Some(ticks) = rules.fixed_respawn()
+    if let Some(ticks) = rules.fixed_respawn_ticks
         && !(1..=MAX_FIXED_RESPAWN_TICKS).contains(&ticks.count())
     {
         return Err(RuleBoundError {
@@ -408,10 +408,10 @@ pub fn check_rule_bounds(rules: &dotaoss_proto::MatchRules) -> Result<(), RuleBo
             max: i64::from(MAX_FIXED_RESPAWN_TICKS),
         });
     }
-    if rules.pregame().count() > MAX_PREGAME_TICKS {
+    if rules.pregame_ticks.count() > MAX_PREGAME_TICKS {
         return Err(RuleBoundError {
             field: "pregame_ticks",
-            value: i64::from(rules.pregame().count()),
+            value: i64::from(rules.pregame_ticks.count()),
             min: 0,
             max: i64::from(MAX_PREGAME_TICKS),
         });
@@ -492,7 +492,7 @@ impl MatchSchedule {
     pub fn new(rules: &dotaoss_proto::MatchRules, rate: TickRate) -> Result<Self, RuleBoundError> {
         check_rule_bounds(rules)?;
         Ok(Self {
-            pregame: rules.pregame(),
+            pregame: rules.pregame_ticks,
             rate,
         })
     }

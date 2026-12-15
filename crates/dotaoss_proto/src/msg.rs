@@ -467,8 +467,6 @@ pub enum MatchAction {
     Pause,
     /// Request unpausing an active pause (subject to 1s min hold and 5s/30s enemy lock).
     Unpause,
-    /// Request a debug pause (bypasses early ban and per-seat cooldown; bot seats only on live server).
-    DebugPause,
     /// Permanently leave the match (cancels during draft/strategy; abandons & checks forfeit in-match).
     Leave,
 }
@@ -476,6 +474,8 @@ pub enum MatchAction {
 /// Fog-filtered, handle-aliased atomic tick record for one team side.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SideRecord {
+    /// Process-local allocator tag for zero-allocation buffer recycling across `Match::project_side`.
+    /// Never serialized onto the wire and ignored by equality.
     #[serde(skip)]
     pool_owner: u64,
     pub tick: Tick,
@@ -485,6 +485,9 @@ pub struct SideRecord {
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_EVENTS_PER_BATCH }>"
     )]
     pub events: Vec<EventKind>,
+    /// Orders taken on this tick for this side. Always empty on the live server path (where
+    /// key-locked spectators receive per-seat [`ServerMsg::Orders`] separately); populated by
+    /// offline replay projection when reconstructing a side's stream from a `.drp` recording.
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_ORDERS_TOLD }>")]
     pub orders: Vec<SlotOrder>,
 }

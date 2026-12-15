@@ -8,8 +8,7 @@ field AbilityDraftSnapshot 1 seats: Vec<SeatDraftState>
 field AbilityDraftSnapshot 2 round: u8
 field AbilityDraftSnapshot 3 turn: u8
 field AbilityDraftSnapshot 4 active_slot: Option<SlotId>
-field AbilityDraftSnapshot 5 ticks_remaining: Ticks
-field AbilityDraftSnapshot 6 completed: bool
+field AbilityDraftSnapshot 5 left: GameSpan
 newtype AbilityId u16
 newtype AbilitySlot u8
 field AbilityView 0 id: AbilityId
@@ -582,7 +581,9 @@ field Kit 2 town_portal: Option<ItemView>
 field Kit 3 sellable_slots: u32
 field Kit 4 reincarnating: bool
 field Kit 5 neutral: Option<NeutralEquipmentView>
-field Kit 6 recap: Option<DeathRecap>
+field Kit 6 max_hp: i32
+field Kit 7 max_mana: i32
+field Kit 8 recap: Option<DeathRecap>
 field LairView 0 lair: u8
 field LairView 1 fell_at: Option<Tick>
 field LairView 2 alive_known_by: SeenBy
@@ -620,8 +621,7 @@ variant MapRuleSource 3 Fortified
 variant MapRuleSource 4 OutpostGuard
 variant MatchAction 0 Pause
 variant MatchAction 1 Unpause
-variant MatchAction 2 DebugPause
-variant MatchAction 3 Leave
+variant MatchAction 2 Leave
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
 field MatchInfo 2 tick_rate: u16

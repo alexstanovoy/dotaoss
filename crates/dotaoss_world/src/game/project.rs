@@ -503,6 +503,11 @@ impl World {
                 .fold(0u32, |mask, at| mask | (1u32 << at)),
             reincarnating: seat.reincarnating_at.is_some(),
             neutral: self.project_neutral(hero),
+            max_hp: self.stats.get(hero).map_or(0, |stats| stats.max_hp.to_int()),
+            max_mana: self
+                .stats
+                .get(hero)
+                .map_or(0, |stats| stats.max_mana.to_int()),
             recap: seat.death_recap.clone(),
         }
     }

@@ -90,10 +90,12 @@ limits! {
     MAX_PLANTED_TREES: usize = crate::game_limits::MAX_PLANTED_TREES;
     /// Maximum skipped entries in one snapshot. This wire allocation bound is rate independent.
     MAX_SKIPPED_TICKS: usize = 900;
-    /// Most events in one batch: at most 56 bytes inline each, plus three times the
-    /// payload reserved for nested credits, stay within 80 MiB. Fixed across
-    /// architectures so clients and servers share the same wire limit.
-    MAX_EVENTS_PER_BATCH: usize = 1_273_270;
+    /// Most events in one batch: an atomic tick frame can hold both its own batch
+    /// and a skipped-ticks event batch (at most 56 bytes inline each), plus skipped
+    /// headers and three times the payload reserved for nested credits, staying
+    /// within 80 MiB. Fixed across architectures so clients and servers share the
+    /// same wire limit.
+    MAX_EVENTS_PER_BATCH: usize = 636_378;
     /// Most entries in the shop of a match: room for every item there is.
     MAX_SHOP_ENTRIES: usize = crate::game_limits::MAX_SHOP_ENTRIES;
     /// Most shelves of limited stock a view lists: both sides' for every entry
@@ -127,7 +129,7 @@ limits! {
     MAX_LAIRS: usize = crate::game_limits::MAX_LAIRS;
     /// Opaque bot version bytes, independent of the displayed seat name.
     MAX_VERSION_LEN: usize = 32;
-    /// Most scans of one side an event lists as looking.
+    /// Most scans of one side a view lists as looking.
     MAX_SCAN_RADARS: usize = crate::game_limits::MAX_SCAN_RADARS;
     /// Most neutral artifact options in one offer.
     MAX_NEUTRAL_ARTIFACTS: usize = crate::game_limits::MAX_NEUTRAL_ARTIFACTS;
@@ -175,8 +177,11 @@ const _: () = {
     // never reserves more than MAX_EVENTS_PER_BATCH entries (bounded::Capped).
     assert!(size_of::<crate::GoldAward>() <= 3 * 4);
     assert!(size_of::<Vec<crate::GoldAward>>() <= 3 * 9);
+    // An atomic Tick frame can carry both its own event batch and skipped-tick event batches.
     assert!(
-        MAX_EVENTS_PER_BATCH * size_of::<crate::EventKind>() + 3 * MAX_PAYLOAD_LEN
+        2 * MAX_EVENTS_PER_BATCH * size_of::<crate::EventKind>()
+            + MAX_SKIPPED_TICKS * size_of::<crate::SkippedTick>()
+            + 3 * MAX_PAYLOAD_LEN
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_SNAPSHOT_LOOT * size_of::<crate::LootView>() <= MAX_DECODED_BYTES);

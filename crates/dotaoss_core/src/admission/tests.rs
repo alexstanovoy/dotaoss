@@ -2163,6 +2163,8 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
+        max_hp: 600,
+        max_mana: 400,
         recap: None,
     });
     let mut p_buy = PendingOrders::default();

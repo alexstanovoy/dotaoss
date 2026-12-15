@@ -106,6 +106,8 @@ fn dead_hero_retained_statistics_keep_attribute_and_bounty_formulas_after_body_t
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: body.max_hp,
+            max_mana: body.max_mana,
             recap: None,
         });
     });

@@ -53,9 +53,7 @@ impl Tick {
 }
 
 /// Signed reading of the game clock relative to the horn.
-#[derive(
-    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GameTick(i32);
 
 impl GameTick {
@@ -231,21 +229,7 @@ impl crate::MatchInfo {
     }
 }
 
-impl crate::MatchRules {
-    pub const fn pregame(&self) -> Ticks {
-        self.pregame_ticks
-    }
-
-    pub const fn fixed_respawn(&self) -> Option<Ticks> {
-        self.fixed_respawn_ticks
-    }
-}
-
 impl crate::WorldView {
-    pub const fn tick(&self) -> Tick {
-        self.tick
-    }
-
     /// Read the shifted game clock without wrapping either clock or losing the pregame sign.
     pub fn game_time(&self, pregame: Ticks) -> Result<GameTick, NumberError> {
         let shift = self.clock.map_or(Ticks::ZERO, |clock| clock.game);
@@ -256,18 +240,6 @@ impl crate::WorldView {
     }
 }
 
-impl crate::MatchLeave {
-    pub const fn tick(&self) -> Tick {
-        self.tick
-    }
-}
-
-impl crate::SkippedTick {
-    pub const fn tick(&self) -> Tick {
-        self.tick
-    }
-}
-
 impl crate::ServerMsg {
     /// Only an opener announces a game rate. Both openers use the same bounds.
     pub fn announced_rate(&self) -> Result<Option<TickRate>, TickRateError> {
@@ -275,14 +247,6 @@ impl crate::ServerMsg {
             Self::Welcome { tick_rate, .. } => TickRate::new(*tick_rate).map(Some),
             Self::MatchStart { info } => info.tick_rate().map(Some),
             _ => Ok(None),
-        }
-    }
-
-    /// The earliest application instant, independent of the server's monotonic receipt time.
-    pub const fn earliest_application(&self) -> Option<Tick> {
-        match self {
-            Self::OrderReceived { tick, .. } => Some(*tick),
-            _ => None,
         }
     }
 
@@ -300,14 +264,6 @@ impl crate::ServerMsg {
 }
 
 impl crate::ReplayRecord {
-    /// The instant restated by a seek point, separate from the live observation sequence.
-    pub const fn keyframe_tick(&self) -> Option<Tick> {
-        match self {
-            Self::Keyframe { tick, .. } => Some(*tick),
-            _ => None,
-        }
-    }
-
     /// The recorded step. Keyframes restate earlier facts and do not advance the stream.
     pub const fn step_tick(&self) -> Option<Tick> {
         match self {
@@ -316,15 +272,6 @@ impl crate::ReplayRecord {
             }
             Self::SideFacts(facts) => Some(facts.tick),
             Self::Msg(message) => message.step_tick(),
-            _ => None,
-        }
-    }
-}
-
-impl crate::ClientMsg {
-    pub const fn acknowledged_tick(&self) -> Option<Tick> {
-        match self {
-            Self::Ack { tick } => Some(*tick),
             _ => None,
         }
     }
@@ -349,21 +296,7 @@ impl crate::Cheat {
     }
 }
 
-impl crate::Heard {
-    pub const fn tick(&self) -> Option<Tick> {
-        self.tick
-    }
-}
-
 impl crate::SayRefusal {
-    /// Seated players in a match are limited in game time.
-    pub const fn retry_in_match(&self) -> Option<GameSpan> {
-        match self {
-            Self::TooFast { retry_in } => Some(*retry_in),
-            _ => None,
-        }
-    }
-
     /// Lobby and spectator chat run on the host clock.
     pub const fn retry_on_host(&self) -> Option<core::time::Duration> {
         match self {
@@ -382,10 +315,7 @@ impl crate::PickPhase {
             Self::Waiting => None,
             Self::Selecting { left } | Self::Late { left } | Self::Tactical { left } => Some(*left),
             Self::CaptainsMode(state) => Some(state.phase_left),
-            Self::AbilityDraft(snap) => match TickRate::DOTA.span(snap.ticks_remaining) {
-                Ok(span) => Some(span),
-                Err(_) => Some(GameSpan::from_millis(u32::MAX)),
-            },
+            Self::AbilityDraft(snap) => Some(snap.left),
         }
     }
 }
@@ -397,82 +327,5 @@ impl crate::CaptainsModeState {
             crate::Team::Dire => Some(self.dire_reserve),
             crate::Team::Neutral | crate::Team::Demo => None,
         }
-    }
-}
-
-impl crate::OrderSettlement {
-    pub const fn tick(&self) -> Tick {
-        self.tick
-    }
-}
-
-impl crate::UnitView {
-    pub const fn attack_time(&self) -> GameSpan {
-        self.attack_time
-    }
-}
-
-impl crate::PlayerView {
-    pub const fn death_time(&self) -> Option<Ticks> {
-        self.death_time
-    }
-}
-
-impl crate::EffectView {
-    pub const fn ticks_left(&self) -> Option<Ticks> {
-        self.ticks_left
-    }
-
-    pub const fn ticks_total(&self) -> Option<Ticks> {
-        self.ticks_total
-    }
-}
-
-impl crate::StoredRune {
-    pub const fn ticks_left(&self) -> Option<Ticks> {
-        self.ticks_left
-    }
-}
-
-impl crate::Disassembly {
-    pub const fn window(&self) -> Option<Ticks> {
-        match self {
-            Self::Always => None,
-            Self::Window { ticks_left } => Some(*ticks_left),
-        }
-    }
-}
-
-macro_rules! tick_spans {
-    ($($view:ident { $($name:ident),+ })+) => {
-        $(impl crate::$view {
-            $(pub const fn $name(&self) -> Ticks { self.$name })+
-        })+
-    }
-}
-
-tick_spans! {
-    MatchStats { duration }
-    RadarView { ticks_left }
-    AbilityView { cooldown_left, charge_restore_left }
-    ItemView { cooldown_left, mute_left }
-    NeutralEquipmentView { cooldown_left }
-    PlayerView { respawn_left }
-    GatheringView { ticks, progress }
-    OrderDelayView { ticks }
-    CastView { goes_off_in }
-    ChannelView { elapsed }
-    TeleportView { ticks_left }
-    RelocateWarning { ticks_left }
-    GroundZoneView { remaining_ticks, formation_ticks }
-}
-
-impl crate::PauseView {
-    pub const fn resume_countdown(&self) -> Ticks {
-        self.resume_countdown
-    }
-
-    pub const fn unpause_lock(&self) -> Ticks {
-        self.unpause_lock
     }
 }

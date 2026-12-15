@@ -155,7 +155,7 @@ fn run_match_with_bots<R: Bot, D: Bot>(
     let mut damage_events = 0usize;
 
     for _ in 0..ticks {
-        let tick = sessions[0].current().expect("current view").tick();
+        let tick = sessions[0].current().expect("current view").tick;
         for session in &sessions {
             if let Some(view) = session.current() {
                 lane_creeps_seen += view
@@ -450,7 +450,7 @@ fn survives_recorded_corpus() {
     let mut lane_creeps_seen = 0usize;
 
     for _ in 0..POST_HORN_TICKS {
-        let tick = sessions[0].current().unwrap().tick();
+        let tick = sessions[0].current().unwrap().tick;
         lane_creeps_seen += sessions[0]
             .current()
             .unwrap()
@@ -552,7 +552,7 @@ fn survives_recorded_corpus() {
             }
             let session = replay_session.as_mut().expect("MatchStart preceded frames");
             if matches!(session.ingest(msg, &mut ()).unwrap(), Ingested::Tick { .. }) {
-                let tick = session.current().unwrap().tick();
+                let tick = session.current().unwrap().tick;
                 if replay_ticks >= POST_HORN_TICKS {
                     break;
                 }

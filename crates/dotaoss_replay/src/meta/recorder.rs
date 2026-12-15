@@ -351,12 +351,12 @@ impl Recorder {
             return;
         };
         for skipped in &view.skipped_ticks {
-            self.events(skipped.tick(), &skipped.events);
+            self.events(skipped.tick, &skipped.events);
         }
-        if view.tick() > self.tick {
+        if view.tick > self.tick {
             self.close_minute();
         }
-        self.tick = view.tick();
+        self.tick = view.tick;
         if self.seats.is_empty() {
             self.seat_up(view);
         }
@@ -738,7 +738,7 @@ impl Recorder {
         self.close_minute();
         if let Some(stats) = stats {
             for left in &stats.leaves {
-                self.leave(left.tick(), left.slot.0);
+                self.leave(left.tick, left.slot.0);
             }
         }
         self.phase = Phase::Ended;

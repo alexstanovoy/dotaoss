@@ -17,7 +17,7 @@ use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, TickMode, Vec2};
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
-    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match, MatchAction,
+    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match,
     MatchCommand, MatchSecrets, MatchSetup, Phase, Side, SideRecord,
 };
 
@@ -176,13 +176,7 @@ fn steady_state_step_allocates_nothing() {
     );
 
     // Paused steady state (60 host ticks): zero heap allocations while paused.
-    game.submit(
-        SlotId(0),
-        2,
-        None,
-        MatchCommand::Match(MatchAction::DebugPause),
-    )
-    .expect("debug pause");
+    game.debug_pause(SlotId(0)).expect("debug pause");
     assert!(matches!(game.phase(), Phase::Paused { .. }));
     let _ = game.step();
     ALLOC.allocs.store(0, Ordering::SeqCst);

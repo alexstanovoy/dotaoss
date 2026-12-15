@@ -10,7 +10,7 @@
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), feature-forks (every test build resolves each
 # dependency with the same features), test-groups (every test in exactly one group, every
 # file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
-# clippy-radovid, clippy-lua, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
+# clippy-radovid, clippy-lua, doc-proto (rustdoc broken-link check on dotaoss_proto), wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
@@ -113,6 +113,7 @@ step feature-forks python3 tools/feature_forks.py
 step test-groups python3 tools/test_groups.py check "${selection[@]}"
 run_steps < <(fuzz_matrix "$fuzz")
 run_steps < <(lint_steps "$crates")
+step_if 'has "$crates" dotaoss_proto' "dotaoss_proto is unchanged" doc-proto env RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked -p dotaoss_proto
 run_steps < <(wasm_steps "$crates")
 for importer in import_items import_map; do
     if has "$groups" "$importer" && [ -z "$(installs)" ]; then

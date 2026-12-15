@@ -558,7 +558,7 @@ impl SideProjector {
             let frame = VisionFrame::from_view(raw).with_extra_sights(extra_sights);
             Sight::compute_into(
                 map,
-                raw.tick(),
+                raw.tick,
                 &frame,
                 &mut self.sight_cache,
                 &mut self.sight,
@@ -1089,7 +1089,7 @@ impl SideProjector {
                 },
                 |id| {
                     let last = self.last_raw.as_ref()?;
-                    if heard.tick() != Some(last.tick)
+                    if heard.tick != Some(last.tick)
                         || (!self.curr_visible_units.contains(&id)
                             && !self.curr_order_objects.contains(&id))
                     {

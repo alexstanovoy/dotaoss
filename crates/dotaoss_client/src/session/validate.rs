@@ -1012,6 +1012,9 @@ fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> 
         if let Some(kit) = &player.kit {
             check_limit("Kit.abilities", kit.abilities.len(), MAX_ABILITY_SLOTS)?;
             check_limit("Kit.items", kit.items.len(), HERO_ITEM_SLOTS)?;
+            if kit.max_hp < 0 || kit.max_mana < 0 {
+                return Err(SessionError::Stream("a fallen hero has a negative maximum"));
+            }
             if let Some(recap) = &kit.recap {
                 death_recap(player.respawn_left, recap)?;
             }
@@ -1617,6 +1620,8 @@ mod leak_tests {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
+            max_hp: 0,
+            max_mana: 0,
             recap: None,
         }
     }

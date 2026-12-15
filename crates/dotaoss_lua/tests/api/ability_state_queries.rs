@@ -102,6 +102,8 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                     sellable_slots: 0,
                     reincarnating: false,
                     neutral: None,
+                    max_hp: 0,
+                    max_mana: 0,
                     recap: None,
                 };
                 let player = view

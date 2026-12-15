@@ -2463,9 +2463,7 @@ impl Server {
             | ClientMsg::Camera(_)
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
-            | ClientMsg::Match(
-                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
-            ) => {}
+            | ClientMsg::Match(MatchAction::Pause | MatchAction::Unpause) => {}
         }
     }
 
@@ -3456,7 +3454,6 @@ impl Server {
         let action = match msg {
             ClientMsg::Match(MatchAction::Pause) => MatchAction::Pause,
             ClientMsg::Match(MatchAction::Unpause) => MatchAction::Unpause,
-            ClientMsg::Match(MatchAction::DebugPause) => MatchAction::DebugPause,
             _ => return false,
         };
         let Some(seat) = self
@@ -3466,9 +3463,6 @@ impl Server {
         else {
             return false;
         };
-        if action == MatchAction::DebugPause && seat.role != Some(Role::Bot) {
-            return false;
-        }
         self.advance_pause_ticks(game, inbox, self.clock.now());
         game.submit(seat.slot, 0, None, MatchCommand::Match(action))
             .is_ok()
@@ -3578,9 +3572,7 @@ impl Server {
             ClientMsg::Draft(_)
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
-            | ClientMsg::Match(
-                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
-            ) => {}
+            | ClientMsg::Match(MatchAction::Pause | MatchAction::Unpause) => {}
         }
     }
 
@@ -4452,13 +4444,7 @@ mod tests {
         let now = pace.started + Duration::from_secs(10);
         let pause_started = pace.started;
         let start_pause = |g: &mut super::WorldMatch, ib: &mut super::Inbox| {
-            g.submit(
-                SlotId(0),
-                0,
-                None,
-                super::MatchCommand::Match(super::MatchAction::DebugPause),
-            )
-            .expect("start debug pause");
+            g.debug_pause(SlotId(0)).expect("start debug pause");
             for _ in 0..dotaoss_world::PAUSE_MIN_TICKS {
                 let _ = g.step();
             }

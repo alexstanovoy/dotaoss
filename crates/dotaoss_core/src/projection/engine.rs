@@ -52,7 +52,7 @@ impl LastRawSnapshot {
             Vec::new()
         };
         Self {
-            tick: raw.tick(),
+            tick: raw.tick,
             game_tick: raw.game_tick(),
             clock_shift: raw.clock.map_or(Ticks::ZERO, |shift| shift.game),
             all_vision: raw.cheats.is_some_and(|c| c.all_vision),

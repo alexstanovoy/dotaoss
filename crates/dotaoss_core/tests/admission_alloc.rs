@@ -253,6 +253,8 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         sellable_slots: 1,
         reincarnating: false,
         neutral: None,
+        max_hp: 600,
+        max_mana: 400,
         recap: None,
     });
 

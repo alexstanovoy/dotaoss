@@ -265,6 +265,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
     .with_spectator()
     .build();
 
+    let (alive_max_hp, alive_max_mana) = (s.view(sf).max_hp, s.view(sf).max_mana);
     assert!(s.player(sf).kit.is_none(), "no kit while alive");
 
     let mark = s.checkpoint();
@@ -283,6 +284,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
 
     let rad_player = s.player(sf);
     let kit = rad_player.kit.as_ref().expect("fallen hero carries kit");
+    assert_eq!((kit.max_hp, kit.max_mana), (alive_max_hp, alive_max_mana));
     let recap = kit.recap.as_ref().expect("fallen hero carries recap");
 
     let log = s.events_for(sf).since(mark);

@@ -86,6 +86,8 @@ fn kit_of_empty_slots(claimed: usize) -> Vec<u8> {
     payload.push(0); // no eligible sale slots
     payload.push(0); // normal respawn
     payload.push(0); // no equipped neutral artifact
+    payload.push(0); // max_hp = 0
+    payload.push(0); // max_mana = 0
     payload.push(0); // no death recap
     payload
 }
@@ -104,7 +106,7 @@ fn shop_entry_of_empty_recipes(claimed: usize) -> Vec<u8> {
 fn a_frame_of_the_largest_size_allocates_little_more_than_itself_whatever_it_claims() {
     let _turn = TURN.lock().unwrap();
     let hostile: [(&str, Vec<u8>); 2] = [
-        ("items", kit_of_empty_slots(MAX_PAYLOAD_LEN - 12)),
+        ("items", kit_of_empty_slots(MAX_PAYLOAD_LEN - 14)),
         ("recipes", shop_entry_of_empty_recipes(MAX_PAYLOAD_LEN - 8)),
     ];
     for (name, payload) in hostile {

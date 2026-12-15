@@ -713,6 +713,10 @@ pub struct Kit {
     pub reincarnating: bool,
     /// The fallen body's equipped neutral artifact, if any.
     pub neutral: Option<NeutralEquipmentView>,
+    /// Maximum health of the fallen hero for the dead HUD (`0 / max_hp`).
+    pub max_hp: i32,
+    /// Maximum mana of the fallen hero for the dead HUD (`mana / max_mana`).
+    pub max_mana: i32,
     /// What Dota's kill cam tells of the fall, for the fallen hero's side and full views. Absent
     /// while the seat waits to be reincarnated, which counts no fall.
     pub recap: Option<DeathRecap>,
@@ -1323,10 +1327,12 @@ pub struct ClockShift {
 
 impl PlayerView {
     /// The unreliable share of the unspent gold: what it holds beyond its
-    /// [`reliable_gold`](Self::reliable_gold). Absent where either is.
+    /// [`reliable_gold`](Self::reliable_gold), clamped to non-negative. Absent where either is.
     #[must_use]
     pub fn unreliable_gold(&self) -> Option<i32> {
-        self.gold?.checked_sub(self.reliable_gold?)
+        self.gold?
+            .checked_sub(self.reliable_gold?)
+            .map(|gold| gold.max(0))
     }
 }
 

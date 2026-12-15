@@ -253,7 +253,7 @@ impl<'a> Turn<'a> {
             return Err(invalid());
         }
         if self.sessions.iter().any(|session| {
-            session.current().map(|view| view.tick()) != Some(self.tick)
+            session.current().map(|view| view.tick) != Some(self.tick)
                 || session.last_event_tick() != Some(self.tick)
         }) {
             return Err(BotError::new(memory::MemoryError("incomplete bot turn")));

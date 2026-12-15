@@ -794,7 +794,6 @@ fn pause_controls_roundtrip_and_ability_slot_cap_holds() {
     for msg in [
         ClientMsg::Match(MatchAction::Pause),
         ClientMsg::Match(MatchAction::Unpause),
-        ClientMsg::Match(MatchAction::DebugPause),
         ClientMsg::Match(MatchAction::Leave),
     ] {
         assert_eq!(roundtrip(&msg), msg);

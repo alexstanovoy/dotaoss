@@ -974,6 +974,22 @@ impl Match {
         }
     }
 
+    /// Immediately pauses the match on behalf of `seat`, bypassing the early-pause ban.
+    pub fn debug_pause(&mut self, seat: SlotId) -> Result<(), SubmitError> {
+        if self.is_over() {
+            return Err(SubmitError::MatchOver);
+        }
+        let Some(team) = self.seat_team(seat) else {
+            return Err(SubmitError::NoSuchSeat(seat));
+        };
+        let abandoned = self
+            .seats
+            .iter()
+            .find(|s| s.slot == seat)
+            .is_some_and(|s| s.abandoned);
+        self.start_debug_pause(seat, team, abandoned)
+    }
+
     /// Immediately clears an active debug pause without waiting out the resume countdown.
     pub fn resume_debug_pause(&mut self) {
         if self.pause.clear_immediate() {
@@ -1381,7 +1397,6 @@ impl Match {
             }
             MatchAction::Pause => self.start_pause(seat, team, abandoned),
             MatchAction::Unpause => self.request_unpause(team, abandoned),
-            MatchAction::DebugPause => self.start_debug_pause(seat, team, abandoned),
         }
     }
 
