@@ -300,8 +300,17 @@ struct Args {
     order_jitter_ticks: Vec<u32>,
 }
 
+fn init_tracing() {
+    use tracing_subscriber::EnvFilter;
+
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
 fn main() -> ExitCode {
-    survive_file_size_limit();
     let mut args = Args::parse();
     if args.rules_identity {
         println!(
@@ -317,6 +326,8 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
+    init_tracing();
+    survive_file_size_limit();
     let keys = secret_env(SEATS_VAR).and_then(|seats| Ok((seats, secret_env(REFEREE_VAR)?)));
     match keys {
         Ok((seats, referee_key)) => {
@@ -342,7 +353,7 @@ fn main() -> ExitCode {
     let served = serve(args, told);
     // Every end told has been printed once the server has let go of its side of the channel.
     if let Err(panic) = printer.join() {
-        eprintln!("dotaoss_server: result printer thread panicked: {panic:?}");
+        tracing::error!(?panic, "result printer thread panicked");
     }
     match served {
         Ok(end) => ExitCode::from(departure(&end, result_version).1),
@@ -667,7 +678,7 @@ fn survive_file_size_limit() {
     if let Err(error) =
         signal_hook::flag::register(signal_hook::consts::SIGXFSZ, std::sync::Arc::clone(flag))
     {
-        eprintln!("dotaoss_server: SIGXFSZ is not handled ({error})");
+        tracing::warn!(error = %error, "SIGXFSZ is not handled");
     }
 }
 
@@ -783,8 +794,9 @@ fn listen(args: &Args) -> std::io::Result<Listeners> {
     let plain =
         plain_bind(args.bind, tls, args.insecure_plaintext).map_err(std::io::Error::other)?;
     if !plain.is_loopback() {
-        eprintln!(
-            "dotaoss_server: plain text on {plain}: keys and orders cross the network in clear"
+        tracing::warn!(
+            bind = %plain,
+            "plain text listener on non-loopback address: keys and orders cross the network in clear"
         );
     }
     let tcp = TcpListener::bind((plain, args.port))?;

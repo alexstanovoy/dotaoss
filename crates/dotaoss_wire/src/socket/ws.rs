@@ -272,7 +272,7 @@ impl FrameSink for WsFrames {
                     | std::io::ErrorKind::ConnectionReset
             )
         {
-            eprintln!("dotaoss_wire: ws abort shutdown failed: {err}");
+            tracing::warn!(error = %err, "WebSocket abort shutdown failed");
         }
     }
 }

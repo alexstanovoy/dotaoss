@@ -138,6 +138,8 @@ def declarations(package: dict) -> list[str]:
 def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
     banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
+    if root not in {"server", "testkit"}:
+        banned.add("tracing-subscriber")
     if root != "testkit":
         banned.add(PREFIX + "testkit")
     if root == "wire":
@@ -188,7 +190,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             if "host" not in features:
                 banned.update({PREFIX + "replay", "ruzstd"})
         if "host" not in features:
-            banned.update({PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom"})
+            banned.update({PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom", "tracing-subscriber"})
     if root == "dem_convert":
         if "cli" not in features:
             banned.add("clap")

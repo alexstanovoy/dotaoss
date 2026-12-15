@@ -128,7 +128,7 @@ impl FrameSink for TcpStream {
                     | std::io::ErrorKind::ConnectionReset
             )
         {
-            eprintln!("dotaoss_wire: tcp abort shutdown failed: {err}");
+            tracing::warn!(error = %err, "TCP abort shutdown failed");
         }
     }
 }

@@ -182,7 +182,7 @@ impl Outside {
         if let Some(told) = &self.told
             && told.send(end.clone()).is_err()
         {
-            eprintln!("dotaoss_server: match-end listener closed before completion");
+            tracing::warn!("match-end listener closed before completion");
         }
     }
 

@@ -145,7 +145,7 @@ fn close_unwelcomed(socket: &Mutex<Option<TcpStream>>) {
                 | std::io::ErrorKind::ConnectionReset
         )
     {
-        eprintln!("dotaoss_wire: shutdown of unwelcomed socket failed: {err}");
+        tracing::warn!(error = %err, "shutdown of unwelcomed socket failed");
     }
 }
 
@@ -436,7 +436,7 @@ impl Connection {
                     std::io::ErrorKind::NotConnected | std::io::ErrorKind::InvalidInput
                 )
             {
-                eprintln!("dotaoss_wire: set_linger(0) failed during abort: {err}");
+                tracing::warn!(error = %err, "set_linger(0) failed during abort");
             }
             if let Err(err) = socket.shutdown(Shutdown::Read)
                 && !matches!(
@@ -446,7 +446,7 @@ impl Connection {
                         | std::io::ErrorKind::ConnectionReset
                 )
             {
-                eprintln!("dotaoss_wire: shutdown(Read) failed during abort: {err}");
+                tracing::warn!(error = %err, "shutdown(Read) failed during abort");
             }
         }
         self.outbox.abort();

@@ -23,6 +23,8 @@ server = [
     "dep:rustix",
     "dep:signal-hook",
     "dep:socket2",
+    "dep:tracing",
+    "dep:tracing-subscriber",
 ]
 phase-profile = ["dotaoss_world/phase-profile"]
 # Exposes deterministic in-memory `MemoryHost` and `FaultPipe` harnesses for test suites only.
@@ -58,6 +60,8 @@ getrandom = { version = "0.4", optional = true }
 rustix = { version = "1", default-features = false, features = ["process"], optional = true }
 signal-hook = { version = "0.3.18", default-features = false, optional = true }
 socket2 = { version = "=0.6.5", default-features = false, optional = true }
+tracing = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 dotaoss_bot = { workspace = true, features = ["play"] }

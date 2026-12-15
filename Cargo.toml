@@ -76,6 +76,8 @@ dotadem = { path = "../dotadem", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
+tracing = { version = "0.1.44", default-features = false }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter"] }
 zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.clippy]

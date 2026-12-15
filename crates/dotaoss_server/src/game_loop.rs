@@ -546,8 +546,8 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
     let draft_match = build_draft_match(&opts, &roster, &secrets, cm_config, ad_config)?;
     let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
-        eprintln!(
-            "dotaoss_server: --spectators open: anyone may watch the whole map live; for local use only"
+        tracing::warn!(
+            "--spectators open: anyone may watch the whole map live; for local use only"
         );
     }
     Ok(Server {
@@ -936,7 +936,7 @@ impl MemoryHost {
                     Ok(()) => None,
                     Err(payload) => {
                         let msg = panic_payload_message(&*payload);
-                        eprintln!("dotaoss_server: ERROR: match event panicked: {msg}");
+                        tracing::error!("match event panicked: {msg}");
                         let end = self.server.abort_panicked_match(&mut running.replay, true);
                         self.server.close_all();
                         Some(end)
@@ -1044,7 +1044,7 @@ impl MemoryHost {
         if let Lobby::Match(mut game) = lobby {
             let mut replay = std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
             if let Err(msg) = self.server.spawn_match_guarded(&mut game) {
-                eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
+                tracing::error!("match setup panicked: {msg}");
                 let end = self.server.abort_panicked_match(&mut replay, false);
                 let (stats, buffers) = replay.finish_buffered();
                 self.finished_replay = buffers;
@@ -1358,7 +1358,7 @@ fn draw_secrets(seed: Option<u64>, match_id: Option<u64>) -> std::io::Result<Mat
 fn mint_rejoin_key() -> Result<SeatKey, RejectReason> {
     let mut bytes = [0u8; 32];
     if let Err(error) = getrandom::fill(&mut bytes) {
-        eprintln!("dotaoss_server: ERROR failed to draw rejoin key from OS RNG: {error}");
+        tracing::error!(error = %error, "failed to draw rejoin key from OS RNG");
         return Err(RejectReason::NotAdmitted);
     }
     Ok(SeatKey(bytes))
@@ -1727,10 +1727,7 @@ impl Server {
                     || "no seat".to_string(),
                     |seat| format!("seat {}", seat.slot.0),
                 );
-                eprintln!(
-                    "dotaoss_server: player {} ({seat}) {breach}; closing its connection",
-                    id.0
-                );
+                tracing::warn!("player {} ({seat}) {breach}; closing its connection", id.0);
                 (id, false)
             }
         };
@@ -1820,7 +1817,7 @@ impl Server {
             }
         }
         let Some(id) = self.allocate_player_id() else {
-            eprintln!("dotaoss_server: player id space exhausted; refusing connection");
+            tracing::warn!("player id space exhausted; refusing connection");
             return None;
         };
         Some(id)
@@ -1844,7 +1841,7 @@ impl Server {
                     error.kind(),
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                 ) => {}
-            Err(error) => eprintln!("dotaoss_server: could not take a connection ({error})"),
+            Err(error) => tracing::warn!(error = %error, "could not take a connection"),
         }
     }
 
@@ -2153,7 +2150,7 @@ impl Server {
                 return Err(RejectReason::NotAdmitted);
             }
         } else if let Some(reason) = self.no_room_to_watch(id) {
-            eprintln!("dotaoss_server: player {} may not watch: {reason}", id.0);
+            tracing::warn!("player {} may not watch: {reason}", id.0);
             return Err(RejectReason::NotAdmitted);
         }
         self.spectators.push(Watcher {
@@ -2291,8 +2288,8 @@ impl Server {
         if abandon_by.is_some_and(|by| now >= by) {
             let absent = self.roster.absent(&self.opts.reserved);
             if !self.roster.anyone_seated() || !absent.is_empty() {
-                eprintln!(
-                    "dotaoss_server: the lobby ran out of time with {} reserved seat(s) not held; the match is abandoned",
+                tracing::info!(
+                    "the lobby ran out of time with {} reserved seat(s) not held; the match is abandoned",
                     absent.len()
                 );
                 return Some(Lobby::Abandoned { absent });
@@ -2345,8 +2342,8 @@ impl Server {
         let Some(left) = self.left.first() else {
             return false;
         };
-        eprintln!(
-            "dotaoss_server: seat {} left for good during the picks; the match is cancelled",
+        tracing::info!(
+            "seat {} left for good during the picks; the match is cancelled",
             left.slot.0
         );
         true
@@ -2381,8 +2378,8 @@ impl Server {
         match self.outside.ask(self.outside.elapsed()) {
             Ask::Nothing => None,
             Ask::Warn { remaining } => {
-                eprintln!(
-                    "dotaoss_server: the time limit is {} s away; the players are told",
+                tracing::warn!(
+                    "the time limit is {} s away; the players are told",
                     remaining.as_secs()
                 );
                 self.broadcast(&ServerMsg::TimeLimitNear {
@@ -2391,7 +2388,7 @@ impl Server {
                 None
             }
             Ask::End(reason) => {
-                eprintln!("dotaoss_server: the match is ended from outside: {reason:?}");
+                tracing::info!(?reason, "the match is ended from outside");
                 Some(reason)
             }
         }
@@ -2631,7 +2628,7 @@ impl Server {
         let end = match self.spawn_match_guarded(&mut game) {
             Ok(()) => self.play_match(&mut game, &mut replay),
             Err(msg) => {
-                eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
+                tracing::error!("match setup panicked: {msg}");
                 self.abort_panicked_match(&mut replay, false)
             }
         };
@@ -2742,7 +2739,7 @@ impl Server {
             Ok(end) => end,
             Err(payload) => {
                 let msg = panic_payload_message(&*payload);
-                eprintln!("dotaoss_server: ERROR: match turn panicked: {msg}");
+                tracing::error!("match turn panicked: {msg}");
                 Some(self.abort_panicked_match(replay, true))
             }
         }
@@ -2787,7 +2784,7 @@ impl Server {
             && forfeit.is_none()
             && self.deserted(&mut state.empty_since, pace.now())
         {
-            eprintln!("dotaoss_server: every seat is empty; the match is abandoned");
+            tracing::info!("every seat is empty; the match is abandoned");
             return Some(MatchEnd::Abandoned {
                 leaves: self.left.clone(),
                 absent: Vec::new(),
@@ -3857,8 +3854,9 @@ fn tell_tick(
 fn spectate_frame(tick: Tick, view: &WorldView, events: &[EventKind]) -> Option<Vec<u8>> {
     ServerMsg::encode_spectate_frame(tick, view, events)
         .inspect_err(|error| {
-            eprintln!(
-                "dotaoss_server: ERROR: the spectate record of tick {} does not encode ({error}); it is not sent",
+            tracing::error!(
+                error = %error,
+                "the spectate record of tick {} does not encode; it is not sent",
                 tick.index()
             );
         })
@@ -3869,10 +3867,11 @@ fn spectate_frame(tick: Tick, view: &WorldView, events: &[EventKind]) -> Option<
 fn tick_frame(record: &SideRecord) -> Option<Vec<u8>> {
     ServerMsg::encode_tick_without_orders_frame(record)
         .inspect_err(|error| {
-            eprintln!(
-                "dotaoss_server: ERROR: the tick record of tick {} for {:?} does not encode ({error}); it is not sent",
-                record.tick.index(),
-                record.team
+            tracing::error!(
+                team = ?record.team,
+                error = %error,
+                "the tick record of tick {} does not encode; it is not sent",
+                record.tick.index()
             );
         })
         .ok()
@@ -3887,8 +3886,10 @@ fn tick_parts_frame(
 ) -> Option<Vec<u8>> {
     ServerMsg::encode_tick_parts_frame(tick, team, view, events, &[])
         .inspect_err(|error| {
-            eprintln!(
-                "dotaoss_server: ERROR: the tick record of tick {} for {team:?} does not encode ({error}); it is not sent",
+            tracing::error!(
+                ?team,
+                error = %error,
+                "the tick record of tick {} does not encode; it is not sent",
                 tick.index()
             );
         })

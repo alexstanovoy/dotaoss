@@ -130,10 +130,10 @@ impl FrameStream for TcpStream {
         // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
         // which the peer lags longer before it is skipped ahead.
         if let Err(err) = stream.set_nodelay(true) {
-            eprintln!("dotaoss_wire: set_nodelay(true) failed: {err}");
+            tracing::warn!(error = %err, "TCP set_nodelay(true) failed");
         }
         if let Err(err) = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER_BYTES) {
-            eprintln!("dotaoss_wire: set_send_buffer_size failed: {err}");
+            tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "TCP set_send_buffer_size failed");
         }
         stream.set_read_timeout(idle_timeout)?;
         stream.set_write_timeout(idle_timeout)?;
@@ -188,7 +188,7 @@ impl FrameSink for TcpStream {
                     | io::ErrorKind::ConnectionReset
             )
         {
-            eprintln!("dotaoss_wire: shutdown(Write) failed: {err}");
+            tracing::warn!(error = %err, "TCP shutdown(Write) failed");
         }
     }
 
@@ -201,7 +201,7 @@ impl FrameSink for TcpStream {
                     | io::ErrorKind::ConnectionReset
             )
         {
-            eprintln!("dotaoss_wire: shutdown(Read) failed: {err}");
+            tracing::warn!(error = %err, "TCP shutdown(Read) failed");
         }
     }
 }

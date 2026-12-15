@@ -338,7 +338,7 @@ async fn accept_all(
         .await
         {
             Either::Left(_) => {
-                report_suppressed(&logs, |line| eprintln!("{line}"));
+                report_suppressed(&logs, |line| tracing::warn!("{line}"));
                 continue;
             }
             Either::Right((accepted, _)) => accepted,
@@ -428,12 +428,12 @@ async fn open(
 ) -> io::Result<Box<dyn FrameStream>> {
     // Either failure only costs latency, as on the TCP port.
     if let Err(err) = tcp.set_nodelay(true) {
-        eprintln!("dotaoss_wire: ws set_nodelay(true) failed: {err}");
+        tracing::warn!(error = %err, "WebSocket set_nodelay(true) failed");
     }
     let socket = {
         let socket = socket2::SockRef::from(&tcp);
         if let Err(err) = socket.set_send_buffer_size(SEND_BUFFER_BYTES) {
-            eprintln!("dotaoss_wire: ws set_send_buffer_size failed: {err}");
+            tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "WebSocket set_send_buffer_size failed");
         }
         StdTcpStream::from(socket.try_clone()?)
     };
@@ -578,6 +578,7 @@ fn report_suppressed(logs: &LogBudget, emit: impl FnOnce(std::fmt::Arguments<'_>
     }
 }
 
+#[derive(Clone, Copy)]
 enum LogEnd {
     Peer,
     Failure,
@@ -601,7 +602,10 @@ impl SocketLog {
     }
 
     fn ended(&self, end: LogEnd, reason: std::fmt::Arguments<'_>) {
-        self.emit_end(end, reason, |line| eprintln!("{line}"));
+        self.emit_end(end, reason, |line| match end {
+            LogEnd::Failure => tracing::warn!("{line}"),
+            LogEnd::Peer => tracing::debug!("{line}"),
+        });
     }
 
     fn emit_end(
@@ -892,7 +896,7 @@ async fn write_side<S>(
                             | io::ErrorKind::ConnectionReset
                     )
                 {
-                    eprintln!("dotaoss_wire: ws shutdown(Read) failed after ping error: {err}");
+                    tracing::warn!(error = %err, "WebSocket shutdown(Read) failed after ping error");
                 }
                 break;
             }
@@ -908,7 +912,7 @@ async fn write_side<S>(
                                 | io::ErrorKind::ConnectionReset
                         )
                     {
-                        eprintln!("dotaoss_wire: ws shutdown(Read) failed after send error: {err}");
+                        tracing::warn!(error = %err, "WebSocket shutdown(Read) failed after send error");
                     }
                     break;
                 }
@@ -1041,7 +1045,7 @@ impl FrameSink for WsSink {
                     | io::ErrorKind::ConnectionReset
             )
         {
-            eprintln!("dotaoss_wire: ws shut_read failed: {err}");
+            tracing::warn!(error = %err, "WebSocket shut_read failed");
         }
     }
 }
