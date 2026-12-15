@@ -626,10 +626,25 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
             .contains("crates/dotaoss_core/src/ability_read.rs")
     );
     assert!(
+        !candidate
+            .modules
+            .contains("crates/dotaoss_core/src/tactics.rs"),
+        "bot-heuristic tactics module must stay outside the simulation identity"
+    );
+    assert!(
         candidate
             .modules
             .contains("crates/dotaoss_core/src/roshan_data.rs"),
         "authoritative shared data remains in the rules graph"
+    );
+    control.write(
+        "crates/dotaoss_core/src/tactics.rs",
+        "pub const LINEAR_RADIUS_KEYS: &[&str] = &[\"changed\"];",
+    );
+    assert_eq!(
+        control.identity(),
+        expected,
+        "editing core tactics heuristics must not move BUILD_ID"
     );
     control.write(
         "crates/dotaoss_bot/src/ability_read.rs",

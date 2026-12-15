@@ -233,8 +233,8 @@ written beside its requested destination then atomically renamed; paths never co
 Summary measurement costs under a tenth of a microsecond per API call (Ranked Matchmaking AI's 5,000 calls per tick: 0.4 ms).
 It can change wall-deadline discard timing: measured live games are not strength-comparable with
 unmeasured games. Supplying both keys and seed selects deterministic fuel-only execution in either
-case. Recorded views are atomically published only on success, capped at 1 GiB and 1,048,576 frames;
-a cap or write failure stops the run with an error and removes the temporary recording.
+case. Recorded views are atomically published only on success, capped at 256 MiB compressed and 16 GiB
+unpacked, with no frame cap; a cap or write failure stops the run with an error and removes the temporary recording.
 Re-feed requires the exact current wire fingerprint and refuses simultaneous recording.
 
 Internal native policy and decoder callbacks are timed under the fixed `other` bucket, so their

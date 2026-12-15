@@ -25,6 +25,8 @@ NORMAL = {
     "client": {"core", "proto", "wire", "replay"},
     "bot": {"client", "core", "proto", "replay"},
     "lua": {"bot", "client", "core", "proto"},
+    # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
+    # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
     "gym": {"bot", "client", "core", "world", "proto", "replay"},
     "dem_convert": {"core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
@@ -171,6 +173,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     if root == "lua" and "native" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"})
     if root == "gym":
+        # `gym` uses `dotaoss_replay::meta` only; never pull replay stream codecs or networking.
         banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "world" not in features:
             banned.update({PREFIX + "world", PREFIX + "client", PREFIX + "bot", PREFIX + "core", PREFIX + "replay"})

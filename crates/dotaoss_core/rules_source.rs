@@ -678,7 +678,7 @@ impl Normalize<'_> {
         if root_module
             && self.name == "crates/dotaoss_core/src/lib.rs"
             && let Some(name) = &module
-            && ["fingerprint", "text"].contains(&name.as_str())
+            && ["fingerprint", "tactics", "text"].contains(&name.as_str())
         {
             return false;
         }

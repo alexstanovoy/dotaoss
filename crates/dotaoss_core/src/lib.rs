@@ -121,7 +121,6 @@ mod storage;
 mod table;
 pub mod tactics;
 mod talent;
-pub use tactics::{AbilityTacticalFacts, ability_base_damage, ability_static_facts};
 mod terrain;
 mod text;
 pub use storage::*;

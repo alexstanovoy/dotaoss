@@ -10,13 +10,11 @@
 
 use dotaoss_core::{rules, tactics as core_tactics};
 use dotaoss_proto::{
-    AbilityId, BarrierKind, DamageKind, Inflictor, ProjectileView, StatusFlags, Team, UnitView,
-    Vec2, WorldView,
+    BarrierKind, DamageKind, ProjectileView, StatusFlags, Team, UnitView, Vec2, WorldView,
 };
 
 pub use dotaoss_core::tactics::{AbilityTacticalFacts, ability_static_facts};
 
-use crate::ability_read::{AbilityEvalContext, ability_area_radius, eval_ability_value};
 use crate::session::MissileTrack;
 
 /// Summed remaining barrier absorption on a unit, kept strictly separated by [`BarrierKind`].
@@ -63,11 +61,6 @@ pub fn displacement(track: &MissileTrack) -> Option<([i64; 2], u32)> {
     (ticks > 0).then_some((delta, ticks))
 }
 
-/// Default collision radius in world units for linear projectiles whose ability data carries no
-/// explicit width or radius key.
-pub const DEFAULT_LINEAR_PROJECTILE_RADIUS: f64 =
-    core_tactics::DEFAULT_LINEAR_PROJECTILE_RADIUS as f64;
-
 /// Estimated linear projectile motion in world units per second and collision radius.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearProjectileMotion {
@@ -108,13 +101,12 @@ pub struct GroundHazardProximity {
 }
 
 fn projectile_level_idx(view: &WorldView, proj: &ProjectileView) -> usize {
-    let Some(Inflictor::Ability(id)) = proj.inflictor else {
-        return 0;
-    };
-    proj.source
-        .and_then(|src| view.unit(src))
-        .and_then(|unit| unit.abilities.iter().find(|ab| ab.id == id))
-        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)))
+    core_tactics::projectile_level_idx(
+        proj.inflictor,
+        proj.source
+            .and_then(|src| view.unit(src))
+            .map(|unit| unit.abilities.as_slice()),
+    )
 }
 
 /// Collision radius in world units for a linear projectile, read from observed ability/item data.
@@ -204,26 +196,6 @@ pub fn projectile_threat(
     })
 }
 
-/// Tactical summary of `id` at `level` evaluated under `ctx`.
-///
-/// Returns `None` if `id` has no catalogue definition. When `level == 0`, level-indexed values
-/// evaluate at rank 1 (`level = 1`) so unlearned abilities still expose their tactical shape.
-#[must_use]
-pub fn ability_tactical_facts(
-    id: AbilityId,
-    level: u8,
-    ctx: &AbilityEvalContext<'_>,
-) -> Option<AbilityTacticalFacts> {
-    let eval_level = level.max(1);
-    let aoe_radius = ability_area_radius(id, eval_level, ctx);
-    core_tactics::ability_tactical_facts_with(
-        id,
-        eval_level,
-        |entry, rank| eval_ability_value(entry, rank, ctx),
-        aoe_radius,
-    )
-}
-
 /// Effective raw pre-mitigation damage of `kind` required to kill `unit`, combining its current
 /// health, mitigation (`armor` / `magic_resist`), and applicable barriers.
 ///
@@ -305,8 +277,8 @@ pub fn nearest_hostile_ground_hazard(
 mod tests {
     use super::*;
     use dotaoss_proto::{
-        Angle, Attributes, BarrierKind, BarrierView, EntityId, Fixed, GroundZoneView, ItemId,
-        UnitKind,
+        AbilityId, Angle, Attributes, BarrierKind, BarrierView, EntityId, Fixed, GroundZoneView,
+        Inflictor, ItemId, UnitKind,
     };
 
     fn empty_view() -> WorldView {

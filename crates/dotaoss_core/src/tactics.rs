@@ -9,14 +9,14 @@ use crate::{
     UseSpec, ability_channel_time, ability_cooldown, ability_data, ability_def, at_level, item_def,
     point_ahead, rules,
 };
-use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId, AbilityView, Angle, DamageKind, Fixed, Inflictor, UnitKind, Vec2};
 
 /// Default collision radius in world units for linear projectiles whose ability data carries no
 /// explicit width or radius key.
-pub const DEFAULT_LINEAR_PROJECTILE_RADIUS: i32 = 100;
+const DEFAULT_LINEAR_PROJECTILE_RADIUS: i32 = 100;
 
 /// Ability data keys naming a linear projectile's collision width/radius, in priority order.
-pub const LINEAR_RADIUS_KEYS: &[&str] = &[
+const LINEAR_RADIUS_KEYS: &[&str] = &[
     "arrow_width",
     "spear_width",
     "hook_width",
@@ -45,7 +45,7 @@ pub const LINEAR_RADIUS_KEYS: &[&str] = &[
 ];
 
 /// Ability data keys naming a linear projectile's travel speed, in priority order.
-pub const LINEAR_SPEED_KEYS: &[&str] = &[
+const LINEAR_SPEED_KEYS: &[&str] = &[
     "arrow_speed",
     "spear_speed",
     "hook_speed",
@@ -64,7 +64,7 @@ pub const LINEAR_SPEED_KEYS: &[&str] = &[
 ];
 
 /// Ability data keys naming a primary effect or disable duration in seconds.
-pub const DURATION_KEYS: &[&str] = &[
+const DURATION_KEYS: &[&str] = &[
     "stun_duration",
     "duration",
     "slow_duration",
@@ -98,10 +98,25 @@ pub struct AbilityTacticalFacts {
     pub targets_enemies: bool,
 }
 
+/// Zero-based rank index of `inflictor`'s ability in `abilities` (clamped to rank 0 when absent or
+/// unlearned).
+#[must_use]
+pub fn projectile_level_idx(
+    inflictor: Option<Inflictor>,
+    abilities: Option<&[AbilityView]>,
+) -> usize {
+    let Some(Inflictor::Ability(id)) = inflictor else {
+        return 0;
+    };
+    abilities
+        .and_then(|book| book.iter().find(|ab| ab.id == id))
+        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)))
+}
+
 /// First strictly positive thousandth-scaled value matching `keys` in `id`'s static ability data
 /// at zero-based `level_idx` (clamped to the last rank).
 #[must_use]
-pub fn ability_first_positive_value(id: AbilityId, level_idx: usize, keys: &[&str]) -> Option<Dec> {
+fn ability_first_positive_value(id: AbilityId, level_idx: usize, keys: &[&str]) -> Option<Dec> {
     let def = ability_def(id)?;
     let data = ability_data(def.key)?;
     for &key in keys {
@@ -143,7 +158,7 @@ pub fn linear_projectile_radius_dec_at(inflictor: Option<Inflictor>, level_idx: 
 /// Static travel speed (in thousandths of a world unit per second) for a linear projectile from
 /// `inflictor` at zero-based ability `level_idx`, if known from static data.
 #[must_use]
-pub fn linear_projectile_speed_dec_at(
+fn linear_projectile_speed_dec_at(
     inflictor: Option<Inflictor>,
     level_idx: usize,
 ) -> Option<Dec> {
@@ -358,19 +373,37 @@ pub fn ability_area_radius_with(
 
 /// Static primary area-of-effect radius for a hero ability at `level`, without caster upgrades.
 #[must_use]
-pub fn ability_static_area_radius(id: AbilityId, level: u8) -> i32 {
+fn ability_static_area_radius(id: AbilityId, level: u8) -> i32 {
     ability_area_radius_with(id, level, |val, rank| val.at(rank).0 / 1000)
 }
 
-/// Tactical summary of `id` at `level`, evaluating rank-indexed values through `eval_dec` and
-/// area radius through `aoe_radius`. When `level == 0`, level-indexed values evaluate at rank 1.
+fn ability_static_duration_ms(
+    def: &crate::AbilityDef,
+    data: Option<&AbilityData>,
+    rank: usize,
+) -> u32 {
+    data.and_then(|d| {
+        DURATION_KEYS
+            .iter()
+            .find_map(|&key| {
+                let dec = d.find(key)?.at(rank);
+                (dec.0 > 0).then_some(dec.0 as u32)
+            })
+            .or_else(|| {
+                d.values.iter().find_map(|entry| {
+                    (entry.name.ends_with("_duration") && entry.name != "fade_duration")
+                        .then(|| entry.at(rank))
+                        .and_then(|dec| (dec.0 > 0).then_some(dec.0 as u32))
+                })
+            })
+    })
+    .unwrap_or_else(|| def.duration.saturating_mul(1000) / rules::TICKS_PER_SECOND)
+}
+
+/// Static tactical summary of `id` at `level`, without caster upgrades or talents.
+/// When `level == 0`, level-indexed values evaluate at rank 1.
 #[must_use]
-pub fn ability_tactical_facts_with(
-    id: AbilityId,
-    level: u8,
-    mut eval_dec: impl FnMut(&AbilityValue, usize) -> Dec,
-    aoe_radius: i32,
-) -> Option<AbilityTacticalFacts> {
+pub fn ability_static_facts(id: AbilityId, level: u8) -> Option<AbilityTacticalFacts> {
     let def = ability_def(id)?;
     let eval_level = level.max(1);
     let rank = usize::from(eval_level - 1);
@@ -390,25 +423,8 @@ pub fn ability_tactical_facts_with(
             let ticks = ability_cooldown(id, eval_level);
             ticks.saturating_mul(1000) / rules::TICKS_PER_SECOND
         });
-    let aoe_radius = aoe_radius.max(0);
-    let duration_ms = data
-        .and_then(|d| {
-            DURATION_KEYS
-                .iter()
-                .find_map(|&key| {
-                    let entry = d.find(key)?;
-                    let dec = eval_dec(entry, rank);
-                    (dec.0 > 0).then_some(dec.0 as u32)
-                })
-                .or_else(|| {
-                    d.values.iter().find_map(|entry| {
-                        (entry.name.ends_with("_duration") && entry.name != "fade_duration")
-                            .then(|| eval_dec(entry, rank))
-                            .and_then(|dec| (dec.0 > 0).then_some(dec.0 as u32))
-                    })
-                })
-        })
-        .unwrap_or_else(|| def.duration.saturating_mul(1000) / rules::TICKS_PER_SECOND);
+    let aoe_radius = ability_static_area_radius(id, eval_level).max(0);
+    let duration_ms = ability_static_duration_ms(def, data, rank);
 
     let behavior = def.behavior;
     let target_team = def.target_team.or_else(|| data.and_then(|d| d.target_team));
@@ -437,14 +453,6 @@ pub fn ability_tactical_facts_with(
         targets_allies,
         targets_enemies,
     })
-}
-
-/// Static tactical summary of `id` at `level`, without caster upgrades or talents.
-#[must_use]
-pub fn ability_static_facts(id: AbilityId, level: u8) -> Option<AbilityTacticalFacts> {
-    let eval_level = level.max(1);
-    let aoe_radius = ability_static_area_radius(id, eval_level);
-    ability_tactical_facts_with(id, eval_level, |entry, rank| entry.at(rank), aoe_radius)
 }
 
 #[cfg(test)]
@@ -485,5 +493,65 @@ mod tests {
         assert!(bolt.aoe_radius > 0);
         assert!(bolt.duration_ms > 0);
         assert!(bolt.targets_enemies);
+    }
+
+    #[test]
+    fn key_tables_exist_in_catalogue_and_pin_default_radius_fallbacks() {
+        for table in [LINEAR_RADIUS_KEYS, LINEAR_SPEED_KEYS, DURATION_KEYS] {
+            for &key in table {
+                let exists = crate::ABILITIES
+                    .iter()
+                    .filter_map(|def| ability_data(def.key))
+                    .any(|data| data.find(key).is_some());
+                assert!(exists, "stale tactics key not present in any ability: {key}");
+            }
+        }
+        // Abilities with a positive linear-projectile speed whose data declares a width/radius key
+        // not covered by `LINEAR_RADIUS_KEYS` fall back to `DEFAULT_LINEAR_PROJECTILE_RADIUS` (100).
+        const EXPECTED_DEFAULT_FALLBACKS: &[&str] = &[
+            "alchemist_unstable_concoction_throw",
+            "bex_shriek",
+            "bounty_hunter_shuriken_toss",
+            "dark_willow_bedlam",
+            "dawnbreaker_celestial_hammer",
+            "grimstroke_ink_creature",
+            "hoodwink_bushwhack",
+            "hoodwink_decoy",
+            "kez_ravens_veil",
+            "lich_chain_frost",
+            "rattletrap_power_cogs",
+            "ringmaster_wheel",
+            "shadow_shaman_urnaconda",
+            "skywrath_mage_concussive_shot",
+            "snapfire_firesnap_cookie",
+            "tiny_toss_tree",
+            "tiny_tree_channel",
+            "venomancer_noxious_plague",
+            "winter_wyvern_splinter_blast",
+        ];
+        let mut missed: Vec<&'static str> = Vec::new();
+        for def in crate::ABILITIES {
+            if ability_first_positive_value(def.id, 0, LINEAR_SPEED_KEYS).is_none()
+                || ability_first_positive_value(def.id, 0, LINEAR_RADIUS_KEYS).is_some()
+            {
+                continue;
+            }
+            let Some(data) = ability_data(def.key) else {
+                continue;
+            };
+            let has_unlisted = data.values.iter().any(|v| {
+                v.levels.iter().any(|d| d.0 > 0)
+                    && (v.name.ends_with("_width") || v.name.ends_with("_radius"))
+            });
+            if has_unlisted {
+                missed.push(def.key);
+            }
+        }
+        missed.sort_unstable();
+        assert_eq!(
+            missed.as_slice(),
+            EXPECTED_DEFAULT_FALLBACKS,
+            "speed-bearing abilities with unlisted width/radius keys hitting default 100 radius changed"
+        );
     }
 }

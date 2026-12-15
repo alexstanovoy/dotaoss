@@ -34,7 +34,7 @@ Requires Rust (edition 2024, MSRV 1.100) and sibling checkouts `../heatel`, `../
    cargo run --release -p dotaoss_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
 
    # Terminal 2
-   cargo run --release -p dotaoss_client --example attack_move
+   cargo run --release -p dotaoss_bot --features play --example attack_move
    ```
 
 3. Or step parallel in-process matches with `dotaoss_gym`:

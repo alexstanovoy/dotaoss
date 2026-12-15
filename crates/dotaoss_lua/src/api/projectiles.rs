@@ -124,13 +124,10 @@ fn linear_handle(id: EntityId) -> i64 {
 }
 
 fn projectile_level_idx(state: &State, proj: ProjectileView) -> usize {
-    let Some(Inflictor::Ability(id)) = proj.inflictor else {
-        return 0;
-    };
-    proj.source
-        .and_then(|src| state.ability_book(src))
-        .and_then(|book| book.iter().find(|ab| ab.id == id))
-        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)))
+    dotaoss_core::tactics::projectile_level_idx(
+        proj.inflictor,
+        proj.source.and_then(|src| state.ability_book(src)),
+    )
 }
 
 #[expect(
