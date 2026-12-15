@@ -450,7 +450,7 @@ fn item_toggle_state(state: &State, identity: Identity) -> bool {
     let Some(item) = state.item(unit, slot).filter(|item| item.id == id) else {
         return false;
     };
-    if item.mute_left > 0 {
+    if !item.mute_left.is_zero() {
         return false;
     }
     match def.effect {
@@ -1240,10 +1240,7 @@ mod tests {
         let id = AbilityId::GALE_FORCE;
         let def = dotaoss_core::ability_def(id).unwrap();
         let identity = Identity::Ability {
-            unit: EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            unit: EntityId::new(1, 1),
             slot: AbilitySlot(0),
             id,
         };

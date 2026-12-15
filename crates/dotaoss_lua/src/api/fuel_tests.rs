@@ -104,17 +104,14 @@ fn query_snapshot(
         assert_eq!(body.abilities.len(), 6, "six received Shadow Fiend slots");
         body.cast = Some(dotaoss_proto::CastView {
             ability: Some(body.abilities[0].id),
-            goes_off_in: 1,
+            goes_off_in: dotaoss_proto::Ticks::new(1),
         });
         body.statuses.bits |= dotaoss_proto::StatusFlags::CASTING;
     }
     let position = body.pos;
     if unrelated || populated {
         snapshot.projectiles = vec![dotaoss_proto::ProjectileView {
-            id: dotaoss_proto::EntityId {
-                idx: 99999,
-                generation: 1,
-            },
+            id: dotaoss_proto::EntityId::new(99999, 1),
             pos: position,
             facing: dotaoss_proto::Angle::default(),
             team: Team::Dire,
@@ -139,8 +136,8 @@ fn query_effects() -> Vec<EffectView> {
         EffectView {
             effective_controls: 0,
             id: EffectId::STUNNED,
-            ticks_left: Some(75),
-            ticks_total: Some(75),
+            ticks_left: Some(dotaoss_proto::Ticks::new(75)),
+            ticks_total: Some(dotaoss_proto::Ticks::new(75)),
             stacks: Some(7),
             caster: None,
             inflictor: None,

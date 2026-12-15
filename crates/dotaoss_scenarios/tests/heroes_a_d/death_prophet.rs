@@ -510,7 +510,7 @@ fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
     let full_r = s
         .replay_records()
         .iter()
-        .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if flying(view)));
+        .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(full)) if flying(&full.view)));
     assert!(
         live && full_r && team_r,
         "live={live}, full={full_r}, team={team_r}"

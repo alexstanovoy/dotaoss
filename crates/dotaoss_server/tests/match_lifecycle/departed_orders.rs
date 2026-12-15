@@ -49,11 +49,14 @@ impl Transport for LeaveThenOrder {
         };
         let left_at = self.left_at;
         match left_at {
-            None if *tick >= self.leave_at => {
-                self.left_at = Some(*tick);
-                self.link.send(&ClientMsg::LeaveGame)
+            None if tick.index() >= self.leave_at => {
+                self.left_at = Some(tick.index());
+                self.link
+                    .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
             }
-            Some(left) if self.injected < 3 && *tick >= left + 3 * (self.injected + 1) => {
+            Some(left)
+                if self.injected < 3 && tick.index() >= left + 3 * (self.injected + 1) =>
+            {
                 self.injected += 1;
                 self.link.send(&ClientMsg::Order {
                     seq: 1000 + self.injected,
@@ -180,25 +183,26 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
                 if tick <= left {
                     before += 1;
                 } else {
-                    after.push(tick);
+                    after.push(tick.index());
                     if let Order::Attack {
                         target: Target::Pos(at),
                     } = &order.order
                         && *at == Vec2::from_ints(7500, 7500)
                     {
-                        raw.push(tick);
+                        raw.push(tick.index());
                     }
                 }
             }
         }
     }
+    let left_tick = left.index();
     assert!(
         before > 0,
-        "precondition: the hero took orders before it left at tick {left}"
+        "precondition: the hero took orders before it left at tick {left_tick}"
     );
     assert!(
         after.is_empty(),
-        "the seat left for good at tick {left}, yet {} of its orders were applied afterwards, first at tick {}; {} of them are the raw orders it sent after LeaveGame, first applied at tick {}",
+        "the seat left for good at tick {left_tick}, yet {} of its orders were applied afterwards, first at tick {}; {} of them are the raw orders it sent after LeaveGame, first applied at tick {}",
         after.len(),
         after.first().copied().unwrap_or(0),
         raw.len(),
@@ -220,8 +224,9 @@ impl Transport for LeaveAndHangUp {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         match msg {
-            ClientMsg::Ack { tick } if *tick >= self.leave_at => {
-                self.link.send(&ClientMsg::LeaveGame)?;
+            ClientMsg::Ack { tick } if tick.index() >= self.leave_at => {
+                self.link
+                    .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
                 Err(std::io::Error::other("hung up after leaving"))
             }
             _ => Ok(()),

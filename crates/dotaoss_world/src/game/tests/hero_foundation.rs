@@ -1004,7 +1004,7 @@ fn assert_spawn_stats(fx: &mut HeroTestFixture, def: &dotaoss_core::HeroDef) {
         "{}",
         def.key
     );
-    fx.world.clock_shift.day = 2 * 60 * rules::TICKS_PER_SECOND;
+    fx.world.clock_shift.day = dotaoss_proto::Ticks::new(2 * 60 * rules::TICKS_PER_SECOND);
     fx.world.refresh_stats();
     assert_eq!(
         stats_of(&fx.world, fx.hero).vision,

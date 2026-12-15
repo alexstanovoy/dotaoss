@@ -2,10 +2,14 @@
 
 use core::{fmt, num::NonZeroU16};
 
+use serde::{Deserialize, Serialize};
+
 use crate::NumberError;
 
 /// An instant counted from match creation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct Tick(u32);
 
 impl Tick {
@@ -30,16 +34,28 @@ impl Tick {
         }
     }
 
+    #[must_use]
+    pub const fn saturating_add(self, span: Ticks) -> Self {
+        Self(self.0.saturating_add(span.0))
+    }
+
     pub const fn since(self, earlier: Self) -> Option<Ticks> {
         match self.0.checked_sub(earlier.0) {
             Some(count) => Some(Ticks(count)),
             None => None,
         }
     }
+
+    #[must_use]
+    pub const fn saturating_since(self, earlier: Self) -> Ticks {
+        Ticks(self.0.saturating_sub(earlier.0))
+    }
 }
 
 /// Signed reading of the game clock relative to the horn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct GameTick(i32);
 
 impl GameTick {
@@ -53,7 +69,9 @@ impl GameTick {
 }
 
 /// Duration on the match's tick grid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct Ticks(u32);
 
 impl Ticks {
@@ -67,6 +85,15 @@ impl Ticks {
         self.0
     }
 
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
     #[must_use]
     pub const fn saturating_sub(self, other: Self) -> Self {
         Self(self.0.saturating_sub(other.0))
@@ -74,7 +101,9 @@ impl Ticks {
 }
 
 /// Exact game duration before quantization.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct GameSpan(u32);
 
 impl GameSpan {
@@ -93,6 +122,10 @@ impl GameSpan {
 
     pub const fn millis(self) -> u32 {
         self.0
+    }
+
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
     }
 }
 
@@ -200,26 +233,23 @@ impl crate::MatchInfo {
 
 impl crate::MatchRules {
     pub const fn pregame(&self) -> Ticks {
-        Ticks(self.pregame_ticks)
+        self.pregame_ticks
     }
 
-    pub fn fixed_respawn(&self) -> Option<Ticks> {
-        self.fixed_respawn_ticks.map(Ticks)
+    pub const fn fixed_respawn(&self) -> Option<Ticks> {
+        self.fixed_respawn_ticks
     }
 }
 
 impl crate::WorldView {
     pub const fn tick(&self) -> Tick {
-        Tick(self.tick)
+        self.tick
     }
 
     /// Read the shifted game clock without wrapping either clock or losing the pregame sign.
     pub fn game_time(&self, pregame: Ticks) -> Result<GameTick, NumberError> {
-        let shift = self.clock.map_or(0, |clock| clock.game);
-        let instant = self
-            .tick()
-            .after(Ticks(shift))
-            .ok_or(NumberError::Overflow)?;
+        let shift = self.clock.map_or(Ticks::ZERO, |clock| clock.game);
+        let instant = self.tick.after(shift).ok_or(NumberError::Overflow)?;
         i32::try_from(i64::from(instant.index()) - i64::from(pregame.count()))
             .map(GameTick)
             .map_err(|_| NumberError::Overflow)
@@ -228,13 +258,13 @@ impl crate::WorldView {
 
 impl crate::MatchLeave {
     pub const fn tick(&self) -> Tick {
-        Tick(self.tick)
+        self.tick
     }
 }
 
 impl crate::SkippedTick {
     pub const fn tick(&self) -> Tick {
-        Tick(self.tick)
+        self.tick
     }
 }
 
@@ -251,7 +281,7 @@ impl crate::ServerMsg {
     /// The earliest application instant, independent of the server's monotonic receipt time.
     pub const fn earliest_application(&self) -> Option<Tick> {
         match self {
-            Self::OrderReceived { tick, .. } => Some(Tick(*tick)),
+            Self::OrderReceived { tick, .. } => Some(*tick),
             _ => None,
         }
     }
@@ -260,11 +290,10 @@ impl crate::ServerMsg {
     /// may refer to a tick without advancing the observation stream.
     pub const fn step_tick(&self) -> Option<Tick> {
         match self {
-            Self::Snapshot { view } => Some(view.tick()),
-            Self::Events { tick, .. }
-            | Self::Orders { tick, .. }
-            | Self::PauseChanged { tick, .. } => Some(Tick(*tick)),
-            Self::WorkshopCastability(view) => Some(Tick(view.tick)),
+            Self::Tick(record) => Some(record.tick),
+            Self::Spectate(record) => Some(record.tick),
+            Self::Orders { tick, .. } => Some(*tick),
+            Self::WorkshopCastability(view) => Some(view.tick),
             _ => None,
         }
     }
@@ -274,7 +303,7 @@ impl crate::ReplayRecord {
     /// The instant restated by a seek point, separate from the live observation sequence.
     pub const fn keyframe_tick(&self) -> Option<Tick> {
         match self {
-            Self::Keyframe { tick, .. } => Some(Tick(*tick)),
+            Self::Keyframe { tick, .. } => Some(*tick),
             _ => None,
         }
     }
@@ -283,9 +312,9 @@ impl crate::ReplayRecord {
     pub const fn step_tick(&self) -> Option<Tick> {
         match self {
             Self::Orders { tick, .. } | Self::Leave { tick, .. } | Self::Camera { tick, .. } => {
-                Some(Tick(*tick))
+                Some(*tick)
             }
-            Self::SideFacts(facts) => Some(Tick(facts.tick)),
+            Self::SideFacts(facts) => Some(facts.tick),
             Self::Msg(message) => message.step_tick(),
             _ => None,
         }
@@ -295,7 +324,7 @@ impl crate::ReplayRecord {
 impl crate::ClientMsg {
     pub const fn acknowledged_tick(&self) -> Option<Tick> {
         match self {
-            Self::Ack { tick } => Some(Tick(*tick)),
+            Self::Ack { tick } => Some(*tick),
             _ => None,
         }
     }
@@ -313,7 +342,7 @@ impl crate::Cheat {
             _ => return Ok(None),
         };
         if crate::modifier_ticks_bounded(ticks) {
-            Ok(Some(Ticks(ticks)))
+            Ok(Some(ticks))
         } else {
             Err(crate::RejectReason::BadCheat)
         }
@@ -321,8 +350,8 @@ impl crate::Cheat {
 }
 
 impl crate::Heard {
-    pub fn tick(&self) -> Option<Tick> {
-        self.tick.map(Tick)
+    pub const fn tick(&self) -> Option<Tick> {
+        self.tick
     }
 }
 
@@ -330,7 +359,7 @@ impl crate::SayRefusal {
     /// Seated players in a match are limited in game time.
     pub const fn retry_in_match(&self) -> Option<GameSpan> {
         match self {
-            Self::TooFast { retry_in_ms } => Some(GameSpan(*retry_in_ms)),
+            Self::TooFast { retry_in } => Some(*retry_in),
             _ => None,
         }
     }
@@ -338,8 +367,8 @@ impl crate::SayRefusal {
     /// Lobby and spectator chat run on the host clock.
     pub const fn retry_on_host(&self) -> Option<core::time::Duration> {
         match self {
-            Self::TooFast { retry_in_ms } => {
-                Some(core::time::Duration::from_millis(*retry_in_ms as u64))
+            Self::TooFast { retry_in } => {
+                Some(core::time::Duration::from_millis(retry_in.millis() as u64))
             }
             _ => None,
         }
@@ -351,10 +380,12 @@ impl crate::PickPhase {
     pub const fn time_left(&self) -> Option<GameSpan> {
         match self {
             Self::Waiting => None,
-            Self::Selecting { left_ms } | Self::Late { left_ms } | Self::Tactical { left_ms } => {
-                Some(GameSpan(*left_ms))
-            }
-            Self::CaptainsMode(state) => Some(GameSpan(state.phase_left_ms)),
+            Self::Selecting { left } | Self::Late { left } | Self::Tactical { left } => Some(*left),
+            Self::CaptainsMode(state) => Some(state.phase_left),
+            Self::AbilityDraft(snap) => match TickRate::DOTA.span(snap.ticks_remaining) {
+                Ok(span) => Some(span),
+                Err(_) => Some(GameSpan::from_millis(u32::MAX)),
+            },
         }
     }
 }
@@ -362,8 +393,8 @@ impl crate::PickPhase {
 impl crate::CaptainsModeState {
     pub const fn reserve(&self, side: crate::Team) -> Option<GameSpan> {
         match side {
-            crate::Team::Radiant => Some(GameSpan(self.radiant_reserve_ms)),
-            crate::Team::Dire => Some(GameSpan(self.dire_reserve_ms)),
+            crate::Team::Radiant => Some(self.radiant_reserve),
+            crate::Team::Dire => Some(self.dire_reserve),
             crate::Team::Neutral | crate::Team::Demo => None,
         }
     }
@@ -371,35 +402,35 @@ impl crate::CaptainsModeState {
 
 impl crate::OrderSettlement {
     pub const fn tick(&self) -> Tick {
-        Tick(self.tick)
+        self.tick
     }
 }
 
 impl crate::UnitView {
     pub const fn attack_time(&self) -> GameSpan {
-        GameSpan(self.attack_time)
+        self.attack_time
     }
 }
 
 impl crate::PlayerView {
-    pub fn death_time(&self) -> Option<Ticks> {
-        self.death_time.map(Ticks)
+    pub const fn death_time(&self) -> Option<Ticks> {
+        self.death_time
     }
 }
 
 impl crate::EffectView {
-    pub fn ticks_left(&self) -> Option<Ticks> {
-        self.ticks_left.map(Ticks)
+    pub const fn ticks_left(&self) -> Option<Ticks> {
+        self.ticks_left
     }
 
-    pub fn ticks_total(&self) -> Option<Ticks> {
-        self.ticks_total.map(Ticks)
+    pub const fn ticks_total(&self) -> Option<Ticks> {
+        self.ticks_total
     }
 }
 
 impl crate::StoredRune {
-    pub fn ticks_left(&self) -> Option<Ticks> {
-        self.ticks_left.map(Ticks)
+    pub const fn ticks_left(&self) -> Option<Ticks> {
+        self.ticks_left
     }
 }
 
@@ -407,16 +438,15 @@ impl crate::Disassembly {
     pub const fn window(&self) -> Option<Ticks> {
         match self {
             Self::Always => None,
-            Self::Window { ticks_left } => Some(Ticks(*ticks_left)),
+            Self::Window { ticks_left } => Some(*ticks_left),
         }
     }
 }
 
-// The versioned wire stores counts as integers. Convert them before doing time arithmetic.
 macro_rules! tick_spans {
     ($($view:ident { $($name:ident),+ })+) => {
         $(impl crate::$view {
-            $(pub const fn $name(&self) -> Ticks { Ticks(self.$name) })+
+            $(pub const fn $name(&self) -> Ticks { self.$name })+
         })+
     }
 }
@@ -439,10 +469,10 @@ tick_spans! {
 
 impl crate::PauseView {
     pub const fn resume_countdown(&self) -> Ticks {
-        Ticks(self.resume_countdown_ticks as u32)
+        self.resume_countdown
     }
 
     pub const fn unpause_lock(&self) -> Ticks {
-        Ticks(self.unpause_locked_ticks as u32)
+        self.unpause_lock
     }
 }

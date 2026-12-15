@@ -270,7 +270,7 @@ fn dotaoss_bug_ignite_burns_on_projectile_impact() {
     s.hero(ogre).refresh().cast_on(Ab::IGNITE, axe).until_cast();
     // At speed 1000 the second shot covers 180 units in 6 ticks, well
     // before the first burn's one-second interval would have elapsed.
-    s.advance(s.ticks_to_dur(6));
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(6)));
     s.observe_damage_since(again, axe)
         .by_ability(Ab::IGNITE)
         .assert_eq(8);
@@ -314,13 +314,13 @@ fn dotaoss_bug_lightning_storm_waits_before_striking_its_first_target() {
     s.advance(100.ms());
     s.observe(axe).hp.assert_ge(500);
     // jump_delay = 0.25 s × 30 Hz = 7.5 ticks, rounded up to 8. Three have elapsed.
-    s.advance(s.ticks_to_dur(4));
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(4)));
     s.observe(axe).hp.assert_ge(500);
-    s.advance(s.ticks_to_dur(1));
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(1)));
     s.observe(axe).hp.assert_lt(500);
     s.observe(sven).hp.assert_ge(500);
     // Two jumps take 0.5 s in total, exactly 15 ticks after cast.
-    s.advance(s.ticks_to_dur(7));
+    s.advance(s.ticks_to_dur(dotaoss_proto::Ticks::new(7)));
     s.observe(sven).hp.assert_lt(500);
 }
 

@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use dotaoss_core::{BUILD_ID, CaptainsModeConfig, CaptainsModeDraft, Catalogue, rules};
 use dotaoss_proto::{
-    AbortReason, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave, MatchReport, PickPhase,
-    PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey, ServerMsg, SlotId, SlotOrder,
-    Team, TickMode, WorldView, encode_frame_to_vec,
+    AbortReason, ClientMsg, DraftAction, EventKind, GameSpan, Heard, HeroId, MAX_SEATS, MapId,
+    MatchLeave, MatchReport, PickPhase, PlayerId, RejectReason, ReplayRecord, Role, RulePreset,
+    SeatKey, ServerMsg, SideRecord, SlotId, SlotOrder, Team, Tick, TickMode, WorldView,
+    encode_frame_to_vec,
 };
 use dotaoss_wire::MonoTime;
 #[cfg(any(test, feature = "test-support"))]
@@ -34,8 +35,8 @@ use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 use dotaoss_world::{
     HostFact, LobbyClock, Match as WorldMatch, MatchAction, MatchCommand, MatchConfig,
-    MatchSecrets, OrderDelay, RefusedOrder, Side, SubmitError, clamp_event_batch, cm_tick_ms,
-    late_pick_gold_lost, lobby_ms_to_ticks_ceil,
+    MatchSecrets, OrderDelay, RefusedOrder, Side, SubmitError, cm_tick_ms, late_pick_gold_lost,
+    lobby_ms_to_ticks_ceil,
 };
 
 mod chat;
@@ -1288,12 +1289,7 @@ fn mint_rejoin_key() -> Result<SeatKey, RejectReason> {
     Ok(SeatKey(bytes))
 }
 
-type SideProjection = (
-    Team,
-    Option<Vec<u8>>,
-    Vec<dotaoss_proto::EventKind>,
-    Option<Vec<u8>>,
-);
+type SideProjection = (Team, Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// A connection that said Hello as a spectator.
 struct Watcher {
@@ -1301,9 +1297,6 @@ struct Watcher {
     watch: Watch,
     /// The name it announced, as a seat's is shown.
     name: String,
-    /// Whether this spectator needs a one-shot catch-up of neutral crafting & equipped facts
-    /// (on mid-match join or `ViewAs` switch).
-    needs_neutral_sync: bool,
 }
 
 /// How a spectator watches. Only a keyless one chooses its eyes (`ViewAs`); absent eyes watch
@@ -1587,7 +1580,12 @@ impl Server {
                 .cm_draft
                 .as_ref()
                 .and_then(CaptainsModeDraft::state)
-                .map_or(PickPhase::Tactical { left_ms: 0 }, PickPhase::CaptainsMode),
+                .map_or(
+                    PickPhase::Tactical {
+                        left: GameSpan::ZERO,
+                    },
+                    PickPhase::CaptainsMode,
+                ),
             _ => clock.phase(self.lobby_host_tick(self.clock.now())),
         };
         ServerMsg::LobbyState {
@@ -2085,7 +2083,6 @@ impl Server {
             id,
             watch,
             name: dotaoss_core::clean_name(name),
-            needs_neutral_sync: true,
         });
         Ok(())
     }
@@ -2350,7 +2347,7 @@ impl Server {
         };
         match msg {
             ClientMsg::Hello { .. } => unreachable!(),
-            ClientMsg::PickHero { hero } => {
+            ClientMsg::Draft(DraftAction::PickHero(hero)) => {
                 if self.opts.rules == RulePreset::CaptainsMode {
                     self.apply_cm_lobby_action(id, true, |draft, slot| {
                         draft.assign_hero(slot, hero)
@@ -2373,27 +2370,28 @@ impl Server {
                     }
                 }
             }
-            ClientMsg::SetReady(ready) => {
+            ClientMsg::Draft(DraftAction::SetReady(ready)) => {
                 if self.opts.rules != RulePreset::CaptainsMode && self.roster.set_ready(id, ready) {
                     self.broadcast_lobby();
                 }
             }
-            ClientMsg::SetCaptain { slot } => {
+            ClientMsg::Draft(DraftAction::SetCaptain(slot)) => {
                 self.apply_cm_lobby_action(id, false, |draft, sender| {
                     draft.set_captain(sender, slot)
                 });
             }
-            ClientMsg::CmBan { hero } => {
+            ClientMsg::Draft(DraftAction::Ban(hero)) => {
                 self.apply_cm_lobby_action(id, false, |draft, sender| draft.ban(sender, hero));
             }
-            ClientMsg::CmPick { hero } => {
+            ClientMsg::Draft(DraftAction::Draft(hero)) => {
                 self.apply_cm_lobby_action(id, false, |draft, sender| draft.pick(sender, hero));
             }
+            ClientMsg::Draft(DraftAction::TakeAbility(_)) => {}
             ClientMsg::Say(line) => self.say(id, line, None),
             ClientMsg::Compress(_) => self.compress(id),
             // A seat left for good before the match begins: nobody plays it, as Dota cancels a
             // match abandoned during hero selection.
-            ClientMsg::LeaveGame => {
+            ClientMsg::Match(MatchAction::Leave) => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     self.depart(seat.slot, 0);
                 }
@@ -2404,8 +2402,9 @@ impl Server {
             | ClientMsg::Camera(_)
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
-            | ClientMsg::Pause
-            | ClientMsg::Unpause => {}
+            | ClientMsg::Match(
+                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
+            ) => {}
         }
     }
 
@@ -2951,7 +2950,7 @@ impl Server {
         let taken = game.last_taken_orders().to_vec();
         if after != before || !taken.is_empty() {
             replay.record(&ReplayRecord::Orders {
-                tick: after,
+                tick: Tick::new(after),
                 orders: taken.clone(),
             });
         }
@@ -3120,7 +3119,7 @@ impl Server {
     /// Shows one held tick to every late spectator through the eyes it
     /// chose; one watching the whole map is told both seats' orders too.
     fn show_late(&mut self, held: &HeldTick) {
-        let mut synced = Vec::new();
+        let tick = Tick::new(held.tick);
         for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
             let Some(conn) = self.conn(watcher.id) else {
                 continue;
@@ -3130,19 +3129,11 @@ impl Server {
             };
             let at = sight(viewing);
             if let Some(frame) = &held.frames[at] {
-                if watcher.needs_neutral_sync {
-                    let mut events = held.catchup[at].clone();
-                    events.extend(held.events[at].iter().cloned());
-                    dotaoss_world::clamp_event_batch(&mut events);
-                    conn.send_tick(frame.clone(), held.tick, events, None);
-                    synced.push(watcher.id);
-                } else {
-                    conn.send_tick(frame.clone(), held.tick, held.events[at].clone(), None);
-                }
+                conn.send_tick(frame.clone(), tick, None, false);
             }
             if at == 0 && !held.orders.is_empty() {
                 conn.send(&ServerMsg::Orders {
-                    tick: held.tick,
+                    tick,
                     orders: held.orders.clone(),
                 });
             }
@@ -3150,11 +3141,6 @@ impl Server {
                 if self.hears_late(watcher.id, heard) {
                     conn.send_chat(&ServerMsg::Heard(heard.clone()));
                 }
-            }
-        }
-        for id in synced {
-            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
-                watcher.needs_neutral_sync = false;
             }
         }
     }
@@ -3193,19 +3179,10 @@ impl Server {
         });
         let told = tell_tick(game, open_eyes, bots, replay);
         self.send_live_ticks(game, &told, acks);
-        let mut replay_events = Vec::new();
-        game.replay_events_into(&mut replay_events);
-        if !replay_events.is_empty() {
-            replay.record(&ReplayRecord::Msg(ServerMsg::Events {
-                tick: sim_tick(game),
-                events: replay_events,
-            }));
-        }
         self.delayed.as_ref()?;
         Some(build_held_tick(
-            game,
+            sim_tick(game),
             told.open_full_frame,
-            told.full_events,
             told.sides,
             taken,
         ))
@@ -3217,7 +3194,7 @@ impl Server {
         };
         let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
         let tick = sim_tick(game);
-        let mut synced_peers = Vec::new();
+        let wire_tick = Tick::new(tick);
         let mut seat_orders_buf = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
             let Some((eyes, viewing)) = self.sight_of(conn.id) else {
@@ -3226,36 +3203,28 @@ impl Server {
             let seat = self.roster.seat_of(conn.id);
             let side = told.sides.iter().find(|(team, ..)| Some(*team) == viewing);
             let open = seat.is_none() && !locked(conn.id);
-            let (frame, events) = match side {
-                Some((_, frame, told, open_frame)) => {
-                    (if open { open_frame } else { frame }, told.as_slice())
+            let frame = match side {
+                Some((_, frame, open_frame)) => {
+                    if open {
+                        open_frame
+                    } else {
+                        frame
+                    }
                 }
-                None => (
+                None => {
                     if open {
                         &told.open_full_frame
                     } else {
                         &told.full_frame
-                    },
-                    told.full_events.as_slice(),
-                ),
+                    }
+                }
             };
-            let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
-                || (self.watcher(conn.id)).is_some_and(|w| !w.watch.late() && w.needs_neutral_sync);
             if let Some(frame) = frame {
                 let workshop = seat
                     .filter(|seat| seat.role == Some(Role::Bot))
                     .and_then(|seat| dotaoss_core::side_index(seat.team))
                     .and_then(|side| told.castability[side].clone());
-                if needs_sync {
-                    let mut catchup =
-                        game.neutral_crafting_catchup(viewing.and_then(Side::from_team));
-                    catchup.extend_from_slice(events);
-                    clamp_event_batch(&mut catchup);
-                    conn.send_tick(frame.clone(), tick, catchup, workshop);
-                    synced_peers.push(conn.id);
-                } else {
-                    conn.send_tick(frame.clone(), tick, events.to_vec(), workshop);
-                }
+                conn.send_tick(frame.clone(), wire_tick, workshop, false);
                 if let Some(seat) = seat {
                     acks.note_sent(seat.slot, tick);
                 }
@@ -3267,29 +3236,17 @@ impl Server {
                 game.seat_orders_into(eyes, side, &mut seat_orders_buf);
                 if !seat_orders_buf.is_empty() {
                     conn.send(&ServerMsg::Orders {
-                        tick,
+                        tick: wire_tick,
                         orders: seat_orders_buf.clone(),
                     });
                 }
             }
         }
-        self.clear_synced_peers(&synced_peers);
     }
 
     /// The spectator connection `id` is, if it is one.
     fn watcher(&self, id: PlayerId) -> Option<&Watcher> {
         self.spectators.iter().find(|watcher| watcher.id == id)
-    }
-
-    fn clear_synced_peers(&mut self, synced_peers: &[PlayerId]) {
-        for &id in synced_peers {
-            if let Some(seat) = self.roster.seat_of_mut(id) {
-                seat.needs_neutral_sync = false;
-            }
-            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
-                watcher.needs_neutral_sync = false;
-            }
-        }
     }
 
     /// The seat a connection borrows eyes from and the side it sees as.
@@ -3341,7 +3298,7 @@ impl Server {
 
     fn maybe_broadcast_pause(
         &self,
-        game: &WorldMatch,
+        game: &mut WorldMatch,
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
     ) -> bool {
@@ -3351,26 +3308,103 @@ impl Server {
         let notice = |pause: dotaoss_proto::PauseView| {
             (
                 pause.paused_by,
-                pause.resume_countdown_ticks.div_ceil(30),
-                pause.unpause_locked_ticks.div_ceil(30),
+                pause.resume_countdown.count().div_ceil(30),
+                pause.unpause_lock.count().div_ceil(30),
             )
         };
         if inbox
             .last_pause_notice
             .is_none_or(|last| notice(last) != notice(view))
         {
-            let msg = ServerMsg::PauseChanged {
-                tick: sim_tick(game),
-                pause: view,
+            let tick = Tick::new(sim_tick(game));
+            let open_eyes =
+                |team| has_open_eyes(&self.spectators, team, |id| self.sight_of(id));
+            let (full_frame, open_full_frame) = {
+                let rec = game.record();
+                let full_frame = spectate_frame(tick, &rec.view, &[]);
+                let open_full_frame = open_eyes(None)
+                    .then(|| open_spectate_frame_of(tick, &rec.view, &[], full_frame.as_ref()))
+                    .flatten();
+                if let Some(frame) = &full_frame {
+                    replay.record_spectate(tick, &rec.view, &[], frame);
+                }
+                (full_frame, open_full_frame)
             };
+            let sides = [Side::Radiant, Side::Dire].map(|side| {
+                let team = side.team();
+                let side_rec = game.project_side(side, false).0;
+                let frame = tick_parts_frame(tick, team, &side_rec.view, &[]);
+                let open_frame = open_eyes(Some(team))
+                    .then(|| {
+                        open_tick_parts_frame_of(tick, team, &side_rec.view, &[], frame.as_ref())
+                    })
+                    .flatten();
+                (team, frame, open_frame)
+            });
+            let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
             for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
-                conn.send(&msg);
+                let Some((_, viewing)) = self.sight_of(conn.id) else {
+                    continue;
+                };
+                let open = self.roster.seat_of(conn.id).is_none() && !locked(conn.id);
+                let frame = match sides.iter().find(|(team, ..)| Some(*team) == viewing) {
+                    Some((_, frame, open_frame)) => {
+                        if open {
+                            open_frame
+                        } else {
+                            frame
+                        }
+                    }
+                    None => {
+                        if open {
+                            &open_full_frame
+                        } else {
+                            &full_frame
+                        }
+                    }
+                };
+                if let Some(frame) = frame {
+                    conn.send_tick(frame.clone(), tick, None, true);
+                }
             }
-            replay.record(&ReplayRecord::Msg(msg));
             inbox.last_pause_notice = Some(view);
             return true;
         }
         false
+    }
+
+    fn send_pause_snapshot(&self, id: PlayerId, game: &mut WorldMatch) {
+        let Some(conn) = self.conn(id) else {
+            return;
+        };
+        let Some((_, viewing)) = self.sight_of(id) else {
+            return;
+        };
+        let tick = Tick::new(sim_tick(game));
+        let open =
+            self.roster.seat_of(id).is_none() && !self.watcher(id).is_some_and(|w| w.watch.locked());
+        let frame = match viewing.and_then(Side::from_team) {
+            Some(side) => {
+                let team = side.team();
+                let side_rec = game.project_side(side, false).0;
+                if open {
+                    open_tick_parts_frame_of(tick, team, &side_rec.view, &[], None)
+                } else {
+                    tick_parts_frame(tick, team, &side_rec.view, &[])
+                }
+            }
+            None => {
+                let rec = game.record();
+                if open {
+                    open_spectate_frame_of(tick, &rec.view, &[], None)
+                } else {
+                    spectate_frame(tick, &rec.view, &[])
+                }
+            }
+        };
+        if let Some(frame) = frame {
+            conn.send_tick(frame, tick, None, true);
+        }
     }
 
     fn finish_pause_clock(inbox: &mut Inbox, pace: &mut Pace, now: MonoTime) {
@@ -3535,8 +3569,9 @@ impl Server {
         inbox: &mut Inbox,
     ) -> bool {
         let action = match msg {
-            ClientMsg::Pause => MatchAction::Pause,
-            ClientMsg::Unpause => MatchAction::Unpause,
+            ClientMsg::Match(MatchAction::Pause) => MatchAction::Pause,
+            ClientMsg::Match(MatchAction::Unpause) => MatchAction::Unpause,
+            ClientMsg::Match(MatchAction::DebugPause) => MatchAction::DebugPause,
             _ => return false,
         };
         let Some(seat) = self
@@ -3546,6 +3581,9 @@ impl Server {
         else {
             return false;
         };
+        if action == MatchAction::DebugPause && seat.role != Some(Role::Bot) {
+            return false;
+        }
         self.advance_pause_ticks(game, inbox, self.clock.now());
         game.submit(seat.slot, 0, None, MatchCommand::Match(action))
             .is_ok()
@@ -3561,7 +3599,10 @@ impl Server {
             return false;
         }
         assert!(self.left.len() < self.roster.seats.len());
-        self.left.push(MatchLeave { slot, tick });
+        self.left.push(MatchLeave {
+            slot,
+            tick: Tick::new(tick),
+        });
         let watchers: Vec<_> = self
             .spectators
             .iter()
@@ -3608,7 +3649,7 @@ impl Server {
             }
             ClientMsg::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
-                    let _ = inbox.acks.record(seat.slot, tick);
+                    let _ = inbox.acks.record(seat.slot, tick.index());
                 }
             }
             ClientMsg::Camera(camera) => {
@@ -3620,7 +3661,7 @@ impl Server {
                 {
                     *previous = Some((tick, camera));
                     replay.record(&ReplayRecord::Camera {
-                        tick,
+                        tick: Tick::new(tick),
                         slot: seat.slot,
                         view: dotaoss_proto::ReplayCamera::Target(camera),
                     });
@@ -3636,12 +3677,11 @@ impl Server {
                     && *chosen != eyes
                 {
                     *chosen = eyes;
-                    spectator.needs_neutral_sync = true;
                 }
             }
             ClientMsg::Say(line) => self.say(id, line, Some(game)),
             ClientMsg::Compress(_) => self.compress(id),
-            ClientMsg::LeaveGame => {
+            ClientMsg::Match(MatchAction::Leave) => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let slot = seat.slot;
                     if self.depart(slot, tick) {
@@ -3651,15 +3691,12 @@ impl Server {
                     }
                 }
             }
-            ClientMsg::PickHero { .. }
-            | ClientMsg::SetReady(_)
-            | ClientMsg::SetCaptain { .. }
-            | ClientMsg::CmBan { .. }
-            | ClientMsg::CmPick { .. }
+            ClientMsg::Draft(_)
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
-            | ClientMsg::Pause
-            | ClientMsg::Unpause => {}
+            | ClientMsg::Match(
+                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
+            ) => {}
         }
     }
 
@@ -3672,7 +3709,7 @@ impl Server {
             dotaoss_proto::Order,
             bool,
         ),
-        seen: Option<u32>,
+        seen: Option<Tick>,
         game: &mut WorldMatch,
     ) {
         let Some(seat) = self.roster.seat_of(id) else {
@@ -3700,7 +3737,7 @@ impl Server {
         let res = game.submit_from(
             slot,
             seq,
-            seen.map(dotaoss_proto::Tick::new),
+            seen,
             Some(connection),
             MatchCommand::Unit { unit, order, queue },
         );
@@ -3732,7 +3769,6 @@ impl Server {
         }
         let tick = sim_tick(game);
         if let Some(seat) = self.roster.seat_of_mut(id) {
-            seat.needs_neutral_sync = true;
             let slot = seat.slot;
             let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
@@ -3742,12 +3778,8 @@ impl Server {
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }
         let broadcast = self.maybe_broadcast_pause(game, inbox, replay);
-        if !broadcast
-            && let Some(pause) = game.pause()
-            && self.watches_pause(id)
-            && let Some(conn) = self.conn(id)
-        {
-            conn.send(&ServerMsg::PauseChanged { tick, pause });
+        if !broadcast && game.pause().is_some() && self.watches_pause(id) {
+            self.send_pause_snapshot(id, game);
         }
     }
 
@@ -3782,27 +3814,17 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("unknown panic")
 }
 
-/// Builds a delayed-spectator tick record with open-spectator snapshots.
+/// Builds a delayed-spectator tick record with open-spectator atomic frames.
 fn build_held_tick(
-    game: &mut WorldMatch,
+    tick: u32,
     open_full_frame: Option<Vec<u8>>,
-    full_events: Vec<dotaoss_proto::EventKind>,
     sides: [SideProjection; 2],
     taken: &[SlotOrder],
 ) -> HeldTick {
-    let [
-        (_, _, radiant_events, radiant_open_frame),
-        (_, _, dire_events, dire_open_frame),
-    ] = sides;
+    let [(_, _, radiant_open_frame), (_, _, dire_open_frame)] = sides;
     HeldTick {
-        tick: sim_tick(game),
+        tick,
         frames: [open_full_frame, radiant_open_frame, dire_open_frame],
-        events: [full_events, radiant_events, dire_events],
-        catchup: [
-            game.neutral_crafting_catchup(None),
-            game.neutral_crafting_catchup(Some(Side::Radiant)),
-            game.neutral_crafting_catchup(Some(Side::Dire)),
-        ],
         orders: taken.to_vec(),
         heard: Vec::new(),
     }
@@ -3831,20 +3853,57 @@ fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
     }
 }
 
-/// Open spectators borrow sight, never input identities or acknowledgements.
-fn open_snapshot_frame_of(view: &WorldView, raw_frame: Option<&Vec<u8>>) -> Option<Vec<u8>> {
-    if view
-        .order_delays
+fn open_view_needs_redaction(view: &WorldView) -> bool {
+    view.order_delays
         .iter()
-        .all(|delay| delay.settled.is_none())
-    {
-        return raw_frame.cloned().or_else(|| snapshot_frame(view));
-    }
+        .any(|delay| delay.settled.is_some())
+        || view
+            .players
+            .iter()
+            .any(|player| player.neutral_offer.is_some())
+}
+
+/// Open spectators borrow sight, never input acknowledgements or private neutral offers.
+fn redact_open_view(view: &WorldView) -> WorldView {
     let mut open = view.clone();
     for delay in &mut open.order_delays {
         delay.settled = None;
     }
-    snapshot_frame(&open)
+    for player in &mut open.players {
+        player.neutral_offer = None;
+    }
+    open
+}
+
+fn open_spectate_frame_of(
+    tick: Tick,
+    view: &WorldView,
+    events: &[EventKind],
+    raw_frame: Option<&Vec<u8>>,
+) -> Option<Vec<u8>> {
+    if !open_view_needs_redaction(view) {
+        return raw_frame
+            .cloned()
+            .or_else(|| spectate_frame(tick, view, events));
+    }
+    let open = redact_open_view(view);
+    spectate_frame(tick, &open, events)
+}
+
+fn open_tick_parts_frame_of(
+    tick: Tick,
+    team: Team,
+    view: &WorldView,
+    events: &[EventKind],
+    raw_frame: Option<&Vec<u8>>,
+) -> Option<Vec<u8>> {
+    if !open_view_needs_redaction(view) {
+        return raw_frame
+            .cloned()
+            .or_else(|| tick_parts_frame(tick, team, view, events));
+    }
+    let open = redact_open_view(view);
+    tick_parts_frame(tick, team, &open, events)
 }
 
 /// A finished tick as each audience is sent it.
@@ -3852,13 +3911,12 @@ struct ToldTick {
     full_frame: Option<Vec<u8>>,
     /// The view of everything for open-eyed spectators, when any may watch.
     open_full_frame: Option<Vec<u8>>,
-    full_events: Vec<dotaoss_proto::EventKind>,
     sides: [SideProjection; 2],
     castability: [Option<Vec<u8>>; 2],
 }
 
 /// Projects a finished tick through [`WorldMatch`]'s recycled spectator and side buffers and
-/// records the view of everything in the replay. `open_eyes` says which views open-eyed
+/// records the atomic full-map record in the replay. `open_eyes` says which views open-eyed
 /// spectators may watch.
 fn tell_tick(
     game: &mut WorldMatch,
@@ -3867,19 +3925,19 @@ fn tell_tick(
     replay: &mut ReplayWriter,
 ) -> ToldTick {
     let recorded = replay.takes_records();
-    let (full_frame, open_full_frame, full_events) = {
+    let (full_frame, open_full_frame) = {
         let rec = game.record();
-        let full_frame = snapshot_frame(&rec.view);
+        let full_frame = spectate_frame(rec.tick, &rec.view, &rec.events);
         let open_full_frame = open_eyes(None)
-            .then(|| open_snapshot_frame_of(&rec.view, full_frame.as_ref()))
+            .then(|| open_spectate_frame_of(rec.tick, &rec.view, &rec.events, full_frame.as_ref()))
             .flatten();
         if let Some(frame) = &full_frame {
             if recorded && !rec.side_facts.is_empty() {
                 replay.record(&ReplayRecord::SideFacts(rec.side_facts.clone()));
             }
-            replay.record_snapshot(&rec.view, frame);
+            replay.record_spectate(rec.tick, &rec.view, &rec.events, frame);
         }
-        (full_frame, open_full_frame, rec.events.clone())
+        (full_frame, open_full_frame)
     };
     let mut observations = Vec::new();
     let mut castability = [None, None];
@@ -3898,11 +3956,19 @@ fn tell_tick(
         if recorded && let Some(raw) = replay_cast {
             observations.push(raw.clone());
         }
-        let frame = snapshot_frame(&side_rec.view);
+        let frame = tick_frame(side_rec);
         let open_frame = open_eyes(Some(team))
-            .then(|| open_snapshot_frame_of(&side_rec.view, frame.as_ref()))
+            .then(|| {
+                open_tick_parts_frame_of(
+                    side_rec.tick,
+                    side_rec.team,
+                    &side_rec.view,
+                    &side_rec.events,
+                    frame.as_ref(),
+                )
+            })
             .flatten();
-        (team, frame, side_rec.events.clone(), open_frame)
+        (team, frame, open_frame)
     });
     if full_frame.is_some() {
         for observation in observations {
@@ -3914,27 +3980,49 @@ fn tell_tick(
     ToldTick {
         full_frame,
         open_full_frame,
-        full_events,
         sides,
         castability,
     }
 }
 
-/// The variant number of [`ServerMsg::Snapshot`]: a struct variant goes on the wire as its number
-/// and then its fields, so this and a view are the message's bytes without moving the view into
-/// one (pinned by a test).
-const SNAPSHOT_VARIANT: u8 = 3;
-
-/// A snapshot as a frame ready to queue. None, told on stderr as an error, when the view does
-/// not encode: within every bound of the protocol, a view may still be larger than a frame.
-/// The tick then goes out without it, rather than the match ending.
-fn snapshot_frame(view: &WorldView) -> Option<Vec<u8>> {
-    encode_frame_to_vec(&(SNAPSHOT_VARIANT, view))
+/// An atomic full-map `ServerMsg::Spectate` frame ready to queue. None, told on stderr as an
+/// error, when the record exceeds the frame bound.
+fn spectate_frame(tick: Tick, view: &WorldView, events: &[EventKind]) -> Option<Vec<u8>> {
+    ServerMsg::encode_spectate_frame(tick, view, events)
         .inspect_err(|error| {
-            let viewer = view.viewer.map_or("everything".to_owned(), |team| format!("{team:?}"));
             eprintln!(
-                "dotaoss_server: ERROR: the snapshot of tick {} for {viewer} does not encode ({error}); it is not sent",
-                view.tick
+                "dotaoss_server: ERROR: the spectate record of tick {} does not encode ({error}); it is not sent",
+                tick.index()
+            );
+        })
+        .ok()
+}
+
+/// An atomic side `ServerMsg::Tick` frame ready to queue (orders stripped on live feed).
+fn tick_frame(record: &SideRecord) -> Option<Vec<u8>> {
+    ServerMsg::encode_tick_without_orders_frame(record)
+        .inspect_err(|error| {
+            eprintln!(
+                "dotaoss_server: ERROR: the tick record of tick {} for {:?} does not encode ({error}); it is not sent",
+                record.tick.index(),
+                record.team
+            );
+        })
+        .ok()
+}
+
+/// An atomic side `ServerMsg::Tick` frame encoded from borrowed parts.
+fn tick_parts_frame(
+    tick: Tick,
+    team: Team,
+    view: &WorldView,
+    events: &[EventKind],
+) -> Option<Vec<u8>> {
+    ServerMsg::encode_tick_parts_frame(tick, team, view, events, &[])
+        .inspect_err(|error| {
+            eprintln!(
+                "dotaoss_server: ERROR: the tick record of tick {} for {team:?} does not encode ({error}); it is not sent",
+                tick.index()
             );
         })
         .ok()
@@ -3963,10 +4051,13 @@ fn next_player_id(next_player: &mut u32) -> Option<PlayerId> {
 #[cfg(test)]
 mod tests {
     use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_PAYLOAD_LEN, MAX_VIEW_UNITS};
-    use dotaoss_proto::{EffectId, EffectView, EntityId, HeroId, ServerMsg, payload_len};
+    use dotaoss_proto::{
+        DraftAction, EffectId, EffectView, EntityId, FullRecord, HeroId, MatchAction, ServerMsg,
+        Tick, Ticks, payload_len,
+    };
     use std::time::{Duration, Instant};
 
-    use super::{draw_secrets, snapshot_frame};
+    use super::{draw_secrets, spectate_frame};
 
     fn test_match_config(
         map: dotaoss_proto::MapId,
@@ -4014,7 +4105,6 @@ mod tests {
             id: PlayerId(7),
             watch: super::Watch::Live { eyes: None },
             name: String::new(),
-            needs_neutral_sync: false,
         }];
         for team in [None, Some(Team::Radiant), Some(Team::Dire)] {
             assert!(
@@ -4036,49 +4126,56 @@ mod tests {
         ))));
     }
 
-    /// The frame encoded from a borrowed view is the snapshot message's, byte for byte.
+    /// The frame encoded from a borrowed view is the spectate message's, byte for byte.
     #[test]
     fn a_snapshot_frame_is_the_snapshot_messages_bytes() {
         let view = match_full_view();
-        let message =
-            dotaoss_proto::encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() })
-                .expect("a frame");
-        assert_eq!(snapshot_frame(&view), Some(message));
+        let tick = view.tick;
+        let message = dotaoss_proto::encode_frame_to_vec(&ServerMsg::Spectate(FullRecord::new(
+            tick,
+            view.clone(),
+            Vec::new(),
+        )))
+        .expect("a frame");
+        assert_eq!(spectate_frame(tick, &view, &[]), Some(message));
     }
 
     /// Per-field bounds do not guarantee that the aggregate snapshot fits a frame.
     #[test]
     fn an_oversized_snapshot_produces_no_frame_without_panicking() {
         let mut view = match_full_view();
+        let tick = view.tick;
         let mut unit = view.units[0].clone();
         unit.effects = vec![
             EffectView {
                 effective_controls: 0,
                 id: EffectId::SHADOWRAZE,
-                ticks_left: Some(u32::MAX),
+                ticks_left: Some(Ticks::new(u32::MAX)),
                 stacks: Some(u32::MAX),
-                caster: Some(EntityId {
-                    idx: u32::MAX,
-                    generation: u32::MAX,
-                }),
+                caster: Some(EntityId::new(u32::MAX, u32::MAX)),
                 inflictor: None,
-                ticks_total: Some(u32::MAX),
+                ticks_total: Some(Ticks::new(u32::MAX)),
             };
             MAX_EFFECTS_PER_UNIT
         ];
         view.units = (0..MAX_VIEW_UNITS as u32)
             .map(|idx| {
                 let mut unit = unit.clone();
-                unit.id = EntityId { idx, generation: 1 };
+                unit.id = EntityId::new(idx, 1);
                 unit
             })
             .collect();
         assert!(
-            payload_len(&ServerMsg::Snapshot { view: view.clone() }).expect("a size")
+            payload_len(&ServerMsg::Spectate(FullRecord::new(
+                tick,
+                view.clone(),
+                Vec::new(),
+            )))
+            .expect("a size")
                 > MAX_PAYLOAD_LEN
         );
-        let sent = std::panic::catch_unwind(move || snapshot_frame(&view));
-        assert!(sent.is_ok(), "snapshot_frame panicked on an oversized view");
+        let sent = std::panic::catch_unwind(move || spectate_frame(tick, &view, &[]));
+        assert!(sent.is_ok(), "spectate_frame panicked on an oversized view");
         assert_eq!(sent.ok().flatten(), None, "a frame past the bound is sent");
     }
 
@@ -4259,17 +4356,11 @@ mod tests {
         }
     }
 
-    fn told_bytes(told: &super::ToldTick) -> Vec<(Option<&[u8]>, String)> {
-        let mut bytes = vec![
-            (
-                told.full_frame.as_deref(),
-                format!("{:?}", told.full_events),
-            ),
-            (told.open_full_frame.as_deref(), String::new()),
-        ];
-        for (team, frame, events, open_frame) in &told.sides {
-            bytes.push((frame.as_deref(), format!("{team:?} {events:?}")));
-            bytes.push((open_frame.as_deref(), String::new()));
+    fn told_bytes(told: &super::ToldTick) -> Vec<Option<&[u8]>> {
+        let mut bytes = vec![told.full_frame.as_deref(), told.open_full_frame.as_deref()];
+        for (_, frame, open_frame) in &told.sides {
+            bytes.push(frame.as_deref());
+            bytes.push(open_frame.as_deref());
         }
         bytes
     }
@@ -4338,8 +4429,8 @@ mod tests {
                         assert!(!facts.is_empty(), "empty facts are not written");
                         assert_eq!(facts_of.replace(facts.tick), None, "one set a tick");
                     }
-                    ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
-                        recorded.push((view.tick, facts_of.take() == Some(view.tick)));
+                    ReplayRecord::Msg(ServerMsg::Spectate(rec)) => {
+                        recorded.push((rec.tick.index(), facts_of.take() == Some(rec.tick)));
                     }
                     _ => assert_eq!(facts_of, None, "facts are followed by their snapshot"),
                 }
@@ -4447,10 +4538,8 @@ mod tests {
             server.conns.push(conn);
             for msg in [
                 ClientMsg::hello(Role::Bot, "bot", Some(key)),
-                ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND,
-                },
-                ClientMsg::SetReady(true),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+                ClientMsg::Draft(DraftAction::SetReady(true)),
             ] {
                 let event = server.conn(id).expect("conn").test_input(msg);
                 server.hear_in_lobby(event);
@@ -4526,14 +4615,14 @@ mod tests {
                 seq: 42,
                 unit: None,
                 order: move_order,
-                seen: Some(1),
+                seen: Some(Tick::new(1)),
                 queue: false,
             },
         );
-        send(ids[0], ClientMsg::Ack { tick: 1 });
-        send(ids[1], ClientMsg::Ack { tick: 1 });
-        send(ids[0], ClientMsg::LeaveGame);
-        send(ids[1], ClientMsg::Ack { tick: 2 });
+        send(ids[0], ClientMsg::Ack { tick: Tick::new(1) });
+        send(ids[1], ClientMsg::Ack { tick: Tick::new(1) });
+        send(ids[0], ClientMsg::Match(MatchAction::Leave));
+        send(ids[1], ClientMsg::Ack { tick: Tick::new(2) });
 
         // Verify the refreshed unpaused deadline adds a full `ack_timeout` past unpause time.
         let mut check_pace = super::Pace {
@@ -4582,7 +4671,9 @@ mod tests {
                 if !join.admits(&record) {
                     continue;
                 }
-                if let dotaoss_proto::ReplayRecord::Orders { tick: 2, orders } = record {
+                if let dotaoss_proto::ReplayRecord::Orders { tick, orders } = record
+                    && tick == Tick::new(2)
+                {
                     tick2_order_applied = orders
                         .iter()
                         .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
@@ -4645,13 +4736,16 @@ mod tests {
                     .expect("hello"),
                 );
                 preamble.extend(
-                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::PickHero {
-                        hero: HeroId::SHADOW_FIEND,
-                    })
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::PickHero(
+                        HeroId::SHADOW_FIEND,
+                    )))
                     .expect("pick"),
                 );
                 preamble.extend(
-                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready"),
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::SetReady(
+                        true,
+                    )))
+                    .expect("ready"),
                 );
                 let mut slice = preamble.as_slice();
                 while !slice.is_empty() {
@@ -4721,7 +4815,7 @@ mod tests {
         }
         let mut saw_tick5 = false;
         while let Ok(Some(msg)) = sibling.recv(sibling_peers[0]) {
-            if matches!(msg, ServerMsg::Snapshot { view } if view.tick == 5) {
+            if matches!(msg, ServerMsg::Tick(rec) if rec.tick == Tick::new(5)) {
                 saw_tick5 = true;
             }
         }
@@ -4774,13 +4868,16 @@ mod tests {
                     .expect("hello"),
                 );
                 preamble.extend(
-                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::PickHero {
-                        hero: HeroId::SHADOW_FIEND,
-                    })
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::PickHero(
+                        HeroId::SHADOW_FIEND,
+                    )))
                     .expect("pick"),
                 );
                 preamble.extend(
-                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready"),
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::SetReady(
+                        true,
+                    )))
+                    .expect("ready"),
                 );
                 let mut slice = preamble.as_slice();
                 while !slice.is_empty() {
@@ -4810,7 +4907,7 @@ mod tests {
             order: Order::Move {
                 target: Target::Pos(dotaoss_proto::Vec2::ZERO),
             },
-            seen: Some(1),
+            seen: Some(Tick::new(1)),
             queue: false,
         })
         .expect("order frame");
@@ -4885,10 +4982,8 @@ mod tests {
             server.conns.push(conn);
             for msg in [
                 ClientMsg::hello(Role::Player, "p", Some(key)),
-                ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND,
-                },
-                ClientMsg::SetReady(true),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+                ClientMsg::Draft(DraftAction::SetReady(true)),
             ] {
                 let event = server.conn(id).expect("conn").test_input(msg);
                 server.hear_in_lobby(event);
@@ -4915,7 +5010,7 @@ mod tests {
                 order: Order::Move {
                     target: Target::Pos(dotaoss_proto::Vec2::ZERO),
                 },
-                seen: Some(0),
+                seen: Some(Tick::ZERO),
                 queue: false,
             });
         tx.send(event).expect("send order event");
@@ -4974,13 +5069,14 @@ mod tests {
                 .expect("hello"),
             );
             preamble.extend(
-                dotaoss_proto::encode_frame_to_vec(&ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND,
-                })
+                dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::PickHero(
+                    HeroId::SHADOW_FIEND,
+                )))
                 .expect("pick"),
             );
             preamble.extend(
-                dotaoss_proto::encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready"),
+                dotaoss_proto::encode_frame_to_vec(&ClientMsg::Draft(DraftAction::SetReady(true)))
+                    .expect("ready"),
             );
             let mut slice = preamble.as_slice();
             while !slice.is_empty() {
@@ -5040,10 +5136,8 @@ mod tests {
             server.conns.push(conn);
             for msg in [
                 ClientMsg::hello(Role::Player, "p", Some(key)),
-                ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND,
-                },
-                ClientMsg::SetReady(true),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+                ClientMsg::Draft(DraftAction::SetReady(true)),
             ] {
                 let event = server.conn(id).expect("conn").test_input(msg);
                 server.hear_in_lobby(event);

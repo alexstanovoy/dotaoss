@@ -164,7 +164,9 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
 
     // Post-horn snapshot: place Radiant hero next to Dire mid T1 with 2 allied lane creeps tanking.
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick = sessions[0].statics().metadata().rules.pregame_ticks + 600;
+    view.tick = dotaoss_proto::Tick::new(
+        sessions[0].statics().metadata().rules.pregame_ticks.count() + 600,
+    );
     assert_eq!(
         sessions[0].statics().metadata().rules.preset,
         RulePreset::Default
@@ -198,10 +200,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
     let hero_template = hero.clone();
     for extra in 0..2u32 {
         let mut creep = hero_template.clone();
-        creep.id = dotaoss_proto::EntityId {
-            idx: 90_000 + extra,
-            generation: 1,
-        };
+        creep.id = dotaoss_proto::EntityId::new(90_000 + extra, 1);
         creep.kind = UnitKind::CreepMelee;
         creep.hero = None;
         creep.owner = None;
@@ -223,7 +222,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
 
     // Drop HP below 25% and advance past arbitration interval: must retreat toward Radiant fountain.
     let mut low_view = view;
-    low_view.tick += 20;
+    low_view.tick = low_view.tick.saturating_add(dotaoss_proto::Ticks::new(20));
     let hero = low_view
         .units
         .iter_mut()
@@ -462,7 +461,7 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
 
     // Kill/hide seat 0's courier: GetNumCouriers must stay 5 and GetCourier(1..4) must not shift.
     let mut next_view = view.clone();
-    next_view.tick += 1;
+    next_view.tick = next_view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     let first_id = expected_couriers[0];
     next_view.units.retain(|u| u.id != first_id);
     support::ingest_tick(&mut sessions[1], next_view, Vec::new());
@@ -662,7 +661,7 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
         support::fold(session, stream);
     }
     let mut next_view = sessions[0].current().expect("view").clone();
-    next_view.tick += 481;
+    next_view.tick = next_view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     let dire_tower = next_view
         .units
         .iter()
@@ -728,7 +727,9 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
 
     // Advance past the horn (90s pregame = 2700 ticks).
     let mut post_horn = sessions[0].current().expect("view").clone();
-    post_horn.tick = sessions[0].statics().metadata().rules.pregame_ticks + 30;
+    post_horn.tick = dotaoss_proto::Tick::new(
+        sessions[0].statics().metadata().rules.pregame_ticks.count() + 30,
+    );
     support::ingest_tick(&mut sessions[0], post_horn, Vec::new());
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("post-horn baseline"));
 
@@ -802,7 +803,7 @@ fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
         slots: lobby_slots,
         same_heroes: false,
         heroes: dotaoss_core::HEROES.iter().map(|hero| hero.id).collect(),
-        pick: dotaoss_proto::PickPhase::Selecting { left_ms: 75_000 },
+        pick: dotaoss_proto::PickPhase::Selecting { left: dotaoss_proto::GameSpan::from_millis(75_000) },
         catalogue: None,
     };
 

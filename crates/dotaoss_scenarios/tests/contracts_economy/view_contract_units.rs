@@ -235,13 +235,8 @@ fn alternate_actions_unstable_concoction_visibility_public_enabled_private() {
         s.seen_hero(foe, alch).ability(throw),
     );
     assert_eq!(
-        (
-            foe_b.visible,
-            foe_t.visible,
-            foe_t.enabled,
-            foe_t.alternate_action
-        ),
-        (false, true, None, None)
+        (foe_b.visible, foe_t.visible, foe_t.enabled),
+        (false, true, None)
     );
     s.assert_all_replay_parity_since(mark);
 }
@@ -261,13 +256,22 @@ fn alternate_actions_named_abilities_redacted_for_enemies_and_replay() {
         let (mut s, [own, en]) = replay_arena([spec, Seat::dire(HeroId::AXE)]).build();
         let m = s.checkpoint();
         s.advance(50.ms());
-        let own_ab = s.view(own).ability(ab);
+        let own_view = s.view_of(own);
+        let own_unit = s.view(own);
+        let own_ab = own_unit.ability(ab);
         assert_eq!(
-            (own_ab.alternate_action, own_ab.visible),
+            (
+                dotaoss_core::unit_ability_alternate_action(
+                    own_view.as_view(),
+                    own_unit.as_view(),
+                    own_ab
+                ),
+                own_ab.visible
+            ),
             (Some(expected), true)
         );
         let en_ab = s.seen_hero(en, own).ability(ab);
-        assert_eq!((en_ab.alternate_action, en_ab.enabled), (None, None));
+        assert_eq!(en_ab.enabled, None);
         s.assert_all_replay_parity_since(m);
     }
 }
@@ -291,7 +295,7 @@ fn alternate_actions_item_overrides_and_aim_redacted_for_enemies() {
     assert_eq!(
         (
             own_c.item(ItemId::CHAINMAIL).aim,
-            own_c.item(ItemId::CHAINMAIL).alternate_action
+            dotaoss_core::item_view_alternate_action(own_c.item(ItemId::CHAINMAIL))
         ),
         (Some(Aim::Unit), Some(Aa::SelfUnit))
     );
@@ -301,23 +305,26 @@ fn alternate_actions_item_overrides_and_aim_redacted_for_enemies() {
         (ItemId::GLIMMER_CAPE, Some(Aa::SelfUnit)),
         (ItemId::DAGON, None),
     ] {
-        assert_eq!(own_c.item(it).alternate_action, want, "{it:?}");
+        assert_eq!(
+            dotaoss_core::item_view_alternate_action(own_c.item(it)),
+            want,
+            "{it:?}"
+        );
     }
     assert_eq!(
-        own_c.town_portal.unwrap().alternate_action,
+        dotaoss_core::item_view_alternate_action(&own_c.town_portal.unwrap()),
         Some(Aa::Fountain)
     );
     let axe_cm = s.view(axe).item(ItemId::CHAINMAIL);
-    assert_eq!((axe_cm.aim, axe_cm.alternate_action), (None, None));
+    assert_eq!(
+        (axe_cm.aim, dotaoss_core::item_view_alternate_action(axe_cm)),
+        (None, None)
+    );
     let foe_c = s.seen_hero(axe, clock);
     assert_eq!(foe_c.item(ItemId::CHAINMAIL).aim, None);
-    assert!(
-        foe_c
-            .items
-            .iter()
-            .flatten()
-            .chain(foe_c.town_portal.iter())
-            .all(|it| it.alternate_action.is_none())
+    assert_eq!(
+        dotaoss_core::item_view_alternate_action(foe_c.item(ItemId::CHAINMAIL)),
+        None
     );
     s.assert_all_replay_parity_since(mark);
 }
@@ -526,12 +533,16 @@ fn map_rule_buff_sources_item_forced_motion_inflictors_and_courier_roles_match_r
         s.view(rad)
             .abilities
             .iter()
-            .all(|a| a.courier_role.is_none())
+            .all(|a| dotaoss_core::courier_ability_role(a.id).is_none())
     );
     let cour = s.courier_unit(rad);
     s.unit(cour).at(arena_east(200));
-    let roles_of =
-        |u: &UnitView| -> Vec<Car> { u.abilities.iter().filter_map(|a| a.courier_role).collect() };
+    let roles_of = |u: &UnitView| -> Vec<Car> {
+        u.abilities
+            .iter()
+            .filter_map(|a| dotaoss_core::courier_ability_role(a.id))
+            .collect()
+    };
     let rad_roles = roles_of(s.unit_view(cour).as_view());
     for role in [
         Car::ReturnToBase,
@@ -553,7 +564,7 @@ fn map_rule_buff_sources_item_forced_motion_inflictors_and_courier_roles_match_r
         .unit_view(cour)
         .abilities
         .iter()
-        .position(|a| a.courier_role == Some(Car::Deliver))
+        .position(|a| dotaoss_core::courier_ability_role(a.id) == Some(Car::Deliver))
         .unwrap() as u8;
     assert_eq!(
         (deliver.unit, deliver.order),

@@ -1,10 +1,12 @@
-use super::engine::{project_events_for_team, project_msg_for_team_with_view};
+use super::engine::{
+    project_events_for_team, project_events_without_view, project_msg_for_team_with_view,
+};
 use super::*;
 use dotaoss_proto::{
     AbilityId, AbilityView, AggroView, Aim, Angle, Attributes, CastView, EffectView, Fixed,
-    GlyphView, GroundZoneView, HeroId, Inflictor, ItemId, ItemView, LairView, OrderDelayView,
-    PlayerView, SeenBy, StatusFlags, StockView, SwingView, TalentView, Talents, TeleportView,
-    TetherView, UnitKind, UnitView,
+    GameSpan, GlyphView, GroundZoneView, HeroId, Inflictor, ItemId, ItemView, LairView,
+    NeutralOfferView, OrderDelayView, PlayerView, ScanView, SeenBy, StatusFlags, StockView,
+    SwingView, TalentView, Talents, TeleportView, TetherView, Ticks, UnitKind, UnitView,
 };
 
 fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: SeenBy) -> UnitView {
@@ -29,8 +31,8 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         attack_range: Fixed::from_int(150),
-        attack_time: 1700,
-        attack_point: 300,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(300),
         attack_speed: 100,
         attack_speed_fraction: 0,
         armor: Fixed::ZERO,
@@ -48,13 +50,12 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         owner: Some(slot),
         level: 10,
         abilities: vec![AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 150,
+            cooldown_left: Ticks::new(150),
             mana_cost: Some(110),
             range: Some(1300),
             aim: Aim::Point,
@@ -62,15 +63,13 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
             on: false,
             learnable: Some(true),
             charges: 2,
-            charge_restore_left: 40,
-            courier_role: None,
+            charge_restore_left: Ticks::new(40),
         }],
         items: vec![Some(ItemView {
-            alternate_action: None,
             id: ItemId::BLINK_DAGGER,
             charges: None,
-            cooldown_left: 120,
-            mute_left: 90,
+            cooldown_left: Ticks::new(120),
+            mute_left: Ticks::new(90),
             mode: None,
             mana_cost: 0,
             range: 1200,
@@ -88,18 +87,17 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         effects: vec![EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(200),
+            ticks_left: Some(Ticks::new(200)),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(200),
+            ticks_total: Some(Ticks::new(200)),
         }],
         town_portal: Some(ItemView {
-            alternate_action: None,
             id: ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
-            cooldown_left: 240,
-            mute_left: 30,
+            cooldown_left: Ticks::new(240),
+            mute_left: Ticks::new(30),
             mode: None,
             mana_cost: 75,
             range: 0,
@@ -117,7 +115,7 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         neutral_creep: None,
         cast: Some(CastView {
             ability: Some(AbilityId::MEAT_HOOK),
-            goes_off_in: 5,
+            goes_off_in: Ticks::new(5),
         }),
         queue: Vec::new(),
         seen_by: Some(seen_by),
@@ -156,9 +154,9 @@ fn test_player(slot: SlotId, team: Team, hero: HeroId, unit: EntityId) -> Player
         kills: 1,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         creep_score: None,
-        seen_at: Some(50),
+        seen_at: Some(Tick::new(50)),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -169,8 +167,8 @@ fn test_player(slot: SlotId, team: Team, hero: HeroId, unit: EntityId) -> Player
         courier_respawn_left: None,
         reliable_gold: Some(350),
         abandoned: team == Team::Dire,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     }
 }
 
@@ -191,13 +189,10 @@ fn projection_without_tree_positions_withholds_raw_felled_indices() {
 
 #[test]
 fn projection_without_history_uses_only_the_visible_enemy_level() {
-    let id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let id = EntityId::new(3, 1);
     let slot = SlotId(0);
     let mut raw = WorldView {
-        tick: 60,
+        tick: Tick::new(60),
         players: vec![test_player(slot, Team::Dire, HeroId::LINA, id)],
         ..Default::default()
     };
@@ -225,10 +220,7 @@ fn projection_without_history_uses_only_the_visible_enemy_level() {
 
 #[test]
 fn projection_remembers_a_higher_enemy_level_when_only_an_older_illusion_is_seen() {
-    let id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let id = EntityId::new(3, 1);
     let slot = SlotId(0);
     let mut copy = test_hero(
         id,
@@ -240,7 +232,7 @@ fn projection_remembers_a_higher_enemy_level_when_only_an_older_illusion_is_seen
             dire: true,
         },
     );
-    copy.id.idx += 1;
+    copy.id = EntityId::new(id.index() + 1, id.generation());
     copy.level = 4;
     let mut hero = copy.clone();
     hero.id = id;
@@ -249,14 +241,14 @@ fn projection_remembers_a_higher_enemy_level_when_only_an_older_illusion_is_seen
     let mut player = test_player(slot, Team::Dire, HeroId::LINA, id);
     player.level = hero.level;
     let mut raw = WorldView {
-        tick: 1,
+        tick: Tick::new(1),
         units: vec![hero],
         players: vec![player],
         ..Default::default()
     };
     let mut projector = SideProjector::for_replay(Team::Radiant);
     assert_eq!(projector.project_view(&raw).tick, raw.tick);
-    raw.tick += 1;
+    raw.tick = raw.tick.next().unwrap();
     raw.units[0].seen_by.as_mut().unwrap().radiant = false;
     raw.units.push(copy);
     let view = projector.project_view(&raw);
@@ -269,26 +261,11 @@ fn projection_remembers_a_higher_enemy_level_when_only_an_older_illusion_is_seen
 
 #[test]
 fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let enemy_ill_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let enemy_fog_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
-    let fountain_id = EntityId {
-        idx: 5,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
+    let enemy_ill_id = EntityId::new(3, 1);
+    let enemy_fog_id = EntityId::new(4, 1);
+    let fountain_id = EntityId::new(5, 1);
 
     let mut own_hero = test_hero(
         own_id,
@@ -306,11 +283,11 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     own_hero.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::ILLUSION,
-        ticks_left: Some(100),
+        ticks_left: Some(Ticks::new(100)),
         stacks: None,
         caster: Some(enemy_fog_id),
         inflictor: None,
-        ticks_total: Some(100),
+        ticks_total: Some(Ticks::new(100)),
     }];
     let mut enemy_real = test_hero(
         enemy_id,
@@ -328,13 +305,13 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
             item: ItemId::IRON_BRANCH,
             level: 1,
         }),
-        cooldown_left: 90,
+        cooldown_left: Ticks::new(90),
         mana_cost: Some(40),
         active: true,
     };
     let rune = dotaoss_proto::StoredRune {
         kind: dotaoss_proto::RuneKind::Haste,
-        ticks_left: Some(60),
+        ticks_left: Some(Ticks::new(60)),
     };
     for hero in [&mut own_hero, &mut enemy_real] {
         hero.statuses.bits |= StatusFlags::MUTED | StatusFlags::PRIVATE;
@@ -383,7 +360,7 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
 
     let own_pos = own_hero.pos;
     let view = WorldView {
-        tick: 50,
+        tick: Tick::new(50),
         viewer: None,
         units: vec![own_hero, enemy_real, enemy_ill, enemy_fog, dire_fountain],
         players: vec![
@@ -394,12 +371,12 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         order_delays: vec![
             OrderDelayView {
                 slot: SlotId(0),
-                ticks: 1,
+                ticks: Ticks::new(1),
                 settled: None,
             },
             OrderDelayView {
                 slot: SlotId(5),
-                ticks: 2,
+                ticks: Ticks::new(2),
                 settled: None,
             },
         ],
@@ -409,27 +386,27 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
                 item: ItemId::OBSERVER_WARD,
                 left: 2,
                 max: 4,
-                restock_left: 100,
+                restock_left: Ticks::new(100),
             },
             StockView {
                 team: Team::Dire,
                 item: ItemId::OBSERVER_WARD,
                 left: 1,
                 max: 4,
-                restock_left: 50,
+                restock_left: Ticks::new(50),
             },
         ],
         glyphs: vec![
             GlyphView {
                 team: Team::Radiant,
-                active_for: 0,
-                ready_after: Some(0),
+                active_for: Ticks::new(0),
+                ready_after: Some(Ticks::new(0)),
                 charges: Some(1),
             },
             GlyphView {
                 team: Team::Dire,
-                active_for: 0,
-                ready_after: Some(900),
+                active_for: Ticks::new(0),
+                ready_after: Some(Ticks::new(900)),
                 charges: Some(0),
             },
         ],
@@ -461,20 +438,17 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
             target: Some(own_id),
             swing: Some(SwingView {
                 target: own_id,
-                strike_in: 4,
+                strike_in: Ticks::new(4),
             }),
             returning: false,
-            held_for: Some(5),
-            draw_wait: Some(15),
+            held_for: Some(Ticks::new(5)),
+            draw_wait: Some(Ticks::new(15)),
             engaged: true,
             aggressive: false,
             chasing: false,
         }],
         tethers: vec![TetherView {
-            id: EntityId {
-                idx: 90,
-                generation: 1,
-            },
+            id: EntityId::new(90, 1),
             inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
             viewer: Team::Dire,
             source: Some(enemy_id),
@@ -483,13 +457,13 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         }],
         lairs: vec![LairView {
             lair: 0,
-            fell_at: Some(10),
+            fell_at: Some(Tick::new(10)),
             alive_known_by: SeenBy {
                 radiant: true,
                 dire: true,
             },
             falls: 1,
-            predicted_respawn_at: Some(5000),
+            predicted_respawn_at: Some(Tick::new(5000)),
         }],
         predicted_power_rune: Some(Vec2::from_ints(9000, 9000)),
         teleports: vec![TeleportView {
@@ -497,8 +471,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
             team: Team::Dire,
             building: fountain_id,
             destination: Vec2::from_ints(14000, 14000),
-            ticks_left: 60,
-            ticks_total: 90,
+            ticks_left: Ticks::new(60),
+            ticks_total: Ticks::new(90),
         }],
         ground_zones: vec![
             GroundZoneView {
@@ -507,8 +481,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
                 team: Team::Dire,
                 center: Vec2::from_ints(14000, 14000),
                 radius: 260,
-                remaining_ticks: 100,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(100),
+                formation_ticks: Ticks::new(0),
             },
             GroundZoneView {
                 id: 1,
@@ -516,8 +490,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
                 team: Team::Dire,
                 center: own_pos,
                 radius: 260,
-                remaining_ticks: 100,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(100),
+                formation_ticks: Ticks::new(0),
             },
             GroundZoneView {
                 id: 2,
@@ -525,8 +499,8 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
                 team: Team::Radiant,
                 center: own_pos,
                 radius: 260,
-                remaining_ticks: 75,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(75),
+                formation_ticks: Ticks::new(0),
             },
         ],
         time_of_day_override: Some(dotaoss_proto::TimeOfDayOverride::Night),
@@ -541,9 +515,12 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(own.effects.len(), 1);
     assert_eq!(own.effects[0].id, EffectId::ILLUSION);
     assert_eq!(own.effects[0].caster, None);
-    assert_eq!(own.abilities[0].cooldown_left, 150);
-    assert_eq!(own.items[0].as_ref().unwrap().cooldown_left, 120);
-    assert_eq!(own.items[0].as_ref().unwrap().mute_left, 90);
+    assert_eq!(own.abilities[0].cooldown_left, Ticks::new(150));
+    assert_eq!(
+        own.items[0].as_ref().unwrap().cooldown_left,
+        Ticks::new(120)
+    );
+    assert_eq!(own.items[0].as_ref().unwrap().mute_left, Ticks::new(90));
     assert_eq!(own.cast_rates, Some((8500, 10000)));
     assert_eq!(
         own.vision_grant,
@@ -597,14 +574,17 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
         ),
         (None, None, None)
     );
-    assert_eq!(enemy.abilities[0].cooldown_left, 0);
+    assert_eq!(enemy.abilities[0].cooldown_left, Ticks::ZERO);
     assert_eq!(enemy.abilities[0].learnable, None);
     assert_eq!(enemy.abilities[0].charges, 0);
-    assert_eq!(enemy.abilities[0].charge_restore_left, 0);
-    assert_eq!(enemy.items[0].as_ref().unwrap().cooldown_left, 0);
-    assert_eq!(enemy.items[0].as_ref().unwrap().mute_left, 0);
-    assert_eq!(enemy.town_portal.as_ref().unwrap().cooldown_left, 0);
-    assert_eq!(enemy.town_portal.as_ref().unwrap().mute_left, 0);
+    assert_eq!(enemy.abilities[0].charge_restore_left, Ticks::ZERO);
+    assert_eq!(enemy.items[0].as_ref().unwrap().cooldown_left, Ticks::ZERO);
+    assert_eq!(enemy.items[0].as_ref().unwrap().mute_left, Ticks::ZERO);
+    assert_eq!(
+        enemy.town_portal.as_ref().unwrap().cooldown_left,
+        Ticks::ZERO
+    );
+    assert_eq!(enemy.town_portal.as_ref().unwrap().mute_left, Ticks::ZERO);
     assert_eq!(enemy.cast, None);
     assert_eq!(enemy.cast_rates, None);
     assert_eq!(enemy.vision_grant, None);
@@ -679,54 +659,27 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
     assert_eq!(rad.ground_zones[0].id, 0);
     assert_eq!(rad.ground_zones[0].team, Team::Radiant);
     assert_eq!(
-        rad.ground_zones[0].remaining_ticks, 75,
+        rad.ground_zones[0].remaining_ticks,
+        Ticks::new(75),
         "allied ground zone sorts first with viewer priority and preserves remaining_ticks"
     );
     assert_eq!(rad.ground_zones[1].id, 1);
     assert_eq!(rad.ground_zones[1].team, Team::Dire);
     assert_eq!(
-        rad.ground_zones[1].remaining_ticks, 0,
+        rad.ground_zones[1].remaining_ticks,
+        Ticks::ZERO,
         "visible enemy ground zone sorts after own-side zone and redacts remaining_ticks"
     );
 
-    // Event filtering keeps own Scan and strips enemy Scan.
-    let evs = ServerMsg::Events {
-        tick: 50,
-        events: vec![
-            EventKind::Scan {
-                team: Team::Radiant,
-                charges: 1,
-                next_charge_in: None,
-                radars: Vec::new(),
-            },
-            EventKind::Scan {
-                team: Team::Dire,
-                charges: 0,
-                next_charge_in: Some(300),
-                radars: Vec::new(),
-            },
-            EventKind::BossFell {
-                objective: dotaoss_proto::ObjectiveKind::Roshan,
-                team: Some(Team::Dire),
-                killer: Some(entity(30)),
-            },
-        ],
-    };
-    let Some(ServerMsg::Events { events, .. }) =
-        project_msg_for_team_with_view(&evs, None, Team::Radiant)
-    else {
-        panic!("expected Events");
-    };
-    assert_eq!(events.len(), 2);
-    assert!(matches!(
-        events[0],
-        EventKind::Scan {
-            team: Team::Radiant,
-            ..
-        }
-    ));
+    // Event filtering without a view keeps only public BossFell (with killer cleared).
+    let events = project_events_without_view(&[EventKind::BossFell {
+        objective: dotaoss_proto::ObjectiveKind::Roshan,
+        team: Some(Team::Dire),
+        killer: Some(entity(30)),
+    }]);
+    assert_eq!(events.len(), 1);
     assert_eq!(
-        events[1],
+        events[0],
         EventKind::BossFell {
             objective: dotaoss_proto::ObjectiveKind::Roshan,
             team: Some(Team::Dire),
@@ -738,34 +691,15 @@ fn project_view_for_team_strips_enemy_private_fields_and_preserves_own_side() {
 #[test]
 fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event_fow() {
     use dotaoss_proto::{
-        GatheringView, GoldAward, GoldAwardKind, NeutralCraftingView, Order, SkippedTick,
-        SlotOrder, Target,
+        GatheringView, GoldAward, GoldAwardKind, Order, SkippedTick, SlotOrder, Target,
     };
 
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_vis_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let enemy_fog_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let slark_sd_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
-    let gate_id = EntityId {
-        idx: 5,
-        generation: 1,
-    };
-    let shrine_id = EntityId {
-        idx: 6,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_vis_id = EntityId::new(2, 1);
+    let enemy_fog_id = EntityId::new(3, 1);
+    let slark_sd_id = EntityId::new(4, 1);
+    let gate_id = EntityId::new(5, 1);
+    let shrine_id = EntityId::new(6, 1);
 
     let mut own = test_hero(
         own_id,
@@ -824,11 +758,11 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     slark_sd.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::SHADOW_DANCE,
-        ticks_left: Some(90),
+        ticks_left: Some(Ticks::new(90)),
         stacks: None,
         caster: Some(slark_sd_id),
         inflictor: None,
-        ticks_total: Some(120),
+        ticks_total: Some(Ticks::new(120)),
     }];
 
     let mut far_gate = test_hero(
@@ -848,11 +782,11 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     far_gate.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::TWIN_GATE_ACTIVE,
-        ticks_left: Some(60),
+        ticks_left: Some(Ticks::new(60)),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(90),
+        ticks_total: Some(Ticks::new(90)),
     }];
 
     let mut far_shrine = far_gate.clone();
@@ -861,8 +795,8 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     far_shrine.effects.clear();
     far_shrine.gathering = Some(GatheringView {
         side: Team::Dire,
-        progress: 1,
-        ticks: 10,
+        progress: Ticks::new(1),
+        ticks: Ticks::new(10),
     });
 
     let raw_events = vec![
@@ -874,17 +808,6 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
             slot: SlotId(5),
             item: ItemId::BLINK_DAGGER,
         },
-        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-            slot: SlotId(5),
-            madstone: 5,
-            madstone_cap: Some(10),
-            crafted_tier: 1,
-            recrafts: 0,
-            offer_tier: None,
-            craft_cost: None,
-            artifacts: Vec::new(),
-            enchantments: Vec::new(),
-        })),
         EventKind::AbilityCast {
             caster: enemy_fog_id,
             ability: AbilityId::LAGUNA_BLADE,
@@ -922,24 +845,70 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         },
     ];
 
+    let mut own_player = test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id);
+    own_player.neutral_offer = Some(NeutralOfferView {
+        madstone: 6,
+        madstone_cap: Some(10),
+        crafted_tier: 0,
+        recrafts: 0,
+        offer_tier: Some(1),
+        craft_cost: Some(6),
+        artifacts: vec![ItemId::GRISGRIS],
+        enchantments: Vec::new(),
+    });
+    let mut enemy_player = test_player(SlotId(5), Team::Dire, HeroId::NAGA_SIREN, enemy_vis_id);
+    enemy_player.neutral_offer = Some(NeutralOfferView {
+        madstone: 5,
+        madstone_cap: Some(10),
+        crafted_tier: 1,
+        recrafts: 0,
+        offer_tier: None,
+        craft_cost: None,
+        artifacts: Vec::new(),
+        enchantments: Vec::new(),
+    });
     let view = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![own, enemy_vis, enemy_fog, slark_sd, far_gate, far_shrine],
         players: vec![
-            test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
-            test_player(SlotId(5), Team::Dire, HeroId::NAGA_SIREN, enemy_vis_id),
+            own_player,
+            enemy_player,
             test_player(SlotId(6), Team::Dire, HeroId::LINA, enemy_fog_id),
             test_player(SlotId(7), Team::Dire, HeroId::SLARK, slark_sd_id),
         ],
+        scans: vec![
+            ScanView {
+                team: Team::Radiant,
+                charges: 1,
+                next_charge_in: None,
+                radars: Vec::new(),
+            },
+            ScanView {
+                team: Team::Dire,
+                charges: 0,
+                next_charge_in: Some(Ticks::new(300)),
+                radars: Vec::new(),
+            },
+        ],
         skipped_ticks: vec![SkippedTick {
-            tick: 99,
+            tick: Tick::new(99),
             events: raw_events.clone(),
         }],
         ..Default::default()
     };
 
     let rad = project_view_for_team(&view, Team::Radiant, None);
+    assert_eq!(rad.scans.len(), 1, "only own team ScanView must survive");
+    assert_eq!(rad.scans[0].team, Team::Radiant);
+    assert!(
+        rad.player(SlotId(0)).unwrap().neutral_offer.is_some(),
+        "own NeutralOfferView must survive"
+    );
+    assert!(
+        rad.player(SlotId(5)).unwrap().neutral_offer.is_none(),
+        "enemy NeutralOfferView must be stripped"
+    );
     assert!(
         rad.unit(slark_sd_id).is_none(),
         "TRUESIGHT_IMMUNE enemy wearing SHADOW_DANCE must be hidden"
@@ -979,11 +948,6 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         );
         assert!(
             !evs.iter()
-                .any(|e| matches!(e, EventKind::NeutralCrafting(_))),
-            "enemy NeutralCrafting must be stripped"
-        );
-        assert!(
-            !evs.iter()
                 .any(|e| matches!(e, EventKind::AbilityCast { .. })),
             "fogged enemy AbilityCast must be stripped"
         );
@@ -1003,7 +967,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
     check_events(&projected_evs);
 
     let orders_msg = ServerMsg::Orders {
-        tick: 100,
+        tick: Tick::new(100),
         orders: vec![
             SlotOrder {
                 slot: SlotId(0),
@@ -1036,30 +1000,12 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
 fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_none_view() {
     use dotaoss_proto::{Order, PoolView, SlotOrder, Target};
 
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let pa_blur_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let smoked_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let mk_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
-    let fog_creep_id = EntityId {
-        idx: 5,
-        generation: 1,
-    };
-    let far_pool_id = EntityId {
-        idx: 6,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let pa_blur_id = EntityId::new(2, 1);
+    let smoked_id = EntityId::new(3, 1);
+    let mk_id = EntityId::new(4, 1);
+    let fog_creep_id = EntityId::new(5, 1);
+    let far_pool_id = EntityId::new(6, 1);
 
     let own = test_hero(
         own_id,
@@ -1084,11 +1030,11 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
     pa.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::BLUR_ACTIVE,
-        ticks_left: Some(60),
+        ticks_left: Some(Ticks::new(60)),
         stacks: None,
         caster: Some(pa_blur_id),
         inflictor: None,
-        ticks_total: Some(60),
+        ticks_total: Some(Ticks::new(60)),
     }];
     let mut smoked = test_hero(
         smoked_id,
@@ -1103,11 +1049,11 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
     smoked.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::RUNE_DISGUISE,
-        ticks_left: Some(60),
+        ticks_left: Some(Ticks::new(60)),
         stacks: None,
         caster: Some(smoked_id),
         inflictor: None,
-        ticks_total: Some(60),
+        ticks_total: Some(Ticks::new(60)),
     }];
     let mut mk = test_hero(
         mk_id,
@@ -1152,7 +1098,7 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
     });
 
     let view = WorldView {
-        tick: 120,
+        tick: Tick::new(120),
         viewer: None,
         units: vec![own, pa, smoked, mk, fog_creep, far_pool],
         players: vec![
@@ -1165,7 +1111,7 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
             id: far_pool_id,
             tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 3,
-            next_in: Some(100),
+            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
@@ -1236,7 +1182,7 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
 
     // view == None must fail closed for Orders and enemy Events!
     let ord_msg = ServerMsg::Orders {
-        tick: 120,
+        tick: Tick::new(120),
         orders: vec![SlotOrder {
             slot: SlotId(5),
             unit: None,
@@ -1313,7 +1259,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         cheats: false,
         catalogue: crate::Catalogue::FULL.items(),
         rules: dotaoss_proto::MatchRules {
-            pregame_ticks: 0,
+            pregame_ticks: Ticks::new(0),
             shop_range: 0,
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
@@ -1324,22 +1270,10 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     let mut proj = SideProjector::for_replay(Team::Radiant);
     assert!(proj.project_msg(&ServerMsg::MatchStart { info }).is_some());
 
-    let own_raw = EntityId {
-        idx: 100,
-        generation: 2,
-    };
-    let enemy_raw = EntityId {
-        idx: 200,
-        generation: 3,
-    };
-    let enemy_ill_raw = EntityId {
-        idx: 201,
-        generation: 3,
-    };
-    let pool_raw = EntityId {
-        idx: 300,
-        generation: 1,
-    };
+    let own_raw = EntityId::new(100, 2);
+    let enemy_raw = EntityId::new(200, 3);
+    let enemy_ill_raw = EntityId::new(201, 3);
+    let pool_raw = EntityId::new(300, 1);
 
     let mut own = test_hero(
         own_raw,
@@ -1387,7 +1321,7 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     // Tick 1: enemy is unseen in fog on high ground; both trees are felled and high tree planted.
     // High-ground tree & pool are behind the cliff despite being within 1800 circle radius!
     let snap1 = WorldView {
-        tick: 1,
+        tick: Tick::new(1),
         viewer: None,
         units: vec![own.clone(), enemy_fog.clone(), pool_u.clone()],
         players: vec![pl0.clone(), pl1.clone()],
@@ -1397,16 +1331,21 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
             id: pool_raw,
             tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 4,
-            next_in: Some(100),
+            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
     let msg1 = proj
-        .project_msg(&ServerMsg::Snapshot { view: snap1 })
-        .expect("projected snapshot");
-    let ServerMsg::Snapshot { view: v1 } = &msg1 else {
-        panic!("expected Snapshot");
+        .project_msg(&ServerMsg::Spectate(FullRecord {
+            tick: snap1.tick,
+            view: snap1,
+            events: Vec::new(),
+        }))
+        .expect("projected tick");
+    let ServerMsg::Tick(rec1) = &msg1 else {
+        panic!("expected Tick");
     };
+    let v1 = &rec1.view;
     assert_eq!(
         v1.felled_trees,
         vec![0],
@@ -1431,18 +1370,9 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     assert!(
         v1.units
             .iter()
-            .all(|u| u.id.generation == 0 && u.id != own_raw)
+            .all(|u| u.id.generation() == 0 && u.id != own_raw)
     );
-    assert_eq!(
-        proj.project_msg(&ServerMsg::Events {
-            tick: 1,
-            events: Vec::new()
-        }),
-        Some(ServerMsg::Events {
-            tick: 1,
-            events: Vec::new()
-        }),
-    );
+    assert!(rec1.events.is_empty());
 
     // Tick 2: enemy hero + illusion appear on low ground; illusion wears real hero's sheet (level 7).
     let mut enemy_vis = enemy_fog.clone();
@@ -1468,28 +1398,33 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
     enemy_ill.effects.push(EffectView {
         effective_controls: 0,
         id: EffectId::TIMED_LIFE,
-        ticks_left: Some(137),
-        ticks_total: Some(180),
+        ticks_left: Some(Ticks::new(137)),
+        ticks_total: Some(Ticks::new(180)),
         stacks: None,
         caster: None,
         inflictor: Some(Inflictor::Item(ItemId(221))),
     });
     pl1.level = 7;
     let snap2 = WorldView {
-        tick: 2,
+        tick: Tick::new(2),
         viewer: None,
         units: vec![own.clone(), enemy_vis, enemy_ill, pool_u.clone()],
         players: vec![pl0.clone(), pl1.clone()],
         ..Default::default()
     };
     let msg2 = proj
-        .project_msg(&ServerMsg::Snapshot { view: snap2 })
-        .expect("projected snapshot");
-    let ServerMsg::Snapshot { view: v2 } = &msg2 else {
-        panic!("expected Snapshot");
+        .project_msg(&ServerMsg::Spectate(FullRecord {
+            tick: snap2.tick,
+            view: snap2,
+            events: Vec::new(),
+        }))
+        .expect("projected tick");
+    let ServerMsg::Tick(rec2) = &msg2 else {
+        panic!("expected Tick");
     };
+    let v2 = &rec2.view;
     assert_eq!(v2.player(SlotId(1)).unwrap().level, 7);
-    assert_eq!(v2.player(SlotId(1)).unwrap().seen_at, Some(2));
+    assert_eq!(v2.player(SlotId(1)).unwrap().seen_at, Some(Tick::new(2)));
     assert_eq!(
         v2.player(SlotId(1)).unwrap().unit,
         None,
@@ -1509,23 +1444,14 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
             .iter()
             .all(|effect| effect.id != EffectId::TIMED_LIFE)
     );
-    assert_eq!(
-        proj.project_msg(&ServerMsg::Events {
-            tick: 2,
-            events: Vec::new()
-        }),
-        Some(ServerMsg::Events {
-            tick: 2,
-            events: Vec::new()
-        }),
-    );
+    assert!(rec2.events.is_empty());
 
     // At the first bloom the enemy returns to fog and levels up to 9.
     // Its level stays frozen at 7 while the fogged lotus count gains one.
     enemy_fog.level = 9;
     pl1.level = 9;
     let snap3 = WorldView {
-        tick: crate::POOL_GROWTH.first,
+        tick: Tick::new(crate::POOL_GROWTH.first),
         viewer: None,
         units: vec![own, enemy_fog, pool_u],
         players: vec![pl0, pl1],
@@ -1533,44 +1459,40 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
             id: pool_raw,
             tier: dotaoss_proto::LotusTier::Healing,
             lotuses: 5,
-            next_in: Some(100),
+            next_in: Some(Ticks::new(100)),
         }],
         ..Default::default()
     };
     let msg3 = proj
-        .project_msg(&ServerMsg::Snapshot { view: snap3 })
-        .expect("projected snapshot");
-    let ServerMsg::Snapshot { view: v3 } = &msg3 else {
-        panic!("expected Snapshot");
+        .project_msg(&ServerMsg::Spectate(FullRecord {
+            tick: snap3.tick,
+            view: snap3,
+            events: Vec::new(),
+        }))
+        .expect("projected tick");
+    let ServerMsg::Tick(rec3) = &msg3 else {
+        panic!("expected Tick");
     };
+    let v3 = &rec3.view;
     assert_eq!(
         v3.player(SlotId(1)).unwrap().level,
         7,
         "fogged enemy level must stay frozen at last seen level"
     );
-    assert_eq!(v3.player(SlotId(1)).unwrap().seen_at, Some(2));
+    assert_eq!(v3.player(SlotId(1)).unwrap().seen_at, Some(Tick::new(2)));
     assert_eq!(v3.pools[0].lotuses, 1, "only the scheduled bloom is known");
-    assert_eq!(v3.pools[0].next_in, Some(crate::POOL_GROWTH.period));
+    assert_eq!(
+        v3.pools[0].next_in,
+        Some(Ticks::new(crate::POOL_GROWTH.period))
+    );
 }
 
 #[test]
 fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let tower_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let ward_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
+    let tower_id = EntityId::new(3, 1);
+    let ward_id = EntityId::new(4, 1);
 
     let mut own = test_hero(
         own_id,
@@ -1620,11 +1542,11 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
         team: Team::Dire,
         building: tower_id,
         destination: Vec2::from_ints(13400, 13400),
-        ticks_left: 45,
-        ticks_total: 90,
+        ticks_left: Ticks::new(45),
+        ticks_total: Ticks::new(90),
     };
     let raw_fog = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![own.clone(), enemy_fog.clone(), dire_tower.clone()],
         players: vec![
@@ -1679,7 +1601,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
     ward.pos = tp.destination;
     ward.vision_radius = Some(Fixed::from_int(1600));
     let raw_seen = WorldView {
-        tick: 101,
+        tick: Tick::new(101),
         units: vec![own, enemy_fog, dire_tower, ward],
         ..raw_fog
     };
@@ -1700,7 +1622,7 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
     );
 
     let mut raw_ended = raw_seen;
-    raw_ended.tick += 1;
+    raw_ended.tick = raw_ended.tick.next().unwrap();
     raw_ended.teleports.clear();
     assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
     let cancelled = EventKind::Teleported {
@@ -1712,10 +1634,10 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
         std::slice::from_ref(&cancelled)
     );
 
-    raw_ended.tick += 1;
+    raw_ended.tick = raw_ended.tick.next().unwrap();
     raw_ended.teleports.push(tp);
     assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
-    raw_ended.tick += 1;
+    raw_ended.tick = raw_ended.tick.next().unwrap();
     raw_ended.teleports.clear();
     raw_ended.units.retain(|unit| unit.id != ward_id);
     assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
@@ -1729,22 +1651,10 @@ fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
 fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
     use dotaoss_proto::{LotusTier, PoolView};
 
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let pool_id = EntityId {
-        idx: 10,
-        generation: 1,
-    };
-    let watcher_id = EntityId {
-        idx: 11,
-        generation: 1,
-    };
-    let outpost_id = EntityId {
-        idx: 12,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let pool_id = EntityId::new(10, 1);
+    let watcher_id = EntityId::new(11, 1);
+    let outpost_id = EntityId::new(12, 1);
 
     let mut own = test_hero(
         own_id,
@@ -1791,7 +1701,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
 
     // Tick 1: Radiant sees pool FULL (6 lotuses, next_in: None), Watcher is fogged Dire.
     let raw1 = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![
             own.clone(),
@@ -1848,11 +1758,11 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         "fogged enemy Watcher Captured must be stripped while Outpost Captured stays public"
     );
 
-    // Tick 2: Radiant moves away; enemy plucks full pool in fog (5 lotuses, next_in: Some(300))
+    // Tick 2: Radiant moves away; enemy plucks full pool in fog (5 lotuses, next_in: Some(Ticks::new(300)))
     // and later LotusGrown fires in fog.
     own.pos = Vec2::from_ints(9000, 9000);
     let raw2 = WorldView {
-        tick: 101,
+        tick: Tick::new(101),
         viewer: None,
         units: vec![own, pool_u, watcher_u, outpost_u],
         players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
@@ -1860,7 +1770,7 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
             id: pool_id,
             tier: LotusTier::Healing,
             lotuses: crate::POOL_MAX_LOTUSES - 1,
-            next_in: Some(300),
+            next_in: Some(Ticks::new(300)),
         }],
         ..Default::default()
     };
@@ -1878,22 +1788,10 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
         grown.is_empty(),
         "fogged EventKind::LotusGrown must not leak fogged pluck on full pool"
     );
-    let Some(ServerMsg::Events {
-        events: none_grown, ..
-    }) = project_msg_for_team_with_view(
-        &ServerMsg::Events {
-            tick: 101,
-            events: vec![EventKind::LotusGrown {
-                pool: pool_id,
-                tier: LotusTier::Healing,
-            }],
-        },
-        None,
-        Team::Radiant,
-    )
-    else {
-        panic!("expected Events");
-    };
+    let none_grown = project_events_without_view(&[EventKind::LotusGrown {
+        pool: pool_id,
+        tier: LotusTier::Healing,
+    }]);
     assert!(
         none_grown.is_empty(),
         "view == None must fail closed on EventKind::LotusGrown"
@@ -1902,22 +1800,10 @@ fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
 
 #[test]
 fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let real_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let ill1_id = EntityId {
-        idx: 500,
-        generation: 2,
-    };
-    let ill2_id = EntityId {
-        idx: 501,
-        generation: 2,
-    };
+    let own_id = EntityId::new(1, 1);
+    let real_id = EntityId::new(2, 1);
+    let ill1_id = EntityId::new(500, 2);
+    let ill2_id = EntityId::new(501, 2);
 
     let mut own = test_hero(
         own_id,
@@ -1969,7 +1855,7 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
 
     // Tick 1: real + 2 illusions visible together.
     let raw1 = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         viewer: None,
         units: vec![own.clone(), real.clone(), ill1.clone(), ill2.clone()],
         players: vec![pl0.clone(), pl5.clone()],
@@ -2015,7 +1901,7 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
         dire: true,
     });
     let raw2 = WorldView {
-        tick: 11,
+        tick: Tick::new(11),
         viewer: None,
         units: vec![own.clone(), real.clone(), ill1_fog, ill2_fog],
         players: vec![pl0.clone(), pl5.clone()],
@@ -2047,7 +1933,7 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
         ticks_total: None,
     });
     let raw3 = WorldView {
-        tick: 12,
+        tick: Tick::new(12),
         viewer: None,
         units: vec![own.clone(), mk],
         players: vec![pl0.clone(), pl5.clone()],
@@ -2067,18 +1953,9 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
     // receive the minimum local EntityId among itself + 2 illusions (idx=500, 501).
     let mut real_was_not_min = false;
     for round in 0..16u32 {
-        let r_id = EntityId {
-            idx: 2,
-            generation: 1,
-        };
-        let i1_id = EntityId {
-            idx: 500 + round * 2,
-            generation: 2,
-        };
-        let i2_id = EntityId {
-            idx: 501 + round * 2,
-            generation: 2,
-        };
+        let r_id = EntityId::new(2, 1);
+        let i1_id = EntityId::new(500 + round * 2, 2);
+        let i2_id = EntityId::new(501 + round * 2, 2);
         let mut r = real.clone();
         r.id = r_id;
         let mut a = ill1.clone();
@@ -2086,7 +1963,7 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
         let mut b = ill2.clone();
         b.id = i2_id;
         let snap = WorldView {
-            tick: 20 + round,
+            tick: Tick::new(20 + round),
             viewer: None,
             units: vec![own.clone(), r, a, b],
             players: vec![
@@ -2096,9 +1973,9 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
             ..Default::default()
         };
         assert_eq!(proj.project_view(&snap).tick, snap.tick);
-        let lr = proj.remapped_id(r_id).unwrap().idx;
-        let la = proj.remapped_id(i1_id).unwrap().idx;
-        let lb = proj.remapped_id(i2_id).unwrap().idx;
+        let lr = proj.remapped_id(r_id).unwrap().index();
+        let la = proj.remapped_id(i1_id).unwrap().index();
+        let lb = proj.remapped_id(i2_id).unwrap().index();
         if lr > la.min(lb) {
             real_was_not_min = true;
             break;
@@ -2112,10 +1989,7 @@ fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
 
 #[test]
 fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
-    let raw_tower = EntityId {
-        idx: 777,
-        generation: 4,
-    };
+    let raw_tower = EntityId::new(777, 4);
     let mut proj = SideProjector::for_replay(Team::Radiant);
     // Before any snapshot, StructureDestroyed still carries an EntityId and MUST be remapped.
     let pre = proj.project_events(&[EventKind::StructureDestroyed {
@@ -2131,20 +2005,14 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
         panic!("expected StructureDestroyed");
     };
     assert_eq!(
-        unit.generation, 0,
+        unit.generation(), 0,
         "pre-snapshot project_events must still remap EntityIds to generation 0"
     );
     assert_ne!(unit, raw_tower);
 
     // A fogged REFLECTION_ILLUSION-only enemy hero must NOT leak as a public real hero death.
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let refl_id = EntityId {
-        idx: 888,
-        generation: 2,
-    };
+    let own_id = EntityId::new(1, 1);
+    let refl_id = EntityId::new(888, 2);
     let own = test_hero(
         own_id,
         Team::Radiant,
@@ -2168,14 +2036,14 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
     refl.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::REFLECTION_ILLUSION,
-        ticks_left: Some(30),
+        ticks_left: Some(Ticks::new(30)),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(150),
+        ticks_total: Some(Ticks::new(150)),
     }];
     let raw = WorldView {
-        tick: 50,
+        tick: Tick::new(50),
         viewer: None,
         units: vec![own, refl],
         players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
@@ -2202,18 +2070,9 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
 #[test]
 fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
     let mut proj = SideProjector::for_replay(Team::Radiant);
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let ill_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
+    let ill_id = EntityId::new(3, 1);
     let own = test_hero(
         own_id,
         Team::Radiant,
@@ -2245,10 +2104,7 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
             dire: true,
         },
     );
-    let fog_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
+    let fog_id = EntityId::new(4, 1);
     let fog_enemy = test_hero(
         fog_id,
         Team::Dire,
@@ -2260,7 +2116,7 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
         },
     );
     let raw = WorldView {
-        tick: 20,
+        tick: Tick::new(20),
         viewer: None,
         units: vec![own, enemy_real, enemy_ill, fog_enemy],
         players: vec![
@@ -2376,14 +2232,8 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
 
 #[test]
 fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
     let mut own = test_hero(
         own_id,
         Team::Radiant,
@@ -2396,13 +2246,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     );
     own.abilities = vec![
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::TIDEBRINGER,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::new(0),
             mana_cost: Some(0),
             range: Some(0),
             aim: Aim::Unit,
@@ -2410,17 +2259,15 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             on: true,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::new(0),
         },
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::STORM_BOLT,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::new(0),
             mana_cost: Some(82),
             range: Some(600),
             aim: Aim::Unit,
@@ -2428,8 +2275,7 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::new(0),
         },
     ];
     own.town_portal.as_mut().unwrap().mana_cost = 55;
@@ -2447,13 +2293,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
     enemy.effects.clear();
     enemy.abilities = vec![
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::TIDEBRINGER,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::new(0),
             mana_cost: Some(0),
             range: Some(0),
             aim: Aim::Unit,
@@ -2461,17 +2306,15 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             on: true,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::new(0),
         },
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::PULSE_NOVA,
             level: Some(3),
             max_level: 3,
-            cooldown_left: 0,
+            cooldown_left: Ticks::new(0),
             mana_cost: Some(50),
             range: Some(0),
             aim: Aim::Own,
@@ -2479,17 +2322,15 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             on: true,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::new(0),
         },
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::STORM_BOLT,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::new(0),
             mana_cost: Some(82),
             range: Some(600),
             aim: Aim::Unit,
@@ -2497,14 +2338,13 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::new(0),
         },
     ];
     enemy.town_portal.as_mut().unwrap().mana_cost = 55;
 
     let raw = WorldView {
-        tick: 50,
+        tick: Tick::new(50),
         viewer: None,
         units: vec![own, enemy],
         players: vec![
@@ -2553,15 +2393,12 @@ fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
 fn team_ping_never_reaches_the_opposing_team() {
     use dotaoss_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
     let raw = WorldView {
-        tick: 20,
+        tick: Tick::new(20),
         players: vec![test_player(
             SlotId(0),
             Team::Radiant,
             HeroId::PUDGE,
-            EntityId {
-                idx: 9,
-                generation: 1,
-            },
+            EntityId::new(9, 1),
         )],
         ..Default::default()
     };
@@ -2588,15 +2425,12 @@ fn team_ping_never_reaches_the_opposing_team() {
 fn team_projection_drops_an_out_of_bounds_ping() {
     use dotaoss_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
     let raw = WorldView {
-        tick: 20,
+        tick: Tick::new(20),
         players: vec![test_player(
             SlotId(0),
             Team::Radiant,
             HeroId::PUDGE,
-            EntityId {
-                idx: 9,
-                generation: 1,
-            },
+            EntityId::new(9, 1),
         )],
         ..Default::default()
     };
@@ -2623,12 +2457,9 @@ fn team_projection_drops_an_out_of_bounds_ping() {
 #[test]
 fn team_unit_ping_uses_the_visible_handle_and_drops_it_after_fog() {
     use dotaoss_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
-    let id = EntityId {
-        idx: 52,
-        generation: 7,
-    };
+    let id = EntityId::new(52, 7);
     let mut raw = WorldView {
-        tick: 20,
+        tick: Tick::new(20),
         units: vec![test_hero(
             id,
             Team::Dire,
@@ -2643,10 +2474,7 @@ fn team_unit_ping_uses_the_visible_handle_and_drops_it_after_fog() {
             SlotId(0),
             Team::Radiant,
             HeroId::PUDGE,
-            EntityId {
-                idx: 9,
-                generation: 1,
-            },
+            EntityId::new(9, 1),
         )],
         ..Default::default()
     };
@@ -2676,35 +2504,29 @@ fn team_unit_ping_uses_the_visible_handle_and_drops_it_after_fog() {
                 ..
             },
         ..
-    })) = projector.project_msg(&ping(20))
+    })) = projector.project_msg(&ping(Tick::new(20)))
     else {
         panic!("visible unit ping")
     };
     assert_eq!(told, local);
 
-    raw.tick = 21;
+    raw.tick = Tick::new(21);
     raw.units[0].seen_by.as_mut().unwrap().radiant = false;
     assert!(projector.project_view(&raw).units.is_empty());
-    assert_eq!(projector.project_msg(&ping(21)), None);
+    assert_eq!(projector.project_msg(&ping(Tick::new(21))), None);
 
-    raw.tick = 22;
+    raw.tick = Tick::new(22);
     raw.units[0].team = Team::Radiant;
     assert!(projector.project_view(&raw).units.is_empty());
-    assert_eq!(projector.project_msg(&ping(22)), None);
+    assert_eq!(projector.project_msg(&ping(Tick::new(22))), None);
 }
 
 #[test]
 fn order_targets_use_existing_handles_including_their_generation() {
     use dotaoss_proto::{Order, Target};
 
-    let actor = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let target = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let actor = EntityId::new(1, 1);
+    let target = EntityId::new(2, 1);
     let slot = SlotId(0);
     let mut raw = WorldView {
         units: vec![test_hero(
@@ -2732,10 +2554,7 @@ fn order_targets_use_existing_handles_including_their_generation() {
 
     raw.units[0].seen_by.as_mut().unwrap().radiant = true;
     let local = projector.project_view(&raw).units[0].id;
-    let replacement = EntityId {
-        generation: 2,
-        ..target
-    };
+    let replacement = EntityId::new(target.index(), 2);
     assert_eq!(
         projector.project_orders(&[attack(target), attack(replacement)]),
         [attack(local)]
@@ -2755,21 +2574,15 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
         SlotId(0),
         Team::Radiant,
         HeroId::PUDGE,
-        EntityId {
-            idx: 4,
-            generation: 1,
-        },
+        EntityId::new(4, 1),
     );
     let mut frame = WorldView {
-        tick: 2,
+        tick: Tick::new(2),
         players: vec![player],
         ..WorldView::default()
     };
     assert_eq!(projector.project_view(&frame).tick, frame.tick);
-    let rune = EntityId {
-        idx: 9,
-        generation: 4,
-    };
+    let rune = EntityId::new(9, 4);
     let order = SlotOrder {
         slot: SlotId(0),
         unit: None,
@@ -2778,7 +2591,7 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
             target: Target::Unit(rune),
         },
     };
-    frame.tick = 4;
+    frame.tick = Tick::new(4);
     frame.runes.push(RuneView {
         id: rune,
         pos: Vec2::ZERO,
@@ -2807,10 +2620,7 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
 
 #[test]
 fn enemy_chainmail_keeps_the_catalogue_aim_without_the_carriers_upgrade() {
-    let id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
+    let id = EntityId::new(4, 1);
     let mut clockwerk = test_hero(
         id,
         Team::Dire,
@@ -2840,10 +2650,7 @@ fn event_sight_fixture() -> WorldView {
         dire: true,
     };
     let mut eye = test_hero(
-        EntityId {
-            idx: 1,
-            generation: 1,
-        },
+        EntityId::new(1, 1),
         Team::Radiant,
         SlotId(0),
         HeroId::PUDGE,
@@ -2851,20 +2658,14 @@ fn event_sight_fixture() -> WorldView {
     );
     eye.vision_radius = Some(Fixed::from_int(800));
     let caster = test_hero(
-        EntityId {
-            idx: 2,
-            generation: 1,
-        },
+        EntityId::new(2, 1),
         Team::Dire,
         SlotId(5),
         HeroId::SVEN,
         visible,
     );
     let mut hidden = test_hero(
-        EntityId {
-            idx: 3,
-            generation: 1,
-        },
+        EntityId::new(3, 1),
         Team::Dire,
         SlotId(6),
         HeroId::LUNA,
@@ -2886,14 +2687,8 @@ fn attack_targets_name_ground_objects_only_while_visible() {
 
     let mut raw = event_sight_fixture();
     let attacker = raw.units[0].id;
-    let loot = EntityId {
-        idx: 90,
-        generation: 0,
-    };
-    let rune = EntityId {
-        idx: 91,
-        generation: 0,
-    };
+    let loot = EntityId::new(90, 0);
+    let rune = EntityId::new(91, 0);
     let events = [loot, rune].map(|target| EventKind::AttackLaunched {
         attacker,
         target: Some(target),
@@ -2969,7 +2764,7 @@ fn item_cast_uses_previous_sight_only_when_the_item_breaks_invisibility() {
     assert_eq!(projector.project_view(&view).tick, view.tick);
     let caster = view.units[1].id;
     let fog = view.units[2].pos;
-    view.tick += 1;
+    view.tick = view.tick.next().unwrap();
     view.units[1].pos = fog;
     view.units[1].seen_by.as_mut().unwrap().radiant = false;
     assert_eq!(projector.project_view(&view).tick, view.tick);
@@ -3068,10 +2863,7 @@ fn a_landing_at_a_visible_target_does_not_name_an_unseen_missile() {
     let target = &view.units[0];
     let caster = view.units[2].id;
     let at = target.pos;
-    let missile = EntityId {
-        idx: 10,
-        generation: 1,
-    };
+    let missile = EntityId::new(10, 1);
     let shot = ProjectileView {
         id: missile,
         pos: view.units[2].pos,
@@ -3129,10 +2921,7 @@ fn older_replay_loot_events_follow_the_catalogue_visibility_policy() {
 
 #[test]
 fn enemy_ability_aim_and_passive_use_the_base_ability() {
-    let id = EntityId {
-        idx: 42,
-        generation: 1,
-    };
+    let id = EntityId::new(42, 1);
     for (hero, ability, aim, passive, base_aim, base_passive) in [
         (
             HeroId::EARTHSHAKER,
@@ -3232,14 +3021,8 @@ fn a_hidden_body_stays_on_its_own_side_even_when_the_recording_marks_it_seen() {
         radiant: true,
         dire: true,
     };
-    let hidden = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let visible = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let hidden = EntityId::new(1, 1);
+    let visible = EntityId::new(2, 1);
     let mut rider = test_hero(hidden, Team::Radiant, SlotId(0), HeroId::PUCK, seen);
     rider.statuses.bits = StatusFlags::HIDDEN_BODY | StatusFlags::OUT_OF_GAME;
     let mut moving_astral = test_hero(visible, Team::Dire, SlotId(1), HeroId::SVEN, seen);
@@ -3260,10 +3043,7 @@ fn a_hidden_body_stays_on_its_own_side_even_when_the_recording_marks_it_seen() {
 
 #[test]
 fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
-    let id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
+    let id = EntityId::new(1, 1);
     let mut eye = test_hero(
         id,
         Team::Radiant,
@@ -3281,8 +3061,8 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
                 team: Team::Dire,
                 center: Vec2::from_ints(1301, 500),
                 radius: 200,
-                remaining_ticks: 80,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(80),
+                formation_ticks: Ticks::new(0),
             },
             GroundZoneView {
                 id: 39,
@@ -3290,8 +3070,8 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
                 team: Team::Dire,
                 center: Vec2::from_ints(1300, 500),
                 radius: 200,
-                remaining_ticks: 95,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(95),
+                formation_ticks: Ticks::new(0),
             },
         ],
         ..Default::default()
@@ -3301,7 +3081,7 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
         view.ground_zones,
         [GroundZoneView {
             id: 0,
-            remaining_ticks: 0,
+            remaining_ticks: Ticks::new(0),
             ..raw.ground_zones[1]
         }]
     );
@@ -3309,14 +3089,8 @@ fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
 
 #[test]
 fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
     let mut own = test_hero(
         own_id,
         Team::Radiant,
@@ -3342,7 +3116,7 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
     enemy.effects.clear();
 
     let raw1 = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![own.clone(), enemy.clone()],
         players: vec![
@@ -3356,8 +3130,8 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
                 team: Team::Dire,
                 center: Vec2::from_ints(10000, 10000),
                 radius: 300,
-                remaining_ticks: 60,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(60),
+                formation_ticks: Ticks::new(0),
             },
             GroundZoneView {
                 id: 1,
@@ -3365,8 +3139,8 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
                 team: Team::Radiant,
                 center: Vec2::from_ints(1000, 1000),
                 radius: 300,
-                remaining_ticks: 60,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(60),
+                formation_ticks: Ticks::new(0),
             },
         ],
         planted_trees: vec![Vec2::from_ints(1100, 1100), Vec2::from_ints(10100, 10100)],
@@ -3407,14 +3181,14 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
 
     // Tree 2519 expires in Radiant sight, then a new tree reuses raw id 2519 -> gets local id 1.
     let mut raw2 = raw1.clone();
-    raw2.tick = 110;
+    raw2.tick = Tick::new(110);
     raw2.planted_trees.remove(0);
     raw2.planted_tree_states.remove(0);
     let rv2 = rad_proj.project_view(&raw2);
     assert!(rv2.planted_tree_states.is_empty());
 
     let mut raw3 = raw1;
-    raw3.tick = 120;
+    raw3.tick = Tick::new(120);
     let rv3 = rad_proj.project_view(&raw3);
     assert_eq!(rv3.planted_tree_states.len(), 1);
     assert_eq!(
@@ -3424,7 +3198,7 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
 
     // Mixed-team visible ground zones sort own-side first before contiguous renumbering.
     let mut mixed = raw3;
-    mixed.tick = 130;
+    mixed.tick = Tick::new(130);
     mixed.ground_zones = vec![
         GroundZoneView {
             id: 0,
@@ -3432,8 +3206,8 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
             team: Team::Dire,
             center: Vec2::from_ints(1000, 1000),
             radius: 300,
-            remaining_ticks: 90,
-            formation_ticks: 0,
+            remaining_ticks: Ticks::new(90),
+            formation_ticks: Ticks::new(0),
         },
         GroundZoneView {
             id: 1,
@@ -3441,8 +3215,8 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
             team: Team::Radiant,
             center: Vec2::from_ints(1000, 1000),
             radius: 300,
-            remaining_ticks: 45,
-            formation_ticks: 0,
+            remaining_ticks: Ticks::new(45),
+            formation_ticks: Ticks::new(0),
         },
     ];
     mixed.units[1].pos = Vec2::from_ints(1050, 1000);
@@ -3454,7 +3228,10 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
             .iter()
             .map(|z| (z.id, z.team, z.remaining_ticks))
             .collect::<Vec<_>>(),
-        vec![(0, Team::Radiant, 45), (1, Team::Dire, 0)]
+        vec![
+            (0, Team::Radiant, Ticks::new(45)),
+            (1, Team::Dire, Ticks::ZERO)
+        ]
     );
     assert_eq!(
         dv_mixed
@@ -3462,20 +3239,17 @@ fn a5_ground_zones_are_renumbered_and_planted_tree_ids_are_viewer_local() {
             .iter()
             .map(|z| (z.id, z.team, z.remaining_ticks))
             .collect::<Vec<_>>(),
-        vec![(0, Team::Dire, 90), (1, Team::Radiant, 0)]
+        vec![
+            (0, Team::Dire, Ticks::new(90)),
+            (1, Team::Radiant, Ticks::ZERO)
+        ]
     );
 }
 
 #[test]
 fn a14_mischief_disguise_uses_melee_lane_creep_template() {
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let mk_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let mk_id = EntityId::new(2, 1);
     let own = test_hero(
         own_id,
         Team::Radiant,
@@ -3506,7 +3280,7 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
         ticks_total: None,
     }];
     let raw = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![own, mk],
         players: vec![
@@ -3535,14 +3309,8 @@ fn a14_mischief_disguise_uses_melee_lane_creep_template() {
 
 #[test]
 fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
-    let hero_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let creep_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let hero_id = EntityId::new(1, 1);
+    let creep_id = EntityId::new(2, 1);
     let seen_by = SeenBy {
         radiant: true,
         dire: true,
@@ -3551,7 +3319,7 @@ fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
     let mut creep = test_hero(creep_id, Team::Dire, SlotId(5), HeroId::LINA, seen_by);
     creep.kind = UnitKind::CreepMelee;
     let raw = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![hero, creep],
         players: vec![test_player(
@@ -3605,7 +3373,7 @@ fn a_creep_kills_gross_bounty_is_told_to_the_side_that_earned_it_alone() {
 
 #[test]
 fn a_disguising_enemy_illusion_is_told_as_the_unit_of_the_hero_it_images() {
-    let ids = [1, 2, 500].map(|idx| EntityId { idx, generation: 1 });
+    let ids = [1, 2, 500].map(|idx| EntityId::new(idx, 1));
     let seen_by = SeenBy {
         radiant: true,
         dire: true,
@@ -3621,7 +3389,7 @@ fn a_disguising_enemy_illusion_is_told_as_the_unit_of_the_hero_it_images() {
         .retain(|effect| effect.id == EffectId::ILLUSION);
     illusion.template = dotaoss_proto::UnitTemplateId::of_key("npc_dota_hero_pudge");
     let raw = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         viewer: None,
         units: vec![own, real, illusion],
         players: vec![
@@ -3639,10 +3407,7 @@ fn a_disguising_enemy_illusion_is_told_as_the_unit_of_the_hero_it_images() {
 
 #[test]
 fn terrorblade_copy_needs_conjure_image_origin_to_show_illusion_to_the_enemy() {
-    let id = EntityId {
-        idx: 2577,
-        generation: 1,
-    };
+    let id = EntityId::new(2577, 1);
     let mut copy = test_hero(
         id,
         Team::Dire,
@@ -3682,22 +3447,10 @@ fn terrorblade_copy_needs_conjure_image_origin_to_show_illusion_to_the_enemy() {
 #[test]
 fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
     let mut proj = SideProjector::for_replay(Team::Radiant);
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let gyro_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let sd_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let ill_id = EntityId {
-        idx: 4,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let gyro_id = EntityId::new(2, 1);
+    let sd_id = EntityId::new(3, 1);
+    let ill_id = EntityId::new(4, 1);
     let own = test_hero(
         own_id,
         Team::Radiant,
@@ -3745,8 +3498,8 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
     gyro_ill.effects = vec![EffectView {
         effective_controls: 0,
         id: EffectId::ILLUSION,
-        ticks_left: Some(200),
-        ticks_total: Some(300),
+        ticks_left: Some(Ticks::new(200)),
+        ticks_total: Some(Ticks::new(300)),
         stacks: None,
         caster: None,
         inflictor: None,
@@ -3755,7 +3508,7 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
     gyro_ill.neutral = Some(dotaoss_proto::NeutralEquipmentView {
         artifact: ItemId::BLINK_DAGGER,
         enchantment: None,
-        cooldown_left: 45,
+        cooldown_left: Ticks::new(45),
         mana_cost: Some(40),
         active: true,
     });
@@ -3767,7 +3520,7 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
         });
 
     let raw = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![own, gyro_fog, sd_fog, gyro_ill],
         players: vec![
@@ -3791,25 +3544,16 @@ fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
     let equipment = vis_gyro.neutral.expect("visible illusion equipment");
     assert_eq!(equipment.artifact, ItemId::BLINK_DAGGER);
     assert_eq!(equipment.mana_cost, None);
-    assert_eq!(equipment.cooldown_left, 0);
+    assert_eq!(equipment.cooldown_left, Ticks::ZERO);
     assert!(!equipment.active);
 }
 
 #[test]
 fn own_item_use_targeting_disguised_enemy_redacts_target_handle_but_keeps_point() {
     let mut proj = SideProjector::for_replay(Team::Radiant);
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let ill_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_id = EntityId::new(2, 1);
+    let ill_id = EntityId::new(3, 1);
     let own = test_hero(
         own_id,
         Team::Radiant,
@@ -3842,7 +3586,7 @@ fn own_item_use_targeting_disguised_enemy_redacts_target_handle_but_keeps_point(
         },
     );
     let raw = WorldView {
-        tick: 20,
+        tick: Tick::new(20),
         viewer: None,
         units: vec![own, enemy_real, enemy_ill],
         players: vec![
@@ -3880,7 +3624,7 @@ const SEEN_BY_DIRE: SeenBy = SeenBy {
 };
 
 fn entity(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 /// Radiant's Pudge against a Dire Chaos Knight (slot 1) and two Dire Axes (slots 2 and 3), with
@@ -3893,7 +3637,7 @@ fn phantasm_of_an_ally(tick: u32, heroes_seen_by: SeenBy, image_seen_by: SeenBy)
     };
     let image = test_hero(entity(5), Team::Dire, SlotId(1), HeroId::AXE, image_seen_by);
     WorldView {
-        tick,
+        tick: Tick::new(tick),
         units: vec![
             hero(0, Team::Radiant, 0, HeroId::PUDGE, SEEN_BY_BOTH),
             hero(1, Team::Dire, 1, HeroId::CHAOS_KNIGHT, heroes_seen_by),
@@ -3913,7 +3657,7 @@ fn phantasm_of_an_ally(tick: u32, heroes_seen_by: SeenBy, image_seen_by: SeenBy)
 
 fn images(tick: u32, images: &[(u32, u32)]) -> SideFacts {
     SideFacts {
-        tick,
+        tick: Tick::new(tick),
         images: images
             .iter()
             .map(|&(image, hero)| (entity(image), entity(hero)))
@@ -3971,7 +3715,7 @@ fn side_facts_hold_for_one_snapshot_only() {
         projector
             .project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH))
             .tick,
-        100
+        Tick::new(100)
     );
     let next = projector.project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH));
     assert_eq!(axe_owners(&next), [SlotId(2), SlotId(2), SlotId(3)]);
@@ -4043,13 +3787,12 @@ fn a_seen_image_of_a_seen_hero_hides_that_hero_seat_unit_as_the_live_side_does()
 /// A Dire Largo seen by Radiant, in Amphibian Rhapsody: its own side's bar shows the songs.
 fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
     let row = |id| AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id,
         level: Some(3),
         max_level: 4,
-        cooldown_left: 9,
+        cooldown_left: Ticks::new(9),
         mana_cost: Some(50),
         range: Some(600),
         aim: Aim::Unit,
@@ -4057,8 +3800,7 @@ fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
         on: false,
         learnable: Some(false),
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: None,
+        charge_restore_left: Ticks::new(0),
     };
     let mut largo = test_hero(entity(1), Team::Dire, SlotId(1), HeroId::LARGO, seen_by);
     largo.effects.clear();
@@ -4078,7 +3820,7 @@ fn largo_in_rhapsody(tick: u32, seen_by: SeenBy) -> WorldView {
     pudge.effects.clear();
     pudge.abilities = largo.abilities.clone();
     WorldView {
-        tick,
+        tick: Tick::new(tick),
         units: vec![pudge, largo],
         players: vec![
             test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, entity(0)),
@@ -4099,7 +3841,7 @@ fn base_bar() -> Vec<AbilityId> {
 
 fn bars(tick: u32, unit: u32, bar: Vec<AbilityId>) -> SideFacts {
     SideFacts {
-        tick,
+        tick: Tick::new(tick),
         images: Vec::new(),
         enemy_bars: vec![(entity(unit), bar)],
     }
@@ -4142,7 +3884,7 @@ fn side_facts_give_the_enemy_the_bar_it_is_told_in_place_of_the_songs_it_is_not(
                 ability.range,
                 ability.cooldown_left
             ),
-            (None, None, None, 0),
+            (None, None, None, Ticks::ZERO),
             "{:?} stays redacted for the other side",
             ability.id
         );
@@ -4186,17 +3928,21 @@ fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into
     );
     assert_eq!(
         projector.project_record(&ReplayRecord::Leave {
-            tick: 100,
+            tick: Tick::new(100),
             slot: SlotId(1)
         }),
         None
     );
-    let Some(ServerMsg::Snapshot { view }) =
-        projector.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot { view: raw }))
+    let Some(ServerMsg::Tick(side)) =
+        projector.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tick: raw.tick,
+            view: raw,
+            events: Vec::new(),
+        })))
     else {
-        panic!("a snapshot record projects to a snapshot");
+        panic!("a spectate record projects to a team tick");
     };
-    assert_eq!(axe_owners(&view), [SlotId(2), SlotId(3), SlotId(3)]);
+    assert_eq!(axe_owners(&side.view), [SlotId(2), SlotId(3), SlotId(3)]);
 }
 
 fn flat_match_info() -> MatchInfo {
@@ -4259,14 +4005,8 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
     let mut continuous = SideProjector::new(Side::Radiant, &info, key).expect("projector");
     let mut split = SideProjector::new(Side::Radiant, &info, key).expect("projector");
 
-    let rad_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let dire_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let rad_id = EntityId::new(1, 1);
+    let dire_id = EntityId::new(2, 1);
     let mut rad = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::AXE, SEEN_BY_BOTH);
     rad.pos = Vec2::from_ints(1200, 1200);
     rad.vision_radius = Some(Fixed::from_int(800));
@@ -4277,7 +4017,7 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
     let rec1 = SpectatorRecord {
         tick: Tick::new(1),
         view: WorldView {
-            tick: 1,
+            tick: Tick::new(1),
             units: vec![rad.clone(), dire.clone()],
             players: vec![
                 test_player(SlotId(0), Team::Radiant, HeroId::AXE, rad_id),
@@ -4287,7 +4027,7 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 1,
+            tick: Tick::new(1),
             ..Default::default()
         },
         events: Vec::new(),
@@ -4315,7 +4055,7 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
     let rec2 = SpectatorRecord {
         tick: Tick::new(2),
         view: WorldView {
-            tick: 2,
+            tick: Tick::new(2),
             units: vec![rad, dire],
             players: vec![
                 test_player(SlotId(0), Team::Radiant, HeroId::AXE, rad_id),
@@ -4325,7 +4065,7 @@ fn side_projector_new_resume_state_matches_continuous_stream() {
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 2,
+            tick: Tick::new(2),
             ..Default::default()
         },
         events: vec![EventKind::LevelUp {
@@ -4355,10 +4095,7 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
     let mut internal = SideProjector::new(Side::Radiant, &info, key).expect("internal");
     let mut precomputed = SideProjector::new(Side::Radiant, &info, key).expect("precomputed");
 
-    let rad_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
+    let rad_id = EntityId::new(1, 1);
     let mut rad = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::AXE, SEEN_BY_BOTH);
     rad.pos = Vec2::from_ints(1200, 1200);
     rad.vision_radius = Some(Fixed::from_int(800));
@@ -4366,14 +4103,14 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
     let rec = SpectatorRecord {
         tick: Tick::new(10),
         view: WorldView {
-            tick: 10,
+            tick: Tick::new(10),
             units: vec![rad],
             players: vec![test_player(SlotId(0), Team::Radiant, HeroId::AXE, rad_id)],
             felled_trees: vec![0, 1],
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 10,
+            tick: Tick::new(10),
             ..Default::default()
         },
         events: vec![
@@ -4418,10 +4155,7 @@ fn side_projector_project_into_precomputed_sight_matches_internal_sight() {
 fn full_record_strips_settled_audiences_orders_and_side_facts() {
     use dotaoss_proto::{Order, OrderSettlement, SceneAudience, SlotOrder, Target};
 
-    let unit_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
+    let unit_id = EntityId::new(1, 1);
     let audience = SceneAudience {
         event: SEEN_BY_BOTH,
         source: SEEN_BY_BOTH,
@@ -4429,29 +4163,38 @@ fn full_record_strips_settled_audiences_orders_and_side_facts() {
         point: SEEN_BY_BOTH,
         level: SEEN_BY_BOTH,
     };
+    let mut seated = test_player(SlotId(0), Team::Radiant, HeroId::AXE, unit_id);
+    seated.neutral_offer = Some(NeutralOfferView {
+        madstone: 6,
+        madstone_cap: Some(10),
+        crafted_tier: 0,
+        recrafts: 0,
+        offer_tier: Some(1),
+        craft_cost: Some(6),
+        artifacts: vec![ItemId::GRISGRIS],
+        enchantments: Vec::new(),
+    });
     let rec = SpectatorRecord {
         tick: Tick::new(5),
         view: WorldView {
-            tick: 5,
+            tick: Tick::new(5),
+            players: vec![seated],
             order_delays: vec![OrderDelayView {
                 slot: SlotId(0),
-                ticks: 3,
+                ticks: Ticks::new(3),
                 settled: Some(OrderSettlement {
                     connection: Some(dotaoss_proto::PlayerId(7)),
                     sequence: 12,
-                    seen: Some(4),
-                    tick: 5,
+                    seen: Some(Tick::new(4)),
+                    tick: Tick::new(5),
                 }),
             }],
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 5,
+            tick: Tick::new(5),
             images: vec![(
-                EntityId {
-                    idx: 9,
-                    generation: 1,
-                },
+                EntityId::new(9, 1),
                 unit_id,
             )],
             enemy_bars: vec![(unit_id, vec![AbilityId::BERSERKERS_CALL])],
@@ -4486,6 +4229,10 @@ fn full_record_strips_settled_audiences_orders_and_side_facts() {
     let full = full_record(&rec);
     assert_eq!(full.tick, Tick::new(5));
     assert_eq!(full.view.order_delays[0].settled, None);
+    assert_eq!(
+        full.view.players[0].neutral_offer, None,
+        "open-spectator FullRecord must strip private neutral_offer"
+    );
     for ev in &full.events {
         match ev {
             EventKind::AbilityCast { audience, .. } => assert_eq!(*audience, None),
@@ -4503,18 +4250,12 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
     let key = ProjectionKey::from_seed(123);
     let mut proj = SideProjector::new(Side::Radiant, &info, key).expect("projector");
 
-    let rad_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let hidden_dire = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    let rad_id = EntityId::new(1, 1);
+    let hidden_dire = EntityId::new(2, 1);
     let rec = SpectatorRecord {
         tick: Tick::new(1),
         view: WorldView {
-            tick: 1,
+            tick: Tick::new(1),
             units: vec![
                 test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::AXE, SEEN_BY_BOTH),
                 test_hero(
@@ -4532,7 +4273,7 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 1,
+            tick: Tick::new(1),
             ..Default::default()
         },
         events: Vec::new(),
@@ -4585,18 +4326,9 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
 fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical() {
     let info = flat_match_info();
     let key = ProjectionKey::from_seed(555);
-    let rad_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let dire_a = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let dire_b = EntityId {
-        idx: 50,
-        generation: 7,
-    };
+    let rad_id = EntityId::new(1, 1);
+    let dire_a = EntityId::new(2, 1);
+    let dire_b = EntityId::new(50, 7);
     let make_record =
         |enemy_id: EntityId, pos: Vec2, hp: i32, level: u8, items: Vec<Option<ItemView>>| {
             let mut rad = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::AXE, SEEN_BY_BOTH);
@@ -4613,7 +4345,7 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
             SpectatorRecord {
                 tick: Tick::new(2),
                 view: WorldView {
-                    tick: 2,
+                    tick: Tick::new(2),
                     units: vec![rad, dire],
                     players: vec![
                         test_player(SlotId(0), Team::Radiant, HeroId::AXE, rad_id),
@@ -4622,7 +4354,7 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
                     ..Default::default()
                 },
                 side_facts: SideFacts {
-                    tick: 2,
+                    tick: Tick::new(2),
                     ..Default::default()
                 },
                 events: Vec::new(),
@@ -4637,11 +4369,10 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
         123,
         15,
         vec![Some(ItemView {
-            alternate_action: None,
             id: ItemId::BLINK_DAGGER,
             charges: None,
-            cooldown_left: 5,
-            mute_left: 0,
+            cooldown_left: Ticks::new(5),
+            mute_left: Ticks::new(0),
             mode: None,
             mana_cost: 0,
             range: 1200,
@@ -4681,14 +4412,8 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
     let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
     let key = ProjectionKey::from_bytes([0x5Au8; 32]);
 
-    let rad_id = EntityId {
-        idx: 10,
-        generation: 1,
-    };
-    let dire_id = EntityId {
-        idx: 11,
-        generation: 1,
-    };
+    let rad_id = EntityId::new(10, 1);
+    let dire_id = EntityId::new(11, 1);
     let rad_pos = Vec2::from_ints(2000, 2000);
     let bottle_pos = Vec2::from_ints(7000, 7000);
     let dire_pos = Vec2::from_ints(7050, 7000);
@@ -4702,7 +4427,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
 
     let make_view = |tick: u32, extra_zone: bool| {
         let mut view = WorldView {
-            tick,
+            tick: Tick::new(tick),
             viewer: None,
             units: vec![rad_unit.clone(), dire_unit.clone()],
             players: vec![
@@ -4718,8 +4443,8 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
                 team: Team::Dire,
                 center: dire_pos,
                 radius: 200,
-                remaining_ticks: 30,
-                formation_ticks: 30,
+                remaining_ticks: Ticks::new(30),
+                formation_ticks: Ticks::new(30),
             });
         }
         view
@@ -4730,7 +4455,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         tick: Tick::new(1),
         view: make_view(1, false),
         side_facts: SideFacts {
-            tick: 1,
+            tick: Tick::new(1),
             ..Default::default()
         },
         events: vec![EventKind::ItemUsed {
@@ -4747,7 +4472,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         tick: Tick::new(2),
         view: make_view(2, true),
         side_facts: SideFacts {
-            tick: 2,
+            tick: Tick::new(2),
             ..Default::default()
         },
         events: vec![EventKind::AbilityCast {
@@ -4807,7 +4532,7 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
         tick: Tick::new(3),
         view: make_view(3, true),
         side_facts: SideFacts {
-            tick: 3,
+            tick: Tick::new(3),
             ..Default::default()
         },
         events: Vec::new(),
@@ -4827,18 +4552,9 @@ fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
 fn fatal_tick_damage_and_attack_on_visible_enemy_are_preserved_while_fogged_stay_hidden() {
     let info = flat_match_info();
     let key = ProjectionKey::from_bytes([0x3Cu8; 32]);
-    let rad_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let seen_dire_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let fog_dire_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let rad_id = EntityId::new(1, 1);
+    let seen_dire_id = EntityId::new(2, 1);
+    let fog_dire_id = EntityId::new(3, 1);
     let rad_unit = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::LINA, SEEN_BY_BOTH);
     let seen_dire = test_hero(
         seen_dire_id,
@@ -4863,13 +4579,13 @@ fn fatal_tick_damage_and_attack_on_visible_enemy_are_preserved_while_fogged_stay
     let rec1 = SpectatorRecord {
         tick: Tick::new(1),
         view: WorldView {
-            tick: 1,
+            tick: Tick::new(1),
             units: vec![rad_unit.clone(), seen_dire, fog_dire],
             players: players.clone(),
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 1,
+            tick: Tick::new(1),
             ..Default::default()
         },
         events: Vec::new(),
@@ -4881,13 +4597,13 @@ fn fatal_tick_damage_and_attack_on_visible_enemy_are_preserved_while_fogged_stay
     let rec2 = SpectatorRecord {
         tick: Tick::new(2),
         view: WorldView {
-            tick: 2,
+            tick: Tick::new(2),
             units: vec![rad_unit],
             players,
             ..Default::default()
         },
         side_facts: SideFacts {
-            tick: 2,
+            tick: Tick::new(2),
             ..Default::default()
         },
         events: vec![

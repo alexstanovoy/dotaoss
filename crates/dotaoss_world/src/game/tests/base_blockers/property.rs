@@ -110,7 +110,7 @@ fn random_orders(
                     max_hp: 40000,
                     ..dotaoss_proto::ModifierSpec::NOMINAL
                 },
-                ticks: 600,
+                ticks: dotaoss_proto::Ticks::new(600),
             },
         },
     );

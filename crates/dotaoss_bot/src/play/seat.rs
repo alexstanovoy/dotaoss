@@ -8,7 +8,7 @@ use dotaoss_client::{
     IngestError, Ingested, IssueError, IssuedOrder, Observer, Seat, Seated, SessionError,
     SessionOptions, SubmitError, Transport,
 };
-use dotaoss_proto::{ClientMsg, ServerMsg, SlotId, Team};
+use dotaoss_proto::{ClientMsg, MatchAction, ServerMsg, SlotId, Team};
 
 use crate::BotSession;
 
@@ -181,25 +181,27 @@ impl TurnStream {
                 record(&msg)?;
             }
             match self.seat.ingest(msg, observer)? {
-                Ingested::TickComplete { .. } => return Ok(None),
+                Ingested::Tick { .. } => return Ok(None),
+                Ingested::Paused {
+                    pause: Some(state), ..
+                } if pause == PauseResponse::Resume
+                    && state.paused_by.is_some()
+                    && state.unpause_lock.is_zero()
+                    && state.resume_countdown.is_zero() =>
+                {
+                    transport.send(&ClientMsg::Match(MatchAction::Unpause))?;
+                }
                 Ingested::Rejected { .. } => self.rejections = self.rejections.saturating_add(1),
                 Ingested::Resumed { resend } => {
                     for order in resend {
                         transport.send(&order.message())?;
                     }
                 }
-                Ingested::Passed(message) => match *message {
-                    ServerMsg::Ping => transport.send(&ClientMsg::Pong)?,
-                    ServerMsg::PauseChanged { pause: state, .. }
-                        if pause == PauseResponse::Resume
-                            && state.paused_by.is_some()
-                            && state.unpause_locked_ticks == 0
-                            && state.resume_countdown_ticks == 0 =>
-                    {
-                        transport.send(&ClientMsg::Unpause)?
+                Ingested::Passed(message) => {
+                    if matches!(*message, ServerMsg::Ping) {
+                        transport.send(&ClientMsg::Pong)?;
                     }
-                    _ => {}
-                },
+                }
                 Ingested::Aborted { reason, .. } => return Err(PlayError::Aborted(reason)),
                 Ingested::Over { winner, .. } => {
                     let Some(session) = self.seat.session() else {
@@ -216,7 +218,7 @@ impl TurnStream {
                         slot,
                         team: session.team(),
                         winner,
-                        ticks: session.current().map_or(0, |view| view.tick),
+                        ticks: session.current().map_or(0, |view| view.tick.index()),
                         rejections: self.rejections,
                         unsent_while_dead: self.unsent,
                     }));
@@ -359,8 +361,8 @@ mod tests {
     use std::collections::VecDeque;
 
     use dotaoss_proto::{
-        ClientMsg, HeroId, MapId, MatchInfo, MatchStats, ObjectiveSet, PauseView, Pick, PlayerId,
-        RuneSet, ServerMsg, SlotId, Team, TickMode, Vec2,
+        ClientMsg, MatchAction, MatchStats, PauseView, PlayerId, ServerMsg, SlotId, Team, Tick,
+        TickMode, Ticks, Vec2,
     };
 
     use super::*;
@@ -381,71 +383,44 @@ mod tests {
         }
     }
 
-    fn match_info() -> MatchInfo {
-        MatchInfo {
-            match_id: 1,
-            map: MapId(0),
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 128,
-            terrain_rle: vec![(16384, 0x80)],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: vec![Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
-            neutral_items: false,
-            cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.items(),
-            rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 0,
-                shop_range: 0,
-                objectives: ObjectiveSet::NONE,
-                runes: RuneSet::NONE,
-                universal_shop: false,
-                ..dotaoss_core::rules_for(MapId(0), dotaoss_proto::RulePreset::SoloMid)
-            },
-        }
-    }
-
     #[test]
     fn play_automatically_sends_unpause_when_paused_without_lock_or_countdown() {
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::UnitKind;
+
+        let info = test_match_info();
+        let hero_id = info.picks[0].hero;
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.owner = Some(SlotId(0));
+        let base = view_at(0, vec![hero]);
+        let with_pause = |pause: PauseView| {
+            let mut view = base.clone();
+            view.pause = Some(pause);
+            ServerMsg::Tick(side_record(view))
+        };
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info: match_info() },
-                ServerMsg::PauseChanged {
-                    tick: 0,
-                    pause: PauseView {
-                        paused_by: Some(SlotId(0)),
-                        resume_countdown_ticks: 0,
-                        unpause_locked_ticks: 900,
-                    },
-                },
-                ServerMsg::PauseChanged {
-                    tick: 0,
-                    pause: PauseView {
-                        paused_by: Some(SlotId(0)),
-                        resume_countdown_ticks: 0,
-                        unpause_locked_ticks: 0,
-                    },
-                },
-                ServerMsg::PauseChanged {
-                    tick: 0,
-                    pause: PauseView {
-                        paused_by: Some(SlotId(0)),
-                        resume_countdown_ticks: 90,
-                        unpause_locked_ticks: 0,
-                    },
-                },
+                ServerMsg::MatchStart { info },
+                ServerMsg::Tick(side_record(base.clone())),
+                with_pause(PauseView {
+                    paused_by: Some(SlotId(0)),
+                    resume_countdown: Ticks::ZERO,
+                    unpause_lock: Ticks::new(900),
+                }),
+                with_pause(PauseView {
+                    paused_by: Some(SlotId(0)),
+                    resume_countdown: Ticks::ZERO,
+                    unpause_lock: Ticks::ZERO,
+                }),
+                with_pause(PauseView {
+                    paused_by: Some(SlotId(0)),
+                    resume_countdown: Ticks::new(90),
+                    unpause_lock: Ticks::ZERO,
+                }),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
-                        duration: 0,
+                        duration: Ticks::ZERO,
                         leaves: Vec::new(),
                         slots: Vec::new(),
                     },
@@ -458,7 +433,7 @@ mod tests {
             slot: SlotId(0),
             tick_rate: 30,
             mode: TickMode::Lockstep,
-            hero: Some(HeroId::SHADOW_FIEND),
+            hero: Some(hero_id),
             rejoin: None,
         };
         let outcome =
@@ -466,14 +441,17 @@ mod tests {
         assert_eq!(outcome.winner, Team::Radiant);
         assert_eq!(
             transport.outbound,
-            vec![ClientMsg::Unpause],
+            vec![
+                ClientMsg::Ack { tick: Tick::ZERO },
+                ClientMsg::Match(MatchAction::Unpause),
+            ],
             "play must send Unpause once when unlocked and no countdown is active"
         );
     }
 
     #[test]
     fn play_survives_locally_refused_order_and_continues_to_match_over() {
-        use crate::session::tests::{test_match_info, unit_row, view_at};
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
         use dotaoss_proto::{ItemSlot, Order, Target, UnitKind};
 
         let mut hero = unit_row(1, UnitKind::Hero, 600);
@@ -487,15 +465,11 @@ mod tests {
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
                 ServerMsg::MatchStart { info },
-                ServerMsg::Snapshot { view },
-                ServerMsg::Events {
-                    tick: 1,
-                    events: Vec::new(),
-                },
+                ServerMsg::Tick(side_record(view)),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
-                        duration: 1,
+                        duration: Ticks::new(1),
                         leaves: Vec::new(),
                         slots: Vec::new(),
                     },
@@ -533,13 +507,13 @@ mod tests {
         );
         assert!(matches!(
             transport.outbound.last(),
-            Some(ClientMsg::Ack { tick: 1 })
+            Some(ClientMsg::Ack { tick }) if *tick == Tick::new(1)
         ));
     }
 
     #[test]
     fn play_stops_turn_on_too_many_pending_and_maps_issue_errors_to_session() {
-        use crate::session::tests::{test_match_info, unit_row, view_at};
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
         use dotaoss_proto::{Fixed, Order, Target, UnitKind};
 
         let mut hero = unit_row(1, UnitKind::Hero, 600);
@@ -553,15 +527,11 @@ mod tests {
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
                 ServerMsg::MatchStart { info },
-                ServerMsg::Snapshot { view },
-                ServerMsg::Events {
-                    tick: 1,
-                    events: Vec::new(),
-                },
+                ServerMsg::Tick(side_record(view)),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
-                        duration: 1,
+                        duration: Ticks::new(1),
                         leaves: Vec::new(),
                         slots: Vec::new(),
                     },

@@ -99,7 +99,7 @@ pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Erro
             .find(|(_, ability)| {
                 ability.id == id
                     && ability.level.is_some_and(|level| level > 0)
-                    && ability.cooldown_left == 0
+                    && ability.cooldown_left.is_zero()
                     && ability.mana_cost.unwrap_or(i32::MAX).max(0) <= courier.mana
             })
             .and_then(|(slot, _)| u8::try_from(slot).ok())

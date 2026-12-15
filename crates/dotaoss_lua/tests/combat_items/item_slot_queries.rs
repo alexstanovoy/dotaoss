@@ -114,7 +114,7 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
         );
         assert_slot_marker(&lua.think(&sessions[index]).expect("sold view"), 9);
         let mut view = sessions[index].current().expect("view").clone();
-        view.tick += 481;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
         let body = sessions[index].own_hero().expect("body");
         let own = body.id;
         let kit = Kit {
@@ -124,8 +124,6 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
-            max_hp: 0,
-            max_mana: 0,
             recap: None,
         };
         let player = view
@@ -134,7 +132,7 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             .find(|player| player.slot == slot)
             .expect("player");
         player.kit = Some(kit);
-        player.respawn_left = 600;
+        player.respawn_left = dotaoss_proto::Ticks::new(600);
         view.units.retain(|unit| unit.id != own);
         view.aggro.clear();
         support::ingest_tick(&mut sessions[index], view, Vec::new());
@@ -209,7 +207,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
     );
     assert_slot_marker(&lua.think(&sessions[0]).expect("hidden purchase"), 2);
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 481;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     support::ingest_tick(&mut sessions[0], view, Vec::new());
     assert!(sessions[0].entity(enemy).is_none());
     assert_slot_marker(&lua.think(&sessions[0]).expect("expired enemy"), 3);
@@ -223,7 +221,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
     let artifact = dotaoss_core::item_by_key("item_kobold_cup").unwrap();
     let enchantment = dotaoss_core::item_by_key("item_enhancement_quickened").unwrap();
     let mut view = session.current().unwrap().clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     let player_id = view.player(slot).unwrap().unit.unwrap();
     view.units
         .iter_mut()
@@ -235,7 +233,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
             item: enchantment,
             level: 1,
         }),
-        cooldown_left: 0,
+        cooldown_left: dotaoss_proto::Ticks::ZERO,
         mana_cost: (slot != SlotId(2)).then_some(0),
         active: false,
     });
@@ -292,7 +290,7 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
     let enchantment = dotaoss_core::item_by_key("item_enhancement_quickened").unwrap();
     for slot in [enemy, ally] {
         let mut view = session.current().unwrap().clone();
-        view.tick += 1;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let player_id = view.player(slot).unwrap().unit.unwrap();
         view.units
             .iter_mut()
@@ -304,7 +302,7 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
                 item: enchantment,
                 level: 1,
             }),
-            cooldown_left: 0,
+            cooldown_left: dotaoss_proto::Ticks::ZERO,
             mana_cost: (slot != SlotId(2)).then_some(0),
             active: false,
         });

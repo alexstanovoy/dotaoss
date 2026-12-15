@@ -231,7 +231,8 @@ fn migrating_boss_on_open_ground() -> (World, crate::game::Entity, crate::game::
         HeroId::PUDGE,
     );
     world.set_order(hero, UnitOrder::Stand);
-    world.clock_shift.game = world.schedule().horn + 15 * 60 * rules::TICKS_PER_SECOND;
+    world.clock_shift.game =
+        dotaoss_proto::Ticks::new(world.schedule().horn + 15 * 60 * rules::TICKS_PER_SECOND);
     world.settle();
     (world, boss, hero)
 }
@@ -495,7 +496,9 @@ fn migration_begins_with_its_full_controller_when_the_boss_modifier_store_is_ful
         world.modifiers.get(boss).expect("full").0.len(),
         rules::MAX_MODIFIERS_PER_UNIT
     );
-    world.clock_shift.game = world.schedule().horn + 15 * 60 * rules::TICKS_PER_SECOND - world.tick;
+    world.clock_shift.game = dotaoss_proto::Ticks::new(
+        world.schedule().horn + 15 * 60 * rules::TICKS_PER_SECOND - world.tick,
+    );
     world.step();
     assert!(world.migrating(boss));
     assert_eq!(

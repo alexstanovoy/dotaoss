@@ -28,12 +28,13 @@ use dotaoss_proto::limits::{
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbortReason, Attribute, Attributes, BackpackView, BuybackView,
-    CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, GlyphView, HeroId, Inflictor,
-    ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
-    NeutralCraftingView, NeutralEnchantmentView, NeutralId, ObjectiveKind, Order, PauseView, Pick,
-    PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind, RuneView, SeenBy,
-    ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView,
-    TalentSlot, Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
+    CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, FullRecord, GameSpan, GlyphView,
+    HeroId, Inflictor, ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave,
+    MatchStats, NeutralEnchantmentView, NeutralId, NeutralOfferView, ObjectiveKind, Order,
+    PauseView, Pick, PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind,
+    RuneView, ScanView, SeenBy, ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats,
+    StatusFlags, StockView, TalentSlot, Talents, Team, TeleportView, Tick, Ticks, TreeKind,
+    UnitKind, UnitView, Vec2, WorldView,
 };
 use dotaoss_proto::{
     Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker,
@@ -2009,8 +2010,8 @@ struct Converter {
     // The units of the latest samples by NPC name, so a combat log line finds the very bear, clone,
     // illusion or ward it names instead of its owner's hero.
     combat_units: CombatUnits,
-    // Remember last known neutral crafting view & craft counts per slot (7.42a Madstone/offers).
-    prev_neutral_crafting: FxHashMap<SlotId, NeutralCraftingView>,
+    // Remember last known neutral crafting offer & craft counts per slot (7.42a Madstone/offers).
+    prev_neutral_crafting: FxHashMap<SlotId, NeutralOfferView>,
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
     // Remember last known level per hero to emit LevelUp events if combat log omits one.
     prev_hero_level: FxHashMap<SlotId, u8>,
@@ -2046,9 +2047,10 @@ struct Converter {
     prev_lotuses_taken: FxHashMap<SlotId, u32>,
     prev_capturable_team: FxHashMap<EntityId, Team>,
     mega_creeps_emitted: [bool; 2],
-    // Track pause state (`Some(tick)` while paused) so `ServerMsg::PauseChanged` is emitted on
-    // both pause entry and pause exit (matching `dotaoss_server`'s pause protocol).
+    // Track pause state (`Some(tick)` while paused) so same-tick `ServerMsg::Spectate` pause
+    // updates are emitted on pause entry and exit (matching `dotaoss_server`'s pause protocol).
     paused_at_tick: Option<u32>,
+    last_written_view: Option<WorldView>,
     pending_pause_by: Option<SlotId>,
     active_pause_by: Option<SlotId>,
     pause_economy: Vec<CombatLogEntry<'static>>,
@@ -2068,10 +2070,8 @@ struct Converter {
     sight_cache: SightCache,
     // Remember previously felled trees for TreeFelled / TreeGrew diff events.
     prev_felled_trees: Vec<u32>,
-    // Track per-side Scan state for on-transition `EventKind::Scan`.
-    scan_touched: [bool; 2],
+    // Track per-side Scan state for `WorldView::scans`.
     prev_scan_charges: [Option<u8>; 2],
-    prev_scan_next_in: [Option<u32>; 2],
     last_scan_clock: Option<u32>,
     active_radars: [Vec<ActiveRadar>; 2],
     // Track Roshan lair state for LairView.
@@ -2181,6 +2181,7 @@ impl Converter {
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
             paused_at_tick: None,
+            last_written_view: None,
             pending_pause_by: None,
             active_pause_by: None,
             pause_economy: Vec::new(),
@@ -2198,9 +2199,7 @@ impl Converter {
             hook_tethers: MeatHookTetherTracker::default(),
             sight_cache: SightCache::new(),
             prev_felled_trees: Vec::new(),
-            scan_touched: [false; 2],
             prev_scan_charges: [None; 2],
-            prev_scan_next_in: [None; 2],
             last_scan_clock: None,
             active_radars: [Vec::new(), Vec::new()],
             roshan_falls: 0,
@@ -2242,20 +2241,14 @@ impl Converter {
     fn entity_id(&mut self, entity: &Entity) -> EntityId {
         let idx = entity.index() as usize;
         if idx >= self.slot_serial.len() {
-            return EntityId {
-                idx: entity.index(),
-                generation: entity.serial().max(1),
-            };
+            return EntityId::new(entity.index(), entity.serial().max(1));
         }
         let serial = entity.serial();
         if self.slot_serial[idx] != Some(serial) {
             self.slot_serial[idx] = Some(serial);
             self.slot_generation[idx] = self.slot_generation[idx].saturating_add(1).max(1);
         }
-        EntityId {
-            idx: entity.index(),
-            generation: self.slot_generation[idx],
-        }
+        EntityId::new(entity.index(), self.slot_generation[idx])
     }
 
     fn planted_tree_id(&mut self, handle: Handle) -> u32 {
@@ -2277,10 +2270,7 @@ impl Converter {
         if generation == 0 || self.slot_serial.get(idx).copied().flatten().is_none() {
             return None;
         }
-        Some(EntityId {
-            idx: ent_idx,
-            generation,
-        })
+        Some(EntityId::new(ent_idx, generation))
     }
 
     fn note_illusion_birth(&mut self, handle: Handle, created_at: u32) -> bool {
@@ -2679,10 +2669,7 @@ impl Converter {
             if generation == 0 || slot_serial.get(idx).copied().flatten().is_none() {
                 return None;
             }
-            Some(EntityId {
-                idx: ent_idx,
-                generation,
-            })
+            Some(EntityId::new(ent_idx, generation))
         };
         let ability_key_of_entity = |ent_idx: u32| -> Option<&str> {
             let ent = entities.get(ent_idx)?;
@@ -3033,7 +3020,9 @@ impl Converter {
         }
 
         let pregame_ticks =
-            dotaoss_core::default_rules(dotaoss_core::map_of(dotaoss_core::DOTA_ID)).pregame_ticks;
+            dotaoss_core::default_rules(dotaoss_core::map_of(dotaoss_core::DOTA_ID))
+                .pregame_ticks
+                .count();
         let horn_time = resolve_horn_time(
             game_start_time,
             state_transition_time,
@@ -3063,8 +3052,8 @@ impl Converter {
                     tick,
                     PauseView {
                         paused_by: pauser,
-                        resume_countdown_ticks: 0,
-                        unpause_locked_ticks: 0,
+                        resume_countdown: Ticks::ZERO,
+                        unpause_lock: Ticks::ZERO,
                     },
                     writer,
                 );
@@ -3085,8 +3074,8 @@ impl Converter {
                 pause_tick,
                 PauseView {
                     paused_by: pauser,
-                    resume_countdown_ticks: dotaoss_proto::PAUSE_RESUME_TICKS,
-                    unpause_locked_ticks: 0,
+                    resume_countdown: Ticks::new(u32::from(dotaoss_proto::PAUSE_RESUME_TICKS)),
+                    unpause_lock: Ticks::ZERO,
                 },
                 writer,
             );
@@ -3141,7 +3130,7 @@ impl Converter {
             tables,
             gr_ent,
         );
-        view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
+        view.scans = self.step_scans(effective_tick, gr_ent, &view);
         let tick_orders = self.orders.drain_tick();
         self.recent_cast_points
             .observe_orders(dotaoss_tick, &view, &tick_orders);
@@ -3390,12 +3379,12 @@ impl Converter {
     ) {
         self.recaps.attach_to_players(view);
         let still_alive = |id: EntityId| {
-            let index = id.idx as usize;
-            let Some(entity) = entities.get(id.idx) else {
+            let index = id.index() as usize;
+            let Some(entity) = entities.get(id.index()) else {
                 return false;
             };
             if self.slot_serial.get(index).copied().flatten() != Some(entity.serial())
-                || self.slot_generation.get(index).copied() != Some(id.generation)
+                || self.slot_generation.get(index).copied() != Some(id.generation())
             {
                 return false;
             }
@@ -3660,9 +3649,9 @@ impl Converter {
             .target_team
             .and_then(|value| team_from_dota(value as i32));
         let dead_now = |unit: EntityId, team: Team, hero: bool| {
-            let serial = self.slot_serial.get(unit.idx as usize).copied().flatten()?;
+            let serial = self.slot_serial.get(unit.index() as usize).copied().flatten()?;
             let body = entities
-                .by_handle(Handle::new(unit.idx, serial))
+                .by_handle(Handle::new(unit.index(), serial))
                 .filter(|e| e.is_active())?;
             let layout = self.layouts.get(&body.class_id())?;
             let kind_matches = !hero || matches!(layout.kind, ClassKind::Hero(_));
@@ -3723,10 +3712,25 @@ impl Converter {
 
     fn emit_pause_changed(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
         if self.match_started {
-            writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged { tick, pause }));
+            self.write_pause(tick, pause, writer);
         } else {
             self.pregame_buffer.push(PregameItem::Pause { tick, pause });
         }
+    }
+
+    fn write_pause(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
+        let Some(mut view) = self.last_written_view.clone() else {
+            return;
+        };
+        let tick = Tick::new(tick);
+        view.tick = tick;
+        view.pause = Some(pause);
+        view.skipped_ticks.clear();
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+            tick,
+            view,
+            Vec::new(),
+        ))));
     }
 
     fn flush_match_start(&mut self, writer: &mut ReplayWriter) {
@@ -3783,9 +3787,7 @@ impl Converter {
         for item in buffered {
             match item {
                 PregameItem::Tick(tick) => self.write_tick(*tick, writer),
-                PregameItem::Pause { tick, pause } => {
-                    writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged { tick, pause }));
-                }
+                PregameItem::Pause { tick, pause } => self.write_pause(tick, pause, writer),
             }
         }
     }
@@ -3809,10 +3811,14 @@ impl Converter {
             .iter()
             .map(|step| step.events.len() as u64)
             .sum::<u64>();
+        let tick_val = Tick::new(tick);
         if !orders.is_empty() {
             self.stats.order_batches_emitted += 1;
             self.stats.orders_emitted += orders.len() as u64;
-            writer.record(&ReplayRecord::Orders { tick, orders });
+            writer.record(&ReplayRecord::Orders {
+                tick: tick_val,
+                orders,
+            });
         }
         #[cfg(feature = "viewer")]
         for (slot, (previous, current)) in self.recorded_cameras.iter_mut().zip(cameras).enumerate()
@@ -3822,7 +3828,7 @@ impl Converter {
             {
                 *previous = Some(view);
                 writer.record(&ReplayRecord::Camera {
-                    tick,
+                    tick: tick_val,
                     slot: SlotId(slot as u8),
                     view,
                 });
@@ -3835,17 +3841,23 @@ impl Converter {
             writer.record(&ReplayRecord::SideFacts(facts));
         }
         self.stats.snapshots_emitted += 1;
-        writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
+        self.stats.events_emitted += events.len() as u64;
+        let msg = ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(tick_val, view, events)));
+        writer.record(&msg);
+        if let ReplayRecord::Msg(ServerMsg::Spectate(record)) = msg {
+            self.last_written_view = Some(record.view);
+        }
         #[cfg(feature = "viewer")]
         self.highlights.snapshot(demo_tick, tick, writer);
-        self.stats.events_emitted += events.len() as u64;
-        writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick, events }));
         for line in heard {
             writer.record(&ReplayRecord::Heard(line));
         }
         for slot in leaves {
             self.stats.leaves_emitted += 1;
-            writer.record(&ReplayRecord::Leave { tick, slot });
+            writer.record(&ReplayRecord::Leave {
+                tick: tick_val,
+                slot,
+            });
         }
     }
 
@@ -3888,7 +3900,7 @@ impl Converter {
         };
         slots.sort_unstable_by_key(|s| s.slot);
         let match_stats = MatchStats {
-            duration,
+            duration: Ticks::new(duration),
             slots,
             leaves: self.leaves.clone(),
         };
@@ -3940,6 +3952,7 @@ impl Converter {
         self.prev_capturable_team.clear();
         self.mega_creeps_emitted = [false; 2];
         self.paused_at_tick = None;
+        self.last_written_view = None;
         self.pause_economy.clear();
         self.pause_boundary_events.clear();
         self.prev_felled_trees.clear();
@@ -3960,9 +3973,7 @@ impl Converter {
         self.projectiles = ProjectileTracker::new();
         self.orders.clear();
         self.bag_sale_marks.clear();
-        self.scan_touched = [false; 2];
         self.prev_scan_charges = [None; 2];
-        self.prev_scan_next_in = [None; 2];
         self.last_scan_clock = None;
         self.active_radars = [Vec::new(), Vec::new()];
         // Reset per-match accumulated conversion counters while keeping header/swap metadata.
@@ -4197,7 +4208,7 @@ impl Converter {
                     .then(|| paths.power_rune_forecast(data, entities))
                     .flatten(),
                 roshan
-                    .then(|| paths.roshan_forecast(data, now_secs, view.tick))
+                    .then(|| paths.roshan_forecast(data, now_secs, view.tick.index()))
                     .flatten(),
             )
         });
@@ -4211,11 +4222,11 @@ impl Converter {
             paths
                 .handle
                 .and_then(|handle| entities.by_handle(handle))
-                .and_then(|data| paths.roshan_forecast(data, now_secs, view.tick))
+                .and_then(|data| paths.roshan_forecast(data, now_secs, view.tick.index()))
         };
         view.predicted_power_rune = rune;
         if let Some(lair) = view.lairs.first_mut() {
-            lair.predicted_respawn_at = respawn;
+            lair.predicted_respawn_at = respawn.map(Tick::new);
         }
     }
 
@@ -4376,8 +4387,8 @@ impl Converter {
                     team: seat.team,
                     building,
                     destination: dest,
-                    ticks_left,
-                    ticks_total,
+                    ticks_left: Ticks::new(ticks_left),
+                    ticks_total: Ticks::new(ticks_total),
                 },
             );
         }
@@ -4572,13 +4583,7 @@ impl Converter {
         }
     }
 
-    fn step_scans(
-        &mut self,
-        clock: u32,
-        gr_ent: &Entity,
-        view: &WorldView,
-        events: &mut Vec<EventKind>,
-    ) -> Vec<SkippedTick> {
+    fn step_scans(&mut self, clock: u32, gr_ent: &Entity, view: &WorldView) -> Vec<ScanView> {
         let now_secs = crate::fields::tick_to_secs(clock);
         let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
         let scan_radius = rules::units(rules::SCAN_RADIUS);
@@ -4596,7 +4601,7 @@ impl Converter {
             })
         };
 
-        let (mut side_changed, updates) = self.advance_scans(clock, view.tick, enemy_hero_within);
+        self.advance_scans(clock, enemy_hero_within);
         for (side, radars) in self.active_radars.iter_mut().enumerate() {
             let team = SCAN_TEAMS[side];
             for radar in radars {
@@ -4653,7 +4658,6 @@ impl Converter {
             if !charge_available {
                 continue;
             }
-            self.scan_touched[side_idx] = true;
             let radars = &mut self.active_radars[side_idx];
             if radars.len() < MAX_SCAN_RADARS {
                 let found = enemy_hero_within(team, at);
@@ -4664,46 +4668,38 @@ impl Converter {
                     found,
                     last_sample: found,
                 });
-                side_changed[side_idx] = true;
             }
         }
 
-        // Emit `EventKind::Scan` ONLY on state transitions (new radar, radar found/expiry, charge
-        // count change, cooldown start/finish, or periodic refresh while a radar is active).
-        // `dotaoss_client::session::scan::ScanFacts` caches the latest event and advances
-        // recharge timers against the game clock automatically.
-        for (side_idx, changed) in side_changed.into_iter().enumerate() {
+        let mut out = Vec::with_capacity(SCAN_TEAMS.len());
+        for side_idx in 0..SCAN_TEAMS.len() {
             let charges = cur_charges[side_idx];
             let next_charge_in = cur_next_in[side_idx];
-            let charges_changed = self.prev_scan_charges[side_idx] != Some(charges);
-            let cd_transition =
-                self.prev_scan_next_in[side_idx].is_some() != next_charge_in.is_some();
-
             self.prev_scan_charges[side_idx] = Some(charges);
-            self.prev_scan_next_in[side_idx] = next_charge_in;
-
-            if !self.scan_touched[side_idx] || events.len() >= MAX_EVENTS_PER_BATCH {
-                continue;
-            }
-            if changed || charges_changed || cd_transition {
-                events.push(self.scan_event(side_idx, charges, next_charge_in));
-            }
+            let mut radars: Vec<RadarView> = self.active_radars[side_idx]
+                .iter()
+                .map(|radar| RadarView {
+                    at: radar.at,
+                    ticks_left: Ticks::new(radar.ticks_left),
+                    found: radar.found,
+                })
+                .collect();
+            radars.sort_by_key(|radar| radar.ticks_left);
+            out.push(ScanView {
+                team: SCAN_TEAMS[side_idx],
+                charges,
+                next_charge_in: next_charge_in.map(Ticks::new),
+                radars,
+            });
         }
-        updates
+        out
     }
 
-    fn advance_scans(
-        &mut self,
-        clock: u32,
-        replay_tick: u32,
-        sees_enemy: impl Fn(Team, Vec2) -> bool,
-    ) -> ([bool; 2], Vec<SkippedTick>) {
+    fn advance_scans(&mut self, clock: u32, sees_enemy: impl Fn(Team, Vec2) -> bool) -> [bool; 2] {
         let previous_clock = self.last_scan_clock.unwrap_or(clock);
         self.last_scan_clock = Some(clock.max(previous_clock));
-        let elapsed = clock.saturating_sub(previous_clock);
-        let mut remaining = elapsed;
+        let mut remaining = clock.saturating_sub(previous_clock);
         let mut changed_now = [false; 2];
-        let mut updates = Vec::new();
 
         while remaining > 0 {
             let Some(until_boundary) = self
@@ -4740,45 +4736,13 @@ impl Converter {
                     true
                 });
             }
-            let tick = replay_tick.saturating_sub(remaining);
-            if remaining == 0 || self.last_emitted_tick.is_some_and(|last| tick <= last) {
+            if remaining == 0 {
                 for side in 0..SCAN_TEAMS.len() {
                     changed_now[side] |= changed[side];
                 }
-            } else {
-                let events: Vec<_> = (0..SCAN_TEAMS.len())
-                    .filter(|&side| changed[side])
-                    .map(|side| {
-                        self.scan_event(
-                            side,
-                            self.prev_scan_charges[side].unwrap_or(0),
-                            self.prev_scan_next_in[side]
-                                .map(|left| left.saturating_sub(elapsed - remaining)),
-                        )
-                    })
-                    .collect();
-                if !events.is_empty() {
-                    updates.push(SkippedTick { tick, events });
-                }
             }
         }
-        (changed_now, updates)
-    }
-
-    fn scan_event(&self, side: usize, charges: u8, next_charge_in: Option<u32>) -> EventKind {
-        EventKind::Scan {
-            team: SCAN_TEAMS[side],
-            charges,
-            next_charge_in,
-            radars: self.active_radars[side]
-                .iter()
-                .map(|radar| RadarView {
-                    at: radar.at,
-                    ticks_left: radar.ticks_left,
-                    found: radar.found,
-                })
-                .collect(),
-        }
+        changed_now
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5022,8 +4986,8 @@ impl Converter {
             };
             GlyphView {
                 team,
-                active_for,
-                ready_after: Some(ready_after),
+                active_for: Ticks::new(active_for),
+                ready_after: Some(Ticks::new(ready_after)),
                 charges: Some(charges),
             }
         };
@@ -5079,7 +5043,7 @@ impl Converter {
                     item,
                     left,
                     max,
-                    restock_left,
+                    restock_left: Ticks::new(restock_left),
                 },
             );
         }
@@ -5111,7 +5075,7 @@ impl Converter {
     }
 
     /// Reads Dota 7.42a `DataTeamPlayer_t` Madstone and Neutral Crafting choices from
-    /// `CDOTA_DataRadiant` / `CDOTA_DataDire`, emitting `EventKind::NeutralCrafting` on change
+    /// `CDOTA_DataRadiant` / `CDOTA_DataDire`, returning each seat's `NeutralOfferView`
     /// and synthesizing `Order::CraftNeutral` whenever `m_vecTimesCrafted[t]` increments.
     fn step_neutral_crafting(
         &mut self,
@@ -5120,11 +5084,11 @@ impl Converter {
         rad_ent: Option<&Entity>,
         dire_ent: Option<&Entity>,
         seat_current_neutral: &FxHashMap<SlotId, NeutralEquipmentView>,
-        events: &mut Vec<EventKind>,
-    ) {
+    ) -> FxHashMap<SlotId, NeutralOfferView> {
         let cat = catalogue();
         let game_secs = dotaoss_core::neutral_game_seconds(dotaoss_tick, schedule);
         let seats = self.active_seats.clone();
+        let mut offers = FxHashMap::default();
         for seat in seats {
             let (td_paths, td_ent) = match seat.team {
                 Team::Radiant => (&self.radiant_data, rad_ent),
@@ -5239,8 +5203,7 @@ impl Converter {
             // options of an offer only while it can craft one.
             let told_options =
                 dotaoss_core::neutral_offer_open(game_secs, madstone, crafted_tier, recrafts);
-            let view = NeutralCraftingView {
-                slot: seat.slot,
+            let view = NeutralOfferView {
                 madstone,
                 madstone_cap,
                 crafted_tier,
@@ -5262,11 +5225,12 @@ impl Converter {
             let prev_view = self.prev_neutral_crafting.get(&seat.slot);
             let meaningful =
                 madstone > 0 || crafted_tier > 0 || offer_tier.is_some() || prev_view.is_some();
-            if meaningful && prev_view != Some(&view) && events.len() < MAX_EVENTS_PER_BATCH {
+            if meaningful {
                 self.prev_neutral_crafting.insert(seat.slot, view.clone());
-                events.push(EventKind::NeutralCrafting(Box::new(view)));
+                offers.insert(seat.slot, view);
             }
         }
+        offers
     }
 }
 
@@ -5433,7 +5397,7 @@ fn advance_lotus_pools(
         let lotuses = pool_counts.get(&pool.id).copied().unwrap_or(0);
         pool.lotuses = lotuses;
         pool.next_in = (lotuses < dotaoss_core::POOL_MAX_LOTUSES)
-            .then(|| dotaoss_core::next_growth_in(dotaoss_tick, schedule));
+            .then(|| Ticks::new(dotaoss_core::next_growth_in(dotaoss_tick, schedule)));
     }
 }
 
@@ -5470,10 +5434,7 @@ fn replay_entity_id(
 ) -> Option<EntityId> {
     let index = handle.index() as usize;
     let serial = serials.get(index).copied().flatten()?;
-    (serial == handle.serial()).then(|| EntityId {
-        idx: handle.index(),
-        generation: generations[index],
-    })
+    (serial == handle.serial()).then(|| EntityId::new(handle.index(), generations[index]))
 }
 
 fn projectile_body_position(
@@ -5508,7 +5469,7 @@ fn projectile_launch_hint<'a>(
         let generation = *generations.get(idx as usize)?;
         (serials.get(idx as usize).copied().flatten()? == handle.serial()
             && entities.by_handle(handle).is_some_and(Entity::is_active))
-        .then_some(EntityId { idx, generation })
+        .then_some(EntityId::new(idx, generation))
     };
     move |source, linear, target| {
         let aim = if linear {
@@ -5967,10 +5928,7 @@ mod tests {
     fn a_level_gained_while_dead_is_not_emitted_on_respawn() {
         let mut levels = FxHashMap::default();
         let slot = SlotId(0);
-        let hero = EntityId {
-            idx: 10,
-            generation: 1,
-        };
+        let hero = EntityId::new(10, 1);
         let mut events = Vec::new();
         for (level, standing) in [(3, true), (4, false), (4, true), (5, true)] {
             observe_hero_level(&mut levels, slot, hero, level, standing, &mut events);
@@ -6194,9 +6152,9 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            respawn_left: 0,
+            respawn_left: Ticks::ZERO,
             creep_score: None,
-            seen_at: Some(100),
+            seen_at: Some(Tick::new(100)),
             backpack: None,
             bought_back_at: None,
             buyback: None,
@@ -6207,8 +6165,8 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
-            death_cost: None,
             death_time: None,
+            neutral_offer: None,
         }
     }
 
@@ -6234,8 +6192,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -6292,16 +6250,10 @@ mod tests {
             converter.slot_serial[idx] = Some(1);
             converter.slot_generation[idx] = 1;
         }
-        let vis_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
-        let fog_id = EntityId {
-            idx: 11,
-            generation: 1,
-        };
+        let vis_id = EntityId::new(10, 1);
+        let fog_id = EntityId::new(11, 1);
         let mut view = WorldView {
-            tick: 100,
+            tick: Tick::new(100),
             ..Default::default()
         };
         view.players
@@ -6518,26 +6470,12 @@ mod tests {
             found: false,
             last_sample: false,
         });
-        let (now, between) = converter.advance_scans(1090, 190, |_, _| true);
+        let now = converter.advance_scans(1090, |_, _| true);
         assert_eq!(now, [true, false]);
-        assert_eq!(
-            between.iter().map(|step| step.tick).collect::<Vec<_>>(),
-            [130, 160]
-        );
-        for step in between {
-            let [EventKind::Scan { radars, .. }] = &step.events[..] else {
-                panic!("missing look")
-            };
-            assert!(!radars[0].found);
-            assert_eq!(radars[0].ticks_left, 340 - step.tick);
-        }
         let radar = converter.active_radars[0][0];
         assert!(radar.found);
         assert_eq!(radar.ticks_left, 150);
-        assert_eq!(
-            converter.advance_scans(1090, 191, |_, _| false).0,
-            [false; 2]
-        );
+        assert_eq!(converter.advance_scans(1090, |_, _| false), [false; 2]);
     }
 
     #[test]
@@ -6556,27 +6494,12 @@ mod tests {
                 });
             }
         }
-        let (now, between) = converter.advance_scans(2000, 1100, |_, _| {
+        let now = converter.advance_scans(2000, |_, _| {
             panic!("an earlier look can only use the last sample")
         });
         assert_eq!(now, [false; 2]);
-        assert_eq!(between.last().map(|step| step.tick), Some(340));
-        assert!(between.len() <= dotaoss_proto::MAX_SKIPPED_TICKS);
-        for (team, radars) in SCAN_TEAMS.into_iter().zip(&converter.active_radars) {
+        for radars in &converter.active_radars {
             assert!(radars.is_empty());
-            for age in 0..MAX_SCAN_RADARS as u32 {
-                let at = Vec2::from_ints(age as i32, 0);
-                let first_missing = between
-                    .iter()
-                    .find(|step| {
-                        step.events.iter().any(|event| {
-                            matches!(event, EventKind::Scan { team: side, radars, .. }
-                                if *side == team && radars.iter().all(|radar| radar.at != at))
-                        })
-                    })
-                    .map(|step| step.tick);
-                assert_eq!(first_missing, Some(340 - age));
-            }
         }
     }
 
@@ -6651,14 +6574,8 @@ mod tests {
 
     #[test]
     fn structure_disambiguation_picks_died_tower4_over_surviving_sibling() {
-        let t4_left = EntityId {
-            idx: 101,
-            generation: 1,
-        };
-        let t4_right = EntityId {
-            idx: 102,
-            generation: 1,
-        };
+        let t4_left = EntityId::new(101, 1);
+        let t4_right = EntityId::new(102, 1);
         let entries = vec![
             (t4_left, UnitKind::Tower, Vec2::from_ints(1200, 1400)),
             (t4_right, UnitKind::Tower, Vec2::from_ints(1400, 1200)),
@@ -6679,18 +6596,9 @@ mod tests {
     #[test]
     fn lotus_pool_tracks_scheduled_growth_and_player_plucks() {
         let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
-        let pool_a = EntityId {
-            idx: 1017,
-            generation: 1,
-        };
-        let pool_b = EntityId {
-            idx: 1018,
-            generation: 1,
-        };
-        let hero_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
+        let pool_a = EntityId::new(1017, 1);
+        let pool_b = EntityId::new(1018, 1);
+        let hero_id = EntityId::new(10, 1);
         let mut units = vec![
             UnitView {
                 activity: Default::default(),
@@ -6713,8 +6621,8 @@ mod tests {
                 hp_regen: Fixed::ZERO,
                 mana_regen: Fixed::ZERO,
                 attack_range: Fixed::ZERO,
-                attack_time: 1700,
-                attack_point: 300,
+                attack_time: GameSpan::from_millis(1700),
+                attack_point: GameSpan::from_millis(300),
                 attack_speed: 100,
                 attack_speed_fraction: 0,
                 armor: Fixed::ZERO,
@@ -6779,8 +6687,8 @@ mod tests {
                 hp_regen: Fixed::ZERO,
                 mana_regen: Fixed::ZERO,
                 attack_range: Fixed::ZERO,
-                attack_time: 1700,
-                attack_point: 300,
+                attack_time: GameSpan::from_millis(1700),
+                attack_point: GameSpan::from_millis(300),
                 attack_speed: 100,
                 attack_speed_fraction: 0,
                 armor: Fixed::ZERO,
@@ -6964,12 +6872,24 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("dotaoss_test_a8_pause_{}.drp", std::process::id()));
         let mut writer = ReplayWriter::create(&path, None).expect("create replay");
-        conv.emit_pause_changed(
-            10,
-            PauseView {
-                paused_by: None,
-                resume_countdown_ticks: 0,
-                unpause_locked_ticks: 0,
+        let base_view = WorldView {
+            tick: Tick::new(10),
+            players: vec![test_player_view(SlotId(0), Team::Radiant)],
+            ..Default::default()
+        };
+        conv.admit_tick(
+            BufferedTick {
+                tick: 10,
+                #[cfg(feature = "viewer")]
+                demo_tick: 10,
+                #[cfg(feature = "viewer")]
+                cameras: [None; MAX_SEATS],
+                orders: Vec::new(),
+                side_facts: None,
+                view: base_view,
+                events: Vec::new(),
+                heard: Vec::new(),
+                leaves: Vec::new(),
             },
             &mut writer,
         );
@@ -6977,8 +6897,17 @@ mod tests {
             10,
             PauseView {
                 paused_by: None,
-                resume_countdown_ticks: dotaoss_proto::PAUSE_RESUME_TICKS,
-                unpause_locked_ticks: 0,
+                resume_countdown: Ticks::ZERO,
+                unpause_lock: Ticks::ZERO,
+            },
+            &mut writer,
+        );
+        conv.emit_pause_changed(
+            10,
+            PauseView {
+                paused_by: None,
+                resume_countdown: Ticks::new(u32::from(dotaoss_proto::PAUSE_RESUME_TICKS)),
+                unpause_lock: Ticks::ZERO,
             },
             &mut writer,
         );
@@ -7005,12 +6934,16 @@ mod tests {
                             statics,
                             dotaoss_client::SessionOptions::default(),
                         ));
-                    } else if let ServerMsg::PauseChanged { tick, pause } = msg {
-                        pauses.push((tick, pause));
+                    } else if let ServerMsg::Spectate(ref full) = msg {
+                        let pause = full.view.pause;
+                        let tick = full.tick;
                         if let Some(s) = session.as_mut() {
                             s.ingest(msg, &mut ())
-                                .expect("ClientSession must accept PauseChanged");
-                            assert_eq!(s.pause(), Some(pause));
+                                .expect("ClientSession must accept Spectate");
+                            assert_eq!(s.pause(), pause);
+                        }
+                        if let Some(pause) = pause {
+                            pauses.push((tick, pause));
                         }
                     }
                 }
@@ -7024,10 +6957,10 @@ mod tests {
         }
         std::fs::remove_file(&path).expect("remove temp drp");
         assert_eq!(pauses.len(), 2, "must flush both pause entry and exit");
-        assert_eq!(pauses[0].1.resume_countdown_ticks, 0);
+        assert_eq!(pauses[0].1.resume_countdown, Ticks::ZERO);
         assert_eq!(
-            pauses[1].1.resume_countdown_ticks,
-            dotaoss_proto::PAUSE_RESUME_TICKS
+            pauses[1].1.resume_countdown,
+            Ticks::new(u32::from(dotaoss_proto::PAUSE_RESUME_TICKS))
         );
     }
 
@@ -7127,8 +7060,8 @@ mod tests {
         let ptv = dotaoss_proto::EffectView {
             effective_controls: 0,
             id: EffectId::PIERCE_THE_VEIL,
-            ticks_left: Some(100),
-            ticks_total: Some(180),
+            ticks_left: Some(Ticks::new(100)),
+            ticks_total: Some(Ticks::new(180)),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -7149,8 +7082,8 @@ mod tests {
         let ghost = dotaoss_proto::EffectView {
             effective_controls: 0,
             id: EffectId::GHOST_FORM,
-            ticks_left: Some(100),
-            ticks_total: Some(120),
+            ticks_left: Some(Ticks::new(100)),
+            ticks_total: Some(Ticks::new(120)),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -7209,18 +7142,9 @@ mod tests {
     #[test]
     fn a13_lotus_pool_prefers_near_empty_pool_over_far_non_empty_pool() {
         let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
-        let pool_a = EntityId {
-            idx: 1017,
-            generation: 1,
-        };
-        let pool_b = EntityId {
-            idx: 1018,
-            generation: 1,
-        };
-        let hero_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
+        let pool_a = EntityId::new(1017, 1);
+        let pool_b = EntityId::new(1018, 1);
+        let hero_id = EntityId::new(10, 1);
         let mk_pool_unit = |id: EntityId, pos: Vec2| UnitView {
             activity: Default::default(),
             objective_ready: None,
@@ -7242,8 +7166,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::ZERO,
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -7369,13 +7293,7 @@ mod tests {
         let mut candidates = Vec::new();
         for i in 0..4u32 {
             let h = Handle::new(10 + i, 1).raw();
-            live_unit_ids.insert(
-                10 + i,
-                EntityId {
-                    idx: 10 + i,
-                    generation: 1,
-                },
-            );
+            live_unit_ids.insert(10 + i, EntityId::new(10 + i, 1));
             candidates.push((10 + i, h));
         }
 

@@ -155,14 +155,12 @@ mod tests {
 
     fn orb_views(levels: [u8; 3]) -> [AbilityView; 3] {
         let view = |id, level| AbilityView {
-            alternate_action: None,
-            courier_role: None,
             enabled: None,
             visible: true,
             id,
             level: Some(level),
             max_level: 8,
-            cooldown_left: 0,
+            cooldown_left: dotaoss_proto::Ticks::ZERO,
             mana_cost: Some(0),
             range: Some(0),
             aim: dotaoss_proto::Aim::Own,
@@ -170,7 +168,7 @@ mod tests {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
+            charge_restore_left: dotaoss_proto::Ticks::ZERO,
         };
         [
             view(ORBS[0], levels[0]),

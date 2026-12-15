@@ -75,7 +75,7 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
                     join.admits(&record);
                     // Each frame of records after the first opens with its keyframe.
                     if let Some(&offset) = unpacked.frame_starts().get(keyframes) {
-                        recorder.keyframe(*tick, offset);
+                        recorder.keyframe(tick.index(), offset);
                     }
                     keyframes += 1;
                 }

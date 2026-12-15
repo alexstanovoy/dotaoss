@@ -593,7 +593,7 @@ impl ScenarioRecorder {
                     caster: Some(actor_name.to_string()),
                     target: t,
                     control: control_kind_to_ir(control),
-                    duration_secs: ticks_to_secs(ticks, rate),
+                    duration_secs: ticks_to_secs(ticks.count(), rate),
                 }
             }
             Cheat::Stun { target, ticks } => {
@@ -604,7 +604,7 @@ impl ScenarioRecorder {
                     caster: Some(actor_name.to_string()),
                     target: t,
                     control: super::ir::ControlKindIr::Stun,
-                    duration_secs: ticks_to_secs(ticks, rate),
+                    duration_secs: ticks_to_secs(ticks.count(), rate),
                 }
             }
             Cheat::SpellImmunity { target, ticks } => {
@@ -614,7 +614,7 @@ impl ScenarioRecorder {
                 CheatOpIr::ApplySpellImmunity {
                     caster: Some(actor_name.to_string()),
                     target: t,
-                    duration_secs: ticks_to_secs(ticks, rate),
+                    duration_secs: ticks_to_secs(ticks.count(), rate),
                 }
             }
             Cheat::Item { item } => {

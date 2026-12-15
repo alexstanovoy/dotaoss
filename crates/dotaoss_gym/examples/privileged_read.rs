@@ -30,7 +30,7 @@ fn main() {
                 pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
                 pick(1, Team::Dire, HeroId::PUDGE),
             ];
-            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks + 2 * 60 * 30;
+            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks.count() + 2 * 60 * 30;
             let seed = game
                 .seed(7, u64::from_le_bytes(*b"privread"))
                 .expect("a slot");
@@ -73,7 +73,7 @@ fn main() {
 
 /// The policy: only what this seat's own client knows. Walk to the middle every ten seconds.
 fn policy(session: &ClientSession) -> Option<IssuedOrder> {
-    let tick = session.current()?.tick;
+    let tick = session.current()?.tick.index();
     session.own_hero()?;
     let [radiant, dire] = map_of(DOTA_ID).fountains;
     let middle = Vec2::from_ints(

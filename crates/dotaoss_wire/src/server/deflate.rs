@@ -90,26 +90,25 @@ impl Deflater {
 mod tests {
     use super::*;
     use crate::Unpacker;
-    use dotaoss_proto::{FrameReader, Team, WorkshopCastabilityView, WorldView};
+    use dotaoss_proto::{FrameReader, FullRecord, Team, Tick, WorkshopCastabilityView, WorldView};
 
     #[test]
     fn pack_emits_one_frame_aligned_compressed_part_per_frame() {
         let messages = [
-            ServerMsg::Snapshot {
-                view: WorldView {
-                    tick: 42,
-                    ..WorldView::default()
-                },
-            },
             ServerMsg::WorkshopCastability(WorkshopCastabilityView {
-                tick: 42,
+                tick: Tick::new(42),
                 team: Team::Radiant,
                 units: Vec::new(),
             }),
-            ServerMsg::Events {
-                tick: 42,
+            ServerMsg::Spectate(FullRecord {
+                tick: Tick::new(42),
+                view: WorldView {
+                    tick: Tick::new(42),
+                    ..WorldView::default()
+                },
                 events: Vec::new(),
-            },
+            }),
+            ServerMsg::Ping,
         ];
         let mut plain = Vec::new();
         for msg in &messages {

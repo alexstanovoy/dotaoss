@@ -402,7 +402,7 @@ pub struct MatchRules {
     /// Whether the first bounty runes (horn) and first water runes (2:00) spawn.
     pub opening_runes: bool,
     /// Ticks before the game clock reaches zero (the horn).
-    pub pregame_ticks: u32,
+    pub pregame_ticks: crate::Ticks,
     /// Whether each shop sells every item (`SetUseUniversalShopMode`).
     pub universal_shop: bool,
     /// How close to a fountain the base shop, stash and selling work, in world units, unless
@@ -424,7 +424,7 @@ pub struct MatchRules {
     /// Default hero assigned to a seat that picks none (Shadow Fiend in Solo Mid).
     pub default_hero: Option<HeroId>,
     /// Fixed respawn duration in ticks regardless of level or buyback (Hero Demo: 4s).
-    pub fixed_respawn_ticks: Option<u32>,
+    pub fixed_respawn_ticks: Option<crate::Ticks>,
     /// Whether fallen heroes respawn where they fell rather than at their fountain.
     pub respawn_where_fell: bool,
     /// Whether heroes initially spawn at the map's player-start entities rather than

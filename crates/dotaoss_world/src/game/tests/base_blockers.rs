@@ -1362,7 +1362,8 @@ fn fields_remain_team_conditional_after_glyph_building_loss_and_late_night() {
         for unit in buildings {
             world.despawn(unit);
         }
-        world.clock_shift.game = world.schedule().at_minute(60).saturating_sub(world.tick);
+        world.clock_shift.game =
+            dotaoss_proto::Ticks::new(world.schedule().at_minute(60).saturating_sub(world.tick));
         issue(
             &mut world,
             0,

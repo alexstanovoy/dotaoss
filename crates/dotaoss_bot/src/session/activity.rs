@@ -100,7 +100,7 @@ impl ActivityClock {
             unit.action_phase
                 .map(|phase| ObservedPhase {
                     phase: phase.phase,
-                    elapsed: phase.elapsed / dotaoss_core::BEATS_PER_TICK,
+                    elapsed: phase.elapsed.count() / dotaoss_core::BEATS_PER_TICK,
                 })
                 .unwrap_or(ObservedPhase {
                     phase: Kind::IdleMove,
@@ -130,7 +130,7 @@ impl ActivityClock {
         if attack {
             let definition = dotaoss_client::unit_definition(map, unit);
             self.point = definition.map_or_else(
-                || ms_ticks(unit.attack_point, rate),
+                || ms_ticks(unit.attack_point.millis(), rate),
                 |def| ms_ticks(def.attack_point, rate),
             );
             self.backswing = definition.map_or(0, |def| ms_ticks(def.attack_backswing, rate));
@@ -319,7 +319,7 @@ impl ActivityClock {
         {
             let idle = u64::from(ms_ticks(idle, self.rate).max(1));
             let rare = u64::from(ms_ticks(rare, self.rate).max(1));
-            let loops = 4 + (id.idx ^ id.generation).wrapping_mul(0x9E37_79B9) % 4;
+            let loops = 4 + (id.index() ^ id.generation()).wrapping_mul(0x9E37_79B9) % 4;
             let ordinary = idle * u64::from(loops);
             let phase = u64::from(self.tick.saturating_sub(start)) % (ordinary + rare);
             let is_rare = phase >= ordinary;

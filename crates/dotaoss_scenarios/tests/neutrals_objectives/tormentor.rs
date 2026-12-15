@@ -52,7 +52,7 @@ fn viewer_tormentor_id(s: &TestServer, viewer: SeatHandle) -> EntityId {
 // The initial shield and its growth are continuous from the horn. The
 // whole barrier floors 4000 + 50 per minute of elapsed game time.
 fn full_shield(s: &TestServer) -> u32 {
-    let elapsed = s.full_view().as_view().game_tick() - rules::DOTA_PREGAME_TICKS;
+    let elapsed = s.full_view().as_view().game_tick().index() - rules::DOTA_PREGAME_TICKS;
     4000 + elapsed * 50 / (60 * 30)
 }
 

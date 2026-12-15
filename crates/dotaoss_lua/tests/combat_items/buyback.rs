@@ -59,7 +59,7 @@ impl Duel {
         self.sessions[0].own_player().expect("own row")
     }
 
-    fn tick(&self) -> u32 {
+    fn tick(&self) -> dotaoss_proto::Tick {
         self.sessions[0].current().expect("a view").tick
     }
 
@@ -113,7 +113,7 @@ fn a_bot_reads_its_buyback_cost_and_buys_its_dead_hero_back_through_the_server()
         []
     );
     duel.cheat(Cheat::Suicide);
-    assert!(duel.me().respawn_left > 0);
+    assert!(!duel.me().respawn_left.is_zero());
     duel.set_gold(2_600);
     let given = duel.tick();
     let orders = duel.act(
@@ -125,9 +125,13 @@ fn a_bot_reads_its_buyback_cost_and_buys_its_dead_hero_back_through_the_server()
         [Order::Buyback],
         "asked twice in a turn, ordered once"
     );
-    assert_eq!(duel.me().respawn_left, 0, "the server bought it back");
+    assert_eq!(
+        duel.me().respawn_left,
+        dotaoss_proto::Ticks::ZERO,
+        "the server bought it back"
+    );
     assert_eq!(duel.gold(), 2_200);
-    let ready = f64::from(given) / 30.0 + COOLDOWN_SECONDS;
+    let ready = f64::from(given.index()) / 30.0 + COOLDOWN_SECONDS;
     duel.think(
         0,
         &format!(
@@ -143,7 +147,7 @@ fn a_bot_reads_its_buyback_cost_and_buys_its_dead_hero_back_through_the_server()
         duel.act("function Think() GetBot():ActionImmediate_Buyback() end"),
         []
     );
-    assert!(duel.me().respawn_left > 0);
+    assert!(!duel.me().respawn_left.is_zero());
 }
 
 #[test]
@@ -159,7 +163,10 @@ fn has_buyback_accepts_exactly_the_cost() {
     );
     let orders = duel.act("function Think() GetBot():ActionImmediate_Buyback() end");
     assert_eq!(orders, [Order::Buyback]);
-    assert_eq!((duel.me().respawn_left, duel.gold()), (0, 0));
+    assert_eq!(
+        (duel.me().respawn_left, duel.gold()),
+        (dotaoss_proto::Ticks::ZERO, 0)
+    );
     let mut poor = Duel::new();
     poor.cheat(Cheat::Suicide);
     poor.set_gold(214);
@@ -167,7 +174,7 @@ fn has_buyback_accepts_exactly_the_cost() {
         poor.act("function Think() GetBot():ActionImmediate_Buyback() end"),
         []
     );
-    assert!(poor.me().respawn_left > 0, "a coin short buys nothing");
+    assert!(!poor.me().respawn_left.is_zero(), "a coin short buys nothing");
 }
 
 #[test]
@@ -207,7 +214,7 @@ fn a_bot_cannot_buy_back_while_its_hero_rises_by_an_aegis() {
         item: ItemId::AEGIS,
     });
     duel.cheat(Cheat::Suicide);
-    assert!(duel.me().respawn_left > 0);
+    assert!(!duel.me().respawn_left.is_zero());
     assert!(duel.me().kit.as_ref().expect("what it left").reincarnating);
     let gold = duel.gold();
     assert_eq!(

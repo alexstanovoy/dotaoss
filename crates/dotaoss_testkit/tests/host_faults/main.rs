@@ -13,8 +13,9 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, FrameReader, HeroId, Line, Order, PlayerId, RejectReason,
-    ReplayRecord, Role, SeatKey, ServerMsg, SlotId, Target, Team, TickMode, Vec2, WorldView,
+    Audience, Body, ClientMsg, DraftAction, FrameReader, HeroId, Line, Order, PlayerId,
+    RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, Target, Team, Tick, TickMode,
+    Vec2, WorldView,
 };
 use dotaoss_testkit::host::{
     MemoryHost, ReservedSeat, ServerOpts, VersionSource, default_opts, drain_replies,
@@ -73,7 +74,7 @@ pub(crate) fn move_order_seen(seq: u32, x: i32, y: i32, seen: Option<u32>) -> Cl
         order: Order::Move {
             target: Target::Pos(Vec2::from_ints(x, y)),
         },
-        seen,
+        seen: seen.map(Tick::new),
         queue: false,
     }
 }
@@ -113,9 +114,9 @@ pub(crate) fn join_bot(
     let replies = drain_replies(host, peer);
     let (slot, rejoin) = extract_welcome(&replies).expect("welcomed bot");
     let slot = slot.expect("bot seat");
-    send_msg(host, peer, &ClientMsg::PickHero { hero });
+    send_msg(host, peer, &ClientMsg::Draft(DraftAction::PickHero(hero)));
     if ready {
-        send_msg(host, peer, &ClientMsg::SetReady(true));
+        send_msg(host, peer, &ClientMsg::Draft(DraftAction::SetReady(true)));
     }
     (peer, slot, rejoin)
 }
@@ -136,7 +137,13 @@ pub(crate) fn step_lockstep(
     ack_tick: u32,
 ) -> Vec<Vec<ServerMsg>> {
     for &p in peers {
-        send_msg(host, p, &ClientMsg::Ack { tick: ack_tick });
+        send_msg(
+            host,
+            p,
+            &ClientMsg::Ack {
+                tick: Tick::new(ack_tick),
+            },
+        );
     }
     assert!(
         host.advance(Duration::ZERO)
@@ -148,7 +155,8 @@ pub(crate) fn step_lockstep(
 
 pub(crate) fn last_snapshot(msgs: &[ServerMsg]) -> Option<&WorldView> {
     msgs.iter().rev().find_map(|msg| match msg {
-        ServerMsg::Snapshot { view } => Some(view),
+        ServerMsg::Tick(rec) => Some(&rec.view),
+        ServerMsg::Spectate(full) => Some(&full.view),
         _ => None,
     })
 }

@@ -172,7 +172,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 1000,
+                ticks: dotaoss_proto::Ticks::new(1000),
             },
         }),
     );
@@ -183,7 +183,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
             .current()
             .expect("view")
             .player(SlotId(0))
-            .is_some_and(|p| p.respawn_left > 0)
+            .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
         }

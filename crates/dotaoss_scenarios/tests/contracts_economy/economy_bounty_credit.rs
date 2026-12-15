@@ -830,7 +830,7 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
             + MAX_SEATS * usize::from(rules::HERO_MAX_LEVEL);
     assert!(total < MAX_EVENTS_PER_BATCH);
 
-    let eid = |idx| EntityId { idx, generation: 0 };
+    let eid = |idx| EntityId::new(idx, 0);
     let dmg = EventKind::Damaged {
         source: Some(eid(0)),
         target: eid(1),
@@ -861,7 +861,40 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
             bounty_gross: None,
         };
     }
-    let message = ServerMsg::Events { tick: 1, events };
+    let message = ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+        dotaoss_proto::Tick::new(1),
+        dotaoss_proto::WorldView {
+            tick: dotaoss_proto::Tick::new(1),
+            viewer: None,
+            units: Vec::new(),
+            projectiles: Vec::new(),
+            players: Vec::new(),
+            felled_trees: Vec::new(),
+            planted_trees: Vec::new(),
+            loot: Vec::new(),
+            aggro: Vec::new(),
+            order_delays: Vec::new(),
+            skipped_ticks: Vec::new(),
+            stock: Vec::new(),
+            talents: Vec::new(),
+            teleports: Vec::new(),
+            glyphs: Vec::new(),
+            clock: None,
+            runes: Vec::new(),
+            pools: Vec::new(),
+            lairs: Vec::new(),
+            tethers: Vec::new(),
+            cheats: None,
+            predicted_power_rune: None,
+            relocate_warnings: Vec::new(),
+            ground_zones: Vec::new(),
+            pause: None,
+            planted_tree_states: Vec::new(),
+            time_of_day_override: None,
+            scans: Vec::new(),
+        },
+        events,
+    ));
     let frame = encode_frame_to_vec(&message).expect("ten-hero budget fits a frame");
     let mut reader = FrameReader::new();
     reader.push(&frame).expect("push");

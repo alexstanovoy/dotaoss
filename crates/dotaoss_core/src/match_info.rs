@@ -291,12 +291,13 @@ impl RawExtent {
 }
 
 /// The largest raw coordinate on a map of `cells` terrain cells a side.
+/// Matches [`crate::clamp_to_map`] and [`crate::CellGrid::cell_of`], where the outer map edge
+/// belongs to the last cell.
 #[inline]
 pub fn map_maximum_raw(cells: u32) -> i64 {
     i64::from(cells)
         .saturating_mul(i64::from(rules::GRID_CELL_SIZE))
         .saturating_mul(i64::from(Fixed::ONE.raw))
-        .saturating_sub(1)
         .min(i64::from(i32::MAX))
 }
 

@@ -145,7 +145,9 @@ fn decoding_as_the_wrong_message_type_fails() {
 
 #[test]
 fn a_frame_is_a_prefix_plus_its_payload() {
-    let msg = ClientMsg::Ack { tick: 5400 };
+    let msg = ClientMsg::Ack {
+        tick: Tick::new(5400),
+    };
     let frame = encode_frame_to_vec(&msg).unwrap();
 
     let mut prefix = [0u8; LEN_PREFIX];

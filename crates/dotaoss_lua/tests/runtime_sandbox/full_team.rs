@@ -276,8 +276,8 @@ struct Observed {
 
 impl Observed {
     fn events(&mut self, message: &ServerMsg) {
-        if let ServerMsg::Events { events, .. } = message {
-            self.mango |= events.iter().any(|event| {
+        if let ServerMsg::Tick(rec) = message {
+            self.mango |= rec.events.iter().any(|event| {
                 matches!(
                     event,
                     EventKind::ItemUsed {
@@ -286,7 +286,7 @@ impl Observed {
                     }
                 )
             });
-            self.raze |= events.iter().any(|event| {
+            self.raze |= rec.events.iter().any(|event| {
                 matches!(
                     event,
                     EventKind::AbilityCast {
@@ -358,7 +358,7 @@ fn observe_opening(
             let turn = hosts[side].think(&sessions[side]).expect("full-map turn");
             let issued = orders(&turn);
             observed.issue(&issued, &mut sessions, &mut pending);
-            expected[side].push((sessions[side].current().unwrap().tick, issued));
+            expected[side].push((sessions[side].current().unwrap().tick.index(), issued));
         }
         for session in &mut sessions {
             session.end_turn();

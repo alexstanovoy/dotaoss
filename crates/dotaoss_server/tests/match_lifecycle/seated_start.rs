@@ -37,9 +37,9 @@ fn serve(
 fn sit(address: &str, name: &str) -> (Link, Lobby) {
     let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let lobby = greet(&mut link, Role::Bot, name, None).expect("a seat");
-    link.send(&ClientMsg::PickHero {
-        hero: HeroId::SHADOW_FIEND,
-    })
+    link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::PickHero(
+        HeroId::SHADOW_FIEND,
+    )))
     .expect("a pick");
     (link, lobby)
 }
@@ -51,7 +51,7 @@ fn until_running(link: &mut Link) -> (usize, usize) {
     loop {
         match link.recv().expect("the link") {
             Some(ServerMsg::MatchStart { info }) => picks = info.picks.len(),
-            Some(ServerMsg::Snapshot { view }) => return (picks, view.players.len()),
+            Some(ServerMsg::Tick(rec)) => return (picks, rec.view.players.len()),
             Some(_) => {}
             None => panic!("closed before the match ran"),
         }
@@ -81,7 +81,10 @@ fn lobby_of_ten_starts_with_the_seated(
         assert_eq!(tell, 10, "the lobby has ten seats");
     }
     for (link, _) in &mut seated {
-        link.send(&ClientMsg::SetReady(true)).expect("ready");
+        link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+            true,
+        )))
+        .expect("ready");
     }
     for (link, _) in &mut seated {
         let (picks, heroes) = until_running(link);

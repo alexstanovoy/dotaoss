@@ -2,8 +2,8 @@
 
 use crate::{
     AbilityId, Aim, Angle, Attribute, Attributes, CreepTier, EffectId, EntityId, EventKind, Fixed,
-    HeroId, Inflictor, ItemId, NeutralEnchantmentView, NeutralId, Order, PlayerId, ProjectileModel,
-    RuneKind, SlotId, StatusFlags, Talents, Team, UnitKind, Vec2,
+    GameSpan, HeroId, Inflictor, ItemId, NeutralId, Order, PlayerId, ProjectileModel, RuneKind,
+    SlotId, StatusFlags, Talents, Team, Tick, Ticks, UnitKind, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +35,7 @@ pub struct AbilityView {
     /// How far it may be levelled.
     pub max_level: u8,
     /// Ticks remaining before it can be cast again. Zero means ready.
-    pub cooldown_left: u32,
+    pub cooldown_left: Ticks,
     /// Mana the next cast would cost at the current level, absent on the opposing side.
     pub mana_cost: Option<i32>,
     /// How far the next cast would reach, in whole world units. Zero for one
@@ -53,18 +53,12 @@ pub struct AbilityView {
     /// Current charges, zero for an uncharged ability or a foreign unit.
     pub charges: u8,
     /// Ticks until the next charge, zero when there is no refill or it is private.
-    pub charge_restore_left: u32,
+    pub charge_restore_left: Ticks,
     /// Whether this ability button is currently shown on the unit's bar (public).
     pub visible: bool,
     /// Whether this ability slot is currently enabled/activatable by the simulation's rules
     /// (excluding transient mana/cooldown/silence). Own-side and full views only.
     pub enabled: Option<bool>,
-    /// What an alternate press (double-tap or Alt+key) does under the unit's current rules.
-    /// Own-side and full views only.
-    pub alternate_action: Option<AlternateAction>,
-    /// Functional role when this slot holds a courier ability; absent on non-courier abilities.
-    /// Public alongside `id`.
-    pub courier_role: Option<crate::CourierAbilityRole>,
 }
 
 /// An effect currently on a visible unit.
@@ -75,7 +69,7 @@ pub struct AbilityView {
 pub struct EffectView {
     pub id: EffectId,
     /// Ticks until it wears off. Absent for one that does not run out.
-    pub ticks_left: Option<u32>,
+    pub ticks_left: Option<Ticks>,
     /// How many are held. Absent for one that is not counted. Zero for an
     /// aura's effect that a Break on its source disables while it holds: it
     /// stays on and does nothing, its icon showing 0, as in Dota.
@@ -89,7 +83,7 @@ pub struct EffectView {
     pub inflictor: Option<Inflictor>,
     /// Ticks it was put on for, or last renewed for: what `ticks_left` counts
     /// down from. Absent exactly when `ticks_left` is.
-    pub ticks_total: Option<u32>,
+    pub ticks_total: Option<Ticks>,
     /// The [`StatusFlags::CONTROLS`] this very effect holds on its bearer right now, as the
     /// simulation's own rules read them off it, after immunity: zero for an effect that controls
     /// nothing, and for a control a Debuff Immunity keeps dormant while its `ticks_left` runs on.
@@ -138,10 +132,10 @@ pub struct ItemView {
     /// Charges left. Absent for an item that has no charges at all.
     pub charges: Option<u8>,
     /// Ticks remaining before the item can be used again. Zero means ready.
-    pub cooldown_left: u32,
+    pub cooldown_left: Ticks,
     /// Ticks it stays inert after coming out of the backpack. Zero means
     /// ready.
-    pub mute_left: u32,
+    pub mute_left: Ticks,
     /// Which attribute it is set to. Absent for an item that is not set to one.
     pub mode: Option<Attribute>,
     /// Mana one use would cost.
@@ -171,19 +165,14 @@ pub struct ItemView {
     /// holding none. Opponents see the rune kind but not its timer.
     pub rune: Option<StoredRune>,
     /// Remaining lifetime after pickup; absent for an item that does not expire.
-    pub expires_in: Option<u32>,
+    pub expires_in: Option<Ticks>,
     /// Physical item level, counted from one.
     pub level: u8,
-    /// What an alternate press (double-tap or self-cast) of this item does under the holder's
-    /// current rules, including temporarily consumable equipment and mode switches. Own-side and
-    /// full views only.
-    pub alternate_action: Option<AlternateAction>,
     /// The gold its owner's sale of it would pay now: the price of the paid charges while it is
     /// untouched within the ten seconds after its purchase (and within the pregame grace window),
     /// half of it after. Absent for one no shop would buy: an item of `ItemSellable` 0 once its
     /// refund window is over, one holding a free charge or a stored rune, and on a unit of
-    /// another side. Where the item is and whether its hero stands are not asked. Last on the
-    /// wire.
+    /// another side. Where the item is and whether its hero stands are not asked.
     pub sell_price: Option<i32>,
 }
 
@@ -194,7 +183,7 @@ pub enum Disassembly {
     Always,
     /// For this many more ticks, from its being combined, unless it is used
     /// or leaves its owner's hands before then.
-    Window { ticks_left: u32 },
+    Window { ticks_left: Ticks },
 }
 
 /// A rune kept in a Bottle (Dota's Store Rune): it takes effect when the
@@ -204,7 +193,7 @@ pub struct StoredRune {
     /// Which rune it is.
     pub kind: RuneKind,
     /// Ticks before it takes effect by itself, absent on the opposing side.
-    pub ticks_left: Option<u32>,
+    pub ticks_left: Option<Ticks>,
 }
 
 /// Which lotus a Lotus Pool grows, by the time of the game.
@@ -230,7 +219,7 @@ pub struct PoolView {
     /// How many lotuses it holds.
     pub lotuses: u8,
     /// Ticks before it grows the next, absent when it is full.
-    pub next_in: Option<u32>,
+    pub next_in: Option<Ticks>,
 }
 
 /// A rune lying on the ground that the viewing team can see.
@@ -251,8 +240,7 @@ pub struct RuneView {
     /// The absolute game-clock tick at which this rune's spawner replaces
     /// it. None for a persistent spawner. A client may retain this fact
     /// after losing sight, without learning whether a replacement appeared.
-    /// Appended after the legacy fields on the wire.
-    pub expires_at: Option<u32>,
+    pub expires_at: Option<Tick>,
 }
 
 /// The two counts a Ward Dispenser keeps in its one slot, and which of the
@@ -333,12 +321,10 @@ pub struct UnitView {
     pub attack_damage: i32,
     /// Attack range in world units, edge to edge of the [`bound`](Self::bound)s.
     pub attack_range: Fixed,
-    /// Milliseconds between the start of one attack and the next, after
-    /// attack speed.
-    pub attack_time: u32,
-    /// Milliseconds from the start of an attack to the hit, after attack
-    /// speed.
-    pub attack_point: u32,
+    /// Duration between the start of one attack and the next, after attack speed.
+    pub attack_time: GameSpan,
+    /// Duration from the start of an attack to the hit, after attack speed.
+    pub attack_point: GameSpan,
     /// Attack speed, where 100 is the unit's own pace and 200 is twice it.
     pub attack_speed: i32,
     pub armor: Fixed,
@@ -521,7 +507,7 @@ pub enum UnitActionPhase {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ActionPhaseView {
     pub phase: UnitActionPhase,
-    pub elapsed: u32,
+    pub elapsed: Ticks,
 }
 
 /// A countdown a side runs by standing near a map objective.
@@ -530,9 +516,9 @@ pub struct GatheringView {
     /// The side it runs for.
     pub side: Team,
     /// Ticks it has run: it runs back while the side is gone or contested.
-    pub progress: u32,
+    pub progress: Ticks,
     /// Ticks it runs to its end.
-    pub ticks: u32,
+    pub ticks: Ticks,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -558,7 +544,7 @@ pub struct ForcedView {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChannelView {
     pub ability: AbilityId,
-    pub elapsed: u32,
+    pub elapsed: Ticks,
 }
 
 /// A cast in its cast point.
@@ -568,7 +554,7 @@ pub struct CastView {
     /// the use of an item, whose animation tells no item.
     pub ability: Option<AbilityId>,
     /// Ticks until it goes off, unless it is broken off first. At least 1.
-    pub goes_off_in: u32,
+    pub goes_off_in: Ticks,
 }
 
 /// A swing under way that has not struck yet.
@@ -579,7 +565,7 @@ pub struct SwingView {
     /// Ticks until it strikes at the current attack speed, unless it is
     /// broken off first: a melee blow lands, a ranged missile leaves. At
     /// least 1.
-    pub strike_in: u32,
+    pub strike_in: Ticks,
 }
 
 /// Whom a unit in the view fights, and how firmly it holds to that.
@@ -605,12 +591,12 @@ pub struct AggroView {
     /// enemy hero's attack order drew it; zero when nothing holds it.
     /// Absent exactly when `target` is: a hold on a unit the view does not
     /// carry is not told.
-    pub held_for: Option<u32>,
+    pub held_for: Option<Ticks>,
     /// For a hero: ticks before its attack order at an enemy hero may draw
     /// lane creeps again, absent for a hero of another side (its wait is
     /// its own). For a tower: ticks before an enemy hero's attack order may
     /// draw it again. Zero when the next one does, and for anything else.
-    pub draw_wait: Option<u32>,
+    pub draw_wait: Option<Ticks>,
     /// Whether the unit has begun to swing at [`target`](Self::target), as
     /// opposed to walking up to it: from the start of its first swing until
     /// the target dies or the unit is set on another, the recovery and the
@@ -727,14 +713,8 @@ pub struct Kit {
     pub reincarnating: bool,
     /// The fallen body's equipped neutral artifact, if any.
     pub neutral: Option<NeutralEquipmentView>,
-    /// The fallen hero's maximum health, as what it still wears makes it: Dota's dead HUD reads
-    /// `0 / max_hp`. Appended on the wire.
-    pub max_hp: i32,
-    /// The fallen hero's maximum mana, on the same terms: the dead HUD reads
-    /// `mana / max_mana`, the mana being what it fell with. Appended on the wire.
-    pub max_mana: i32,
     /// What Dota's kill cam tells of the fall, for the fallen hero's side and full views. Absent
-    /// while the seat waits to be reincarnated, which counts no fall. Appended on the wire.
+    /// while the seat waits to be reincarnated, which counts no fall.
     pub recap: Option<DeathRecap>,
 }
 
@@ -797,7 +777,7 @@ pub struct RecapRow {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeathRecap {
     /// The tick the hero fell.
-    pub fell_at: u32,
+    pub fell_at: Tick,
     pub killer: RecapKiller,
     /// The sources, the most damage first, as Dota's panel lists them: all of them while at most
     /// [`MAX_RECAP_ROWS`](crate::MAX_RECAP_ROWS) dealt damage, else the heroes alone and the most
@@ -814,13 +794,77 @@ pub struct DeathRecap {
     pub total: i32,
 }
 
+/// One enchantment option offered in a neutral crafting choice.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NeutralEnchantmentView {
+    pub item: ItemId,
+    pub level: u8,
+}
+
+/// A seat's private Madstone balance and current neutral crafting offer.
+///
+/// Carried on [`PlayerView::neutral_offer`] for the seat's own side and full replay recordings;
+/// withheld (`None`) from opposing teams and live open spectators.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct NeutralOfferView {
+    pub madstone: u16,
+    /// Maximum Madstone this seat may hold until the next tier unlocks; absent once unlimited.
+    pub madstone_cap: Option<u16>,
+    /// Highest tier crafted so far (`0` when none crafted yet, otherwise `1..=4`).
+    pub crafted_tier: u8,
+    /// Completed top-tier recrafts (`0` on the first top-tier craft).
+    pub recrafts: u16,
+    /// Tier of the current offer (`1..=4`), if one is open to craft or recraft.
+    pub offer_tier: Option<u8>,
+    /// Madstone cost of the current offer, including any recraft increment.
+    pub craft_cost: Option<u16>,
+    /// Offered artifact items, in selection index order. Empty until the seat can craft one of
+    /// them (the tier unlocked and the Madstone in hand).
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ARTIFACTS }>"
+    )]
+    pub artifacts: Vec<ItemId>,
+    /// Offered enchantments, in selection index order. Empty as long as `artifacts` is.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ENCHANTMENTS }>"
+    )]
+    pub enchantments: Vec<NeutralEnchantmentView>,
+}
+
+/// A Scan that is looking: where, for how long still, and what its latest look found.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RadarView {
+    /// The centre of the area it looks in, `dotaoss_core::rules::SCAN_RADIUS` wide.
+    pub at: Vec2,
+    /// Ticks until it ends; zero on its final tick.
+    pub ticks_left: Ticks,
+    /// Whether the latest look found an enemy hero in the area.
+    pub found: bool,
+}
+
+/// One side's Scan state: shared charges and active radars.
+///
+/// Present only for the viewing side in a team view, and for both sides in a full view.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ScanView {
+    /// The side whose Scan it is (`Team::Radiant` or `Team::Dire`).
+    pub team: Team,
+    /// Charges the side currently holds.
+    pub charges: u8,
+    /// Ticks until the next charge arrives; absent when at full charges.
+    pub next_charge_in: Option<Ticks>,
+    /// Active scans currently looking, oldest first.
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SCAN_RADARS }>")]
+    pub radars: Vec<RadarView>,
+}
+
 /// The equipped neutral artifact and its optional enchantment.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NeutralEquipmentView {
     pub artifact: ItemId,
     pub enchantment: Option<NeutralEnchantmentView>,
     /// Ticks before it can be used again. Zero on the opposing side.
-    pub cooldown_left: u32,
+    pub cooldown_left: Ticks,
     /// Effective mana cost. Absent on the opposing side.
     pub mana_cost: Option<i32>,
     /// Whether the artifact's toggle is enabled. False on the opposing side.
@@ -872,7 +916,7 @@ pub struct PlayerView {
     /// Kills assisted.
     pub assists: u16,
     /// Ticks until respawn. Zero when alive.
-    pub respawn_left: u32,
+    pub respawn_left: Ticks,
     /// Its last hits and denies. Absent for the opposing team: Dota's
     /// scoreboard shows a player's creep score to the player alone.
     pub creep_score: Option<CreepScore>,
@@ -880,16 +924,15 @@ pub struct PlayerView {
     /// the viewing side and in a view of everything; for a seat of the other
     /// side the tick its hero was last seen, absent when it never was (the
     /// level is then one and the experience zero).
-    pub seen_at: Option<u32>,
+    pub seen_at: Option<Tick>,
     /// This hero's item-instance backpack history, in bag then stash slot
-    /// order. Own side only; absent for opponents. Appended on the wire.
+    /// order. Own side only; absent for opponents.
     pub backpack: Option<BackpackView>,
     /// The tick of the seat's latest buyback; none before its first. Public,
-    /// as Dota tells every player when anyone last bought back. Appended on
-    /// the wire.
-    pub bought_back_at: Option<u32>,
+    /// as Dota tells every player when anyone last bought back.
+    pub bought_back_at: Option<Tick>,
     /// The seat's buyback. Own side only; absent for opponents, who are told
-    /// neither its cost nor its cooldown. Appended on the wire.
+    /// neither its cost nor its cooldown.
     pub buyback: Option<BuybackView>,
     /// Consumed upgrades, for this player's team and full views.
     pub upgrades: Option<HeroUpgrades>,
@@ -900,30 +943,29 @@ pub struct PlayerView {
     /// What the seat's courier carries while it lies dead, in slot order: the courier is in no
     /// view's units then, and a purchase counts its items as the seat's own. Absent while the
     /// courier stands (its unit in the view carries them), without a courier, and for the
-    /// opposing team. Appended on the wire.
+    /// opposing team.
     #[serde(
         deserialize_with = "crate::bounded::option_seq::<_, _, { crate::limits::COURIER_ITEM_SLOTS }>"
     )]
     pub courier_bag: Option<Vec<Option<ItemView>>>,
     /// Ticks before the seat's dead courier stands again. Nonzero while the courier lies dead;
     /// absent while it stands, without a courier, and for the opposing team.
-    pub courier_respawn_left: Option<u32>,
+    pub courier_respawn_left: Option<Ticks>,
     /// The reliable share of [`gold`](Self::gold), absent on the opposing side. What is left is
     /// [`unreliable_gold`](Self::unreliable_gold): the only gold a death takes, and the gold a
     /// purchase spends first.
     pub reliable_gold: Option<i32>,
     /// Whether this player has permanently abandoned the match.
     pub abandoned: bool,
-    /// The gold a fall of this player's hero would take from its unreliable gold now, as Dota's
-    /// gold tooltip shows its Death Cost: a fortieth of its net worth, and never more than the
-    /// unreliable gold it holds. The same figure as the fall takes it by, standing or dead.
-    /// Absent for the opposing team. Appended on the wire.
-    pub death_cost: Option<i32>,
     /// How long this player's hero would lie dead if it fell now to a hero, in ticks, as Dota's
     /// gold tooltip shows its Death Time: the wait of its level, the match's fixed respawn time
     /// where it has one, and the penalty a buyback left owed on its next death. Absent for the
-    /// opposing team. Appended on the wire.
-    pub death_time: Option<u32>,
+    /// opposing team.
+    pub death_time: Option<Ticks>,
+    /// This seat's private Madstone balance and current neutral crafting offer when neutral items
+    /// are enabled. Own side and full replay recordings only; absent for opponents and live open
+    /// spectators.
+    pub neutral_offer: Option<NeutralOfferView>,
 }
 
 /// Upgrades already consumed by one hero.
@@ -948,10 +990,10 @@ pub struct BuybackView {
     pub cost: i32,
     /// The tick the seat may buy back from: at or before the view's tick
     /// when no cooldown runs, zero before any buyback.
-    pub ready_at: u32,
+    pub ready_at: Tick,
     /// Ticks the hero's next death that is no reincarnation lasts longer for
     /// a buyback since its last such death; zero when none is owed.
-    pub respawn_penalty: u32,
+    pub respawn_penalty: Ticks,
 }
 
 /// Compact own-side information for predicting first-entry backpack grace.
@@ -980,7 +1022,7 @@ pub struct OrderDelayView {
     /// Ticks the latest applied order of this seat that named its view took
     /// effect after the earliest tick it could have: zero for an order given on
     /// the view of tick `T` that took effect on tick `T + 1`.
-    pub ticks: u32,
+    pub ticks: Ticks,
     /// Last command removed from this seat's delay line, processed before
     /// this snapshot. Available after this seat first has a measured applied
     /// order. Told to its side's players and locked watchers, never live open
@@ -996,17 +1038,17 @@ pub struct OrderSettlement {
     /// Sender's order number, interpreted only within that connection.
     pub sequence: u32,
     /// Snapshot the sender based this order on, when it stamped one.
-    pub seen: Option<u32>,
+    pub seen: Option<Tick>,
     /// Simulation tick whose snapshot first contains this order's effects
     /// or its refusal. Queueing a body action does not complete that action.
-    pub tick: u32,
+    pub tick: Tick,
 }
 
 /// One tick whose snapshot a connection was never sent, with the events of it
 /// the connection may know.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SkippedTick {
-    pub tick: u32,
+    pub tick: Tick,
     /// Its events, in the order the simulation produced them.
     #[serde(
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_EVENTS_PER_BATCH }>"
@@ -1025,7 +1067,7 @@ pub struct StockView {
     /// How many the shop holds at most.
     pub max: u8,
     /// Ticks until the shop gains one more. Zero while it holds `max`.
-    pub restock_left: u32,
+    pub restock_left: Ticks,
 }
 
 /// One side's Glyph of Fortification. A side is told its own in full; of the
@@ -1037,10 +1079,10 @@ pub struct GlyphView {
     pub team: Team,
     /// Ticks its structures still take no damage for; zero when it is not
     /// active.
-    pub active_for: u32,
+    pub active_for: Ticks,
     /// Ticks until the side may activate it; zero when it is ready. Absent
     /// in the other side's view: its cooldown is its own.
-    pub ready_after: Option<u32>,
+    pub ready_after: Option<Ticks>,
     /// Charges the side holds (Dota 7.42: two at most, each back six minutes after it was
     /// spent). Absent in the other side's view, as its wait is.
     pub charges: Option<u8>,
@@ -1059,16 +1101,16 @@ pub struct TeleportView {
     /// Where the hero lands when the channel runs out.
     pub destination: Vec2,
     /// Ticks until it lands, unless it is broken off first. At least 1.
-    pub ticks_left: u32,
+    pub ticks_left: Ticks,
     /// Ticks the whole channel takes.
-    pub ticks_total: u32,
+    pub ticks_total: Ticks,
 }
 
 /// The public warning for an incoming Relocate.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RelocateWarning {
     pub destination: Vec2,
-    pub ticks_left: u32,
+    pub ticks_left: Ticks,
 }
 
 /// The talents of one seat's hero.
@@ -1094,7 +1136,7 @@ pub struct WorldView {
     /// Which tick this describes. Divide by
     /// [`MatchInfo::tick_rate`](crate::MatchInfo::tick_rate) for seconds since
     /// the start.
-    pub tick: u32,
+    pub tick: Tick,
     /// Whose eyes this is through. Absent for a view of everything.
     pub viewer: Option<Team>,
     /// Every unit currently visible and every unit of the viewing team,
@@ -1203,6 +1245,10 @@ pub struct WorldView {
     pub planted_tree_states: Vec<PlantedTreeView>,
     /// Temporary global lighting, absent during the natural day/night cycle.
     pub time_of_day_override: Option<TimeOfDayOverride>,
+    /// Authorized Scan state (charges & active radars), sorted by [`Team`].
+    /// Team views carry only their own side; full views carry both playable sides.
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, 2>")]
+    pub scans: Vec<ScanView>,
 }
 
 /// Temporary global lighting.
@@ -1236,9 +1282,9 @@ pub struct GroundZoneView {
     pub team: Team,
     pub center: Vec2,
     pub radius: i32,
-    pub remaining_ticks: u32,
+    pub remaining_ticks: Ticks,
     /// Time until this effect first becomes active, when its timer belongs to the view.
-    pub formation_ticks: u32,
+    pub formation_ticks: Ticks,
 }
 
 /// Pause timers are measured in 30 Hz ticks while the simulation is stopped.
@@ -1246,9 +1292,9 @@ pub struct GroundZoneView {
 pub struct PauseView {
     pub paused_by: Option<SlotId>,
     /// Zero while waiting for a player to request resumption.
-    pub resume_countdown_ticks: u16,
+    pub resume_countdown: Ticks,
     /// How long the opposing side must wait before it can request resumption.
-    pub unpause_locked_ticks: u16,
+    pub unpause_lock: Ticks,
 }
 
 /// The cheat switches of a match, as the Hero Demo's panel turns them.
@@ -1270,9 +1316,9 @@ pub struct CheatSwitches {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ClockShift {
     /// Ticks the game clock runs ahead of the tick.
-    pub game: u32,
+    pub game: Ticks,
     /// Ticks the time of day runs ahead of the game clock.
-    pub day: u32,
+    pub day: Ticks,
 }
 
 impl PlayerView {
@@ -1296,15 +1342,15 @@ impl WorldView {
     /// The tick of the game clock: the view's tick, moved on by
     /// `-startgame`. The game time a clock shows is this less
     /// [`MatchRules::pregame_ticks`](crate::MatchRules::pregame_ticks).
-    pub fn game_tick(&self) -> u32 {
+    pub fn game_tick(&self) -> Tick {
         self.tick
-            .saturating_add(self.clock.map_or(0, |shift| shift.game))
+            .saturating_add(self.clock.map_or(Ticks::ZERO, |shift| shift.game))
     }
 
     /// The tick the time of day is read off (`dotaoss_core::time_of_day`).
-    pub fn day_tick(&self) -> u32 {
+    pub fn day_tick(&self) -> Tick {
         self.game_tick()
-            .saturating_add(self.clock.map_or(0, |shift| shift.day))
+            .saturating_add(self.clock.map_or(Ticks::ZERO, |shift| shift.day))
     }
 
     /// The unit with this id, if it is in [`units`](Self::units).
@@ -1323,6 +1369,11 @@ impl WorldView {
         let at = self.players.binary_search_by_key(&slot, |p| p.slot).ok()?;
         self.players.get(at)
     }
+
+    /// The authorized Scan state for `team`, if present in this snapshot.
+    pub fn scan(&self, team: Team) -> Option<&ScanView> {
+        self.scans.iter().find(|scan| scan.team == team)
+    }
 }
 
 /// Public evidence about one boss. The selected respawn time and hidden unit are absent.
@@ -1331,11 +1382,11 @@ pub struct LairView {
     /// Index into the current map's lair definitions.
     pub lair: u8,
     /// Most recent public death on the authoritative game clock.
-    pub fell_at: Option<u32>,
+    pub fell_at: Option<Tick>,
     /// Teams that have seen or heard him alive since that death. A side receives only its bit.
     pub alive_known_by: SeenBy,
     /// Number of public deaths, used to resolve the next respawn bounds.
     pub falls: u32,
     /// Exact respawn on the game clock, for the team with Prognosticate.
-    pub predicted_respawn_at: Option<u32>,
+    pub predicted_respawn_at: Option<Tick>,
 }

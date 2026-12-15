@@ -54,7 +54,7 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
                 cheat: Cheat::Control {
                     target: Target::None,
                     control,
-                    ticks: 3,
+                    ticks: dotaoss_proto::Ticks::new(3),
                 },
             }),
         );
@@ -102,7 +102,7 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
                 cheat: Cheat::Control {
                     target: Target::None,
                     control: ControlKind::Silence,
-                    ticks,
+                    ticks: dotaoss_proto::Ticks::new(ticks),
                 },
             }),
         );
@@ -126,7 +126,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Silence,
-            ticks: 300,
+            ticks: dotaoss_proto::Ticks::new(300),
         },
     ]
     .into_iter()
@@ -218,7 +218,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
                     cheat: Cheat::Control {
                         target: Target::None,
                         control,
-                        ticks: 300,
+                        ticks: dotaoss_proto::Ticks::new(300),
                     },
                 }),
             ));

@@ -2,7 +2,7 @@
 
 use core::convert::Infallible;
 
-use dotaoss_proto::{EventKind, WorldView};
+use dotaoss_proto::{EventKind, Tick, WorldView};
 
 use crate::session::ClientSession;
 
@@ -26,13 +26,19 @@ pub trait Observer {
     type Error;
 
     /// Whether [`Self::prepare`] may mutate the incoming [`WorldView`]. When `false`,
-    /// [`Self::prepare`] is skipped entirely and [`ClientSession::ingest_shared_snapshot`]
-    /// retains the shared `Arc<WorldView>` without cloning.
+    /// [`Self::prepare`] is skipped entirely and [`ClientSession::ingest_shared_tick`]
+    /// retains the shared `Arc<SideRecord>` without cloning.
     const MODIFIES_VIEW: bool = true;
 
     /// Whether this observer handles skipped events or the folded snapshot. When `false`,
-    /// the session skips these hooks and folds directly. Live event hooks still run.
+    /// the session skips these hooks and folds directly. Live event hooks still run when
+    /// [`Self::OBSERVES_EVENTS`] is `true`.
     const OBSERVES_SNAPSHOT_FOLD: bool = true;
+
+    /// Whether this observer handles live events in [`Self::on_events`]. When `false`
+    /// alongside [`Self::OBSERVES_SNAPSHOT_FOLD`], the session folds without staging a rollback
+    /// clone.
+    const OBSERVES_EVENTS: bool = true;
 
     /// The validated snapshot, before anything of it is used: the client may
     /// reshape it (drop units and the aggro that names them, reorder or cut
@@ -56,7 +62,7 @@ pub trait Observer {
     fn on_events(
         &mut self,
         _session: &ClientSession,
-        _tick: u32,
+        _tick: Tick,
         _events: &[EventKind],
         _source: EventSource,
     ) -> Result<(), Self::Error> {
@@ -73,4 +79,5 @@ impl Observer for () {
     type Error = Infallible;
     const MODIFIES_VIEW: bool = false;
     const OBSERVES_SNAPSHOT_FOLD: bool = false;
+    const OBSERVES_EVENTS: bool = false;
 }

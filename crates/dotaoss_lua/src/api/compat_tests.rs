@@ -11,7 +11,7 @@ const LANE_CREEP: u32 = 70_004;
 const WARD: u32 = 70_005;
 
 fn entity(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 /// Publishes the handle of a body as the Lua global `name`.
@@ -35,11 +35,10 @@ fn unit_mut(snapshot: &mut Snapshot, id: EntityId) -> &mut dotaoss_proto::UnitVi
 
 fn item(key: &str) -> ItemView {
     ItemView {
-        alternate_action: None,
         id: dotaoss_core::item_by_key(key).expect("item"),
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: dotaoss_proto::Ticks::ZERO,
+        mute_left: dotaoss_proto::Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 0,
@@ -91,8 +90,8 @@ fn minion_rig() -> Rig {
             .push(EffectView {
                 effective_controls: 0,
                 id: EffectId::ILLUSION,
-                ticks_left: Some(300),
-                ticks_total: Some(300),
+                ticks_left: Some(dotaoss_proto::Ticks::new(300)),
+                ticks_total: Some(dotaoss_proto::Ticks::new(300)),
                 stacks: None,
                 caster: None,
                 inflictor: None,
@@ -137,7 +136,7 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
         let mut walk = unit_mut(snapshot, own).abilities[0];
         walk.id = AbilityId::SHADOW_WALK;
         walk.level = Some(1);
-        walk.cooldown_left = 0;
+        walk.cooldown_left = dotaoss_proto::Ticks::ZERO;
         unit_mut(snapshot, entity(SUMMON)).abilities.push(walk);
 
         let backpack = unit_mut(snapshot, entity(ILLUSION));
@@ -168,11 +167,11 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
             .abilities
             .last_mut()
             .expect("shadow walk")
-            .cooldown_left = 150;
+            .cooldown_left = dotaoss_proto::Ticks::new(150);
         unit_mut(snapshot, entity(WARD)).items[0]
             .as_mut()
             .expect("shadow amulet")
-            .cooldown_left = 150;
+            .cooldown_left = dotaoss_proto::Ticks::new(150);
     }
     rig.run(
         "assert(walker:HasInvisibility(false)) assert(not walker:HasInvisibility(true)) \

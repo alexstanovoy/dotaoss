@@ -358,7 +358,7 @@ fn down_shopper(
     support::apply_cheats(&mut local, &mut sessions, 0, &[Cheat::Suicide]);
     assert!(sessions[0].own_hero().is_none());
     let player = sessions[0].own_player().expect("player");
-    assert!(player.respawn_left > 0);
+    assert!(!player.respawn_left.is_zero());
     let kit = player.kit.as_ref().expect("private saved kit");
     assert_eq!(kit.reincarnating, reincarnating);
     assert_eq!(
@@ -413,7 +413,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
             .any(|message| matches!(message, ServerMsg::OrderRejected { .. }))
     );
     assert!(streams[0].iter().any(|message| matches!(message,
-        ServerMsg::Events { events, .. } if events.iter().any(|event| matches!(event,
+        ServerMsg::Tick(rec) if rec.events.iter().any(|event| matches!(event,
             EventKind::ItemBought { item: ItemId::BOOTS, .. })))));
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);

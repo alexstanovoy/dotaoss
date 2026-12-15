@@ -269,12 +269,14 @@ fn new_grant_state(game: &LocalDriver<2>, scepter: bool) {
             continue;
         }
         assert_eq!(
-            ability.cooldown_left, 0,
+            ability.cooldown_left,
+            dotaoss_proto::Ticks::ZERO,
             "{} new grant has no running cooldown",
             def.key
         );
         assert_eq!(
-            ability.charge_restore_left, 0,
+            ability.charge_restore_left,
+            dotaoss_proto::Ticks::ZERO,
             "{} new grant has no running recharge",
             def.key
         );

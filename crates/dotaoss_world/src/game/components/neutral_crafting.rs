@@ -18,20 +18,6 @@ pub struct NeutralSlot {
     pub tier: u8,
 }
 
-/// Compact copy of the last [`dotaoss_proto::NeutralCraftingView`] emitted for one seat, used to
-/// emit updates on change rather than every tick.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NeutralCraftingEmitted {
-    pub madstone: u16,
-    pub madstone_cap: Option<u16>,
-    pub crafted_tier: u8,
-    pub recrafts: u16,
-    pub craft_cost: Option<u16>,
-    pub offer: Option<NeutralOffer>,
-    /// Whether the options of the offer were told: see [`dotaoss_core::neutral_offer_open`].
-    pub open: bool,
-}
-
 /// One seat's Madstone balance, tier progression, and current offer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NeutralCraftingSeat {
@@ -45,8 +31,6 @@ pub struct NeutralCraftingSeat {
     /// The tick of the seat's last craft. Any other craft order applied on that tick was sent
     /// before its sender could see the offer that craft put up, so it is refused.
     pub crafted_at: Option<u32>,
-    /// Last wire events emitted for this seat (excluded from simulation state hash).
-    pub emitted: Option<NeutralCraftingEmitted>,
 }
 
 impl StateHash for NeutralCraftingSeat {
@@ -115,7 +99,6 @@ impl crate::engine::Specimen for NeutralCraftingWorld {
                 recrafts: 2,
                 offer: Some(offer),
                 crafted_at: Some(u32::MAX),
-                emitted: None,
             }],
         }
     }

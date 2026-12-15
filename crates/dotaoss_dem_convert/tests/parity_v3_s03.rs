@@ -26,7 +26,7 @@ fn dem_conversion_caps_buffered_pregame_snapshots_in_playback() {
         snapshots += player
             .read_messages_through(u32::MAX)
             .iter()
-            .filter(|message| matches!(message, ServerMsg::Snapshot { .. }))
+            .filter(|message| matches!(message, ServerMsg::Spectate(..)))
             .count();
         if player.finished() || player.error().is_some() {
             break;

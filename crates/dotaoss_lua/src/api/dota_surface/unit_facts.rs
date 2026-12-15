@@ -263,7 +263,7 @@ fn has_ministun(unit: &UnitView) -> bool {
         .iter()
         .take(rules::INVENTORY_SLOTS)
         .flatten()
-        .filter(|item| item.mute_left == 0)
+        .filter(|item| item.mute_left.is_zero())
         .filter_map(|item| dotaoss_core::item_def(item.id))
         .any(|definition| BASH_ITEMS.contains(&definition.key));
     item || unit.abilities.iter().any(|ability| {
@@ -284,7 +284,7 @@ fn lifespan(unit: &UnitView) -> f64 {
         })
         .filter_map(|effect| effect.ticks_left)
         .min()
-        .map_or(-1.0, seconds)
+        .map_or(-1.0, |ticks| seconds(ticks.count()))
 }
 
 fn velocity(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -410,12 +410,12 @@ fn can_use(unit: &UnitView, available: bool, wanted: impl Fn(&str) -> bool) -> b
             .flatten()
             .any(|item| {
                 dotaoss_core::item_def(item.id).is_some_and(|definition| wanted(definition.key))
-                    && (!available || (item.cooldown_left == 0 && unit.mana >= item.mana_cost))
+                    && (!available || (item.cooldown_left.is_zero() && unit.mana >= item.mana_cost))
             })
 }
 
 fn ready_ability(unit: &UnitView, view: &AbilityView) -> bool {
-    view.cooldown_left == 0 && view.mana_cost.is_none_or(|cost| unit.mana >= cost)
+    view.cooldown_left.is_zero() && view.mana_cost.is_none_or(|cost| unit.mana >= cost)
 }
 
 fn can_use_ability_only(unit: &UnitView, available: bool, wanted: impl Fn(&str) -> bool) -> bool {

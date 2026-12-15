@@ -55,7 +55,7 @@ pub(super) fn active_modifiers<'a>(
             Modifier {
                 name,
                 prior_name: key.filter(|&key| Some(key) != name),
-                ticks_left: effect.ticks_left,
+                ticks_left: effect.ticks_left.map(dotaoss_proto::Ticks::count),
                 stacks: effect.stacks.unwrap_or(0),
             }
         })
@@ -90,7 +90,7 @@ fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
             .take(dotaoss_core::rules::INVENTORY_SLOTS)
             .flatten()
             .any(|item| {
-                item.mute_left == 0
+                item.mute_left.is_zero()
                     && dotaoss_core::item_def(item.id)
                         .is_some_and(|definition| definition.key == key)
             })
@@ -100,12 +100,12 @@ fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
         .unwrap_or_else(|| carries("item_ultimate_scepter"));
     [
         teleport.map(|teleport| {
-            Modifier::from_state("modifier_teleporting", Some(teleport.ticks_left))
+            Modifier::from_state("modifier_teleporting", Some(teleport.ticks_left.count()))
         }),
         travel.map(|teleport| {
             Modifier::from_state(
                 "modifier_boots_of_travel_incoming",
-                Some(teleport.ticks_left),
+                Some(teleport.ticks_left.count()),
             )
         }),
         force_staff.then_some(Modifier::from_state(

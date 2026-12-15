@@ -183,6 +183,14 @@ impl Lobby {
         }
     }
 
+    /// The active Ability Draft snapshot, when the lobby is in Ability Draft.
+    pub fn ad_state(&self) -> Option<&dotaoss_proto::AbilityDraftSnapshot> {
+        match &self.pick {
+            PickPhase::AbilityDraft(state) => Some(state),
+            _ => None,
+        }
+    }
+
     /// The seat the welcome assigned.
     pub fn seated(&self) -> Option<Seated> {
         Some(Seated {

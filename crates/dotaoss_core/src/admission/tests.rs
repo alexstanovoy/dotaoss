@@ -1,8 +1,9 @@
 use super::objective::{cast_verdict, interaction_verdict};
 use super::*;
 use dotaoss_proto::{
-    Angle, Attributes, CastView, DamageKind, EffectView, HeroId, MapId, NeutralEquipmentView,
-    RulePreset, RuneKind, SeenBy, StockView, StoredRune, Vec2,
+    Angle, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
+    NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView,
+    StoredRune, Team, Tick, Vec2,
 };
 
 fn dummy_body(mana: i32, casting: bool) -> UnitView {
@@ -11,10 +12,7 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         objective_ready: None,
         deny: None,
         barriers: Vec::new(),
-        id: EntityId {
-            idx: 1,
-            generation: 1,
-        },
+        id: EntityId::new(1, 1),
         kind: UnitKind::Hero,
         team: Team::Radiant,
         pos: Vec2::ZERO,
@@ -33,7 +31,7 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         neutral_creep: None,
         cast: casting.then_some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: 5,
+            goes_off_in: Ticks::new(5),
         }),
         queue: Vec::new(),
         status_resist: Fixed::ZERO,
@@ -49,8 +47,8 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         action_phase: None,
         seen_by: None,
         attack_range: Fixed::from_int(500),
-        attack_time: 1700,
-        attack_point: 500,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(500),
         attack_speed: 100,
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
@@ -88,13 +86,12 @@ fn sample_ability_slot(
     learnable: Option<bool>,
 ) -> AbilityView {
     AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id,
         level: Some(level),
         max_level,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(50),
         range: Some(200),
         aim: Aim::Own,
@@ -102,8 +99,7 @@ fn sample_ability_slot(
         on: false,
         learnable,
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: None,
+        charge_restore_left: Ticks::ZERO,
     }
 }
 
@@ -121,9 +117,9 @@ fn sample_learn_player(unit: EntityId) -> PlayerView {
         kills: 0,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         creep_score: None,
-        seen_at: Some(1),
+        seen_at: Some(Tick::new(1)),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -134,19 +130,18 @@ fn sample_learn_player(unit: EntityId) -> PlayerView {
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     }
 }
 
 fn ready_item(id: ItemId) -> ItemView {
     let def = item_def(id).expect("item definition");
     ItemView {
-        alternate_action: None,
         id,
         charges: (def.charges > 0).then_some(def.charges),
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: def.mana_cost,
         range: def.cast_range,
@@ -168,11 +163,10 @@ fn shop_view(map: &MapDef) -> WorldView {
     hero.pos = map.fountains[0];
     hero.abilities = vec![sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, None)];
     hero.items[0] = Some(ItemView {
-        alternate_action: None,
         id: ItemId::BLINK_DAGGER,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 1200,
@@ -190,7 +184,7 @@ fn shop_view(map: &MapDef) -> WorldView {
     let mut player = sample_learn_player(hero.id);
     player.gold = Some(10_000);
     let mut courier = dummy_body(0, false);
-    courier.id.idx = 2;
+    courier.id = EntityId::new(2, 1);
     courier.kind = UnitKind::Courier;
     courier.hero = None;
     courier.pos = map.secret_shops[0].pos;
@@ -368,7 +362,7 @@ fn learn_order_validates_slot_bounds_and_learnable_state() {
     ];
     let player = sample_learn_player(hero.id);
     let view = WorldView {
-        tick: 1,
+        tick: Tick::new(1),
         viewer: Some(Team::Radiant),
         units: vec![hero],
         players: vec![player.clone()],
@@ -406,13 +400,13 @@ fn grisgris_in_the_neutral_slot_can_be_consumed() {
     hero.neutral = Some(NeutralEquipmentView {
         artifact: ItemId::GRISGRIS,
         enchantment: None,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(0),
         active: false,
     });
     let player = sample_learn_player(hero.id);
     let view = WorldView {
-        tick: 1,
+        tick: Tick::new(1),
         viewer: Some(Team::Radiant),
         units: vec![hero],
         players: vec![player.clone()],
@@ -455,13 +449,12 @@ fn ability_readiness_checks_root_only_for_root_sensitive_casts() {
         .expect("non-root-disabled ability");
     let mut unit = dummy_body(500, false);
     let ability = AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id: root_blocked.id,
         level: Some(1),
         max_level: root_blocked.max_level,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(50),
         range: Some(1000),
         aim: root_blocked.aim,
@@ -469,8 +462,7 @@ fn ability_readiness_checks_root_only_for_root_sensitive_casts() {
         on: false,
         learnable: Some(false),
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: None,
+        charge_restore_left: Ticks::ZERO,
     };
     let mut free_ability = ability;
     free_ability.id = unblocked.id;
@@ -489,13 +481,12 @@ fn ability_readiness_allows_castable_hidden_abilities_in_active_hud_slots() {
     let mk_view = |id: AbilityId| {
         let def = crate::ability_def(id);
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id,
             level: Some(1),
             max_level: def.map_or(1, |d| d.max_level),
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(50),
             range: Some(def.map_or(0, |d| d.range)),
             aim: def.map_or(Aim::Own, |d| d.aim),
@@ -503,8 +494,7 @@ fn ability_readiness_allows_castable_hidden_abilities_in_active_hud_slots() {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::ZERO,
         }
     };
     for castable_hidden in [
@@ -539,10 +529,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     hero.owner = Some(SlotId(0));
     hero.team = Team::Radiant;
     let mut courier = dummy_body(500, false);
-    courier.id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
+    courier.id = EntityId::new(2, 1);
     courier.kind = UnitKind::Courier;
     courier.hero = None;
     courier.owner = Some(SlotId(0));
@@ -555,7 +542,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     let neutral_item = ready_item(ItemId::BLINK_DAGGER);
 
     let view_courier = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         viewer: Some(Team::Radiant),
         players: vec![player.clone()],
         units: vec![hero.clone(), courier.clone()],
@@ -583,7 +570,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     infested_hero.neutral = Some(NeutralEquipmentView {
         artifact: neutral_item.id,
         enchantment: None,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(neutral_item.mana_cost),
         active: true,
     });
@@ -597,7 +584,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
         ticks_total: None,
     });
     let view_infest = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         viewer: Some(Team::Radiant),
         players: vec![player.clone()],
         units: vec![infested_hero],
@@ -631,7 +618,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     edda_hero.items = vec![None, None, None, None, None, None, Some(edda_item)];
     player.unit = Some(edda_hero.id);
     let view_edda = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         viewer: Some(Team::Radiant),
         players: vec![player.clone()],
         units: vec![edda_hero],
@@ -662,10 +649,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
 #[test]
 fn shard_poison_attack_allows_enemy_structures() {
     let mut viper = dummy_body(500, false);
-    viper.id = EntityId {
-        idx: 1,
-        generation: 0,
-    };
+    viper.id = EntityId::new(1, 0);
     viper.hero = Some(HeroId::VIPER);
     viper.abilities = vec![AbilityView {
         aim: Aim::Unit,
@@ -674,18 +658,15 @@ fn shard_poison_attack_allows_enemy_structures() {
         ..sample_ability_slot(AbilityId::POISON_ATTACK, 4, 4, false, Some(false))
     }];
     let mut enemy_tower = dummy_body(0, false);
-    enemy_tower.id = EntityId {
-        idx: 2,
-        generation: 0,
-    };
+    enemy_tower.id = EntityId::new(2, 0);
     enemy_tower.kind = UnitKind::Tower;
     enemy_tower.hero = None;
     enemy_tower.team = Team::Dire;
     let mut invuln_tower = enemy_tower.clone();
-    invuln_tower.id.idx = 3;
+    invuln_tower.id = EntityId::new(3, 0);
     invuln_tower.statuses.bits |= StatusFlags::INVULNERABLE;
     let mut allied_tower = enemy_tower.clone();
-    allied_tower.id.idx = 4;
+    allied_tower.id = EntityId::new(4, 0);
     allied_tower.team = Team::Radiant;
 
     let check_for = |upgrades: Option<HeroUpgrades>, target: EntityId| {
@@ -694,7 +675,7 @@ fn shard_poison_attack_allows_enemy_structures() {
         player.level = 15;
         player.upgrades = upgrades;
         let view = WorldView {
-            tick: 100,
+            tick: Tick::new(100),
             viewer: Some(Team::Radiant),
             players: vec![player.clone()],
             units: vec![
@@ -766,10 +747,7 @@ fn shard_poison_attack_allows_enemy_structures() {
 #[test]
 fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_stays_legal() {
     let mut caster = dummy_body(500, false);
-    caster.id = EntityId {
-        idx: 1,
-        generation: 0,
-    };
+    caster.id = EntityId::new(1, 0);
     caster.hero = Some(HeroId::ABADDON);
     caster.abilities = vec![AbilityView {
         aim: Aim::Unit,
@@ -780,7 +758,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
     let smoke = EffectView {
         effective_controls: 0,
         id: EffectId::RIKI_SMOKE_SCREEN,
-        ticks_left: Some(30),
+        ticks_left: Some(Ticks::new(30)),
         stacks: None,
         caster: None,
         inflictor: None,
@@ -796,10 +774,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
     });
 
     let mut ally = dummy_body(500, false);
-    ally.id = EntityId {
-        idx: 2,
-        generation: 0,
-    };
+    ally.id = EntityId::new(2, 0);
     ally.owner = Some(SlotId(1));
     ally.hero = Some(HeroId::AXE);
     ally.effects = vec![smoke];
@@ -809,7 +784,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
     player.level = 6;
     player.upgrades = Some(HeroUpgrades::default());
     let view = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: Some(Team::Radiant),
         players: vec![player.clone()],
         units: vec![caster.clone(), ally.clone()],
@@ -876,15 +851,12 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
 
 #[test]
 fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
-    let mut dead_player = sample_learn_player(EntityId {
-        idx: 1,
-        generation: 1,
-    });
+    let mut dead_player = sample_learn_player(EntityId::new(1, 1));
     dead_player.hero = HeroId::PUDGE;
     dead_player.unit = None;
     dead_player.stash = None;
     dead_player.deaths = 1;
-    dead_player.respawn_left = 60;
+    dead_player.respawn_left = Ticks::new(60);
     dead_player.seen_at = None;
     let view = WorldView::default();
     let facts_on = Facts::new(
@@ -963,7 +935,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
 #[test]
 fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
     let map = crate::map_of(MapId(0));
-    let view = shop_view(map);
+    let mut view = shop_view(map);
     let base = Facts::new(
         &view,
         &view.players[0],
@@ -980,13 +952,13 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 
-    let ready_scan = ScanState::new(
-        ScanLedger {
-            charges: 1,
-            next_charge: None,
-        },
-        0,
-    );
+    let ready_scan = ScanView {
+        team: Team::Radiant,
+        charges: 1,
+        next_charge_in: None,
+        radars: Vec::new(),
+    };
+    view.scans = vec![ready_scan.clone()];
     let with_scan = Facts::new(
         &view,
         &view.players[0],
@@ -994,17 +966,15 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         crate::default_rules(map),
         Catalogue::FULL,
         false,
-    )
-    .with_scan(Some(ready_scan));
+    );
     assert_eq!(admit(&with_scan, None, scan_order, false), Verdict::Legal);
 
-    let empty_scan = ScanState::new(
-        ScanLedger {
-            charges: 0,
-            next_charge: Some(100),
-        },
-        0,
-    );
+    view.scans = vec![ScanView {
+        team: Team::Radiant,
+        charges: 0,
+        next_charge_in: Some(Ticks::new(100)),
+        radars: Vec::new(),
+    }];
     let no_charge = Facts::new(
         &view,
         &view.players[0],
@@ -1012,20 +982,25 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         crate::default_rules(map),
         Catalogue::FULL,
         false,
-    )
-    .with_scan(Some(empty_scan));
+    );
     assert_eq!(
         admit(&no_charge, None, scan_order, false),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
-    let full_radars = ScanState::new(
-        ScanLedger {
-            charges: 1,
-            next_charge: None,
-        },
-        dotaoss_proto::MAX_SCAN_RADARS,
-    );
+    view.scans = vec![ScanView {
+        team: Team::Radiant,
+        charges: 1,
+        next_charge_in: None,
+        radars: vec![
+            RadarView {
+                at: Vec2::ZERO,
+                ticks_left: Ticks::new(30),
+                found: false,
+            };
+            dotaoss_proto::MAX_SCAN_RADARS
+        ],
+    }];
     let radar_cap = Facts::new(
         &view,
         &view.players[0],
@@ -1033,8 +1008,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         crate::default_rules(map),
         Catalogue::FULL,
         false,
-    )
-    .with_scan(Some(full_radars));
+    );
     assert_eq!(
         admit(&radar_cap, None, scan_order, false),
         Verdict::Illegal(RejectReason::NoScanCharge)
@@ -1047,6 +1021,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         order: scan_order,
         queue: false,
     });
+    view.scans = vec![ready_scan];
     let with_pending = Facts::new(
         &view,
         &view.players[0],
@@ -1055,7 +1030,6 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     )
-    .with_scan(Some(ready_scan))
     .with_pending(&pending);
     assert_eq!(
         admit(&with_pending, None, scan_order, false),
@@ -1070,7 +1044,6 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     )
-    .with_scan(Some(ready_scan))
     .with_pending(&pending);
     assert_eq!(admit(&settled, None, scan_order, false), Verdict::Legal);
 }
@@ -1101,8 +1074,8 @@ fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
     let mut view = shop_view(map);
     view.glyphs.push(dotaoss_proto::GlyphView {
         team: Team::Radiant,
-        active_for: 0,
-        ready_after: Some(300),
+        active_for: Ticks::ZERO,
+        ready_after: Some(Ticks::new(300)),
         charges: Some(0),
     });
     let facts = Facts::new(
@@ -1197,10 +1170,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
     let mut view = shop_view(map);
     view.viewer = None;
     let mut visible_enemy = dummy_body(600, true);
-    visible_enemy.id = EntityId {
-        idx: 10,
-        generation: 1,
-    };
+    visible_enemy.id = EntityId::new(10, 1);
     visible_enemy.team = Team::Dire;
     visible_enemy.owner = Some(SlotId(5));
     visible_enemy.seen_by = Some(SeenBy {
@@ -1208,10 +1178,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         dire: true,
     });
     let mut fogged_enemy = visible_enemy.clone();
-    fogged_enemy.id = EntityId {
-        idx: 11,
-        generation: 1,
-    };
+    fogged_enemy.id = EntityId::new(11, 1);
     fogged_enemy.seen_by = Some(SeenBy {
         radiant: false,
         dire: true,
@@ -1230,7 +1197,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         None,
     ));
     let mut cd_spell = sample_ability_slot(AbilityId::LAGUNA_BLADE, 1, 3, false, None);
-    cd_spell.cooldown_left = 120;
+    cd_spell.cooldown_left = Ticks::new(120);
     view.units[0].abilities.push(cd_spell);
     view.units[0].items[1] = Some(ItemView {
         id: ItemId::TANGO,
@@ -1242,10 +1209,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
     view.units.push(fogged_enemy);
     view.units.sort_by_key(|u| u.id);
     view.loot.push(LootView {
-        id: EntityId {
-            idx: 20,
-            generation: 1,
-        },
+        id: EntityId::new(20, 1),
         item: ItemId::IRON_BRANCH,
         pos: map.fountains[0],
         charges: None,
@@ -1256,10 +1220,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         }),
     });
     view.runes.push(RuneView {
-        id: EntityId {
-            idx: 21,
-            generation: 1,
-        },
+        id: EntityId::new(21, 1),
         kind: RuneKind::Haste,
         pos: map.fountains[0],
         expires_at: None,
@@ -1288,10 +1249,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         TargetQuery::Put(ItemSlot(2)),
     ];
     let end = Vec2::from_ints(1, 0);
-    let unknown_id = EntityId {
-        idx: 999,
-        generation: 1,
-    };
+    let unknown_id = EntityId::new(999, 1);
     let targets = [
         Target::None,
         Target::Pos(map.fountains[1]),
@@ -1356,10 +1314,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
             &facts,
             None,
             Order::Attack {
-                target: Target::Unit(EntityId {
-                    idx: 11,
-                    generation: 1,
-                }),
+                target: Target::Unit(EntityId::new(11, 1)),
             },
             false,
         ),
@@ -1490,21 +1445,21 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
             item: ItemId::OBSERVER_WARD,
             left: 0,
             max: 4,
-            restock_left: 100,
+            restock_left: Ticks::new(100),
         },
         StockView {
             team: Team::Radiant,
             item: ItemId::OBSERVER_WARD,
             left: 2,
             max: 4,
-            restock_left: 0,
+            restock_left: Ticks::ZERO,
         },
         StockView {
             team: Team::Radiant,
             item: ItemId::SMOKE_OF_DECEIT,
             left: 0,
             max: 3,
-            restock_left: 300,
+            restock_left: Ticks::new(300),
         },
     ];
     for gold in [0, 75, 500, 10_000] {
@@ -1553,7 +1508,7 @@ fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
         item: ItemId::SMOKE_OF_DECEIT,
         left: 0,
         max: 3,
-        restock_left: 300,
+        restock_left: Ticks::new(300),
     });
     assert_eq!(check(&view), Verdict::Illegal(RejectReason::OutOfStock));
     let filler = view.units[0].items[0];
@@ -1581,7 +1536,7 @@ fn slot_hints_require_proven_resources_and_accept_a_stored_rune() {
     bottle.charges = Some(0);
     bottle.rune = Some(StoredRune {
         kind: RuneKind::Haste,
-        ticks_left: Some(100),
+        ticks_left: Some(Ticks::new(100)),
     });
     assert_eq!(item_resources(&bottle, ItemSlot(0), 0), Verdict::Legal);
     bottle.rune = None;
@@ -1836,7 +1791,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             order: Order::Glyph,
             queue: false,
         },
-        100,
+        Tick::new(100),
     );
     assert!(pending.bind_connection(PlayerId(2)));
     assert!(pending.is_empty());
@@ -1847,21 +1802,21 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             order: Order::Glyph,
             queue: false,
         },
-        100,
+        Tick::new(100),
     );
     let mut settled = OrderSettlement {
         connection: Some(PlayerId(1)),
         sequence: 1,
-        seen: Some(100),
-        tick: 101,
+        seen: Some(Tick::new(100)),
+        tick: Tick::new(101),
     };
-    assert_eq!(pending.settle_snapshot(Some(settled), 101), 0);
+    assert_eq!(pending.settle_snapshot(Some(settled), Tick::new(101)), 0);
     settled.connection = Some(PlayerId(2));
-    settled.seen = Some(99);
-    assert_eq!(pending.settle_snapshot(Some(settled), 101), 0);
-    settled.seen = Some(100);
-    assert_eq!(pending.settle_snapshot(Some(settled), 100), 0);
-    assert_eq!(pending.settle_snapshot(Some(settled), 101), 1);
+    settled.seen = Some(Tick::new(99));
+    assert_eq!(pending.settle_snapshot(Some(settled), Tick::new(101)), 0);
+    settled.seen = Some(Tick::new(100));
+    assert_eq!(pending.settle_snapshot(Some(settled), Tick::new(100)), 0);
+    assert_eq!(pending.settle_snapshot(Some(settled), Tick::new(101)), 1);
     assert!(pending.is_empty());
 
     // Rejecting seq 3 before snapshot leaves (3, 102) matchable so seq 2 still settles cleanly.
@@ -1872,7 +1827,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             order: Order::Glyph,
             queue: false,
         },
-        102,
+        Tick::new(102),
     );
     pending.push_at(
         PendingOrder {
@@ -1883,17 +1838,20 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             },
             queue: false,
         },
-        102,
+        Tick::new(102),
     );
     assert!(pending.reject(3));
     assert_eq!(pending.len(), 1);
     let batch_settled = OrderSettlement {
         connection: Some(PlayerId(2)),
         sequence: 3,
-        seen: Some(102),
-        tick: 103,
+        seen: Some(Tick::new(102)),
+        tick: Tick::new(103),
     };
-    assert_eq!(pending.settle_snapshot(Some(batch_settled), 103), 3);
+    assert_eq!(
+        pending.settle_snapshot(Some(batch_settled), Tick::new(103)),
+        3
+    );
     assert!(pending.is_empty());
 }
 
@@ -1917,10 +1875,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
     view.units[0].town_portal = Some(ready_item(ItemId::TOWN_PORTAL_SCROLL));
 
     let mut enemy = dummy_body(400, false);
-    enemy.id = EntityId {
-        idx: 9,
-        generation: 1,
-    };
+    enemy.id = EntityId::new(9, 1);
     enemy.team = Team::Dire;
     enemy.owner = Some(SlotId(5));
     enemy.pos = map.fountains[0];
@@ -2011,10 +1966,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
         Target::Unit(hero_id),
         Target::Unit(courier_id),
         Target::Unit(enemy.id),
-        Target::Unit(EntityId {
-            idx: 999,
-            generation: 1,
-        }),
+        Target::Unit(EntityId::new(999, 1)),
         Target::Vector {
             start: map.fountains[0],
             end: map.fountains[1],
@@ -2065,22 +2017,16 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let map = crate::map_of(MapId(0));
     let rules = crate::default_rules(map);
     let mut view = shop_view(map);
-    view.tick = 20_000;
+    view.tick = Tick::new(20_000);
     view.viewer = None;
     let courier_id = view.units[1].id;
     let mut ally = dummy_body(500, false);
-    ally.id = EntityId {
-        idx: 5,
-        generation: 1,
-    };
+    ally.id = EntityId::new(5, 1);
     ally.team = Team::Radiant;
     ally.owner = Some(SlotId(1));
     ally.controllable_by = Some(0b11);
     let mut enemy = dummy_body(500, false);
-    enemy.id = EntityId {
-        idx: 6,
-        generation: 1,
-    };
+    enemy.id = EntityId::new(6, 1);
     enemy.team = Team::Dire;
     enemy.owner = Some(SlotId(2));
     view.units.push(ally.clone());
@@ -2091,8 +2037,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     ally_player.unit = Some(ally.id);
     view.players.push(ally_player);
 
-    let offer = NeutralCraftingView {
-        slot: SlotId(0),
+    view.players[0].neutral_offer = Some(NeutralOfferView {
         madstone: 10,
         madstone_cap: Some(15),
         crafted_tier: 0,
@@ -2104,13 +2049,13 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
             item: ItemId::GRISGRIS,
             level: 1,
         }],
-    };
+    });
     let order = Order::CraftNeutral {
         artifact: 0,
         enchantment: 0,
     };
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
-        .with_neutral(true, Some(&offer));
+        .with_neutral_items(true);
 
     assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
     assert_eq!(
@@ -2124,7 +2069,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     assert_eq!(
         admit(&facts, Some(ally.id), order, false),
         Verdict::Unknown(UnknownReason::HiddenState),
-        "delegated shared ally hero must not consult issuer's own NeutralCraftingView"
+        "delegated shared ally hero must not consult issuer's own NeutralOfferView"
     );
 
     // Seat with no spawned hero (respawn_left == 0, unit == None) yields HeroDead when omniscient
@@ -2139,7 +2084,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
         Catalogue::FULL,
         false,
     )
-    .with_neutral(true, Some(&offer));
+    .with_neutral_items(true);
     assert_eq!(
         admit(&omni_no_hero, None, order, false),
         Verdict::Illegal(RejectReason::HeroDead)
@@ -2153,7 +2098,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
         Catalogue::FULL,
         false,
     )
-    .with_neutral(true, Some(&offer));
+    .with_neutral_items(true);
     assert_eq!(
         admit(&proj_no_hero, None, order, false),
         Verdict::Unknown(UnknownReason::HiddenState)
@@ -2204,12 +2149,12 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
 
     // 4. Pending asymmetries closed: Buy -> Buyback, ChooseUpgrade/Learn -> Buy, Buy -> same-body Use.
     let mut buy_view = shop_view(map);
-    buy_view.players[0].respawn_left = 100;
+    buy_view.players[0].respawn_left = Ticks::new(100);
     buy_view.players[0].gold = Some(5_000);
     buy_view.players[0].buyback = Some(dotaoss_proto::BuybackView {
         cost: 500,
-        ready_at: 0,
-        respawn_penalty: 0,
+        ready_at: Tick::ZERO,
+        respawn_penalty: Ticks::ZERO,
     });
     buy_view.players[0].kit = Some(dotaoss_proto::Kit {
         abilities: Vec::new(),
@@ -2218,8 +2163,6 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
-        max_hp: 600,
-        max_mana: 400,
         recap: None,
     });
     let mut p_buy = PendingOrders::default();
@@ -2338,7 +2281,7 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
             item,
             left: u8::from(idx % 2 == 0),
             max: 4,
-            restock_left: 0,
+            restock_left: Ticks::ZERO,
         });
     }
     // Duplicate reports later in the list with opposite `left` values: first report must win!
@@ -2347,28 +2290,28 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
         item: ItemId::OBSERVER_WARD,
         left: 0,
         max: 4,
-        restock_left: 100,
+        restock_left: Ticks::new(100),
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::OBSERVER_WARD,
         left: 3,
         max: 4,
-        restock_left: 0,
+        restock_left: Ticks::ZERO,
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::SMOKE_OF_DECEIT,
         left: 2,
         max: 3,
-        restock_left: 0,
+        restock_left: Ticks::ZERO,
     });
     stock.push(StockView {
         team: Team::Radiant,
         item: ItemId::SMOKE_OF_DECEIT,
         left: 0,
         max: 3,
-        restock_left: 100,
+        restock_left: Ticks::new(100),
     });
 
     // Test both inline (<= 32 with duplicates) and overflow (> 32 with duplicates).

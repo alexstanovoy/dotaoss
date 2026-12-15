@@ -174,7 +174,7 @@ fn get_cm_phase_time_remaining(
             .as_ref()
             .filter(|lobby| lobby.cm_active)
             .and_then(|lobby| lobby.cm.as_ref())
-            .map_or(0.0, |cm| f64::from(cm.phase_left_ms) / 1000.0)
+            .map_or(0.0, |cm| f64::from(cm.phase_left.millis()) / 1000.0)
     } else {
         0.0
     };

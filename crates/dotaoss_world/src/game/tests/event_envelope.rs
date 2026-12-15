@@ -5,15 +5,9 @@ use dotaoss_proto::{EntityId, EventKind, ItemId, Team, Vec2};
 
 #[test]
 fn item_fact_preserves_its_public_point_and_source_audience() {
-    let caster = EntityId {
-        idx: 7,
-        generation: 1,
-    };
+    let caster = EntityId::new(7, 1);
     let at = Vec2::from_ints(1500, 1000);
-    let target = EntityId {
-        idx: 9,
-        generation: 1,
-    };
+    let target = EntityId::new(9, 1);
     let fact = Event::ItemUsed {
         caster: Some(caster),
         item: ItemId::HEALING_SALVE,
@@ -44,10 +38,7 @@ fn item_fact_preserves_its_public_point_and_source_audience() {
 #[test]
 fn ordinary_facts_keep_their_wire_kind_and_team_audience() {
     let kind = EventKind::LevelUp {
-        unit: EntityId {
-            idx: 7,
-            generation: 1,
-        },
+        unit: EntityId::new(7, 1),
         level: 2,
     };
     let fact = Event::Fact {
@@ -67,10 +58,7 @@ fn ordinary_facts_keep_their_wire_kind_and_team_audience() {
 
 #[test]
 fn unseen_enemy_ability_cast_is_withheld_from_opposing_side() {
-    let caster = EntityId {
-        idx: 11,
-        generation: 1,
-    };
+    let caster = EntityId::new(11, 1);
     let cast_fact = Event::Fact {
         kind: EventKind::AbilityCast {
             caster,
@@ -105,12 +93,9 @@ fn unseen_enemy_ability_cast_is_withheld_from_opposing_side() {
 
 #[test]
 fn event_batch_clamping_keeps_higher_priority_facts_in_chronological_order() {
-    let unit = EntityId {
-        idx: 11,
-        generation: 1,
-    };
+    let unit = EntityId::new(11, 1);
     let attack = |idx| EventKind::AttackLaunched {
-        attacker: EntityId { idx, generation: 1 },
+        attacker: EntityId::new(idx, 1),
         target: Some(unit),
     };
     let hero_died = EventKind::Died {

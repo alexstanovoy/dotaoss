@@ -219,7 +219,7 @@ impl Converter {
         gr_ent: &'a Entity,
     ) -> SnapshotEnv<'a> {
         let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-        let pregame_ticks = dotaoss_core::default_rules(map).pregame_ticks;
+        let pregame_ticks = dotaoss_core::default_rules(map).pregame_ticks.count();
         let schedule = rules::Schedule {
             horn: pregame_ticks,
         };
@@ -741,10 +741,6 @@ impl Converter {
                         sellable_slots: kit_snap.sellable_slots,
                         reincarnating: mod_flags.reincarnating || s2_reincarnating,
                         neutral: kit_snap.neutral,
-                        max_hp: read_i32(ent, layout.max_hp.as_ref()).unwrap_or(0).max(0),
-                        max_mana: read_f32(ent, layout.max_mana.as_ref())
-                            .unwrap_or(0.0)
-                            .max(0.0) as i32,
                         recap: None,
                     },
                 );
@@ -1999,7 +1995,7 @@ impl Converter {
                 id: eid,
                 tier,
                 lotuses,
-                next_in,
+                next_in: next_in.map(Ticks::new),
             });
         }
 
@@ -2160,8 +2156,8 @@ impl Converter {
             move_speed,
             attack_damage,
             attack_range,
-            attack_time,
-            attack_point,
+            attack_time: GameSpan::from_millis(attack_time),
+            attack_point: GameSpan::from_millis(attack_point),
             attack_speed,
             armor,
             magic_resist,
@@ -2408,7 +2404,7 @@ impl Converter {
     ) {
         let dotaoss_tick = env.clock.dotaoss_tick;
         for (caster, ally_index) in tether_links {
-            let Some(&(id, _, caster_index)) = built.units_by_src_idx.get(&caster.idx) else {
+            let Some(&(id, _, caster_index)) = built.units_by_src_idx.get(&caster.index()) else {
                 continue;
             };
             if id != caster {
@@ -2421,7 +2417,7 @@ impl Converter {
                 .map_or_else(
                     || {
                         self.unit_stats
-                            .get(&caster.idx)
+                            .get(&caster.index())
                             .map_or(0, |unit| unit.move_speed)
                     },
                     |hero| hero.unit.move_speed,
@@ -2662,7 +2658,7 @@ impl Converter {
                         kind: rune_kind,
                         gold,
                         seen_by: Some(seen),
-                        expires_at,
+                        expires_at: expires_at.map(Tick::new),
                     });
                 }
                 _ => {}
@@ -2784,15 +2780,14 @@ impl Converter {
         // Synthesize `Order::LearnTalent` & `Order::LearnAttributeBonus` on entity transitions.
         self.synthesize_talent_orders(&collected.seats.hero_talents);
 
-        // Track Dota 7.42a Neutral Crafting & Madstone offers (`EventKind::NeutralCrafting` +
+        // Track Dota 7.42a Neutral Crafting & Madstone offers (`PlayerView::neutral_offer` +
         // synthesized `Order::CraftNeutral`).
-        self.step_neutral_crafting(
+        let mut neutral_offers = self.step_neutral_crafting(
             dotaoss_tick,
             env.schedule,
             env.rad_ent,
             env.dire_ent,
             &collected.seats.seat_current_neutral,
-            &mut events,
         );
 
         self.diff_public_ground(dotaoss_tick, vis.public_ground, env.entities, &mut events);
@@ -2804,6 +2799,7 @@ impl Converter {
             &mut collected.seats,
             &built.units,
             &vis.eid_to_u_idx,
+            &mut neutral_offers,
         );
 
         // Glyphs (sorted by Team: Radiant then Dire).
@@ -2819,7 +2815,10 @@ impl Converter {
         // Roshan LairView (index 0 on DOTA map).
         let lairs = vec![LairView {
             lair: 0,
-            fell_at: self.roshan_fell_at.filter(|&t| t <= dotaoss_tick),
+            fell_at: self
+                .roshan_fell_at
+                .filter(|&t| t <= dotaoss_tick)
+                .map(Tick::new),
             alive_known_by: self.roshan_alive_seen,
             falls: if self.roshan_fell_at.is_some() {
                 self.roshan_falls
@@ -2863,7 +2862,7 @@ impl Converter {
         );
 
         let mut view = WorldView {
-            tick: dotaoss_tick,
+            tick: Tick::new(dotaoss_tick),
             viewer: None,
             units: built.units,
             projectiles: vis.projectiles,
@@ -2878,6 +2877,7 @@ impl Converter {
             talents,
             teleports,
             glyphs,
+            scans: Vec::new(),
             clock,
             runes: vis.runes,
             pools: built.pools,
@@ -2896,7 +2896,7 @@ impl Converter {
         built.side_images.sort_unstable();
         built.side_images.dedup_by_key(|(illusion, _)| *illusion);
         let side_facts = SideFacts {
-            tick: dotaoss_tick,
+            tick: Tick::new(dotaoss_tick),
             images: built.side_images,
             enemy_bars: view
                 .units
@@ -2923,6 +2923,7 @@ impl Converter {
         seats: &mut SeatTickState,
         units: &[UnitView],
         eid_to_u_idx: &FxHashMap<EntityId, usize>,
+        neutral_offers: &mut FxHashMap<SlotId, NeutralOfferView>,
     ) -> (Vec<PlayerView>, Vec<SlotId>) {
         let now_secs = env.clock.now_secs;
         let dotaoss_tick = env.clock.dotaoss_tick;
@@ -2948,7 +2949,7 @@ impl Converter {
                 new_leaves.push(seat.slot);
                 self.leaves.push(MatchLeave {
                     slot: seat.slot,
-                    tick: dotaoss_tick,
+                    tick: Tick::new(dotaoss_tick),
                 });
             }
 
@@ -2977,7 +2978,6 @@ impl Converter {
 
             let (
                 gold,
-                unreliable_gold,
                 xp,
                 last_hits,
                 denies,
@@ -2986,7 +2986,7 @@ impl Converter {
                 bb_cd_time,
                 hero_damage,
                 structure_damage,
-            ) = td_ent.map_or((0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0), |td| {
+            ) = td_ent.map_or((0, 0, 0, 0, 0, 0, 0.0, 0, 0), |td| {
                 let rel = read_i32(td, td_paths.reliable_gold[ts].as_ref()).unwrap_or(0);
                 let unrel = read_i32(td, td_paths.unreliable_gold[ts].as_ref()).unwrap_or(0);
                 let total_gold = read_i32(td, td_paths.total_earned_gold[ts].as_ref()).unwrap_or(0);
@@ -3010,7 +3010,6 @@ impl Converter {
                     .map_or(0, |v| v.max(0.0) as i32);
                 (
                     rel.saturating_add(unrel).max(0),
-                    unrel.max(0),
                     xp,
                     lh,
                     dn,
@@ -3047,8 +3046,6 @@ impl Converter {
                         sellable_slots: 0,
                         reincarnating: false,
                         neutral: None,
-                        max_hp: 0,
-                        max_mana: 0,
                         recap: None,
                     })
                 })
@@ -3111,28 +3108,30 @@ impl Converter {
                 kills,
                 deaths,
                 assists,
-                respawn_left,
+                respawn_left: Ticks::new(respawn_left),
                 creep_score: Some(CreepScore { last_hits, denies }),
-                seen_at: Some(dotaoss_tick),
+                seen_at: Some(Tick::new(dotaoss_tick)),
                 backpack,
-                bought_back_at,
+                bought_back_at: bought_back_at.map(Tick::new),
                 buyback: Some(BuybackView {
                     cost: bb_cost,
-                    ready_at: bb_ready_at,
-                    respawn_penalty,
+                    ready_at: Tick::new(bb_ready_at),
+                    respawn_penalty: Ticks::new(respawn_penalty),
                 }),
                 upgrades: Some(upgrades),
                 scepter_active: Some(scepter_active),
                 current_net_worth: Some(current_net_worth),
                 courier_bag,
-                courier_respawn_left,
+                courier_respawn_left: courier_respawn_left.map(Ticks::new),
                 reliable_gold: td_ent
                     .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref())),
                 abandoned: self.abandoned_slots.contains(&seat.slot),
-                death_cost: Some(
-                    (current_net_worth / rules::DEATH_GOLD_LOSS_SHARE).min(unreliable_gold),
-                ),
-                death_time: Some(dotaoss_core::respawn_wait(level, respawn_penalty, false)),
+                death_time: Some(Ticks::new(dotaoss_core::respawn_wait(
+                    level,
+                    respawn_penalty,
+                    false,
+                ))),
+                neutral_offer: neutral_offers.remove(&seat.slot),
             });
 
             slot_stats.push(SlotStats {

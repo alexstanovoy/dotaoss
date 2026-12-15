@@ -92,12 +92,12 @@ fn structure_queries_return_received_barracks_and_ancients_from_both_sides() {
                     session,
                     stream.into_iter().map(|message| match message {
                         // The producer always shows buildings. Independently exercise withholding at the API boundary.
-                        ServerMsg::Snapshot { mut view } if (14..28).contains(&frame) => {
-                            view.units.retain(|unit| {
+                        ServerMsg::Tick(mut rec) if (14..28).contains(&frame) => {
+                            rec.view.units.retain(|unit| {
                                 unit.team != enemy || !dotaoss_core::kind_def(unit.kind).structure
                             });
-                            view.aggro.clear();
-                            ServerMsg::Snapshot { view }
+                            rec.view.aggro.clear();
+                            ServerMsg::Tick(rec)
                         }
                         other => other,
                     }),

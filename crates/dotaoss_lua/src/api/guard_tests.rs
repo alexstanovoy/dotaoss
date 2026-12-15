@@ -95,7 +95,7 @@ impl Rig {
         snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == idx)
+            .find(|known| known.unit.id.index() == idx)
             .expect("told body")
             .visible = false;
         state.prepare_sight(&snapshot);
@@ -110,11 +110,10 @@ impl Rig {
 /// Power Treads told with the given selected attribute (none: the seat was not told it).
 pub(super) fn treads_item(mode: Option<dotaoss_proto::Attribute>) -> dotaoss_proto::ItemView {
     dotaoss_proto::ItemView {
-        alternate_action: None,
         id: dotaoss_proto::ItemId::POWER_TREADS,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: dotaoss_proto::Ticks::ZERO,
+        mute_left: dotaoss_proto::Ticks::ZERO,
         mode,
         mana_cost: 0,
         range: 0,
@@ -146,10 +145,7 @@ pub(super) fn add_body(
         .find(|known| known.unit.id == own)
         .expect("own hero");
     let mut unit = hero.unit.clone();
-    unit.id = EntityId {
-        idx: id,
-        generation: 1,
-    };
+    unit.id = EntityId::new(id, 1);
     unit.kind = kind;
     unit.team = team;
     unit.hero = None;
@@ -338,14 +334,14 @@ fn attack_target_extrapolation_and_secret_shop_distance_need_a_body_the_seat_see
         let target = snapshot
             .units
             .iter()
-            .find(|known| known.unit.id.idx == 70_002)
+            .find(|known| known.unit.id.index() == 70_002)
             .unwrap()
             .unit
             .id;
         snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == 70_001)
+            .find(|known| known.unit.id.index() == 70_001)
             .unwrap()
             .attack_target = Some(target);
     });
@@ -428,7 +424,7 @@ fn location_visibility_counts_the_vision_of_bodies_in_view_only() {
         let creep = snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == 70_001)
+            .find(|known| known.unit.id.index() == 70_001)
             .unwrap();
         creep.unit.vision_radius = Some(dotaoss_proto::Fixed::from_int(800));
         creep.unit.pos.y = hero_y + dotaoss_proto::Fixed::from_int(3000);
@@ -454,7 +450,7 @@ fn power_treads_of_an_unseen_foreign_unit_are_minus_one_and_counted() {
         let hero = snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == 70_001)
+            .find(|known| known.unit.id.index() == 70_001)
             .unwrap();
         hero.unit.owner = Some(SlotId(1));
         hero.unit.hero = Some(HeroId::SHADOW_FIEND);
@@ -604,7 +600,7 @@ fn damage_and_definition_queries_agree_that_a_forgotten_handle_is_an_error() {
         .as_mut()
         .unwrap()
         .units
-        .retain(|known| known.unit.id.idx != 70_001);
+        .retain(|known| known.unit.id.index() != 70_001);
     for call in [
         "foe:GetAttackProjectileSpeed()",
         "foe:GetBaseDamageVariance()",
@@ -816,7 +812,7 @@ fn courier_burst_requires_a_learned_ready_ability() {
             .find(|(_, entry)| entry.id == AbilityId::BURST)
             .unwrap();
         burst.level = Some(level);
-        burst.cooldown_left = cooldown;
+        burst.cooldown_left = dotaoss_proto::Ticks::new(cooldown);
         let order = dotaoss_client::IssuedOrder::courier(
             unit.id,
             Order::Cast {
@@ -834,19 +830,13 @@ fn courier_burst_requires_a_learned_ready_ability() {
 
 #[test]
 fn askable_preserves_allied_observations_and_withholds_fogged_enemy_bodies() {
-    let enemy = EntityId {
-        idx: 700,
-        generation: 1,
-    };
-    let ally = EntityId {
-        idx: 701,
-        generation: 1,
-    };
+    let enemy = EntityId::new(700, 1);
+    let ally = EntityId::new(701, 1);
     let mut rig = Rig::new(|snapshot, own| {
         add_body(
             snapshot,
             own,
-            enemy.idx,
+            enemy.index(),
             UnitKind::CreepMelee,
             Team::Dire,
             128,
@@ -854,7 +844,7 @@ fn askable_preserves_allied_observations_and_withholds_fogged_enemy_bodies() {
         add_body(
             snapshot,
             own,
-            ally.idx,
+            ally.index(),
             UnitKind::CreepMelee,
             Team::Radiant,
             128,
@@ -902,6 +892,6 @@ fn damage_estimate_declines_a_fogged_target_and_errors_for_a_forgotten_target() 
         .as_mut()
         .unwrap()
         .units
-        .retain(|known| known.unit.id.idx != 70_001);
+        .retain(|known| known.unit.id.index() != 70_001);
     assert!(rig.error(estimate).contains("unit is no longer known"));
 }

@@ -70,7 +70,7 @@ fn disarm_dire(world: &mut World, ticks: u32) {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Disarm,
-            ticks,
+            ticks: dotaoss_proto::Ticks::new(ticks),
         },
     );
 }

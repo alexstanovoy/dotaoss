@@ -6,8 +6,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_proto::{
-    ClientMsg, CodecError, EventKind, FrameReader, Kit, MAX_DECODED_BYTES, MAX_PAYLOAD_LEN,
-    ServerMsg, ShopEntry, Vec2, decode_payload, encode_frame_to_vec,
+    ClientMsg, CodecError, EventKind, FrameReader, FullRecord, Kit, MAX_DECODED_BYTES,
+    MAX_PAYLOAD_LEN, ServerMsg, ShopEntry, Tick, Vec2, WorldView, decode_payload,
+    encode_frame_to_vec,
 };
 
 /// The bytes live now and the most that were live at once since the last reset.
@@ -85,8 +86,6 @@ fn kit_of_empty_slots(claimed: usize) -> Vec<u8> {
     payload.push(0); // no eligible sale slots
     payload.push(0); // normal respawn
     payload.push(0); // no equipped neutral artifact
-    payload.push(0); // max_hp = 0
-    payload.push(0); // max_mana = 0
     payload.push(0); // no death recap
     payload
 }
@@ -128,11 +127,16 @@ fn the_most_events_a_frame_holds_are_read_within_the_decoded_bound() {
     let _turn = TURN.lock().unwrap();
     let event = EventKind::TreeGrew { at: Vec2::ZERO };
     let events = vec![event.clone(); dotaoss_proto::MAX_EVENTS_PER_BATCH];
-    let payload = postcard::to_allocvec(&ServerMsg::Events { tick: 1, events }).expect("a payload");
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+        tick: Tick::new(1),
+        view: WorldView::default(),
+        events,
+    }))
+    .expect("a payload");
     assert!(payload.len() <= MAX_PAYLOAD_LEN, "{}", payload.len());
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));
     assert!(
-        matches!(&read, Ok(ServerMsg::Events { events, .. }) if events.len() == dotaoss_proto::MAX_EVENTS_PER_BATCH)
+        matches!(&read, Ok(ServerMsg::Spectate(record)) if record.events.len() == dotaoss_proto::MAX_EVENTS_PER_BATCH)
     );
     assert!(
         peak <= MAX_DECODED_BYTES,
@@ -142,8 +146,13 @@ fn the_most_events_a_frame_holds_are_read_within_the_decoded_bound() {
     drop(read);
     // This formerly fit the minimum-size wire bound, but exceeds the new
     // memory-based count limit. Refuse it explicitly without dropping entries.
-    let events = vec![event; (MAX_PAYLOAD_LEN - 16) / 3];
-    let payload = postcard::to_allocvec(&ServerMsg::Events { tick: 1, events }).unwrap();
+    let events = vec![event; (MAX_PAYLOAD_LEN - 64) / 3];
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+        tick: Tick::new(1),
+        view: WorldView::default(),
+        events,
+    }))
+    .unwrap();
     assert!(payload.len() <= MAX_PAYLOAD_LEN);
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));
     assert_eq!(read, Err(CodecError::Malformed));
@@ -216,14 +225,8 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
         gross: 49,
     };
     let event = EventKind::Died {
-        credited_hero: Some(Box::new(EntityId {
-            idx: 2,
-            generation: 1,
-        })),
-        unit: EntityId {
-            idx: 1,
-            generation: 1,
-        },
+        credited_hero: Some(Box::new(EntityId::new(2, 1))),
+        unit: EntityId::new(1, 1),
         killer: None,
         denied: false,
         gold: 0,
@@ -235,11 +238,16 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
     let size = postcard::to_allocvec(&event)
         .expect("an encoded death")
         .len();
-    let events = vec![event; (MAX_PAYLOAD_LEN - 16) / size];
-    let payload = postcard::to_allocvec(&ServerMsg::Events { tick: 1, events }).expect("a payload");
+    let events = vec![event; (MAX_PAYLOAD_LEN - 64) / size];
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+        tick: Tick::new(1),
+        view: WorldView::default(),
+        events,
+    }))
+    .expect("a payload");
     assert!(payload.len() <= MAX_PAYLOAD_LEN);
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));
-    assert!(matches!(read, Ok(ServerMsg::Events { .. })));
+    assert!(matches!(read, Ok(ServerMsg::Spectate(_))));
     assert!(
         peak <= MAX_DECODED_BYTES,
         "{peak} decoded bytes for a full death-award frame"

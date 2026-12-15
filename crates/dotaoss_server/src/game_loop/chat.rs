@@ -46,8 +46,12 @@ impl Server {
             return;
         };
         let tick = match late {
-            true => self.delayed.as_ref().and_then(|feed| feed.shown()),
-            false => live.and_then(|game| game.sim_tick().map(dotaoss_proto::Tick::index)),
+            true => self
+                .delayed
+                .as_ref()
+                .and_then(|feed| feed.shown())
+                .map(dotaoss_proto::Tick::new),
+            false => live.and_then(|game| game.sim_tick()),
         };
         let heard = Heard {
             tick,
@@ -270,8 +274,10 @@ impl LineRate {
         let limit = now.saturating_add(self.burst);
         if paid > limit {
             let wait = paid.saturating_duration_since(limit);
-            let retry_in_ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1);
-            return Err(SayRefusal::TooFast { retry_in_ms });
+            let retry_in = dotaoss_proto::GameSpan::from_millis(
+                u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1),
+            );
+            return Err(SayRefusal::TooFast { retry_in });
         }
         self.paid_until = paid.saturating_add(self.spacing);
         Ok(())
@@ -333,7 +339,9 @@ mod tests {
             }
             assert_eq!(
                 rates.take_tactical(slot, 1),
-                Err(SayRefusal::TooFast { retry_in_ms: 2500 })
+                Err(SayRefusal::TooFast {
+                    retry_in: dotaoss_proto::GameSpan::from_millis(2500),
+                })
             );
         }
         for sent in PING_BURST..200 {
@@ -397,10 +405,7 @@ mod tests {
             to: Audience::Team,
             body: Body::Ping(Ping {
                 kind: PingKind::Danger,
-                at: PingAt::Unit(EntityId {
-                    idx: 999,
-                    generation: 1,
-                }),
+                at: PingAt::Unit(EntityId::new(999, 1)),
             }),
         };
         for _ in 0..PING_BURST {
@@ -434,7 +439,7 @@ mod tests {
         };
 
         let team_ping = Heard {
-            tick: Some(5),
+            tick: Some(dotaoss_proto::Tick::new(5)),
             from: Speaker::Seat(SlotId(0)),
             line: Line {
                 to: Audience::Team,
@@ -474,7 +479,7 @@ mod tests {
         use dotaoss_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Vec2};
 
         let team_ping = Heard {
-            tick: Some(5),
+            tick: Some(dotaoss_proto::Tick::new(5)),
             from: Speaker::Seat(SlotId(0)),
             line: Line {
                 to: Audience::Team,

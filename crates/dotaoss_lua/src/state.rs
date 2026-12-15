@@ -21,10 +21,7 @@ impl From<dotaoss_bot::memory::MemoryError> for BindingError {
 /// handles pinned or the units tracked.
 pub(crate) const HANDLE_FUEL: u64 = 1;
 /// The unit a handle names once Dota would call it invalid. No view holds it: its ids count up from zero with generation zero.
-pub(crate) const INVALID_UNIT: EntityId = EntityId {
-    idx: u32::MAX,
-    generation: u32::MAX,
-};
+pub(crate) const INVALID_UNIT: EntityId = EntityId::new(u32::MAX, u32::MAX);
 /// Script-only handles for non-targetable base blocker bodies.
 const BASE_THINKER_FIRST: u32 = 1 << 31;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
@@ -89,20 +86,17 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) const fn base_thinker_id(index: u32) -> EntityId {
-        EntityId {
-            idx: BASE_THINKER_FIRST + index,
-            generation: 0,
-        }
+        EntityId::side(BASE_THINKER_FIRST + index)
     }
 
     pub(crate) fn base_thinker(
         &self,
         id: EntityId,
     ) -> Option<(dotaoss_proto::Vec2, dotaoss_proto::Fixed)> {
-        if id.generation != 0 || !self.workshop_layout {
+        if id.generation() != 0 || !self.workshop_layout {
             return None;
         }
-        let index = id.idx.checked_sub(BASE_THINKER_FIRST)?;
+        let index = id.index().checked_sub(BASE_THINKER_FIRST)?;
         self.snapshot.as_ref()?.base_thinkers().nth(index as usize)
     }
     pub fn new(team: Team, seats: &[BotSeat]) -> Self {
@@ -693,7 +687,7 @@ mod tests {
             .expect("hero")
             .unit;
         unit.attack_damage = 10;
-        unit.attack_time = 1000;
+        unit.attack_time = dotaoss_proto::GameSpan::from_millis(1000);
         snapshot.tick = u32::from(snapshot.statics.metadata().tick_rate) * 4;
         snapshot.smooth_offensive_power(None);
         // Twelve samples of the fixed-point decay applied to 40 damage over four seconds.

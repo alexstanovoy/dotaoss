@@ -69,15 +69,15 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
             .iter()
             .find(|glyph| glyph.team == side)
             .expect("own glyph");
-        assert!(own.active_for > 0);
+        assert!(!own.active_for.is_zero());
         let ticks = own.ready_after.expect("observed cooldown");
-        assert!(ticks > 0);
+        assert!(!ticks.is_zero());
         let second = active.think(&sessions[index]).expect("cooling think");
         support::assert_ran_clean(&second);
         assert_eq!(
             second.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(9216 + ticks as i32, 9416))
+                target: Target::Pos(Vec2::from_ints(9216 + ticks.count() as i32, 9416))
             })]
         );
         let foreign = sessions[1 - index]
@@ -87,7 +87,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
             .iter()
             .find(|glyph| glyph.team == side)
             .expect("foreign glyph");
-        assert!(foreign.active_for > 0 && foreign.ready_after.is_none());
+        assert!(!foreign.active_for.is_zero() && foreign.ready_after.is_none());
         let mut other=lua(side.enemy(),SlotId((1-index) as u8),br#"function Think() assert(GetGlyphCooldown()==0) GetBot():Action_MoveToLocation(Vector(0,200,0)) end"#);
         let observed = other
             .think(&sessions[1 - index])

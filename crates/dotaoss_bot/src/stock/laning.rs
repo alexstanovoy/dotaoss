@@ -189,10 +189,7 @@ mod tests {
 
     #[test]
     fn a_changed_movement_target_replaces_an_unexpired_lease() {
-        let source = EntityId {
-            idx: 1,
-            generation: 0,
-        };
+        let source = EntityId::new(1, 0);
         let first = Vec2::from_ints(1000, 1000);
         let changed = Vec2::from_ints(1200, 1000);
         let previous = movement(None, source, Vec2::ZERO, first, 10).expect("first command");

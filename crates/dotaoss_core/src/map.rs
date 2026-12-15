@@ -16,7 +16,7 @@ pub use terrain::*;
 
 use dotaoss_proto::{
     HeroId, LaneKind, LaneSet, MapId, MatchRules, ObjectiveKind, ObjectiveSet, RulePreset, RuneSet,
-    TickRate, UnitKind, Vec2,
+    TickRate, Ticks, UnitKind, Vec2,
 };
 
 use crate::{
@@ -345,7 +345,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             objectives: SIMULATED_OBJECTIVES,
             runes: SIMULATED_RUNES,
             opening_runes: true,
-            pregame_ticks: default_pregame(DOTA_ID, TickRate::DOTA),
+            pregame_ticks: Ticks::new(default_pregame(DOTA_ID, TickRate::DOTA)),
             universal_shop: false,
             shop_range: rules::SHOP_RANGE,
             free_purchases: false,
@@ -370,7 +370,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
             opening_runes: true,
-            pregame_ticks: default_pregame(DEMO_ID, TickRate::DOTA),
+            pregame_ticks: Ticks::new(default_pregame(DEMO_ID, TickRate::DOTA)),
             // hero_demo/scripts/vscripts/addon_game_mode.lua: SetUseUniversalShopMode(true).
             universal_shop: true,
             shop_range: rules::SHOP_RANGE,
@@ -420,7 +420,7 @@ pub const fn solo_mid_rules(map: &MapDef) -> MatchRules {
         objectives: ObjectiveSet::NONE,
         runes: RuneSet::NONE,
         opening_runes: false,
-        pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
+        pregame_ticks: Ticks::new(rules::SOLO_MID_PREGAME_TICKS),
         universal_shop: map.id.0 == DEMO_ID.0,
         shop_range: rules::SHOP_RANGE,
         free_purchases: false,
@@ -451,7 +451,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         runes: RuneSet::NONE,
         opening_runes: true,
         // No pregame: the horn sounds on the match's first tick.
-        pregame_ticks: 1,
+        pregame_ticks: Ticks::new(1),
         universal_shop: true,
         shop_range: rules::SHOP_RANGE,
         free_purchases: true,
@@ -461,7 +461,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         base_blockers: false,
         simultaneous_end: false,
         default_hero: None,
-        fixed_respawn_ticks: Some(rules::dota_ticks(rules::DEMO_RESPAWN)),
+        fixed_respawn_ticks: Some(Ticks::new(rules::dota_ticks(rules::DEMO_RESPAWN))),
         respawn_where_fell: true,
         use_hero_starts: true,
         needs_cheats: true,
@@ -513,18 +513,18 @@ pub fn rules_for_rate(map: MapId, preset: RulePreset, rate: TickRate) -> MatchRu
     let mut setup = preset_rules(map_of(map), preset);
     match preset {
         RulePreset::HeroDemo => {
-            setup.fixed_respawn_ticks = Some(rate.ticks(rules::DEMO_RESPAWN).count())
+            setup.fixed_respawn_ticks = Some(rate.ticks(rules::DEMO_RESPAWN))
         }
-        RulePreset::SoloMid => setup.pregame_ticks = rate.ticks(rules::SOLO_MID_PREGAME).count(),
+        RulePreset::SoloMid => setup.pregame_ticks = rate.ticks(rules::SOLO_MID_PREGAME),
         RulePreset::Default | RulePreset::CaptainsMode => {
-            setup.pregame_ticks = default_pregame(map, rate);
+            setup.pregame_ticks = Ticks::new(default_pregame(map, rate));
         }
     }
     setup
 }
 
 const _: () =
-    assert!(SOLO_MID_TICK_CAP == solo_mid_rules(&DOTA).pregame_ticks + SOLO_MID_GAME_TICKS);
+    assert!(SOLO_MID_TICK_CAP == solo_mid_rules(&DOTA).pregame_ticks.count() + SOLO_MID_GAME_TICKS);
 
 /// Looks up a registered map by id, returning `None` for retired (`2`, `3`) or unknown ids.
 #[inline]

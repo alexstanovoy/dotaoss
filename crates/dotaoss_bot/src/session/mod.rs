@@ -17,8 +17,8 @@ use std::sync::Arc;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::map_of;
 use dotaoss_proto::{
-    EntityId, EventKind, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, RejectReason,
-    ServerMsg, SlotId, Talents, Team, Tick, UnitKind, UnitView, WorldView,
+    EntityId, FullRecord, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, RejectReason,
+    ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitKind, UnitView, WorldView,
 };
 
 use dotaoss_client::{
@@ -156,17 +156,24 @@ impl BotSession {
             item_uses: ItemUses::default(),
         };
         let mut folded_events = false;
-        if let Some(prev) = bot.session.previous().cloned() {
-            bot.fold_tracking(&prev, false);
-            folded_events |= bot.fold_retained_events_for(prev.tick);
+        if let Some(prev) = bot.session.previous_arc().cloned() {
+            bot.fold_tracking(&prev.view, false);
+            if !prev.events.is_empty() {
+                bot.tracks.fold_events(prev.tick.index(), &prev.events);
+                folded_events = true;
+            }
         }
-        if let Some(view) = bot.session.current_arc().cloned() {
+        if let Some(current) = bot.session.current_arc().cloned() {
             let viewer_changed = bot
                 .session
                 .previous()
-                .is_some_and(|prev| prev.viewer != view.viewer);
-            bot.fold_tracking(&view, viewer_changed);
-            folded_events |= bot.fold_retained_events_for(view.tick);
+                .is_some_and(|prev| prev.viewer != current.view.viewer);
+            bot.fold_tracking(&current.view, viewer_changed);
+            if !current.events.is_empty() {
+                bot.tracks
+                    .fold_events(current.tick.index(), &current.events);
+                folded_events = true;
+            }
         }
         if folded_events {
             bot.tracks.refresh_activities(
@@ -175,21 +182,6 @@ impl BotSession {
             );
         }
         bot
-    }
-
-    fn fold_retained_events_for(&mut self, tick: u32) -> bool {
-        let kinds: Vec<EventKind> = self
-            .session
-            .recent_events()
-            .iter()
-            .filter(|event| event.tick == tick)
-            .map(|event| event.kind.clone())
-            .collect();
-        if kinds.is_empty() {
-            return false;
-        }
-        self.tracks.fold_events(tick, &kinds);
-        true
     }
 
     /// Creates a seated bot session for one stream.
@@ -236,7 +228,7 @@ impl BotSession {
     }
 
     /// Under [`dotaoss_client::AckPolicy::AfterTurn`], the tick to acknowledge now.
-    pub fn end_turn(&mut self) -> Option<u32> {
+    pub fn end_turn(&mut self) -> Option<Tick> {
         self.session.end_turn()
     }
 
@@ -263,8 +255,8 @@ impl BotSession {
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
         match msg {
-            ServerMsg::Snapshot { view } => self.ingest_snapshot(view, obs),
-            ServerMsg::Events { tick, events } => self.ingest_events(tick, &events, obs),
+            ServerMsg::Tick(record) => self.ingest_tick(record, obs),
+            ServerMsg::Spectate(record) => self.ingest_spectate(record, obs),
             other => {
                 let ingested = self.session.ingest(other, obs)?;
                 if let Ingested::Rejected { seq, reason } = ingested {
@@ -275,25 +267,25 @@ impl BotSession {
         }
     }
 
-    /// Folds one snapshot in, moving it into the session.
-    pub fn ingest_snapshot<O: Observer>(
+    /// Folds one atomic team tick record in, moving it into the session.
+    pub fn ingest_tick<O: Observer>(
         &mut self,
-        view: WorldView,
+        record: SideRecord,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        self.ingest_shared_snapshot(Arc::new(view), obs)
+        self.ingest_shared_tick(Arc::new(record), obs)
     }
 
-    /// Folds a shared [`Arc<WorldView>`] snapshot in.
-    pub fn ingest_shared_snapshot<O: Observer>(
+    /// Folds a shared [`Arc<SideRecord>`] tick in.
+    pub fn ingest_shared_tick<O: Observer>(
         &mut self,
-        view: Arc<WorldView>,
+        record: Arc<SideRecord>,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
         let tracks = &self.tracks;
         let mut changed = false;
-        let ingested = self.session.ingest_shared_snapshot_checked(
-            view,
+        let ingested = self.session.ingest_shared_tick_checked(
+            record,
             obs,
             |validated, viewer_changed| {
                 changed = viewer_changed;
@@ -306,9 +298,33 @@ impl BotSession {
                 Ok(())
             },
         )?;
-        if let Some(current) = self.session.current_arc().cloned() {
-            self.fold_tracking(&current, changed);
-        }
+        self.fold_ingested_tick(&ingested, changed);
+        Ok(ingested)
+    }
+
+    /// Folds an atomic full-map spectator tick record in.
+    pub fn ingest_spectate<O: Observer>(
+        &mut self,
+        record: FullRecord,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        let tracks = &self.tracks;
+        let mut changed = false;
+        let ingested = self.session.ingest_spectate_checked(
+            record,
+            obs,
+            |validated, viewer_changed| {
+                changed = viewer_changed;
+                if !viewer_changed {
+                    validate_position_deltas(
+                        tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                        validated,
+                    )?;
+                }
+                Ok(())
+            },
+        )?;
+        self.fold_ingested_tick(&ingested, changed);
         Ok(ingested)
     }
 
@@ -331,26 +347,22 @@ impl BotSession {
                     }
                     Ok(())
                 })?;
-        if let Some(current) = self.session.current_arc().cloned() {
-            self.fold_tracking(&current, changed);
-        }
+        self.fold_ingested_tick(&ingested, changed);
         Ok(ingested)
     }
 
-    /// Folds one tick's events in.
-    pub fn ingest_events<O: Observer>(
-        &mut self,
-        tick: u32,
-        events: &[EventKind],
-        obs: &mut O,
-    ) -> Result<Ingested, IngestError<O::Error>> {
-        let ingested = self.session.ingest_events(tick, events, obs)?;
-        self.tracks.fold_events(tick, events);
-        self.tracks.refresh_activities(
-            map_of(self.session.statics().metadata().map),
-            self.session.statics().metadata().tick_rate,
-        );
-        Ok(ingested)
+    fn fold_ingested_tick(&mut self, ingested: &Ingested, viewer_changed: bool) {
+        if matches!(ingested, Ingested::Tick { .. })
+            && let Some(current) = self.session.current_arc().cloned()
+        {
+            self.fold_tracking(&current.view, viewer_changed);
+            self.tracks
+                .fold_events(current.tick.index(), &current.events);
+            self.tracks.refresh_activities(
+                map_of(self.session.statics().metadata().map),
+                self.session.statics().metadata().tick_rate,
+            );
+        }
     }
 
     /// Rolls back an order the server refused.
@@ -382,7 +394,8 @@ impl BotSession {
         let map = map_of(self.session.statics().metadata().map);
         let rate = self.session.statics().metadata().tick_rate;
         for skipped in &view.skipped_ticks {
-            self.tracks.fold_events(skipped.tick, &skipped.events);
+            self.tracks
+                .fold_events(skipped.tick.index(), &skipped.events);
             self.tracks.refresh_activities(map, rate);
         }
         let owner = self.owner();
@@ -391,7 +404,8 @@ impl BotSession {
         self.tracks.fold_snapshot(view, owner, viewer, forget_after);
         self.tracks.refresh_activities(map, rate);
         self.memory.fold(view);
-        self.missiles.fold(view.tick, &view.projectiles, &view.loot);
+        self.missiles
+            .fold(view.tick.index(), &view.projectiles, &view.loot);
         self.item_uses.bind(self.item_bodies());
     }
 
@@ -429,10 +443,13 @@ impl BotSession {
             return Some((unit, 0));
         }
         if let Some(track) = self.tracks.get(id) {
-            return Some((&track.unit, view.tick.saturating_sub(track.last_seen_tick)));
+            return Some((
+                &track.unit,
+                view.tick.index().saturating_sub(track.last_seen_tick),
+            ));
         }
         let held = self.memory.get(id)?;
-        Some((&held.unit, view.tick.saturating_sub(held.tick)))
+        Some((&held.unit, view.tick.index().saturating_sub(held.tick)))
     }
 
     /// The body a seat last stood in, whether or not it still stands.
@@ -476,8 +493,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::lasthit::{HitRange, next_hit_raised};
     use crate::pseudo_queue::PseudoQueue;
-    pub(crate) use dotaoss_client::test_fixtures::{test_match_info, unit_row, view_at};
-    use dotaoss_proto::{CastView, Fixed, ItemId, ItemSlot, ItemView, StatusFlags, Target, Vec2};
+    pub(crate) use dotaoss_client::test_fixtures::{
+        side_record, side_record_with_events, test_match_info, unit_row, view_at,
+    };
+    use dotaoss_proto::{
+        CastView, EventKind, Fixed, ItemId, ItemSlot, ItemView, StatusFlags, Target, Ticks, Vec2,
+    };
 
     #[test]
     fn bot_session_new_keeps_hero_visible_after_buyback_in_recent_event_window() {
@@ -488,36 +509,33 @@ pub(crate) mod tests {
         let hero_id = hero.id;
         // Tick 1: hero alive then dies.
         client
-            .ingest_snapshot(view_at(1, vec![hero.clone()]), &mut ())
-            .unwrap();
-        client
-            .ingest_events(
-                1,
-                &[EventKind::Died {
-                    unit: hero_id,
-                    killer: None,
-                    denied: false,
-                    gold: 0,
-                    bounty: None,
-                    assists: 0,
-                    awards: None,
-                    credited_hero: None,
-                    bounty_gross: None,
-                }],
+            .ingest_tick(
+                side_record_with_events(
+                    view_at(1, vec![hero.clone()]),
+                    vec![EventKind::Died {
+                        unit: hero_id,
+                        killer: None,
+                        denied: false,
+                        gold: 0,
+                        bounty: None,
+                        assists: 0,
+                        awards: None,
+                        credited_hero: None,
+                        bounty_gross: None,
+                    }],
+                ),
                 &mut (),
             )
             .unwrap();
         // Tick 2: hero dead (absent).
         let mut dead_view = view_at(2, vec![]);
         dead_view.players[0].unit = None;
-        dead_view.players[0].respawn_left = 10;
-        client.ingest_snapshot(dead_view, &mut ()).unwrap();
-        client.ingest_events(2, &[], &mut ()).unwrap();
+        dead_view.players[0].respawn_left = Ticks::new(10);
+        client.ingest_tick(side_record(dead_view), &mut ()).unwrap();
         // Tick 3: hero buys back and stands alive in current view.
         client
-            .ingest_snapshot(view_at(3, vec![hero]), &mut ())
+            .ingest_tick(side_record(view_at(3, vec![hero])), &mut ())
             .unwrap();
-        client.ingest_events(3, &[], &mut ()).unwrap();
 
         let bot = BotSession::new(client);
         let track = bot.entity(hero_id).expect("tracked hero");
@@ -532,8 +550,8 @@ pub(crate) mod tests {
         )
     }
 
-    fn full_view(units: Vec<UnitView>) -> WorldView {
-        let mut view = view_at(1, units);
+    fn full_view(tick: u32, units: Vec<UnitView>) -> WorldView {
+        let mut view = view_at(tick, units);
         view.viewer = None;
         view.players[0].unit = view
             .units
@@ -543,6 +561,10 @@ pub(crate) mod tests {
         view
     }
 
+    fn full_record(view: WorldView) -> FullRecord {
+        FullRecord::new(view.tick, view, Vec::new())
+    }
+
     #[test]
     fn a_seat_is_known_by_the_last_body_it_stood_in() {
         let mut session = spectator();
@@ -550,22 +572,10 @@ pub(crate) mod tests {
             let hero = unit_row(idx, UnitKind::Hero, 600);
             let id = hero.id;
             session
-                .ingest_snapshot(
-                    WorldView {
-                        tick: start,
-                        ..full_view(vec![hero])
-                    },
-                    &mut (),
-                )
+                .ingest_spectate(full_record(full_view(start, vec![hero])), &mut ())
                 .unwrap();
             session
-                .ingest_snapshot(
-                    WorldView {
-                        tick: end,
-                        ..full_view(vec![])
-                    },
-                    &mut (),
-                )
+                .ingest_spectate(full_record(full_view(end, vec![])), &mut ())
                 .unwrap();
             assert_eq!(session.body_of(SlotId(0)), Some(id));
             assert_eq!(session.body_of(SlotId(1)), None);
@@ -580,18 +590,14 @@ pub(crate) mod tests {
         let units = (1..=1000)
             .map(|idx| unit_row(idx, UnitKind::Hero, 600))
             .collect();
-        let mut snapshot = full_view(units);
+        let mut snapshot = full_view(1, units);
         let ids: Vec<_> = snapshot.units.iter().map(|body| body.id).collect();
         snapshot.players[0].unit = None;
-        session.ingest_snapshot(snapshot, &mut ()).unwrap();
         session
-            .ingest_snapshot(
-                WorldView {
-                    tick: 2000,
-                    ..full_view(vec![])
-                },
-                &mut (),
-            )
+            .ingest_spectate(full_record(snapshot), &mut ())
+            .unwrap();
+        session
+            .ingest_spectate(full_record(full_view(2000, vec![])), &mut ())
             .unwrap();
         assert_eq!(
             ids.iter()
@@ -608,13 +614,12 @@ pub(crate) mod tests {
             BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
         let mut hero = unit_row(1, UnitKind::Hero, 600);
         hero.items = vec![Some(ItemView {
-            alternate_action: None,
             expires_in: None,
             level: 1,
             id: ItemId::PHASE_BOOTS,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -628,9 +633,8 @@ pub(crate) mod tests {
             sell_price: None,
         })];
         player
-            .ingest_snapshot(view_at(50, vec![hero.clone()]), &mut ())
+            .ingest_tick(side_record(view_at(50, vec![hero.clone()])), &mut ())
             .unwrap();
-        player.ingest_events(50, &[], &mut ()).unwrap();
         let seq = player
             .seated()
             .unwrap()
@@ -673,15 +677,17 @@ pub(crate) mod tests {
         let mut session = spectator();
         let hero = unit_row(1, UnitKind::Hero, 600);
         session
-            .ingest_snapshot(view_at(1, vec![hero.clone()]), &mut ())
+            .ingest_tick(side_record(view_at(1, vec![hero.clone()])), &mut ())
             .expect("initial");
         // Unit leaves sight at tick 2, then returns at tick 3 with overflowing delta.
         let mut unseen = view_at(2, vec![]);
         unseen.players[0].unit = None;
-        session.ingest_snapshot(unseen, &mut ()).expect("unseen");
+        session
+            .ingest_tick(side_record(unseen), &mut ())
+            .expect("unseen");
         let next = view_at(3, vec![hero.clone()]);
         assert!(matches!(
-            session.ingest_snapshot(next, &mut MoveOutsideMap),
+            session.ingest_tick(side_record(next), &mut MoveOutsideMap),
             Err(IngestError::Session(SessionError::PositionDeltaOverflow(id))) if id == hero.id
         ));
         assert_eq!(
@@ -696,7 +702,7 @@ pub(crate) mod tests {
         hero.statuses.bits |= StatusFlags::CASTING;
         hero.cast = Some(CastView {
             ability: Some(dotaoss_proto::AbilityId::MEAT_HOOK),
-            goes_off_in: 10,
+            goes_off_in: Ticks::new(10),
         });
         let first = IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(600, 600)),
@@ -719,13 +725,12 @@ pub(crate) mod tests {
     #[test]
     fn next_hit_matches_server_and_handles_extreme_damage() {
         let boots = || ItemView {
-            alternate_action: None,
             expires_in: None,
             level: 1,
             id: ItemId::BOOTS,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -740,7 +745,7 @@ pub(crate) mod tests {
         };
         let blade = |mute_left| ItemView {
             id: ItemId::QUELLING_BLADE,
-            mute_left,
+            mute_left: Ticks::new(mute_left),
             ..boots()
         };
         let next_hit = |attacker: &UnitView, target: &UnitView| {

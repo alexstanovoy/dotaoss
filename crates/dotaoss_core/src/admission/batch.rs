@@ -3,7 +3,7 @@
 
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, EntityId, ItemId, ItemSlot, ItemView, Order, RejectReason, Target,
-    UnitKind, UnitView, Vec2,
+    Ticks, UnitKind, UnitView, Vec2,
 };
 
 use crate::control::{Act, observed_control};
@@ -166,7 +166,8 @@ impl<'a> Facts<'a> {
             )));
         }
         let body = self.resolve_body(unit);
-        if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
+        if self.player.respawn_left > Ticks::ZERO
+            && unit.is_none_or(|named| self.player.unit == Some(named))
         {
             return Err(EarlyPrepared::Constant(
                 self.dead(query.order(Target::None)),
@@ -295,10 +296,7 @@ impl<'a> Facts<'a> {
         };
         let def = TargetingContext::observed(body, self.view).targeting(base_def, ability.on);
         let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST && ability.on;
-        let dummy = EntityId {
-            idx: 0,
-            generation: 0,
-        };
+        let dummy = EntityId::side(0);
         PreparedKind::Cast {
             body,
             accepts_unit: familiar_alt || ability_aimed_right(&def, &Target::Unit(dummy)),
@@ -403,10 +401,7 @@ impl<'a> Facts<'a> {
                     .and(pending),
             );
         };
-        let dummy = EntityId {
-            idx: 0,
-            generation: 0,
-        };
+        let dummy = EntityId::side(0);
         let accepts_unit = item.id == ItemId::CHAINMAIL
             || def.ally.is_some()
             || !matches!(crate::item_target(def, None), ItemTarget::Shape)

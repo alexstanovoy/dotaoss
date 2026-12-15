@@ -370,10 +370,10 @@ impl GroundDistillerTracker {
 
     pub fn advance(&mut self, raw: &WorldView, is_illusion: impl Fn(&UnitView) -> bool) {
         self.bottles.retain_mut(|bottle| {
-            let Some(delta) = raw.tick.checked_sub(bottle.last_tick) else {
+            let Some(delta) = raw.tick.index().checked_sub(bottle.last_tick) else {
                 return false;
             };
-            bottle.last_tick = raw.tick;
+            bottle.last_tick = raw.tick.index();
             if delta == 0 {
                 return bottle.ticks_left > 0;
             }
@@ -1709,7 +1709,7 @@ mod tests {
             cheats: true,
             catalogue: crate::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 0,
+                pregame_ticks: dotaoss_proto::Ticks::ZERO,
                 shop_range: 0,
                 objectives: ObjectiveSet::NONE,
                 runes: RuneSet::NONE,
@@ -1726,10 +1726,7 @@ mod tests {
             objective_ready: None,
             deny: None,
             barriers: Vec::new(),
-            id: EntityId {
-                idx: id,
-                generation: 1,
-            },
+            id: EntityId::new(id, 1),
             kind: UnitKind::Hero,
             team,
             pos,
@@ -1745,8 +1742,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: dotaoss_proto::GameSpan::from_millis(1700),
+            attack_point: dotaoss_proto::GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -1807,7 +1804,7 @@ mod tests {
 
         let mut rad = unit_at(1, Team::Radiant, low, 1000);
         let mut view = WorldView {
-            tick: 1,
+            tick: Tick::new(1),
             units: vec![rad.clone()],
             ..Default::default()
         };
@@ -1865,7 +1862,7 @@ mod tests {
         let mut rad = unit_at(1, Team::Radiant, spot, 1000);
         rad.true_sight_radius = Some(Fixed::from_int(300));
         let view = WorldView {
-            tick: 5,
+            tick: Tick::new(5),
             units: vec![rad],
             ..Default::default()
         };

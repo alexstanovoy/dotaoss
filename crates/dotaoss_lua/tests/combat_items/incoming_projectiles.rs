@@ -170,15 +170,12 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
     let session = &mut sessions[0];
     let mut view = session.current().unwrap().clone();
     let target = session.own_hero().unwrap();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     view.projectiles = [true, false]
         .into_iter()
         .enumerate()
         .map(|(index, disjointable)| ProjectileView {
-            id: EntityId {
-                idx: 2000 + index as u32,
-                generation: 1,
-            },
+            id: EntityId::new(2000 + index as u32, 1),
             pos: target.pos,
             facing: Angle::default(),
             team: Team::Dire,

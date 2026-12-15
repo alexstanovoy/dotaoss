@@ -475,21 +475,21 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
         seq: 11,
         unit: None,
         order: Order::Glyph,
-        seen: Some(1),
+        seen: Some(dotaoss_proto::Tick::new(1)),
         queue: false,
     };
     let order_b = ClientMsg::Order {
         seq: 12,
         unit: None,
         order: Order::Buyback,
-        seen: Some(2),
+        seen: Some(dotaoss_proto::Tick::new(2)),
         queue: false,
     };
     let order_c = ClientMsg::Order {
         seq: 13,
         unit: None,
         order: Order::Glyph,
-        seen: Some(3),
+        seen: Some(dotaoss_proto::Tick::new(3)),
         queue: false,
     };
 
@@ -627,21 +627,21 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
         seq: 21,
         unit: None,
         order: Order::Glyph,
-        seen: Some(1),
+        seen: Some(dotaoss_proto::Tick::new(1)),
         queue: false,
     };
     let order_2 = ClientMsg::Order {
         seq: 22,
         unit: None,
         order: Order::Buyback,
-        seen: Some(2),
+        seen: Some(dotaoss_proto::Tick::new(2)),
         queue: false,
     };
     let order_3 = ClientMsg::Order {
         seq: 23,
         unit: None,
         order: Order::Glyph,
-        seen: Some(3),
+        seen: Some(dotaoss_proto::Tick::new(3)),
         queue: false,
     };
 
@@ -739,8 +739,9 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
 
 mod weight {
     use dotaoss_proto::{
-        EntityId, Inflictor, ItemId, MapId, MatchInfo, ObjectiveSet, RuneSet, ServerMsg, ShopEntry,
-        ShopZoneView, Team, TetherSpan, TetherView, TickMode, Vec2, WorldView,
+        EntityId, FullRecord, Inflictor, ItemId, MapId, MatchInfo, ObjectiveSet, RuneSet,
+        ServerMsg, ShopEntry, ShopZoneView, Team, TetherSpan, TetherView, Tick, TickMode, Ticks,
+        Vec2, WorldView,
     };
 
     use dotaoss_wire::message_weight;
@@ -763,7 +764,7 @@ mod weight {
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 0,
+                pregame_ticks: Ticks::ZERO,
                 shop_range: 0,
                 objectives: ObjectiveSet::NONE,
                 runes: RuneSet::NONE,
@@ -800,9 +801,11 @@ mod weight {
             + 4 * size_of::<Vec2>();
         assert_eq!(rich_start - base_start, expected_nested);
 
-        let base_snap = message_weight(&ServerMsg::Snapshot {
-            view: WorldView::default(),
-        });
+        let base_snap = message_weight(&ServerMsg::Spectate(FullRecord::new(
+            Tick::ZERO,
+            WorldView::default(),
+            Vec::new(),
+        )));
         let span = TetherSpan {
             start: Vec2::ZERO,
             end: Vec2::from_ints(100, 0),
@@ -811,17 +814,18 @@ mod weight {
         };
         let mut rich_view = WorldView::default();
         rich_view.tethers.push(TetherView {
-            id: EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            id: EntityId::new(1, 1),
             inflictor: Inflictor::Item(ItemId::BOOTS),
             viewer: Team::Radiant,
             source: None,
             head: None,
             spans: vec![span; 8],
         });
-        let rich_snap = message_weight(&ServerMsg::Snapshot { view: rich_view });
+        let rich_snap = message_weight(&ServerMsg::Spectate(FullRecord::new(
+            Tick::ZERO,
+            rich_view,
+            Vec::new(),
+        )));
         assert_eq!(
             rich_snap - base_snap,
             size_of::<TetherView>() + 8 * size_of::<TetherSpan>()

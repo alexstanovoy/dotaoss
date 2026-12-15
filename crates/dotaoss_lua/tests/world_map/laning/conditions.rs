@@ -27,7 +27,7 @@ fn equip(
     setup.push(Cheat::ApplyModifier {
         target: Target::None,
         spec,
-        ticks: 3000,
+        ticks: dotaoss_proto::Ticks::new(3000),
     });
     cheats(local, sessions, seat, &setup);
     cheats(local, sessions, seat, &[Cheat::Refresh]);
@@ -100,7 +100,10 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
         advance(&mut local, &mut sessions, 1, &[]);
     }
     let view = sessions[0].current().expect("final view");
-    assert!(view.game_tick() < sessions[0].statics().metadata().rules.pregame_ticks);
+    assert!(
+        view.game_tick().index()
+            < sessions[0].statics().metadata().rules.pregame_ticks.count()
+    );
     assert!(
         !view.units.iter().any(|unit| unit.kind == UnitKind::Tower
             && unit.team == Team::Radiant
@@ -149,7 +152,7 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
         .id;
     attack(&mut local, &mut sessions, victim);
     for _ in 0..90 {
-        if sessions[0].current().expect("view").players[0].respawn_left > 0 {
+        if !sessions[0].current().expect("view").players[0].respawn_left.is_zero() {
             break;
         }
         advance(&mut local, &mut sessions, 1, &[]);
@@ -157,14 +160,14 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
     // A level 1 hero waits 12 seconds to respawn.
     assert_eq!(
         sessions[0].current().expect("view").players[0].respawn_left,
-        12 * 30
+        dotaoss_proto::Ticks::new(12 * 30)
     );
     let mut team = laning(Team::Radiant, SlotId(0), "");
     assert!(orders(&mut team, &sessions[0]).is_empty());
     cheats(&mut local, &mut sessions, 0, &[Cheat::Respawn]);
     assert_eq!(
         sessions[0].current().expect("view").players[0].respawn_left,
-        0
+        dotaoss_proto::Ticks::ZERO
     );
     assert!(matches!(
         orders(&mut team, &sessions[0]).as_slice(),
@@ -235,8 +238,8 @@ fn a_stunned_hero_receives_no_laning_body_order() {
         "isolate stun from other dispatcher guards"
     );
     assert!(
-        sessions[0].current().expect("view").game_tick()
-            < sessions[0].statics().metadata().rules.pregame_ticks
+        sessions[0].current().expect("view").game_tick().index()
+            < sessions[0].statics().metadata().rules.pregame_ticks.count()
     );
     assert!(orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]).is_empty());
 }

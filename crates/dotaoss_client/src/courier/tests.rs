@@ -1,17 +1,16 @@
 use super::*;
-use crate::session::tests::{test_match_info, test_shop_zone, unit_row, view_at};
+use crate::session::tests::{side_record, test_match_info, test_shop_zone, unit_row, view_at};
 use crate::{MatchStatic, SessionOptions};
-use dotaoss_proto::{AbilityView, Aim, SlotId, UnitKind, UnitView};
+use dotaoss_proto::{AbilityId, AbilityView, Aim, SlotId, Ticks, UnitKind, UnitView};
 
 fn ability(id: AbilityId, level: u8) -> AbilityView {
     AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id,
         level: Some(level),
         max_level: 1,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(0),
         range: Some(0),
         aim: Aim::Own,
@@ -19,8 +18,7 @@ fn ability(id: AbilityId, level: u8) -> AbilityView {
         on: false,
         learnable: None,
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: dotaoss_core::ability_def(id).and_then(|def| def.courier_role),
+        charge_restore_left: Ticks::ZERO,
     }
 }
 
@@ -29,7 +27,7 @@ fn session_with_courier(statics: &std::sync::Arc<MatchStatic>, courier: UnitView
         ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default()).unwrap();
     let hero = unit_row(1, UnitKind::Hero, 600);
     session
-        .ingest_snapshot(view_at(1, vec![hero, courier]), &mut ())
+        .ingest_tick(side_record(view_at(1, vec![hero, courier])), &mut ())
         .unwrap();
     session
 }
@@ -106,34 +104,11 @@ fn unavailable_courier_abilities_yield_no_order() {
 }
 
 #[test]
-fn courier_commands_resolve_slots_by_courier_role_without_matching_ability_id() {
+fn courier_commands_ignore_unknown_ability_ids() {
     let mut courier = unit_row(2, UnitKind::Courier, 100);
-    let mut deliver = ability(AbilityId(9999), 1);
-    deliver.courier_role = Some(CourierAbilityRole::Deliver);
-    let mut burst = ability(AbilityId(9998), 1);
-    burst.courier_role = Some(CourierAbilityRole::SpeedBurst);
-    courier.abilities = vec![deliver, burst];
-    let id = courier.id;
+    courier.abilities = vec![ability(AbilityId(9999), 1), ability(AbilityId(9998), 1)];
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let session = session_with_courier(&statics, courier);
-    assert_eq!(
-        CourierCommand::Deliver.order(&session),
-        Some(IssuedOrder::courier(
-            id,
-            Order::Cast {
-                slot: AbilitySlot(0),
-                target: Target::None,
-            },
-        ))
-    );
-    assert_eq!(
-        CourierCommand::SpeedBurst.order(&session),
-        Some(IssuedOrder::courier(
-            id,
-            Order::Cast {
-                slot: AbilitySlot(1),
-                target: Target::None,
-            },
-        ))
-    );
+    assert_eq!(CourierCommand::Deliver.order(&session), None);
+    assert_eq!(CourierCommand::SpeedBurst.order(&session), None);
 }

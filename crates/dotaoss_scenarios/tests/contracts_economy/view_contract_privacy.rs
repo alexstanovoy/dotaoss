@@ -23,9 +23,15 @@ const MID: Vec2 = Vec2::from_ints(7500, 7500);
 const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
 
 fn snapshot_bytes(s: &TestServer, seat: SeatHandle) -> Vec<u8> {
-    encode_frame_to_vec(&ServerMsg::Snapshot {
-        view: s.view_of(seat).as_view().clone(),
-    })
+    let view = s.view_of(seat).as_view().clone();
+    let team = view.viewer.unwrap_or(Team::Radiant);
+    encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        view.tick,
+        team,
+        view,
+        Vec::new(),
+        Vec::new(),
+    )))
     .expect("encode snapshot")
 }
 
@@ -591,8 +597,9 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
         let mut replay_ready = false;
         for record in s.replay_records() {
             match projector.project_record(&record) {
-                Some(ServerMsg::Snapshot { view }) if view.tick == tick => {
-                    let unit = view
+                Some(ServerMsg::Tick(rec)) if rec.tick == tick => {
+                    let unit = rec
+                        .view
                         .units
                         .iter()
                         .find(|unit| unit.hero == Some(HeroId::MONKEY_KING))
@@ -830,7 +837,7 @@ impl HiddenArena {
             .effect(eff)
             .unwrap_or_else(|| panic!("missing {eff:?}"))
             .ticks_total;
-        assert_eq!(got, Some(ticks), "{eff:?}");
+        assert_eq!(got, Some(dotaoss_proto::Ticks::new(ticks)), "{eff:?}");
     }
 
     fn visible(&self, seat: SeatHandle) {
@@ -1717,7 +1724,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
 
     // Client legality contract for PUDGE_SWALLOW_HIDE (removed from 7.42a Shard, kept as guard).
     let mut view = s.view_of(et).as_view().clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     let et_uid = s.view(et).id;
     view.units
         .iter_mut()
@@ -1726,15 +1733,27 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
         .effects
         .push(EffectView {
             id: Ef::PUDGE_SWALLOW_HIDE,
-            ticks_left: Some(60),
-            ticks_total: Some(90),
+            ticks_left: Some(dotaoss_proto::Ticks::new(60)),
+            ticks_total: Some(dotaoss_proto::Ticks::new(90)),
             stacks: None,
             caster: None,
             inflictor: Some(Inflictor::Ability(Ab::DISMEMBER)),
             effective_controls: 0,
         });
     let mut sess = s.session(et).clone();
-    sess.ingest(ServerMsg::Snapshot { view }, &mut ()).unwrap();
+    let tick = view.tick;
+    let team = view.viewer.unwrap_or(Team::Radiant);
+    sess.ingest(
+        ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            tick,
+            team,
+            view,
+            Vec::new(),
+            Vec::new(),
+        )),
+        &mut (),
+    )
+    .unwrap();
     let sw_v = sess.current().unwrap();
     let ctx = Facts::new(
         sw_v,

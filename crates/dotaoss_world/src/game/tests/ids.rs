@@ -294,10 +294,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             full_vision: true,
         },
         ModifierKind::HurricanePikeRange {
-            target: dotaoss_proto::EntityId {
-                idx: 0,
-                generation: 1,
-            },
+            target: dotaoss_proto::EntityId::new(0, 1),
             attacks_left: 4,
             bonus_as: 100,
         },
@@ -305,10 +302,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::EchoShell,
         ModifierKind::DustRevealed { slow_pct: 20 },
         ModifierKind::PackHunterMark {
-            owner: dotaoss_proto::EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            owner: dotaoss_proto::EntityId::new(1, 1),
             side: dotaoss_proto::Team::Radiant,
         },
         ModifierKind::SmokeOfDeceit {

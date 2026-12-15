@@ -150,7 +150,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     let mut sessions = sessions_from_opening(opening, &hero_ids);
     // Advance past horn and move Radiant seat 0 away from fountain with an item in stash so
     // native CourierUsageThink should dispatch the courier to deliver it.
-    let horn = sessions[0].statics().metadata().rules.pregame_ticks;
+    let horn = sessions[0].statics().metadata().rules.pregame_ticks.count();
     let empty: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; 10];
     while local.tick() < horn + 5 {
         let streams = local.step(&empty).expect("step");
@@ -321,7 +321,7 @@ fn partial_team_desires_preserves_baselines_and_supports_farm_and_roam() {
     let (mut local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
     let hero_ids: Vec<HeroId> = heroes.iter().map(|&(_, h)| h).collect();
     let mut sessions = sessions_from_opening(opening, &hero_ids);
-    let horn = sessions[0].statics().metadata().rules.pregame_ticks;
+    let horn = sessions[0].statics().metadata().rules.pregame_ticks.count();
     let empty: Vec<&[dotaoss_proto::OutgoingOrder]> = vec![&[]; 10];
     while local.tick() < horn + 30 {
         let streams = local.step(&empty).expect("step");
@@ -906,10 +906,7 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
         view.units.retain(|u| u.id != template.id);
         for i in 0..36u32 {
             let mut m = template.clone();
-            m.id = dotaoss_proto::EntityId {
-                idx: 50_000 + i,
-                generation: 1,
-            };
+            m.id = dotaoss_proto::EntityId::new(50_000 + i, 1);
             m.pos = pos + Vec2::from_ints(100 + (i as i32) * 15, 0);
             m.owner = Some(SlotId(0));
             view.units.push(m);
@@ -996,7 +993,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             slots: slots.to_vec(),
             heroes: all_heroes.clone(),
             same_heroes: false,
-            pick: dotaoss_proto::PickPhase::Selecting { left_ms: 75_000 },
+            pick: dotaoss_proto::PickPhase::Selecting { left: dotaoss_proto::GameSpan::from_millis(75_000) },
             ..Lobby::default()
         };
         let mut config = dotaoss_lua::native::NativeConfig::new(
@@ -1263,7 +1260,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
         }
 
         // Periodic stuck check every 600 ticks (20s) post-horn
-        if tick > horn + 600 && tick % 600 == 0 {
+        if tick > horn.count() + 600 && tick % 600 == 0 {
             for side in 0..2 {
                 let view = sessions[side * 5].current().unwrap();
                 let summons = view
@@ -1286,7 +1283,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                         .iter()
                         .find(|p| p.slot == SlotId(seat as u8))
                         .and_then(|p| {
-                            if p.respawn_left > 0 {
+                            if !p.respawn_left.is_zero() {
                                 return None;
                             }
                             view.units.iter().find(|u| Some(u.id) == p.unit)
@@ -1308,7 +1305,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
         }
 
         // Mid-match 12.5m post-horn snapshot (directly comparable to live Dota 7.42a 12.5m run)
-        if tick == horn + 22_500 {
+        if tick == horn.count() + 22_500 {
             let st12 = local.stats();
             let (rk, rd, rlh, rnw): (u32, u32, u32, i64) = (0..5).fold((0, 0, 0, 0), |a, i| {
                 let s = &st12.slots[i];
@@ -1465,7 +1462,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
 
     // Print comprehensive forensic summary!
     let stats = local.stats();
-    let game_min = local.tick().saturating_sub(horn) as f64 / 1800.0;
+    let game_min = local.tick().saturating_sub(horn.count()) as f64 / 1800.0;
     eprintln!("\n======================================================================");
     eprintln!(
         "DEEP AUDIT [{label}] ticks={} ({game_min:.2}m) victor={:?}",

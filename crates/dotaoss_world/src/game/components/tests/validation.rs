@@ -255,10 +255,7 @@ fn use_order_rejects_other_units_positions_and_stale_targets_as_wrong_target_kin
     // A unit that is not there is no one to use it on, as for any other use at a unit.
     let stale = Order::Use {
         slot: ItemSlot(0),
-        target: Target::Unit(EntityId {
-            idx: u32::MAX,
-            generation: u32::MAX,
-        }),
+        target: Target::Unit(EntityId::new(u32::MAX, u32::MAX)),
     };
     assert_eq!(
         world.validate_order(OWNER, None, &stale),

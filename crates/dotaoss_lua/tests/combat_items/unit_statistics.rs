@@ -29,7 +29,7 @@ fn unit_statistics_preserve_received_whole_points_fractions_and_time_units() {
             unit.armor = Fixed::from_ratio(-5, 2);
             unit.attack_damage = i32::MAX;
             unit.attack_range = Fixed::from_ratio(1203, 2);
-            unit.attack_time = 1250;
+            unit.attack_time = dotaoss_proto::GameSpan::from_millis(1250);
             unit.move_speed = Fixed::from_ratio(701, 2);
             unit.bound = Fixed::from_ratio(145, 4);
             unit.evasion = Fixed::from_ratio(1, 4);
@@ -120,8 +120,6 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
-            max_hp: 0,
-            max_mana: 0,
             recap: None,
         });
     });
@@ -157,9 +155,9 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
         }
     );
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 481;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     view.players[0].deaths = 1;
-    view.players[0].respawn_left = 600;
+    view.players[0].respawn_left = dotaoss_proto::Ticks::new(600);
     view.players[0].kit = kit;
     view.units.retain(|unit| unit.id != own);
     view.aggro.clear();
@@ -238,7 +236,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
         for (index, lua) in teams.iter_mut().enumerate() {
             if phase == 3 {
                 let mut view = sessions[index].current().expect("view").clone();
-                view.tick += 481;
+                view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
                 support::ingest_tick(&mut sessions[index], view, Vec::new());
                 assert!(sessions[index].entity(enemies[index]).is_none());
                 assert!(

@@ -80,7 +80,7 @@ fn find_live_and_replay<T>(
 
 fn full_replay_has_proj(s: &mut TestServer, ab: Ab) -> bool {
     s.replay_records().iter().any(|rec| {
-        matches!(rec, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if has_ability_projectile(view, ab))
+        matches!(rec, ReplayRecord::Msg(ServerMsg::Spectate(full)) if has_ability_projectile(&full.view, ab))
     })
 }
 
@@ -430,20 +430,21 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
     s.hero(sf).suicide();
     s.wait_death(sf);
 
+    let sf_view = s.view_of(sf).as_view().clone();
     let mut transport = ScriptedTransport {
         inbound: VecDeque::from([
             s.match_start_msg(),
-            ServerMsg::Snapshot {
-                view: s.view_of(sf).as_view().clone(),
-            },
-            ServerMsg::Events {
-                tick: s.view_of(sf).tick,
-                events: Vec::new(),
-            },
+            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                sf_view.tick,
+                Team::Radiant,
+                sf_view,
+                Vec::new(),
+                Vec::new(),
+            )),
             ServerMsg::MatchOver {
                 winner: Team::Radiant,
                 stats: MatchStats {
-                    duration: s.view_of(sf).tick,
+                    duration: dotaoss_proto::Ticks::new(s.view_of(sf).tick.index()),
                     leaves: Vec::new(),
                     slots: Vec::new(),
                 },
@@ -567,8 +568,11 @@ fn bot_actions_tracks_neutral_slot_activation() {
         .filter(|e| e.tick > prev_tick && e.tick <= next_tick)
         .map(|e| e.kind.clone())
         .collect();
-    bot.ingest_snapshot(next_view, &mut ()).unwrap();
-    bot.ingest_events(next_tick, &next_events, &mut ()).unwrap();
+    bot.ingest_tick(
+        dotaoss_proto::SideRecord::new(next_tick, Team::Radiant, next_view, next_events, Vec::new()),
+        &mut (),
+    )
+    .unwrap();
     assert_eq!(actions.update(&bot), None);
     assert_eq!(actions.current_type(), BotActionType::Idle);
 }
@@ -925,10 +929,10 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
         .iter()
         .rev()
         .find_map(|r| match r {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.clone()),
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) => Some(full.view.clone()),
             _ => None,
         })
-        .expect("Snapshot");
+        .expect("Spectate");
     let hero_raw = spec.player(SlotId(0)).and_then(|p| p.unit).unwrap();
     let slot_ord = |unit, order| SlotOrder {
         slot: SlotId(0),
@@ -963,7 +967,11 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
             tick,
             orders: vec![move_ord, buy],
         },
-        ReplayRecord::Msg(ServerMsg::Snapshot { view: spec }),
+        ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+            tick,
+            spec,
+            Vec::new(),
+        ))),
     ] {
         projector.project_record_into(&rec, &mut out);
     }
@@ -972,7 +980,7 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
     let (mut saw_snap, mut projected) = (false, Vec::new());
     for msg in out {
         match msg {
-            ServerMsg::Snapshot { view } if view.tick == tick => saw_snap = true,
+            ServerMsg::Tick(rec) if rec.tick == tick => saw_snap = true,
             ServerMsg::Orders { tick: t, orders } if t == tick => projected.extend(orders),
             _ => {}
         }
@@ -1357,16 +1365,15 @@ fn a_replay_read_from_any_keyframe_tells_the_same_match_as_one_read_from_its_sta
         // From the first message of a later tick on, both readers are told the very same messages.
         let later = |messages: &[ServerMsg]| -> Vec<ServerMsg> {
             let tick_of = |message: &ServerMsg| match message {
-                ServerMsg::Snapshot { view } => Some(view.tick),
-                ServerMsg::Events { tick, .. }
-                | ServerMsg::Orders { tick, .. }
-                | ServerMsg::PauseChanged { tick, .. } => Some(*tick),
+                ServerMsg::Tick(rec) => Some(rec.tick),
+                ServerMsg::Spectate(full) => Some(full.tick),
+                ServerMsg::Orders { tick, .. } => Some(*tick),
                 ServerMsg::WorkshopCastability(view) => Some(view.tick),
                 _ => None,
             };
             let at = messages
                 .iter()
-                .position(|m| tick_of(m).is_some_and(|at| at > tick))
+                .position(|m| tick_of(m).is_some_and(|at| at.index() > tick))
                 .expect("a tick after the keyframe");
             messages[at..].to_vec()
         };

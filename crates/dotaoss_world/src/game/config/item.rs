@@ -1,7 +1,7 @@
 //! Item stack projections for orders and views.
 
 use dotaoss_core::item_def;
-use dotaoss_proto::{DispenserView, ItemId, ItemView, StoredRune};
+use dotaoss_proto::{DispenserView, ItemId, ItemView, StoredRune, Ticks};
 
 use crate::game::{Inventory, ItemStack};
 
@@ -54,14 +54,14 @@ pub fn item_view(
         .max()
         .unwrap_or(0);
     ItemView {
-        expires_in: (stack.life > 0).then_some(stack.life),
+        expires_in: (stack.life > 0).then_some(Ticks::new(stack.life)),
         level: stack.level,
         id: stack.id,
         charges: def
             .filter(|def| def.tracks_charges())
             .map(|_| stack.active_charges()),
-        cooldown_left: stack.cooldown.max(owed),
-        mute_left: stack.mute_left(),
+        cooldown_left: Ticks::new(stack.cooldown.max(owed)),
+        mute_left: Ticks::new(stack.mute_left()),
         mode: stack.mode,
         mana_cost: def.map_or(0, |def| {
             crate::game::cost_after(def.mana_cost, mana_rate_bp)
@@ -82,9 +82,8 @@ pub fn item_view(
         ),
         rune: stack.rune.map(|rune| StoredRune {
             kind: rune.kind,
-            ticks_left: Some(rune.ticks_left),
+            ticks_left: Some(Ticks::new(rune.ticks_left)),
         }),
-        alternate_action: def.and_then(|def| dotaoss_core::item_alternate_action(def, def.aim)),
         // A world prices a sale: the stack alone does not know whether it is still fresh.
         sell_price: None,
     }

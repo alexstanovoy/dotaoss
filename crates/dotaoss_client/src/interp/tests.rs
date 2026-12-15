@@ -1,6 +1,6 @@
 use super::*;
 use crate::session::tests::unit_row;
-use dotaoss_proto::{AbilityId, Fixed, ForcedPhase, ForcedView, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId, EntityId, Fixed, ForcedPhase, ForcedView, Tick, UnitKind, Vec2};
 
 fn view(tick: u32, pos: [i32; 2], facing: u16, height: i32) -> WorldView {
     let mut unit = unit_row(1, UnitKind::Hero, 600);
@@ -13,7 +13,7 @@ fn view(tick: u32, pos: [i32; 2], facing: u16, height: i32) -> WorldView {
         inflictor: Some(dotaoss_proto::Inflictor::Ability(AbilityId::MEAT_HOOK)),
     });
     WorldView {
-        tick,
+        tick: Tick::new(tick),
         units: vec![unit],
         ..Default::default()
     }
@@ -96,7 +96,8 @@ fn a_new_generation_uses_its_current_transform_and_the_old_handle_disappears() {
     let previous = view(1, [100, 200], 0, 0);
     let old = previous.units[0].id;
     let mut current = view(2, [140, 160], 16384, 40);
-    current.units[0].id.generation += 1;
+    let id = current.units[0].id;
+    current.units[0].id = EntityId::new(id.index(), id.generation() + 1);
     let unit = &current.units[0];
     for before in [None, Some(&previous)] {
         let frame = FrameInterpolator::new(before, &current, 0.0);

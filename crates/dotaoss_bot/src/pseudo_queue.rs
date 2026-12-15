@@ -358,8 +358,8 @@ pub(crate) mod tests {
     use crate::reservations::{Reservations, order_mana_is_affordable_with_neutral};
     use dotaoss_core::admission::item_in_with_neutral;
     use dotaoss_proto::{
-        AbilitySlot, AbilityView, Aim, Angle, Attributes, Fixed, HeroId, ItemSlot, SlotId, Target,
-        Team, UnitKind, Vec2,
+        AbilitySlot, AbilityView, Aim, Angle, Attributes, Fixed, GameSpan, HeroId, ItemSlot,
+        SlotId, Target, Team, Ticks, UnitKind, Vec2,
     };
 
     pub(crate) fn dummy_body(mana: i32, casting: bool) -> UnitView {
@@ -368,10 +368,7 @@ pub(crate) mod tests {
             objective_ready: None,
             deny: None,
             barriers: Vec::new(),
-            id: EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            id: EntityId::new(1, 1),
             kind: UnitKind::Hero,
             team: Team::Radiant,
             pos: Vec2::ZERO,
@@ -390,7 +387,7 @@ pub(crate) mod tests {
             neutral_creep: None,
             cast: casting.then_some(CastView {
                 ability: Some(AbilityId::RAZE_NEAR),
-                goes_off_in: 5,
+                goes_off_in: Ticks::new(5),
             }),
             queue: Vec::new(),
             status_resist: Fixed::ZERO,
@@ -406,8 +403,8 @@ pub(crate) mod tests {
             action_phase: None,
             seen_by: None,
             attack_range: Fixed::from_int(500),
-            attack_time: 1700,
-            attack_point: 500,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(500),
             attack_speed: 100,
             attack_speed_fraction: 0,
             ability_layout_epoch: 0,
@@ -441,11 +438,10 @@ pub(crate) mod tests {
         let id = dotaoss_core::item_by_key(key).expect("neutral item");
         let def = dotaoss_core::item_def(id).expect("def");
         ItemView {
-            alternate_action: None,
             id,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: def.mana_cost,
             range: def.cast_range,
@@ -509,13 +505,12 @@ pub(crate) mod tests {
     fn reservations_and_item_in_with_neutral_resolve_neutral_slot() {
         let mut body = dummy_body(100, true);
         body.abilities.push(AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(75),
             range: Some(200),
             aim: Aim::Own,
@@ -523,8 +518,7 @@ pub(crate) mod tests {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::ZERO,
         });
         let cup = neutral_view("item_kobold_cup");
         assert_eq!(
@@ -556,17 +550,11 @@ pub(crate) mod tests {
     #[test]
     fn pseudo_queue_tracks_summons_without_clobbering_courier() {
         let mut courier = dummy_body(0, true);
-        courier.id = EntityId {
-            idx: 2,
-            generation: 1,
-        };
+        courier.id = EntityId::new(2, 1);
         courier.kind = UnitKind::Courier;
 
         let mut summon = dummy_body(200, true);
-        summon.id = EntityId {
-            idx: 3,
-            generation: 1,
-        };
+        summon.id = EntityId::new(3, 1);
         summon.kind = UnitKind::CreepNeutral;
 
         let mut queue = PseudoQueue::default();
@@ -604,13 +592,12 @@ pub(crate) mod tests {
     fn ledger_replaces_same_tick_orders_and_forgets_rejections() {
         let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
         unit.abilities.push(AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(1),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(50),
             range: Some(200),
             aim: Aim::Own,
@@ -618,12 +605,11 @@ pub(crate) mod tests {
             on: false,
             learnable: None,
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::ZERO,
         });
         unit.cast = Some(CastView {
             ability: Some(AbilityId::MEAT_HOOK),
-            goes_off_in: 10,
+            goes_off_in: Ticks::new(10),
         });
         let cast = IssuedOrder::hero(Order::Cast {
             slot: AbilitySlot(0),

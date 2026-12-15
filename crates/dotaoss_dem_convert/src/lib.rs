@@ -576,11 +576,10 @@ mod tests {
             intelligence: Fixed::from_int(20),
         };
         let gem = ItemView {
-            alternate_action: None,
             id: ItemId::GEM_OF_TRUE_SIGHT,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: dotaoss_proto::Ticks::ZERO,
+            mute_left: dotaoss_proto::Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,

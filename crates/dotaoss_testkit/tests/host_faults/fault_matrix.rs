@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use dotaoss_core::BUILD_ID;
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, Codec, FrameReader, HeroId, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN,
-    Order, PREAMBLE_LEN, RejectReason, Role, SeatKey, ServerMsg, SlotId, WIRE_PREAMBLE_MAGIC,
-    WorldView, check_preamble, encode_preamble,
+    Audience, Body, ClientMsg, Codec, DraftAction, FrameReader, HeroId, MAX_CLIENT_PAYLOAD_LEN,
+    MAX_PAYLOAD_LEN, MatchAction, Order, PREAMBLE_LEN, RejectReason, Role, SeatKey, ServerMsg,
+    SlotId, Tick, WIRE_PREAMBLE_MAGIC, WorldView, check_preamble, encode_preamble,
 };
 use dotaoss_testkit::host::{
     Breach, HELLO_DEADLINE, LOBBY_BROADCAST_INTERVAL, MemoryHost, NetEvent, Spectators,
@@ -39,8 +39,8 @@ fn fault_1_rst_mid_lobby_and_mid_match_preserves_healthy_peer() {
     assert_eq!(slot2, SlotId(1));
 
     let opening = start_lockstep_match(&mut host, &[p1, p2]);
-    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, 1);
-    assert_eq!(last_snapshot(&opening[1]).expect("t1").tick, 1);
+    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, Tick::new(1));
+    assert_eq!(last_snapshot(&opening[1]).expect("t1").tick, Tick::new(1));
 
     // Mid-match RST on seat 0 notifies healthy seat 1 and lockstep advances without waiting for seat 0.
     host.rst(p1);
@@ -52,7 +52,7 @@ fn fault_1_rst_mid_lobby_and_mid_match_preserves_healthy_peer() {
             ..
         }
     )));
-    assert_eq!(last_snapshot(&msgs2).expect("t2").tick, 2);
+    assert_eq!(last_snapshot(&msgs2).expect("t2").tick, Tick::new(2));
 
     // Seat 0 reclaims cleanly on a fresh pipe with server-minted rejoin key.
     let returned = connect_and_hello(&mut host, Role::Bot, "alpha", Some(rejoin1));
@@ -90,11 +90,12 @@ fn fault_2_split_and_coalesced_frames_both_directions() {
         pipe.set_up_chunk_limit(Some(7));
         pipe.queue_msg(&ClientMsg::Compress(Codec::Deflate))
             .expect("compress");
-        pipe.queue_msg(&ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        })
+        pipe.queue_msg(&ClientMsg::Draft(DraftAction::PickHero(
+            HeroId::SHADOW_FIEND,
+        )))
         .expect("pick");
-        pipe.queue_msg(&ClientMsg::SetReady(true)).expect("ready");
+        pipe.queue_msg(&ClientMsg::Draft(DraftAction::SetReady(true)))
+            .expect("ready");
     }
     assert!(host.pump_all(p0));
 
@@ -107,8 +108,8 @@ fn fault_2_split_and_coalesced_frames_both_directions() {
         assert!(host.advance(TICK).expect("tick").is_none());
         let msgs = drain_replies(&mut host, p0);
         if let Some(view) = last_snapshot(&msgs) {
-            assert!(view.tick > last);
-            last = view.tick;
+            assert!(view.tick.index() > last);
+            last = view.tick.index();
         }
         let _ = drain_replies(&mut host, p1);
     }
@@ -249,10 +250,8 @@ fn fault_4_malformed_truncated_and_bad_preamble_drop_offender_alone() {
 
     // 4b. Pre-Hello non-greeting frames (SetReady, PickHero, Order) close unauthenticated peer.
     for msg in [
-        ClientMsg::SetReady(true),
-        ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
+        ClientMsg::Draft(DraftAction::SetReady(true)),
+        ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
         move_order(1, 0, 0),
     ] {
         let p = host.connect().expect("stranger");
@@ -362,7 +361,7 @@ fn fault_5_independent_read_and_write_half_close() {
             last_snapshot(&drain_replies(&mut host, p1))
                 .expect("p1 snap")
                 .tick,
-            tick
+            Tick::new(tick)
         );
     }
 }
@@ -449,7 +448,7 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
         send_msg(
             &mut host,
             attacker,
-            &ClientMsg::SetReady(i.is_multiple_of(2)),
+            &ClientMsg::Draft(DraftAction::SetReady(i.is_multiple_of(2))),
         );
     }
     assert!(
@@ -471,7 +470,11 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
     let mut next_ready = true;
     for _ in 0..50 {
         for _ in 0..31 {
-            send_msg(&mut host, attacker, &ClientMsg::SetReady(next_ready));
+            send_msg(
+                &mut host,
+                attacker,
+                &ClientMsg::Draft(DraftAction::SetReady(next_ready)),
+            );
             next_ready = !next_ready;
         }
         assert!(
@@ -484,9 +487,7 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
     send_msg(
         &mut host,
         attacker,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
     assert!(
         host.advance(LOBBY_BROADCAST_INTERVAL)
@@ -519,25 +520,28 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
             last_snapshot(&drain_replies(&mut match_host, steady))
                 .expect("steady")
                 .tick,
-            tick
+            Tick::new(tick)
         );
     }
     let resumed = drain_replies(&mut match_host, slow);
     let first_snap = resumed
         .iter()
         .find_map(|m| match m {
-            ServerMsg::Snapshot { view } => Some(view),
+            ServerMsg::Tick(rec) => Some(&rec.view),
             _ => None,
         })
         .expect("opening tick 1");
-    assert_eq!((first_snap.tick, first_snap.skipped_ticks.len()), (1, 0));
+    assert_eq!(
+        (first_snap.tick, first_snap.skipped_ticks.len()),
+        (Tick::new(1), 0)
+    );
     let view30 = last_snapshot(&resumed).expect("coalesced tick 30");
-    assert_eq!(view30.tick, 30);
+    assert_eq!(view30.tick, Tick::new(30));
     assert_eq!(
         view30
             .skipped_ticks
             .iter()
-            .map(|s| s.tick)
+            .map(|s| s.tick.index())
             .collect::<Vec<_>>(),
         (2..30).collect::<Vec<_>>()
     );
@@ -577,20 +581,28 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     send_msg(
         &mut host,
         p0,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, p0, &ClientMsg::SetReady(true));
+    send_msg(&mut host, p0, &ClientMsg::Draft(DraftAction::SetReady(true)));
     let (p1, _, _) = join_bot(&mut host, "beta", None, HeroId::SHADOW_FIEND, true);
 
     let opening = start_lockstep_match(&mut host, &[p0, p1]);
-    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, 1);
-    assert_eq!(last_snapshot(&opening[1]).expect("t1").tick, 1);
+    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, Tick::new(1));
+    assert_eq!(last_snapshot(&opening[1]).expect("t1").tick, Tick::new(1));
 
     // Future Ack { tick: u32::MAX } does not advance lockstep!
-    send_msg(&mut host, p0, &ClientMsg::Ack { tick: u32::MAX });
-    send_msg(&mut host, p1, &ClientMsg::Ack { tick: 1 });
+    send_msg(
+        &mut host,
+        p0,
+        &ClientMsg::Ack {
+            tick: Tick::new(u32::MAX),
+        },
+    );
+    send_msg(
+        &mut host,
+        p1,
+        &ClientMsg::Ack { tick: Tick::new(1) },
+    );
     assert!(host.advance(Duration::ZERO).expect("blocked").is_none());
     assert_eq!(host.tick(), Some(1), "future Ack must not advance lockstep");
 
@@ -662,45 +674,52 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             .any(|m| matches!(m, ServerMsg::MatchStart { .. }))
     );
 
-    // Next tick delivers Radiant's own NeutralCrafting catch-up ONCE, with zero Dire leak.
+    // Next tick delivers Radiant's own private neutral_offer inside PlayerView, with zero Dire leak.
     let step8 = step_lockstep(&mut host, &[p1], 8);
     let back_tick9 = drain_replies(&mut host, back);
-    assert_eq!(last_snapshot(&back_tick9).expect("t9").tick, 9);
-    let has_rad_neutral = back_tick9.iter().any(|m| {
-        matches!(m, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(
-            e,
-            dotaoss_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(0) && v.crafted_tier == 1
-        )))
-    });
-    let has_dire_neutral = back_tick9.iter().any(|m| {
-        matches!(m, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(
-            e,
-            dotaoss_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(1)
-        )))
-    });
+    let rad_view9 = last_snapshot(&back_tick9).expect("t9");
+    assert_eq!(rad_view9.tick, Tick::new(9));
+    let has_rad_neutral = rad_view9
+        .player(SlotId(0))
+        .and_then(|p| p.neutral_offer.as_ref())
+        .is_some_and(|v| v.crafted_tier == 1);
+    let has_dire_neutral = rad_view9
+        .player(SlotId(1))
+        .and_then(|p| p.neutral_offer.as_ref())
+        .is_some();
     assert!(
         has_rad_neutral,
-        "rejoined seat receives own neutral catchup"
+        "rejoined seat receives own private neutral offer in snapshot"
     );
     assert!(
         !has_dire_neutral,
-        "rejoined seat receives no enemy neutral catchup"
+        "rejoined seat receives no enemy neutral offer"
     );
-    assert!(!step8[0].iter().any(|m| {
-        matches!(m, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(
-            e,
-            dotaoss_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(0)
-        )))
-    }));
+    assert!(
+        last_snapshot(&step8[0])
+            .expect("dire t9")
+            .player(SlotId(0))
+            .and_then(|p| p.neutral_offer.as_ref())
+            .is_none(),
+        "Dire never sees Radiant's neutral offer"
+    );
 
-    // Second tick after reconnect: needs_neutral_sync cleared -> no duplicate catch-up.
+    // Second tick after reconnect: own offer stays consistent with zero enemy leak.
     let step9 = step_lockstep(&mut host, &[back, p1], 9);
-    assert!(!step9[0].iter().any(|m| {
-        matches!(m, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(
-            e,
-            dotaoss_proto::EventKind::NeutralCrafting(_)
-        )))
-    }));
+    assert!(
+        last_snapshot(&step9[0])
+            .expect("rad t10")
+            .player(SlotId(0))
+            .and_then(|p| p.neutral_offer.as_ref())
+            .is_some_and(|v| v.crafted_tier == 1)
+    );
+    assert!(
+        last_snapshot(&step9[0])
+            .expect("rad t10")
+            .player(SlotId(1))
+            .and_then(|p| p.neutral_offer.as_ref())
+            .is_none()
+    );
 
     // 8b. Mid-match breach eviction preserves seat role & disconnect pause lock.
     let mut o3 = make_lockstep(opts(110));
@@ -716,7 +735,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     h3.pipe_mut(s0).expect("s0").queue_raw_up(&bad_len);
     h3.pump_all(s0);
     assert!(!h3.is_connected(s0));
-    send_msg(&mut h3, s2, &ClientMsg::Pause);
+    send_msg(&mut h3, s2, &ClientMsg::Match(MatchAction::Pause));
     assert!(
         h3.advance(Duration::ZERO)
             .expect("pause broadcast")
@@ -726,7 +745,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     assert!(
         pause_msgs.iter().any(|m| matches!(
             m,
-            ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks > 150
+            ServerMsg::Tick(rec) if rec.view.pause.is_some_and(|pause| pause.unpause_lock.count() > 150)
         )),
         "mid-match breach preserves seat role so disconnect pause lock holds: {pause_msgs:?}"
     );
@@ -747,11 +766,13 @@ fn fault_compressed_link_carries_snapshots_compressed_and_chat_plain() {
     send_msg(
         &mut host,
         packed,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, packed, &ClientMsg::SetReady(true));
+    send_msg(
+        &mut host,
+        packed,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
     let (plain, _, _) = join_bot(&mut host, "plain", None, HeroId::SHADOW_FIEND, true);
 
     assert!(host.advance(Duration::ZERO).expect("start").is_none());
@@ -790,22 +811,20 @@ fn fault_compressed_link_carries_snapshots_compressed_and_chat_plain() {
                 wire_bytes += part.len();
             }
             outer.push(msg.clone());
-            if let Some(ServerMsg::Snapshot { view }) = unpacker.take(msg).expect("unpack") {
-                views.push(view);
+            if let Some(ServerMsg::Tick(rec)) = unpacker.take(msg).expect("unpack") {
+                views.push(rec.view);
             }
             while let Some(inner) = unpacker.next_message().expect("inner") {
                 unpacked_bytes += dotaoss_proto::payload_len(&inner).expect("len");
-                if let ServerMsg::Snapshot { view } = inner {
-                    views.push(view);
+                if let ServerMsg::Tick(rec) = inner {
+                    views.push(rec.view);
                 }
             }
         }
     }
     assert!(parts > 10, "expected compressed parts, got {parts}");
     assert!(
-        !outer
-            .iter()
-            .any(|m| matches!(m, ServerMsg::Snapshot { .. }))
+        !outer.iter().any(|m| matches!(m, ServerMsg::Tick(_)))
     );
     assert!(outer.iter().any(|m| matches!(
         m,

@@ -250,7 +250,7 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
             Seat::dire(HeroId::AXE).level(25),
         ],
     )
-    .rule(|r| r.pregame_ticks = 3000)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(3000))
     .build();
 
     let foreign_owned = [
@@ -321,7 +321,7 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
         [kit1(0, Ab::EARTH_SPIKE), kit1(1, Ab::HEX)],
         [Seat::rad(stat_hero).level(30), Seat::dire(HeroId::AXE)],
     )
-    .rule(|r| r.pregame_ticks = 3000)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(3000))
     .build();
     let sg0 = ss.player(s0).gold();
     ss.hero(s0).talent(stat_slot);
@@ -336,7 +336,7 @@ fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
         Seat::rad(HeroId::FACELESS_VOID).level(25),
         Seat::dire(HeroId::FACELESS_VOID).level(25),
     )
-    .rule(|r| r.pregame_ticks = 3000)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(3000))
     .build();
 
     let (g0, g1) = (s.player(with_tw).gold(), s.player(without_tw).gold());
@@ -741,7 +741,9 @@ fn ad_slot_stability_eyes_in_the_forest_and_learn_refusals() {
         .cast_on(Ab::EYES_IN_THE_FOREST, tree_at)
         .until_cast();
     let ab = s.view(axe).ability(Ab::EYES_IN_THE_FOREST);
-    assert!(ab.cooldown_left > 0 || ab.charges < charges0 || ab.charge_restore_left > 0);
+    assert!(
+        !ab.cooldown_left.is_zero() || ab.charges < charges0 || !ab.charge_restore_left.is_zero()
+    );
 
     // 2. Learn refuses Shard children but raises all 3 Shadowrazes from Raze Far.
     let (mut s2, [axe2, _]) = ad_one(

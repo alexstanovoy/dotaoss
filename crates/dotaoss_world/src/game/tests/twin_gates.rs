@@ -28,7 +28,7 @@ fn gates_match(sides: &[Team]) -> World {
         })
         .collect();
     let mut world = World::for_match(&cfg, cfg.rng());
-    world.clock_shift.game = world.schedule().horn;
+    world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     world
 }
 

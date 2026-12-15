@@ -218,7 +218,7 @@ fn aegis_lifetime_begins_on_pickup_and_expiry_restores_the_current_pools() {
         .item(ItemId::AEGIS)
         .expires_in
         .expect("Aegis expires_in");
-    assert!(initial_life >= 298 * rules::TICKS_PER_SECOND);
+    assert!(initial_life.count() >= 298 * rules::TICKS_PER_SECOND);
 
     s.hero(rad).at(ARENA_WEST).stop();
     s.advance(295.s());

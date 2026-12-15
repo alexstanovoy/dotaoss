@@ -25,6 +25,7 @@ pub mod handles;
 #[cfg(test)]
 mod tests;
 
+pub use dotaoss_proto::{FullRecord, SideRecord};
 pub use engine::{project_view_for_team, project_view_for_team_with_sight};
 pub use handles::{
     DisguiseGroup, KEPT_TICKS, NAME_GENERATION, NOBODY, ProjectionKey, SWEEP_TICKS, Side,
@@ -33,7 +34,7 @@ pub use handles::{
 
 use engine::{
     EventProjectionCtx, LastRawSnapshot, ProjectedMeta, RawUnitMeta, SightOracle, StatefulMemory,
-    project_events_inner, project_heard, project_msg_for_team_with_view, project_view_inner_into,
+    project_events_inner, project_events_without_view, project_heard, project_view_inner_into,
     sort_level_up_runs, unit_is_illusion,
 };
 
@@ -47,74 +48,19 @@ pub struct SpectatorRecord {
     pub orders: Vec<SlotOrder>,
 }
 
-/// Fog-filtered, handle-aliased tick record for one team side.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SideRecord {
-    pool_owner: u64,
-    pub tick: Tick,
-    pub team: Team,
-    pub view: WorldView,
-    pub events: Vec<EventKind>,
-    pub orders: Vec<SlotOrder>,
-}
-
-impl SideRecord {
-    /// Construct an empty [`SideRecord`] for `team` (suitable for reuse with
-    /// [`SideProjector::project_into`]).
-    #[must_use]
-    pub fn empty(team: Team) -> Self {
-        Self {
-            pool_owner: 0,
-            tick: Tick::ZERO,
-            team,
-            view: WorldView::default(),
-            events: Vec::new(),
-            orders: Vec::new(),
-        }
-    }
-
-    #[doc(hidden)]
-    #[must_use]
-    pub fn with_pool_owner(pool_owner: u64, team: Team) -> Self {
-        Self {
-            pool_owner,
-            ..Self::empty(team)
-        }
-    }
-
-    #[doc(hidden)]
-    #[inline]
-    pub const fn pool_owner(&self) -> u64 {
-        self.pool_owner
-    }
-
-    #[doc(hidden)]
-    #[inline]
-    pub fn tag_pool_owner(&mut self, pool_owner: u64) {
-        self.pool_owner = pool_owner;
-    }
-}
-
-/// Open-spectator tick record produced by [`full_record`].
-///
-/// Omits private `side_facts` (illusion disguise images and enemy bars), raw player `orders`,
-/// order-delay settlement identities, and spatial scene `audience` permissions.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FullRecord {
-    pub tick: Tick,
-    pub view: WorldView,
-    pub events: Vec<EventKind>,
-}
-
 /// Redact an omniscient [`SpectatorRecord`] into a safe open-spectator [`FullRecord`].
 ///
-/// Strips `order_delays[*].settled`, strips spatial `EventKind::*::audience` fields, and omits
-/// `side_facts` (disguise mappings and enemy bars) and `orders`.
+/// Strips `order_delays[*].settled`, strips per-seat `neutral_offer`, strips spatial
+/// `EventKind::*::audience` fields, and omits `side_facts` (disguise mappings and enemy bars)
+/// and `orders`.
 #[must_use]
 pub fn full_record(record: &SpectatorRecord) -> FullRecord {
     let mut view = record.view.clone();
     for delay in &mut view.order_delays {
         delay.settled = None;
+    }
+    for player in &mut view.players {
+        player.neutral_offer = None;
     }
     let mut events = record.events.clone();
     for event in &mut events {
@@ -172,7 +118,7 @@ struct ProjectorSnapshot {
     founding_initialized: bool,
     handle_clock: u32,
     illusion_first_seen: BTreeMap<EntityId, u32>,
-    enemy_sightings: BTreeMap<SlotId, (u8, u32)>,
+    enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
     known_planted: Vec<Vec2>,
     known_planted_set: BTreeSet<(i32, i32)>,
@@ -267,7 +213,8 @@ fn default_replay_key(team: Team) -> ProjectionKey {
 }
 
 fn key_from_geometry(statics: &MatchGeometry) -> ProjectionKey {
-    let mut mix = u64::from(statics.map().0) ^ (u64::from(statics.rules().pregame_ticks) << 16);
+    let mut mix =
+        u64::from(statics.map().0) ^ (u64::from(statics.rules().pregame_ticks.count()) << 16);
     for pick in statics.roster() {
         mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
     }
@@ -277,8 +224,8 @@ fn key_from_geometry(statics: &MatchGeometry) -> ProjectionKey {
 fn raw_founding_bound(raw: &WorldView) -> u32 {
     let mut max_bound = 0u32;
     let mut note = |id: EntityId| {
-        if id.generation == 1 {
-            max_bound = max_bound.max(id.idx.saturating_add(1));
+        if id.generation() == 1 {
+            max_bound = max_bound.max(id.index().saturating_add(1));
         }
     };
     for u in &raw.units {
@@ -333,7 +280,7 @@ pub struct SideProjector {
     handle_clock: u32,
     illusion_first_seen: BTreeMap<EntityId, u32>,
     // Stateful fog memory.
-    enemy_sightings: BTreeMap<SlotId, (u8, u32)>,
+    enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
     known_planted: Vec<Vec2>,
     known_planted_set: BTreeSet<(i32, i32)>,
@@ -688,20 +635,20 @@ impl SideProjector {
         facts: Option<&SideFacts>,
         out: &mut WorldView,
     ) -> Result<(), ProjectionError> {
-        if self.last_raw.is_none() && !self.founding_initialized && raw.tick <= 1 {
+        if self.last_raw.is_none() && !self.founding_initialized && raw.tick.index() <= 1 {
             self.handles.set_founding(raw_founding_bound(raw));
             self.founding_initialized = true;
         }
-        let clock = if self.last_raw.is_some() && raw.tick <= self.handle_clock {
+        let clock = if self.last_raw.is_some() && raw.tick.index() <= self.handle_clock {
             self.handle_clock.saturating_add(1)
         } else {
-            raw.tick
+            raw.tick.index()
         };
         self.handle_clock = clock;
 
         for skipped in &raw.skipped_ticks {
             self.ground_distillers
-                .observe_events(&skipped.events, skipped.tick, |caster| {
+                .observe_events(&skipped.events, skipped.tick.index(), |caster| {
                     raw.units
                         .iter()
                         .find(|u| u.id == caster)
@@ -758,7 +705,7 @@ impl SideProjector {
             .extend(out.loot.iter().map(|item| item.id));
         self.curr_order_objects
             .extend(out.runes.iter().map(|rune| rune.id));
-        if raw.tick.is_multiple_of(SWEEP_TICKS) {
+        if raw.tick.index().is_multiple_of(SWEEP_TICKS) {
             self.handles
                 .sweep(clock, |entity| raw_has_entity(raw, entity));
         }
@@ -835,17 +782,7 @@ impl SideProjector {
             });
         let clock = self.handle_clock;
         let Some(last) = self.last_raw.as_ref() else {
-            let mut projected = match project_msg_for_team_with_view(
-                &ServerMsg::Events {
-                    tick: tick.index(),
-                    events: events.to_vec(),
-                },
-                None,
-                self.team,
-            ) {
-                Some(ServerMsg::Events { events, .. }) => events,
-                _ => Vec::new(),
-            };
+            let mut projected = project_events_without_view(events);
             self.handles.rename(clock, |visit| {
                 for ev in &mut projected {
                     ev.visit_ids(visit);
@@ -974,52 +911,49 @@ impl SideProjector {
     }
 
     /// Project one record of a replay in file order into `out`, buffering same-tick
-    /// `ReplayRecord::Orders(T)` until `Snapshot(T)` arrives so both `Snapshot(T)` and
+    /// `ReplayRecord::Orders(T)` until `Spectate(T)` arrives so both `Tick(T)` and
     /// `Orders(T)` (with remapped visible unit handles) survive without dropping either message.
     pub fn project_record_into(&mut self, record: &ReplayRecord, out: &mut Vec<ServerMsg>) {
         match record {
             ReplayRecord::Orders { tick, orders }
             | ReplayRecord::Msg(ServerMsg::Orders { tick, orders }) => {
-                if self
-                    .last_raw
-                    .as_ref()
-                    .is_some_and(|v| v.tick == Tick::new(*tick))
-                {
+                if self.last_raw.as_ref().is_some_and(|v| v.tick == *tick) {
                     out.push(ServerMsg::Orders {
                         tick: *tick,
                         orders: self.project_orders(orders),
                     });
                     return;
                 }
-                if self
-                    .pending_orders
-                    .as_ref()
-                    .is_some_and(|(t, _)| *t != Tick::new(*tick))
-                {
+                if self.pending_orders.as_ref().is_some_and(|(t, _)| t != tick) {
                     self.drain_buffered_orders(out);
                 }
                 match &mut self.pending_orders {
                     Some((_, buffered)) => buffered.extend_from_slice(orders),
-                    None => self.pending_orders = Some((Tick::new(*tick), orders.clone())),
+                    None => self.pending_orders = Some((*tick, orders.clone())),
                 }
             }
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) => {
                 if self
                     .pending_orders
                     .as_ref()
-                    .is_some_and(|(t, _)| *t != view.tick())
+                    .is_some_and(|(t, _)| *t != full.tick)
                 {
                     self.drain_buffered_orders(out);
                 }
-                let same_tick_orders = self
-                    .pending_orders
-                    .take()
-                    .filter(|(t, _)| *t == view.tick());
-                let projected = self.project_view(view);
-                out.push(ServerMsg::Snapshot { view: projected });
+                let same_tick_orders = self.pending_orders.take().filter(|(t, _)| *t == full.tick);
+                let view = self.project_view(&full.view);
+                let mut events = Vec::new();
+                self.project_events_into(full.tick, &full.events, None, &mut events);
+                out.push(ServerMsg::Tick(SideRecord::new(
+                    full.tick,
+                    self.team,
+                    view,
+                    events,
+                    Vec::new(),
+                )));
                 if let Some((tick, raw_orders)) = same_tick_orders {
                     out.push(ServerMsg::Orders {
-                        tick: tick.index(),
+                        tick,
                         orders: self.project_orders(&raw_orders),
                     });
                 }
@@ -1039,15 +973,12 @@ impl SideProjector {
         }
     }
 
-    /// Flush any buffered `Orders(T)` whose accompanying `Snapshot(T)` never arrived.
+    /// Flush any buffered `Orders(T)` whose accompanying `Spectate(T)` never arrived.
     pub fn drain_buffered_orders(&mut self, out: &mut Vec<ServerMsg>) {
         if let Some((tick, raw_orders)) = self.pending_orders.take() {
             let orders = self.project_orders(&raw_orders);
             if !orders.is_empty() {
-                out.push(ServerMsg::Orders {
-                    tick: tick.index(),
-                    orders,
-                });
+                out.push(ServerMsg::Orders { tick, orders });
             }
         }
     }
@@ -1095,12 +1026,28 @@ impl SideProjector {
                 }
                 msg.clone()
             }
-            ServerMsg::Snapshot { view } => ServerMsg::Snapshot {
-                view: self.project_view(view),
-            },
+            ServerMsg::Spectate(full) => {
+                let view = self.project_view(&full.view);
+                let mut events = Vec::new();
+                self.project_events_into(full.tick, &full.events, None, &mut events);
+                ServerMsg::Tick(SideRecord::new(
+                    full.tick,
+                    self.team,
+                    view,
+                    events,
+                    Vec::new(),
+                ))
+            }
+            ServerMsg::Tick(side) => {
+                if side.team == self.team {
+                    ServerMsg::Tick(side.clone())
+                } else {
+                    return None;
+                }
+            }
             ServerMsg::WorkshopCastability(observation) => {
                 let last = self.last_raw.as_ref()?;
-                if Tick::new(observation.tick) != last.tick || observation.team != self.team {
+                if observation.tick != last.tick || observation.team != self.team {
                     return None;
                 }
                 let mut observation = observation.clone();
@@ -1118,14 +1065,6 @@ impl SideProjector {
                     return None;
                 }
                 ServerMsg::WorkshopCastability(observation)
-            }
-            ServerMsg::Events { tick, events } => {
-                let mut out = Vec::new();
-                self.project_events_into(Tick::new(*tick), events, None, &mut out);
-                ServerMsg::Events {
-                    tick: *tick,
-                    events: out,
-                }
             }
             ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
                 tick: *tick,

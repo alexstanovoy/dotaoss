@@ -195,7 +195,8 @@ mod tests {
     fn the_latest_wave_is_the_last_one_due() {
         for map in &crate::MAPS {
             for preset in dotaoss_proto::RulePreset::ALL {
-                let schedule = rules::Schedule::of(crate::preset_rules(map, preset).pregame_ticks);
+                let schedule =
+                    rules::Schedule::of(crate::preset_rules(map, preset).pregame_ticks.count());
                 let first = schedule.first_wave();
                 assert_eq!(latest_wave(first - 1, schedule), None);
                 for tick in first..first + 5 * rules::WAVE_PERIOD_TICKS {

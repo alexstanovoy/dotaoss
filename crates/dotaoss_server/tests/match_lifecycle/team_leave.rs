@@ -56,15 +56,17 @@ impl Transport for Leaving {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         if let (ClientMsg::Ack { tick }, Some(at)) = (msg, self.leave_at)
-            && *tick >= at
+            && tick.index() >= at
         {
             self.leave_at = None;
             if let Some(go) = self.go.take() {
                 go.recv_timeout(HANG_GUARD)
                     .expect("the teammate's seat never came back");
             }
-            self.link.send(&ClientMsg::LeaveGame)?;
-            self.link.send(&ClientMsg::LeaveGame)?;
+            self.link
+                .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
+            self.link
+                .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
         }
         Ok(())
     }
@@ -163,12 +165,13 @@ fn recorded_leaves(path: &std::path::Path) -> Vec<dotaoss_proto::MatchLeave> {
                 continue;
             }
             match record {
-                dotaoss_proto::ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
-                    last_snapshot = view.tick
+                dotaoss_proto::ReplayRecord::Msg(ServerMsg::Spectate(rec)) => {
+                    last_snapshot = rec.tick.index();
                 }
                 dotaoss_proto::ReplayRecord::Leave { tick, slot } => {
                     assert_eq!(
-                        tick, last_snapshot,
+                        tick.index(),
+                        last_snapshot,
                         "a departure names its acceptance boundary before the next advance"
                     );
                     leaves.push(dotaoss_proto::MatchLeave { slot, tick });
@@ -248,10 +251,10 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
         [0, 2],
         "both permanent departures, not the dropped/reclaimed teammate"
     );
-    assert!(report.stats.leaves[0].tick >= 60);
+    assert!(report.stats.leaves[0].tick.index() >= 60);
     assert!(report.stats.leaves[0].tick < report.stats.leaves[1].tick);
-    assert!(report.stats.leaves[1].tick >= 240);
-    assert!(report.stats.leaves[1].tick < report.stats.duration);
+    assert!(report.stats.leaves[1].tick.index() >= 240);
+    assert!(report.stats.leaves[1].tick.index() < report.stats.duration.count());
     assert_eq!(recorded_leaves(&replay), report.stats.leaves);
     let bytes = std::fs::read(&meta).expect("metadata");
     let rebuilt =
@@ -277,7 +280,7 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
             .stats
             .leaves
             .iter()
-            .map(|left| (left.slot.0, left.tick))
+            .map(|left| (left.slot.0, left.tick.index()))
             .collect::<Vec<_>>()
     );
     for path in [&meta, &replay] {
@@ -299,7 +302,7 @@ impl Transport for Dropping {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         match msg {
-            ClientMsg::Ack { tick } if *tick >= self.drop_at => {
+            ClientMsg::Ack { tick } if tick.index() >= self.drop_at => {
                 Err(std::io::Error::other("dropped"))
             }
             _ => Ok(()),

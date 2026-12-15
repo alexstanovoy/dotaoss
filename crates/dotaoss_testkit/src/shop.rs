@@ -112,7 +112,7 @@ impl TestServer {
         timeout: Duration,
     ) {
         self.wait_item_state(seat, item, timeout, "item unmuted", |v, id| {
-            v.is_some_and(|u| u.try_item(id).is_some_and(|i| i.mute_left == 0))
+            v.is_some_and(|u| u.try_item(id).is_some_and(|i| i.mute_left.is_zero()))
         });
     }
 

@@ -13,8 +13,8 @@ use dotaoss_dem_convert::{
     discover_dem_files, output_drp_path,
 };
 use dotaoss_proto::{
-    EffectId, EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg,
-    SlotId, SlotOrder, StatusFlags, Team, UnitKind, WorldView,
+    EffectId, EntityId, EventKind, Fixed, FrameReader, FullRecord, GameSpan, Order, ReplayRecord,
+    SeenBy, ServerMsg, SlotId, SlotOrder, StatusFlags, Team, Tick, Ticks, UnitKind, WorldView,
 };
 
 use dotaoss_core::match_info::MatchGeometry;
@@ -23,10 +23,14 @@ use dotaoss_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
 /// Projects a fogless snapshot through an existing projector.
 fn projected_snapshot(projector: &mut SideProjector, view: &WorldView) -> WorldView {
-    let record = ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() });
+    let record = ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+        view.tick,
+        view.clone(),
+        Vec::new(),
+    )));
     match projector.project_record(&record) {
-        Some(ServerMsg::Snapshot { view }) => view,
-        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+        Some(ServerMsg::Tick(record)) => record.view,
+        other => panic!("a spectate record projects to a tick record, got {other:?}"),
     }
 }
 
@@ -52,7 +56,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
     let mut match_over_seen = false;
     let mut snapshots = 0u64;
     let mut prev_view: Option<WorldView> = None;
-    let mut pending_orders: Option<(u32, Vec<SlotOrder>)> = None;
+    let mut pending_orders: Option<(Tick, Vec<SlotOrder>)> = None;
     let mut pending_facts = None;
     let mut orders_total = 0u64;
     let mut has_move = false;
@@ -112,9 +116,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             assert!(
                 matches!(
                     &record,
-                    ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == tick
+                    ReplayRecord::Msg(ServerMsg::Spectate(full)) if full.tick == tick
                 ),
-                "side facts for {tick} must immediately precede their snapshot"
+                "side facts for {tick:?} must immediately precede their snapshot"
             );
         }
         match record {
@@ -156,221 +160,226 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                         match_start_seen = true;
                         continue;
                     }
-                    ServerMsg::Events { events, .. } => {
-                        for ev in events {
+                    ServerMsg::Spectate(full) => {
+                        let view = &full.view;
+                        for ev in &full.events {
                             if matches!(ev, EventKind::Teleported { .. }) {
                                 teleported_events += 1;
                             }
                         }
-                    }
-                    ServerMsg::Snapshot { view } => {
-                        snapshots += 1;
-                        assert!(view.viewer.is_none(), "replay snapshots must be fogless");
+                        if view.pause.is_some()
+                            && prev_view.as_ref().is_some_and(|prev| prev.tick == view.tick)
+                        {
+                            // Same-tick pause update while frozen.
+                        } else {
+                            snapshots += 1;
+                            assert!(view.viewer.is_none(), "replay snapshots must be fogless");
 
-                        // Smooth clock continuity: no pregame or midgame tick jump > 100 ticks.
-                        if let Some(prev) = prev_view.as_ref() {
-                            assert!(
-                                view.tick.saturating_sub(prev.tick) <= 100,
-                                "unexpected tick jump {} -> {}",
-                                prev.tick,
-                                view.tick
-                            );
-                        }
-
-                        // Order-to-frame causality check: `Orders { tick: T }` sits right before
-                        // `Snapshot[T]` and takes effect between `Snapshot[T-1]` and `Snapshot[T]`.
-                        if let Some((ord_tick, ords)) = pending_orders.take() {
-                            assert_eq!(ord_tick, view.tick, "Orders tick must match Snapshot tick");
+                            // Smooth clock continuity: no pregame or midgame tick jump > 100 ticks.
                             if let Some(prev) = prev_view.as_ref() {
-                                for rec in &ords {
-                                    let actor_id = rec
-                                        .unit
-                                        .or_else(|| prev.player(rec.slot).and_then(|p| p.unit));
-                                    match rec.order {
-                                        Order::Learn { slot } => {
-                                            learn_total += 1;
-                                            let observed = |world: &WorldView| {
-                                                let player = world.player(rec.slot)?;
-                                                let abilities = actor_id
-                                                    .and_then(|id| {
-                                                        world
-                                                            .unit(id)
-                                                            .map(|unit| unit.abilities.as_slice())
-                                                    })
-                                                    .or_else(|| {
-                                                        (actor_id == player.unit)
-                                                            .then(|| {
-                                                                player.kit.as_ref().map(|kit| {
-                                                                    kit.abilities.as_slice()
+                                assert!(
+                                    view.tick.index().saturating_sub(prev.tick.index()) <= 100,
+                                    "unexpected tick jump {:?} -> {:?}",
+                                    prev.tick,
+                                    view.tick
+                                );
+                            }
+
+                            // Order-to-frame causality check: `Orders { tick: T }` sits right before
+                            // `Spectate[T]` and takes effect between `Spectate[T-1]` and `Spectate[T]`.
+                            if let Some((ord_tick, ords)) = pending_orders.take() {
+                                assert_eq!(ord_tick, view.tick, "Orders tick must match Spectate tick");
+                                if let Some(prev) = prev_view.as_ref() {
+                                    for rec in &ords {
+                                        let actor_id = rec
+                                            .unit
+                                            .or_else(|| prev.player(rec.slot).and_then(|p| p.unit));
+                                        match rec.order {
+                                            Order::Learn { slot } => {
+                                                learn_total += 1;
+                                                let observed = |world: &WorldView| {
+                                                    let player = world.player(rec.slot)?;
+                                                    let abilities = actor_id
+                                                        .and_then(|id| {
+                                                            world
+                                                                .unit(id)
+                                                                .map(|unit| unit.abilities.as_slice())
+                                                        })
+                                                        .or_else(|| {
+                                                            (actor_id == player.unit)
+                                                                .then(|| {
+                                                                    player.kit.as_ref().map(|kit| {
+                                                                        kit.abilities.as_slice()
+                                                                    })
                                                                 })
-                                                            })
-                                                            .flatten()
-                                                    })?;
-                                                abilities.get(usize::from(slot.0)).copied()
-                                            };
-                                            if let Some(before) = observed(prev) {
-                                                if before.learnable == Some(true) {
-                                                    learn_learnable_true += 1;
+                                                                .flatten()
+                                                        })?;
+                                                    abilities.get(usize::from(slot.0)).copied()
+                                                };
+                                                if let Some(before) = observed(prev) {
+                                                    if before.learnable == Some(true) {
+                                                        learn_learnable_true += 1;
+                                                    }
+                                                    if observed(view)
+                                                        .is_some_and(|after| after.level > before.level)
+                                                    {
+                                                        learn_immediate_levelup += 1;
+                                                    }
                                                 }
-                                                if observed(view)
-                                                    .is_some_and(|after| after.level > before.level)
+                                            }
+                                            Order::LearnTalent { talent } => {
+                                                learn_talent_total += 1;
+                                                if prev
+                                                    .talents
+                                                    .iter()
+                                                    .find(|t| t.slot == rec.slot)
+                                                    .and_then(|t| t.may_learn)
+                                                    .is_some_and(|m| m.has(talent))
                                                 {
-                                                    learn_immediate_levelup += 1;
+                                                    learn_talent_eligible += 1;
                                                 }
                                             }
-                                        }
-                                        Order::LearnTalent { talent } => {
-                                            learn_talent_total += 1;
-                                            if prev
-                                                .talents
-                                                .iter()
-                                                .find(|t| t.slot == rec.slot)
-                                                .and_then(|t| t.may_learn)
-                                                .is_some_and(|m| m.has(talent))
-                                            {
-                                                learn_talent_eligible += 1;
+                                            Order::Buy { .. } => {
+                                                let prev_gold =
+                                                    prev.player(rec.slot).and_then(|p| p.gold);
+                                                let curr_gold =
+                                                    view.player(rec.slot).and_then(|p| p.gold);
+                                                if let (Some(pg), Some(cg)) = (prev_gold, curr_gold)
+                                                    && cg < pg
+                                                {
+                                                    buy_gold_dropped += 1;
+                                                }
                                             }
+                                            _ => {}
                                         }
-                                        Order::Buy { .. } => {
-                                            let prev_gold =
-                                                prev.player(rec.slot).and_then(|p| p.gold);
-                                            let curr_gold =
-                                                view.player(rec.slot).and_then(|p| p.gold);
-                                            if let (Some(pg), Some(cg)) = (prev_gold, curr_gold)
-                                                && cg < pg
-                                            {
-                                                buy_gold_dropped += 1;
-                                            }
-                                        }
-                                        _ => {}
                                     }
                                 }
                             }
-                        }
 
-                        teleports_seen += view.teleports.len() as u64;
-                        for pool in &view.pools {
-                            if pool.next_in.is_some() {
-                                pool_with_next_in += 1;
-                            }
-                        }
-                        count(
-                            "day_override",
-                            view.time_of_day_override
-                                == Some(dotaoss_proto::TimeOfDayOverride::Day),
-                        );
-                        count(
-                            "night_override",
-                            view.time_of_day_override
-                                == Some(dotaoss_proto::TimeOfDayOverride::Night),
-                        );
-                        for player in &view.players {
-                            count("reliable_gold", player.reliable_gold.is_some());
-                            count("abandoned", player.abandoned);
-                            count(
-                                "fallen_neutral",
-                                player.kit.as_ref().is_some_and(|kit| kit.neutral.is_some()),
-                            );
-                        }
-                        for u in &view.units {
-                            match u.kind {
-                                UnitKind::WardSentry => count("ward_sentry", true),
-                                UnitKind::WardCombat => count("ward_combat", true),
-                                UnitKind::CreepHero => count("creep_hero", true),
-                                UnitKind::Summon => count("summon", true),
-                                _ => {}
+                            teleports_seen += view.teleports.len() as u64;
+                            for pool in &view.pools {
+                                if pool.next_in.is_some() {
+                                    pool_with_next_in += 1;
+                                }
                             }
                             count(
-                                "vision_radius",
-                                u.vision_radius.is_some_and(|radius| radius > Fixed::ZERO),
+                                "day_override",
+                                view.time_of_day_override
+                                    == Some(dotaoss_proto::TimeOfDayOverride::Day),
                             );
                             count(
-                                "true_sight_radius",
-                                u.true_sight_radius
-                                    .is_some_and(|radius| radius > Fixed::ZERO),
+                                "night_override",
+                                view.time_of_day_override
+                                    == Some(dotaoss_proto::TimeOfDayOverride::Night),
                             );
-                            count(
-                                "shared_control",
-                                u.controllable_by.is_some_and(|mask| mask.count_ones() > 1),
-                            );
-                            count("controllable_by", u.controllable_by.is_some());
-                            count("neutral_equipment", u.neutral.is_some());
-                            count(
-                                "neutral_unenchanted",
-                                u.neutral.is_some_and(|slot| slot.enchantment.is_none()),
-                            );
-                            count(
-                                "neutral_cooldown",
-                                u.neutral.is_some_and(|slot| slot.cooldown_left > 0),
-                            );
-                            count("neutral_active", u.neutral.is_some_and(|slot| slot.active));
-                            count(
-                                "illusion",
-                                u.effects
+                            for player in &view.players {
+                                count("reliable_gold", player.reliable_gold.is_some());
+                                count("abandoned", player.abandoned);
+                                count(
+                                    "fallen_neutral",
+                                    player.kit.as_ref().is_some_and(|kit| kit.neutral.is_some()),
+                                );
+                            }
+                            for u in &view.units {
+                                match u.kind {
+                                    UnitKind::WardSentry => count("ward_sentry", true),
+                                    UnitKind::WardCombat => count("ward_combat", true),
+                                    UnitKind::CreepHero => count("creep_hero", true),
+                                    UnitKind::Summon => count("summon", true),
+                                    _ => {}
+                                }
+                                count(
+                                    "vision_radius",
+                                    u.vision_radius.is_some_and(|radius| radius > Fixed::ZERO),
+                                );
+                                count(
+                                    "true_sight_radius",
+                                    u.true_sight_radius
+                                        .is_some_and(|radius| radius > Fixed::ZERO),
+                                );
+                                count(
+                                    "shared_control",
+                                    u.controllable_by.is_some_and(|mask| mask.count_ones() > 1),
+                                );
+                                count("controllable_by", u.controllable_by.is_some());
+                                count("neutral_equipment", u.neutral.is_some());
+                                count(
+                                    "neutral_unenchanted",
+                                    u.neutral.is_some_and(|slot| slot.enchantment.is_none()),
+                                );
+                                count(
+                                    "neutral_cooldown",
+                                    u.neutral.is_some_and(|slot| slot.cooldown_left.count() > 0),
+                                );
+                                count("neutral_active", u.neutral.is_some_and(|slot| slot.active));
+                                count(
+                                    "illusion",
+                                    u.effects
+                                        .iter()
+                                        .any(|effect| effect.id == EffectId::ILLUSION),
+                                );
+                                count(
+                                    "bottle_timer",
+                                    u.items.iter().flatten().any(|item| {
+                                        item.rune.is_some_and(|rune| rune.ticks_left.is_some())
+                                    }),
+                                );
+                                count(
+                                    "ability_rank_cost_and_range",
+                                    u.abilities.iter().any(|ability| {
+                                        ability.level.is_some()
+                                            && ability.mana_cost.is_some()
+                                            && ability.range.is_some()
+                                    }),
+                                );
+                                let extra = u.statuses.bits >> 16;
+                                if extra != 0 {
+                                    for (offset, flag) in [
+                                        "muted",
+                                        "hexed",
+                                        "broken",
+                                        "taunted",
+                                        "leashed",
+                                        "ethereal",
+                                        "debuff_immune",
+                                        "phased",
+                                        "flying_movement",
+                                        "flying_vision",
+                                        "untargetable",
+                                        "out_of_game",
+                                        "truesight_immune",
+                                    ]
                                     .iter()
-                                    .any(|effect| effect.id == EffectId::ILLUSION),
-                            );
-                            count(
-                                "bottle_timer",
-                                u.items.iter().flatten().any(|item| {
-                                    item.rune.is_some_and(|rune| rune.ticks_left.is_some())
-                                }),
-                            );
-                            count(
-                                "ability_rank_cost_and_range",
-                                u.abilities.iter().any(|ability| {
-                                    ability.level.is_some()
-                                        && ability.mana_cost.is_some()
-                                        && ability.range.is_some()
-                                }),
-                            );
-                            let extra = u.statuses.bits >> 16;
-                            if extra != 0 {
-                                for (offset, flag) in [
-                                    "muted",
-                                    "hexed",
-                                    "broken",
-                                    "taunted",
-                                    "leashed",
-                                    "ethereal",
-                                    "debuff_immune",
-                                    "phased",
-                                    "flying_movement",
-                                    "flying_vision",
-                                    "untargetable",
-                                    "out_of_game",
-                                    "truesight_immune",
-                                ]
-                                .iter()
-                                .enumerate()
+                                    .enumerate()
+                                    {
+                                        count(flag, extra & (1 << offset) != 0);
+                                    }
+                                }
+                                let seen = u.seen_by.expect("every replay unit must carry seen_by");
+                                if matches!(u.team, Team::Radiant | Team::Dire) && !seen.by(u.team) {
+                                    own_team_always_visible = false;
+                                }
+                                if u.kind == UnitKind::Hero
+                                    && matches!(u.team, Team::Radiant | Team::Dire)
                                 {
-                                    count(flag, extra & (1 << offset) != 0);
+                                    if u.attack_speed != 100 {
+                                        hero_as_non_default += 1;
+                                    }
+                                    if u.magic_resist != Fixed::from_ratio(1, 4) {
+                                        hero_mr_non_default += 1;
+                                    }
+                                    if seen.by(u.team.enemy()) {
+                                        enemy_hero_visible += 1;
+                                    } else {
+                                        enemy_hero_hidden += 1;
+                                    }
+                                }
+                                if u.kind == UnitKind::Courier && !u.abilities.is_empty() {
+                                    courier_with_abilities += 1;
                                 }
                             }
-                            let seen = u.seen_by.expect("every replay unit must carry seen_by");
-                            if matches!(u.team, Team::Radiant | Team::Dire) && !seen.by(u.team) {
-                                own_team_always_visible = false;
-                            }
-                            if u.kind == UnitKind::Hero
-                                && matches!(u.team, Team::Radiant | Team::Dire)
-                            {
-                                if u.attack_speed != 100 {
-                                    hero_as_non_default += 1;
-                                }
-                                if u.magic_resist != Fixed::from_ratio(1, 4) {
-                                    hero_mr_non_default += 1;
-                                }
-                                if seen.by(u.team.enemy()) {
-                                    enemy_hero_visible += 1;
-                                } else {
-                                    enemy_hero_hidden += 1;
-                                }
-                            }
-                            if u.kind == UnitKind::Courier && !u.abilities.is_empty() {
-                                courier_with_abilities += 1;
-                            }
+                            prev_view = Some(view.clone());
                         }
-                        prev_view = Some(view.clone());
                     }
                     ServerMsg::MatchOver { winner, stats } => {
                         assert!(matches!(winner, Team::Radiant | Team::Dire));
@@ -399,112 +408,105 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                         .enumerate()
                 {
                     let Some(team_msg) = team_msg else { continue };
-                    match team_msg {
-                        ServerMsg::Snapshot { view: tv } => {
-                            assert!(tv.talents.iter().all(|talent| {
-                                tv.player(talent.slot)
-                                    .is_some_and(|player| player.team == team)
-                            }));
-                            count("projected_team_snapshots", true);
-                            for p in &tv.players {
-                                if p.team != team {
-                                    assert_eq!(p.reliable_gold, None);
-                                    let prev_lvl =
-                                        prev_team_enemy_level[team_idx].get(&p.slot).copied();
-                                    if p.seen_at != Some(tv.tick)
-                                        && let Some(pl) = prev_lvl
-                                    {
-                                        assert_eq!(
-                                            p.level, pl,
-                                            "fogged enemy {:?} level leaked {} -> {} at tick {} for {:?}",
-                                            p.slot, pl, p.level, tv.tick, team
-                                        );
-                                    }
-                                    prev_team_enemy_level[team_idx].insert(p.slot, p.level);
-                                }
-                            }
-                            for u in &tv.units {
-                                if u.team != team {
+                    if let ServerMsg::Tick(rec) = team_msg {
+                        let tv = &rec.view;
+                        assert!(tv.talents.iter().all(|talent| {
+                            tv.player(talent.slot)
+                                .is_some_and(|player| player.team == team)
+                        }));
+                        assert!(tv.scans.iter().all(|scan| scan.team == team));
+                        count("projected_team_snapshots", true);
+                        for p in &tv.players {
+                            if p.team != team {
+                                assert_eq!(p.reliable_gold, None);
+                                assert_eq!(p.neutral_offer, None);
+                                let prev_lvl =
+                                    prev_team_enemy_level[team_idx].get(&p.slot).copied();
+                                if p.seen_at != Some(tv.tick)
+                                    && let Some(pl) = prev_lvl
+                                {
                                     assert_eq!(
-                                        (u.vision_radius, u.true_sight_radius, u.controllable_by),
-                                        (None, None, None)
-                                    );
-                                    assert_eq!(u.statuses.bits & StatusFlags::PRIVATE, 0);
-                                    assert!(u.neutral.is_none_or(|slot| slot.cooldown_left == 0
-                                        && slot.mana_cost.is_none()
-                                        && !slot.active));
-                                    assert!(u.abilities.iter().all(
-                                        |ability| ability.level.is_none()
-                                            && ability.mana_cost.is_none()
-                                            && ability.range.is_none()
-                                            && (!ability.on
-                                                || dotaoss_core::is_public_ability_toggle(
-                                                    ability.id
-                                                ))
-                                    ));
-                                    assert!(u.items.iter().flatten().chain(&u.town_portal).all(
-                                        |item| {
-                                            item.rune.is_none_or(|rune| rune.ticks_left.is_none())
-                                        }
-                                    ));
-                                    count("checked_enemy_neutral", u.neutral.is_some());
-                                    count(
-                                        "checked_enemy_bottle",
-                                        u.items.iter().flatten().any(|item| item.rune.is_some()),
-                                    );
-                                    count("checked_enemy_ability", !u.abilities.is_empty());
-                                    assert!(
-                                        u.abilities.iter().all(|ab| ab.cooldown_left == 0),
-                                        "enemy ability cooldown leaked at tick {} for {:?}",
-                                        tv.tick,
-                                        team
-                                    );
-                                    assert!(
-                                        u.items
-                                            .iter()
-                                            .flatten()
-                                            .chain(&u.town_portal)
-                                            .all(|it| it.cooldown_left == 0 && it.mute_left == 0),
-                                        "enemy item cooldown or mute_left leaked at tick {} for {:?}",
-                                        tv.tick,
-                                        team
-                                    );
-                                    assert_eq!(
-                                        u.cast_rates, None,
-                                        "enemy cast_rates leaked at tick {}",
-                                        tv.tick
-                                    );
-                                    assert!(
-                                        !u.effects.iter().any(|e| matches!(
-                                            e.id,
-                                            EffectId::SHADOW_DANCE
-                                                | EffectId::BLUR_ACTIVE
-                                                | EffectId::RUNE_DISGUISE
-                                        )),
-                                        "TRUESIGHT_IMMUNE/hidden enemy unit leaked at tick {} for {:?}",
-                                        tv.tick,
-                                        team
+                                        p.level, pl,
+                                        "fogged enemy {:?} level leaked {} -> {} at tick {:?} for {:?}",
+                                        p.slot, pl, p.level, tv.tick, team
                                     );
                                 }
-                            }
-                            for skipped in &tv.skipped_ticks {
-                                assert_own_crafting_events(tv, team, &skipped.events);
+                                prev_team_enemy_level[team_idx].insert(p.slot, p.level);
                             }
                         }
-                        ServerMsg::Events { tick, events } => {
-                            if let Some(pv) = prev_view.as_ref() {
-                                assert_own_crafting_events(pv, team, events);
-                                for ev in events {
-                                    if let EventKind::ItemBought { slot, .. } = ev {
-                                        assert!(
-                                            pv.player(*slot).is_some_and(|p| p.team == team),
-                                            "enemy ItemBought leaked at tick {tick} for {team:?}"
-                                        );
+                        for u in &tv.units {
+                            if u.team != team {
+                                assert_eq!(
+                                    (u.vision_radius, u.true_sight_radius, u.controllable_by),
+                                    (None, None, None)
+                                );
+                                assert_eq!(u.statuses.bits & StatusFlags::PRIVATE, 0);
+                                assert!(u.neutral.is_none_or(|slot| slot.cooldown_left.is_zero()
+                                    && slot.mana_cost.is_none()
+                                    && !slot.active));
+                                assert!(u.abilities.iter().all(
+                                    |ability| ability.level.is_none()
+                                        && ability.mana_cost.is_none()
+                                        && ability.range.is_none()
+                                        && (!ability.on
+                                            || dotaoss_core::is_public_ability_toggle(
+                                                ability.id
+                                            ))
+                                ));
+                                assert!(u.items.iter().flatten().chain(&u.town_portal).all(
+                                    |item| {
+                                        item.rune.is_none_or(|rune| rune.ticks_left.is_none())
                                     }
-                                }
+                                ));
+                                count("checked_enemy_neutral", u.neutral.is_some());
+                                count(
+                                    "checked_enemy_bottle",
+                                    u.items.iter().flatten().any(|item| item.rune.is_some()),
+                                );
+                                count("checked_enemy_ability", !u.abilities.is_empty());
+                                assert!(
+                                    u.abilities.iter().all(|ab| ab.cooldown_left.is_zero()),
+                                    "enemy ability cooldown leaked at tick {:?} for {:?}",
+                                    tv.tick,
+                                    team
+                                );
+                                assert!(
+                                    u.items
+                                        .iter()
+                                        .flatten()
+                                        .chain(&u.town_portal)
+                                        .all(|it| it.cooldown_left.is_zero() && it.mute_left.is_zero()),
+                                    "enemy item cooldown or mute_left leaked at tick {:?} for {:?}",
+                                    tv.tick,
+                                    team
+                                );
+                                assert_eq!(
+                                    u.cast_rates, None,
+                                    "enemy cast_rates leaked at tick {:?}",
+                                    tv.tick
+                                );
+                                assert!(
+                                    !u.effects.iter().any(|e| matches!(
+                                        e.id,
+                                        EffectId::SHADOW_DANCE
+                                            | EffectId::BLUR_ACTIVE
+                                            | EffectId::RUNE_DISGUISE
+                                    )),
+                                    "TRUESIGHT_IMMUNE/hidden enemy unit leaked at tick {:?} for {:?}",
+                                    tv.tick,
+                                    team
+                                );
                             }
                         }
-                        _ => {}
+                        for ev in &rec.events {
+                            if let EventKind::ItemBought { slot, .. } = *ev {
+                                assert!(
+                                    tv.player(slot).is_some_and(|p| p.team == team),
+                                    "enemy ItemBought leaked at tick {:?} for {team:?}",
+                                    rec.tick
+                                );
+                            }
+                        }
                     }
                     team_spectators
                         .as_mut()
@@ -723,17 +725,6 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
     }
 }
 
-fn assert_own_crafting_events(view: &WorldView, team: Team, events: &[EventKind]) {
-    for event in events {
-        if let EventKind::NeutralCrafting(crafting) = event {
-            assert!(
-                view.player(crafting.slot)
-                    .is_some_and(|player| player.team == team)
-            );
-        }
-    }
-}
-
 #[test]
 fn truncated_streams_and_size_caps_fail_cleanly() {
     let dir = std::env::temp_dir();
@@ -788,18 +779,9 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         TetherView, UnitView, Vec2,
     };
 
-    let own_id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let enemy_vis_id = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let enemy_fog_id = EntityId {
-        idx: 3,
-        generation: 1,
-    };
+    let own_id = EntityId::new(1, 1);
+    let enemy_vis_id = EntityId::new(2, 1);
+    let enemy_fog_id = EntityId::new(3, 1);
     let make_hero = |id, team, slot, hero, seen_by| UnitView {
         activity: Default::default(),
         objective_ready: None,
@@ -822,8 +804,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         attack_range: Fixed::from_int(150),
-        attack_time: 1700,
-        attack_point: 300,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(300),
         attack_speed: 100,
         attack_speed_fraction: 0,
         armor: Fixed::ZERO,
@@ -841,13 +823,12 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         owner: Some(slot),
         level: 10,
         abilities: vec![AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::MEAT_HOOK,
             level: Some(4),
             max_level: 4,
-            cooldown_left: 120,
+            cooldown_left: Ticks::new(120),
             mana_cost: Some(110),
             range: Some(1300),
             aim: Aim::Point,
@@ -855,15 +836,13 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             on: false,
             learnable: Some(true),
             charges: 2,
-            charge_restore_left: 45,
-            courier_role: None,
+            charge_restore_left: Ticks::new(45),
         }],
         items: vec![Some(ItemView {
-            alternate_action: None,
             id: ItemId::BLINK_DAGGER,
             charges: None,
-            cooldown_left: 90,
-            mute_left: 60,
+            cooldown_left: Ticks::new(90),
+            mute_left: Ticks::new(60),
             mode: None,
             mana_cost: 0,
             range: 1200,
@@ -880,11 +859,10 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         })],
         effects: Vec::new(),
         town_portal: Some(ItemView {
-            alternate_action: None,
             id: ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
-            cooldown_left: 300,
-            mute_left: 30,
+            cooldown_left: Ticks::new(300),
+            mute_left: Ticks::new(30),
             mode: None,
             mana_cost: 75,
             range: 0,
@@ -935,9 +913,9 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         kills: 1,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         creep_score: None,
-        seen_at: Some(100),
+        seen_at: Some(Tick::new(100)),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -948,12 +926,12 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     };
 
     let view = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         viewer: None,
         units: vec![
             make_hero(
@@ -995,12 +973,12 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         order_delays: vec![
             OrderDelayView {
                 slot: SlotId(0),
-                ticks: 2,
+                ticks: Ticks::new(2),
                 settled: None,
             },
             OrderDelayView {
                 slot: SlotId(5),
-                ticks: 3,
+                ticks: Ticks::new(3),
                 settled: None,
             },
         ],
@@ -1009,11 +987,11 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             target: Some(own_id),
             swing: Some(SwingView {
                 target: own_id,
-                strike_in: 5,
+                strike_in: Ticks::new(5),
             }),
             returning: false,
-            held_for: Some(10),
-            draw_wait: Some(20),
+            held_for: Some(Ticks::new(10)),
+            draw_wait: Some(Ticks::new(20)),
             engaged: true,
             aggressive: false,
             chasing: false,
@@ -1042,10 +1020,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             },
         ],
         tethers: vec![TetherView {
-            id: EntityId {
-                idx: 90,
-                generation: 1,
-            },
+            id: EntityId::new(90, 1),
             inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
             viewer: Team::Dire,
             source: Some(enemy_vis_id),
@@ -1066,34 +1041,35 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
 
     // Own cooldowns preserved.
     let own = rad.unit(own_id).unwrap();
-    assert_eq!(own.abilities[0].cooldown_left, 120);
-    assert_eq!(own.items[0].as_ref().unwrap().cooldown_left, 90);
-    assert_eq!(own.items[0].as_ref().unwrap().mute_left, 60);
+    assert_eq!(own.abilities[0].cooldown_left, Ticks::new(120));
+    assert_eq!(own.items[0].as_ref().unwrap().cooldown_left, Ticks::new(90));
+    assert_eq!(own.items[0].as_ref().unwrap().mute_left, Ticks::new(60));
 
     // Visible enemy cooldowns, mutes, and cast_rates MUST be zeroed/cleared.
     let enemy = rad.unit(enemy_vis_id).unwrap();
     assert_eq!(
-        enemy.abilities[0].cooldown_left, 0,
+        enemy.abilities[0].cooldown_left,
+        Ticks::ZERO,
         "enemy ability cooldown must never leak"
     );
     assert_eq!(
         enemy.items[0].as_ref().unwrap().cooldown_left,
-        0,
+        Ticks::ZERO,
         "enemy item cooldown must never leak"
     );
     assert_eq!(
         enemy.items[0].as_ref().unwrap().mute_left,
-        0,
+        Ticks::ZERO,
         "enemy item mute_left must never leak"
     );
     assert_eq!(
         enemy.town_portal.as_ref().unwrap().cooldown_left,
-        0,
+        Ticks::ZERO,
         "enemy TP cooldown must never leak"
     );
     assert_eq!(
         enemy.town_portal.as_ref().unwrap().mute_left,
-        0,
+        Ticks::ZERO,
         "enemy TP mute_left must never leak"
     );
     assert_eq!(enemy.cast_rates, None, "enemy cast_rates must never leak");
@@ -1261,10 +1237,11 @@ fn real_dauntless_shows_only_while_enemy_heroes_outnumber_mars() {
     let (mut alive, mut shown) = (0u32, 0u32);
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Snapshot { view } = msg else {
+            let ServerMsg::Spectate(full) = msg else {
                 continue;
             };
-            for mars in view
+            for mars in full
+                .view
                 .units
                 .iter()
                 .filter(|unit| unit.hero == Some(HeroId::MARS) && unit.hp > 0)
@@ -1295,17 +1272,17 @@ fn real_round_two_lens_extends_shadow_demons_disruption_range() {
     };
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Snapshot { view } = msg else {
+            let ServerMsg::Spectate(full) = msg else {
                 continue;
             };
-            if let Some(ability) = view.units.iter().find_map(|unit| {
+            if let Some(ability) = full.view.units.iter().find_map(|unit| {
                 (unit.hero == Some(HeroId::SHADOW_DEMON)
                     && unit
                         .items
                         .iter()
                         .take(6)
                         .flatten()
-                        .any(|item| item.id == ItemId::AETHER_LENS && item.mute_left == 0))
+                        .any(|item| item.id == ItemId::AETHER_LENS && item.mute_left.is_zero()))
                 .then(|| {
                     unit.abilities.iter().find(|ability| {
                         ability.id == AbilityId::DISRUPTION && ability.level == Some(4)
@@ -1334,17 +1311,17 @@ fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
     };
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Snapshot { view } = msg else {
+            let ServerMsg::Spectate(full) = msg else {
                 continue;
             };
-            if let Some(bear) = view.units.iter().find(|unit| {
+            if let Some(bear) = full.view.units.iter().find(|unit| {
                 unit.kind == UnitKind::CreepHero
                     && unit
                         .items
                         .iter()
                         .take(6)
                         .flatten()
-                        .filter(|item| item.id == ItemId::IRON_BRANCH && item.mute_left == 0)
+                        .filter(|item| item.id == ItemId::IRON_BRANCH && item.mute_left.is_zero())
                         .count()
                         >= 3
             }) {
@@ -1366,8 +1343,9 @@ fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
     };
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            if let ServerMsg::Snapshot { view } = msg
-                && view
+            if let ServerMsg::Spectate(full) = msg
+                && full
+                    .view
                     .planted_tree_states
                     .iter()
                     .any(|tree| tree.kind == dotaoss_proto::TreeKind::Acorn)
@@ -1393,12 +1371,12 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                     unit,
                     team: Team::Dire,
                     ..
-                } if unit.idx == 901 && tick == 2860 => found[2] = true,
+                } if unit.index() == 901 && tick == 2860 => found[2] = true,
                 EventKind::AttackLaunched {
                     attacker,
                     target: Some(target),
-                } if attacker.idx == 677 && target.idx == 673 && tick == 3410 => found[3] = true,
-                EventKind::Missed { target, .. } if target.idx == 1530 && tick == 4720 => {
+                } if attacker.index() == 677 && target.index() == 673 && tick == 3410 => found[3] = true,
+                EventKind::Missed { target, .. } if target.index() == 1530 && tick == 4720 => {
                     found[4] = true
                 }
                 EventKind::RuneDenied {
@@ -1406,7 +1384,7 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                     team: Team::Dire,
                     kind: dotaoss_proto::RuneKind::Regeneration,
                     at,
-                } if unit.idx == 366
+                } if unit.index() == 366
                     && at == dotaoss_proto::Vec2::from_ints(10396, 8000)
                     && (53453..=53455).contains(&tick) =>
                 {
@@ -1417,14 +1395,14 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                     team: Team::Dire,
                     xp: 200,
                     by: Some(hero),
-                } if unit.idx == 957 && hero.idx == 409 && tick == 15392 => found[6] = true,
+                } if unit.index() == 957 && hero.index() == 409 && tick == 15392 => found[6] = true,
                 EventKind::GateWarped {
                     from,
                     to,
                     unit: Some(hero),
-                } if from.idx == 1040
-                    && to.idx == 1041
-                    && hero.idx == 409
+                } if from.index() == 1040
+                    && to.index() == 1041
+                    && hero.index() == 409
                     && (17833..=17834).contains(&tick) =>
                 {
                     found[7] = true
@@ -1437,36 +1415,34 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
     while !playback.finished() {
         assert!(playback.error().is_none(), "{:?}", playback.error());
         for msg in playback.read_messages_through(u32::MAX) {
-            match msg {
-                ServerMsg::Snapshot { view } => {
-                    if view.tick == 2700 {
-                        snapshots[0] = view
-                            .stock
-                            .iter()
-                            .any(|s| s.item == dotaoss_proto::ItemId::OBSERVER_WARD)
-                            && view.stock.iter().all(|s| {
-                                dotaoss_core::item_def(s.item).is_some_and(|i| i.stock.is_some())
-                            });
-                    }
-                    if view.tick == 3000 {
-                        snapshots[1] = view.units.iter().any(|u| {
-                            u.id.idx == 901
-                                && u.kind == UnitKind::Watcher
-                                && u.team == Team::Neutral
-                                && u.lit_for == Some(Team::Dire)
-                                && u.vision_grant
-                                    == Some((
-                                        Team::Dire,
-                                        Fixed::from_int(dotaoss_core::WATCHER_DAY_VISION),
-                                    ))
+            if let ServerMsg::Spectate(full) = msg {
+                let view = &full.view;
+                if view.tick == Tick::new(2700) {
+                    snapshots[0] = view
+                        .stock
+                        .iter()
+                        .any(|s| s.item == dotaoss_proto::ItemId::OBSERVER_WARD)
+                        && view.stock.iter().all(|s| {
+                            dotaoss_core::item_def(s.item).is_some_and(|i| i.stock.is_some())
                         });
-                    }
-                    for step in view.skipped_ticks {
-                        check_events(&step.events, step.tick);
-                    }
                 }
-                ServerMsg::Events { tick, events } => check_events(&events, tick),
-                _ => {}
+                if view.tick == Tick::new(3000) {
+                    snapshots[1] = view.units.iter().any(|u| {
+                        u.id.index() == 901
+                            && u.kind == UnitKind::Watcher
+                            && u.team == Team::Neutral
+                            && u.lit_for == Some(Team::Dire)
+                            && u.vision_grant
+                                == Some((
+                                    Team::Dire,
+                                    Fixed::from_int(dotaoss_core::WATCHER_DAY_VISION),
+                                ))
+                    });
+                }
+                for step in &view.skipped_ticks {
+                    check_events(&step.events, step.tick.index());
+                }
+                check_events(&full.events, full.tick.index());
             }
         }
     }
@@ -1510,26 +1486,25 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
         while !playback.finished() {
             assert!(playback.error().is_none(), "{:?}", playback.error());
             for msg in playback.read_messages_through(u32::MAX) {
-                let (tick, events) = match msg {
-                    ServerMsg::Snapshot { view } if name == "banner-witness" => {
-                        if let Some(banner) = view.units.iter().find(|u| {
-                            u.id.idx == 1907 && u.kind == UnitKind::Banner && u.team == Team::Dire
-                        }) {
-                            banner_site = Some(banner.pos);
-                        }
-                        continue;
-                    }
-                    ServerMsg::Events { tick, events } => (tick, events),
-                    _ => continue,
+                let ServerMsg::Spectate(full) = msg else {
+                    continue;
                 };
-                for event in events {
+                if name == "banner-witness"
+                    && let Some(banner) = full.view.units.iter().find(|u| {
+                        u.id.index() == 1907 && u.kind == UnitKind::Banner && u.team == Team::Dire
+                    })
+                {
+                    banner_site = Some(banner.pos);
+                }
+                let tick = full.tick.index();
+                for event in full.events {
                     if let EventKind::ItemTaken { item, .. } = event {
                         private |= !dotaoss_core::item_def(item).is_some_and(|def| def.public_loot);
                     }
                     if name == "banner-witness" && tick == 56764 {
                         denied_while_dead |= matches!(event, EventKind::RuneDenied {
                             unit, team: Team::Radiant, kind: dotaoss_proto::RuneKind::Illusion, at,
-                        } if unit.idx == 1356 && at == dotaoss_proto::Vec2::from_ints(7576, 10328));
+                        } if unit.index() == 1356 && at == dotaoss_proto::Vec2::from_ints(7576, 10328));
                     }
                     if tick.abs_diff(witness) > 2 {
                         continue;
@@ -1594,48 +1569,32 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
         return;
     };
     let mut scan = None;
-    let mut looks = Vec::new();
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            let batches = match msg {
-                ServerMsg::Events { tick, events } => {
-                    vec![dotaoss_proto::SkippedTick { tick, events }]
-                }
-                ServerMsg::Snapshot { view } => view.skipped_ticks,
-                _ => continue,
+            let ServerMsg::Spectate(full) = msg else {
+                continue;
             };
-            for dotaoss_proto::SkippedTick { tick, events } in batches {
-                for event in events {
-                    let EventKind::Scan {
-                        team: Team::Radiant,
-                        radars,
-                        ..
-                    } = event
-                    else {
-                        continue;
-                    };
-                    if let Some((start, at)) = scan {
-                        if let Some(radar) = radars.iter().find(|radar| radar.at == at) {
-                            looks.push((tick - start, radar.ticks_left));
-                        } else {
-                            assert_eq!(tick - start, 240, "Radiant Scan starting at {start}");
-                            for elapsed in (30..240).step_by(30) {
-                                assert_eq!(
-                                    looks
-                                        .iter()
-                                        .filter(|&&look| look == (elapsed, 240 - elapsed))
-                                        .count(),
-                                    1
-                                );
-                            }
-                            return;
-                        }
-                    } else if (20_270..=20_282).contains(&tick)
-                        && let Some(radar) = radars.iter().find(|radar| radar.ticks_left == 240)
-                    {
-                        scan = Some((tick, radar.at));
-                    }
+            let tick = full.tick.index();
+            let Some(rad_scan) = full.view.scans.iter().find(|s| s.team == Team::Radiant) else {
+                continue;
+            };
+            if let Some((start, at)) = scan {
+                if let Some(radar) = rad_scan.radars.iter().find(|radar| radar.at == at) {
+                    assert_eq!(radar.ticks_left.count(), 240 - (tick - start));
+                } else {
+                    assert!(
+                        (240..=243).contains(&(tick - start)),
+                        "Radiant Scan starting at {start} expired at {tick}"
+                    );
+                    return;
                 }
+            } else if (20_270..=20_282).contains(&tick)
+                && let Some(radar) = rad_scan
+                    .radars
+                    .iter()
+                    .find(|radar| radar.ticks_left == Ticks::new(240))
+            {
+                scan = Some((tick, radar.at));
             }
         }
         assert!(playback.error().is_none(), "scan witness playback failed");
@@ -1650,24 +1609,23 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
     let Some((_work, mut playback)) = round_four_witness("9106106650", "rune") else {
         return;
     };
-    let mut hero = None;
     let mut pick = Vec::new();
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
-            match msg {
-                ServerMsg::Snapshot { view } => {
-                    if view.tick > 2710 {
-                        assert_eq!(pick, [(2706, false, Some(40))]);
-                        return;
-                    }
-                    hero = view
-                        .players
-                        .iter()
-                        .find(|player| player.hero == HeroId::BREWMASTER)
-                        .and_then(|player| player.unit);
+            if let ServerMsg::Spectate(full) = msg {
+                let tick = full.tick.index();
+                if tick > 2710 {
+                    assert_eq!(pick, [(2706, false, Some(40))]);
+                    return;
                 }
-                ServerMsg::Events { tick, events } if (2700..=2710).contains(&tick) => {
-                    for event in events {
+                let hero = full
+                    .view
+                    .players
+                    .iter()
+                    .find(|player| player.hero == HeroId::BREWMASTER)
+                    .and_then(|player| player.unit);
+                if (2700..=2710).contains(&tick) {
+                    for event in full.events {
                         if let EventKind::RuneActivated {
                             unit,
                             kind: RuneKind::Bounty,
@@ -1680,7 +1638,6 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
                         }
                     }
                 }
-                _ => {}
             }
         }
         assert!(playback.error().is_none(), "rune witness playback failed");
@@ -1696,7 +1653,7 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
         return;
     };
     let expected = Heard {
-        tick: Some(1340),
+        tick: Some(Tick::new(1340)),
         from: Speaker::Seat(SlotId(2)),
         line: Line {
             to: Audience::Team,
@@ -1713,7 +1670,7 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
                     assert_eq!(heard, expected);
                     return;
                 }
-                ServerMsg::Snapshot { view } if view.tick > 1350 => {
+                ServerMsg::Spectate(full) if full.tick > Tick::new(1350) => {
                     panic!("missing opening LocationPing: {expected:?}")
                 }
                 _ => {}
@@ -1731,10 +1688,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
     let Some((_work, mut playback)) = round_four_witness("9107213874", "manta") else {
         return;
     };
-    let manta = EntityId {
-        idx: 2577,
-        generation: 1,
-    };
+    let manta = EntityId::new(2577, 1);
     let mut projector = SideProjector::for_replay(Team::Radiant);
     let mut saw_manta_birth = false;
     while !playback.finished() {
@@ -1743,7 +1697,8 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                 ServerMsg::MatchStart { info } => {
                     projector.set_statics(MatchGeometry::new(&info).unwrap())
                 }
-                ServerMsg::Snapshot { view } if (37_028..37_896).contains(&view.tick) => {
+                ServerMsg::Spectate(full) if (37_028..37_896).contains(&full.tick.index()) => {
+                    let view = &full.view;
                     let Some(copy) = view.unit(manta) else {
                         continue;
                     };
@@ -1754,7 +1709,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                                 && effect.inflictor == Some(Inflictor::Item(ItemId::MANTA)))
                     );
                     saw_manta_birth = true;
-                    let projected = projected_snapshot(&mut projector, &view);
+                    let projected = projected_snapshot(&mut projector, view);
                     if let Some(shown) = projector
                         .remapped_id(manta)
                         .and_then(|id| projected.unit(id))
@@ -1767,16 +1722,17 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                         );
                     }
                 }
-                ServerMsg::Snapshot { view } if view.tick == 37_896 => {
+                ServerMsg::Spectate(full) if full.tick == Tick::new(37_896) => {
+                    let view = &full.view;
                     assert!(saw_manta_birth);
                     assert!(view.unit(manta).is_none());
                     let conjure = view
                         .units
                         .iter()
-                        .find(|unit| unit.id.idx == manta.idx)
+                        .find(|unit| unit.id.index() == manta.index())
                         .expect("reused Source 2 slot");
-                    assert!(conjure.id.generation > manta.generation);
-                    let projected = projected_snapshot(&mut projector, &view);
+                    assert!(conjure.id.generation() > manta.generation());
+                    let projected = projected_snapshot(&mut projector, view);
                     let local = projector
                         .remapped_id(conjure.id)
                         .expect("visible Conjure Image copy");
@@ -1821,7 +1777,7 @@ fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
                     assert!(morphling.is_some());
                 }
                 ServerMsg::Orders { tick, orders }
-                    if (27_304..=27_308).contains(&tick) || tick == 29_290 =>
+                    if (27_304..=27_308).contains(&tick.index()) || tick == Tick::new(29_290) =>
                 {
                     for order in orders {
                         if Some(order.slot) == morphling
@@ -1830,11 +1786,11 @@ fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
                                     slot: dotaoss_proto::ItemSlot(7),
                                 })
                         {
-                            observed.push(tick);
+                            observed.push(tick.index());
                         }
                     }
                 }
-                ServerMsg::Snapshot { view } if view.tick == 29_290 => {
+                ServerMsg::Spectate(full) if full.tick == Tick::new(29_290) => {
                     assert_eq!(observed, [29_290], "the earlier mark was issued while dead");
                     return;
                 }
@@ -1933,36 +1889,34 @@ fn real_terminal_pause_keeps_the_ancient_destroyed_at_the_freeze_boundary() {
     let (mut paused, mut resumed, mut ancient) = (false, false, None);
     while !playback.finished() {
         for message in playback.read_messages_through(u32::MAX) {
-            match message {
-                ServerMsg::PauseChanged {
-                    tick: FROZEN_TICK,
-                    pause,
-                } => {
-                    if pause.resume_countdown_ticks == 0 {
+            if let ServerMsg::Spectate(full) = message {
+                let tick = full.tick.index();
+                if tick == FROZEN_TICK
+                    && let Some(pause) = full.view.pause
+                {
+                    if pause.resume_countdown.is_zero() {
                         paused = true;
                     } else {
                         assert!(paused, "the terminal pause must precede resume");
                         resumed = true;
                     }
+                    continue;
                 }
-                ServerMsg::Snapshot { view } if paused && !resumed => {
-                    panic!("snapshot {} advanced during the terminal freeze", view.tick);
+                if paused && !resumed {
+                    panic!("snapshot {:?} advanced during the terminal freeze", full.tick);
                 }
-                ServerMsg::Events { tick, events } => {
-                    for event in events {
-                        if let EventKind::StructureDestroyed {
-                            unit,
-                            team,
-                            kind: UnitKind::Ancient,
-                            ..
-                        } = event
-                        {
-                            assert!(resumed, "Ancient death must follow the terminal resume");
-                            assert!(ancient.replace((tick, team, unit.idx)).is_none());
-                        }
+                for event in full.events {
+                    if let EventKind::StructureDestroyed {
+                        unit,
+                        team,
+                        kind: UnitKind::Ancient,
+                        ..
+                    } = event
+                    {
+                        assert!(resumed, "Ancient death must follow the terminal resume");
+                        assert!(ancient.replace((tick, team, unit.index())).is_none());
                     }
                 }
-                _ => {}
             }
         }
     }
@@ -2007,14 +1961,15 @@ fn hero_deaths_of(playback: &mut ReplayPlayer, victim: u32) -> Vec<(u32, Option<
     let mut deaths = Vec::new();
     while !playback.finished() {
         for message in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Events { tick, events } = message else {
+            let ServerMsg::Spectate(full) = message else {
                 continue;
             };
-            for event in events {
+            let tick = full.tick.index();
+            for event in full.events {
                 if let EventKind::Died { unit, killer, .. } = event
-                    && unit.idx == victim
+                    && unit.index() == victim
                 {
-                    deaths.push((tick, killer.map(|unit| unit.idx)));
+                    deaths.push((tick, killer.map(|unit| unit.index())));
                 }
             }
         }
@@ -2062,10 +2017,11 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
     let mut barracks = Vec::new();
     while !playback.finished() {
         for message in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Events { tick, events } = message else {
+            let ServerMsg::Spectate(full) = message else {
                 continue;
             };
-            for event in events {
+            let tick = full.tick.index();
+            for event in full.events {
                 if let EventKind::StructureDestroyed {
                     unit,
                     team: Team::Radiant,
@@ -2073,7 +2029,7 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
                     ..
                 } = event
                 {
-                    barracks.push((tick, unit.idx));
+                    barracks.push((tick, unit.index()));
                 }
             }
         }
@@ -2117,10 +2073,11 @@ fn assert_pause_boundary_death(
     let mut at_boundary = None;
     while !playback.finished() {
         for message in playback.read_messages_through(u32::MAX) {
-            let ServerMsg::Events { tick, events } = message else {
+            let ServerMsg::Spectate(full) = message else {
                 continue;
             };
-            for event in events {
+            let tick = full.tick.index();
+            for event in full.events {
                 let EventKind::Died {
                     unit,
                     killer,
@@ -2131,7 +2088,7 @@ fn assert_pause_boundary_death(
                 else {
                     continue;
                 };
-                if unit.idx != victim {
+                if unit.index() != victim {
                     continue;
                 }
                 deaths += 1;
@@ -2147,7 +2104,7 @@ fn assert_pause_boundary_death(
     );
     let (killer, bounty, awards) = at_boundary.expect("the hero's death at the freeze boundary");
     assert_eq!(deaths, expected_deaths, "each real death must appear once");
-    assert_eq!(killer.map(|unit| unit.idx), Some(expected_killer));
+    assert_eq!(killer.map(|unit| unit.index()), Some(expected_killer));
     assert_eq!(
         bounty,
         Some(

@@ -177,7 +177,7 @@ fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
         .expect("pause allowed with real disconnect");
     let pause1 = m.pause().expect("active pause");
     assert_eq!(pause1.paused_by, Some(SlotId(2)));
-    assert_eq!(pause1.unpause_locked_ticks, 900);
+    assert_eq!(pause1.unpause_lock, dotaoss_proto::Ticks::new(900));
 
     for _ in 0..PAUSE_MIN_TICKS {
         m.step();
@@ -196,17 +196,17 @@ fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
 
     m.host(HostFact::Disconnected(SlotId(2)));
     submit(&mut m, SlotId(3), MatchCommand::Match(MatchAction::Pause)).expect("seat 3 pauses");
-    let lock2 = m.pause().expect("second pause").unpause_locked_ticks;
+    let lock2 = m.pause().expect("second pause").unpause_lock;
     assert_eq!(
         lock2,
-        900 - (PAUSE_MIN_TICKS as u16 + PAUSE_RESUME_TICKS + 1),
+        dotaoss_proto::Ticks::new(900 - (PAUSE_MIN_TICKS + u32::from(PAUSE_RESUME_TICKS) + 1)),
         "re-pause must reuse original disconnect episode deadline"
     );
 
     m.host(HostFact::Reconnected(SlotId(0)));
     m.host(HostFact::Reconnected(SlotId(2)));
     let after_reconnect = m.pause().expect("pause after reconnect");
-    assert!(after_reconnect.unpause_locked_ticks <= PAUSE_NORMAL_LOCK_TICKS);
+    assert!(after_reconnect.unpause_lock.count() <= u32::from(PAUSE_NORMAL_LOCK_TICKS));
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
         draft_match.leaves(),
         &[MatchLeave {
             slot: SlotId(1),
-            tick: 0
+            tick: dotaoss_proto::Tick::ZERO
         }]
     );
 
@@ -348,8 +348,8 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
     let outcome = live.outcome().expect("radiant forfeit victory");
     assert_eq!(outcome.winner, Some(Team::Radiant));
     assert_eq!(live.forfeit_leaver(), Some(SlotId(1)));
-    assert_eq!(live.leaves()[0].tick, 1);
-    assert!(live.leaves()[0].tick < live.stats().duration);
+    assert_eq!(live.leaves()[0].tick, dotaoss_proto::Tick::new(1));
+    assert!(live.leaves()[0].tick.index() < live.stats().duration.count());
 }
 
 #[test]

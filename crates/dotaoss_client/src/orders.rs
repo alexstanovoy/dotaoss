@@ -441,18 +441,9 @@ mod tests {
 
     #[test]
     fn multi_unit_orders_never_clobber_courier_or_each_other() {
-        let courier = EntityId {
-            idx: 2,
-            generation: 1,
-        };
-        let summon = EntityId {
-            idx: 3,
-            generation: 1,
-        };
-        let clone = EntityId {
-            idx: 4,
-            generation: 1,
-        };
+        let courier = EntityId::new(2, 1);
+        let summon = EntityId::new(3, 1);
+        let clone = EntityId::new(4, 1);
 
         let hero_move = IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(100, 100)),
@@ -514,11 +505,10 @@ mod tests {
         .unwrap();
         let mut hero = crate::session::tests::unit_row(1, dotaoss_proto::UnitKind::Hero, 600);
         let tp = dotaoss_proto::ItemView {
-            alternate_action: None,
             id: dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL,
             charges: Some(1),
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: dotaoss_proto::Ticks::ZERO,
+            mute_left: dotaoss_proto::Ticks::ZERO,
             mode: None,
             mana_cost: 75,
             range: 0,
@@ -545,12 +535,14 @@ mod tests {
         hero.neutral = Some(dotaoss_proto::NeutralEquipmentView {
             artifact: dotaoss_proto::ItemId::BLINK_DAGGER,
             enchantment: None,
-            cooldown_left: 0,
+            cooldown_left: dotaoss_proto::Ticks::ZERO,
             mana_cost: Some(0),
             active: false,
         });
         let view = crate::session::tests::view_at(10, vec![hero.clone()]);
-        session.ingest_snapshot(view, &mut ()).unwrap();
+        session
+            .ingest_tick(crate::session::tests::side_record(view), &mut ())
+            .unwrap();
 
         let explicit_tp = IssuedOrder {
             unit: Some(hero.id),
@@ -621,13 +613,15 @@ mod tests {
         assert_eq!(session.own_hero().unwrap().items[0], None);
         assert_eq!(session.own_hero().unwrap().town_portal, Some(tp));
 
-        session.ingest_events(sent.seen, &[], &mut ()).unwrap();
         hero.items.swap(6, 0);
-        hero.items[0].as_mut().unwrap().mute_left = 1;
-        hero.town_portal.as_mut().unwrap().cooldown_left = 1;
+        hero.items[0].as_mut().unwrap().mute_left = dotaoss_proto::Ticks::new(1);
+        hero.town_portal.as_mut().unwrap().cooldown_left = dotaoss_proto::Ticks::new(1);
         session
-            .ingest_snapshot(
-                crate::session::tests::view_at(sent.seen + 1, vec![hero]),
+            .ingest_tick(
+                crate::session::tests::side_record(crate::session::tests::view_at(
+                    sent.seen.index() + 1,
+                    vec![hero],
+                )),
                 &mut (),
             )
             .unwrap();

@@ -450,14 +450,14 @@ fn fold_tick(
 ) -> Result<(), GymError> {
     // Once the seats accept a new view, their previous views can be returned.
     let mut retired = [None, None];
-    for view in sessions.iter().filter_map(|s| s.previous_arc()) {
-        if let Some(side) = view.viewer.and_then(dotaoss_core::side_index) {
-            retired[side].get_or_insert_with(|| Arc::clone(view));
+    for record in sessions.iter().filter_map(|s| s.previous_arc()) {
+        if let Some(side) = record.view.viewer.and_then(dotaoss_core::side_index) {
+            retired[side].get_or_insert_with(|| Arc::clone(record));
         }
     }
     fold_local(sessions, &mut streams)?;
     local.recycle_streams(streams);
-    local.recycle_snapshots(retired.map(|view| view.map(LocalMessage::Snapshot)));
+    local.recycle_snapshots(retired.map(|record| record.map(LocalMessage::Tick)));
     Ok(())
 }
 
@@ -469,14 +469,14 @@ fn fold_local(
     for (seat, (session, stream)) in sessions.iter_mut().zip(streams).enumerate() {
         for message in stream.drain(..) {
             match message {
-                LocalMessage::Snapshot(view) => {
-                    let identity = Arc::as_ptr(&view);
+                LocalMessage::Tick(record) => {
+                    let identity = Arc::as_ptr(&record);
                     let shared = if let Some((_, shared)) =
                         frames.iter().find(|(held, _)| *held == identity)
                     {
                         shared
                     } else {
-                        let shared = SharedTeamView::new(session.statics(), view)
+                        let shared = SharedTeamView::new(session.statics(), record)
                             .map_err(|error| session_error(seat, error))?;
                         frames.push((identity, shared));
                         &frames.last().expect("just inserted the frame").1
@@ -536,11 +536,11 @@ mod tests {
         let mut tick = 0;
         game.advance_ticks(&[&[][..]; 10], &[], 8, |step, local| {
             let views = [0, 5].map(|seat| {
-                let LocalMessage::Snapshot(view) = &step.streams[seat][0] else {
-                    panic!("idle seat received a snapshot");
+                let LocalMessage::Tick(record) = &step.streams[seat][0] else {
+                    panic!("idle seat received a Tick record");
                 };
-                assert!(!view.units.is_empty());
-                (Arc::downgrade(view), view.units.as_ptr())
+                assert!(!record.view.units.is_empty());
+                (Arc::downgrade(record), record.view.units.as_ptr())
             });
             fold_tick(&mut sessions, step.streams, local)?;
             let pointers = views.each_ref().map(|(_, ptr)| *ptr);

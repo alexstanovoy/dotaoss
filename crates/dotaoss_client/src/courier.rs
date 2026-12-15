@@ -1,7 +1,7 @@
 //! Orders for the seat's personal courier, resolved against the latest snapshot.
 
 use dotaoss_core::{ShopGeometry, rules};
-use dotaoss_proto::{AbilityId, AbilitySlot, CourierAbilityRole, Fixed, Order, Target, Team, Vec2};
+use dotaoss_proto::{AbilitySlot, CourierAbilityRole, Fixed, Order, Target, Team, Vec2};
 
 use crate::{ClientSession, IssuedOrder};
 
@@ -27,13 +27,10 @@ impl CourierCommand {
     /// [`ClientSession::admission_facts`].
     pub fn order(self, session: &ClientSession) -> Option<IssuedOrder> {
         let courier = session.own_courier().filter(|unit| unit.hp > 0)?;
-        let order = if let Some((role, fallback_id)) = self.ability_role() {
+        let order = if let Some(role) = self.ability_role() {
             let slot = courier.abilities.iter().position(|entry| {
-                let matches_role = match entry.courier_role {
-                    Some(entry_role) => entry_role == role,
-                    None => entry.id == fallback_id,
-                };
-                matches_role && entry.level.is_some_and(|level| level > 0)
+                dotaoss_core::courier_ability_role(entry.id) == Some(role)
+                    && entry.level.is_some_and(|level| level > 0)
             })?;
             Order::Cast {
                 slot: AbilitySlot(u8::try_from(slot).ok()?),
@@ -69,15 +66,13 @@ impl CourierCommand {
         Some(IssuedOrder::courier(courier.id, order))
     }
 
-    fn ability_role(self) -> Option<(CourierAbilityRole, AbilityId)> {
+    fn ability_role(self) -> Option<CourierAbilityRole> {
         Some(match self {
-            Self::Deliver | Self::TransferItems => {
-                (CourierAbilityRole::Deliver, AbilityId::DELIVER)
-            }
-            Self::Retrieve => (CourierAbilityRole::TakeStash, AbilityId::TAKE_STASH),
-            Self::ReturnToBase => (CourierAbilityRole::ReturnToBase, AbilityId::RETURN_ITEMS),
-            Self::SpeedBurst => (CourierAbilityRole::SpeedBurst, AbilityId::BURST),
-            Self::Shield => (CourierAbilityRole::Shield, AbilityId::SHIELD),
+            Self::Deliver | Self::TransferItems => CourierAbilityRole::Deliver,
+            Self::Retrieve => CourierAbilityRole::TakeStash,
+            Self::ReturnToBase => CourierAbilityRole::ReturnToBase,
+            Self::SpeedBurst => CourierAbilityRole::SpeedBurst,
+            Self::Shield => CourierAbilityRole::Shield,
             Self::GoToSecretShop => return None,
         })
     }

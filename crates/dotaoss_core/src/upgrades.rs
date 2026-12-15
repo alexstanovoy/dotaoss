@@ -1,6 +1,6 @@
 //! Permanent hero upgrades from consumed items, and the ability rules they affect.
 
-use dotaoss_proto::{AbilityId, AbilityView, HeroUpgrades, ItemId};
+use dotaoss_proto::{AbilityId, AbilityView, HeroUpgrades, ItemId, Ticks};
 
 pub const SCEPTER_ITEM: ItemId = upgrade_row("item_ultimate_scepter").id;
 pub const SHARD_ITEM: ItemId = upgrade_row("item_aghanims_shard").id;
@@ -131,7 +131,7 @@ pub fn redact_enemy_ability(ability: &mut AbilityView) {
     if let Some(def) = crate::ability_def(ability.id) {
         ability.max_level = def.max_level;
     }
-    ability.cooldown_left = 0;
+    ability.cooldown_left = Ticks::ZERO;
     ability.learnable = None;
     ability.level = None;
     ability.mana_cost = None;
@@ -140,9 +140,8 @@ pub fn redact_enemy_ability(ability: &mut AbilityView) {
     ability.passive = ability_passive(ability.id, upgrades);
     ability.on &= crate::is_public_ability_toggle(ability.id);
     ability.charges = 0;
-    ability.charge_restore_left = 0;
+    ability.charge_restore_left = Ticks::ZERO;
     ability.enabled = None;
-    ability.alternate_action = None;
 }
 
 /// Effective cast range of an ability given upgrades and whether the target is an ally.

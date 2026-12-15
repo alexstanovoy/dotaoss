@@ -8,8 +8,8 @@ use dotaoss_client::{
     wait_for_start,
 };
 use dotaoss_proto::{
-    CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, MapId, MatchInfo, PickPhase,
-    ServerMsg, SlotId, Team,
+    CaptainsModePhase, CaptainsModeState, ClientMsg, DraftAction, HeroId, MapId, MatchInfo,
+    PickPhase, ServerMsg, SlotId, Team,
 };
 use std::io;
 use std::time::Duration;
@@ -108,7 +108,7 @@ impl<'a> LiveDraft<'a> {
         let in_cm = matches!(lobby.pick, PickPhase::CaptainsMode(_));
         for (link, seated) in connections {
             if self.confirm_pick(lobby, seated.slot)? && !in_cm {
-                link.send(&ClientMsg::SetReady(true))?;
+                link.send(&ClientMsg::Draft(DraftAction::SetReady(true)))?;
                 self.ready[usize::from(seated.slot.0)] = true;
             }
         }
@@ -192,7 +192,7 @@ impl<'a> LiveDraft<'a> {
                 fallback || self.retry[index],
             )?;
             if let Some(hero) = hero {
-                link.send(&ClientMsg::PickHero { hero })?;
+                link.send(&ClientMsg::Draft(DraftAction::PickHero(hero)))?;
                 self.pending[index] = Some(hero);
             }
         }
@@ -250,7 +250,7 @@ impl<'a> LiveDraft<'a> {
                         .position(|(_, seated)| seated.slot == slot)
                         .unwrap_or(0);
                     if let Some((link, _)) = connections.get_mut(index) {
-                        link.send(&ClientMsg::SetCaptain { slot })?;
+                        link.send(&ClientMsg::Draft(DraftAction::SetCaptain(slot)))?;
                         self.cm_captain_sent = true;
                     }
                 }
@@ -263,7 +263,7 @@ impl<'a> LiveDraft<'a> {
                             .iter_mut()
                             .find(|(_, seated)| seated.slot == captain)
                     {
-                        link.send(&ClientMsg::CmBan { hero })?;
+                        link.send(&ClientMsg::Draft(DraftAction::Ban(hero)))?;
                         self.cm_last_phase_sent = Some(cm.phase);
                     }
                 }
@@ -276,7 +276,7 @@ impl<'a> LiveDraft<'a> {
                             .iter_mut()
                             .find(|(_, seated)| seated.slot == captain)
                     {
-                        link.send(&ClientMsg::CmPick { hero })?;
+                        link.send(&ClientMsg::Draft(DraftAction::Draft(hero)))?;
                         self.cm_last_phase_sent = Some(cm.phase);
                     }
                 }
@@ -326,7 +326,7 @@ impl<'a> LiveDraft<'a> {
                     .flatten()
             });
             if let Some(hero) = hero {
-                link.send(&ClientMsg::PickHero { hero })?;
+                link.send(&ClientMsg::Draft(DraftAction::PickHero(hero)))?;
                 self.pending[index] = Some(hero);
             }
         }
@@ -351,7 +351,7 @@ impl<'a> LiveDraft<'a> {
             .all(|row| connections.iter().any(|(_, s)| s.slot == row.slot));
         let captain = connections
             .first()
-            .filter(|_| all_bots || cm.phase_left_ms <= CM_HUMAN_CAPTAIN_YIELD_MS)
+            .filter(|_| all_bots || cm.phase_left.millis() <= CM_HUMAN_CAPTAIN_YIELD_MS)
             .map(|(_, s)| s.slot);
         let preferred = config
             .seats
@@ -455,7 +455,8 @@ mod tests {
     use super::*;
     use dotaoss_client::LobbyLink;
     use dotaoss_proto::{
-        LobbySlot, MapId, ObjectiveSet, Pick, PlayerId, Role, RuneSet, TickMode, Vec2,
+        GameSpan, LobbySlot, MapId, ObjectiveSet, Pick, PlayerId, Role, RuneSet, TickMode, Ticks,
+        Vec2,
     };
     use std::cell::Cell;
     use std::collections::VecDeque;
@@ -539,7 +540,7 @@ mod tests {
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 0,
+                pregame_ticks: Ticks::ZERO,
                 shop_range: 0,
                 objectives: ObjectiveSet::NONE,
                 runes: RuneSet::NONE,
@@ -617,7 +618,9 @@ mod tests {
                     slot_row(0, Team::Radiant, None),
                     slot_row(1, Team::Dire, None),
                 ],
-                PickPhase::Selecting { left_ms: 30_000 },
+                PickPhase::Selecting {
+                    left: GameSpan::from_millis(30_000),
+                },
                 heroes.clone(),
             ),
         ));
@@ -629,7 +632,9 @@ mod tests {
                     slot_row(0, Team::Radiant, None),
                     slot_row(1, Team::Dire, Some(HeroId::PUDGE)),
                 ],
-                PickPhase::Selecting { left_ms: 29_980 },
+                PickPhase::Selecting {
+                    left: GameSpan::from_millis(29_980),
+                },
                 heroes.clone(),
             ),
         ));
@@ -641,7 +646,9 @@ mod tests {
                     slot_row(0, Team::Radiant, Some(HeroId::SHADOW_FIEND)),
                     slot_row(1, Team::Dire, Some(HeroId::PUDGE)),
                 ],
-                PickPhase::Selecting { left_ms: 29_920 },
+                PickPhase::Selecting {
+                    left: GameSpan::from_millis(29_920),
+                },
                 heroes,
             ),
         ));
@@ -687,13 +694,9 @@ mod tests {
         assert_eq!(
             connections[0].0.sent,
             vec![
-                ClientMsg::PickHero {
-                    hero: HeroId::PUDGE
-                },
-                ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND
-                },
-                ClientMsg::SetReady(true),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+                ClientMsg::Draft(DraftAction::SetReady(true)),
             ]
         );
         let mut resumed = LobbyLink::resume(connections, received);
@@ -743,9 +746,9 @@ mod tests {
                 bans,
                 radiant_picks,
                 dire_picks: vec![HeroId::AXE],
-                phase_left_ms: 10_000,
-                radiant_reserve_ms: 130_000,
-                dire_reserve_ms: 130_000,
+                phase_left: GameSpan::from_millis(10_000),
+                radiant_reserve: GameSpan::from_millis(130_000),
+                dire_reserve: GameSpan::from_millis(130_000),
             })
         };
         link.inbound.push_back((
@@ -825,16 +828,10 @@ mod tests {
         assert_eq!(
             connections[0].0.sent,
             vec![
-                ClientMsg::SetCaptain { slot: SlotId(0) },
-                ClientMsg::CmBan {
-                    hero: HeroId::PUDGE
-                },
-                ClientMsg::CmPick {
-                    hero: HeroId::SHADOW_FIEND
-                },
-                ClientMsg::PickHero {
-                    hero: HeroId::SHADOW_FIEND
-                },
+                ClientMsg::Draft(DraftAction::SetCaptain(SlotId(0))),
+                ClientMsg::Draft(DraftAction::Ban(HeroId::PUDGE)),
+                ClientMsg::Draft(DraftAction::Draft(HeroId::SHADOW_FIEND)),
+                ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
             ]
         );
     }

@@ -8,7 +8,7 @@ use dotaoss_gym::{
     Episode, Finished, Game, GameId, GymError, Lockstep, MAX_SEATS, MatchSpec, Privileged,
     SeatEpisode, SetupCheat, Tournament, WorkerConfig, Workers, paired_games,
 };
-use dotaoss_proto::{Cheat, ItemId, RejectReason, ServerMsg, Team};
+use dotaoss_proto::{Cheat, GameSpan, ItemId, RejectReason, ServerMsg, Team, Tick, Ticks};
 use dotaoss_replay::meta::{MetaRecord, stat};
 
 use support::{config, digest, duel, random_orders, to_the_middle};
@@ -326,7 +326,7 @@ fn a_rejected_setup_cheat_names_its_seat_and_reason() {
         cheat: Cheat::ApplyModifier {
             target: dotaoss_proto::Target::None,
             spec: dotaoss_proto::ModifierSpec::NOMINAL,
-            ticks: 0,
+            ticks: dotaoss_proto::Ticks::ZERO,
         },
     }];
     let error = Game::<dotaoss_gym::Player>::new(&spec)
@@ -472,7 +472,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
             .truth()
             .handle_of(defender_seat, tower)
             .expect("defender sees its own mid tower");
-        let seen = game.tick();
+        let seen = Tick::new(game.tick());
         let setup_orders = [
             OutgoingOrder {
                 seq: 1,
@@ -565,7 +565,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
         assert_eq!(other_winner, winner);
         assert_eq!(other_stats, stats);
         assert_eq!(game.result(), Some((winner, &stats)));
-        assert_eq!(stats.duration, game.tick());
+        assert_eq!(stats.duration, Ticks::new(game.tick()));
     }
 }
 
@@ -592,11 +592,10 @@ fn a_player_stream_holds_exactly_what_its_seat_is_told() {
     let (mut game, opening) = Game::<dotaoss_gym::Player>::new(&duel(3, 20)).expect("a game");
     assert!(matches!(opening[0][0], ServerMsg::MatchStart { .. }));
     let streams = game.step(&[None, None]).expect("a tick");
-    let (ServerMsg::Snapshot { view: radiant }, ServerMsg::Snapshot { view: dire }) =
-        (&streams[0][0], &streams[1][0])
-    else {
-        panic!("each tick opens with the seat's snapshot");
+    let (ServerMsg::Tick(radiant), ServerMsg::Tick(dire)) = (&streams[0][0], &streams[1][0]) else {
+        panic!("each tick opens with the seat's Tick record");
     };
+    let (radiant, dire) = (&radiant.view, &dire.view);
     // Each side's view holds its own player's gold and not the enemy's.
     let gold = |view: &dotaoss_proto::WorldView, slot| {
         view.players
@@ -692,7 +691,7 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
                 .contains(&dotaoss_gym::MAX_DEATH_LIMIT_OVERRIDE.to_string()),
         "{err}"
     );
-    let err = refused(&|spec| spec.rules.fixed_respawn_ticks = Some(0))
+    let err = refused(&|spec| spec.rules.fixed_respawn_ticks = Some(Ticks::ZERO))
         .expect("zero rules.fixed_respawn_ticks must be refused");
     assert!(
         err.to_string().contains("0")
@@ -701,15 +700,16 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
                 .contains(&dotaoss_core::rules::MAX_FIXED_RESPAWN_TICKS.to_string()),
         "{err}"
     );
-    let err =
-        refused(&|spec| spec.rules.fixed_respawn_ticks = Some(dotaoss_gym::MAX_TICK_LIMIT + 1))
-            .expect("out-of-range rules.fixed_respawn_ticks must be refused");
+    let err = refused(&|spec| {
+        spec.rules.fixed_respawn_ticks = Some(Ticks::new(dotaoss_gym::MAX_TICK_LIMIT + 1))
+    })
+    .expect("out-of-range rules.fixed_respawn_ticks must be refused");
     assert!(
         err.to_string()
             .contains(&(dotaoss_gym::MAX_TICK_LIMIT + 1).to_string()),
         "{err}"
     );
-    let err = refused(&|spec| spec.rules.pregame_ticks = u32::MAX)
+    let err = refused(&|spec| spec.rules.pregame_ticks = Ticks::new(u32::MAX))
         .expect("huge rules.pregame_ticks must be refused");
     assert!(
         err.to_string().contains(&u32::MAX.to_string())
@@ -741,7 +741,7 @@ fn match_rule_overrides_apply_end_to_end() {
         panic!("opening stream starts with MatchStart");
     };
     assert_eq!(info.rules.death_limit, 4);
-    assert_eq!(info.rules.fixed_respawn_ticks, Some(150));
+    assert_eq!(info.rules.fixed_respawn_ticks, Some(Ticks::new(150)));
 
     let mut seq = 1u32;
     let mut strike_radiant = |game: &mut Game<Privileged>| {
@@ -751,7 +751,7 @@ fn match_rule_overrides_apply_end_to_end() {
             order: Order::Cheat {
                 cheat: Cheat::Suicide,
             },
-            seen: game.tick(),
+            seen: Tick::new(game.tick()),
             queue: false,
         };
         seq += 1;
@@ -771,7 +771,7 @@ fn match_rule_overrides_apply_end_to_end() {
             .expect("Radiant player")
             .clone();
         // Suicide executes before the tick's respawn countdown step, leaving 149 ticks after tick 1.
-        assert_eq!(player.respawn_left, 149);
+        assert_eq!(player.respawn_left, Ticks::new(149));
         let hero = game.truth().hero_of(0).expect("Radiant hero");
         game.advance::<GymError>(&[None, None], 148, |_| Ok(()))
             .expect("still respawning");
@@ -895,17 +895,18 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
         .player(dotaoss_proto::SlotId(0))
         .and_then(|p| p.gold);
     let told = game.restate();
-    let ServerMsg::Snapshot { view } = &told[0][0] else {
-        panic!("a restated tick opens with the snapshot");
+    let ServerMsg::Tick(record) = &told[0][0] else {
+        panic!("a restated tick opens with the Tick record");
     };
-    assert_eq!(view.tick, tick);
+    let view = &record.view;
+    assert_eq!(view.tick, Tick::new(tick));
     let gold = view
         .players
         .iter()
         .find(|p| p.slot.0 == 0)
         .and_then(|p| p.gold);
     assert_eq!(gold, expected_gold);
-    assert!(matches!(&told[0][1], ServerMsg::Events { events, .. } if events.is_empty()));
+    assert!(record.events.is_empty());
 }
 
 #[test]
@@ -927,7 +928,7 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
             order: dotaoss_proto::Order::Cheat {
                 cheat: Cheat::Gold { amount: 777 },
             },
-            seen: game.tick(),
+            seen: Tick::new(game.tick()),
             queue: false,
         };
         let told = game.step(&[Some(gift), None]).expect("a step");
@@ -970,7 +971,7 @@ fn training_maps_stop_at_their_exact_default_cutoff() {
                 for stream in streams {
                     assert!(stream.iter().any(|message| matches!(
                         message,
-                        ServerMsg::Snapshot { view } if view.tick == cutoff
+                        ServerMsg::Tick(record) if record.tick == Tick::new(cutoff)
                     )));
                     assert!(
                         !stream
@@ -1044,7 +1045,7 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
     ];
     let streams = game.step_with_lines(&orders, &given).unwrap();
     assert_eq!(streams, fork.step_with_lines(&orders, &given).unwrap());
-    let heard = |stream: &[ServerMsg]| -> Vec<(Option<u32>, Speaker, Body)> {
+    let heard = |stream: &[ServerMsg]| -> Vec<(Option<Tick>, Speaker, Body)> {
         stream
             .iter()
             .filter_map(|message| match message {
@@ -1055,20 +1056,26 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
             })
             .collect()
     };
-    let own = (Some(1), Speaker::Seat(SlotId(0)));
+    let own = (Some(Tick::new(1)), Speaker::Seat(SlotId(0)));
     assert_eq!(
         heard(&streams[0]),
         [
             (own.0, own.1.clone(), quantized),
             (own.0, own.1.clone(), call.body.clone()),
             (own.0, own.1, call.body.clone()),
-            (Some(1), Speaker::Seat(SlotId(4)), call.body.clone()),
+            (
+                Some(Tick::new(1)),
+                Speaker::Seat(SlotId(4)),
+                call.body.clone()
+            ),
         ],
     );
     assert_eq!(heard(&streams[2]), heard(&streams[0]));
     assert!(heard(&streams[1]).is_empty());
     assert!(streams[0].contains(&ServerMsg::SayRefused {
-        reason: SayRefusal::TooFast { retry_in_ms: 2500 },
+        reason: SayRefusal::TooFast {
+            retry_in: GameSpan::from_millis(2500),
+        },
     }));
     assert!(streams[0].contains(&ServerMsg::SayRefused {
         reason: SayRefusal::NotAllowed
@@ -1086,12 +1093,14 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
     let muted = game.step_with_lines(&orders, &again).unwrap();
     assert!(heard(&muted[0]).is_empty());
     assert!(muted[0].contains(&ServerMsg::SayRefused {
-        reason: SayRefusal::TooFast { retry_in_ms: 34 },
+        reason: SayRefusal::TooFast {
+            retry_in: GameSpan::from_millis(34),
+        },
     }));
     let refilled = game.step_with_lines(&orders, &again).unwrap();
     assert_eq!(
         heard(&refilled[2]),
-        [(Some(76), Speaker::Seat(SlotId(0)), call.body)]
+        [(Some(Tick::new(76)), Speaker::Seat(SlotId(0)), call.body)]
     );
 }
 

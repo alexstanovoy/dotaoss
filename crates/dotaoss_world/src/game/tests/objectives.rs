@@ -28,7 +28,7 @@ fn watcher_path_match(map: MapId, preset: dotaoss_proto::RulePreset) -> World {
         hero: HeroId::SHADOW_FIEND,
     }];
     let mut world = World::for_match(&cfg, cfg.rng());
-    world.clock_shift.game = world.schedule().horn;
+    world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     world
 }
 

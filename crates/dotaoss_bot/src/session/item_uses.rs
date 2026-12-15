@@ -74,10 +74,7 @@ mod tests {
     use super::*;
     use dotaoss_proto::{ItemSlot, Target};
     fn source(index: u32) -> EntityId {
-        EntityId {
-            idx: index,
-            generation: 0,
-        }
+        EntityId::new(index, 0)
     }
     fn issued(unit: Option<EntityId>) -> IssuedOrder {
         IssuedOrder {
@@ -107,10 +104,7 @@ mod tests {
         assert_eq!(uses.refusals(), [None, None]);
         uses.reject(11, RejectReason::Disabled);
         assert_eq!(uses.refusals()[1].unwrap().source, courier);
-        let replacement = EntityId {
-            generation: 1,
-            ..courier
-        };
+        let replacement = EntityId::new(courier.index(), 1);
         uses.bind([Some(hero), Some(replacement)]);
         uses.record(13, 21, issued(Some(replacement)), replacement);
         uses.reject(11, RejectReason::Disabled);

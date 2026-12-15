@@ -103,7 +103,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             let setup = [
                 OutgoingOrder {
                     seq: 1,
-                    seen: 0,
+                    seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::Cheat {
                         cheat: Cheat::CreepSpawning { on: false },
@@ -112,7 +112,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 },
                 OutgoingOrder {
                     seq: 2,
-                    seen: 0,
+                    seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::Cheat {
                         cheat: Cheat::Teleport { at: WEST },
@@ -121,7 +121,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 },
                 OutgoingOrder {
                     seq: 3,
-                    seen: 0,
+                    seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::Cheat {
                         cheat: Cheat::Item {
@@ -133,7 +133,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             ];
             let dire_tp = [OutgoingOrder {
                 seq: 1,
-                seen: 0,
+                seen: dotaoss_proto::Tick::ZERO,
                 unit: None,
                 order: Order::Cheat {
                     cheat: Cheat::Teleport { at: FAR_FOG },
@@ -154,7 +154,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
         let bring_dire_in = |m: &mut LocalMatch| {
             let tp = [OutgoingOrder {
                 seq: m.tick(),
-                seen: m.tick(),
+                seen: dotaoss_proto::Tick::new(m.tick()),
                 unit: None,
                 order: Order::Cheat {
                     cheat: Cheat::Teleport {
@@ -170,7 +170,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             let dire_h = m.handle_of(0, m.hero_of(1).unwrap()).unwrap();
             let atk = [OutgoingOrder {
                 seq: m.tick(),
-                seen: m.tick(),
+                seen: dotaoss_proto::Tick::new(m.tick()),
                 unit: None,
                 order: Order::Attack {
                     target: Target::Unit(dire_h),
@@ -180,15 +180,15 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             let mut streams = m.step(&[&atk, &[]]).unwrap();
             for _ in 0..(3 * SECOND) {
                 let landed = streams[0].iter().any(|msg| {
-                    matches!(msg, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(e, EventKind::Damaged { target, inflictor: None, .. } if *target == dire_h)))
+                    matches!(msg, ServerMsg::Tick(record) if record.events.iter().any(|e| matches!(e, EventKind::Damaged { target, inflictor: None, .. } if *target == dire_h)))
                 });
                 if landed {
                     let crit = streams[0].iter().any(|msg| {
-                        matches!(msg, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(e, EventKind::Damaged { target, critical: true, .. } if *target == dire_h)))
+                        matches!(msg, ServerMsg::Tick(record) if record.events.iter().any(|e| matches!(e, EventKind::Damaged { target, critical: true, .. } if *target == dire_h)))
                     });
                     let stop = [OutgoingOrder {
                         seq: m.tick(),
-                        seen: m.tick(),
+                        seen: dotaoss_proto::Tick::new(m.tick()),
                         unit: None,
                         order: Order::Move {
                             target: Target::None,
@@ -206,7 +206,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
         let swap01 = |m: &mut LocalMatch| {
             let sw = [OutgoingOrder {
                 seq: m.tick(),
-                seen: m.tick(),
+                seen: dotaoss_proto::Tick::new(m.tick()),
                 unit: None,
                 order: Order::Swap {
                     from: ItemSlot(0),
@@ -269,7 +269,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
     let issue_attack = |m: &mut LocalMatch, target: EntityId| {
         let atk = [OutgoingOrder {
             seq: m.tick(),
-            seen: m.tick(),
+            seen: dotaoss_proto::Tick::new(m.tick()),
             unit: None,
             order: Order::Attack {
                 target: Target::Unit(target),
@@ -295,7 +295,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
         );
         let crit_in = |stream: &[ServerMsg], target_h: EntityId| -> Option<bool> {
             stream.iter().find_map(|msg| match msg {
-                ServerMsg::Events { events, .. } => events.iter().find_map(|e| match e {
+                ServerMsg::Tick(record) => record.events.iter().find_map(|e| match e {
                     EventKind::Damaged {
                         target,
                         inflictor: None,

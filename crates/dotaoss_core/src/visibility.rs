@@ -1,8 +1,8 @@
 //! Disclosure rules shared by live views and replay projection.
 
 use dotaoss_proto::{
-    AbilityId, Angle, EffectId, EntityId, Fixed, GroundZoneView, HeroId, ItemId, Team, UnitKind,
-    UnitView, Vec2, WorldView,
+    AbilityId, Angle, EffectId, EntityId, Fixed, GameSpan, GroundZoneView, HeroId, ItemId, Team,
+    Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::{Behavior, item_def};
@@ -132,8 +132,8 @@ pub fn project_ground_zone(
     if !ground_zone_is_public(zone.ability) && !sees_circle(zone.center, zone.radius) {
         return false;
     }
-    zone.remaining_ticks = 0;
-    zone.formation_ticks = 0;
+    zone.remaining_ticks = Ticks::ZERO;
+    zone.formation_ticks = Ticks::ZERO;
     true
 }
 
@@ -154,12 +154,12 @@ pub fn finalize_ground_zones(viewer: Option<Team>, zones: &mut Vec<GroundZoneVie
         let remaining = if disclosed_timing {
             zone.remaining_ticks
         } else {
-            0
+            Ticks::ZERO
         };
         let formation = if disclosed_timing {
             zone.formation_ticks
         } else {
-            0
+            Ticks::ZERO
         };
         (
             priority,
@@ -302,8 +302,8 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         hp_regen: per_second(def.hp_regen),
         mana_regen: per_second(def.mana_regen),
         attack_range: Fixed::from_int(def.attack_range),
-        attack_time: def.attack_time,
-        attack_point: def.attack_point,
+        attack_time: GameSpan::from_millis(def.attack_time),
+        attack_point: GameSpan::from_millis(def.attack_point),
         attack_speed: def.attack_speed,
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,

@@ -5,7 +5,7 @@ use core::fmt;
 use std::error::Error;
 
 use dotaoss_proto::{
-    EntityId, HeroId, ItemId, MapId, RejectReason, Team, TickMode, build_id_short_hex,
+    EntityId, HeroId, ItemId, MapId, RejectReason, Team, Tick, TickMode, build_id_short_hex,
 };
 
 use crate::limits::{MAX_RESTORATION_REPORT, MAX_SEATS, MAX_TERRAIN_AXIS};
@@ -84,13 +84,13 @@ pub enum SessionError {
     WrongViewer(Option<Team>, Team),
     /// Snapshot tick did not strictly increase.
     SnapshotTick {
-        incoming: u32,
-        current: u32,
+        incoming: Tick,
+        current: Tick,
     },
     /// A snapshot's skipped ticks were not strictly increasing between the last snapshot or
     /// events and itself.
     SkippedTicks {
-        incoming: u32,
+        incoming: Tick,
     },
     /// Snapshot omitted the own scoreboard row.
     MissingOwnPlayer(u8),
@@ -194,8 +194,8 @@ pub enum SessionError {
     PositionDeltaOverflow(EntityId),
     /// Event batch ticks did not strictly increase.
     EventTickNotIncreasing {
-        incoming: u32,
-        previous: u32,
+        incoming: Tick,
+        previous: Tick,
     },
     /// An order was recorded with a sequence not above the last one.
     OrderSequence {
@@ -345,11 +345,14 @@ impl fmt::Display for SessionError {
             ),
             Self::SnapshotTick { incoming, current } => write!(
                 f,
-                "snapshot tick {incoming} does not follow current tick {current}"
+                "snapshot tick {} does not follow current tick {}",
+                incoming.index(),
+                current.index()
             ),
             Self::SkippedTicks { incoming } => write!(
                 f,
-                "snapshot tick {incoming} tells skipped ticks out of order or outside its gap"
+                "snapshot tick {} tells skipped ticks out of order or outside its gap",
+                incoming.index()
             ),
             Self::MissingOwnPlayer(slot) => write!(f, "snapshot players has no own SlotId({slot})"),
             Self::MissingOwnGold => {
@@ -525,7 +528,9 @@ impl fmt::Display for SessionError {
             }
             Self::EventTickNotIncreasing { incoming, previous } => write!(
                 f,
-                "event batch tick {incoming} must be greater than last event tick {previous}"
+                "event batch tick {} must be greater than last event tick {}",
+                incoming.index(),
+                previous.index()
             ),
             Self::OrderSequence { incoming, previous } => write!(
                 f,
@@ -586,7 +591,7 @@ struct Id(EntityId);
 
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "EntityId({}, {})", self.0.idx, self.0.generation)
+        write!(f, "EntityId({}, {})", self.0.index(), self.0.generation())
     }
 }
 

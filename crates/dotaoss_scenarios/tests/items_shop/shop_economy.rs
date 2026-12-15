@@ -784,7 +784,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     s.hero(hero).at(ARENA_WEST);
     s.hero(foe).destroy(hero);
     s.wait_for_death(hero, 1.s());
-    assert!(s.player(hero).respawn_left > 0);
+    assert!(!s.player(hero).respawn_left.is_zero());
 
     // Dead purchase enters kit (even with full stash) and assembles Boots -> Treads; refuses Secret Shop.
     s.hero(hero).buy("item_power_treads");

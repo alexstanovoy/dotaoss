@@ -75,8 +75,9 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 if carried.night_vision != 0 {
                     let now = world.time_of_day();
                     if !now.night {
-                        world.clock_shift.day =
-                            world.clock_shift.day.saturating_add(now.ticks_left);
+                        world.clock_shift.day = dotaoss_proto::Ticks::new(
+                            world.clock_shift.day.count().saturating_add(now.ticks_left),
+                        );
                     }
                     assert!(world.time_of_day().night);
                 }

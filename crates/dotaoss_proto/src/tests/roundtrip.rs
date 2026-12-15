@@ -38,7 +38,7 @@ fn attack_launch_appends_event_tag_twenty_six_and_maps_only_disclosed_handles() 
         target: Some(entity(9)),
     };
     assert_eq!(postcard::to_allocvec(&event).expect("encode")[0], 26);
-    event.visit_ids(&mut |id| id.idx += 100);
+    event.visit_ids(&mut |id| *id = EntityId::new(id.index() + 100, id.generation()));
     assert_eq!(
         event,
         EventKind::AttackLaunched {
@@ -145,7 +145,7 @@ fn replay_seat_names_are_bounded_in_utf8_bytes() {
 /// A frame of side facts, whatever their size, as a hostile server could write it.
 fn side_facts_frame(images: usize, bars: usize, bar_len: usize) -> Vec<u8> {
     let record = ReplayRecord::SideFacts(SideFacts {
-        tick: 1,
+        tick: Tick::new(1),
         images: vec![(entity(1), entity(2)); images],
         enemy_bars: vec![(entity(3), vec![AbilityId(4); bar_len]); bars],
     });
@@ -156,7 +156,7 @@ fn side_facts_frame(images: usize, bars: usize, bar_len: usize) -> Vec<u8> {
 #[test]
 fn side_facts_at_their_bounds_survive() {
     let record = ReplayRecord::SideFacts(SideFacts {
-        tick: 1,
+        tick: Tick::new(1),
         images: vec![(entity(1), entity(2)); MAX_SIDE_IMAGES],
         enemy_bars: vec![(entity(3), vec![AbilityId(4); MAX_ABILITY_SLOTS]); MAX_SIDE_BARS],
     });
@@ -201,14 +201,14 @@ fn match_departures_cannot_allocate_more_entries_than_seats() {
     stats.leaves = vec![
         MatchLeave {
             slot: SlotId(0),
-            tick: 12
+            tick: Tick::new(12),
         };
         MAX_SEATS
     ];
     assert_eq!(roundtrip(&stats), stats);
     stats.leaves.push(MatchLeave {
         slot: SlotId(0),
-        tick: 13,
+        tick: Tick::new(13),
     });
     let bytes = encode_frame_to_vec(&stats).expect("encode hostile result");
     assert_eq!(
@@ -491,7 +491,10 @@ fn action_phases_keep_their_wire_tags_and_counters_without_entity_handles() {
     .into_iter()
     .enumerate()
     {
-        let value = ActionPhaseView { phase, elapsed: 7 };
+        let value = ActionPhaseView {
+            phase,
+            elapsed: Ticks::new(7),
+        };
         assert_eq!(
             postcard::to_allocvec(&value).expect("encode"),
             vec![tag as u8, 7]
@@ -500,13 +503,13 @@ fn action_phases_keep_their_wire_tags_and_counters_without_entity_handles() {
     }
     let maximum = ActionPhaseView {
         phase: UnitActionPhase::Channel,
-        elapsed: u32::MAX - 1,
+        elapsed: Ticks::new(u32::MAX - 1),
     };
     assert_eq!(roundtrip(&maximum), maximum);
 }
 
 #[test]
-fn scan_keeps_its_wire_tags_and_decodes_no_more_scans_than_one_side_may_have() {
+fn scan_view_roundtrips_and_enforces_radar_bounds() {
     let order = Order::Scan {
         at: Vec2::from_ints(7000, 9000),
     };
@@ -514,58 +517,77 @@ fn scan_keeps_its_wire_tags_and_decodes_no_more_scans_than_one_side_may_have() {
     assert_eq!(roundtrip(&order), order);
     let radar = RadarView {
         at: Vec2::from_ints(7000, 9000),
-        ticks_left: 120,
+        ticks_left: Ticks::new(120),
         found: true,
     };
-    let fact = |count: usize| EventKind::Scan {
+    let scan = |count: usize| ScanView {
         team: Team::Dire,
         charges: 1,
-        next_charge_in: Some(30),
+        next_charge_in: Some(Ticks::new(30)),
         radars: vec![radar; count],
     };
-    let event = fact(MAX_SCAN_RADARS);
-    assert_eq!(postcard::to_allocvec(&event).expect("encode scan")[0], 31);
-    assert_eq!(roundtrip(&event), event);
-    let too_many = postcard::to_allocvec(&fact(MAX_SCAN_RADARS + 1)).expect("encode scan");
-    assert!(postcard::from_bytes::<EventKind>(&too_many).is_err());
+    let ok = scan(MAX_SCAN_RADARS);
+    assert_eq!(roundtrip(&ok), ok);
+    let too_many = postcard::to_allocvec(&scan(MAX_SCAN_RADARS + 1)).expect("encode scan");
+    assert!(postcard::from_bytes::<ScanView>(&too_many).is_err());
 }
 
 #[test]
-fn neutral_crafting_keeps_wire_tags_and_enforces_offer_bounds() {
+fn neutral_offer_view_roundtrips_and_enforces_offer_bounds() {
     let order = Order::CraftNeutral {
         artifact: 2,
         enchantment: 1,
     };
     assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 20);
     assert_eq!(roundtrip(&order), order);
-    let view = |artifacts: usize, enchantments: usize| {
-        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-            slot: SlotId(0),
-            madstone: 10,
-            madstone_cap: Some(16),
-            crafted_tier: 1,
-            recrafts: 0,
-            offer_tier: Some(2),
-            craft_cost: Some(10),
-            artifacts: vec![ItemId(164); artifacts],
-            enchantments: vec![
-                NeutralEnchantmentView {
-                    item: ItemId(176),
-                    level: 2,
-                };
-                enchantments
-            ],
-        }))
+    let view = |artifacts: usize, enchantments: usize| NeutralOfferView {
+        madstone: 10,
+        madstone_cap: Some(16),
+        crafted_tier: 1,
+        recrafts: 0,
+        offer_tier: Some(2),
+        craft_cost: Some(10),
+        artifacts: vec![ItemId(164); artifacts],
+        enchantments: vec![
+            NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 2,
+            };
+            enchantments
+        ],
     };
     let ok = view(MAX_NEUTRAL_ARTIFACTS, MAX_NEUTRAL_ENCHANTMENTS);
-    assert_eq!(postcard::to_allocvec(&ok).expect("encode")[0], 32);
     assert_eq!(roundtrip(&ok), ok);
     let too_many_artifacts =
         postcard::to_allocvec(&view(MAX_NEUTRAL_ARTIFACTS + 1, 1)).expect("encode");
-    assert!(postcard::from_bytes::<EventKind>(&too_many_artifacts).is_err());
+    assert!(postcard::from_bytes::<NeutralOfferView>(&too_many_artifacts).is_err());
     let too_many_enchantments =
         postcard::to_allocvec(&view(1, MAX_NEUTRAL_ENCHANTMENTS + 1)).expect("encode");
-    assert!(postcard::from_bytes::<EventKind>(&too_many_enchantments).is_err());
+    assert!(postcard::from_bytes::<NeutralOfferView>(&too_many_enchantments).is_err());
+}
+
+#[test]
+fn zero_copy_tick_and_spectate_encoders_match_owned_server_msg_bytes() {
+    let mut rec = SideRecord::with_pool_owner(42, Team::Radiant);
+    rec.tick = Tick::new(123);
+    rec.view = world_view(2);
+    rec.events = all_events();
+    rec.orders = vec![slot_order(0)];
+    let fast = ServerMsg::encode_tick_without_orders_frame(&rec).expect("encode fast tick");
+    let mut owned_rec = rec.clone();
+    owned_rec.orders.clear();
+    let owned = encode_frame_to_vec(&ServerMsg::Tick(owned_rec)).expect("encode owned tick");
+    assert_eq!(fast, owned);
+
+    let fast_spec = ServerMsg::encode_spectate_frame(rec.tick, &rec.view, &rec.events)
+        .expect("encode fast spectate");
+    let owned_spec = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+        tick: rec.tick,
+        view: rec.view,
+        events: rec.events,
+    }))
+    .expect("encode owned spectate");
+    assert_eq!(fast_spec, owned_spec);
 }
 
 #[test]
@@ -576,14 +598,14 @@ fn neutral_equipment_roundtrips_with_optional_enchantment_and_private_cost() {
             item: ItemId(176),
             level: 1,
         }),
-        cooldown_left: 900,
+        cooldown_left: Ticks::new(900),
         mana_cost: Some(40),
         active: true,
     };
     assert_eq!(roundtrip(&equipment), equipment);
     let unenchanted = NeutralEquipmentView {
         enchantment: None,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: None,
         active: false,
         ..equipment
@@ -641,9 +663,9 @@ fn captains_mode_state_roundtrips_and_enforces_decode_bounds() {
         dire_picks: (30..30 + limits::MAX_CM_TEAM_PICKS as u16)
             .map(HeroId)
             .collect(),
-        phase_left_ms: 20_000,
-        radiant_reserve_ms: 130_000,
-        dire_reserve_ms: 112_500,
+        phase_left: GameSpan::from_millis(20_000),
+        radiant_reserve: GameSpan::from_millis(130_000),
+        dire_reserve: GameSpan::from_millis(112_500),
     };
     let lobby = ServerMsg::LobbyState {
         slots: Vec::new(),
@@ -769,7 +791,12 @@ fn a_snapshot_ground_zone_list_is_bounded_before_it_is_folded() {
 
 #[test]
 fn pause_controls_roundtrip_and_ability_slot_cap_holds() {
-    for msg in [ClientMsg::Pause, ClientMsg::Unpause] {
+    for msg in [
+        ClientMsg::Match(MatchAction::Pause),
+        ClientMsg::Match(MatchAction::Unpause),
+        ClientMsg::Match(MatchAction::DebugPause),
+        ClientMsg::Match(MatchAction::Leave),
+    ] {
         assert_eq!(roundtrip(&msg), msg);
     }
     assert_eq!(MAX_ABILITY_SLOTS, 8);

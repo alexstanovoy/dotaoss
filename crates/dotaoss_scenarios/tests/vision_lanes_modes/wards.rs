@@ -91,7 +91,7 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
         s.unit_view(obs)
             .effect(Ef::TIMED_LIFE)
             .and_then(|e| e.ticks_left)
-            .is_some_and(|t| t > 0)
+            .is_some_and(|t| !t.is_zero())
     );
 
     s.hero(rad)
@@ -544,7 +544,10 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     for (from, to) in [(ItemSlot(0), BP), (BP, ItemSlot(0)), (ItemSlot(0), BP)] {
         s.hero(rad).move_item(from, to);
     }
-    assert_eq!(s.view(rad).items[usize::from(BP.0)].unwrap().mute_left, 0);
+    assert_eq!(
+        s.view(rad).items[usize::from(BP.0)].unwrap().mute_left,
+        dotaoss_proto::Ticks::ZERO
+    );
 
     let plant_at = offset(ARENA_WEST, 200, 0);
     let bp_ord = use_bp(plant_at);

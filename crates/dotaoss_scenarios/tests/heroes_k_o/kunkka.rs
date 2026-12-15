@@ -35,7 +35,11 @@ fn kunkka_l1_stats_and_innate_match_742_vpk_and_replay() {
     assert_eq!((v.attack_damage_min, v.attack_damage_max), (54, 60));
     assert_eq!(
         (v.move_speed, v.attack_range, v.attack_time),
-        (Fixed::from_int(315), Fixed::from_int(150), 1491)
+        (
+            Fixed::from_int(315),
+            Fixed::from_int(150),
+            dotaoss_proto::GameSpan::from_millis(1491),
+        )
     );
     assert_eq!(v.ability_level(Ab::ADMIRALS_RUM), Some(1));
 }

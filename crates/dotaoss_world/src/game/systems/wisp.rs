@@ -1156,7 +1156,7 @@ impl World {
             .filter(|r| r.phase == 0)
             .map(|r| dotaoss_proto::RelocateWarning {
                 destination: r.dest,
-                ticks_left: r.ticks_left,
+                ticks_left: dotaoss_proto::Ticks::new(r.ticks_left),
             })
     }
 

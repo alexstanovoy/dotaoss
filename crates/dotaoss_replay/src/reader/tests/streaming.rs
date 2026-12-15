@@ -2,7 +2,10 @@ use std::io::{self, Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use dotaoss_proto::{EntityId, EventKind, MAX_PAYLOAD_LEN, ReplayRecord, ServerMsg, SlotId};
+use dotaoss_proto::{
+    EntityId, EventKind, FullRecord, MAX_PAYLOAD_LEN, ReplayRecord, ServerMsg, SlotId, Tick, Ticks,
+    WorldView,
+};
 
 use super::fixtures::{CountedRead, counted, frames, header, message, snapshot, wire};
 use crate::reader::{
@@ -31,7 +34,7 @@ fn first_snapshot_is_available_without_reading_the_replay_tail() {
     let messages = player.read_messages_through(0);
 
     assert_eq!(messages.len(), 1);
-    assert!(matches!(&messages[0], ServerMsg::Snapshot { view } if view.tick == 0));
+    assert!(matches!(&messages[0], ServerMsg::Spectate(rec) if rec.tick == Tick::ZERO));
     assert_eq!(bytes.load(Ordering::Relaxed), wire(&[snapshot(0)]).len());
 }
 
@@ -67,7 +70,7 @@ fn a_packed_replay_plays_as_its_frames_do() {
     records.insert(
         3,
         ReplayRecord::Heard(Heard {
-            tick: Some(2),
+            tick: Some(Tick::new(2)),
             from: Speaker::Seat(SlotId(1)),
             line: Line {
                 to: Audience::Team,
@@ -209,33 +212,23 @@ fn virtual_gigabyte_replays_have_constant_startup_and_per_poll_cost() {
 }
 
 fn maximum_payload_record() -> ReplayRecord {
-    // Pad a valid ServerMsg::Events batch up to exact MAX_PAYLOAD_LEN bytes using legal events.
+    // Pad a valid ServerMsg::Spectate batch up to exact MAX_PAYLOAD_LEN bytes using legal events.
     let small = EventKind::LevelUp {
-        unit: EntityId {
-            idx: 1,
-            generation: 1,
-        },
+        unit: EntityId::new(1, 1),
         level: 2,
     };
-    let one_len = frames(&[ReplayRecord::Msg(ServerMsg::Events {
-        tick: 0,
-        events: vec![small.clone()],
-    })])
-    .len()
-        - frames(&[ReplayRecord::Msg(ServerMsg::Events {
-            tick: 0,
-            events: Vec::new(),
-        })])
-        .len();
-    let count = (MAX_PAYLOAD_LEN - 32) / one_len;
+    let make = |events: Vec<EventKind>| {
+        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tick: Tick::ZERO,
+            view: WorldView::default(),
+            events,
+        }))
+    };
+    let one_len = frames(&[make(vec![small.clone()])]).len() - frames(&[make(Vec::new())]).len();
+    let count = (MAX_PAYLOAD_LEN - 128) / one_len;
     let mut events = vec![small.clone(); count];
     loop {
-        let len = frames(&[ReplayRecord::Msg(ServerMsg::Events {
-            tick: 0,
-            events: events.clone(),
-        })])
-        .len()
-            - 4;
+        let len = frames(&[make(events.clone())]).len() - 4;
         if len + one_len <= MAX_PAYLOAD_LEN {
             events.push(small.clone());
         } else {
@@ -252,13 +245,13 @@ fn maximum_payload_record() -> ReplayRecord {
                     left -= 1;
                 }
                 if let Some(EventKind::LevelUp { unit, .. }) = events.last_mut() {
-                    unit.idx = padded;
+                    *unit = EntityId::new(padded, unit.generation());
                 }
             }
             break;
         }
     }
-    let record = ReplayRecord::Msg(ServerMsg::Events { tick: 0, events });
+    let record = make(events);
     assert_eq!(
         frames(std::slice::from_ref(&record)).len(),
         MAX_PAYLOAD_LEN + 4
@@ -296,10 +289,10 @@ fn maximum_payload_spans_polls_without_exceeding_byte_or_read_budgets() {
 #[test]
 fn read_call_budget_yields_with_a_partial_payload_and_preserves_tick_gating() {
     let mut record = snapshot(0);
-    let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = &mut record else {
-        panic!("expected snapshot record");
+    let ReplayRecord::Msg(ServerMsg::Spectate(rec)) = &mut record else {
+        panic!("expected spectate record");
     };
-    view.felled_trees = vec![1; MAX_READS_PER_POLL * 2];
+    rec.view.felled_trees = vec![1; MAX_READS_PER_POLL * 2];
     let (reader, _, calls) = counted(wire(&[record.clone(), snapshot(1)]), 1);
     let mut player = ReplayPlayer::from_reader(reader);
     assert!(player.read_messages_through(0).is_empty());
@@ -347,7 +340,7 @@ fn bounded_batches_report_catching_up_until_target_tick_is_drained() {
 #[test]
 fn orders_before_any_snapshot_flow_out_in_bounded_batches() {
     let record = ReplayRecord::Orders {
-        tick: 0,
+        tick: Tick::ZERO,
         orders: Vec::new(),
     };
     let reader = RepeatedRead::new(
@@ -382,7 +375,7 @@ fn a_camera_sample_waits_for_its_tick_and_only_changes_its_seat() {
         snapshot(1),
         snapshot(2),
         ReplayRecord::Camera {
-            tick: 2,
+            tick: Tick::new(2),
             slot: SlotId(0),
             view: camera,
         },
@@ -399,7 +392,7 @@ fn a_camera_sample_waits_for_its_tick_and_only_changes_its_seat() {
 fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
     use dotaoss_proto::{Fixed, ReplayCamera, Vec2};
     let mut player = ReplayPlayer::from_bytes(wire(&[ReplayRecord::Camera {
-        tick: 0,
+        tick: Tick::ZERO,
         slot: SlotId(u8::MAX),
         view: ReplayCamera::DotaEye {
             eye: Vec2::ZERO,
@@ -416,24 +409,21 @@ fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
 
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     use dotaoss_proto::{Order, SlotOrder, Target, Team};
+    let mut rec = snapshot(tick);
+    if let ReplayRecord::Msg(ServerMsg::Spectate(full)) = &mut rec {
+        full.events.push(EventKind::StructureDestroyed {
+            unit: EntityId::new(tick, 0),
+            team: Team::Dire,
+            kind: dotaoss_proto::UnitKind::Tower,
+            lane: Some(1),
+            tier: Some(1),
+            ranged: None,
+        });
+    }
     vec![
-        snapshot(tick),
-        ReplayRecord::Msg(ServerMsg::Events {
-            tick,
-            events: vec![EventKind::StructureDestroyed {
-                unit: dotaoss_proto::EntityId {
-                    idx: tick,
-                    generation: 0,
-                },
-                team: Team::Dire,
-                kind: dotaoss_proto::UnitKind::Tower,
-                lane: Some(1),
-                tier: Some(1),
-                ranged: None,
-            }],
-        }),
+        rec,
         ReplayRecord::Orders {
-            tick,
+            tick: Tick::new(tick),
             orders: vec![SlotOrder {
                 slot: SlotId(0),
                 unit: None,
@@ -457,7 +447,7 @@ fn snapshots_events_orders_and_match_end_remain_in_file_order_across_batches() {
     records.push(ReplayRecord::Msg(ServerMsg::MatchOver {
         winner: Team::Radiant,
         stats: MatchStats {
-            duration: 99,
+            duration: Ticks::new(99),
             slots: Vec::new(),
             leaves: Vec::new(),
         },
@@ -484,37 +474,37 @@ fn snapshots_events_orders_and_match_end_remain_in_file_order_across_batches() {
 fn future_orders_block_following_events_until_their_tick() {
     let mut records = vec![snapshot(0)];
     let future = tick_records(2);
-    records.extend_from_slice(&future[2..]);
-    records.extend_from_slice(&future[1..2]);
+    records.push(future[1].clone());
+    records.push(future[0].clone());
     let mut player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
     assert_eq!(player.read_messages_through(0), vec![message(snapshot(0))]);
     assert!(player.read_messages_through(1).is_empty());
     assert_eq!(
         player.read_messages_through(2),
-        vec![message(future[2].clone()), message(future[1].clone())]
+        vec![message(future[1].clone()), message(future[0].clone())]
     );
 }
 
 #[test]
-fn future_events_and_pause_changed_wait_for_their_tick() {
+fn future_paused_spectate_waits_for_its_tick() {
     use super::fixtures::match_start;
-    let pause_msg = ReplayRecord::Msg(ServerMsg::PauseChanged {
-        tick: 5,
-        pause: dotaoss_proto::PauseView {
+    let mut pause_msg = snapshot(5);
+    if let ReplayRecord::Msg(ServerMsg::Spectate(rec)) = &mut pause_msg {
+        rec.view.pause = Some(dotaoss_proto::PauseView {
             paused_by: Some(SlotId(0)),
-            resume_countdown_ticks: 0,
-            unpause_locked_ticks: 0,
-        },
-    });
-    let events_msg = ReplayRecord::Msg(ServerMsg::Events {
-        tick: 5,
-        events: Vec::new(),
-    });
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::ZERO,
+        });
+    }
+    let orders_msg = ReplayRecord::Orders {
+        tick: Tick::new(5),
+        orders: Vec::new(),
+    };
     let records = vec![
         match_start(30),
         snapshot(0),
         pause_msg.clone(),
-        events_msg.clone(),
+        orders_msg.clone(),
     ];
     let mut player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
     let initial = player.read_messages_through(0);
@@ -525,14 +515,14 @@ fn future_events_and_pause_changed_wait_for_their_tick() {
     );
     assert_eq!(
         player.read_messages_through(5),
-        vec![message(pause_msg), message(events_msg)]
+        vec![message(pause_msg), message(orders_msg)]
     );
 }
 
 fn facts(tick: u32) -> dotaoss_proto::SideFacts {
-    let entity = |idx| EntityId { idx, generation: 1 };
+    let entity = |idx| EntityId::new(idx, 1);
     dotaoss_proto::SideFacts {
-        tick,
+        tick: Tick::new(tick),
         images: vec![(entity(7), entity(3))],
         enemy_bars: vec![(
             entity(3),

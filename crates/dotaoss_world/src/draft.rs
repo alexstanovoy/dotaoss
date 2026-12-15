@@ -11,8 +11,8 @@ use dotaoss_core::{
     CaptainsModeConfig, CaptainsModeDraft, CaptainsModeError, HEROES, hero_def, rules,
 };
 use dotaoss_proto::{
-    AbilityDraftPool, AbilityDraftSnapshot, CaptainsModePhase, CaptainsModeState, DraftChoice,
-    DraftedKit, HeroId, MAX_SEATS, Pick, SlotId, Team,
+    AbilityDraftPool, AbilityDraftSnapshot, CaptainsModePhase, CaptainsModeState, DraftedKit,
+    HeroId, MAX_SEATS, Pick, SlotId, Team,
 };
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng as _;
@@ -184,35 +184,7 @@ impl AdTimings {
     }
 }
 
-/// Draft-phase command submitted by a seat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DraftAction {
-    /// Select a hero during All Pick, or assign a drafted team hero during Captains Mode `HeroAssign`.
-    PickHero(HeroId),
-    /// Toggle lock-in / ready during All Pick (requires a picked hero).
-    SetReady(bool),
-    /// Claim `SlotId` as team captain during Captains Mode `CaptainPick`.
-    SetCaptain(SlotId),
-    /// Ban a hero during Captains Mode.
-    Ban(HeroId),
-    /// Draft a hero into the team's pool during Captains Mode.
-    Draft(HeroId),
-    /// Pick a hero body or ability during Ability Draft.
-    TakeAbility(DraftChoice),
-}
-
-/// Match-control command submitted by a seat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchAction {
-    /// Request a normal player pause (subject to 3:00 early ban and 5-minute cooldown).
-    Pause,
-    /// Request unpausing an active pause (subject to 1s min hold and 5s/30s enemy lock).
-    Unpause,
-    /// Request a debug pause (bypasses early ban and per-seat cooldown).
-    DebugPause,
-    /// Permanently leave the match (cancels during draft/strategy; abandons & checks forfeit in-match).
-    Leave,
-}
+pub use dotaoss_proto::{DraftAction, MatchAction};
 
 /// Current draft sub-phase exposed via [`crate::Phase::Draft`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1066,9 +1038,9 @@ impl ActiveDraft {
             h.u32(u32::from(state.first_pick == Team::Dire));
             h.u32(state.radiant_captain.map_or(u32::MAX, |s| u32::from(s.0)));
             h.u32(state.dire_captain.map_or(u32::MAX, |s| u32::from(s.0)));
-            h.u32(state.phase_left_ms);
-            h.u32(state.radiant_reserve_ms);
-            h.u32(state.dire_reserve_ms);
+            h.u32(state.phase_left.millis());
+            h.u32(state.radiant_reserve.millis());
+            h.u32(state.dire_reserve.millis());
             h.u32(state.bans.len() as u32);
             for hero in &state.bans {
                 h.u32(u32::from(hero.0));

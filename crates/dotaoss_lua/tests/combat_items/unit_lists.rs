@@ -148,7 +148,7 @@ fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both
         let turn = lua.think(&sessions[index]).expect("hidden enemy");
         assert_script_ran(&turn, 9319, 9416);
         let mut view = sessions[index].current().expect("view").clone();
-        view.tick += 481;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
         support::ingest_tick(&mut sessions[index], view, Vec::new());
         assert!(sessions[index].entity(observed_enemy).is_none());
         let turn = lua.think(&sessions[index]).expect("forgotten enemy");

@@ -269,9 +269,9 @@ pub fn worn_attack_phase(
 ) -> Option<ActionPhaseView> {
     let observed = phase?;
     let progress = match observed.phase {
-        UnitActionPhase::AttackWindup => u64::from(observed.elapsed),
+        UnitActionPhase::AttackWindup => u64::from(observed.elapsed.count()),
         UnitActionPhase::AttackBackswing => {
-            u64::from(observed.elapsed) + u64::from(crate::beats(actual_point_ms))
+            u64::from(observed.elapsed.count()) + u64::from(crate::beats(actual_point_ms))
         }
         _ => return Some(observed),
     };
@@ -290,7 +290,7 @@ pub fn worn_attack_phase(
     };
     Some(ActionPhaseView {
         phase: kind,
-        elapsed: u32::try_from(elapsed).unwrap_or(u32::MAX),
+        elapsed: dotaoss_proto::Ticks::new(u32::try_from(elapsed).unwrap_or(u32::MAX)),
     })
 }
 

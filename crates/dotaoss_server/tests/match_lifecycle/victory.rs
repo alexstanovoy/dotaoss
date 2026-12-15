@@ -85,7 +85,7 @@ fn falls(records: &[ReplayRecord]) -> Vec<(u32, UnitKind, Team)> {
     records
         .iter()
         .filter_map(|record| match record {
-            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => Some((*tick, events)),
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some((rec.tick.index(), &rec.events)),
             _ => None,
         })
         .flat_map(|(tick, events)| {
@@ -150,7 +150,11 @@ fn assert_the_losers_ancient_fell_with_the_decision(records: &[ReplayRecord], lo
         ReplayRecord::Msg(ServerMsg::MatchOver { stats, .. }) => stats.duration,
         _ => unreachable!("found as the end"),
     };
-    assert_eq!(tick, ended_at, "the Ancient falls on the deciding tick");
+    assert_eq!(
+        tick,
+        ended_at.count(),
+        "the Ancient falls on the deciding tick"
+    );
     assert_eq!(
         over,
         records.len() - 1,

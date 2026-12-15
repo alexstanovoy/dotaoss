@@ -106,7 +106,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
     );
     assert_eq!(
         sessions[0].current().unwrap().game_tick(),
-        started_at + 300,
+        started_at.saturating_add(dotaoss_proto::Ticks::new(300)),
         "the stretch is actual game play"
     );
 }
@@ -186,7 +186,7 @@ fn failed_initializers_retry_after_doubling_waits_and_suppress_their_hook_defaul
     // After failing on frame 0, each source waits 1, 2, 4 and 8 ticks before it loads again.
     let attempts = [0, 1, 3, 7, 15];
     for frame in 0..18 {
-        let tick = sessions[0].current().unwrap().tick as i32;
+        let tick = sessions[0].current().unwrap().tick.index() as i32;
         let turn = lua.think(&sessions[0]).unwrap();
         assert_eq!(
             turn.hook_activity.native, 0,

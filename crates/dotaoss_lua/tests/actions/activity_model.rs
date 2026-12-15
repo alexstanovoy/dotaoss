@@ -456,10 +456,10 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         assert_eq!(point.phase, Kind::CastPoint);
         // Requiem of Souls AbilityCastPoint 1.67 s = 50.1 ticks, rounded up to whole ticks.
         let cast_ticks = 51;
-        assert_eq!(point.elapsed % dotaoss_core::BEATS_PER_TICK, 0);
+        assert_eq!(point.elapsed.count() % dotaoss_core::BEATS_PER_TICK, 0);
         assert_eq!(
-            point.elapsed / dotaoss_core::BEATS_PER_TICK
-                + unit.cast.expect("cast observation").goes_off_in,
+            point.elapsed.count() / dotaoss_core::BEATS_PER_TICK
+                + unit.cast.expect("cast observation").goes_off_in.count(),
             cast_ticks,
             "elapsed plus observed time left equals the catalogue cast point"
         );
@@ -474,12 +474,12 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             if phase.phase == Kind::CastBackswing {
                 assert_eq!(
                     steps,
-                    cast_ticks - point.elapsed / dotaoss_core::BEATS_PER_TICK,
+                    cast_ticks - point.elapsed.count() / dotaoss_core::BEATS_PER_TICK,
                     "exact cast-to-recovery tick"
                 );
                 // The cast point ends 0.9 of a tick into the 51st tick (51 - 50.1).
                 assert_eq!(
-                    phase.elapsed,
+                    phase.elapsed.count(),
                     dotaoss_core::BEATS_PER_TICK * 9 / 10,
                     "recovery begins with exactly the cast-point overshoot"
                 );
@@ -551,7 +551,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         }
         let channel = channel.expect("real item channel");
         assert_eq!(
-            channel.elapsed, 0,
+            channel.elapsed.count(), 0,
             "the first channel observation begins at zero elapsed beats"
         );
         let hero = sessions[actor].own_hero().expect("hero");
@@ -586,7 +586,10 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             .action_phase
             .expect("phase");
         assert_eq!(next.phase, Kind::Channel);
-        assert_eq!(next.elapsed, channel.elapsed + dotaoss_core::BEATS_PER_TICK);
+        assert_eq!(
+            next.elapsed.count(),
+            channel.elapsed.count() + dotaoss_core::BEATS_PER_TICK
+        );
         // item_tpscroll AbilityChannelTime 3.0 s.
         let duration = 90;
         for elapsed in 2..duration {
@@ -597,7 +600,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
                 .action_phase
                 .expect("channel not over early");
             assert_eq!(phase.phase, Kind::Channel);
-            assert_eq!(phase.elapsed, elapsed * dotaoss_core::BEATS_PER_TICK);
+            assert_eq!(phase.elapsed.count(), elapsed * dotaoss_core::BEATS_PER_TICK);
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
         assert!(

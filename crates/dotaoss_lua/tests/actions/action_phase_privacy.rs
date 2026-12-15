@@ -158,7 +158,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
             &[Cheat::ApplyModifier {
                 target: Target::Unit(nid),
                 spec,
-                ticks: 2000,
+                ticks: dotaoss_proto::Ticks::new(2000),
             }],
         );
     } else {

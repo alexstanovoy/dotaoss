@@ -209,7 +209,7 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
         ]
     );
     // Game time at 30 ticks a second.
-    let ms = u64::from(report.stats.duration) * 1000 / 30;
+    let ms = u64::from(report.stats.duration.count()) * 1000 / 30;
     assert_eq!(duration, format!("duration_ms={ms}"));
     assert!(server.exit(WAIT).success());
 }
@@ -320,7 +320,7 @@ fn play_until_told(
         let mut started = Some(started);
         loop {
             match seat.ingest(link_recv(&mut link), &mut ()).unwrap() {
-                dotaoss_client::Ingested::TickComplete { tick: 1 } => {
+                dotaoss_client::Ingested::Tick { tick, .. } if tick.index() == 1 => {
                     started.take().unwrap().send(()).unwrap();
                 }
                 dotaoss_client::Ingested::Aborted { reason, .. } => return Some(reason),
@@ -400,7 +400,7 @@ fn a_match_everyone_left_is_abandoned_with_exit_code_3() {
     let mut server = start(&["--empty-after-secs", "1"]);
     let (mut first, _) = join_seat(&server.addr, HeroId::PUDGE, KEYS[0]);
     let (second, _) = join_seat(&server.addr, HeroId::SHADOW_FIEND, KEYS[1]);
-    while !matches!(link_recv(&mut first), ServerMsg::Snapshot { .. }) {}
+    while !matches!(link_recv(&mut first), ServerMsg::Tick(_)) {}
     drop(first);
     drop(second);
     assert_eq!(server.exit(WAIT).code(), Some(3));
@@ -469,7 +469,7 @@ fn a_pick_phase_departure_is_reported_before_the_abandoned_server_exits() {
     let mut server = start(&["--mode", "lockstep"]);
     let mut link = Link::connect(&server.addr, WAIT).expect("connected");
     greet(&mut link, Role::Player, "first", Some(KEYS[0])).expect("reserved seat");
-    link.send(&ClientMsg::LeaveGame)
+    link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
         .expect("permanent departure");
     assert_eq!(server.exit(WAIT).code(), Some(3));
     let output: Vec<_> = server.stdout.iter().collect();

@@ -280,10 +280,7 @@ fn scepter_eclipse_accepts_ground_and_unit_targets() {
     ));
     assert!(crate::ability_aimed_right(
         &upgraded,
-        &Target::Unit(EntityId {
-            idx: 1,
-            generation: 1
-        })
+        &Target::Unit(EntityId::new(1, 1))
     ));
     assert!(crate::ability_aimed_right(&upgraded, &Target::None));
 }

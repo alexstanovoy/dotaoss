@@ -226,7 +226,7 @@ fn cheat_bounds_match_the_simulation() {
     };
     let immune = |ticks| Cheat::SpellImmunity {
         target: Target::None,
-        ticks,
+        ticks: dotaoss_proto::Ticks::new(ticks),
     };
     let learn = |slot| Cheat::LearnAbility { slot };
     for cheat in [

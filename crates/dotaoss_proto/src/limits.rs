@@ -189,10 +189,15 @@ const _: () = {
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_LAIRS * size_of::<crate::LairView>() <= MAX_DECODED_BYTES);
-    assert!(MAX_SCAN_RADARS * size_of::<crate::RadarView>() <= MAX_DECODED_BYTES);
     assert!(
-        MAX_NEUTRAL_ARTIFACTS * size_of::<crate::ItemId>()
-            + MAX_NEUTRAL_ENCHANTMENTS * size_of::<crate::NeutralEnchantmentView>()
+        2 * (size_of::<crate::ScanView>() + MAX_SCAN_RADARS * size_of::<crate::RadarView>())
+            <= MAX_DECODED_BYTES
+    );
+    assert!(
+        MAX_SEATS
+            * (size_of::<crate::NeutralOfferView>()
+                + MAX_NEUTRAL_ARTIFACTS * size_of::<crate::ItemId>()
+                + MAX_NEUTRAL_ENCHANTMENTS * size_of::<crate::NeutralEnchantmentView>())
             <= MAX_DECODED_BYTES
     );
     assert!(MAX_SHOP_ENTRIES * size_of::<crate::ShopEntry>() <= MAX_DECODED_BYTES);

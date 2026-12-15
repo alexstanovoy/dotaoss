@@ -1,4 +1,4 @@
-use dotaoss_proto::{Cheat, ControlKind, Target, decode_payload, encode_frame_to_vec};
+use dotaoss_proto::{Cheat, ControlKind, Target, Ticks, decode_payload, encode_frame_to_vec};
 #[test]
 fn generic_control_appends_after_stun_without_renumbering_either_tag() {
     for (control, tag) in [
@@ -14,7 +14,7 @@ fn generic_control_appends_after_stun_without_renumbering_either_tag() {
         let cheat = Cheat::Control {
             target: Target::None,
             control,
-            ticks: 3,
+            ticks: Ticks::new(3),
         };
         let bytes = encode_frame_to_vec(&cheat).unwrap();
         assert_eq!(&bytes[4..], &[31, 0, tag, 3]);
@@ -22,7 +22,7 @@ fn generic_control_appends_after_stun_without_renumbering_either_tag() {
     }
     let bytes = encode_frame_to_vec(&Cheat::Stun {
         target: Target::None,
-        ticks: 3,
+        ticks: Ticks::new(3),
     })
     .unwrap();
     assert_eq!(bytes[4], 30);

@@ -242,7 +242,10 @@ macro_rules! dur_target_cheats {
         $(
             #[track_caller]
             pub fn $name(self, $target: impl IntoTarget $(, $arg : $ty )*, duration: Duration) -> Self {
-                let ($target, $ticks) = (self.resolve($target), self.ticks_min1(duration));
+                let ($target, $ticks) = (
+                    self.resolve($target),
+                    dotaoss_proto::Ticks::new(self.ticks_min1(duration)),
+                );
                 self.cheat($expr)
             }
         )*
@@ -487,7 +490,7 @@ impl<'a> ActorCmd<'a> {
     }
     #[track_caller]
     pub fn restore(self, health_bp: u16, mana_bp: u16, dur: Duration) -> Self {
-        let ticks = self.ticks_min1(dur);
+        let ticks = dotaoss_proto::Ticks::new(self.ticks_min1(dur));
         self.cheat(Cheat::Restore {
             health_bp,
             mana_bp,

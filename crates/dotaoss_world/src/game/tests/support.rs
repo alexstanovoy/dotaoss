@@ -454,9 +454,9 @@ impl<const N: usize> LocalDriver<N> {
                         .extend(dotaoss_proto::encode_frame_to_vec(&msg).expect("a frame"));
                 }
                 match msg {
-                    dotaoss_proto::ServerMsg::Snapshot { view } => self.views[seat] = view,
-                    dotaoss_proto::ServerMsg::Events { events, .. } => {
-                        self.events[seat].extend(events)
+                    dotaoss_proto::ServerMsg::Tick(record) => {
+                        self.views[seat] = record.view;
+                        self.events[seat].extend(record.events);
                     }
                     dotaoss_proto::ServerMsg::OrderRejected { reason, .. } => {
                         self.rejected[seat].push(reason)
@@ -469,7 +469,7 @@ impl<const N: usize> LocalDriver<N> {
     }
 
     pub(crate) fn step_naming(&mut self, orders: [&[(Option<dotaoss_proto::EntityId>, Order)]; N]) {
-        let seen = self.local.tick();
+        let seen = dotaoss_proto::Tick::new(self.local.tick());
         let out: [Vec<dotaoss_proto::OutgoingOrder>; N] = std::array::from_fn(|seat| {
             orders[seat]
                 .iter()

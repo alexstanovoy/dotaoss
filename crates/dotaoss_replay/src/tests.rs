@@ -1131,7 +1131,7 @@ fn keyframe_match_info() -> dotaoss_proto::MatchInfo {
 /// replay afterwards writes the same metadata.
 #[test]
 fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds() {
-    use dotaoss_proto::{ReplayRecord, ServerMsg, WorldView};
+    use dotaoss_proto::{FullRecord, ReplayRecord, ServerMsg, Tick, WorldView};
 
     let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
     writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
@@ -1139,12 +1139,15 @@ fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds
     }));
     let interval = crate::writer::KEYFRAME_SECONDS * 30;
     for tick in 0..interval * 3 + 10 {
-        writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+        let tick = Tick::new(tick);
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tick,
             view: WorldView {
                 tick,
                 ..WorldView::default()
             },
-        }));
+            events: Vec::new(),
+        })));
     }
     let (stats, buffers) = writer.finish_buffered();
     assert!(!stats.truncated);
@@ -1240,7 +1243,7 @@ fn match_setup_refuses_rates_outside_the_game_grid_before_terrain_decode() {
 
 #[test]
 fn replay_uses_the_recorded_rate_for_keyframes_and_refuses_a_rate_change() {
-    use dotaoss_proto::{ReplayRecord, ServerMsg, WorldView};
+    use dotaoss_proto::{FullRecord, ReplayRecord, ServerMsg, Tick, WorldView};
 
     let mut writer = crate::writer::ReplayWriter::buffered(None, true).unwrap();
     let mut info = keyframe_match_info();
@@ -1249,12 +1252,15 @@ fn replay_uses_the_recorded_rate_for_keyframes_and_refuses_a_rate_change() {
         info: info.clone(),
     }));
     for tick in [7, 696, 697, 698] {
-        writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+        let tick = Tick::new(tick);
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tick,
             view: WorldView {
                 tick,
                 ..WorldView::default()
             },
-        }));
+            events: Vec::new(),
+        })));
     }
     info.tick_rate = 24;
     writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));

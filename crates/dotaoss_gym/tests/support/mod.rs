@@ -33,7 +33,10 @@ pub fn picks() -> Vec<Pick> {
 
 /// The tick `seconds` of game time after the horn.
 pub fn after_horn(seconds: u32) -> u32 {
-    rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks + seconds * 30
+    rules_for(DOTA_ID, RulePreset::SoloMid)
+        .pregame_ticks
+        .count()
+        + seconds * 30
 }
 
 /// A duel of `seed`, cut `seconds` after the horn.
@@ -74,7 +77,7 @@ pub fn random_orders<P, A: dotaoss_gym::Access>(
         let stream = game.key().expect("a key") * 16 + seat as u64;
         let draw = derive_seed(
             derive_seed(RUN_SEED, stream, BOT_DOMAIN),
-            view.tick.into(),
+            u64::from(view.tick.index()),
             0,
         );
         if draw.is_multiple_of(10) {
@@ -94,7 +97,9 @@ pub fn to_the_middle<P, A: dotaoss_gym::Access>(env: &SeatEpisode<P, A>) -> Seat
     let mut orders: SeatOrders = [None; MAX_SEATS];
     for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
         let session = env.seat(seat);
-        let due = session.current().is_some_and(|view| view.tick % 300 < 3);
+        let due = session
+            .current()
+            .is_some_and(|view| view.tick.index() % 300 < 3);
         if due && session.own_hero().is_some() {
             *order = Some(IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(between(radiant, dire, 500)),

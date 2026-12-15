@@ -121,14 +121,9 @@ impl World {
                 }
             }
         }
-        let mut random = self.rng.for_unit(
-            Purpose::Lair,
-            EntityId {
-                idx: falls,
-                generation: 0,
-            },
-            index as u8,
-        );
+        let mut random = self
+            .rng
+            .for_unit(Purpose::Lair, EntityId::new(falls, 0), index as u8);
         let [early, late] = def.respawn_bounds(falls);
         let delay = early + random.below(late - early + 1);
         self.lairs[index].unit = None;
@@ -224,9 +219,9 @@ impl World {
                 predicted_respawn_at: (prognosticate
                     && def.objective == dotaoss_proto::ObjectiveKind::Roshan
                     && lair.fell_at.is_some())
-                .then_some(lair.respawn_at),
+                .then_some(dotaoss_proto::Tick::new(lair.respawn_at)),
                 lair: u8::try_from(index).expect("bounded map lair index"),
-                fell_at: lair.fell_at,
+                fell_at: lair.fell_at.map(dotaoss_proto::Tick::new),
                 alive_known_by: dotaoss_proto::SeenBy {
                     radiant: lair.known_alive[0]
                         && viewer.is_none_or(|t| t == dotaoss_proto::Team::Radiant),

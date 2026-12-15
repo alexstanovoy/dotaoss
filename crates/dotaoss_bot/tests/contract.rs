@@ -17,7 +17,7 @@ use dotaoss_core::admission::Verdict;
 use dotaoss_core::{Catalogue, DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, rules, rules_for};
 use dotaoss_proto::{
     AbilityId, DamageKind, Fixed, HeroId, MapId, Order, OutgoingOrder, Pick, ReplayRecord,
-    RulePreset, ServerMsg, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, Vec2,
+    RulePreset, ServerMsg, SlotId, StatusFlags, Target, Team, TickMode, Ticks, UnitKind, Vec2,
 };
 use dotaoss_replay::{reader::ReplayPlayer, writer::ReplayWriter};
 use dotaoss_world::{MatchConfig, OrderDelay, local::LocalMatch};
@@ -33,7 +33,7 @@ fn open_match(
     preset: RulePreset,
 ) -> (LocalMatch, Vec<BotSession>, Vec<ServerMsg>) {
     let mut match_rules = rules_for(map, preset);
-    match_rules.pregame_ticks = CONTRACT_PREGAME_TICKS;
+    match_rules.pregame_ticks = Ticks::new(CONTRACT_PREGAME_TICKS);
     let config = MatchConfig {
         match_id: 7,
         master_key: [7; 32],
@@ -112,8 +112,8 @@ fn hash_issued_order(hash: &mut u64, tick: u32, slot: SlotId, order: IssuedOrder
     match order.unit {
         Some(id) => {
             hash_bytes(hash, &[1]);
-            hash_bytes(hash, &id.idx.to_le_bytes());
-            hash_bytes(hash, &id.generation.to_le_bytes());
+            hash_bytes(hash, &id.index().to_le_bytes());
+            hash_bytes(hash, &id.generation().to_le_bytes());
         }
         None => hash_bytes(hash, &[0]),
     }
@@ -241,8 +241,9 @@ fn run_match_with_bots<R: Bot, D: Bot>(
         let replies = game.step(&slices).expect("step match");
         for (session, stream) in sessions.iter_mut().zip(replies) {
             for msg in &stream {
-                if let ServerMsg::Events { events, .. } = msg {
-                    damage_events += events
+                if let ServerMsg::Tick(record) = msg {
+                    damage_events += record
+                        .events
                         .iter()
                         .filter(|ev| {
                             matches!(
@@ -550,10 +551,7 @@ fn survives_recorded_corpus() {
                 continue;
             }
             let session = replay_session.as_mut().expect("MatchStart preceded frames");
-            if matches!(
-                session.ingest(msg, &mut ()).unwrap(),
-                Ingested::TickComplete { .. }
-            ) {
+            if matches!(session.ingest(msg, &mut ()).unwrap(), Ingested::Tick { .. }) {
                 let tick = session.current().unwrap().tick();
                 if replay_ticks >= POST_HORN_TICKS {
                     break;
@@ -627,7 +625,7 @@ fn memory_refuses_repeated_missing_and_foreign_observations() {
     let (mut game, mut sessions, _) = open_match(&solo_mid_roster(), DOTA_ID, RulePreset::SoloMid);
     let mut memory = Memory::new();
     let hero = sessions[0].own_hero().unwrap();
-    let seen = (sessions[0].current().unwrap().tick, hero.pos);
+    let seen = (sessions[0].current().unwrap().tick.index(), hero.pos);
     memory.observe(&sessions[0]).unwrap();
     assert_eq!(memory.last_seen(hero.id), Some(seen));
     let repeated = "repeated or missing bot turn";
@@ -653,7 +651,7 @@ fn project_spell(id: AbilityId, kind: UnitKind, immune: bool) -> f64 {
     let mut ability = actor.abilities[0];
     ability.id = id;
     ability.level = Some(1);
-    ability.cooldown_left = 0;
+    ability.cooldown_left = Ticks::ZERO;
     actor.abilities = vec![ability];
     let mut target = actor.clone();
     target.kind = kind;

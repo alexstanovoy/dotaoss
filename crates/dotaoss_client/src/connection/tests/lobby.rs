@@ -7,8 +7,8 @@ use crate::{
     LobbyEvent, LobbyLink, LobbyTiming, TimedTransport, Transport, join_seat, wait_for_start,
 };
 use dotaoss_proto::{
-    CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, LobbySlot, Pick, PickPhase, PlayerId,
-    Role, SeatKey, ServerMsg, SlotId, Team, TickMode,
+    CaptainsModePhase, CaptainsModeState, ClientMsg, DraftAction, GameSpan, HeroId, LobbySlot,
+    Pick, PickPhase, PlayerId, Role, SeatKey, ServerMsg, SlotId, Team, TickMode,
 };
 
 struct Script<'a> {
@@ -85,9 +85,9 @@ fn cm() -> PickPhase {
         bans: vec![],
         radiant_picks: vec![],
         dire_picks: vec![],
-        phase_left_ms: 2000,
-        radiant_reserve_ms: 0,
-        dire_reserve_ms: 0,
+        phase_left: GameSpan::from_millis(2000),
+        radiant_reserve: GameSpan::ZERO,
+        dire_reserve: GameSpan::ZERO,
     })
 }
 
@@ -172,7 +172,7 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
             if event == LobbyEvent::Frame && lobby.cm_state().is_some() {
                 links[1]
                     .0
-                    .send(&ClientMsg::SetCaptain { slot: SlotId(1) })?;
+                    .send(&ClientMsg::Draft(DraftAction::SetCaptain(SlotId(1))))?;
             }
             Ok(())
         },
@@ -181,7 +181,7 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
     assert_eq!(events, [LobbyEvent::Updated, LobbyEvent::Frame]);
     assert_eq!(
         connections[1].0.sent.last(),
-        Some(&ClientMsg::SetCaptain { slot: SlotId(1) })
+        Some(&ClientMsg::Draft(DraftAction::SetCaptain(SlotId(1))))
     );
     assert_eq!(received, info);
     for (mut transport, seat) in LobbyLink::resume(connections, received) {

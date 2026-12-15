@@ -635,7 +635,11 @@ fn shadow_demon_disseminate_hp_removal_does_not_mute_blink_dagger() {
     let blink = s.view(lina).item(ItemId::BLINK_DAGGER);
     assert_eq!(
         (removal, blink.cooldown_left, blink.mute_left),
-        (Some(true), 0, 0)
+        (
+            Some(true),
+            dotaoss_proto::Ticks::ZERO,
+            dotaoss_proto::Ticks::ZERO,
+        )
     );
 }
 

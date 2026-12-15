@@ -20,7 +20,7 @@ fn appended_cheats_keep_their_wire_positions() {
             30,
             Cheat::Stun {
                 target: Target::None,
-                ticks: 1,
+                ticks: Ticks::new(1),
             },
         ),
         (
@@ -28,7 +28,7 @@ fn appended_cheats_keep_their_wire_positions() {
             Cheat::Control {
                 target: Target::None,
                 control: ControlKind::Stun,
-                ticks: 1,
+                ticks: Ticks::new(1),
             },
         ),
         (32, Cheat::Experience { amount: 1 }),
@@ -37,7 +37,7 @@ fn appended_cheats_keep_their_wire_positions() {
             Cheat::Restore {
                 health_bp: 1,
                 mana_bp: 0,
-                ticks: 1,
+                ticks: Ticks::new(1),
             },
         ),
         (
@@ -216,6 +216,9 @@ fn trace_wire() -> Registry {
     );
     let mut enums = HashSet::new();
     trace::<ClientMsg>(&mut tracer, &mut enums);
+    trace::<DraftAction>(&mut tracer, &mut enums);
+    trace::<MatchAction>(&mut tracer, &mut enums);
+    trace::<DraftChoice>(&mut tracer, &mut enums);
     trace::<ServerMsg>(&mut tracer, &mut enums);
     trace::<ReplayRecord>(&mut tracer, &mut enums);
     trace::<ReplayCamera>(&mut tracer, &mut enums);
@@ -266,11 +269,9 @@ fn trace_wire() -> Registry {
     trace::<UpgradeKind>(&mut tracer, &mut enums);
     trace::<BarrierKind>(&mut tracer, &mut enums);
     trace::<RelocationCause>(&mut tracer, &mut enums);
-    trace::<AlternateAction>(&mut tracer, &mut enums);
     trace::<FlightEnd>(&mut tracer, &mut enums);
     trace::<DenyEligibility>(&mut tracer, &mut enums);
     trace::<MapRuleSource>(&mut tracer, &mut enums);
-    trace::<CourierAbilityRole>(&mut tracer, &mut enums);
     trace::<RecapAttacker>(&mut tracer, &mut enums);
     let registry = tracer.registry().expect("every wire type traces whole");
     for (name, container) in &registry {
@@ -860,10 +861,7 @@ fn tactical_chat_keeps_wire_indices_and_round_trips() {
         assert_eq!(postcard::from_bytes::<Body>(&encoded), Ok(ping));
     }
 
-    let unit = EntityId {
-        idx: 27,
-        generation: 1,
-    };
+    let unit = EntityId::new(27, 1);
     let calls = [
         TeamCall::AbilityStatus {
             unit,
@@ -903,7 +901,7 @@ fn tactical_chat_keeps_wire_indices_and_round_trips() {
         assert_eq!(&encoded[..4], &[7, 1, 2, index as u8]);
         assert_eq!(postcard::from_bytes::<ClientMsg>(&encoded), Ok(given));
         let heard = ServerMsg::Heard(Heard {
-            tick: Some(17),
+            tick: Some(Tick::new(17)),
             from: Speaker::Seat(SlotId(0)),
             line,
         });

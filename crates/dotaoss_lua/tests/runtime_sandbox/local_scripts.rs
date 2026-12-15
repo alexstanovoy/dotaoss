@@ -309,7 +309,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             if issued && saw_controller && saw_stability {
                 println!(
                     "pack_first_order side={side:?} tick={} failures_so_far={:?}",
-                    sessions[index].current().unwrap().tick,
+                    sessions[index].current().unwrap().tick.index(),
                     first_error
                 );
                 break;

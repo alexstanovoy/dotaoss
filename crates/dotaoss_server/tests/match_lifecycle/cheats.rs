@@ -200,7 +200,7 @@ fn probe_departed_hero_orders(
                     done_tx.send(()).expect("notify main probe thread");
                 }
             }
-            Ingested::TickComplete { .. } => {
+            Ingested::Tick { .. } => {
                 if !ready && ready_rx.try_recv().is_ok() {
                     ready = true;
                 }
@@ -255,7 +255,7 @@ fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
         let mut ticks = 0u32;
         for _ in 0..200 {
             let Ok(Some(msg)) = link.recv() else { break };
-            if let Ingested::TickComplete { .. } = seat.ingest(msg, &mut ()).expect("sound") {
+            if let Ingested::Tick { .. } = seat.ingest(msg, &mut ()).expect("sound") {
                 ticks += 1;
                 if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn())
                     && link.send(&ClientMsg::Ack { tick }).is_err()
@@ -263,7 +263,8 @@ fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
                     break;
                 }
                 if ticks == 2 {
-                    link.send(&ClientMsg::LeaveGame).expect("send LeaveGame");
+                    link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
+                        .expect("send Leave");
                     break;
                 }
             }
@@ -361,7 +362,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                 refusals.push(reason);
                 waiting = false;
             }
-            Ingested::TickComplete { .. } => {
+            Ingested::Tick { .. } => {
                 let session = seat.session_mut().expect("started");
                 let view = session.current().expect("view").clone();
                 if !all_vision {
@@ -404,10 +405,12 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     );
     let view = last_view.expect("a snapshot");
     assert!(
-        view.player(SlotId(1)).is_some_and(|p| p.respawn_left == 0),
+        view.player(SlotId(1))
+            .is_some_and(|p| p.respawn_left.is_zero()),
         "departed player's hero stayed in the match and alive"
     );
-    link.send(&ClientMsg::LeaveGame).expect("send LeaveGame");
+    link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
+        .expect("send Leave");
     drop(link);
     leaver.join().expect("leaver thread");
     let enemy_refusals = enemy.join().expect("enemy thread");

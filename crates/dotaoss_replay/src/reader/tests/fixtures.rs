@@ -3,8 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_proto::{
-    HeroId, MapId, MatchInfo, Pick, PlayerView, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg,
-    SlotId, Team, TickMode, Vec2, WorldView, encode_frame_to_vec, encode_preamble,
+    FullRecord, HeroId, MapId, MatchInfo, Pick, PlayerView, REPLAY_PREAMBLE_MAGIC, ReplayRecord,
+    ServerMsg, SlotId, Team, Tick, TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec,
+    encode_preamble,
 };
 
 pub fn match_start(tick_rate: u16) -> ReplayRecord {
@@ -30,7 +31,7 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             cheats: false,
             catalogue: dotaoss_core::Catalogue::FULL.items(),
             rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 900,
+                pregame_ticks: Ticks::new(900),
                 shop_range: 0,
                 objectives: dotaoss_proto::ObjectiveSet::NONE,
                 runes: dotaoss_proto::RuneSet::NONE,
@@ -42,7 +43,9 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
 }
 
 pub fn snapshot(tick: u32) -> ReplayRecord {
-    ReplayRecord::Msg(ServerMsg::Snapshot {
+    let tick = Tick::new(tick);
+    ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+        tick,
         view: WorldView {
             tick,
             players: vec![PlayerView {
@@ -58,7 +61,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                respawn_left: 0,
+                respawn_left: Ticks::ZERO,
                 creep_score: Some(dotaoss_proto::CreepScore {
                     last_hits: 0,
                     denies: 0,
@@ -74,12 +77,13 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 courier_respawn_left: None,
                 reliable_gold: None,
                 abandoned: false,
-                death_cost: None,
                 death_time: None,
+                neutral_offer: None,
             }],
             ..Default::default()
         },
-    })
+        events: Vec::new(),
+    }))
 }
 
 /// The records framed as they are, with no header in front.

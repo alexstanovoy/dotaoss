@@ -290,7 +290,8 @@ fn a_watcher_match() -> (World, Entity, Vec2) {
         })
         .collect();
     let mut world = World::for_match(&cfg, cfg.rng());
-    world.clock_shift.game = world.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN;
+    world.clock_shift.game =
+        dotaoss_proto::Ticks::new(world.schedule().horn + OBJECTIVES_OPEN_AFTER_HORN);
     let at = map_of(MapId(0)).watchers[4];
     let watcher = world
         .entities
@@ -468,7 +469,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
         })
         .collect();
     let mut world = World::for_match(&cfg, cfg.rng());
-    world.clock_shift.game = world.schedule().horn;
+    world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().horn);
     let middle = Vec2::from_ints(9200, 9200);
     let commands: Vec<Command> = world
         .seats
@@ -831,8 +832,18 @@ fn the_client_pictures_the_servers_sight_cell_for_cell() {
             ..SessionOptions::default()
         },
     );
+    let dire_view = world.view(Team::Dire);
     session
-        .ingest_snapshot(world.view(Team::Dire), &mut ())
+        .ingest_tick(
+            dotaoss_proto::SideRecord::new(
+                dire_view.tick,
+                Team::Dire,
+                dire_view,
+                Vec::new(),
+                Vec::new(),
+            ),
+            &mut (),
+        )
         .expect("a snapshot");
     let view = session.current().expect("a snapshot came");
     let ground = SightGround::lay(session.statics(), Some(view)).expect("the sight grid");
@@ -987,8 +998,18 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
                     ..SessionOptions::default()
                 },
             );
+            let view1 = world.view(Team::Radiant);
             session
-                .ingest_snapshot(world.view(Team::Radiant), &mut ())
+                .ingest_tick(
+                    dotaoss_proto::SideRecord::new(
+                        view1.tick,
+                        Team::Radiant,
+                        view1,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    &mut (),
+                )
                 .expect("server snapshot");
             let view = session.current().expect("snapshot");
             let ground = SightGround::lay(session.statics(), Some(view)).expect("client sight");
@@ -1005,8 +1026,18 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
             world.transform.get_mut(hero).expect("hero").pos = at;
             world.step();
             assert!(world.can_see_point(Team::Radiant, at));
+            let view2 = world.view(Team::Radiant);
             session
-                .ingest_snapshot(world.view(Team::Radiant), &mut ())
+                .ingest_tick(
+                    dotaoss_proto::SideRecord::new(
+                        view2.tick,
+                        Team::Radiant,
+                        view2,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    &mut (),
+                )
                 .expect("next snapshot");
             let view = session.current().expect("snapshot");
             assert!(ground.sees(view, Team::Radiant, at));

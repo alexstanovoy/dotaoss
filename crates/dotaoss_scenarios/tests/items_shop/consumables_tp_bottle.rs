@@ -181,12 +181,12 @@ fn shared_tango_expiry_non_stacking_and_ally_salve_vs_clarity_rates() {
         .use_item_on(ItemId::TANGO, ally);
     s.wait_for_item(ally, ItemId::TANGO_SHARED, 2.s());
     assert!(
-        s.view(ally)
+        !s.view(ally)
             .try_item(ItemId::TANGO_SHARED)
             .unwrap()
             .expires_in
             .unwrap()
-            > 0
+            .is_zero()
     );
     s.hero(hero).use_item_on(ItemId::TANGO, ally);
     s.wait_until(2.s(), "ally receives second shared Tango", |s| {

@@ -27,7 +27,7 @@ pub fn carried_of(unit: &UnitView) -> Carried {
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|item| item.mute_left == 0)
+            .filter(|item| item.mute_left.is_zero())
             .map(|item| CarriedItem {
                 id: item.id,
                 level: item.level,
@@ -47,7 +47,7 @@ fn working_items(unit: &UnitView) -> impl Iterator<Item = (usize, dotaoss_proto:
         .take(rules::INVENTORY_SLOTS)
         .enumerate()
         .filter_map(|(at, item)| {
-            item.filter(|item| item.mute_left == 0)
+            item.filter(|item| item.mute_left.is_zero())
                 .map(|item| (at, item.id))
         })
 }

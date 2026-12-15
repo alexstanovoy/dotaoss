@@ -154,7 +154,7 @@ pub fn drive<T: Transport>(
             .filter_map(|session| session.current().map(|view| view.tick))
             .max()
             .ok_or_else(|| io::Error::other("missing bot snapshot"))?;
-        result.last_tick = Some(tick);
+        result.last_tick = Some(tick.index());
         commands.clear();
         if last.is_none_or(|last| tick > last) {
             last = Some(tick);
@@ -309,8 +309,10 @@ mod recording_tests {
 
     #[test]
     fn drive_survives_locally_refused_order_and_plays_to_completion() {
-        use dotaoss_client::test_fixtures::{test_match_info, unit_row, view_at};
-        use dotaoss_proto::{ItemSlot, MatchStats, PlayerId, SlotId, Team, TickMode, UnitKind};
+        use dotaoss_client::test_fixtures::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{
+            ItemSlot, MatchStats, PlayerId, SlotId, Team, TickMode, Ticks, UnitKind,
+        };
         use std::collections::VecDeque;
 
         struct Scripted {
@@ -335,15 +337,11 @@ mod recording_tests {
         let transport = Scripted {
             inbound: VecDeque::from([
                 ServerMsg::MatchStart { info },
-                ServerMsg::Snapshot { view },
-                ServerMsg::Events {
-                    tick: 1,
-                    events: Vec::new(),
-                },
+                ServerMsg::Tick(side_record(view)),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
-                        duration: 1,
+                        duration: Ticks::new(1),
                         leaves: Vec::new(),
                         slots: Vec::new(),
                     },

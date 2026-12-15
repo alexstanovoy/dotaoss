@@ -19,10 +19,12 @@ use crate::visibility::{
     mischief_disguise, mischief_revealed_to, project_ground_zone, redact_item_used, redact_jump,
     team_knows_prognosticate, teleport_visible_to,
 };
+#[cfg(test)]
+use dotaoss_proto::ServerMsg;
 use dotaoss_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
-    LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, ServerMsg, SideFacts, SlotId,
-    Speaker, Team, TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    LotusTier, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId, Speaker, Team,
+    TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -51,8 +53,8 @@ impl LastRawSnapshot {
         };
         Self {
             tick: raw.tick(),
-            game_tick: Tick::new(raw.game_tick()),
-            clock_shift: Ticks::new(raw.clock.map_or(0, |shift| shift.game)),
+            game_tick: raw.game_tick(),
+            clock_shift: raw.clock.map_or(Ticks::ZERO, |shift| shift.game),
             all_vision: raw.cheats.is_some_and(|c| c.all_vision),
             players: raw
                 .players
@@ -318,7 +320,7 @@ pub(super) struct RawUnitMeta {
 
 /// Optional stateful memory carried across ticks by [`super::SideProjector`].
 pub(super) struct StatefulMemory<'a> {
-    pub(super) enemy_sightings: &'a mut BTreeMap<SlotId, (u8, u32)>,
+    pub(super) enemy_sightings: &'a mut BTreeMap<SlotId, (u8, Tick)>,
     pub(super) known_felled: &'a mut BTreeSet<u32>,
     pub(super) known_planted: &'a mut Vec<Vec2>,
     pub(super) known_planted_set: &'a mut BTreeSet<(i32, i32)>,
@@ -557,13 +559,12 @@ fn tell_enemy_bars(units: &mut [UnitView], team: Team, enemy_bars: &[(EntityId, 
 /// other.
 fn ability_in_bar(id: AbilityId) -> AbilityView {
     AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id,
         level: None,
         max_level: crate::ability_def(id).map_or(0, |def| def.max_level),
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: None,
         range: None,
         aim: Aim::Own,
@@ -571,8 +572,7 @@ fn ability_in_bar(id: AbilityId) -> AbilityView {
         on: false,
         learnable: None,
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: crate::ability_def(id).and_then(|def| def.courier_role),
+        charge_restore_left: Ticks::ZERO,
     }
 }
 
@@ -642,6 +642,9 @@ pub(super) fn project_view_inner_into(
     out.talents.clone_from(&src.talents);
     out.teleports.clone_from(&src.teleports);
     out.glyphs.clone_from(&src.glyphs);
+    out.scans.clear();
+    out.scans
+        .extend(src.scans.iter().filter(|s| s.team == team).cloned());
     out.clock = src.clock;
     out.runes.clear();
     out.runes.extend(
@@ -860,12 +863,11 @@ pub(super) fn project_view_inner_into(
                 });
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
-                it.cooldown_left = 0;
-                it.mute_left = 0;
+                it.cooldown_left = Ticks::ZERO;
+                it.mute_left = Ticks::ZERO;
                 it.selling = None;
                 it.locked = None;
                 it.disassembly = None;
-                it.alternate_action = None;
                 it.sell_price = None;
                 it.aim = crate::item_def(it.id).and_then(|def| def.aim);
                 if let Some(rune) = &mut it.rune {
@@ -963,7 +965,7 @@ pub(super) fn project_view_inner_into(
             && entry.swing.is_none()
             && !entry.aggressive
             && !entry.chasing
-            && entry.draw_wait.is_none_or(|w| w == 0)
+            && entry.draw_wait.is_none_or(|w| w == Ticks::ZERO)
             && !entry.returning;
         !quiet
     });
@@ -1041,18 +1043,18 @@ pub(super) fn project_view_inner_into(
         }
     }
     let schedule = oracle.schedule();
-    let clock = src.game_tick();
-    let shift = src.clock.map_or(0, |shift| shift.game);
+    let clock = src.game_tick().index();
+    let shift = src.clock.map_or(Ticks::ZERO, |shift| shift.game);
     let before = state.as_ref().and_then(|mem| mem.prev_clock).map_or_else(
         || {
-            if shift == 0 {
+            if shift == Ticks::ZERO {
                 0
             } else {
                 clock.saturating_sub(1)
             }
         },
         |(previous, old_shift)| {
-            if old_shift == Ticks::new(shift) {
+            if old_shift == shift {
                 previous.index()
             } else {
                 clock.saturating_sub(1)
@@ -1070,8 +1072,9 @@ pub(super) fn project_view_inner_into(
             pool.lotuses = schedule.map_or(held, |schedule| {
                 infer_lotuses(held, tier, before, clock, schedule)
             });
-            pool.next_in =
-                schedule.and_then(|schedule| lotus_next_growth(pool.lotuses, clock, schedule));
+            pool.next_in = schedule
+                .and_then(|schedule| lotus_next_growth(pool.lotuses, clock, schedule))
+                .map(Ticks::new);
         }
         if let Some(mem) = state.as_mut() {
             mem.known_pools.insert(pool.id, *pool);
@@ -1111,7 +1114,6 @@ pub(super) fn project_view_inner_into(
             pl.creep_score = None;
             pl.gold = None;
             pl.reliable_gold = None;
-            pl.death_cost = None;
             pl.death_time = None;
             pl.backpack = None;
             pl.buyback = None;
@@ -1122,6 +1124,7 @@ pub(super) fn project_view_inner_into(
             pl.current_net_worth = None;
             pl.courier_bag = None;
             pl.courier_respawn_left = None;
+            pl.neutral_offer = None;
         }
     }
 
@@ -1281,10 +1284,7 @@ pub(super) fn sort_level_up_runs(events: &mut [EventKind], runs: &[core::ops::Ra
         if let Some(slice) = events.get_mut(run.clone()) {
             slice.sort_unstable_by_key(|ev| match *ev {
                 EventKind::LevelUp { unit, .. } => unit,
-                _ => EntityId {
-                    idx: u32::MAX,
-                    generation: u32::MAX,
-                },
+                _ => EntityId::new(u32::MAX, u32::MAX),
             });
         }
     }
@@ -1300,9 +1300,7 @@ pub(super) fn project_events_inner(
         let mut ev = ev.clone();
         let mut extra_level_ups: Option<(u8, &[EntityId])> = None;
         let keep = match &mut ev {
-            EventKind::Scan { team, .. } => *team == ctx.team,
             EventKind::ItemBought { slot, .. } => ctx.team_slots.contains(slot),
-            EventKind::NeutralCrafting(view) => ctx.team_slots.contains(&view.slot),
             EventKind::Died {
                 unit,
                 killer,
@@ -1646,6 +1644,7 @@ pub(super) fn project_events_inner(
 /// fogged casts/damage/heals/trees/runes,
 /// fogged non-hero `Died`, fogged `Teleported`/`GateWarped`/`LotusPlucked`, opposing `Scan`,
 /// and opposing `Died::awards`) never leak across teams.
+#[cfg(test)]
 #[must_use]
 pub(super) fn project_events_for_team(
     events: &[EventKind],
@@ -1656,6 +1655,7 @@ pub(super) fn project_events_for_team(
 }
 
 /// Like [`project_events_for_team`], using geometric [`SightGround`] visibility when available.
+#[cfg(test)]
 #[must_use]
 pub(super) fn project_events_for_team_with_sight(
     events: &[EventKind],
@@ -1716,11 +1716,36 @@ pub(super) fn project_events_for_team_with_sight(
     out
 }
 
+/// Projects an event batch without an accompanying [`WorldView`], keeping only strictly
+/// public match-wide announcements with unverified killer handles cleared.
+#[must_use]
+pub(super) fn project_events_without_view(events: &[EventKind]) -> Vec<EventKind> {
+    events
+        .iter()
+        .filter_map(|ev| match ev {
+            EventKind::BossFell {
+                objective, team, ..
+            } => Some(EventKind::BossFell {
+                objective: *objective,
+                team: *team,
+                killer: None,
+            }),
+            EventKind::StructureDestroyed { .. }
+            | EventKind::BossRoared { .. }
+            | EventKind::MegaCreeps { .. }
+            | EventKind::BoughtBack { .. }
+            | EventKind::RetiredItemState { .. } => Some(ev.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Projects a [`ServerMsg`] of a fogless spectator stream into a single-team perspective, using
-/// the current tick's [`WorldView`] for event, order and chat visibility, or failing closed on view-dependent
-/// events and orders without one. Returns `None` for chat outside the team's audience or requiring a viewer-local
-/// entity handle, and for a snapshot: a team's snapshot is made by [`super::SideProjector`], which
-/// has the side facts of its tick.
+/// the current tick's [`WorldView`] for order and chat visibility, or failing closed on view-dependent
+/// orders without one. Returns `None` for chat outside the team's audience or requiring a viewer-local
+/// entity handle, and for tick/spectate frames: a team's record is made by [`super::SideProjector`],
+/// which has the side facts of its tick.
+#[cfg(test)]
 #[must_use]
 pub(super) fn project_msg_for_team_with_view(
     msg: &ServerMsg,
@@ -1728,32 +1753,9 @@ pub(super) fn project_msg_for_team_with_view(
     team: Team,
 ) -> Option<ServerMsg> {
     Some(match msg {
-        ServerMsg::Snapshot { .. } | ServerMsg::WorkshopCastability(_) => return None,
-        ServerMsg::Events { tick, events } => ServerMsg::Events {
-            tick: *tick,
-            events: match view {
-                Some(v) => project_events_for_team(events, v, team),
-                None => events
-                    .iter()
-                    .filter_map(|ev| match ev {
-                        EventKind::Scan { team: t, .. } if *t == team => Some(ev.clone()),
-                        EventKind::BossFell {
-                            objective, team, ..
-                        } => Some(EventKind::BossFell {
-                            objective: *objective,
-                            team: *team,
-                            killer: None,
-                        }),
-                        EventKind::StructureDestroyed { .. }
-                        | EventKind::BossRoared { .. }
-                        | EventKind::MegaCreeps { .. }
-                        | EventKind::BoughtBack { .. }
-                        | EventKind::RetiredItemState { .. } => Some(ev.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-            },
-        },
+        ServerMsg::Tick(_) | ServerMsg::Spectate(_) | ServerMsg::WorkshopCastability(_) => {
+            return None;
+        }
         ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
             tick: *tick,
             orders: match view {

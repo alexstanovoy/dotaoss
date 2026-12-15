@@ -100,7 +100,7 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
             .east(400)
             .items(["item_ward_observer", "item_gem"]),
     ])
-    .rule(|r| r.pregame_ticks = 0)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
     .seed(1)
     .build();
     let mask = item("item_possessed_mask");
@@ -396,7 +396,7 @@ fn artifact04_polliwog_charm_rejects_tower_ward_and_enemy_and_does_not_mend_them
             .item("item_ward_observer"),
         Seat::dire(HeroId::SHADOW_FIEND).east(250),
     ])
-    .rule(|r| r.pregame_ticks = 0)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
     .seed(1)
     .build();
     s.hero(rad)

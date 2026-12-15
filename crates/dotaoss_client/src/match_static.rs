@@ -5,7 +5,7 @@ use std::sync::Arc;
 use dotaoss_core::{Catalogue, CellGrid, rules};
 use dotaoss_proto::{
     Fixed, ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, ShopEntry,
-    ShopZoneView, SlotId, Team, TickMode, Vec2, WorldView,
+    ShopZoneView, SlotId, Team, TickMode, Ticks, Vec2, WorldView,
 };
 
 use dotaoss_core::match_info::{MatchGeometry, MatchInfoError};
@@ -61,12 +61,12 @@ impl RawExtent {
 }
 
 /// The largest raw coordinate on a map of `cells` terrain cells a side.
+/// Matches [`dotaoss_core::clamp_to_map`] and [`dotaoss_core::CellGrid::cell_of`].
 #[inline]
 pub fn map_maximum_raw(cells: u32) -> i64 {
     i64::from(cells)
         .saturating_mul(i64::from(rules::GRID_CELL_SIZE))
         .saturating_mul(i64::from(Fixed::ONE.raw))
-        .saturating_sub(1)
         .min(i64::from(i32::MAX))
 }
 
@@ -77,7 +77,7 @@ pub struct MatchMetadata {
     /// Simulation ticks per second.
     pub tick_rate: u16,
     /// Ticks before game time zero.
-    pub pregame_ticks: u32,
+    pub pregame_ticks: Ticks,
     /// Number of terrain cells on each map axis.
     pub terrain_cells: u32,
     pub mode: TickMode,

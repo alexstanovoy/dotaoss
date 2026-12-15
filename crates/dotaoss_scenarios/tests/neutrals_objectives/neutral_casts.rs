@@ -1445,20 +1445,19 @@ fn capturing_wildkin_with_active_tornado_awards_camp_madstone_and_timed_expiry_c
     .at_game_time(0)
     .build();
     let (wildkin, pos) = s.spawn_isolated_camp_neutral(ench, NeutralKind::Wildkin);
-    let ench_slot = s.player(ench).slot;
-    let ev = s.measure(ench, |s| {
-        s.hero(ench).at(toward_center(pos, 180)).stop();
-        s.hero(ench)
-            .cast_on(AbilityId::ENCHANT, wildkin)
-            .until_cast();
-        s.wait_until(2.s(), "Wildkin enchanted", |s| {
-            s.unit_view(wildkin).team == Team::Radiant
-        });
+    s.hero(ench).at(toward_center(pos, 180)).stop();
+    s.hero(ench)
+        .cast_on(AbilityId::ENCHANT, wildkin)
+        .until_cast();
+    s.wait_until(2.s(), "Wildkin enchanted", |s| {
+        s.unit_view(wildkin).team == Team::Radiant
     });
-    assert!(ev.all().any(|e| matches!(
-        e.kind,
-        EventKind::NeutralCrafting(ref view) if view.slot == ench_slot && view.madstone > 0
-    )));
+    assert!(
+        s.player(ench)
+            .neutral_offer
+            .as_ref()
+            .is_some_and(|view| view.madstone > 0)
+    );
 }
 
 #[test]

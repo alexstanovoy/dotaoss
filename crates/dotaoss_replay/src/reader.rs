@@ -8,7 +8,7 @@ use std::path::Path;
 
 use dotaoss_proto::{
     LEN_PREFIX, MAX_PAYLOAD_LEN, PREAMBLE_LEN, ReplayCamera, ReplayRecord, ServerMsg, SideFacts,
-    SlotId, build_id_short_hex, decode_payload, limits::MAX_SEATS,
+    SlotId, Tick, build_id_short_hex, decode_payload, limits::MAX_SEATS,
 };
 
 mod file;
@@ -68,7 +68,7 @@ pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u
         if frame > 0 {
             reader.seek(SeekFrom::Start(offset))?;
             match first_record(&mut *reader)? {
-                ReplayRecord::Keyframe { tick, .. } => keyframes.push((tick, offset)),
+                ReplayRecord::Keyframe { tick, .. } => keyframes.push((tick.index(), offset)),
                 _ => break,
             }
         }
@@ -390,19 +390,16 @@ impl ReplayPlayer {
                 | ReplayRecord::Leave { tick, .. }
                 | ReplayRecord::Camera { tick, .. }
                 | ReplayRecord::SideFacts(SideFacts { tick, .. })
-                | ReplayRecord::Msg(
-                    ServerMsg::Events { tick, .. }
-                    | ServerMsg::PauseChanged { tick, .. }
-                    | ServerMsg::Orders { tick, .. },
-                ) => Some(*tick),
-                ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => Some(view.tick),
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
+                | ReplayRecord::Msg(ServerMsg::Orders { tick, .. }) => Some(tick.index()),
+                ReplayRecord::Msg(ServerMsg::Tick(rec)) => Some(rec.tick.index()),
+                ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(rec.tick.index()),
+                ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => Some(view.tick.index()),
                 ReplayRecord::Msg(ServerMsg::MatchOver { stats, .. })
                 | ReplayRecord::Msg(ServerMsg::MatchAborted {
                     stats: Some(stats), ..
-                }) => Some(stats.duration),
+                }) => Some(stats.duration.count()),
                 ReplayRecord::Heard(heard) | ReplayRecord::Msg(ServerMsg::Heard(heard)) => {
-                    heard.tick
+                    heard.tick.map(Tick::index)
                 }
                 _ => None,
             };
@@ -422,7 +419,11 @@ impl ReplayPlayer {
                     let Some(camera) = self.cameras.get_mut(usize::from(slot.0)) else {
                         self.error = Some(io::Error::new(
                             io::ErrorKind::InvalidData,
-                            format!("replay camera at tick {tick} names invalid seat {}", slot.0),
+                            format!(
+                                "replay camera at tick {} names invalid seat {}",
+                                tick.index(),
+                                slot.0
+                            ),
                         ));
                         return due;
                     };
@@ -434,7 +435,7 @@ impl ReplayPlayer {
                 | ReplayRecord::SeatName { .. }
                 | ReplayRecord::Keyframe { .. } => continue,
             };
-            if !self.started && matches!(message, ServerMsg::Snapshot { .. }) {
+            if !self.started && matches!(message, ServerMsg::Spectate(_) | ServerMsg::Tick(_)) {
                 self.started = true;
             }
             due.push(ReplayRecord::Msg(message));

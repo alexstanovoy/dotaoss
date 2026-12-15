@@ -312,7 +312,8 @@ impl World {
                 id: wire_id(entity),
                 tier: pool.tier,
                 lotuses,
-                next_in: lotus_next_growth(lotuses, clock, self.schedule()),
+                next_in: lotus_next_growth(lotuses, clock, self.schedule())
+                    .map(dotaoss_proto::Ticks::new),
             })
         }));
         pools.sort_unstable_by_key(|pool: &dotaoss_proto::PoolView| pool.id);

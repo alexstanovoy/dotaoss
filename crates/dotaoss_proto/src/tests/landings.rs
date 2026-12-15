@@ -2,7 +2,7 @@
 use crate::*;
 
 fn id(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 fn landing(missile: Option<EntityId>) -> EventKind {
@@ -33,7 +33,7 @@ fn a_landing_roundtrips_its_optional_missile_identity() {
 #[test]
 fn a_landings_caster_and_missile_are_both_translated() {
     let mut event = landing(Some(id(9)));
-    event.visit_ids(&mut |id| id.idx += 100);
+    event.visit_ids(&mut |id| *id = EntityId::new(id.index() + 100, id.generation()));
     let mut expected = landing(Some(id(109)));
     if let EventKind::Landed { caster, .. } = &mut expected {
         *caster = Some(id(107));

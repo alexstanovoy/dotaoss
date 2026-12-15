@@ -83,7 +83,7 @@ fn static_remnant_marker_is_not_a_combat_unit() {
         replay
             .snapshots
             .iter()
-            .all(|view| view.units.iter().all(|unit| unit.id.idx != 30))
+            .all(|view| view.units.iter().all(|unit| unit.id.index() != 30))
     );
 }
 
@@ -221,7 +221,7 @@ fn chens_default_zealot_is_a_melee_creep_with_its_radiant_model() {
         .iter()
         .find(|player| player.hero == HeroId::CHEN)
         .unwrap();
-    let zealot = view.units.iter().find(|unit| unit.id.idx == 30).unwrap();
+    let zealot = view.units.iter().find(|unit| unit.id.index() == 30).unwrap();
     assert_eq!(zealot.owner, Some(chen.slot));
     assert_eq!(zealot.kind, UnitKind::CreepMelee);
     assert_eq!(zealot.creep_tier, Some(CreepTier::Normal));
@@ -248,7 +248,7 @@ fn dooms_shard_golem_keeps_its_neutral_kind_and_doom_model() {
         .iter()
         .find(|player| player.hero == HeroId::DOOM_BRINGER)
         .unwrap();
-    let shard = view.units.iter().find(|unit| unit.id.idx == 30).unwrap();
+    let shard = view.units.iter().find(|unit| unit.id.index() == 30).unwrap();
     assert_eq!(shard.owner, Some(doom.slot));
     assert_eq!(shard.kind, UnitKind::CreepNeutral);
     assert_eq!(

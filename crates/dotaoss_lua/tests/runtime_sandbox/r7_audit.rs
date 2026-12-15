@@ -57,10 +57,10 @@ fn r7_roshan_kill_time_after_kill_uses_game_time_not_dota_time() {
 
     let mut post_session = sessions[0].clone();
     support::advance(&mut post_session, |view| {
-        view.tick = 3000;
+        view.tick = dotaoss_proto::Tick::new(3000);
         if let Some(lair) = view.lairs.first_mut() {
             lair.falls = 1;
-            lair.fell_at = Some(3000);
+            lair.fell_at = Some(dotaoss_proto::Tick::new(3000));
         }
     });
     let mut lua = workshop_team(
@@ -807,7 +807,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 1000,
+                ticks: dotaoss_proto::Ticks::new(1000),
             },
         }),
     ]
@@ -821,7 +821,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
             .current()
             .expect("view")
             .player(SlotId(1))
-            .is_some_and(|p| p.respawn_left > 0)
+            .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
         }
@@ -831,7 +831,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
             .current()
             .expect("view")
             .player(SlotId(1))
-            .is_some_and(|p| p.respawn_left > 0),
+            .is_some_and(|p| !p.respawn_left.is_zero()),
         "allied Sven must be dead before checking dead-ally modifier queries"
     );
 

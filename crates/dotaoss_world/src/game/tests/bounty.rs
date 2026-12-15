@@ -76,10 +76,7 @@ fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
     let event = Event::Fact {
         kind: EventKind::Died {
             credited_hero: None,
-            unit: EntityId {
-                idx: 9,
-                generation: 1,
-            },
+            unit: EntityId::new(9, 1),
             killer: None,
             denied: false,
             gold: 0,
@@ -112,10 +109,7 @@ fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
     let only_radiant = Event::Fact {
         kind: EventKind::Died {
             credited_hero: None,
-            unit: EntityId {
-                idx: 9,
-                generation: 1,
-            },
+            unit: EntityId::new(9, 1),
             killer: None,
             denied: false,
             gold: 0,

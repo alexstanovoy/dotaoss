@@ -1,4 +1,7 @@
-use dotaoss_proto::{HeroId, MapId, MatchInfo, Pick, ServerMsg, SlotId, Team, TickMode, Vec2};
+use dotaoss_proto::{
+    FullRecord, HeroId, MapId, MatchInfo, Pick, ServerMsg, SideRecord, SlotId, Team, Tick,
+    TickMode, Ticks, Vec2,
+};
 
 use super::Seat;
 use crate::session::{IngestError, Ingested, SessionError, SessionOptions};
@@ -183,6 +186,7 @@ fn team_pick(index: u8) -> Pick {
 }
 
 fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> dotaoss_proto::WorldView {
+    let tick = Tick::new(tick);
     let players = statics
         .roster()
         .iter()
@@ -201,7 +205,7 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> dotaoss_pro
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                respawn_left: 1,
+                respawn_left: Ticks::new(1),
                 creep_score: None,
                 seen_at: friendly.then_some(tick),
                 backpack: None,
@@ -214,8 +218,8 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> dotaoss_pro
                 courier_respawn_left: None,
                 reliable_gold: None,
                 abandoned: false,
-                death_cost: None,
                 death_time: None,
+                neutral_offer: None,
             }
         })
         .collect();
@@ -225,6 +229,11 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> dotaoss_pro
         players,
         ..Default::default()
     }
+}
+
+fn team_record(statics: &crate::MatchStatic, team: Team, tick: u32) -> SideRecord {
+    let view = team_view(statics, team, tick);
+    SideRecord::new(view.tick, team, view, Vec::new(), Vec::new())
 }
 
 #[test]
@@ -248,12 +257,9 @@ fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
     let mut history = Vec::new();
     for tick in 1..=8 {
         for team in [Team::Radiant, Team::Dire] {
-            let view = Arc::new(team_view(&statics, team, tick));
-            let shared = SharedTeamView::new(&statics, view.clone()).unwrap();
-            let bytes = encode_frame_to_vec(&ServerMsg::Snapshot {
-                view: (*view).clone(),
-            })
-            .unwrap();
+            let record = Arc::new(team_record(&statics, team, tick));
+            let shared = SharedTeamView::new(&statics, record.clone()).unwrap();
+            let bytes = encode_frame_to_vec(&ServerMsg::Tick((*record).clone())).unwrap();
             for (local, wire) in local
                 .iter_mut()
                 .zip(&mut wire)
@@ -264,16 +270,8 @@ fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
                     wire.ingest(decode_payload(&bytes[LEN_PREFIX..]).unwrap(), &mut ())
                         .unwrap(),
                 );
-                let end = ServerMsg::Events {
-                    tick,
-                    events: vec![],
-                };
-                assert_eq!(
-                    local.ingest(end.clone(), &mut ()),
-                    wire.ingest(end, &mut ())
-                );
                 assert_eq!(local, wire);
-                assert!(core::ptr::eq(local.current().unwrap(), view.as_ref()));
+                assert!(Arc::ptr_eq(local.current_arc().unwrap(), &record));
             }
             let other = local.iter_mut().find(|seat| seat.team() != team).unwrap();
             assert_eq!(
@@ -281,13 +279,13 @@ fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
                 Err(SessionError::WrongViewer(Some(team), other.team())),
             );
             drop(shared);
-            assert_eq!(Arc::strong_count(&view), 6);
-            history.push((tick, Arc::downgrade(&view)));
+            assert_eq!(Arc::strong_count(&record), 6);
+            history.push((tick, Arc::downgrade(&record)));
         }
         assert!(
             history
                 .iter()
-                .all(|(at, view)| view.strong_count() == if *at + 1 < tick { 0 } else { 5 })
+                .all(|(at, rec)| rec.strong_count() == if *at + 1 < tick { 0 } else { 5 })
         );
     }
 }
@@ -297,10 +295,10 @@ fn a_shared_team_view_rejects_enemy_private_fields_before_fanout() {
     let mut match_info = info(Vec::new());
     match_info.picks = (0..10).map(team_pick).collect();
     let statics = crate::MatchStatic::new(&match_info).unwrap();
-    let mut view = team_view(&statics, Team::Radiant, 1);
-    view.players[5].gold = Some(700);
+    let mut record = team_record(&statics, Team::Radiant, 1);
+    record.view.players[5].gold = Some(700);
     assert_eq!(
-        crate::SharedTeamView::new(&statics, view.into()).unwrap_err(),
+        crate::SharedTeamView::new(&statics, record.into()).unwrap_err(),
         SessionError::Stream("a side's view tells what the other side keeps to itself"),
     );
 }
@@ -312,7 +310,8 @@ fn a_shared_team_view_is_bound_to_the_match_descriptor_instance() {
     let match_info = info(Vec::new());
     let statics = MatchStatic::new(&match_info).unwrap();
     let other = MatchStatic::new(&match_info).unwrap();
-    let shared = SharedTeamView::new(&other, team_view(&other, Team::Radiant, 1).into()).unwrap();
+    let shared =
+        SharedTeamView::new(&other, team_record(&other, Team::Radiant, 1).into()).unwrap();
     let mut seat =
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     assert_eq!(
@@ -326,10 +325,10 @@ fn a_snapshot_without_a_viewer_cannot_be_shared_as_a_team_view() {
     use crate::{MatchStatic, SharedTeamView};
 
     let statics = MatchStatic::new(&info(Vec::new())).unwrap();
-    let mut view = team_view(&statics, Team::Radiant, 1);
-    view.viewer = None;
+    let mut record = team_record(&statics, Team::Radiant, 1);
+    record.view.viewer = None;
     assert_eq!(
-        SharedTeamView::new(&statics, view.into()).unwrap_err(),
+        SharedTeamView::new(&statics, record.into()).unwrap_err(),
         SessionError::Stream("a shared view requires a playable team"),
     );
 }
@@ -340,7 +339,7 @@ fn a_spectator_cannot_ingest_a_shared_team_view() {
 
     let statics = MatchStatic::new(&info(Vec::new())).unwrap();
     let shared =
-        SharedTeamView::new(&statics, team_view(&statics, Team::Radiant, 1).into()).unwrap();
+        SharedTeamView::new(&statics, team_record(&statics, Team::Radiant, 1).into()).unwrap();
     let mut spectator = ClientSession::spectator(statics, SessionOptions::default());
     assert_eq!(
         spectator.ingest_shared_team_view(&shared).unwrap_err(),
@@ -424,21 +423,21 @@ fn pre_match_start_match_aborted_rejects_invalid_stats() {
     };
     for stats in [
         MatchStats {
-            duration: 0,
+            duration: Ticks::ZERO,
             slots: vec![stat(SlotId(255))],
             leaves: Vec::new(),
         },
         MatchStats {
-            duration: 0,
+            duration: Ticks::ZERO,
             slots: vec![stat(SlotId(1)), stat(SlotId(0))],
             leaves: Vec::new(),
         },
         MatchStats {
-            duration: 0,
+            duration: Ticks::ZERO,
             slots: Vec::new(),
             leaves: vec![MatchLeave {
                 slot: SlotId(255),
-                tick: 0,
+                tick: Tick::ZERO,
             }],
         },
     ] {
@@ -470,12 +469,12 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
         let statics = seat.session.as_ref().expect("a session").statics();
         let mut view = team_view(statics, Team::Radiant, 1);
         view.viewer = None;
-        ServerMsg::Snapshot { view }
+        ServerMsg::Spectate(FullRecord::new(view.tick, view, Vec::new()))
     };
     let mut healthy = started();
     let accepted = healthy.ingest(snapshot(&healthy), &mut ());
     assert!(
-        matches!(accepted, Ok(Ingested::Snapshot { .. })),
+        matches!(accepted, Ok(Ingested::Tick { .. })),
         "{accepted:?}"
     );
     let mut broken = started();

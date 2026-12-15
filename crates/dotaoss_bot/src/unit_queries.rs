@@ -132,7 +132,7 @@ mod tests {
             enemies,
         )
         .into_iter()
-        .map(|id| id.idx)
+        .map(|id| id.index())
         .collect()
     }
 

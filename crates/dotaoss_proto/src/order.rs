@@ -5,7 +5,7 @@
 //! [`ClientMsg::Order::queue`](crate::ClientMsg::Order) and the
 //! [`contract`](crate::contract).
 
-use crate::{AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, RuneKind, TalentSlot, Vec2};
+use crate::{AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, RuneKind, TalentSlot, Ticks, Vec2};
 use serde::{Deserialize, Serialize};
 
 /// Where an order is aimed.
@@ -32,8 +32,9 @@ pub enum Target {
 pub const MAX_MODIFIER_TICKS: u32 = 1_000_000;
 
 /// Whether a tick count is one an applied modifier may run for.
-pub const fn modifier_ticks_bounded(ticks: u32) -> bool {
-    ticks >= 1 && ticks <= MAX_MODIFIER_TICKS
+pub const fn modifier_ticks_bounded(ticks: Ticks) -> bool {
+    let count = ticks.count();
+    count >= 1 && count <= MAX_MODIFIER_TICKS
 }
 
 /// A scale at nominal, in basis points.
@@ -173,7 +174,7 @@ pub enum Cheat {
         /// [`RejectReason::BadCheat`](crate::RejectReason::BadCheat).
         spec: ModifierSpec,
         /// Ticks it runs, `1..=MAX_MODIFIER_TICKS`.
-        ticks: u32,
+        ticks: Ticks,
     },
     /// Takes the stat change this cheat put on one unit away.
     ClearModifiers {
@@ -289,7 +290,7 @@ pub enum Cheat {
     },
     /// A simulator extension: applies the existing spell-immunity predicate for a bounded
     /// duration, through a timed modifier. Nothing aimed means the addressed unit.
-    SpellImmunity { target: Target, ticks: u32 },
+    SpellImmunity { target: Target, ticks: Ticks },
     /// The hero the order is for, which a cheat created, leaves the match with its seat and
     /// everything its seat drives (Dota's Hero Demo's Remove). Shared demo units are removed
     /// directly, without a seat. Refused with
@@ -304,12 +305,12 @@ pub enum Cheat {
     /// A simulator extension: stuns a living unit for a bounded number of ticks,
     /// regardless of its immunities and status resistance.
     /// Nothing aimed means the addressed unit.
-    Stun { target: Target, ticks: u32 },
+    Stun { target: Target, ticks: Ticks },
     /// A simulator extension: bounded control through the ordinary modifier machinery.
     Control {
         target: Target,
         control: crate::ControlKind,
-        ticks: u32,
+        ticks: Ticks,
     },
     /// A simulator extension: experience put into the hero the order is for, as a kill near it
     /// grants it, its levels rising with it. Amount is `1..=MAX_CHEAT_EXPERIENCE`.
@@ -320,7 +321,7 @@ pub enum Cheat {
     Restore {
         health_bp: u16,
         mana_bp: u16,
-        ticks: u32,
+        ticks: Ticks,
     },
     /// A simulator extension: the aimed unit falls at once, felled by the seat's hero through
     /// whatever shields it (a building's protection, invulnerability), as if its last health were

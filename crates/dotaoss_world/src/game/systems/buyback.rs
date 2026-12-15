@@ -76,8 +76,8 @@ impl World {
     pub(crate) fn buyback_view(&self, seat: &Seat) -> BuybackView {
         BuybackView {
             cost: self.buyback_cost_of(seat),
-            ready_at: seat.buyback.ready_at,
-            respawn_penalty: seat.buyback.respawn_penalty,
+            ready_at: dotaoss_proto::Tick::new(seat.buyback.ready_at),
+            respawn_penalty: dotaoss_proto::Ticks::new(seat.buyback.respawn_penalty),
         }
     }
 }

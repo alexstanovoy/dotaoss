@@ -15,7 +15,7 @@
     )
 )]
 
-use dotaoss_proto::{Attribute, ItemId, RejectReason, SlotId};
+use dotaoss_proto::{Attribute, ItemId, RejectReason, SlotId, Ticks};
 
 use crate::{item_def, rules, sold};
 
@@ -802,7 +802,7 @@ pub fn view_effective_upgrades(
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .any(|item| item.id == crate::SHARD_ITEM && item.mute_left == 0),
+            .any(|item| item.id == crate::SHARD_ITEM && item.mute_left == Ticks::ZERO),
         (None, Some(unit)) => crate::admission::carries_shard(unit),
         (None, None) => false,
     };
@@ -873,7 +873,7 @@ pub fn view_purchase_context<'a>(
 ) -> PurchaseContext<'a, dotaoss_proto::ItemView> {
     let [hero, courier] = view_carriers(view, player);
     PurchaseContext {
-        hero: if player.respawn_left > 0 {
+        hero: if player.respawn_left > Ticks::ZERO {
             player.kit.as_ref().map(|kit| PurchaseCarrier {
                 bag: Shelf {
                     slots: &kit.items,
@@ -902,7 +902,7 @@ pub fn view_purchase_context<'a>(
             combines: false,
         },
         universal_shop,
-        respawning: player.respawn_left > 0
+        respawning: player.respawn_left > Ticks::ZERO
             && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
         shard_waits_for_choice: shard_waits_for_choice(hero, player),
     }

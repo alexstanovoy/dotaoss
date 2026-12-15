@@ -22,7 +22,7 @@ fn naga_illusions(s: &TestServer, seat: SeatHandle) -> Vec<UnitHandle> {
         .filter(|u| u.hero == Some(HeroId::NAGA_SIREN) && u.team == seat.team() && u.id != main_id)
         .map(|u| u.id)
         .collect();
-    ids.sort_by_key(|id| id.idx);
+    ids.sort_by_key(|id| id.index());
     ids.into_iter().map(|id| s.unit_handle(seat, id)).collect()
 }
 

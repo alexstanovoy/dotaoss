@@ -70,7 +70,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
     for _ in 0..16 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert!(turn.failures.is_empty());
-        let tick = sessions[0].current().unwrap().tick;
+        let tick = sessions[0].current().unwrap().tick.index();
         orders.push((tick, turn.bots[0].orders.clone()));
         let outgoing = turn.bots[0]
             .orders
@@ -88,7 +88,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
     // The final recorded tick is also a complete input to the offline host.
     let turn = lua.think(&sessions[0]).unwrap();
     orders.push((
-        sessions[0].current().unwrap().tick,
+        sessions[0].current().unwrap().tick.index(),
         turn.bots[0].orders.clone(),
     ));
     (bytes, orders)
@@ -239,7 +239,7 @@ fn measured_native_turn_reports_exhaustion_on_its_exact_tick() {
     config.hero_selection = dotaoss_lua::native::HeroSelection::Fixed;
     let mut host = dotaoss_lua::native::NativeTeam::new(config, bank).unwrap();
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let tick = sessions[0].current().unwrap().tick;
+    let tick = sessions[0].current().unwrap().tick.index();
     let turn = host.think(&sessions[0]).unwrap();
     assert_eq!(turn.failures.len(), 1);
     let stats = host.statistics().unwrap();
@@ -259,8 +259,8 @@ fn fogless_recording_is_rejected_instead_of_granting_hidden_state() {
     let (_, opening) = support::opening(&[Team::Radiant, Team::Dire]);
     let mut bytes = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for mut message in opening[0].clone() {
-        if let dotaoss_proto::ServerMsg::Snapshot { view } = &mut message {
-            view.viewer = None;
+        if let dotaoss_proto::ServerMsg::Tick(rec) = &mut message {
+            rec.view.viewer = None;
         }
         frame(&mut bytes, ReplayRecord::Msg(message));
     }
@@ -352,7 +352,10 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     for _ in 0..4 {
         let turn = host.think(&session).unwrap();
         support::assert_ran_clean(&turn);
-        live.push((session.current().unwrap().tick, turn.bots[0].orders.clone()));
+        live.push((
+            session.current().unwrap().tick.index(),
+            turn.bots[0].orders.clone(),
+        ));
         let outgoing: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -378,7 +381,10 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     }
     let turn = host.think(&session).unwrap();
     assert!(turn.failures.is_empty());
-    live.push((session.current().unwrap().tick, turn.bots[0].orders.clone()));
+    live.push((
+        session.current().unwrap().tick.index(),
+        turn.bots[0].orders.clone(),
+    ));
     assert_eq!(refusals, 1);
     assert!(matches!(live[1].1[0].order, Order::Use { .. }));
     assert!(matches!(live[2].1[0].order, Order::Move { .. }));

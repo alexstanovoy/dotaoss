@@ -118,7 +118,7 @@ impl TestServer {
             } else {
                 let respawn = self
                     .own_player_view(seat)
-                    .map_or(0, |player| player.respawn_left);
+                    .map_or(0, |player| player.respawn_left.count());
                 writeln!(out, "  {label}: <not on map, respawn_left={respawn}>")
                     .expect("write to String");
             }

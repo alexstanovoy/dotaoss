@@ -121,7 +121,7 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
     let (mut s, [rad]) = TestServer::builder()
         .map(MapId(1))
         .no_creeps()
-        .rule(|r| r.pregame_ticks = 0)
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
         .seats([Seat::rad(HeroId::SHADOW_FIEND)])
         .build();
     let rad_charges = |s: &TestServer| {
@@ -330,7 +330,7 @@ fn min_phys_damage(s: &mut TestServer, seat: SeatHandle) {
             physical_damage: ModifierSpec::MIN_SCALE,
             ..ModifierSpec::NOMINAL
         },
-        ticks: dotaoss_proto::MAX_MODIFIER_TICKS,
+        ticks: dotaoss_proto::Ticks::new(dotaoss_proto::MAX_MODIFIER_TICKS),
     });
 }
 
@@ -394,24 +394,21 @@ fn play_miss_scene(attacker_at: Vec2, target_at: Vec2, target_items: &[ItemId]) 
     att.truncate(MISS_BLOWS);
     tgt.truncate(MISS_BLOWS);
 
-    let (mut r_heroes, mut replay_misses) = (Vec::new(), 0usize);
+    let mut replay_misses = 0usize;
     for rec in s.replay_records() {
-        match rec {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
-                r_heroes = view
-                    .units
-                    .iter()
-                    .filter(|u| u.kind == UnitKind::Hero)
-                    .map(|u| u.id)
-                    .collect();
-            }
-            ReplayRecord::Msg(ServerMsg::Events { events, .. }) => {
-                replay_misses += events
-                    .iter()
-                    .filter(|e| matches!(e, EventKind::Missed { source: Some(_), target } if r_heroes.contains(target)))
-                    .count();
-            }
-            _ => {}
+        if let ReplayRecord::Msg(ServerMsg::Spectate(full)) = rec {
+            let r_heroes: Vec<_> = full
+                .view
+                .units
+                .iter()
+                .filter(|u| u.kind == UnitKind::Hero)
+                .map(|u| u.id)
+                .collect();
+            replay_misses += full
+                .events
+                .iter()
+                .filter(|e| matches!(e, EventKind::Missed { source: Some(_), target } if r_heroes.contains(target)))
+                .count();
         }
     }
     MissOutcome {
@@ -542,7 +539,7 @@ enum CheatAsk {
     AtCreated(Cheat),
 }
 
-type CheatStep = (CheatAsk, fn(&WorldView, u32) -> bool);
+type CheatStep = (CheatAsk, fn(&WorldView, dotaoss_proto::Tick) -> bool);
 
 fn demo_spot() -> Vec2 {
     dotaoss_core::fountain_landing_aim(map_of(MapId(1)), Team::Radiant) + pt(1200, 1200)
@@ -610,7 +607,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             has_item(h0(v), ItemId::HEALING_SALVE)
         }),
         (Typed("-startgame"), |v, _| {
-            v.game_tick() >= dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks
+            v.game_tick().index() >= dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks.count()
         }),
         (Typed("-createhero pudge enemy"), |v, _| {
             v.player(SlotId(1))
@@ -642,7 +639,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         (Typed("-killcreeps"), |v, _| count_lane_creeps(v) == 0),
         (Typed("-disablecreepspawn"), |v, sent| {
             assert_eq!(count_lane_creeps(v), 0);
-            v.game_tick() >= sent + rules::WAVE_PERIOD_TICKS + 5
+            v.game_tick().index() >= sent.index() + rules::WAVE_PERIOD_TICKS + 5
         }),
         (Typed("-enablecreepspawn"), |v, _| count_lane_creeps(v) > 0),
         (Typed("-killcreeps"), |v, _| {
@@ -670,7 +667,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             Button(Cheat::Restore {
                 health_bp: 3_500,
                 mana_bp: 3_500,
-                ticks: 30,
+                ticks: dotaoss_proto::Ticks::new(30),
             }),
             |v, _| {
                 h0(v)
@@ -693,12 +690,12 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         (
             Button(Cheat::Stun {
                 target: Target::None,
-                ticks: 60,
+                ticks: dotaoss_proto::Ticks::new(60),
             }),
             |v, _| h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::STUNNED != 0),
         ),
         (Button(Cheat::TimeOfDay { night: true }), |v, _| {
-            v.clock.is_some_and(|c| c.day > 0)
+            v.clock.is_some_and(|c| !c.day.is_zero())
         }),
         (
             Button(Cheat::CreateCreeps {
@@ -708,10 +705,10 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             |v, _| count_lane_creeps(v) > 0,
         ),
         (Typed("-suicide"), |v, _| {
-            p0(v).respawn_left > 0 && p0(v).deaths == 1
+            !p0(v).respawn_left.is_zero() && p0(v).deaths == 1
         }),
         (Typed("-resetbuyback"), |v, _| {
-            p0(v).buyback.is_some_and(|b| b.ready_at > 0)
+            p0(v).buyback.is_some_and(|b| b.ready_at > dotaoss_proto::Tick::ZERO)
         }),
         (Button(Cheat::ResetHero), |v, _| {
             p0(v).level == 1
@@ -723,7 +720,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             Button(Cheat::Destroy {
                 target: Target::None,
             }),
-            |v, _| p0(v).respawn_left > 0,
+            |v, _| !p0(v).respawn_left.is_zero(),
         ),
     ]
 }
@@ -779,7 +776,7 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
     let seen_levels: Vec<_> = records
         .iter()
         .filter_map(|r| match r {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => created_ability_levels(view),
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) => created_ability_levels(&full.view),
             _ => None,
         })
         .collect();
@@ -896,8 +893,8 @@ fn setup_cheats_reject_out_of_range_values() {
         dmg(0),
         dmg(1001),
         dmg(u16::MAX),
-        bkb(0),
-        bkb(u32::MAX),
+        bkb(dotaoss_proto::Ticks::ZERO),
+        bkb(dotaoss_proto::Ticks::new(u32::MAX)),
     ];
     let (mut s, rad) = map1_solo(true);
     for cheat in bad_cheats {
@@ -923,7 +920,7 @@ fn setup_cheats_rejected_when_cheats_disabled() {
         },
         Cheat::SpellImmunity {
             target: Target::None,
-            ticks: 1,
+            ticks: dotaoss_proto::Ticks::new(1),
         },
     ];
     let (mut s, rad) = map1_solo(false);

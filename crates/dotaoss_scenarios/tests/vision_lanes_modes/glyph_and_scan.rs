@@ -4,7 +4,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_core::admission::{UnknownReason, Verdict, scan_legality};
 use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, order_on_map, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, Order,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
     RejectReason as Rj, ReplayRecord, RulePreset, RuneKind, ServerMsg, StatusFlags as Sf, Team,
     UnitKind as Uk, Vec2, encode_frame_to_vec,
 };
@@ -331,7 +331,7 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
         .build();
     let spot = Vec2::from_ints(8000, 8000);
     let check_parity = |s: &TestServer, seat, team: Team, want: Verdict| {
-        let client = scan_legality(s.session(seat).scan_state(team));
+        let client = scan_legality(s.view_of(seat).as_view().scan(team));
         let via_facts = s
             .session(seat)
             .admission_facts()
@@ -502,7 +502,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
 #[test]
 fn scan_nine_looks_over_eight_seconds_tracks_movement() {
     let (mut s, [rad, dire]) = fog_sf_duel(340);
-    let (spot, mark) = (s.view(dire).pos, s.checkpoint());
+    let spot = s.view(dire).pos;
     s.hero(rad).refresh().scan(spot);
     let mut results = vec![rad_scan(&s, rad).radars[0].found];
     for sec in 1..=8 {
@@ -511,21 +511,17 @@ fn scan_nine_looks_over_eight_seconds_tracks_movement() {
         } else if sec == 6 {
             s.hero(dire).at(spot);
         }
-        s.advance(1.s());
-        let found = if sec == 8 {
-            s.events_for(rad)
-                .since(mark)
-                .all()
-                .filter_map(|e| match &e.kind {
-                    EventKind::Scan { radars, .. } => radars.first().map(|r| r.found),
-                    _ => None,
-                })
-                .last()
-                .expect("final look")
+        if sec == 8 {
+            s.wait_until(1.s(), "final look", |s| {
+                rad_scan(s, rad)
+                    .radars
+                    .first()
+                    .is_some_and(|r| r.remaining.is_zero())
+            });
         } else {
-            rad_scan(&s, rad).radars[0].found
-        };
-        results.push(found);
+            s.advance(1.s());
+        }
+        results.push(rad_scan(&s, rad).radars[0].found);
     }
     assert_eq!(
         results,
@@ -538,14 +534,9 @@ fn scan_nine_looks_over_eight_seconds_tracks_movement() {
 
 #[test]
 fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned_side() {
-    let is_rad_scan = |k: &EventKind| {
-        matches!(
-            k,
-            EventKind::Scan {
-                team: Team::Radiant,
-                ..
-            }
-        )
+    let has_rad_radar = |v: &dotaoss_proto::WorldView| {
+        v.scan(Team::Radiant)
+            .is_some_and(|sc| !sc.radars.is_empty())
     };
     let run_case = |off: Option<Vec2>| -> (Vec<Vec<u8>>, Vec<Vec<u8>>, usize, usize) {
         let (mut s, [rad, dire]) = TestServer::builder()
@@ -560,12 +551,8 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
             .build();
         s.hero(dire).at(base(Team::Dire));
         s.set_game_time(120);
-        assert!(
-            s.events_for(rad)
-                .find(|ev| matches!(ev, EventKind::Scan { .. }))
-                .is_none()
-        );
-        let mark = s.checkpoint();
+        assert!(rad_scan(&s, rad).radars.is_empty());
+        let before_len = s.history(rad).len();
         if let Some(d) = off {
             let at = s.view(dire).pos + d;
             s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Scan { at }))]);
@@ -574,17 +561,14 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
         }
         s.advance(12.s());
 
-        let rad_scans = s
-            .events_for(rad)
-            .since(mark)
-            .all()
-            .filter(|e| is_rad_scan(&e.kind))
+        let rad_scans = s.history(rad)[before_len..]
+            .iter()
+            .filter(|v| has_rad_radar(v))
             .count();
         assert_eq!(
-            s.events_for(dire)
-                .since(mark)
-                .all()
-                .filter(|e| matches!(e.kind, EventKind::Scan { .. }))
+            s.history(dire)[before_len..]
+                .iter()
+                .filter(|v| v.scan(Team::Radiant).is_some())
                 .count(),
             0
         );
@@ -607,25 +591,14 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
                     return None;
                 };
                 let filtered = match msg {
-                    ServerMsg::Events { tick, events } => {
-                        replay_scans += events.iter().filter(|k| is_rad_scan(k)).count();
-                        let kept: Vec<_> = events
-                            .iter()
-                            .filter(|k| !matches!(k, EventKind::Scan { .. }))
-                            .cloned()
-                            .collect();
-                        if kept.is_empty() {
-                            return None;
+                    ServerMsg::Spectate(full) => {
+                        if has_rad_radar(&full.view) {
+                            replay_scans += 1;
                         }
-                        ServerMsg::Events {
-                            tick: *tick,
-                            events: kept,
-                        }
-                    }
-                    ServerMsg::Snapshot { view } => {
-                        let mut v = view.clone();
-                        v.order_delays.clear();
-                        ServerMsg::Snapshot { view: v }
+                        let mut f = full.clone();
+                        f.view.scans.clear();
+                        f.view.order_delays.clear();
+                        ServerMsg::Spectate(f)
                     }
                     other => other.clone(),
                 };
@@ -673,9 +646,7 @@ fn scan_detects_spirit_bear_and_spirit_bear_breaks_smoke() {
     s.clear_events();
     s.hero(axe).scan(RIVER);
     s.wait_until(1.5.s(), "Scan detects Bear", |s| {
-        s.events_for(axe).raw().iter().any(
-            |e| matches!(&e.kind, EventKind::Scan { radars, .. } if radars.iter().any(|r| r.found)),
-        )
+        rad_scan(s, axe).radars.iter().any(|r| r.found)
     });
     s.unit(bear).at(Vec2::from_ints(15_000, 15_000));
     s.hero(axe)

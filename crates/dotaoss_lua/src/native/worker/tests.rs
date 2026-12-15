@@ -228,7 +228,10 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
     assert_eq!(
         fresh.bots[0].orders[0].order,
         dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(tick as i32, 0))
+            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(
+                tick.index() as i32,
+                0,
+            ))
         }
     );
 }
@@ -399,7 +402,9 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         for (session, stream) in sessions.iter_mut().zip(streams) {
             support::fold(session, stream);
         }
-        if accepted_stop.is_some_and(|tick| sessions[0].current().expect("view").tick > tick + 60) {
+        if accepted_stop.is_some_and(|tick| {
+            sessions[0].current().expect("view").tick.index() > tick.index() + 60
+        }) {
             break;
         }
     }

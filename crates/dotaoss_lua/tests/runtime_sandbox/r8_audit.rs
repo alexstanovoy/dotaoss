@@ -1031,7 +1031,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 1000,
+                ticks: dotaoss_proto::Ticks::new(1000),
             },
         }),
     ]
@@ -1045,7 +1045,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
             .current()
             .expect("view")
             .player(SlotId(1))
-            .is_some_and(|p| p.respawn_left > 0)
+            .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
         }
@@ -1055,7 +1055,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
             .current()
             .expect("view")
             .player(SlotId(1))
-            .is_some_and(|p| p.respawn_left > 0),
+            .is_some_and(|p| !p.respawn_left.is_zero()),
         "setup: allied Sven must be dead"
     );
 

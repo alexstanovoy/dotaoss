@@ -297,8 +297,8 @@ impl OwnedEffectRecords {
                                 team: swoop.team,
                                 center: fire.at,
                                 radius: swoop.fire_radius.to_int(),
-                                remaining_ticks: fire.until - world.tick,
-                                formation_ticks: 0,
+                                remaining_ticks: dotaoss_proto::Ticks::new(fire.until - world.tick),
+                                formation_ticks: dotaoss_proto::Ticks::ZERO,
                             },
                         );
                     }
@@ -313,8 +313,8 @@ impl OwnedEffectRecords {
                         team: pool.team,
                         center: pool.pos,
                         radius: pool.radius,
-                        remaining_ticks: u32::from(pool.ticks_left),
-                        formation_ticks: 0,
+                        remaining_ticks: dotaoss_proto::Ticks::new(u32::from(pool.ticks_left)),
+                        formation_ticks: dotaoss_proto::Ticks::ZERO,
                     },
                 ),
                 OwnedPublication::BloodRite(rite) if rite.remaining_ticks > 0 => push_ground(
@@ -327,8 +327,8 @@ impl OwnedEffectRecords {
                         team: rite.team,
                         center: rite.center,
                         radius: rite.radius,
-                        remaining_ticks: rite.remaining_ticks,
-                        formation_ticks: rite.remaining_ticks,
+                        remaining_ticks: dotaoss_proto::Ticks::new(rite.remaining_ticks),
+                        formation_ticks: dotaoss_proto::Ticks::new(rite.remaining_ticks),
                     },
                 ),
                 OwnedPublication::RainOfDestiny(zone) if zone.remaining_ticks > 0 => push_ground(
@@ -341,8 +341,8 @@ impl OwnedEffectRecords {
                         team: zone.team,
                         center: zone.center,
                         radius: zone.radius,
-                        remaining_ticks: zone.remaining_ticks,
-                        formation_ticks: 0,
+                        remaining_ticks: dotaoss_proto::Ticks::new(zone.remaining_ticks),
+                        formation_ticks: dotaoss_proto::Ticks::ZERO,
                     },
                 ),
                 OwnedPublication::Macropyre(zone) if zone.remaining_ticks > 0 => {
@@ -358,8 +358,10 @@ impl OwnedEffectRecords {
                         team: zone.team,
                         center: zone.center,
                         radius: zone.radius,
-                        remaining_ticks: zone.expires_at - world.tick,
-                        formation_ticks: zone.active_at.saturating_sub(world.tick),
+                        remaining_ticks: dotaoss_proto::Ticks::new(zone.expires_at - world.tick),
+                        formation_ticks: dotaoss_proto::Ticks::new(
+                            zone.active_at.saturating_sub(world.tick),
+                        ),
                     },
                 ),
                 OwnedPublication::Nethertoxin(_)
@@ -386,8 +388,8 @@ impl OwnedEffectRecords {
                     team: storm.team,
                     center: storm.center,
                     radius: storm.radius,
-                    remaining_ticks: storm.remaining_ticks,
-                    formation_ticks: 0,
+                    remaining_ticks: dotaoss_proto::Ticks::new(storm.remaining_ticks),
+                    formation_ticks: dotaoss_proto::Ticks::ZERO,
                 },
             );
         }
@@ -432,8 +434,8 @@ fn publish_macropyre(
                 team: zone.team,
                 center,
                 radius,
-                remaining_ticks: u32::from(zone.remaining_ticks),
-                formation_ticks: 0,
+                remaining_ticks: dotaoss_proto::Ticks::new(u32::from(zone.remaining_ticks)),
+                formation_ticks: dotaoss_proto::Ticks::ZERO,
             },
         );
     }
@@ -467,8 +469,8 @@ fn publish_zone(
             team: zone.team,
             center: zone.center,
             radius: zone.radius,
-            remaining_ticks: zone.remaining_ticks,
-            formation_ticks: 0,
+            remaining_ticks: dotaoss_proto::Ticks::new(zone.remaining_ticks),
+            formation_ticks: dotaoss_proto::Ticks::ZERO,
         },
     );
 }

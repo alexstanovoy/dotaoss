@@ -22,10 +22,7 @@ fn add_enemy_hero(snapshot: &mut crate::state::Snapshot, own: EntityId) {
         .iter_mut()
         .find(|player| player.team == Team::Dire)
         .expect("a seat of the other side")
-        .unit = Some(EntityId {
-        idx: ENEMY_HERO,
-        generation: 1,
-    });
+        .unit = Some(EntityId::new(ENEMY_HERO, 1));
 }
 
 #[test]
@@ -157,7 +154,7 @@ fn last_attack_time_is_the_second_of_the_latest_attack_and_zero_before_any() {
         snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == 507)
+            .find(|known| known.unit.id.index() == 507)
             .unwrap()
             .last_attack_at = Some(90);
     });
@@ -215,7 +212,7 @@ fn current_active_ability_is_nil_in_a_workshop_pack_when_the_cast_names_no_abili
             .unwrap();
         hero.unit.cast = Some(CastView {
             ability: None,
-            goes_off_in: 5,
+            goes_off_in: dotaoss_proto::Ticks::new(5),
         });
     });
     rig.state.borrow_mut().workshop_layout = true;
@@ -233,7 +230,7 @@ fn current_active_ability_raises_in_a_strict_embedding_when_the_cast_names_no_ab
             .unwrap();
         hero.unit.cast = Some(CastView {
             ability: None,
-            goes_off_in: 5,
+            goes_off_in: dotaoss_proto::Ticks::new(5),
         });
     });
     let error = rig.error("return GetBot():GetCurrentActiveAbility()");

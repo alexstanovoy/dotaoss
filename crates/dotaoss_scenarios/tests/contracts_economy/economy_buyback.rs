@@ -160,7 +160,7 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
     assert!(
         delta >= 24.5.s()
             && delta <= 25.5.s()
-            && s.player(rad).buyback.unwrap().respawn_penalty == 0
+            && s.player(rad).buyback.unwrap().respawn_penalty.is_zero()
     );
     reject_bb(&mut s, rad, Rj::OnCooldown);
 
@@ -342,7 +342,8 @@ fn reincarnating_hero_blocks_buyback_checks_gold_first_and_preserves_penalty() {
 
     s.wait_respawn(rad);
     assert!(
-        s.player(rad).gold() == saved_gold && s.player(rad).buyback.unwrap().respawn_penalty > 0
+        s.player(rad).gold() == saved_gold
+            && !s.player(rad).buyback.unwrap().respawn_penalty.is_zero()
     );
     s.hero(rad).suicide();
     s.wait_death(rad);
@@ -381,7 +382,7 @@ fn buyback_visibility_replay_parity_and_determinism() {
         assert!(records.iter().any(|r| matches!(r, ReplayRecord::Orders { orders, .. } if orders.iter().any(|o| o.order == Order::Buyback))));
         assert!(records.iter().any(|r| matches!(
             r,
-            ReplayRecord::Msg(ServerMsg::Events { events, .. }) if events.iter().any(|e| matches!(e, EventKind::BoughtBack { slot } if *slot == SlotId(0)))
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) if full.events.iter().any(|e| matches!(e, EventKind::BoughtBack { slot } if *slot == SlotId(0)))
         )));
         s.assert_all_replay_parity_since(mark);
         without_handles(s.full_view().as_view())
@@ -444,14 +445,14 @@ fn buyback_last_moment_succeeds_and_post_respawn_is_refused() {
     let (mut s1, h1) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).gold(50_000));
     die(&mut s1, h1);
     s1.wait_until(15.s(), "1 step before respawn", |s| {
-        s.player(h1).respawn_left == 1
+        s.player(h1).respawn_left == dotaoss_proto::Ticks::new(1)
     });
     let (g1, c1) = (s1.player(h1).gold(), cost_of(&s1, h1));
     s1.hero(h1).buyback();
     assert!(
         s1.is_alive(h1)
             && s1.player(h1).gold() == g1 - c1
-            && s1.player(h1).buyback.unwrap().respawn_penalty > 0
+            && !s1.player(h1).buyback.unwrap().respawn_penalty.is_zero()
     );
 
     let (mut s2, h2) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).gold(50_000));
@@ -479,9 +480,12 @@ fn buyback_cheats_refresh_wtf_reset_and_suicide_while_dead() {
     s.hero(rad).buyback();
     s.wait_respawn(rad);
     s.hero(rad).reset_buyback();
-    assert!(s.player(rad).buyback.unwrap().respawn_penalty > 0);
+    assert!(!s.player(rad).buyback.unwrap().respawn_penalty.is_zero());
     s.hero(rad).respawn();
-    assert_eq!(s.player(rad).buyback.unwrap().respawn_penalty, 0);
+    assert_eq!(
+        s.player(rad).buyback.unwrap().respawn_penalty,
+        dotaoss_proto::Ticks::ZERO
+    );
 }
 
 #[test]
@@ -649,7 +653,7 @@ fn magic_stick_vision_priority_mute_and_backpack_rules() {
         .move_item(ItemSlot(2), ItemSlot(7));
     s.advance(7.s());
     s.hero(dire).move_item(ItemSlot(7), ItemSlot(2));
-    assert!(s.view(dire).items[2].unwrap().mute_left > 0 && !s.can_see(dire, rad));
+    assert!(!s.view(dire).items[2].unwrap().mute_left.is_zero() && !s.can_see(dire, rad));
 
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
     assert_eq!(
@@ -687,7 +691,7 @@ fn courier_return_items_stashes_only_owners_items() {
         .unit_view(cour)
         .abilities
         .iter()
-        .find(|ab| ab.courier_role == Some(CourierAbilityRole::ReturnStash))
+        .find(|ab| dotaoss_core::courier_ability_role(ab.id) == Some(CourierAbilityRole::ReturnStash))
         .expect("ReturnStash")
         .id;
     s.unit(cour).cast(return_ab).until_cast();

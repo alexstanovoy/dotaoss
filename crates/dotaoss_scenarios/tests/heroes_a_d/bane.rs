@@ -597,16 +597,14 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
     let (mut proj, mut r_axe, mut r_dmg) =
         (SideProjector::for_replay(Team::Dire), None, Vec::new());
     for rec in sl.replay_records() {
-        match proj.project_record(&rec) {
-            Some(ServerMsg::Snapshot { view }) => {
-                r_axe = view.player(SlotId(1)).and_then(|p| p.unit).or(r_axe);
-            }
-            Some(ServerMsg::Events { events, .. })
-                if events
-                    .iter()
-                    .any(|e| matches!(e, EventKind::Died { unit, .. } if Some(*unit) == r_axe)) =>
+        if let Some(ServerMsg::Tick(tick)) = proj.project_record(&rec) {
+            r_axe = tick.view.player(SlotId(1)).and_then(|p| p.unit).or(r_axe);
+            if tick
+                .events
+                .iter()
+                .any(|e| matches!(e, EventKind::Died { unit, .. } if Some(*unit) == r_axe))
             {
-                for e in events {
+                for e in tick.events {
                     if let EventKind::Damaged {
                         target,
                         kind: DamageKind::Pure,
@@ -621,7 +619,6 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
                     }
                 }
             }
-            _ => {}
         }
     }
     assert_eq!(

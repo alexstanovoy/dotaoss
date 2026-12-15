@@ -51,7 +51,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
     .expect("script");
     assert!(lua.think(&sessions[0]).expect("first").failures.is_empty());
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += dotaoss_client::SessionOptions::default().forget_after_ticks + 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(dotaoss_client::SessionOptions::default().forget_after_ticks + 1));
     let hero = sessions[0].own_hero().expect("hero").clone();
     view.units.retain(|unit| unit.id != hero.id);
     let player = view
@@ -59,7 +59,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         .iter_mut()
         .find(|player| player.slot == SlotId(0))
         .expect("player");
-    player.respawn_left = 600;
+    player.respawn_left = dotaoss_proto::Ticks::new(600);
     player.level = 7;
     player.kit = Some(Kit {
         abilities: hero.abilities,
@@ -68,8 +68,6 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
-        max_hp: 0,
-        max_mana: 0,
         recap: None,
     });
     support::ingest_tick(&mut sessions[0], view, Vec::new());
@@ -171,7 +169,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
             .iter_mut()
             .find(|player| player.slot == SlotId(0))
             .expect("player");
-        player.respawn_left = 600;
+        player.respawn_left = dotaoss_proto::Ticks::new(600);
         player.kit = Some(Kit {
             abilities: hero.abilities,
             items: hero.items,
@@ -179,8 +177,6 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
-            max_hp: 0,
-            max_mana: 0,
             recap: None,
         });
     });
@@ -197,7 +193,7 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
     lua.add_script(SlotId(0),ScriptKind::Takeover,"remember",b"local saved function Think() local b=GetBot() if saved==nil then saved=b b:SetTarget(b) b:SetNextItemPurchaseValue(17) else assert(b==saved) assert(b:GetTarget()==b) assert(b:GetNextItemPurchaseValue()==17) assert(not b:IsNull()) end end").expect("script");
     assert!(lua.think(&sessions[0]).expect("first").failures.is_empty());
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += dotaoss_client::SessionOptions::default().forget_after_ticks + 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(dotaoss_client::SessionOptions::default().forget_after_ticks + 1));
     let hero = view
         .units
         .iter()
@@ -210,7 +206,7 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         .iter_mut()
         .find(|player| player.slot == SlotId(0))
         .expect("player");
-    player.respawn_left = 600;
+    player.respawn_left = dotaoss_proto::Ticks::new(600);
     player.kit = Some(Kit {
         abilities: hero.abilities,
         items: hero.items,
@@ -218,8 +214,6 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
-        max_hp: 0,
-        max_mana: 0,
         recap: None,
     });
     support::ingest_tick(&mut sessions[0], view, Vec::new());

@@ -1,9 +1,9 @@
 //! Contracts for the snapshot a seat accepts and shares.
-use super::tests::{test_match_info, unit_row, view_at};
+use super::tests::{side_record, test_match_info, unit_row, view_at};
 use crate::{IngestError, Seat, SessionError, SessionOptions};
 use dotaoss_proto::{
-    AbilityId, EntityId, Fixed, ServerMsg, SlotId, StatusFlags, Team, UnitKind, UnitView, Vec2,
-    WorldView,
+    AbilityId, EntityId, Fixed, FullRecord, GameSpan, ServerMsg, SlotId, StatusFlags, Team, Ticks,
+    UnitKind, UnitView, Vec2, WorldView,
 };
 
 fn view(units: Vec<UnitView>) -> WorldView {
@@ -26,7 +26,10 @@ fn accept(view: WorldView) -> Result<(), SessionError> {
         &mut (),
     )
     .unwrap();
-    match seat.ingest(ServerMsg::Snapshot { view }, &mut ()) {
+    match seat.ingest(
+        ServerMsg::Spectate(FullRecord::new(view.tick, view, Vec::new())),
+        &mut (),
+    ) {
         Ok(_) => Ok(()),
         Err(err) => {
             assert!(seat.session().unwrap().current().is_none());
@@ -57,13 +60,10 @@ fn duplicate_teleports_break_the_stream() {
     let teleport = dotaoss_proto::TeleportView {
         slot: SlotId(0),
         team: Team::Radiant,
-        building: EntityId {
-            idx: 9,
-            generation: 1,
-        },
+        building: EntityId::new(9, 1),
         destination: Vec2::ZERO,
-        ticks_left: 30,
-        ticks_total: 90,
+        ticks_left: Ticks::new(30),
+        ticks_total: Ticks::new(90),
     };
     let mut view = view(Vec::new());
     view.teleports = vec![teleport; 2];
@@ -74,7 +74,7 @@ fn duplicate_teleports_break_the_stream() {
 fn extreme_swing_duration_is_refused_without_overflow() {
     let mut striker = unit_row(1, UnitKind::CreepMelee, 600);
     striker.owner = None;
-    striker.attack_point = u32::MAX;
+    striker.attack_point = GameSpan::from_millis(u32::MAX);
     striker.attack_damage_min = i32::MAX;
     striker.attack_damage = i32::MAX;
     striker.attack_damage_max = i32::MAX;
@@ -86,11 +86,11 @@ fn extreme_swing_duration_is_refused_without_overflow() {
         target: Some(target.id),
         swing: Some(dotaoss_proto::SwingView {
             target: target.id,
-            strike_in: u32::MAX,
+            strike_in: Ticks::new(u32::MAX),
         }),
         returning: false,
-        held_for: Some(0),
-        draw_wait: Some(0),
+        held_for: Some(Ticks::ZERO),
+        draw_wait: Some(Ticks::ZERO),
         engaged: false,
         aggressive: false,
         chasing: false,
@@ -151,7 +151,7 @@ fn a_declared_delayed_roar_windup_is_accepted_but_a_longer_one_breaks_the_stream
         let mut boss = boss.clone();
         boss.cast = Some(dotaoss_proto::CastView {
             ability: Some(dotaoss_core::NeutralAbility::RevengeRoar.id()),
-            goes_off_in: ticks,
+            goes_off_in: Ticks::new(ticks),
         });
         let expected = if accepted {
             Ok(())
@@ -203,7 +203,10 @@ fn forced_motion_and_channel_snapshots_reject_unknown_abilities_heights_and_inco
         (AbilityId::MEAT_HOOK, 0, true, false),
     ] {
         let mut body = body.clone();
-        body.channel = Some(ChannelView { ability, elapsed });
+        body.channel = Some(ChannelView {
+            ability,
+            elapsed: Ticks::new(elapsed),
+        });
         body.statuses.bits = if channeling {
             StatusFlags::CHANNELLING
         } else {
@@ -224,7 +227,7 @@ fn action_phase_snapshots_reject_elapsed_time_for_idle() {
         let mut body = unit_row(1, UnitKind::Hero, 600);
         body.action_phase = Some(dotaoss_proto::ActionPhaseView {
             phase: dotaoss_proto::UnitActionPhase::IdleMove,
-            elapsed,
+            elapsed: Ticks::new(elapsed),
         });
         let expected = if accepted {
             Ok(())
@@ -253,16 +256,18 @@ fn only_a_seat_with_a_snapshot_in_an_open_match_can_submit() {
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     assert!(matches!(player.seated(), Err(IssueError::NoBaseline)));
     player
-        .ingest_snapshot(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]), &mut ())
+        .ingest_tick(
+            side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])),
+            &mut (),
+        )
         .unwrap();
-    player.ingest_events(1, &[], &mut ()).unwrap();
     assert!(player.seated().is_ok());
     player
         .ingest(
             ServerMsg::MatchOver {
                 winner: Team::Radiant,
                 stats: MatchStats {
-                    duration: 1,
+                    duration: Ticks::new(1),
                     slots: vec![],
                     leaves: vec![],
                 },
@@ -282,7 +287,10 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
     let mut player =
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     player
-        .ingest_snapshot(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]), &mut ())
+        .ingest_tick(
+            side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])),
+            &mut (),
+        )
         .unwrap();
     let seen = Tick::new(1);
     let unowned = IssuedOrder::hero(Order::Use {
@@ -322,7 +330,7 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
         Ok(1)
     );
     assert_eq!(sent, attempted);
-    assert_eq!(sent.unwrap().seen, 1);
+    assert_eq!(sent.unwrap().seen, Tick::new(1));
     assert_eq!(player.ledger().standing(None), Some((1, walk)));
     let glyph = IssuedOrder::hero(Order::Glyph);
     let mut seat = player.seated().unwrap();
@@ -350,9 +358,8 @@ fn a_settlement_releases_capacity_for_another_order() {
     let mut last = None;
     for tick in 0..=MAX_ORDER_DELAY_TICKS {
         player
-            .ingest_snapshot(view_at(tick, vec![hero.clone()]), &mut ())
+            .ingest_tick(side_record(view_at(tick, vec![hero.clone()])), &mut ())
             .unwrap();
-        player.ingest_events(tick, &[], &mut ()).unwrap();
         let mut seat = player.seated().unwrap();
         let seen = seat.latest();
         for _ in 0..MAX_ORDERS_PER_TICK {
@@ -374,10 +381,10 @@ fn a_settlement_releases_capacity_for_another_order() {
         Err(SubmitError::Issue(IssueError::TooManyPending))
     );
     let last = last.unwrap();
-    let mut snapshot = view_at(last.seen + 1, vec![hero]);
+    let mut snapshot = view_at(last.seen.index() + 1, vec![hero]);
     snapshot.order_delays.push(OrderDelayView {
         slot: SlotId(0),
-        ticks: 0,
+        ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
             sequence: last.seq,
@@ -385,8 +392,10 @@ fn a_settlement_releases_capacity_for_another_order() {
             tick: snapshot.tick,
         }),
     });
-    let next_seen = Tick::new(snapshot.tick);
-    player.ingest_snapshot(snapshot, &mut ()).unwrap();
+    let next_seen = snapshot.tick;
+    player
+        .ingest_tick(side_record(snapshot), &mut ())
+        .unwrap();
     assert_eq!(
         player
             .seated()
@@ -405,8 +414,8 @@ fn issue_refuses_future_or_stale_seen() {
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     let latest_tick = MAX_SEEN_LAG + 10;
     player
-        .ingest_snapshot(
-            view_at(latest_tick, vec![unit_row(1, UnitKind::Hero, 600)]),
+        .ingest_tick(
+            side_record(view_at(latest_tick, vec![unit_row(1, UnitKind::Hero, 600)])),
             &mut (),
         )
         .unwrap();
@@ -458,7 +467,7 @@ fn issue_refuses_future_or_stale_seen() {
             }),
         Ok(1)
     );
-    assert_eq!(sent.unwrap().seen, oldest_valid.index());
+    assert_eq!(sent.unwrap().seen, oldest_valid);
 }
 
 #[test]
@@ -472,13 +481,12 @@ fn issue_sends_and_records_exact_seen() {
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     let mut hero = unit_row(1, UnitKind::Hero, 600);
     hero.items = vec![Some(ItemView {
-        alternate_action: None,
         expires_in: None,
         level: 1,
         id: ItemId::PHASE_BOOTS,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 0,
@@ -492,9 +500,8 @@ fn issue_sends_and_records_exact_seen() {
         sell_price: None,
     })];
     player
-        .ingest_snapshot(view_at(50, vec![hero.clone()]), &mut ())
+        .ingest_tick(side_record(view_at(50, vec![hero.clone()])), &mut ())
         .unwrap();
-    player.ingest_events(50, &[], &mut ()).unwrap();
 
     let seen = Tick::new(45);
     let use_phase = IssuedOrder::hero(Order::Use {
@@ -512,37 +519,39 @@ fn issue_sends_and_records_exact_seen() {
         .unwrap();
     let sent = sent.unwrap();
     assert_eq!(sent.seq, seq);
-    assert_eq!(sent.seen, 45);
+    assert_eq!(sent.seen, Tick::new(45));
 
     // Confirmations must match the recorded `seen` (45), not the latest tick (50).
     let mut wrong_seen = view_at(51, vec![hero.clone()]);
     wrong_seen.order_delays.push(OrderDelayView {
         slot: SlotId(0),
-        ticks: 0,
+        ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
             sequence: seq,
-            seen: Some(50),
-            tick: 51,
+            seen: Some(Tick::new(50)),
+            tick: Tick::new(51),
         }),
     });
-    player.ingest_snapshot(wrong_seen, &mut ()).unwrap();
-    player.ingest_events(51, &[], &mut ()).unwrap();
+    player
+        .ingest_tick(side_record(wrong_seen), &mut ())
+        .unwrap();
     assert_eq!(player.confirmed_sequence(), 0);
 
     let mut exact_seen = view_at(52, vec![hero]);
     exact_seen.order_delays.push(OrderDelayView {
         slot: SlotId(0),
-        ticks: 0,
+        ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
             sequence: seq,
-            seen: Some(45),
-            tick: 52,
+            seen: Some(Tick::new(45)),
+            tick: Tick::new(52),
         }),
     });
-    player.ingest_snapshot(exact_seen, &mut ()).unwrap();
-    player.ingest_events(52, &[], &mut ()).unwrap();
+    player
+        .ingest_tick(side_record(exact_seen), &mut ())
+        .unwrap();
     assert_eq!(player.confirmed_sequence(), seq);
 }
 
@@ -859,14 +868,14 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         view.players[0].gold = Some(1_000);
         view.glyphs.push(GlyphView {
             team: Team::Radiant,
-            active_for: 0,
-            ready_after: Some(ready_after),
+            active_for: Ticks::ZERO,
+            ready_after: Some(Ticks::new(ready_after)),
             charges: Some(1),
         });
         if settled.is_some() {
             view.order_delays.push(OrderDelayView {
                 slot: SlotId(0),
-                ticks: 0,
+                ticks: Ticks::ZERO,
                 settled,
             });
         }
@@ -874,9 +883,8 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     };
 
     session
-        .ingest_snapshot(make_view(1, 0, None), &mut ())
-        .expect("snap 1");
-    session.ingest_events(1, &[], &mut ()).expect("events 1");
+        .ingest_tick(side_record(make_view(1, 0, None)), &mut ())
+        .expect("tick 1");
     assert!(session.pending_orders().is_empty());
 
     // Ready Glyph is Legal before issuance.
@@ -954,9 +962,8 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         .expect("issue glyph 2");
     assert_eq!(session.pending_orders().len(), 1);
     session
-        .ingest_snapshot(make_view(2, 120, None), &mut ())
-        .expect("snap 2 cooldown");
-    session.ingest_events(2, &[], &mut ()).expect("events 2");
+        .ingest_tick(side_record(make_view(2, 120, None)), &mut ())
+        .expect("tick 2 cooldown");
     assert_eq!(
         session
             .seated()
@@ -968,21 +975,20 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
 
     // Settle seq 2 via OrderSettlement on tick 3 -> pending clears.
     session
-        .ingest_snapshot(
-            make_view(
+        .ingest_tick(
+            side_record(make_view(
                 3,
                 0,
                 Some(OrderSettlement {
                     connection: Some(PlayerId(7)),
                     sequence: seq2,
-                    seen: Some(1),
-                    tick: 3,
+                    seen: Some(Tick::new(1)),
+                    tick: Tick::new(3),
                 }),
-            ),
+            )),
             &mut (),
         )
-        .expect("snap 3");
-    session.ingest_events(3, &[], &mut ()).expect("events 3");
+        .expect("tick 3");
     assert!(
         session.pending_orders().is_empty(),
         "settled order must be cleared from pending_orders"

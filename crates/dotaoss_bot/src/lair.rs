@@ -27,19 +27,19 @@ pub fn lair_status(session: &ClientSession, index: u8, viewer: Option<Team>) -> 
         Some(team) => known.alive_known_by.by(team),
         None => known.alive_known_by.radiant || known.alive_known_by.dire,
     };
-    let now = view.game_tick();
+    let now = view.game_tick().index();
     let state = match known.fell_at {
         _ if proof => LairState::Alive,
         None => LairState::Alive,
         Some(_) if let Some(at) = known.predicted_respawn_at => {
-            if let Some(remaining) = at.checked_sub(now).filter(|&ticks| ticks > 0) {
+            if let Some(remaining) = at.index().checked_sub(now).filter(|&ticks| ticks > 0) {
                 LairState::Dead { remaining }
             } else {
                 LairState::Alive
             }
         }
         Some(fall) => {
-            let since = now.saturating_sub(fall);
+            let since = now.saturating_sub(fall.index());
             let [early, late] = def
                 .respawn_bounds(known.falls)
                 .map(|seconds| seconds.saturating_mul(dotaoss_core::rules::TICKS_PER_SECOND));
@@ -61,7 +61,7 @@ pub fn lair_status(session: &ClientSession, index: u8, viewer: Option<Team>) -> 
         state,
         home: def.home_at(
             now,
-            dotaoss_core::rules::Schedule::of(session.statics().metadata().pregame_ticks),
+            dotaoss_core::rules::Schedule::of(session.statics().metadata().pregame_ticks.count()),
         ),
     })
 }

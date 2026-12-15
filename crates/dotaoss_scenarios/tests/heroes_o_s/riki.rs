@@ -459,8 +459,8 @@ fn riki_smoke_screen_publishes_its_visible_zone_with_a_private_timer() {
             .find(|z| z.ability == Ab::SMOKE_SCREEN && z.center == center && z.radius == 400)
             .map(|z| z.remaining_ticks)
     };
-    assert_eq!(zone(&s.view_of(riki)), Some(135));
-    assert_eq!(zone(&s.view_of(axe)), Some(0));
+    assert_eq!(zone(&s.view_of(riki)), Some(dotaoss_proto::Ticks::new(135)));
+    assert_eq!(zone(&s.view_of(axe)), Some(dotaoss_proto::Ticks::ZERO));
 }
 
 #[test]

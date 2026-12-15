@@ -560,7 +560,10 @@ fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
         .iter()
         .find(|e| e.inflictor == Some(Inflictor::Item(ItemId::TANGO)))
         .and_then(|e| e.ticks_total);
-    assert_eq!(dur, Some(16 * rules::TICKS_PER_SECOND));
+    assert_eq!(
+        dur,
+        Some(dotaoss_proto::Ticks::new(16 * rules::TICKS_PER_SECOND))
+    );
 }
 
 #[test]

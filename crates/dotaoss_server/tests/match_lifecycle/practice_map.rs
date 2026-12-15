@@ -112,13 +112,16 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
     let mut lanes = [0usize; 3];
     let mut neutrals = 0usize;
     while let Ok(Some(msg)) = watcher.recv() {
-        let dotaoss_proto::ServerMsg::Snapshot { view } = msg else {
+        let dotaoss_proto::ServerMsg::Spectate(rec) = msg else {
             continue;
         };
+        let view = &rec.view;
         // Half a minute after the horn the first wave still stands near its spawn on every
         // lane, from both sides; a minute and a half in, the camps are stocked.
-        let game = view.tick.saturating_sub(
-            dotaoss_core::default_rules(dotaoss_core::map_of(MapId(0))).pregame_ticks,
+        let game = view.tick.index().saturating_sub(
+            dotaoss_core::default_rules(dotaoss_core::map_of(MapId(0)))
+                .pregame_ticks
+                .count(),
         );
         if game >= 25 * 30 && lanes == [0; 3] {
             for unit in &view.units {
@@ -197,9 +200,10 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
     let mut first = None;
     let mut moved = 0;
     while let Ok(Some(msg)) = watcher.recv() {
-        let dotaoss_proto::ServerMsg::Snapshot { view } = msg else {
+        let dotaoss_proto::ServerMsg::Spectate(rec) = msg else {
             continue;
         };
+        let view = &rec.view;
         seated = seated.or(view.players.first().map(|p| p.hero));
         let Some(pudge) = view.units.iter().find(|u| u.hero == Some(HeroId::PUDGE)) else {
             continue;

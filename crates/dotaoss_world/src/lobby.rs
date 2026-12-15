@@ -448,13 +448,13 @@ impl LobbyClock {
         match *self {
             Self::Waiting | Self::CaptainsMode => PickPhase::Waiting,
             Self::Selecting { ends_tick } => PickPhase::Selecting {
-                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+                left: GameSpan::from_millis(ticks_to_left_ms(ends_tick.saturating_sub(now_tick))),
             },
             Self::Late { ends_tick, .. } => PickPhase::Late {
-                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+                left: GameSpan::from_millis(ticks_to_left_ms(ends_tick.saturating_sub(now_tick))),
             },
             Self::Tactical { ends_tick } => PickPhase::Tactical {
-                left_ms: ticks_to_left_ms(ends_tick.saturating_sub(now_tick)),
+                left: GameSpan::from_millis(ticks_to_left_ms(ends_tick.saturating_sub(now_tick))),
             },
         }
     }
@@ -482,7 +482,12 @@ mod tests {
 
         let clock = LobbyClock::start(100, ALL_PICK_SELECT_TICKS);
         assert_eq!(clock.due_tick(), Some(2_350));
-        assert_eq!(clock.phase(100), PickPhase::Selecting { left_ms: 75_000 });
+        assert_eq!(
+            clock.phase(100),
+            PickPhase::Selecting {
+                left: dotaoss_proto::GameSpan::from_millis(75_000)
+            }
+        );
         assert!(!clock.is_past_selection());
 
         let late = LobbyClock::run_out(2_350, ALL_PICK_PENALTY_TICKS);
@@ -492,6 +497,11 @@ mod tests {
         assert_eq!(late.late_secs(2_350 + 30), 1);
         assert_eq!(late.late_secs(2_350 + 900), 30);
         assert_eq!(late.late_secs(2_350 + 9_000), 30);
-        assert_eq!(late.phase(2_350 + 300), PickPhase::Late { left_ms: 20_000 });
+        assert_eq!(
+            late.phase(2_350 + 300),
+            PickPhase::Late {
+                left: dotaoss_proto::GameSpan::from_millis(20_000)
+            }
+        );
     }
 }

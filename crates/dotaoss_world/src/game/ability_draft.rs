@@ -409,7 +409,7 @@ impl AbilityDraftSession {
             round: self.current_round(),
             turn: self.current_turn(),
             active_slot: self.active_slot(),
-            ticks_remaining: self.ticks_remaining(),
+            ticks_remaining: dotaoss_proto::Ticks::new(self.ticks_remaining()),
             completed: self.is_complete(),
         }
     }

@@ -69,8 +69,9 @@ mod tests {
         enemy.true_sight_radius = None;
         let expected = [hero.id, courier.id, shared.id];
         let view = view_at(1, vec![hero, courier, shared, withheld, enemy]);
-        seat.ingest_snapshot(view.clone(), &mut ()).unwrap();
-        spectator.ingest_snapshot(view, &mut ()).unwrap();
+        let record = crate::session::tests::side_record(view);
+        seat.ingest_tick(record.clone(), &mut ()).unwrap();
+        spectator.ingest_tick(record, &mut ()).unwrap();
         assert_eq!(
             driven(&seat).map(|unit| unit.id).collect::<Vec<_>>(),
             expected
@@ -80,14 +81,8 @@ mod tests {
 
     #[test]
     fn group_orders_keep_the_first_occurrence_of_each_handle_and_queue_flag() {
-        let a = EntityId {
-            idx: 1,
-            generation: 2,
-        };
-        let b = EntityId {
-            idx: 1,
-            generation: 3,
-        };
+        let a = EntityId::new(1, 2);
+        let b = EntityId::new(1, 3);
         let order = Order::Attack {
             target: Target::None,
         };

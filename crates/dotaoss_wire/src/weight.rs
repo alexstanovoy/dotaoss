@@ -4,12 +4,13 @@
 use std::mem::size_of;
 
 use dotaoss_proto::{
-    AbilityView, AggroView, Body, EffectView, EntityId, EventKind, GlyphView, GoldAward,
-    GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot, LootView, MatchInfo, MatchLeave,
-    MatchStats, NeutralCraftingView, NeutralEnchantmentView, Order, OrderDelayView, Pick,
-    PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning, RuneView, ServerMsg,
-    ShopEntry, ShopZoneView, SkippedTick, SlotOrder, SlotStats, StockView, TalentView,
-    TeleportView, TetherSpan, TetherView, UnitView, Vec2, WorldView, payload_len,
+    AbilityId, AbilityView, AggroView, Body, DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId,
+    EventKind, GlyphView, GoldAward, GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot,
+    LootView, MatchInfo, MatchLeave, MatchStats, NeutralEnchantmentView, Order, OrderDelayView,
+    Pick, PlantedTreeView, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning,
+    RuneView, ScanView, SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SkippedTick, SlotOrder,
+    SlotStats, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView, Vec2,
+    WorldView, payload_len,
 };
 
 /// What a skipped tick is counted as besides its events.
@@ -28,7 +29,7 @@ pub(crate) fn skipped_cost(skipped: &SkippedTick) -> usize {
 }
 
 /// What one event takes: itself and the heap data of the few variants that own some (a death's gold
-/// awards and credited hero, a scan's radars, neutral crafting offers; the rest are plain values).
+/// awards and credited hero; the rest are plain values).
 pub(crate) fn event_cost(event: &EventKind) -> usize {
     let heap = match event {
         EventKind::Died {
@@ -40,12 +41,6 @@ pub(crate) fn event_cost(event: &EventKind) -> usize {
                 size_of::<Vec<GoldAward>>() + awards.len() * size_of::<GoldAward>()
             }) + credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>())
         }
-        EventKind::Scan { radars, .. } => radars.len() * size_of::<RadarView>(),
-        EventKind::NeutralCrafting(view) => {
-            size_of::<NeutralCraftingView>()
-                + view.artifacts.len() * size_of::<ItemId>()
-                + view.enchantments.len() * size_of::<NeutralEnchantmentView>()
-        }
         _ => 0,
     };
     size_of::<EventKind>() + heap
@@ -53,8 +48,14 @@ pub(crate) fn event_cost(event: &EventKind) -> usize {
 
 fn decoded_weight(message: &ServerMsg) -> usize {
     let heap = match message {
-        ServerMsg::Events { events, .. } => events.iter().map(event_cost).sum(),
-        ServerMsg::Snapshot { view } => snapshot_weight(view),
+        ServerMsg::Tick(record) => {
+            snapshot_weight(&record.view)
+                + record.events.iter().map(event_cost).sum::<usize>()
+                + record.orders.len() * size_of::<SlotOrder>()
+        }
+        ServerMsg::Spectate(record) => {
+            snapshot_weight(&record.view) + record.events.iter().map(event_cost).sum::<usize>()
+        }
         ServerMsg::Orders { orders, .. } => orders.len() * size_of::<SlotOrder>(),
         ServerMsg::Scenery { trees, .. } => trees.len() * size_of::<Vec2>(),
         ServerMsg::LobbyState {
@@ -63,10 +64,20 @@ fn decoded_weight(message: &ServerMsg) -> usize {
             pick,
             ..
         } => {
-            let cm_heap = match pick {
+            let phase_heap = match pick {
                 dotaoss_proto::PickPhase::CaptainsMode(cm) => {
                     (cm.bans.len() + cm.radiant_picks.len() + cm.dire_picks.len())
                         * size_of::<HeroId>()
+                }
+                dotaoss_proto::PickPhase::AbilityDraft(ad) => {
+                    ad.pool.heroes.len() * size_of::<DraftHeroSlot>()
+                        + ad.pool.abilities.len() * size_of::<DraftAbilitySlot>()
+                        + ad.seats
+                            .iter()
+                            .map(|s| {
+                                size_of::<SeatDraftState>() + s.basics.len() * size_of::<AbilityId>()
+                            })
+                            .sum::<usize>()
                 }
                 _ => 0,
             };
@@ -75,7 +86,7 @@ fn decoded_weight(message: &ServerMsg) -> usize {
                 .map(|slot| size_of::<LobbySlot>() + slot.name.len())
                 .sum::<usize>()
                 + heroes.len() * size_of::<HeroId>()
-                + cm_heap
+                + phase_heap
         }
         ServerMsg::MatchStart { info } => match_info_weight(info),
         ServerMsg::MatchOver { stats, .. } => match_stats_weight(stats),
@@ -129,13 +140,20 @@ fn snapshot_weight(view: &WorldView) -> usize {
         .iter()
         .map(|tether| size_of::<TetherView>() + tether.spans.len() * size_of::<TetherSpan>())
         .sum();
+    let scans: usize = view
+        .scans
+        .iter()
+        .map(|scan| size_of::<ScanView>() + scan.radars.len() * size_of::<RadarView>())
+        .sum();
     units
         + players
         + skipped
         + tethers
+        + scans
         + view.projectiles.len() * size_of::<ProjectileView>()
         + view.felled_trees.len() * size_of::<u32>()
         + view.planted_trees.len() * size_of::<Vec2>()
+        + view.planted_tree_states.len() * size_of::<PlantedTreeView>()
         + view.loot.len() * size_of::<LootView>()
         + view.aggro.len() * size_of::<AggroView>()
         + view.order_delays.len() * size_of::<OrderDelayView>()
@@ -171,5 +189,9 @@ fn player_weight(player: &PlayerView) -> usize {
         + player.kit.as_ref().map_or(0, |kit| {
             kit.abilities.len() * size_of::<AbilityView>()
                 + kit.items.len() * size_of::<Option<ItemView>>()
+        })
+        + player.neutral_offer.as_ref().map_or(0, |offer| {
+            offer.artifacts.len() * size_of::<ItemId>()
+                + offer.enchantments.len() * size_of::<NeutralEnchantmentView>()
         })
 }

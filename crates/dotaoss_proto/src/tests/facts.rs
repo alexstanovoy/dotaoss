@@ -3,7 +3,7 @@ use super::fixtures::hero_unit;
 use crate::*;
 
 fn id(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 fn barrier(kind: BarrierKind, remaining: u32) -> BarrierView {
@@ -120,11 +120,6 @@ fn activity_and_alternate_actions_roundtrip_and_keep_their_wire_positions() {
     };
     unit.abilities[0].visible = false;
     unit.abilities[0].enabled = Some(true);
-    unit.abilities[0].alternate_action = Some(AlternateAction::Fountain);
-    unit.items[0]
-        .as_mut()
-        .expect("fixture item")
-        .alternate_action = Some(AlternateAction::SwitchMode);
     assert_eq!(roundtrip(&unit), Some(unit));
 
     for (tag, action) in [

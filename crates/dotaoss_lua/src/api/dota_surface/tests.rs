@@ -57,7 +57,7 @@ fn tower_rig() -> Rig {
         let known = snapshot
             .units
             .iter_mut()
-            .find(|known| known.unit.id.idx == 80_001)
+            .find(|known| known.unit.id.index() == 80_001)
             .expect("the tower body");
         known.unit.pos = at;
         known.last_visible = (tick, at);

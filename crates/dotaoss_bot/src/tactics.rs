@@ -217,7 +217,7 @@ mod tests {
 
     fn empty_view() -> WorldView {
         WorldView {
-            tick: 10,
+            tick: dotaoss_proto::Tick::new(10),
             viewer: Some(Team::Radiant),
             ..WorldView::default()
         }
@@ -235,10 +235,7 @@ mod tests {
     fn linear_projectile_uses_observed_track_or_catalogue_fallback_and_detects_intercept() {
         let view = empty_view();
         let proj = ProjectileView {
-            id: EntityId {
-                idx: 7,
-                generation: 1,
-            },
+            id: EntityId::new(7, 1),
             pos: Vec2::from_ints(1000, 1000),
             facing: Angle { brads: 0 },
             team: Team::Dire,

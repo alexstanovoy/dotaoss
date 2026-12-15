@@ -715,9 +715,10 @@ fn mischief_disguise_hides_aggro_in_replay_and_level_up_live() {
 
     let mut projector = SideProjector::for_replay(Team::Radiant);
     let leaked_aggro = s.replay_records().into_iter().any(|record| {
-        let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) else {
+        let Some(ServerMsg::Tick(rec)) = projector.project_record(&record) else {
             return false;
         };
+        let view = &rec.view;
         view.aggro.iter().any(|agg| {
             view.unit(agg.unit)
                 .is_some_and(|u| u.team == Team::Dire && u.kind == UnitKind::CreepMelee)

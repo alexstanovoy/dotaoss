@@ -9,8 +9,8 @@ use core::fmt;
 use std::sync::Arc;
 
 use dotaoss_proto::{
-    EventKind, Heard, Line, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, SlotId, Speaker,
-    Team, Tick, WorkshopCastabilityView, WorldView,
+    FullRecord, Heard, Line, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, SideRecord,
+    SlotId, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::SeatChat;
@@ -102,24 +102,19 @@ pub struct LocalStep {
     pub orders: Vec<Command>,
 }
 
-/// A message for a local seat. Teammates receive the same immutable snapshot allocation.
+/// A message for a local seat. Teammates receive the same immutable atomic tick allocation.
 #[derive(Clone)]
 pub enum LocalMessage {
-    /// The immutable snapshot shared by the seats of one team.
-    Snapshot(Arc<WorldView>),
-    /// The events this team was told for the snapshot's tick.
-    Events { tick: u32, events: Vec<EventKind> },
-    /// A message other than a snapshot or an event batch, as told to this seat.
+    /// The immutable atomic tick record shared by the seats of one team.
+    Tick(Arc<SideRecord>),
+    /// A message other than a per-tick team record, as told to this seat.
     Wire(Box<ServerMsg>),
 }
 
 impl LocalMessage {
-    /// Wraps a message other than a snapshot or an event batch.
+    /// Wraps a message other than a per-tick team record.
     pub fn wire(message: ServerMsg) -> Self {
-        debug_assert!(!matches!(
-            &message,
-            ServerMsg::Snapshot { .. } | ServerMsg::Events { .. }
-        ));
+        debug_assert!(!matches!(&message, ServerMsg::Tick(_)));
         Self::Wire(Box::new(message))
     }
 
@@ -131,13 +126,10 @@ impl LocalMessage {
         }
     }
 
-    /// Converts this to a wire message, cloning a snapshot if it has another owner.
+    /// Converts this to a wire message, cloning a tick record if it has another owner.
     pub fn into_wire(self) -> ServerMsg {
         match self {
-            Self::Snapshot(view) => ServerMsg::Snapshot {
-                view: Arc::unwrap_or_clone(view),
-            },
-            Self::Events { tick, events } => ServerMsg::Events { tick, events },
+            Self::Tick(record) => ServerMsg::Tick(Arc::unwrap_or_clone(record)),
             Self::Wire(message) => *message,
         }
     }
@@ -422,12 +414,12 @@ impl LocalMatch {
         streams: impl IntoIterator<Item = impl IntoIterator<Item = LocalMessage>>,
     ) {
         for message in streams.into_iter().flatten() {
-            if let LocalMessage::Snapshot(shared) = message
-                && let Some(mut view) = Arc::into_inner(shared)
-                && let Some(side) = view.viewer.and_then(dotaoss_core::side_index)
-                && prepare_recycled_view(&mut view)
+            if let LocalMessage::Tick(shared) = message
+                && let Some(mut record) = Arc::into_inner(shared)
+                && let Some(side) = record.view.viewer.and_then(dotaoss_core::side_index)
+                && prepare_recycled_view(&mut record.view)
             {
-                self.snapshots[side] = view;
+                self.snapshots[side] = record.view;
             }
         }
     }
@@ -451,7 +443,7 @@ impl LocalMatch {
                 if let Err(SubmitError::Order(reason)) = self.machine.submit(
                     slot,
                     order.seq,
-                    Some(Tick::new(order.seen)),
+                    Some(order.seen),
                     MatchCommand::Unit {
                         unit: order.unit,
                         order: order.order,
@@ -468,7 +460,7 @@ impl LocalMatch {
     }
 
     fn publish_lines(&mut self, streams: &mut [Vec<LocalMessage>], lines: &[&[Line]]) {
-        let tick = Some(self.tick());
+        let tick = Some(Tick::new(self.tick()));
         for (seat, batch) in lines.iter().enumerate() {
             let (slot, team) = (self.seats[seat], self.teams[seat]);
             for line in *batch {
@@ -697,7 +689,7 @@ impl LocalMatch {
         let orders = self.machine.last_taken_orders();
         if tick != before || !orders.is_empty() {
             tape.push(ReplayRecord::Orders {
-                tick,
+                tick: Tick::new(tick),
                 orders: orders.to_vec(),
             });
         }
@@ -706,20 +698,16 @@ impl LocalMatch {
             if !rec.side_facts.is_empty() {
                 tape.push(ReplayRecord::SideFacts(rec.side_facts.clone()));
             }
-            tape.push(ReplayRecord::Msg(ServerMsg::Snapshot {
+            tape.push(ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+                tick: Tick::new(tick),
                 view: rec.view.clone(),
-            }));
+                events: rec.events.clone(),
+            })));
             tape.extend(
                 workshop
                     .into_iter()
                     .map(|view| ReplayRecord::Msg(ServerMsg::WorkshopCastability(view))),
             );
-            if !rec.events.is_empty() {
-                tape.push(ReplayRecord::Msg(ServerMsg::Events {
-                    tick,
-                    events: rec.events.clone(),
-                }));
-            }
         }
         if let Some(outcome) = self.machine.outcome() {
             tape.push(ReplayRecord::Msg(ServerMsg::MatchOver {
@@ -741,13 +729,13 @@ impl LocalMatch {
                 *team = actual;
             }
         }
-        let tick = self.tick();
+        let tick = Tick::new(self.tick());
         let mut told = [None, None, None];
         let mut recorded = Vec::new();
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
             let side = Side::from_team(team);
             let slot = side.map_or(2, Side::index);
-            let (view, events, workshop) = told[slot].get_or_insert_with(|| match side {
+            let (record, workshop) = told[slot].get_or_insert_with(|| match side {
                 Some(side) => {
                     let recycled = core::mem::take(&mut self.snapshots[side.index()]);
                     if with_events {
@@ -761,29 +749,30 @@ impl LocalMatch {
                             recorded.push(raw.clone());
                         }
                         let view = self.machine.take_side_view(side);
-                        (Arc::new(view), events, workshop)
+                        (
+                            Arc::new(SideRecord::new(tick, team, view, events, Vec::new())),
+                            workshop,
+                        )
                     } else {
                         let (view, bot_cast) = self.machine.project_side_view_only(side, recycled);
                         (
-                            Arc::new(view),
-                            Vec::new(),
+                            Arc::new(SideRecord::new(tick, team, view, Vec::new(), Vec::new())),
                             bot_cast.map(ServerMsg::WorkshopCastability),
                         )
                     }
                 }
                 None => {
                     let (view, events) = self.machine.project_other_team(team, with_events);
-                    (Arc::new(view), events, None)
+                    (
+                        Arc::new(SideRecord::new(tick, team, view, events, Vec::new())),
+                        None,
+                    )
                 }
             });
-            stream.push(LocalMessage::Snapshot(Arc::clone(view)));
             if let Some(workshop) = workshop {
                 stream.push(LocalMessage::wire(workshop.clone()));
             }
-            stream.push(LocalMessage::Events {
-                tick,
-                events: events.clone(),
-            });
+            stream.push(LocalMessage::Tick(Arc::clone(record)));
         }
         self.publish_over(streams);
         recorded
@@ -807,22 +796,33 @@ mod tests {
     use super::*;
     use dotaoss_proto::{ItemId, Order};
 
-    fn first_snapshot(streams: &[Vec<LocalMessage>]) -> &Arc<WorldView> {
-        seat_snapshot(&streams[0])
+    fn first_snapshot(streams: &[Vec<LocalMessage>]) -> &Arc<SideRecord> {
+        seat_record(&streams[0])
     }
 
-    fn seat_snapshot(stream: &[LocalMessage]) -> &Arc<WorldView> {
+    fn seat_record(stream: &[LocalMessage]) -> &Arc<SideRecord> {
         stream
             .iter()
             .find_map(|message| match message {
-                LocalMessage::Snapshot(view) => Some(view),
+                LocalMessage::Tick(record) => Some(record),
                 _ => None,
             })
-            .expect("seat has a snapshot")
+            .expect("seat has a tick record")
+    }
+
+    fn seat_snapshot(stream: &[LocalMessage]) -> &WorldView {
+        &seat_record(stream).view
     }
 
     fn recycle_view(game: &mut LocalMatch, view: WorldView) {
-        game.recycle_snapshots(vec![vec![LocalMessage::Snapshot(Arc::new(view))]]);
+        let team = view.viewer.unwrap_or(Team::Radiant);
+        game.recycle_snapshots(vec![vec![LocalMessage::Tick(Arc::new(SideRecord::new(
+            view.tick,
+            team,
+            view,
+            Vec::new(),
+            Vec::new(),
+        )))]]);
     }
 
     #[test]
@@ -891,7 +891,7 @@ mod tests {
         let mut view = game.world().view_full();
         let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId(0), 0).unwrap();
         let item = crate::game::item_view(&item, dotaoss_core::rules::NOMINAL_BP, &[], 0);
-        view.tick = u32::MAX;
+        view.tick = Tick::new(u32::MAX);
         view.viewer = Some(viewer);
         view.units.extend_from_within(..);
         for unit in &mut view.units {
@@ -901,11 +901,11 @@ mod tests {
             unit.effects = vec![EffectView {
                 effective_controls: 0,
                 id: EffectId::DARK_ASCENSION,
-                ticks_left: Some(7),
+                ticks_left: Some(dotaoss_proto::Ticks::new(7)),
                 stacks: Some(9),
                 caster: Some(unit.id),
                 inflictor: None,
-                ticks_total: Some(7),
+                ticks_total: Some(dotaoss_proto::Ticks::new(7)),
             }];
             unit.items = vec![Some(item)];
         }
@@ -913,7 +913,10 @@ mod tests {
             player.stash = Some(vec![Some(item)]);
         }
         view.players.extend_from_within(..);
-        view.clock = Some(ClockShift { game: 7, day: 19 });
+        view.clock = Some(ClockShift {
+            game: dotaoss_proto::Ticks::new(7),
+            day: dotaoss_proto::Ticks::new(19),
+        });
         view.cheats = Some(CheatSwitches {
             all_vision: true,
             creeps: true,
@@ -922,17 +925,17 @@ mod tests {
         });
         view.pause = Some(PauseView {
             paused_by: Some(SlotId(0)),
-            resume_countdown_ticks: 3,
-            unpause_locked_ticks: 5,
+            resume_countdown: dotaoss_proto::Ticks::new(3),
+            unpause_lock: dotaoss_proto::Ticks::new(5),
         });
         view.predicted_power_rune = Some(Vec2::from_ints(17, 31));
         view.skipped_ticks = vec![SkippedTick {
-            tick: 7,
+            tick: Tick::new(7),
             events: Vec::new(),
         }];
         view.order_delays = vec![OrderDelayView {
             slot: SlotId(0),
-            ticks: 9,
+            ticks: dotaoss_proto::Ticks::new(9),
             settled: None,
         }];
         view
@@ -961,7 +964,7 @@ mod tests {
             recycle_view(&mut recycled, poison);
             assert_eq!(
                 recycled.snapshots[side].tick,
-                u32::MAX,
+                Tick::new(u32::MAX),
                 "poison was rejected"
             );
 
@@ -969,9 +972,9 @@ mod tests {
             let b = fresh.step_shared(&orders, &[]).unwrap();
             for (seat, (actual, expected)) in a.streams.iter().zip(&b.streams).enumerate() {
                 let actual =
-                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(actual).as_ref()).unwrap();
+                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(actual)).unwrap();
                 let expected =
-                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(expected).as_ref()).unwrap();
+                    dotaoss_proto::encode_frame_to_vec(seat_snapshot(expected)).unwrap();
                 assert_eq!(actual, expected, "tick {tick}, seat {seat}");
             }
             recycled.recycle_snapshots(a.streams);
@@ -993,14 +996,14 @@ mod tests {
 
         let step = game.step_shared(&orders, &[]).unwrap();
         let published = first_snapshot(&step.streams);
-        let units = published.units.as_ptr();
-        assert!(!published.units.is_empty());
+        let units = published.view.units.as_ptr();
+        assert!(!published.view.units.is_empty());
         let released = Arc::downgrade(published);
         game.recycle_snapshots(step.streams);
         assert!(released.upgrade().is_none());
 
         let step = game.step_shared(&orders, &[]).unwrap();
-        assert_eq!(first_snapshot(&step.streams).units.as_ptr(), units);
+        assert_eq!(first_snapshot(&step.streams).view.units.as_ptr(), units);
         assert_eq!(*held, original);
     }
 
@@ -1061,7 +1064,7 @@ mod tests {
             matches!(
                 records.as_slice(),
                 [ReplayRecord::Orders { tick: at, orders }, ReplayRecord::Msg(ServerMsg::MatchOver { .. })]
-                    if *at == tick && orders == &vec![purchase.told()]
+                    if *at == Tick::new(tick) && orders == &vec![purchase.told()]
             ),
             "an applied batch keeps its authoritative tick, without repeating a snapshot: {records:?}"
         );
@@ -1115,7 +1118,7 @@ mod tests {
         assert_eq!(
             records[facts],
             ReplayRecord::SideFacts(SideFacts {
-                tick: game.tick(),
+                tick: Tick::new(game.tick()),
                 images: vec![(wire_id(image), wire_id(template))],
                 enemy_bars: Vec::new(),
             }),
@@ -1124,7 +1127,7 @@ mod tests {
         assert!(
             matches!(
                 &records[facts + 1],
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == game.tick()
+                ReplayRecord::Msg(ServerMsg::Spectate(rec)) if rec.tick == Tick::new(game.tick())
             ),
             "the facts of a tick come right before its snapshot"
         );
@@ -1167,7 +1170,7 @@ mod tests {
 
         let p0 = Vec2::from_ints(8000, 5000);
         let p1 = Vec2::from_ints(8150, 5000);
-        let tp = |seq: u32, seen: u32, at: Vec2| OutgoingOrder {
+        let tp = |seq: u32, seen: Tick, at: Vec2| OutgoingOrder {
             seq,
             unit: None,
             order: Order::Cheat {
@@ -1176,10 +1179,10 @@ mod tests {
             seen,
             queue: false,
         };
-        let seen = game.tick();
+        let seen = Tick::new(game.tick());
         game.step(&[&[tp(1, seen, p0)], &[tp(1, seen, p1)]])
             .expect("teleport");
-        let hold = |seq: u32, seen: u32| OutgoingOrder {
+        let hold = |seq: u32, seen: Tick| OutgoingOrder {
             seq,
             unit: None,
             order: Order::Attack {
@@ -1188,7 +1191,7 @@ mod tests {
             seen,
             queue: false,
         };
-        let seen = game.tick();
+        let seen = Tick::new(game.tick());
         game.step(&[&[hold(2, seen)], &[hold(2, seen)]])
             .expect("hold");
 
@@ -1214,7 +1217,7 @@ mod tests {
 
         // Explicit attack order still attacks and deals damage.
         let sniper_handle = game.handle_of(0, h1).expect("sniper handle");
-        let seen = game.tick();
+        let seen = Tick::new(game.tick());
         let atk = OutgoingOrder {
             seq: 3,
             unit: None,
@@ -1266,7 +1269,7 @@ mod tests {
             Some(ServerMsg::MatchStart { .. })
         ));
         let seen = seat_snapshot(&opening[0]).tick;
-        assert_eq!(seen, 1);
+        assert_eq!(seen, Tick::new(1));
 
         let mismatch = game.step_shared(&[], &[]);
         assert!(matches!(
@@ -1289,13 +1292,13 @@ mod tests {
         let step = game
             .step_shared(&[std::slice::from_ref(&buy)], &[])
             .expect("step with order");
-        assert_eq!(seat_snapshot(&step.streams[0]).tick, 2);
+        assert_eq!(seat_snapshot(&step.streams[0]).tick, Tick::new(2));
         assert!(step.streams[0].iter().any(|msg| matches!(
             msg,
-            LocalMessage::Events { events, .. }
-                if events.iter().any(|ev| matches!(
+            LocalMessage::Tick(record)
+                if record.events.iter().any(|ev| matches!(
                     ev,
-                    EventKind::ItemBought {
+                    dotaoss_proto::EventKind::ItemBought {
                         slot: SlotId(0),
                         item: ItemId::CIRCLET
                     }
@@ -1310,17 +1313,18 @@ mod tests {
         let tick = local.tick();
         local.world_mut().seats[0].gold = 4321;
         let told = local.restate();
-        let ServerMsg::Snapshot { view } = &told[0][0] else {
-            panic!("a restated tick opens with the snapshot");
+        let ServerMsg::Tick(record) = &told[0][0] else {
+            panic!("a restated tick opens with the atomic tick record");
         };
-        assert_eq!(view.tick, tick);
-        let gold = view
+        assert_eq!(record.view.tick, Tick::new(tick));
+        let gold = record
+            .view
             .players
             .iter()
             .find(|p| p.slot.0 == 0)
             .and_then(|p| p.gold);
         assert_eq!(gold, Some(4321));
-        assert!(matches!(&told[0][1], ServerMsg::Events { events, .. } if events.is_empty()));
+        assert!(record.events.is_empty());
     }
 
     #[test]
@@ -1387,7 +1391,7 @@ mod tests {
                 let view = streams[0]
                     .iter()
                     .find_map(|msg| match msg {
-                        ServerMsg::Snapshot { view } => Some(view),
+                        ServerMsg::Tick(rec) => Some(&rec.view),
                         _ => None,
                     })
                     .expect("snapshot");
@@ -1497,7 +1501,7 @@ mod tests {
             }
             let _ = local.step(&[&[], &[]]).expect("step");
             let neutral_handle = local.handle_of(actor, neutral).expect("actor sees neutral");
-            let seen = local.tick();
+            let seen = Tick::new(local.tick());
             let stop = OutgoingOrder {
                 seq: 1,
                 unit: None,
@@ -1560,7 +1564,7 @@ mod tests {
             let view = last_streams[observer]
                 .iter()
                 .find_map(|msg| match msg {
-                    ServerMsg::Snapshot { view } => Some(view),
+                    ServerMsg::Tick(rec) => Some(&rec.view),
                     _ => None,
                 })
                 .expect("observer view");
@@ -1586,7 +1590,7 @@ mod tests {
                 .action_phase
                 .expect("visible phase");
             assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
-            assert_eq!(phase.elapsed, 0);
+            assert_eq!(phase.elapsed, dotaoss_proto::Ticks::ZERO);
 
             let before = local.world().hash();
             let full_before = local.world().view_full();

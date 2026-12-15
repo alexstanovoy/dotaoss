@@ -255,11 +255,11 @@ mod tests {
                 panic!("match start")
             };
             info.tick_rate = 20;
-            info.rules.pregame_ticks = 600;
+            info.rules.pregame_ticks = dotaoss_proto::Ticks::new(600);
         }
         let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND; 2]);
         support::advance(&mut sessions[0], |_| {});
-        let tick = sessions[0].current().expect("snapshot").tick;
+        let tick = sessions[0].current().expect("snapshot").tick.index();
         let script = format!(
             "function Think() assert(GameTime() == {tick}/20 and RealTime() == GameTime())
                 assert(DotaTime() == ({tick}-600)/20) end"

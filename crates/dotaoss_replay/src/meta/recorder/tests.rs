@@ -10,20 +10,17 @@ fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
 fn skipped_structure_event_keeps_its_own_tick_in_metadata() {
     let mut recorder = Recorder::new();
     recorder.start(&test_info(dotaoss_proto::TickRate::DOTA.per_second(), 0));
-    let unit = EntityId {
-        idx: 9,
-        generation: 1,
-    };
+    let unit = EntityId::new(9, 1);
     recorder.view(&WorldView {
         units: vec![test_unit(unit, UnitKind::Tower, Team::Dire, None)],
         ..WorldView::default()
     });
     let mut view = WorldView {
-        tick: 104,
+        tick: Tick::new(104),
         ..WorldView::default()
     };
     view.skipped_ticks.push(dotaoss_proto::SkippedTick {
-        tick: 103,
+        tick: Tick::new(103),
         events: vec![EventKind::StructureDestroyed {
             unit,
             team: Team::Dire,
@@ -54,11 +51,11 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
     while recorder.out.push(&sample, false) {}
     for slot in 0..dotaoss_proto::limits::MAX_SEATS as u8 {
         recorder.push(&ReplayRecord::Leave {
-            tick: 12,
+            tick: Tick::new(12),
             slot: SlotId(slot),
         });
         recorder.push(&ReplayRecord::Leave {
-            tick: 99,
+            tick: Tick::new(99),
             slot: SlotId(slot),
         });
     }
@@ -83,13 +80,14 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
 fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
     let mut recorder = Recorder::new();
     recorder.start(&test_info(dotaoss_proto::TickRate::DOTA.per_second(), 0));
-    let unit = |idx| EntityId { idx, generation: 1 };
-    recorder.view(&WorldView {
+    let unit = |idx| EntityId::new(idx, 1);
+    let view = WorldView {
         units: [1, 2]
             .map(|idx| test_unit(unit(idx), UnitKind::Tower, Team::Dire, None))
             .into(),
         ..WorldView::default()
-    });
+    };
+    recorder.view(&view);
     let fall = |idx, lane, tier| EventKind::StructureDestroyed {
         unit: unit(idx),
         team: Team::Dire,
@@ -98,14 +96,20 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
         tier: Some(tier),
         ranged: None,
     };
-    recorder.push(&ReplayRecord::Msg(ServerMsg::Events {
-        tick: 900,
-        events: vec![
-            fall(1, dotaoss_core::rules::LANE_MID, 1),
-            fall(999, dotaoss_core::rules::LANE_BOT, 4), // Unknown to the first view; no legacy record.
-            fall(2, dotaoss_core::rules::LANE_TOP, 2),
-        ],
-    }));
+    recorder.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+        dotaoss_proto::FullRecord {
+            tick: Tick::new(900),
+            view: WorldView {
+                tick: Tick::new(900),
+                ..view
+            },
+            events: vec![
+                fall(1, dotaoss_core::rules::LANE_MID, 1),
+                fall(999, dotaoss_core::rules::LANE_BOT, 4), // Unknown to the first view; no legacy record.
+                fall(2, dotaoss_core::rules::LANE_TOP, 2),
+            ],
+        },
+    )));
     let records = frames(&recorder.finish());
     assert_eq!(
         records
@@ -170,7 +174,7 @@ fn an_identity_schema_1_cannot_hold_is_not_recorded() {
 fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
     let mut rules =
         dotaoss_core::rules_for(dotaoss_core::DOTA_ID, dotaoss_proto::RulePreset::Default);
-    rules.pregame_ticks = pregame_ticks;
+    rules.pregame_ticks = dotaoss_proto::Ticks::new(pregame_ticks);
     MatchInfo {
         match_id: 42,
         map: dotaoss_core::DOTA_ID,
@@ -221,12 +225,12 @@ fn test_player(slot: u8, team: Team, hero: dotaoss_proto::HeroId, unit: EntityId
         kills: 0,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: dotaoss_proto::Ticks::ZERO,
         creep_score: Some(dotaoss_proto::CreepScore {
             last_hits: 0,
             denies: 0,
         }),
-        seen_at: Some(0),
+        seen_at: Some(Tick::ZERO),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -237,18 +241,17 @@ fn test_player(slot: u8, team: Team, hero: dotaoss_proto::HeroId, unit: EntityId
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     }
 }
 
 fn test_item(id: dotaoss_proto::ItemId, owner: SlotId) -> dotaoss_proto::ItemView {
     dotaoss_proto::ItemView {
-        alternate_action: None,
         id,
         charges: Some(1),
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: dotaoss_proto::Ticks::ZERO,
+        mute_left: dotaoss_proto::Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 0,
@@ -288,8 +291,8 @@ fn test_unit(
         move_speed: dotaoss_proto::Fixed::from_int(300),
         attack_damage: 50,
         attack_range: dotaoss_proto::Fixed::from_int(150),
-        attack_time: 1700,
-        attack_point: 300,
+        attack_time: dotaoss_proto::GameSpan::from_millis(1700),
+        attack_point: dotaoss_proto::GameSpan::from_millis(300),
         attack_speed: 100,
         armor: dotaoss_proto::Fixed::ZERO,
         magic_resist: dotaoss_proto::Fixed::ZERO,
@@ -358,62 +361,38 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     let mut rec = Recorder::new();
     rec.start(&test_info(30, 0));
 
-    let pl = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let pl_illu = EntityId {
-        idx: 2,
-        generation: 1,
-    };
-    let treant = EntityId {
-        idx: 3,
-        generation: 1,
-    };
-    let jugg = EntityId {
-        idx: 4,
-        generation: 1,
-    };
-    let healing_ward = EntityId {
-        idx: 5,
-        generation: 1,
-    };
-    let axe = EntityId {
-        idx: 6,
-        generation: 1,
-    };
-    let axe_illu = EntityId {
-        idx: 7,
-        generation: 1,
-    };
-    let dire_tower = EntityId {
-        idx: 8,
-        generation: 1,
-    };
+    let pl = EntityId::new(1, 1);
+    let pl_illu = EntityId::new(2, 1);
+    let treant = EntityId::new(3, 1);
+    let jugg = EntityId::new(4, 1);
+    let healing_ward = EntityId::new(5, 1);
+    let axe = EntityId::new(6, 1);
+    let axe_illu = EntityId::new(7, 1);
+    let dire_tower = EntityId::new(8, 1);
 
     let mut u_pl_illu = test_unit(pl_illu, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
     u_pl_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
-        ticks_left: Some(300),
+        ticks_left: Some(dotaoss_proto::Ticks::new(300)),
         stacks: None,
         caster: Some(pl),
         inflictor: None,
-        ticks_total: Some(300),
+        ticks_total: Some(dotaoss_proto::Ticks::new(300)),
     });
     let mut u_axe_illu = test_unit(axe_illu, UnitKind::Hero, Team::Dire, Some(SlotId(5)));
     u_axe_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
-        ticks_left: Some(300),
+        ticks_left: Some(dotaoss_proto::Ticks::new(300)),
         stacks: None,
         caster: Some(axe),
         inflictor: None,
-        ticks_total: Some(300),
+        ticks_total: Some(dotaoss_proto::Ticks::new(300)),
     });
 
     let view = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         players: vec![
             test_player(0, Team::Radiant, dotaoss_proto::HeroId::PHANTOM_LANCER, pl),
             test_player(1, Team::Radiant, dotaoss_proto::HeroId::JUGGERNAUT, jugg),
@@ -431,11 +410,12 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
         ],
         ..WorldView::default()
     };
-    rec.view(&view);
 
-    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
-        tick: 10,
-        events: vec![
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+        dotaoss_proto::FullRecord {
+            tick: Tick::new(10),
+            view,
+            events: vec![
             // PL illusion hits real enemy Axe -> counts as PL hero damage (400).
             EventKind::Damaged {
                 source: Some(pl_illu),
@@ -516,7 +496,8 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 bounty_gross: None,
             },
         ],
-    }));
+        },
+    )));
 
     let records = frames(&rec.finish());
     assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(400));
@@ -544,21 +525,12 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
     let mut rec = Recorder::new();
     rec.start(&test_info(30, 0));
 
-    let pl = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let axe = EntityId {
-        idx: 6,
-        generation: 1,
-    };
-    let rad_tower = EntityId {
-        idx: 9,
-        generation: 1,
-    };
+    let pl = EntityId::new(1, 1);
+    let axe = EntityId::new(6, 1);
+    let rad_tower = EntityId::new(9, 1);
 
     let view = WorldView {
-        tick: 100,
+        tick: Tick::new(100),
         players: vec![
             test_player(0, Team::Radiant, dotaoss_proto::HeroId::PHANTOM_LANCER, pl),
             test_player(5, Team::Dire, dotaoss_proto::HeroId::AXE, axe),
@@ -570,24 +542,26 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
         ],
         ..WorldView::default()
     };
-    rec.view(&view);
-    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
-        tick: 100,
-        events: vec![EventKind::Died {
-            unit: axe,
-            killer: Some(rad_tower),
-            denied: false,
-            gold: 0,
-            bounty: Some(300),
-            assists: 0,
-            awards: None,
-            credited_hero: Some(Box::new(pl)),
-            bounty_gross: None,
-        }],
-    }));
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+        dotaoss_proto::FullRecord {
+            tick: Tick::new(100),
+            view,
+            events: vec![EventKind::Died {
+                unit: axe,
+                killer: Some(rad_tower),
+                denied: false,
+                gold: 0,
+                bounty: Some(300),
+                assists: 0,
+                awards: None,
+                credited_hero: Some(Box::new(pl)),
+                bounty_gross: None,
+            }],
+        },
+    )));
 
     let stats = MatchStats {
-        duration: 100,
+        duration: dotaoss_proto::Ticks::new(100),
         slots: vec![
             dotaoss_proto::SlotStats {
                 slot: SlotId(0),
@@ -656,14 +630,8 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     // Non-default tick_rate (20 Hz => 1200 ticks/min) and pregame = 600 ticks.
     rec.start(&test_info(20, 600));
 
-    let pl = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let courier = EntityId {
-        idx: 20,
-        generation: 1,
-    };
+    let pl = EntityId::new(1, 1);
+    let courier = EntityId::new(20, 1);
     let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
     u_pl.neutral = Some(dotaoss_proto::NeutralEquipmentView {
         artifact: dotaoss_proto::ItemId(164),
@@ -671,7 +639,7 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
             item: dotaoss_proto::ItemId(176),
             level: 1,
         }),
-        cooldown_left: 0,
+        cooldown_left: dotaoss_proto::Ticks::ZERO,
         mana_cost: Some(0),
         active: false,
     });
@@ -688,7 +656,7 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
 
     // Tick 10 (pregame < 600): must NOT take the 0-minute sample yet!
     let mut view = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         players: vec![p0],
         units: vec![u_pl, u_cour],
         ..WorldView::default()
@@ -696,9 +664,9 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     rec.view(&view);
 
     // Tick 600 (horn => minute 0) and tick 1800 (600 + 1200 => minute 1 at 20 Hz).
-    view.tick = 600;
+    view.tick = Tick::new(600);
     rec.view(&view);
-    view.tick = 1800;
+    view.tick = Tick::new(1800);
     rec.view(&view);
 
     let bytes = rec.finish();
@@ -747,7 +715,7 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
 }
 
 fn entity(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 fn heal(source: EntityId, target: EntityId, amount: i32) -> EventKind {
@@ -767,16 +735,18 @@ fn healing_after(
 ) -> Vec<MetaRecord> {
     let mut rec = Recorder::new();
     rec.start(&test_info(30, 0));
-    rec.view(&WorldView {
-        tick: 10,
-        players,
-        units,
-        ..WorldView::default()
-    });
-    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
-        tick: 10,
-        events: events.to_vec(),
-    }));
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+        dotaoss_proto::FullRecord {
+            tick: Tick::new(10),
+            view: WorldView {
+                tick: Tick::new(10),
+                players,
+                units,
+                ..WorldView::default()
+            },
+            events: events.to_vec(),
+        },
+    )));
     frames(&rec.finish())
 }
 

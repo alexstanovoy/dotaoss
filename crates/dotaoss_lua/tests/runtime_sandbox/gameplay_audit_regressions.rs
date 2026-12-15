@@ -1597,8 +1597,8 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
     assert!(
         hero_structure_attacks > 0 && after_rax_total_hp < initial_rax_total_hp,
         "after a 5-hero wipe, native heroes must attack and damage exposed barracks: orders={hero_structure_attacks} hp={initial_rax_total_hp}->{after_rax_total_hp} game_tick={} horn={} rax={rax_wire_ids:?} sample_orders={sample_orders:?}",
-        view.game_tick(),
-        sessions[0].statics().metadata().rules.pregame_ticks,
+        view.game_tick().index(),
+        sessions[0].statics().metadata().rules.pregame_ticks.count(),
     );
 
     // Stage scenario (2): Enemy hero threatens Radiant Ancient; Radiant heroes nearby must enter

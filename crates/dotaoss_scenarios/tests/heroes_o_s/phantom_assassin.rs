@@ -29,7 +29,16 @@ fn phantom_assassin_base_stats_immaterial_evasion_break_and_talent() {
             st.attack_range,
             st.ability_level(Ab::BLUR),
         ),
-        (580, 255, 57, 59, fx(310), 1287, fx(150), Some(1))
+        (
+            580,
+            255,
+            57,
+            59,
+            fx(310),
+            dotaoss_proto::GameSpan::from_millis(1287),
+            fx(150),
+            Some(1),
+        )
     );
 
     // Immaterial L4: 50% evasion; L15 talent (+15%) -> 65%; Break -> 0%.

@@ -56,7 +56,7 @@ fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
         let bounty = stream
             .iter()
             .filter_map(|msg| match msg {
-                ServerMsg::Events { events, .. } => Some(events),
+                ServerMsg::Tick(record) => Some(&record.events),
                 _ => None,
             })
             .flatten()
@@ -89,7 +89,7 @@ fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
         order: Order::Attack {
             target: Target::Pos(map_of(cfg.map).fountains[1]),
         },
-        seen: 1,
+        seen: dotaoss_proto::Tick::new(1),
         queue: false,
     };
     local.step(&[&[attack], &[]]).expect("a step");
@@ -98,7 +98,7 @@ fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
     let ticks: Vec<u32> = records
         .iter()
         .filter_map(|record| match record {
-            ReplayRecord::Orders { tick, .. } => Some(*tick),
+            ReplayRecord::Orders { tick, .. } => Some(tick.index()),
             _ => None,
         })
         .collect();
@@ -109,13 +109,13 @@ fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
     );
     let snapshots = records
         .iter()
-        .filter(|record| matches!(record, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.viewer.is_none()))
+        .filter(|record| matches!(record, ReplayRecord::Msg(ServerMsg::Spectate(rec)) if rec.view.viewer.is_none()))
         .count();
     assert_eq!(snapshots, 3, "the whole map's snapshot every tick");
     assert!(
         records.iter().any(|record| matches!(
             record,
-            ReplayRecord::Orders { tick: 2, orders } if orders.len() == 1
+            ReplayRecord::Orders { tick, orders } if *tick == dotaoss_proto::Tick::new(2) && orders.len() == 1
         )),
         "the order is kept on the tick it was applied"
     );
@@ -143,10 +143,7 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
             slot: AbilitySlot(0),
         }),
     };
-    let forged = call(EntityId {
-        idx: u32::MAX,
-        generation: 0,
-    });
+    let forged = call(EntityId::new(u32::MAX, 0));
     let valid = call(handle);
     let step = game
         .step_with_lines(&[&[]], &[&[forged, valid.clone()]])
@@ -158,7 +155,7 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
         },
     );
     let expected = Heard {
-        tick: Some(1),
+        tick: Some(dotaoss_proto::Tick::new(1)),
         from: Speaker::Seat(SlotId(0)),
         line: valid,
     };
@@ -200,7 +197,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
             seq,
             unit: None,
             order: walk,
-            seen,
+            seen: dotaoss_proto::Tick::new(seen),
             queue: false,
         };
         let tick = local.tick();
@@ -213,7 +210,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
         seq: 3,
         unit: None,
         order: walk,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
         queue: false,
     };
     let streams = local.step(&[&[order], &[]]).expect("a step");

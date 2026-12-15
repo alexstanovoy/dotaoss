@@ -39,9 +39,9 @@ mod tests;
 use std::sync::OnceLock;
 
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, AbilityView, Aim, Cheat, EffectId, EntityId, EventKind, Fixed,
-    HeroUpgrades, ItemId, ItemSlot, ItemView, LootView, MatchRules, NeutralCraftingView, Order,
-    PlayerView, RejectReason, RuneView, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind,
+    AbilityId, AbilitySlot, AbilityView, Aim, Cheat, EffectId, EntityId, Fixed, HeroUpgrades,
+    ItemId, ItemSlot, ItemView, LootView, MatchRules, NeutralOfferView, Order, PlayerView,
+    RejectReason, RuneView, ScanView, SlotId, StatusFlags, TalentSlot, Target, Ticks, UnitKind,
     UnitView, UpgradeKind, WorldView,
 };
 
@@ -49,8 +49,8 @@ use crate::control::{Act, ActionControl, Admission, observed_control};
 use crate::match_info::MatchGeometry;
 use crate::projection::SpectatorRecord;
 use crate::{
-    AbilityDef, Catalogue, ItemTarget, MapDef, MapShop, ScanLedger, ShopAccess,
-    ability_aimed_right, item_def, kind_def, map_of, view_carrier_access,
+    AbilityDef, Catalogue, ItemTarget, MapDef, MapShop, ShopAccess, ability_aimed_right, item_def,
+    kind_def, map_of, view_carrier_access,
 };
 
 pub use batch::{Prepared, TargetQuery, prepare};
@@ -162,96 +162,16 @@ impl Verdict {
     }
 }
 
-/// Observed Scan state for a side: its charge ledger and active radar count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScanState {
-    pub ledger: ScanLedger,
-    pub active_radars: usize,
-}
-
-impl ScanState {
-    #[must_use]
-    pub const fn new(ledger: ScanLedger, active_radars: usize) -> Self {
-        Self {
-            ledger,
-            active_radars,
-        }
-    }
-
-    /// Builds a [`ScanState`] from the fields of a restated [`EventKind::Scan`] at `game_tick`.
-    #[must_use]
-    pub fn from_event(
-        charges: u8,
-        next_charge_in: Option<u32>,
-        active_radars: usize,
-        game_tick: u32,
-    ) -> Self {
-        Self {
-            ledger: ScanLedger {
-                charges,
-                next_charge: next_charge_in.map(|left| game_tick.saturating_add(left)),
-            },
-            active_radars,
-        }
-    }
-
-    /// Advances a previously told [`ScanState`] to `game_tick`, or derives the untouched schedule
-    /// state for a playable side (`Team::Radiant` / `Team::Dire`).
-    #[must_use]
-    pub fn at_tick(
-        told: Option<Self>,
-        team: Team,
-        schedule: impl Into<crate::rules::MatchSchedule>,
-        game_tick: u32,
-    ) -> Option<Self> {
-        let _ = crate::side_index(team)?;
-        let schedule = schedule.into();
-        Some(match told {
-            Some(mut side) => {
-                side.ledger.catch_up_at(game_tick, schedule.tick_rate());
-                side
-            }
-            None => Self::new(ScanLedger::untouched(schedule, game_tick), 0),
-        })
-    }
-
-    /// Extracts `team`'s [`ScanState`] from a tick's event slice (or the untouched schedule when
-    /// no [`EventKind::Scan`] for `team` was emitted).
-    #[must_use]
-    pub fn from_events(
-        events: &[EventKind],
-        team: Team,
-        schedule: impl Into<crate::rules::MatchSchedule>,
-        game_tick: u32,
-    ) -> Option<Self> {
-        let told = events.iter().rev().find_map(|event| match event {
-            EventKind::Scan {
-                team: event_team,
-                charges,
-                next_charge_in,
-                radars,
-            } if *event_team == team => Some(Self::from_event(
-                *charges,
-                *next_charge_in,
-                radars.len(),
-                game_tick,
-            )),
-            _ => None,
-        });
-        Self::at_tick(told, team, schedule, game_tick)
-    }
-}
-
 /// What observed Scan facts prove about admission of [`Order::Scan`] for a side:
 /// it needs no body and no point (every point is clamped onto the map), only a charge and
 /// fewer than [`dotaoss_proto::MAX_SCAN_RADARS`] active radars. Without the fact, admission is
 /// [`UnknownReason::HiddenState`].
-pub fn scan_legality(side: Option<ScanState>) -> Verdict {
+pub fn scan_legality(side: Option<&ScanView>) -> Verdict {
     let Some(side) = side else {
         return Verdict::Unknown(UnknownReason::HiddenState);
     };
     Verdict::from_check(
-        side.ledger.charges > 0 && side.active_radars < dotaoss_proto::MAX_SCAN_RADARS,
+        side.charges > 0 && side.radars.len() < dotaoss_proto::MAX_SCAN_RADARS,
         RejectReason::NoScanCharge,
     )
 }
@@ -261,14 +181,14 @@ pub fn scan_legality(side: Option<ScanState>) -> Verdict {
 pub fn craft_neutral_legality(
     enabled: bool,
     game_seconds: Option<u32>,
-    crafting: Option<&NeutralCraftingView>,
+    offer: Option<&NeutralOfferView>,
     artifact: u8,
     enchantment: u8,
 ) -> Verdict {
     if !enabled {
         return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
     }
-    let Some(nc) = crafting else {
+    let Some(nc) = offer else {
         return Verdict::Unknown(UnknownReason::HiddenState);
     };
     crate::craft_neutral_refusal(
@@ -408,9 +328,7 @@ pub struct Facts<'a> {
     catalogue: Catalogue,
     cheats: bool,
     pending: &'a PendingOrders,
-    scan: Option<ScanState>,
     neutral_items: Option<bool>,
-    neutral_crafting: Option<&'a NeutralCraftingView>,
     bounded: bool,
     body: Option<&'a UnitView>,
     purchase: OnceLock<purchase::PreparedBuy<'a>>,
@@ -443,9 +361,7 @@ impl<'a> Facts<'a> {
             catalogue,
             cheats,
             pending: PendingOrders::empty(),
-            scan: None,
             neutral_items: None,
-            neutral_crafting: None,
             bounded,
             body,
             purchase: OnceLock::new(),
@@ -474,13 +390,8 @@ impl<'a> Facts<'a> {
         Some(facts)
     }
 
-    /// Builds an admission adapter for `seat` directly from an omniscient [`SpectatorRecord`],
-    /// extracting that side's [`ScanState`] (restated every tick once touched, or derived from the
-    /// untouched clock schedule) and any [`EventKind::NeutralCrafting`] emitted on this tick.
-    ///
-    /// Because [`EventKind::NeutralCrafting`] is emitted only on state changes (not restated on
-    /// every tick), multi-tick callers tracking neutral crafting across ticks should retain the
-    /// latest [`NeutralCraftingView`] per seat and attach it via [`Facts::with_neutral`].
+    /// Builds an admission adapter for `seat` directly from an omniscient [`SpectatorRecord`].
+    /// Scan and neutral-crafting state are carried directly on `record.view`.
     ///
     /// # Privileged Oracle Warning
     ///
@@ -495,19 +406,7 @@ impl<'a> Facts<'a> {
         seat: SlotId,
         geometry: &'a MatchGeometry,
     ) -> Option<Self> {
-        let mut facts = Self::for_seat(&record.view, seat, geometry)?;
-        let team = facts.player.team;
-        facts.scan = ScanState::from_events(
-            &record.events,
-            team,
-            geometry.schedule(),
-            record.view.game_tick(),
-        );
-        facts.neutral_crafting = record.events.iter().rev().find_map(|event| match event {
-            EventKind::NeutralCrafting(nc) if nc.slot == seat => Some(nc.as_ref()),
-            _ => None,
-        });
-        Some(facts)
+        Self::for_seat(&record.view, seat, geometry)
     }
 
     /// Attaches in-flight unconfirmed orders for this seat.
@@ -517,23 +416,11 @@ impl<'a> Facts<'a> {
         self
     }
 
-    /// Attaches observed Scan state so [`Order::Scan`] evaluates directly inside [`admit`].
+    /// Attaches the neutral-item rule flag so [`Order::CraftNeutral`] and [`ItemSlot::NEUTRAL`]
+    /// evaluate observable constraints directly against [`PlayerView::neutral_offer`].
     #[must_use]
-    pub fn with_scan(mut self, scan: Option<ScanState>) -> Self {
-        self.scan = scan;
-        self
-    }
-
-    /// Attaches the neutral-item rule flag and latest per-seat crafting state so
-    /// [`Order::CraftNeutral`] and [`ItemSlot::NEUTRAL`] evaluate observable constraints.
-    #[must_use]
-    pub fn with_neutral(
-        mut self,
-        enabled: bool,
-        crafting: Option<&'a NeutralCraftingView>,
-    ) -> Self {
+    pub fn with_neutral_items(mut self, enabled: bool) -> Self {
         self.neutral_items = Some(enabled);
-        self.neutral_crafting = crafting;
         self
     }
 
@@ -573,8 +460,8 @@ impl<'a> Facts<'a> {
     }
 
     #[must_use]
-    pub const fn scan_state(&self) -> Option<ScanState> {
-        self.scan
+    pub fn scan_view(&self) -> Option<&'a ScanView> {
+        self.view.scan(self.player.team)
     }
 
     #[must_use]
@@ -583,8 +470,8 @@ impl<'a> Facts<'a> {
     }
 
     #[must_use]
-    pub const fn neutral_crafting(&self) -> Option<&'a NeutralCraftingView> {
-        self.neutral_crafting
+    pub const fn neutral_offer(&self) -> Option<&'a NeutralOfferView> {
+        self.player.neutral_offer.as_ref()
     }
 
     /// Checks one order against these facts (shorthand for [`admit`]).
@@ -674,10 +561,7 @@ impl<'a> Facts<'a> {
             catalogue: self.catalogue,
             cheats: self.cheats,
             pending: PendingOrders::empty(),
-            scan: self.scan,
             neutral_items: self.neutral_items,
-            // Neutral crafting is per-seat; never apply the issuer's private offer to another seat.
-            neutral_crafting: None,
             bounded,
             body,
             purchase: OnceLock::new(),
@@ -770,7 +654,9 @@ impl<'a> Facts<'a> {
                 RejectReason::WrongTargetKind,
             )),
             Order::EjectFromStash { slot } => Some(self.stash_ejection(unit, slot)),
-            Order::Scan { .. } => Some(self.scan().and(self.pending.pending_scan(self.scan))),
+            Order::Scan { .. } => {
+                Some(self.scan().and(self.pending.pending_scan(self.scan_view())))
+            }
             _ => None,
         }
     }
@@ -792,7 +678,8 @@ impl<'a> Facts<'a> {
             return verdict;
         }
         let body = self.resolve_body(unit);
-        if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
+        if self.player.respawn_left > Ticks::ZERO
+            && unit.is_none_or(|named| self.player.unit == Some(named))
         {
             return self.dead(order);
         }
@@ -845,14 +732,14 @@ impl<'a> Facts<'a> {
         if crate::side_index(self.player.team).is_none() {
             return Verdict::Illegal(RejectReason::NotYourUnit);
         }
-        scan_legality(self.scan)
+        scan_legality(self.scan_view())
     }
 
     fn craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
         if self.neutral_items == Some(false) {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        if self.player.respawn_left == 0 && self.player.unit.is_none() {
+        if self.player.respawn_left == Ticks::ZERO && self.player.unit.is_none() {
             return if self.is_omniscient() {
                 Verdict::Illegal(RejectReason::HeroDead)
             } else {
@@ -860,8 +747,8 @@ impl<'a> Facts<'a> {
             };
         }
         let game_seconds = crate::neutral_game_seconds(
-            self.view.game_tick(),
-            crate::rules::Schedule::of(self.rules.pregame_ticks),
+            self.view.game_tick().index(),
+            crate::rules::Schedule::of(self.rules.pregame().count()),
         );
         if let Some(reason) = crate::craft_neutral_observable(self.neutral_items, game_seconds) {
             return Verdict::Illegal(reason);
@@ -870,7 +757,7 @@ impl<'a> Facts<'a> {
             Some(enabled) => craft_neutral_legality(
                 enabled,
                 game_seconds,
-                self.neutral_crafting,
+                self.player.neutral_offer.as_ref(),
                 artifact,
                 enchantment,
             ),
@@ -983,7 +870,7 @@ impl<'a> Facts<'a> {
             .neutral
             .filter(|neutral| neutral.artifact == ItemId::ELDWURMS_EDDA)
         {
-            if neutral.cooldown_left > 0 {
+            if neutral.cooldown_left > Ticks::ZERO {
                 return Verdict::Illegal(RejectReason::OnCooldown);
             }
             return readiness::item_control(body);
@@ -1001,7 +888,7 @@ impl<'a> Facts<'a> {
         let Some(edda) = edda else {
             return Verdict::Illegal(RejectReason::NotCastable);
         };
-        if edda.cooldown_left > 0 {
+        if edda.cooldown_left > Ticks::ZERO {
             return Verdict::Illegal(RejectReason::OnCooldown);
         }
         readiness::item_control(body)
@@ -1658,7 +1545,7 @@ impl<'a> Facts<'a> {
             .find(|glyph| glyph.team == self.player.team)
             .and_then(|glyph| glyph.ready_after)
             .map_or(Verdict::Unknown(UnknownReason::HiddenState), |left| {
-                crate::glyph_refusal(self.player.team, left).into()
+                crate::glyph_refusal(self.player.team, left.count()).into()
             })
     }
 
@@ -1679,15 +1566,15 @@ impl<'a> Facts<'a> {
         let (Some(gold), Some(buyback)) = (self.player.gold, self.player.buyback) else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let dead = self.player.respawn_left > 0;
+        let dead = self.player.respawn_left > Ticks::ZERO;
         let reincarnating = self.player.kit.as_ref().map(|kit| kit.reincarnating);
         let told = |reincarnating| {
             crate::buyback_refusal(
                 dead,
                 gold,
                 buyback.cost,
-                self.view.tick,
-                buyback.ready_at,
+                self.view.tick.index(),
+                buyback.ready_at.index(),
                 reincarnating,
             )
         };
@@ -1888,7 +1775,7 @@ fn item_target_fits(
 }
 
 /// Checks one order against `facts`, validating bounds and consulting [`Facts::pending`] and
-/// [`Facts::scan_state`] with zero steady-state heap allocations.
+/// [`Facts::scan_view`] with zero steady-state heap allocations.
 pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
     if !facts.bounded() {
         return Verdict::Unknown(UnknownReason::MalformedView);
@@ -1910,6 +1797,10 @@ fn check_player_bounded(player: &PlayerView) -> bool {
             .courier_bag
             .as_ref()
             .is_none_or(|bag| bag.len() <= COURIER_ITEM_SLOTS)
+        && player.neutral_offer.as_ref().is_none_or(|offer| {
+            offer.artifacts.len() <= dotaoss_proto::MAX_NEUTRAL_ARTIFACTS
+                && offer.enchantments.len() <= dotaoss_proto::MAX_NEUTRAL_ENCHANTMENTS
+        })
 }
 
 fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
@@ -1922,6 +1813,11 @@ fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
         && view.glyphs.len() <= MAX_SEATS
         && view.talents.len() <= MAX_SEATS
         && view.stock.len() <= MAX_VIEW_STOCK
+        && view.scans.len() <= 2
+        && view
+            .scans
+            .iter()
+            .all(|scan| scan.radars.len() <= dotaoss_proto::MAX_SCAN_RADARS)
         && view.units.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.loot.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.runes.windows(2).all(|pair| pair[0].id < pair[1].id)

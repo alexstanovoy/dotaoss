@@ -112,7 +112,7 @@ impl Measurements {
         let mut deterministic = json!({
             "status": status,
             "final_tick": tick,
-            "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks)), ticks_per_minute),
+            "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks.count())), ticks_per_minute),
             "simulation_minutes": ratio(u128::from(tick), ticks_per_minute),
             "winner": victor.map(team_name),
             "world_fingerprint": format!("{:016x}", truth.hash()),

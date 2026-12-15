@@ -287,8 +287,8 @@ fn hoodwink_bushwhack_exact_rank_beats_and_status_resist() {
         assert_eq!(run_creep_bushwhack(rank, false).1, expected, "rank {rank}");
     }
     assert_eq!(
-        run_creep_bushwhack(4, true).0,
-        run_creep_bushwhack(4, false).0 / 2
+        run_creep_bushwhack(4, true).0.count(),
+        run_creep_bushwhack(4, false).0.count() / 2
     );
     assert_eq!(run_creep_bushwhack(1, true).1, [20, 20, 7]);
 }

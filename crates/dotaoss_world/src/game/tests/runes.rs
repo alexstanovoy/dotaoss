@@ -50,7 +50,7 @@ pub(super) fn step_at_minute(world: &mut World, minute: u32, off: i32) -> Vec<Ev
 }
 
 pub(super) fn step_at(world: &mut World, clock: u32) -> Vec<Event> {
-    world.tick = clock - 1 - world.clock_shift.game;
+    world.tick = clock - 1 - world.clock_shift.game.count();
     world.step()
 }
 
@@ -191,7 +191,7 @@ fn each_river_runes_advertised_expiry_is_its_first_absent_tick() {
         let expected = world.schedule().at_minute(minute);
         let mut first_absent = std::collections::BTreeMap::new();
         for rune in &runes {
-            assert_eq!(rune.expires_at, Some(expected));
+            assert_eq!(rune.expires_at, Some(dotaoss_proto::Tick::new(expected)));
         }
         while world.clock() < expected {
             world.step();
@@ -204,7 +204,7 @@ fn each_river_runes_advertised_expiry_is_its_first_absent_tick() {
         }
         for rune in runes {
             assert_eq!(
-                first_absent.get(&rune.id).copied(),
+                first_absent.get(&rune.id).copied().map(dotaoss_proto::Tick::new),
                 rune.expires_at,
                 "the advertised deadline equals the first absence, not a later observation"
             );
@@ -327,7 +327,7 @@ fn assert_no_disguise_in_enemy_view(world: &World, hero: Entity, visible: bool) 
 /// The runes lying at one spawner, in the order they appeared (where no entity slot was reused).
 fn lying_at_spot(world: &World, spot: usize) -> Vec<(dotaoss_proto::RuneView, Vec2)> {
     let mut runes = lying(world);
-    runes.sort_by_key(|rune| (rune.id.idx, rune.id.generation));
+    runes.sort_by_key(|rune| (rune.id.index(), rune.id.generation()));
     runes
         .into_iter()
         .filter(|rune| {

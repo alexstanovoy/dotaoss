@@ -52,26 +52,29 @@ fn seated_with(options: SessionOptions) -> (LocalMatch, BotSession) {
 /// The session's last view, `ticks` later: what a server sends next.
 fn later(base: &WorldView, ticks: u32) -> WorldView {
     let mut view = base.clone();
-    view.tick += ticks;
+    view.tick = dotaoss_proto::Tick::new(view.tick.index() + ticks);
     view
 }
 
 /// Folds a hostile `view` and the events that complete its tick.
 fn fold_view(session: &mut BotSession, view: WorldView) -> Result<(), SessionError> {
     let tick = view.tick;
-    session.ingest(ServerMsg::Snapshot { view }, &mut ())?;
+    let team = view.viewer.unwrap_or(Team::Radiant);
     session.ingest(
-        ServerMsg::Events {
+        ServerMsg::Tick(dotaoss_proto::SideRecord::new(
             tick,
-            events: Vec::new(),
-        },
+            team,
+            view,
+            Vec::new(),
+            Vec::new(),
+        )),
         &mut (),
     )?;
     Ok(())
 }
 
 fn entity(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 /// `view` with a copy of one of its plain units at each handle of `idxs`.
@@ -327,12 +330,23 @@ fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence
         world.step();
         let fall = world.clock();
         if seconds > 0 {
-            world.clock_shift.game = fall + seconds * rules::TICKS_PER_SECOND - world.tick - 1;
+            world.clock_shift.game =
+                dotaoss_proto::Ticks::new(fall + seconds * rules::TICKS_PER_SECOND - world.tick - 1);
             world.step();
         }
         let mut session = session_for(&cfg.info(), 0);
+        let view = world.view(Team::Radiant);
         session
-            .ingest_snapshot(world.view(Team::Radiant), &mut ())
+            .ingest_tick(
+                dotaoss_proto::SideRecord::new(
+                    view.tick,
+                    Team::Radiant,
+                    view,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                &mut (),
+            )
             .expect("fresh reconnect snapshot");
         let status = session
             .lair_status(0, Some(Team::Radiant))

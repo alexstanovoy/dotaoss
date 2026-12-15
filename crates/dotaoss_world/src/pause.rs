@@ -4,7 +4,7 @@
 //! resume countdowns advance strictly on 30 Hz host ticks.
 
 use dotaoss_proto::{
-    MAX_SEATS, PAUSE_RESUME_TICKS, PAUSE_UNPAUSE_LOCK_TICKS, PauseView, SlotId, Team,
+    MAX_SEATS, PAUSE_RESUME_TICKS, PAUSE_UNPAUSE_LOCK_TICKS, PauseView, SlotId, Team, Ticks,
 };
 
 /// Per-seat pause cooldown in simulation ticks (5 minutes at 30 Hz).
@@ -203,8 +203,10 @@ impl ActivePause {
     fn view(&self, disconnected: bool, host_tick: u64) -> PauseView {
         PauseView {
             paused_by: Some(self.slot),
-            resume_countdown_ticks: self.resume_at.map_or(0, |end| ticks_left(end, host_tick)),
-            unpause_locked_ticks: self.lock_left(disconnected, host_tick),
+            resume_countdown: Ticks::new(u32::from(
+                self.resume_at.map_or(0, |end| ticks_left(end, host_tick)),
+            )),
+            unpause_lock: Ticks::new(u32::from(self.lock_left(disconnected, host_tick))),
         }
     }
 
@@ -264,22 +266,22 @@ mod tests {
             pause
                 .view([true, false], now)
                 .expect("paused")
-                .unpause_locked_ticks,
-            900
+                .unpause_lock,
+            Ticks::new(900)
         );
         // Without disconnect, enemy still faces the 5s (150-tick) normal lock.
         assert_eq!(
             pause
                 .view([false, false], now)
                 .expect("paused")
-                .unpause_locked_ticks,
-            150
+                .unpause_lock,
+            Ticks::new(150)
         );
         assert!(!pause.request_resume(Team::Dire, false, after_min));
         assert!(pause.request_resume(Team::Radiant, true, after_min));
         let view = pause.view([true, false], after_min).expect("paused");
-        assert_eq!(view.resume_countdown_ticks, 90);
-        assert_eq!(view.unpause_locked_ticks, 0);
+        assert_eq!(view.resume_countdown, Ticks::new(90));
+        assert_eq!(view.unpause_lock, Ticks::ZERO);
         assert!(!pause.request_resume(Team::Dire, true, after_min));
         assert_eq!(pause.ticks_until_resume(after_min), Some(90));
     }
@@ -333,8 +335,8 @@ mod tests {
             pause
                 .view([true, false], at_38s)
                 .expect("paused")
-                .unpause_locked_ticks,
-            0
+                .unpause_lock,
+            Ticks::ZERO
         );
         assert!(pause.request_resume(Team::Dire, true, at_38s));
 
@@ -348,8 +350,8 @@ mod tests {
             pause
                 .view([true, false], at_38s)
                 .expect("paused")
-                .unpause_locked_ticks,
-            900
+                .unpause_lock,
+            Ticks::new(900)
         );
         // A second teammate disconnecting mid-episode never extends the running lock.
         let at_48s = at_38s + 300;
@@ -358,8 +360,8 @@ mod tests {
             pause
                 .view([true, false], at_48s)
                 .expect("paused")
-                .unpause_locked_ticks,
-            600
+                .unpause_lock,
+            Ticks::new(600)
         );
         assert!(!pause.request_resume(Team::Dire, true, at_48s));
     }
@@ -374,8 +376,8 @@ mod tests {
             pause
                 .view([true, false], now)
                 .expect("paused")
-                .unpause_locked_ticks,
-            900
+                .unpause_lock,
+            Ticks::new(900)
         );
 
         // Disconnected player X reconnects during the active pause (`sync_team_disconnect(false)`),
@@ -387,8 +389,8 @@ mod tests {
             pause
                 .view([false, false], at_5s)
                 .expect("paused")
-                .unpause_locked_ticks,
-            0
+                .unpause_lock,
+            Ticks::ZERO
         );
         let at_10s = now + 300;
         pause.observe_disconnect(at_10s);
@@ -396,8 +398,8 @@ mod tests {
             pause
                 .view([true, false], at_10s)
                 .expect("paused")
-                .unpause_locked_ticks,
-            600
+                .unpause_lock,
+            Ticks::new(600)
         );
     }
 }

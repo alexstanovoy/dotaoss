@@ -1412,11 +1412,11 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     let radiant = world.view(Team::Radiant).ground_zones;
     assert_eq!((full.len(), radiant.len()), (cap, cap));
     assert_eq!(full[0].ability, AbilityId::SPLIT_EARTH);
-    assert_eq!(full[0].remaining_ticks, 1);
+    assert_eq!(full[0].remaining_ticks, dotaoss_proto::Ticks::new(1));
     assert_eq!(
         radiant[0],
         dotaoss_proto::GroundZoneView {
-            remaining_ticks: 0,
+            remaining_ticks: dotaoss_proto::Ticks::ZERO,
             ..full[0]
         }
     );

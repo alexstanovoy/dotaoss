@@ -99,21 +99,22 @@ fn reconnect_at_tick_five(wire: Wire) {
                         tx.send(()).expect("notify rejoined");
                     }
                 }
-                ServerMsg::Snapshot { view } => {
-                    assert!(view.tick > tick);
-                    tick = view.tick;
+                ServerMsg::Tick(rec) => {
+                    let next = rec.tick.index();
+                    assert!(next > tick);
+                    tick = next;
                     if tick == 5
                         && let Some(tx) = cut.take()
                     {
                         tx.send(()).expect("trigger rst at tick 5");
                         continue;
                     }
-                    drop(link.send(&ClientMsg::Ack { tick }));
+                    drop(link.send(&ClientMsg::Ack { tick: rec.tick }));
                 }
                 _ => {}
             }
         }
-        drop(link.send(&ClientMsg::LeaveGame));
+        drop(link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave)));
         assert!(cut.is_none(), "RST happened at tick 5");
         assert!(rejoined.is_none(), "client reconnected over {wire:?}");
     });
@@ -134,9 +135,9 @@ fn reconnect_at_tick_five(wire: Wire) {
                     rx.recv_timeout(WAIT).expect("returning re-welcomed");
                 }
             }
-            Some(ServerMsg::Snapshot { view }) => {
+            Some(ServerMsg::Tick(rec)) => {
                 steady
-                    .send(&ClientMsg::Ack { tick: view.tick })
+                    .send(&ClientMsg::Ack { tick: rec.tick })
                     .expect("ack");
             }
             Some(ServerMsg::MatchOver { .. }) | None => break,
@@ -238,7 +239,9 @@ fn half_open_idle_releases_seat(wire: Wire) {
             }
         }
         healthy
-            .send(&ClientMsg::SetReady(true))
+            .send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+                true,
+            )))
             .map_err(|err| format!("healthy send failed: {err}"))
     });
 
@@ -306,7 +309,9 @@ fn half_open_idle_releases_seat(wire: Wire) {
     done_tx.send(()).expect("stop healthy");
     // Prompt a LobbyState broadcast so `healthy.recv()` wakes cleanly and checks `done_rx`.
     fresh
-        .send(&ClientMsg::SetReady(true))
+        .send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+            true,
+        )))
         .expect("wake healthy");
     healthy_ep_alive
         .join()
@@ -352,6 +357,9 @@ fn malformed_bytes_drop_offender_alone(wire: Wire) {
     // Seat 1 is free for a clean newcomer and healthy peer on seat 0 stays open.
     let (_fresh, reclaimed2) = raw_dial_and_greet(wire, &addr_str, "fresh");
     assert_eq!(reclaimed2, Some(SlotId(1)));
-    let ready = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready");
+    let ready = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("ready");
     healthy.write_all(&ready).expect("healthy peer still open");
 }

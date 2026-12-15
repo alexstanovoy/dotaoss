@@ -71,7 +71,7 @@ mod tests {
         MatchReport {
             picks: Vec::new(),
             stats: MatchStats {
-                duration: 17,
+                duration: crate::Ticks::new(17),
                 slots: Vec::new(),
                 leaves: Vec::new(),
             },

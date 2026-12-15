@@ -146,7 +146,9 @@ impl MatchRng {
     pub fn for_unit(&self, purpose: Purpose, unit: EntityId, source: u8) -> Stream {
         open_stream(
             self.seed,
-            ((purpose as u64) << PURPOSE_SHIFT) | ((unit.idx as u64) << UNIT_SHIFT) | source as u64,
+            ((purpose as u64) << PURPOSE_SHIFT)
+                | ((unit.index() as u64) << UNIT_SHIFT)
+                | source as u64,
         )
     }
 
@@ -218,9 +220,9 @@ impl MatchRng {
     pub fn for_glaives_bounce(&self, source: EntityId, target: EntityId, tick: u32) -> Stream {
         let mut stream = open_stream(
             self.seed,
-            ((Purpose::GlaivesBounce as u64) << PURPOSE_SHIFT) | u64::from(source.idx),
+            ((Purpose::GlaivesBounce as u64) << PURPOSE_SHIFT) | u64::from(source.index()),
         );
-        let impact = (u128::from(tick) << 32) | u128::from(target.idx);
+        let impact = (u128::from(tick) << 32) | u128::from(target.index());
         stream.inner.set_word_pos(impact << 4);
         stream
     }
@@ -238,7 +240,7 @@ impl MatchRng {
         let mut stream = open_stream(
             self.seed,
             ((Purpose::GreaterHorn as u64) << PURPOSE_SHIFT)
-                | (u64::from(user.idx) << UNIT_SHIFT)
+                | (u64::from(user.index()) << UNIT_SHIFT)
                 | u64::from(step),
         );
         stream.inner.set_word_pos(u128::from(tick) << 4);
@@ -616,10 +618,7 @@ mod tests {
     #[test]
     fn stream_state_hash_distinguishes_stream_id_and_word_pos_and_matches_identical_streams() {
         let rng = MatchRng::new(&[7; 32], 42);
-        let unit = EntityId {
-            idx: 3,
-            generation: 1,
-        };
+        let unit = EntityId::new(3, 1);
         let mut slot0_a = rng.for_unit(Purpose::ItemProc, unit, 0);
         let mut slot0_b = rng.for_unit(Purpose::ItemProc, unit, 0);
         let mut slot1 = rng.for_unit(Purpose::ItemProc, unit, 1);

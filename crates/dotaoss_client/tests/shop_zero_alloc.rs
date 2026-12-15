@@ -11,9 +11,10 @@ use dotaoss_client::{
 };
 use dotaoss_core::{Catalogue, SHARD_ITEM, rules_for};
 use dotaoss_proto::{
-    Angle, Attributes, EntityId, Fixed, HeroId, HeroUpgrades, ItemId, ItemView, MapId, MatchInfo,
-    MatchRules, ObjectiveSet, Pick, PlayerView, RulePreset, RuneSet, ShopZoneView, SlotId,
-    StatusFlags, StockView, Team, TickMode, UnitKind, UnitView, Vec2, WorldView,
+    Angle, Attributes, EntityId, Fixed, GameSpan, HeroId, HeroUpgrades, ItemId, ItemView, MapId,
+    MatchInfo, MatchRules, ObjectiveSet, Pick, PlayerView, RulePreset, RuneSet, ShopZoneView,
+    SideRecord, SlotId, StatusFlags, StockView, Team, Tick, TickMode, Ticks, UnitKind, UnitView,
+    Vec2, WorldView,
 };
 
 struct CountingAlloc {
@@ -57,7 +58,7 @@ fn shop_zone(x: i32, y: i32) -> ShopZoneView {
 
 fn statics(free_purchases: bool) -> Arc<MatchStatic> {
     let mut rules = rules_for(MapId(0), RulePreset::SoloMid);
-    rules.pregame_ticks = 0;
+    rules.pregame_ticks = Ticks::ZERO;
     rules.shop_range = 200;
     rules.objectives = ObjectiveSet::NONE;
     rules.runes = RuneSet::NONE;
@@ -97,13 +98,12 @@ fn statics(free_purchases: bool) -> Arc<MatchStatic> {
 
 fn stack(id: ItemId, owner: SlotId, locked: bool) -> ItemView {
     ItemView {
-        alternate_action: None,
         expires_in: None,
         level: 1,
         id,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 0,
@@ -124,7 +124,7 @@ fn unit(idx: u32, kind: UnitKind, team: Team, owner: SlotId, hero: Option<HeroId
         objective_ready: None,
         deny: None,
         barriers: Vec::new(),
-        id: EntityId { idx, generation: 1 },
+        id: EntityId::new(idx, 1),
         kind,
         team,
         pos: Vec2::from_ints(2200, 2600),
@@ -140,8 +140,8 @@ fn unit(idx: u32, kind: UnitKind, team: Team, owner: SlotId, hero: Option<HeroId
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         attack_range: Fixed::from_int(150),
-        attack_time: 1700,
-        attack_point: 300,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(300),
         attack_speed: 100,
         attack_speed_fraction: 0,
         armor: Fixed::ZERO,
@@ -209,11 +209,11 @@ fn player_row(
         kills: 0,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         abandoned: false,
         reliable_gold: Some(0),
         creep_score: None,
-        seen_at: Some(1),
+        seen_at: Some(Tick::new(1)),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -222,8 +222,8 @@ fn player_row(
         current_net_worth: None,
         courier_bag: None,
         courier_respawn_left: None,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     }
 }
 
@@ -297,14 +297,14 @@ fn sample_view(tick: u32, viewer: Option<Team>) -> WorldView {
                     item: ItemId::OBSERVER_WARD,
                     left: 2,
                     max: 4,
-                    restock_left: 0,
+                    restock_left: Ticks::ZERO,
                 },
                 StockView {
                     team: Team::Radiant,
                     item: ItemId::SMOKE_OF_DECEIT,
                     left: 0,
                     max: 3,
-                    restock_left: 180,
+                    restock_left: Ticks::new(180),
                 },
             ],
         )
@@ -317,28 +317,28 @@ fn sample_view(tick: u32, viewer: Option<Team>) -> WorldView {
                     item: ItemId::OBSERVER_WARD,
                     left: 2,
                     max: 4,
-                    restock_left: 0,
+                    restock_left: Ticks::ZERO,
                 },
                 StockView {
                     team: Team::Radiant,
                     item: ItemId::SMOKE_OF_DECEIT,
                     left: 0,
                     max: 3,
-                    restock_left: 180,
+                    restock_left: Ticks::new(180),
                 },
                 StockView {
                     team: Team::Dire,
                     item: ItemId::OBSERVER_WARD,
                     left: 1,
                     max: 4,
-                    restock_left: 0,
+                    restock_left: Ticks::ZERO,
                 },
             ],
         )
     };
 
     WorldView {
-        tick,
+        tick: Tick::new(tick),
         viewer,
         units,
         players: vec![radiant, dire],
@@ -388,16 +388,31 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
 
     let earlier_view = sample_view(1, Some(Team::Radiant));
     session
-        .ingest_snapshot(earlier_view, &mut ())
+        .ingest_tick(
+            SideRecord::new(
+                earlier_view.tick,
+                Team::Radiant,
+                earlier_view,
+                Vec::new(),
+                Vec::new(),
+            ),
+            &mut (),
+        )
         .expect("tick 1 snapshot");
-    session
-        .ingest_events(1, &[], &mut ())
-        .expect("tick 1 events");
 
     let mut current_view = sample_view(2, Some(Team::Radiant));
     current_view.players[0].gold = Some(600);
     session
-        .ingest_snapshot(current_view, &mut ())
+        .ingest_tick(
+            SideRecord::new(
+                current_view.tick,
+                Team::Radiant,
+                current_view,
+                Vec::new(),
+                Vec::new(),
+            ),
+            &mut (),
+        )
         .expect("tick 2 snapshot");
 
     let expected_current = reference_catalog(

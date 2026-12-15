@@ -1058,10 +1058,7 @@ mod tests {
     fn harpoon_allows_tree_position_and_unit_targets() {
         let def = crate::item_def(ItemId::HARPOON).expect("Harpoon item def");
         let aim = def.aim.expect("Harpoon has active aim");
-        let unit = Target::Unit(EntityId {
-            idx: 1,
-            generation: 1,
-        });
+        let unit = Target::Unit(EntityId::new(1, 1));
         let tree_pos = Target::Pos(Vec2::from_ints(1000, 1000));
         assert!(item_aimed_right(def, aim, &unit));
         assert!(
@@ -1073,10 +1070,7 @@ mod tests {
 
     #[test]
     fn scepter_and_talent_point_aims_accept_point_and_unit() {
-        let unit = Target::Unit(EntityId {
-            idx: 2,
-            generation: 1,
-        });
+        let unit = Target::Unit(EntityId::new(2, 1));
         let pos = Target::Pos(Vec2::from_ints(1200, 1200));
 
         // QoP Shadow Strike: Unit without Scepter, a ground position only with it (Dota 7.42a).

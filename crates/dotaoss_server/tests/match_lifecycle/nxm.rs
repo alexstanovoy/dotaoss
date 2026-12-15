@@ -61,10 +61,11 @@ impl Transport for Leaving {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         if let (ClientMsg::Ack { tick }, Some(at)) = (msg, self.leave_at)
-            && *tick >= at
+            && tick.index() >= at
         {
             self.leave_at = None;
-            self.link.send(&ClientMsg::LeaveGame)?;
+            self.link
+                .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
         }
         Ok(())
     }
@@ -142,7 +143,10 @@ fn play_lineup(radiant: u8, dire: u8) {
                 let mut transport = Leaving { link, leave_at };
                 let mut lanes = [0; 3];
                 let outcome = play_seat(&mut transport, seated, &mut (), |session| {
-                    if session.current().is_some_and(|view| view.tick == seen_at) {
+                    if session
+                        .current()
+                        .is_some_and(|view| view.tick.index() == seen_at)
+                    {
                         lanes = own_creeps_by_lane(session);
                         let players = session.current().map_or(0, |view| view.players.len());
                         assert_eq!(players, usize::from(radiant + dire), "every seat plays");
@@ -266,7 +270,7 @@ fn pusher(lane: u8, broken: Arc<AtomicU8>) -> impl FnMut(&ClientSession) -> Vec<
             }
             _ => {}
         }
-        let tick = session.current().map_or(0, |view| view.tick);
+        let tick = session.current().map_or(0, |view| view.tick.index());
         while targets.first().is_some_and(|at| fallen(session, *at)) {
             targets.remove(0);
         }
@@ -311,7 +315,8 @@ fn replayed(path: &std::path::Path) -> Replayed {
     };
     for record in crate::common::replay_records(path) {
         match record {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view, .. }) => {
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => {
+                let view = &rec.view;
                 let rax_down = out
                     .fell
                     .iter()
@@ -328,9 +333,7 @@ fn replayed(path: &std::path::Path) -> Replayed {
                             .extend(unit.creep_tier);
                     }
                 }
-            }
-            ReplayRecord::Msg(ServerMsg::Events { events, .. }) => {
-                for event in events {
+                for event in rec.events {
                     if let EventKind::MegaCreeps { team } = event {
                         out.mega_announcements.push(team);
                     }

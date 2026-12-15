@@ -15,11 +15,15 @@ fn hello() -> ClientMsg {
 
 #[test]
 fn message_weight_counts_decoded_heap_for_wire_compact_events() {
-    use dotaoss_proto::{EventKind, ItemId, payload_len};
+    use dotaoss_proto::{EventKind, FullRecord, ItemId, Tick, WorldView, payload_len};
 
     let per_batch = 4_096;
-    let msg = ServerMsg::Events {
-        tick: 1,
+    let msg = ServerMsg::Spectate(FullRecord {
+        tick: Tick::new(1),
+        view: WorldView {
+            tick: Tick::new(1),
+            ..Default::default()
+        },
         events: vec![
             EventKind::ItemUsed {
                 caster: None,
@@ -29,7 +33,7 @@ fn message_weight_counts_decoded_heap_for_wire_compact_events() {
             };
             per_batch
         ],
-    };
+    });
     let wire = payload_len(&msg).expect("wire len");
     let decoded_min = per_batch * std::mem::size_of::<EventKind>();
     assert!(wire * 10 < decoded_min, "wire={wire} decoded={decoded_min}");
@@ -175,7 +179,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
             inbox,
             failure: None,
         };
-        let receipt_tick = 2;
+        let receipt_tick = dotaoss_proto::Tick::new(2);
         for seq in 1..=4 {
             let sent = Duration::from_secs(u64::from(seq));
             *net.shared.test_elapsed.lock().unwrap() = Some(sent);
@@ -189,7 +193,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
                 order: Order::Move {
                     target: Target::None,
                 },
-                seen: Some(1),
+                seen: Some(dotaoss_proto::Tick::new(1)),
                 queue: false,
             })
             .unwrap();
@@ -258,7 +262,7 @@ fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
         seq: 77,
         unit: None,
         order: Order::Glyph,
-        seen: Some(3),
+        seen: Some(dotaoss_proto::Tick::new(3)),
         queue: false,
     };
     shared

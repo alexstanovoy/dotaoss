@@ -198,12 +198,13 @@ impl Converter {
                 .and_then(resolve)
                 .filter(|id| view.unit(*id).is_some() || view.loot.iter().any(|l| l.id == *id));
             let event = EventKind::AttackLaunched { attacker, target };
+            let vt = view.tick.index();
             let release = launch
                 .tick
                 .and_then(|tick| server_tick.checked_sub(tick))
-                .and_then(|back| view.tick.checked_sub(back))
+                .and_then(|back| vt.checked_sub(back))
                 .filter(|&tick| {
-                    tick < view.tick && self.last_emitted_tick.is_some_and(|prev| tick > prev)
+                    tick < vt && self.last_emitted_tick.is_some_and(|prev| tick > prev)
                 });
             add_at_sample(view, events, release, event);
         }
@@ -220,13 +221,14 @@ impl Converter {
         events: &mut Vec<EventKind>,
     ) {
         let state = &mut self.source_events;
+        let vt = view.tick.index();
         let hero_position = |p: &PlayerView| {
             let id = p.unit?;
             let at = view.unit(id).map(|body| body.pos).or_else(|| {
-                let body = entities.get(id.idx)?;
-                let index = id.idx as usize;
+                let body = entities.get(id.index())?;
+                let index = id.index() as usize;
                 if self.slot_serial.get(index).copied().flatten() != Some(body.handle().serial())
-                    || self.slot_generation.get(index).copied() != Some(id.generation)
+                    || self.slot_generation.get(index).copied() != Some(id.generation())
                 {
                     return None;
                 }
@@ -252,13 +254,13 @@ impl Converter {
         state.banners.observe(view);
         state
             .removed_runes
-            .retain(|(at, _)| view.tick.saturating_sub(*at) <= BROADCAST_TICKS);
+            .retain(|(at, _)| vt.saturating_sub(*at) <= BROADCAST_TICKS);
         state.removed_runes.extend(
             state
                 .prev_runes
                 .iter()
                 .filter(|rune| view.runes.binary_search_by_key(&rune.id, |r| r.id).is_err())
-                .map(|rune| (view.tick, *rune)),
+                .map(|rune| (vt, *rune)),
         );
         let slot = |pid| self.player_id_to_slot.get(&pid).copied();
         let player = |pid| view.player(slot(pid)?);
@@ -295,7 +297,7 @@ impl Converter {
                 }
                 Announcement::Wisdom { player: pid, xp } => {
                     if let Some(p) = player(pid) {
-                        state.wisdom[usize::from(p.slot.0)].chat = Some((view.tick, xp));
+                        state.wisdom[usize::from(p.slot.0)].chat = Some((vt, xp));
                     }
                 }
                 Announcement::RoshanKilled(side) => state.roshan_killer = side,
@@ -307,7 +309,7 @@ impl Converter {
                 }
                 Announcement::RoshanRoar(_) => {}
                 Announcement::BannerPlanted(team) => {
-                    state.banners.chats.push((team, view.tick));
+                    state.banners.chats.push((team, vt));
                 }
                 Announcement::AegisTaken(pid) => {
                     if let Some(p) = player(pid) {
@@ -329,15 +331,15 @@ impl Converter {
             }
         }
         for p in &view.players {
-            if let Some(event) = state.wisdom[usize::from(p.slot.0)].take_event(view.tick, p.team) {
+            if let Some(event) = state.wisdom[usize::from(p.slot.0)].take_event(vt, p.team) {
                 events.push(event);
             }
         }
-        state.banners.emit(view.tick, events);
+        state.banners.emit(vt, events);
         state.prev_runes.clone_from(&view.runes);
         state
             .aegis_taken
-            .retain(|_, at| view.tick.saturating_sub(*at) <= 5);
+            .retain(|_, at| vt.saturating_sub(*at) <= 5);
         events.retain(|event| {
             if let EventKind::ItemTaken {
                 item: ItemId::AEGIS,
@@ -345,7 +347,7 @@ impl Converter {
                 ..
             } = event
             {
-                state.aegis_taken.insert(*by, view.tick).is_none()
+                state.aegis_taken.insert(*by, vt).is_none()
             } else {
                 true
             }
@@ -386,7 +388,7 @@ mod tests {
     use super::*;
 
     fn id(idx: u32) -> EntityId {
-        EntityId { idx, generation: 1 }
+        EntityId::new(idx, 1)
     }
 
     fn empty_entities() -> Entities {
@@ -418,8 +420,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::ZERO,
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -479,7 +481,7 @@ mod tests {
             kills: 0,
             deaths: 1,
             assists: 0,
-            respawn_left: 80,
+            respawn_left: Ticks::new(80),
             creep_score: None,
             seen_at: None,
             backpack: None,
@@ -492,8 +494,8 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
-            death_cost: None,
             death_time: None,
+            neutral_offer: None,
         }
     }
 
@@ -566,12 +568,12 @@ mod tests {
             team: Team::Radiant,
             building: id(17),
             destination,
-            ticks_left: 40,
-            ticks_total: 90,
+            ticks_left: Ticks::new(40),
+            ticks_total: Ticks::new(90),
         };
         converter.diff_teleports(&[channel], std::slice::from_ref(&hero), &mut out);
         hero.pos = destination;
-        channel.ticks_left = 1;
+        channel.ticks_left = Ticks::new(1);
         converter.diff_teleports(&[channel], std::slice::from_ref(&hero), &mut out);
         converter.diff_teleports(&[], &[hero], &mut out);
         assert_eq!(
@@ -590,7 +592,7 @@ mod tests {
         let mut out = Vec::new();
         let mut view = WorldView {
             players: vec![druid()],
-            tick: 100,
+            tick: Tick::new(100),
             ..Default::default()
         };
         let at = dotaoss_core::DOTA_RUNE_SPOTS[0].at;
@@ -604,10 +606,10 @@ mod tests {
         });
         converter.player_id_to_slot.insert(0, SlotId(0));
         converter.project_objective_chats(&entities, &view, &mut out);
-        view.tick += 2;
+        view.tick = Tick::new(view.tick.index() + 2);
         view.runes.clear();
         converter.project_objective_chats(&entities, &view, &mut out);
-        view.tick += 2;
+        view.tick = Tick::new(view.tick.index() + 2);
         converter
             .source_events
             .announcements
@@ -692,15 +694,15 @@ mod tests {
     fn wave4_b24_wisdom_claim_joins_a_one_tick_skew_in_either_order() {
         let at = Vec2::from_ints(4000, 6000);
         let mut view = WorldView {
-            tick: 99,
+            tick: Tick::new(99),
             units: vec![unit(11, UnitKind::Shrine, at)],
             ..Default::default()
         };
         for (announcement, emits) in [(100, true), (102, true), (105, false)] {
             let mut claim = WisdomClaim::default();
-            view.tick = 99;
+            view.tick = Tick::new(99);
             claim.sample(&view, Some((id(13), at)), Some(1));
-            view.tick = 101;
+            view.tick = Tick::new(101);
             claim.sample(&view, Some((id(13), at + Vec2::from_ints(500, 0))), Some(2));
             claim.chat = Some((announcement, 400));
             let tick = 101.max(announcement);
@@ -802,6 +804,7 @@ fn add_at_sample(
 ) {
     if let Some(tick) = tick {
         let skipped = &mut view.skipped_ticks;
+        let tick = Tick::new(tick);
         match skipped.binary_search_by_key(&tick, |step| step.tick) {
             Ok(index) if skipped[index].events.len() < MAX_EVENTS_PER_BATCH => {
                 skipped[index].events.push(event);
@@ -881,7 +884,8 @@ struct WisdomClaim {
 
 impl WisdomClaim {
     fn sample(&mut self, view: &WorldView, hero: Option<(EntityId, Vec2)>, count: Option<i32>) {
-        let current = hero.map(|(id, at)| (view.tick, id, at));
+        let vt = view.tick.index();
+        let current = hero.map(|(id, at)| (vt, id, at));
         let previous = std::mem::replace(&mut self.previous, current);
         let old_count = std::mem::replace(&mut self.count, count);
         if !old_count
@@ -890,13 +894,13 @@ impl WisdomClaim {
         {
             return;
         }
-        let within_sample = |t| view.tick.saturating_sub(t) <= BROADCAST_TICKS;
+        let within_sample = |t| vt.saturating_sub(t) <= BROADCAST_TICKS;
         self.award = current
             .into_iter()
             .chain(previous.filter(|(tick, id, _)| {
                 within_sample(*tick) && hero.is_none_or(|(current, _)| current == *id)
             }))
-            .find_map(|(_, id, at)| Some((view.tick, id, nearby_shrine(view, at)?)));
+            .find_map(|(_, id, at)| Some((vt, id, nearby_shrine(view, at)?)));
     }
 
     fn take_event(&mut self, tick: u32, team: Team) -> Option<EventKind> {
@@ -959,12 +963,13 @@ struct BannerPlacements {
 
 impl BannerPlacements {
     fn observe(&mut self, view: &WorldView) {
+        let vt = view.tick.index();
         self.births
-            .retain(|&(_, _, tick)| view.tick.saturating_sub(tick) <= 5);
+            .retain(|&(_, _, tick)| vt.saturating_sub(tick) <= 5);
         let mut announced = Vec::new();
         for banner in view.units.iter().filter(|u| u.kind == UnitKind::Banner) {
             if !self.banners.contains(&banner.id) {
-                self.births.push((banner.team, banner.pos, view.tick));
+                self.births.push((banner.team, banner.pos, vt));
             }
             announced.push(banner.id);
         }
@@ -1025,7 +1030,7 @@ impl GateChannels {
     ) {
         let mut active = Vec::new();
         for body in view.units.iter().filter(|u| u.team != Team::Neutral) {
-            let Some(parent) = entities.get(body.id.idx).map(Entity::handle) else {
+            let Some(parent) = entities.get(body.id.index()).map(Entity::handle) else {
                 continue;
             };
             if let Some((modifier, ability)) = modifiers
@@ -1050,10 +1055,11 @@ impl GateChannels {
             }
         }
         let previous = std::mem::replace(&mut self.active, active);
+        let vt = view.tick.index();
         let elapsed = self
             .prev_tick
-            .replace(view.tick)
-            .map_or(0, |tick| view.tick.saturating_sub(tick));
+            .replace(vt)
+            .map_or(0, |tick| vt.saturating_sub(tick));
         for before in previous {
             // The same actor can immediately replace the outgoing channel with a new
             // channel at the exit. Match the actual modifier lifetime across snapshots.

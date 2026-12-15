@@ -719,6 +719,6 @@ fn roshan_kill_time(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize,
         .lairs
         .first()
         .and_then(|lair| lair.fell_at)
-        .map_or(0.0, seconds);
+        .map_or(0.0, |tick| seconds(tick.index()));
     vm.results(&[Value::Number(kill_time)])
 }

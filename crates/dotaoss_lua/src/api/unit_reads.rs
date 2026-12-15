@@ -946,7 +946,7 @@ fn compat_predicate(
                     ability.level.is_some_and(|level| level > 0)
                         && abilities.contains(&ability.id)
                         && (!check_cooldown
-                            || (ability.cooldown_left == 0
+                            || (ability.cooldown_left.is_zero()
                                 && ability.mana_cost.is_none_or(|cost| unit.mana >= cost)))
                 });
                 let item = !state.workshop_layout
@@ -959,8 +959,8 @@ fn compat_predicate(
                             dotaoss_core::item_def(item.id).is_some_and(|def| {
                                 matches!(def.effect, dotaoss_core::UseSpec::Invisibility(_))
                             }) && (!check_cooldown
-                                || (item.cooldown_left == 0
-                                    && item.mute_left == 0
+                                || (item.cooldown_left.is_zero()
+                                    && item.mute_left.is_zero()
                                     && unit.mana >= item.mana_cost))
                         });
                 ability || item
@@ -1124,7 +1124,8 @@ fn raw_offensive_power(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
         if state.workshop_layout {
             return known.offensive_power;
         }
-        1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))
+        1000.0 * f64::from(known.unit.attack_damage)
+            / f64::from(known.unit.attack_time.millis().max(1))
     });
     vm.results(&[Value::Number(rate)])
 }
@@ -1140,7 +1141,7 @@ fn offensive_power(unit: &UnitView) -> f64 {
     let attack = if unit.statuses.bits & StatusFlags::DISARMED != 0 {
         0.0
     } else {
-        1000.0 * f64::from(unit.attack_damage.max(0)) / f64::from(unit.attack_time.max(1))
+        1000.0 * f64::from(unit.attack_damage.max(0)) / f64::from(unit.attack_time.millis().max(1))
     };
     let spells: f64 = if unit.statuses.bits & StatusFlags::SILENCED != 0 {
         0.0
@@ -1149,7 +1150,7 @@ fn offensive_power(unit: &UnitView) -> f64 {
             .iter()
             .filter(|ab| {
                 ab.level.is_some_and(|level| level > 0)
-                    && ab.cooldown_left == 0
+                    && ab.cooldown_left.is_zero()
                     && ab.mana_cost.is_some_and(|cost| cost <= unit.mana)
             })
             .map(|ab| {

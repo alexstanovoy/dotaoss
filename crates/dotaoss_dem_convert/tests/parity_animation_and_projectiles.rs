@@ -60,13 +60,13 @@ fn attack_windup_uses_animation_beats_at_the_units_attack_speed() {
     let replay = convert_and_validate(demo.build());
 
     let view = &replay.snapshots[1];
-    let unit = view.units.iter().find(|unit| unit.id.idx == 10).unwrap();
+    let unit = view.units.iter().find(|unit| unit.id.index() == 10).unwrap();
     let phase = unit
         .action_phase
         .expect("second sample of the attack windup");
     assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
     assert_eq!(
-        phase.elapsed,
+        phase.elapsed.count(),
         2 * dotaoss_core::attack_gain(dotaoss_core::exact_attack_speed(unit))
     );
 }
@@ -92,15 +92,15 @@ fn recycled_units_start_a_fresh_attack_windup() {
     let before = replay.snapshots[1]
         .units
         .iter()
-        .find(|u| u.id.idx == 15)
+        .find(|u| u.id.index() == 15)
         .unwrap();
     let after = replay.snapshots[2]
         .units
         .iter()
-        .find(|u| u.id.idx == 15)
+        .find(|u| u.id.index() == 15)
         .unwrap();
     assert_ne!(before.id, after.id);
-    assert_eq!(after.action_phase.unwrap().elapsed, 0);
+    assert_eq!(after.action_phase.unwrap().elapsed.count(), 0);
 }
 
 #[test]
@@ -118,14 +118,14 @@ fn an_ability_cannot_channel_before_its_source_start_time() {
         replay.snapshots[idx]
             .units
             .iter()
-            .find(|u| u.id.idx == 10)
+            .find(|u| u.id.index() == 10)
             .unwrap()
     };
     assert!(caster(0).channel.is_none());
     let channel = caster(1).channel.expect("channel after its start time");
     assert_eq!(
-        caster(1).action_phase.unwrap().elapsed,
-        channel.elapsed * dotaoss_core::BEATS_PER_TICK
+        caster(1).action_phase.unwrap().elapsed.count(),
+        channel.elapsed.count() * dotaoss_core::BEATS_PER_TICK
     );
 }
 
@@ -183,7 +183,7 @@ fn the_old_tracking_flight_ends_when_its_targets_slot_is_recycled() {
     let replay = convert_and_validate(demo.build());
 
     let launch = &replay.snapshots[1].projectiles[0];
-    assert_eq!(launch.target.unwrap().idx, 15);
+    assert_eq!(launch.target.unwrap().index(), 15);
     assert!(replay.snapshots[2].projectiles.is_empty());
     assert!(
         replay
@@ -312,7 +312,7 @@ fn a_linear_projectile_uses_the_packet_acceleration() {
     let origin = replay.snapshots[0]
         .units
         .iter()
-        .find(|u| u.id.idx == 10)
+        .find(|u| u.id.index() == 10)
         .unwrap()
         .pos;
     let displacement = replay.snapshots[2].projectiles[0].pos.y.raw - origin.y.raw;
@@ -338,7 +338,7 @@ fn a_linear_projectile_expires_at_its_range_limit() {
     let from = replay.snapshots[0]
         .units
         .iter()
-        .find(|u| u.id.idx == 10)
+        .find(|u| u.id.index() == 10)
         .unwrap()
         .pos;
     let impact = replay
@@ -381,7 +381,7 @@ fn an_identified_grenade_flight_emits_its_point_landing() {
     assert_eq!(arc.inflictor, Some(inflictor));
     assert!(replay.events.iter().flat_map(|(_, events)| events).any(|event| {
         matches!(event, EventKind::Landed { caster: Some(caster), missile: Some(missile), inflictor: with, at }
-            if caster.idx == 10 && *missile == arc.id && *with == inflictor
+            if caster.index() == 10 && *missile == arc.id && *with == inflictor
                 && at.x - arc.pos.x == Fixed::from_int(90) && at.y == arc.pos.y)
     }));
 }
@@ -431,7 +431,7 @@ fn a_hook_span_does_not_reveal_a_hidden_caster_position() {
     let replay = convert_and_validate(hook_demo(true, false).build());
 
     let full = &replay.snapshots[2];
-    let caster = full.units.iter().find(|u| u.id.idx == 10).unwrap();
+    let caster = full.units.iter().find(|u| u.id.index() == 10).unwrap();
     assert!(!caster.seen_by.unwrap().dire);
     let enemy = &replay.team_snapshots[1][2];
     let tether = enemy

@@ -119,7 +119,9 @@ impl TickRate {
         if paid > allowed {
             let wait = (paid - allowed) * 1000;
             return Err(SayRefusal::TooFast {
-                retry_in_ms: wait.div_ceil(u64::from(TICKS_PER_SECOND)) as u32,
+                retry_in: dotaoss_proto::GameSpan::from_millis(
+                    wait.div_ceil(u64::from(TICKS_PER_SECOND)) as u32,
+                ),
             });
         }
         self.paid_until = paid + spacing;

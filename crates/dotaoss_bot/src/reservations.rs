@@ -362,15 +362,14 @@ fn affords_reserved(mana: i32, reserved: i64, cost: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::AheadWait;
-    use dotaoss_proto::{ItemId, ItemSlot, ItemView, SlotId};
+    use dotaoss_proto::{ItemId, ItemSlot, ItemView, SlotId, Ticks};
 
     fn a_stack(id: ItemId) -> ItemView {
         ItemView {
-            alternate_action: None,
             id,
             charges: Some(1),
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -454,7 +453,7 @@ mod tests {
         body.max_mana = 300;
         body.cast = Some(dotaoss_proto::CastView {
             ability: None,
-            goes_off_in: 3,
+            goes_off_in: Ticks::new(3),
         });
         body.items[0] = Some(branch);
         body.town_portal = Some(tp);
@@ -514,7 +513,7 @@ mod tests {
         body.max_mana = 300;
         body.cast = Some(dotaoss_proto::CastView {
             ability: None,
-            goes_off_in: 3,
+            goes_off_in: Ticks::new(3),
         });
         body.items[0] = Some(branch);
         body.items[1] = Some(branch);
@@ -612,13 +611,12 @@ mod tests {
         };
         let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
         unit.abilities.push(AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id: AbilityId::RAZE_NEAR,
             level: Some(1),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(100),
             range: Some(200),
             aim: Aim::Own,
@@ -626,12 +624,11 @@ mod tests {
             on: false,
             learnable: None,
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
+            charge_restore_left: Ticks::ZERO,
         });
         unit.cast = Some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: 10,
+            goes_off_in: Ticks::new(10),
         });
         let mut ledger = PseudoQueue::default();
         ledger.observe(Some(&unit), None);

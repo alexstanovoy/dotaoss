@@ -69,7 +69,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
             }
         }
         last_tick = sessions[0].current().expect("view").tick;
-        if stopped_at.is_some_and(|tick| last_tick > tick + 150) {
+        if stopped_at.is_some_and(|tick| last_tick.index() > tick.index() + 150) {
             break;
         }
     }
@@ -134,7 +134,12 @@ fn issued(
         .collect()
 }
 
-fn an_attack_arrived(session: &BotSession, source: EntityId, target: EntityId, after: u32) -> bool {
+fn an_attack_arrived(
+    session: &BotSession,
+    source: EntityId,
+    target: EntityId,
+    after: dotaoss_proto::Tick,
+) -> bool {
     session.recent_events().iter().any(|event| {
         event.tick > after
             && match event.kind {
@@ -188,10 +193,10 @@ fn attack_once_think_gap(evict: bool) {
             .step(&[if index == 0 { &orders } else { &[] }, &[]])
             .expect("step");
         for message in &streams[0] {
-            if let dotaoss_proto::ServerMsg::Events { tick, events } = message {
+            if let dotaoss_proto::ServerMsg::Tick(rec) = message {
                 skipped.push(dotaoss_proto::SkippedTick {
-                    tick: *tick,
-                    events: events.clone(),
+                    tick: rec.tick,
+                    events: rec.events.clone(),
                 });
             }
         }
@@ -209,7 +214,7 @@ fn attack_once_think_gap(evict: bool) {
             .any(|shot| shot.source == Some(source) && shot.inflictor.is_none())
     );
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     view.skipped_ticks = skipped;
     support::ingest_tick(&mut delayed, view, Vec::new());
     assert!(delayed.skipped_ticks() > 0);
@@ -218,7 +223,7 @@ fn attack_once_think_gap(evict: bool) {
             .entity(source)
             .unwrap()
             .last_damage_dealt
-            .is_some_and(|damage| damage.tick > started),
+            .is_some_and(|damage| damage.tick > started.index()),
         "completion is retained observed damage, not a launch proxy"
     );
     assert!(
@@ -226,11 +231,11 @@ fn attack_once_think_gap(evict: bool) {
             .entity(source)
             .expect("tracked attacker")
             .last_attack_launched
-            .is_some_and(|launch| launch.tick > started)
+            .is_some_and(|launch| launch.tick > started.index())
     );
     if evict {
         let mut view = delayed.current().expect("view").clone();
-        view.tick += 1;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         view.skipped_ticks.clear();
         support::ingest_tick(
             &mut delayed,
@@ -323,7 +328,7 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
             .entity(source)
             .unwrap()
             .last_attack_launched
-            .is_some_and(|launch| launch.tick <= requested),
+            .is_some_and(|launch| launch.tick <= requested.index()),
         "no new shot after the older impact ended the action"
     );
 }
@@ -383,7 +388,7 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
         if let Some(launch) = sessions[0]
             .entity(source)
             .and_then(|track| track.last_attack_launched)
-            .filter(|launch| launch.tick > started)
+            .filter(|launch| launch.tick > started.index())
         {
             launches.insert(launch.tick);
         }

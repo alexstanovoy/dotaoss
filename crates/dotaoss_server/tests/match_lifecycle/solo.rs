@@ -261,8 +261,8 @@ fn metadata_keeps_the_destroyed_towers_lane_and_tier() {
     let falls: Vec<_> = records(&files.replay)
         .into_iter()
         .filter_map(|record| match record {
-            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => Some(
-                events
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(
+                rec.events
                     .into_iter()
                     .filter_map(move |event| match event {
                         dotaoss_proto::EventKind::StructureDestroyed {
@@ -272,7 +272,7 @@ fn metadata_keeps_the_destroyed_towers_lane_and_tier() {
                             tier,
                             ranged,
                             ..
-                        } => Some((tick, kind as u8, team, lane, tier, ranged)),
+                        } => Some((rec.tick.index(), kind as u8, team, lane, tier, ranged)),
                         _ => None,
                     })
                     .collect::<Vec<_>>(),
@@ -349,7 +349,7 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     let last_tick = records
         .iter()
         .filter_map(|r| match r {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.game_tick()),
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(rec.view.game_tick().index()),
             _ => None,
         })
         .next_back()

@@ -1,6 +1,7 @@
 use crate::session::tests::{test_match_info, view_at};
 use dotaoss_proto::{
-    REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, WorldView, encode_frame_to_vec, encode_preamble,
+    EntityId, FullRecord, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, Tick, WorldView,
+    encode_frame_to_vec, encode_preamble,
 };
 use dotaoss_replay::reader::{ReplayPlayer, ReplayStatus};
 
@@ -18,9 +19,11 @@ fn snapshot_view(tick: u32) -> WorldView {
 }
 
 fn snapshot(tick: u32) -> ReplayRecord {
-    ReplayRecord::Msg(ServerMsg::Snapshot {
-        view: snapshot_view(tick),
-    })
+    ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+        Tick::new(tick),
+        snapshot_view(tick),
+        Vec::new(),
+    )))
 }
 
 fn wire(records: impl IntoIterator<Item = ReplayRecord>) -> Vec<u8> {
@@ -77,26 +80,19 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     for tick in 1..=3 {
         let mut view = view_at(tick, vec![hero.clone()]);
         view.viewer = None;
-        for message in [
-            ServerMsg::Snapshot { view },
-            ServerMsg::Events {
-                tick,
-                events: Vec::new(),
-            },
-        ] {
-            let projected = projector
-                .project_record(&ReplayRecord::Msg(message))
-                .expect("projected message");
-            seat.ingest(projected, &mut ())
-                .expect("seat accepts projection");
-        }
+        let message = ServerMsg::Spectate(FullRecord::new(Tick::new(tick), view, Vec::new()));
+        let projected = projector
+            .project_record(&ReplayRecord::Msg(message))
+            .expect("projected message");
+        seat.ingest(projected, &mut ())
+            .expect("seat accepts projection");
     }
-    assert_eq!(seat.current().expect("current view").tick, 3);
+    assert_eq!(seat.current().expect("current view").tick, Tick::new(3));
     assert_eq!(
         projector
             .remapped_id(hero.id)
             .expect("remapped hero")
-            .generation,
+            .generation(),
         0
     );
 }
@@ -105,23 +101,20 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     use dotaoss_proto::{EventKind, Order, SlotId, SlotOrder, Target, Team};
 
     vec![
-        snapshot(tick),
-        ReplayRecord::Msg(ServerMsg::Events {
-            tick,
-            events: vec![EventKind::StructureDestroyed {
-                unit: dotaoss_proto::EntityId {
-                    idx: tick,
-                    generation: 0,
-                },
+        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+            Tick::new(tick),
+            snapshot_view(tick),
+            vec![EventKind::StructureDestroyed {
+                unit: EntityId::side(tick),
                 team: Team::Dire,
                 kind: dotaoss_proto::UnitKind::Tower,
                 lane: Some(1),
                 tier: Some(1),
                 ranged: None,
             }],
-        }),
+        ))),
         ReplayRecord::Orders {
-            tick,
+            tick: Tick::new(tick),
             orders: vec![SlotOrder {
                 slot: SlotId(0),
                 unit: None,
@@ -144,17 +137,16 @@ fn a_consumers_step_delivers_the_orders_and_events_of_one_tick_together() {
     for message in player.read_messages_through(0) {
         seat.ingest(message, &mut ()).unwrap();
     }
-    assert_eq!(seat.session().unwrap().current().unwrap().tick, 0);
+    assert_eq!(seat.session().unwrap().current().unwrap().tick, Tick::ZERO);
     let batch = player.read_messages_through(1);
     assert!(matches!(&batch[..], [
-        ServerMsg::Snapshot {view},
-        ServerMsg::Events {tick:1, events},
-        ServerMsg::Orders {tick:1, orders},
-    ] if view.tick == 1 && events.len() == 1 && orders.len() == 1));
+        ServerMsg::Spectate(record),
+        ServerMsg::Orders { tick, orders },
+    ] if record.tick == Tick::new(1) && *tick == Tick::new(1) && record.events.len() == 1 && orders.len() == 1));
     for message in batch {
         seat.ingest(message, &mut ()).unwrap();
     }
     let session = seat.session().unwrap();
-    assert_eq!(session.current().unwrap().tick, 1);
+    assert_eq!(session.current().unwrap().tick, Tick::new(1));
     assert_eq!(session.recent_events().len(), 2);
 }

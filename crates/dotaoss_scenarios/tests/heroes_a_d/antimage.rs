@@ -20,7 +20,7 @@ fn stacked_resistance(bp: i32, pct: i32) -> i32 {
 fn antimage_base_stats_innate_persecutor_and_stat_talents() {
     let (mut s, [a, foe]) = am(150, 1, &[]);
     let v = s.view(a);
-    let bat = ((i64::from(v.attack_time) * i64::from(v.attack_speed) + 50) / 100) as i32;
+    let bat = ((i64::from(v.attack_time.millis()) * i64::from(v.attack_speed) + 50) / 100) as i32;
     assert_eq!(
         (
             v.max_hp,

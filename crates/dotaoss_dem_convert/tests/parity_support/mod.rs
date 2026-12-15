@@ -1656,8 +1656,8 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     ];
     let mut team_sessions: Option<[ClientSession; 2]> = None;
 
-    let mut snapshots = Vec::new();
-    let mut team_snapshots = [Vec::new(), Vec::new()];
+    let mut snapshots: Vec<WorldView> = Vec::new();
+    let mut team_snapshots: [Vec<WorldView>; 2] = [Vec::new(), Vec::new()];
     let mut order_verdicts = [Vec::new(), Vec::new()];
     let mut events = Vec::new();
     let mut side_facts = Vec::new();
@@ -1689,7 +1689,14 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
             };
             let session = &mut sessions[side];
             match &message {
-                ServerMsg::Snapshot { view } => team_snapshots[side].push(view.clone()),
+                ServerMsg::Tick(record) => {
+                    if team_snapshots[side]
+                        .last()
+                        .is_none_or(|prev| prev.tick != record.tick)
+                    {
+                        team_snapshots[side].push(record.view.clone());
+                    }
+                }
                 ServerMsg::Orders { orders, .. } => {
                     if let Some(facts) = session.admission_facts() {
                         order_verdicts[side].extend(
@@ -1735,9 +1742,17 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                         .expect("full ClientSession must validate");
                 }
                 match msg {
-                    ServerMsg::Snapshot { view } => snapshots.push(view),
-                    ServerMsg::Events { tick, events: evs } => events.push((tick, evs)),
-                    ServerMsg::PauseChanged { tick, pause } => pauses.push((tick, pause)),
+                    ServerMsg::Spectate(record) => {
+                        let same_tick_pause = record.view.pause.is_some()
+                            && snapshots.last().is_some_and(|prev| prev.tick == record.tick);
+                        if let Some(pause) = record.view.pause {
+                            pauses.push((record.tick.index(), pause));
+                        }
+                        if !same_tick_pause {
+                            snapshots.push(record.view);
+                            events.push((record.tick.index(), record.events));
+                        }
+                    }
                     _ => {}
                 }
             }

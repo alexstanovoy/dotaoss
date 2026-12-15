@@ -533,7 +533,7 @@ fn bloodslinger_records_its_health_cost_as_self_hp_removal() {
     };
     let live = s.events_for(chen).since(mark).find(is_cost).is_some();
     let recorded = s.replay_records().iter().any(|rec| {
-        matches!(rec, ReplayRecord::Msg(ServerMsg::Events { events, .. }) if events.iter().any(is_cost))
+        matches!(rec, ReplayRecord::Msg(ServerMsg::Spectate(full)) if full.events.iter().any(is_cost))
     });
     assert_eq!((live, recorded), (true, true));
 }

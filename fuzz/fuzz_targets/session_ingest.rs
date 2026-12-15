@@ -66,7 +66,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let ack = match (mode >> 2) & 3 {
         0 => AckPolicy::AfterTurn,
-        1 => AckPolicy::OnSnapshot,
+        1 => AckPolicy::OnTick,
         _ => AckPolicy::Never,
     };
     let options = SessionOptions {

@@ -9,6 +9,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use dotaoss_proto::Tick;
+
 use crate::ping::smooth;
 
 /// Orders awaiting their receipt at most; the oldest is given up on past them.
@@ -20,7 +22,7 @@ pub struct Receipt {
     /// From the socket taking the order to the receipt arriving.
     pub latency: Duration,
     /// The earliest tick the order could take effect on.
-    pub tick: u32,
+    pub tick: Tick,
 }
 
 /// The orders sent and not yet received, and the latency of those that were.
@@ -42,7 +44,7 @@ impl OrderReceipts {
 
     /// Takes the receipt of order `seq` as arrived at `now`; one for an order given up on is
     /// ignored.
-    pub fn received(&mut self, seq: u32, tick: u32, now: Duration) {
+    pub fn received(&mut self, seq: u32, tick: Tick, now: Duration) {
         let Some(at) = self.pending.iter().position(|(sent, _)| *sent == seq) else {
             return;
         };

@@ -154,7 +154,8 @@ impl SeatFeed {
 
     fn ingest(&mut self, msg: ServerMsg, _label: &str) {
         match msg {
-            ServerMsg::Snapshot { view } => self.current = Some(view),
+            ServerMsg::Tick(rec) => self.current = Some(rec.view),
+            ServerMsg::Spectate(rec) => self.current = Some(rec.view),
             ServerMsg::MatchOver { .. } | ServerMsg::MatchAborted { .. } => self.ended = true,
             _ => {}
         }
@@ -163,7 +164,7 @@ impl SeatFeed {
     fn issue_raw(&mut self, unit: Option<EntityId>, order: Order, queue: bool) -> OutgoingOrder {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1).max(1);
-        let seen = self.current.as_ref().map_or(0, |v| v.tick);
+        let seen = self.current.as_ref().map_or(Tick::ZERO, |v| v.tick);
         OutgoingOrder {
             seq,
             unit,
@@ -1887,7 +1888,7 @@ impl TestServer {
         self.schedule.tick_rate()
     }
     pub(crate) fn current_tick(&self) -> u32 {
-        self.raw_view(0).tick
+        self.raw_view(0).tick.index()
     }
     pub(crate) fn current_seq(&self) -> EventSeq {
         EventSeq(self.next_event_seq)
@@ -2252,12 +2253,27 @@ impl TestServer {
                     continue;
                 }
                 match &msg {
-                    ServerMsg::Snapshot { view } if record_history => {
-                        self.history[seat].push(view.clone())
+                    ServerMsg::Tick(rec) => {
+                        if record_history {
+                            self.history[seat].push(rec.view.clone());
+                        }
+                        let time = instant_to_duration(rec.tick, rate);
+                        for ev in &rec.events {
+                            let seq = EventSeq(self.next_event_seq);
+                            self.next_event_seq += 1;
+                            self.events[seat].push(DeliveredEvent {
+                                seq,
+                                time,
+                                kind: ev.clone(),
+                            });
+                        }
                     }
-                    ServerMsg::Events { tick, events } => {
-                        let time = instant_to_duration(Tick::new(*tick), rate);
-                        for ev in events {
+                    ServerMsg::Spectate(rec) => {
+                        if record_history {
+                            self.history[seat].push(rec.view.clone());
+                        }
+                        let time = instant_to_duration(rec.tick, rate);
+                        for ev in &rec.events {
                             let seq = EventSeq(self.next_event_seq);
                             self.next_event_seq += 1;
                             self.events[seat].push(DeliveredEvent {
@@ -2312,8 +2328,8 @@ impl TestServer {
     }
 
     #[must_use]
-    pub fn ticks_to_dur(&self, ticks: u32) -> Duration {
-        ticks_to_duration(Ticks::new(ticks), self.tick_rate())
+    pub fn ticks_to_dur(&self, ticks: Ticks) -> Duration {
+        ticks_to_duration(ticks, self.tick_rate())
     }
     #[must_use]
     pub fn match_start_msg(&self) -> ServerMsg {

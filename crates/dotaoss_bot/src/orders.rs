@@ -249,7 +249,7 @@ pub fn reconcile_directive(session: &BotSession, mut issued: IssuedOrder) -> Opt
     }
     let observed = session.entity(target)?;
     // Gaps and same-tick deaths can hide a newer server last-seen position.
-    if observed.last_seen_tick.checked_add(1) != Some(current.tick)
+    if observed.last_seen_tick.checked_add(1) != Some(current.tick.index())
         || observed
             .last_death
             .is_some_and(|death| death.tick >= observed.last_seen_tick)
@@ -268,7 +268,7 @@ fn unit_alive(unit: &UnitView) -> bool {
 mod reconcile_tests {
     use super::*;
     use dotaoss_client::{MatchStatic, SessionOptions, test_fixtures};
-    use dotaoss_proto::{EventKind, Team, Vec2};
+    use dotaoss_proto::{EventKind, Team, Ticks, Vec2};
 
     #[test]
     fn reconcile_directive_turns_fogged_target_into_pos_and_drops_dead_target() {
@@ -288,19 +288,23 @@ mod reconcile_tests {
         });
 
         session
-            .ingest_snapshot(
-                test_fixtures::view_at(1, vec![hero.clone(), enemy.clone()]),
+            .ingest_tick(
+                test_fixtures::side_record(test_fixtures::view_at(
+                    1,
+                    vec![hero.clone(), enemy.clone()],
+                )),
                 &mut (),
             )
             .unwrap();
-        session.ingest_events(1, &[], &mut ()).unwrap();
         assert_eq!(reconcile_directive(&session, order), Some(order));
 
         // Enemy walks into fog on tick 2: standing attack turns into last-seen position.
         session
-            .ingest_snapshot(test_fixtures::view_at(2, vec![hero.clone()]), &mut ())
+            .ingest_tick(
+                test_fixtures::side_record(test_fixtures::view_at(2, vec![hero.clone()])),
+                &mut (),
+            )
             .unwrap();
-        session.ingest_events(2, &[], &mut ()).unwrap();
         assert_eq!(
             reconcile_directive(&session, order),
             Some(IssuedOrder::hero(Order::Attack {
@@ -310,32 +314,30 @@ mod reconcile_tests {
 
         // Enemy reappears on tick 3, dies on tick 3, disappears on tick 4: directive drops.
         session
-            .ingest_snapshot(
-                test_fixtures::view_at(3, vec![hero.clone(), enemy]),
+            .ingest_tick(
+                test_fixtures::side_record_with_events(
+                    test_fixtures::view_at(3, vec![hero.clone(), enemy]),
+                    vec![EventKind::Died {
+                        unit: enemy_id,
+                        killer: Some(hero.id),
+                        denied: false,
+                        gold: 0,
+                        bounty: None,
+                        assists: 0,
+                        awards: None,
+                        credited_hero: None,
+                        bounty_gross: None,
+                    }],
+                ),
                 &mut (),
             )
             .unwrap();
         session
-            .ingest_events(
-                3,
-                &[EventKind::Died {
-                    unit: enemy_id,
-                    killer: Some(hero.id),
-                    denied: false,
-                    gold: 0,
-                    bounty: None,
-                    assists: 0,
-                    awards: None,
-                    credited_hero: None,
-                    bounty_gross: None,
-                }],
+            .ingest_tick(
+                test_fixtures::side_record(test_fixtures::view_at(4, vec![hero])),
                 &mut (),
             )
             .unwrap();
-        session
-            .ingest_snapshot(test_fixtures::view_at(4, vec![hero]), &mut ())
-            .unwrap();
-        session.ingest_events(4, &[], &mut ()).unwrap();
         assert_eq!(reconcile_directive(&session, order), None);
     }
 
@@ -344,15 +346,13 @@ mod reconcile_tests {
         let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
         let mut session =
             BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
-        let hero_id = EntityId {
-            idx: 1,
-            generation: 1,
-        };
+        let hero_id = EntityId::new(1, 1);
         let mut view = test_fixtures::view_at(1, vec![]);
         view.players[0].unit = Some(hero_id);
-        view.players[0].respawn_left = 10;
-        session.ingest_snapshot(view, &mut ()).unwrap();
-        session.ingest_events(1, &[], &mut ()).unwrap();
+        view.players[0].respawn_left = Ticks::new(10);
+        session
+            .ingest_tick(test_fixtures::side_record(view), &mut ())
+            .unwrap();
         assert!(session.own_hero().is_none());
 
         let move_order = Order::Move {

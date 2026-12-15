@@ -205,7 +205,7 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
     // Stop spends one frame after the crit.
     assert_eq!(
         s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
-        5 * 30 - 1
+        dotaoss_proto::Ticks::new(5 * 30 - 1)
     );
     s.expect_effect(foe, Ef::MORTAL_STRIKE_CURSE);
 
@@ -240,7 +240,7 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
     // Stop spends one frame after the crit.
     assert_eq!(
         s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
-        3 * 30 - 1
+        dotaoss_proto::Ticks::new(3 * 30 - 1)
     );
 }
 

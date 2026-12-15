@@ -67,7 +67,7 @@ fn kez_switch_discipline_hud_stats_cooldown_and_respawn() {
     // Switch Discipline cooldown at L18: 8.0s - 18*0.25s = 3.5s (105t); Octarine (-20%) -> 2.8s (84t); WTF -> 0.
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     let cd_l18 = s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left;
-    assert_eq!(cd_l18, 105);
+    assert_eq!(cd_l18, dotaoss_proto::Ticks::new(105));
 
     let shown_sai = s.view(kez).ability_bar();
     assert_eq!(
@@ -93,7 +93,7 @@ fn kez_switch_discipline_hud_stats_cooldown_and_respawn() {
         .cast(Ab::SWITCH_DISCIPLINE)
         .until_cast();
     let cd_oct = s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left;
-    assert_eq!(cd_oct, 84);
+    assert_eq!(cd_oct, dotaoss_proto::Ticks::new(84));
     s.expect_effect(kez, Ef::KEZ_KATANA_SWAP);
     assert_eq!(s.view(kez).attack_range, Fixed::from_int(225));
 
@@ -102,7 +102,10 @@ fn kez_switch_discipline_hud_stats_cooldown_and_respawn() {
         .refresh()
         .cast(Ab::SWITCH_DISCIPLINE)
         .until_cast();
-    assert_eq!(s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left, 0);
+    assert_eq!(
+        s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
     s.wtf(false);
 
     // Discipline persists across death & respawn (currently in Sai stance).
@@ -137,11 +140,14 @@ fn kez_discipline_pairs_share_cooldown_without_scepter() {
     let (mut s, [kez, _]) = kez_duel(500);
     s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
     let cd_echo = s.view(kez).ability(Ab::ECHO_SLASH).cooldown_left;
-    assert_eq!(cd_echo, 12 * 30);
+    assert_eq!(cd_echo, dotaoss_proto::Ticks::new(12 * 30));
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     let cd_falcon = s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left;
-    assert_eq!(cd_falcon, cd_echo - 1);
-    assert_eq!(s.view(kez).ability(Ab::TALON_TOSS).cooldown_left, 0);
+    assert_eq!(cd_falcon.count(), cd_echo.count() - 1);
+    assert_eq!(
+        s.view(kez).ability(Ab::TALON_TOSS).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
 }
 
 #[test]
@@ -161,13 +167,19 @@ fn kez_scepter_switch_window_spares_counterpart_and_preserves_window() {
     // Cast Falcon Rush -> spares Echo Slash, consumes KEZ_SWITCH_AGHS, refreshes Switch Discipline.
     s.hero(kez).cast(Ab::FALCON_RUSH).until_cast();
     let falcon_cd1 = s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left;
-    assert_eq!(falcon_cd1, 12 * 30);
-    assert_eq!(s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left, 0);
+    assert_eq!(falcon_cd1, dotaoss_proto::Ticks::new(12 * 30));
+    assert_eq!(
+        s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
     s.expect_no_effect(kez, Ef::KEZ_SWITCH_AGHS);
 
     // Switch back to Katana -> Echo Slash spared & fresh KEZ_SWITCH_AGHS granted.
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
-    assert_eq!(s.view(kez).ability(Ab::ECHO_SLASH).cooldown_left, 0);
+    assert_eq!(
+        s.view(kez).ability(Ab::ECHO_SLASH).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
     s.expect_effect(kez, Ef::KEZ_SWITCH_AGHS);
 
     // Cast Echo Slash while Falcon Rush is ALREADY on CD -> preserves window and leaves Falcon Rush CD unreset.
@@ -176,10 +188,16 @@ fn kez_scepter_switch_window_spares_counterpart_and_preserves_window() {
     // Cast Grappling Claw (counterpart Talon Toss is ready) -> spares Talon Toss & consumes preserved window.
     s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, foe).until_cast();
     s.expect_no_effect(kez, Ef::KEZ_SWITCH_AGHS);
-    assert_eq!(s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left, 0);
+    assert_eq!(
+        s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
-    assert_eq!(s.view(kez).ability(Ab::TALON_TOSS).cooldown_left, 0);
-    assert!(s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left < falcon_cd1 - 5);
+    assert_eq!(
+        s.view(kez).ability(Ab::TALON_TOSS).cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
+    assert!(s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left.count() < falcon_cd1.count() - 5);
 }
 
 #[test]
@@ -822,7 +840,7 @@ fn kez_ability_draft_paired_sai_action_and_no_hidden_shodo_sai() {
     );
     s.hero(hero).cast(Ab::ECHO_SLASH).until_cast();
     let cd = s.view(hero).ability(Ab::ECHO_SLASH).cooldown_left;
-    assert_eq!(cd, 21 * 30);
+    assert_eq!(cd, dotaoss_proto::Ticks::new(21 * 30));
 
     // 2. Drafted Kazurai Katana bleeds normally and NEVER fires hidden Shodo Sai marks.
     let (mut s2, [h2, f2]) = ScenarioBuilder::new()

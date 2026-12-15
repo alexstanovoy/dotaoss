@@ -128,7 +128,7 @@ fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
     )
     .unwrap();
     for planted in [true, false, true] {
-        view.tick += 1;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         view.planted_trees = if planted { vec![at] } else { Vec::new() };
         support::ingest_tick(session, view.clone(), Vec::new());
         let turn = lua.think(session).unwrap();

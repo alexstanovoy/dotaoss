@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use dotaoss_proto::{ClientMsg, RejectReason, Role, ServerMsg};
+use dotaoss_proto::{ClientMsg, DraftAction, RejectReason, Role, ServerMsg};
 
 /// How a socket transport dials the server again after its connection broke
 /// (an error, a timeout, a reset; never a clean close by the server).
@@ -100,22 +100,18 @@ impl Rejoin {
         }
         let kept = match msg {
             ClientMsg::Hello { .. } => &mut self.hello,
-            ClientMsg::PickHero { .. } => &mut self.pick,
-            ClientMsg::SetReady(_) => &mut self.ready,
+            ClientMsg::Draft(DraftAction::PickHero(_)) => &mut self.pick,
+            ClientMsg::Draft(DraftAction::SetReady(_)) => &mut self.ready,
             ClientMsg::ViewAs { .. } => &mut self.eyes,
             ClientMsg::Compress(_) => &mut self.compress,
             // A line said into a broken connection is lost, as in Dota.
-            // Captains Mode draft actions are phase-sensitive and never replayed blindly on redial.
+            // Phase-sensitive draft actions (CM/AD) and match controls are never replayed blindly on redial.
             ClientMsg::Order { .. }
             | ClientMsg::Ack { .. }
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
-            | ClientMsg::LeaveGame
-            | ClientMsg::Pause
-            | ClientMsg::Unpause
-            | ClientMsg::SetCaptain { .. }
-            | ClientMsg::CmBan { .. }
-            | ClientMsg::CmPick { .. }
+            | ClientMsg::Draft(_)
+            | ClientMsg::Match(_)
             | ClientMsg::Camera(_)
             | ClientMsg::Say(_) => {
                 return msg;
@@ -269,7 +265,7 @@ mod tests {
             seq: 42,
             unit: None,
             order: Order::Glyph,
-            seen: Some(7),
+            seen: Some(dotaoss_proto::Tick::new(7)),
             queue: false,
         };
         rejoin.unsent(order.clone());
@@ -346,7 +342,7 @@ mod faults {
                 seq: 7,
                 unit: None,
                 order: Order::Glyph,
-                seen: Some(4),
+                seen: Some(dotaoss_proto::Tick::new(4)),
                 queue: false,
             };
             join.unsent(order.clone());

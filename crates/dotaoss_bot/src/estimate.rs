@@ -69,7 +69,8 @@ fn attack_damage(actor: &UnitView, target: &UnitView, seconds: f64) -> Result<f6
     let hit = crate::lasthit::projected_hit(actor, target, actor.attack_damage)
         .ok_or("received attack statistics exceed projection range")?;
     let evasion = f64::from(target.evasion.raw).clamp(0.0, 65536.0) / 65536.0;
-    Ok(f64::from(hit) * (1.0 - evasion) * seconds * 1000.0 / f64::from(actor.attack_time.max(1)))
+    Ok(f64::from(hit) * (1.0 - evasion) * seconds * 1000.0
+        / f64::from(actor.attack_time.millis().max(1)))
 }
 
 fn accepts(mask: i64, kind: DamageKind) -> bool {
@@ -183,7 +184,9 @@ pub fn spell_damage(
                 cast_count(ability.id, level, mana_cost, duration, available, mana)
             }
             DamageCadence::Continuous => 1.0,
-            DamageCadence::Attack => duration * 1000.0 / f64::from(actor.attack_time.max(1)),
+            DamageCadence::Attack => {
+                duration * 1000.0 / f64::from(actor.attack_time.millis().max(1))
+            }
         };
         if available {
             mana = mana.saturating_sub(

@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, EventKind, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError, ServerMsg,
+    ClientMsg, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError, ServerMsg,
     WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload, encode_frame_to_vec, encode_preamble,
 };
 
@@ -380,17 +380,17 @@ impl Connection {
         self.outbox.compress();
     }
 
-    /// Queues a tick, its encoded snapshot frame and the events of it this
-    /// peer may know, replacing any tick still waiting.
+    /// Queues an atomic tick frame (`ServerMsg::Tick` or `ServerMsg::Spectate`), replacing any
+    /// older coalescible tick still waiting.
     pub fn send_tick(
         &self,
-        snapshot: Vec<u8>,
-        tick: u32,
-        events: Vec<EventKind>,
+        frame: Vec<u8>,
+        tick: dotaoss_proto::Tick,
         workshop: Option<Vec<u8>>,
+        pause_update: bool,
     ) {
         self.ticks_sent.fetch_add(1, Ordering::Relaxed);
-        self.outbox.push_tick(snapshot, tick, events, workshop);
+        self.outbox.push_tick(frame, tick, workshop, pause_update);
     }
 
     /// Ends the connection at the end of the match: wakes any reader waiting on the
@@ -527,7 +527,9 @@ impl Receiver {
         {
             self.urgent(ServerMsg::OrderReceived {
                 seq,
-                tick: self.world_tick.load(Ordering::Relaxed).saturating_add(1),
+                tick: dotaoss_proto::Tick::new(
+                    self.world_tick.load(Ordering::Relaxed).saturating_add(1),
+                ),
                 at_us: u64::try_from(now().saturating_duration_since(self.opened).as_micros())
                     .unwrap_or(u64::MAX),
             });

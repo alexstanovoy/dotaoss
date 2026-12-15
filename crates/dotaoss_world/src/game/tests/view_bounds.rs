@@ -149,9 +149,21 @@ fn assert_ground_target(
             ..dotaoss_client::SessionOptions::default()
         },
     );
-    client
-        .ingest_snapshot(view.clone(), &mut ())
-        .expect("client accepts the ground attack snapshot");
+    let tick = view.tick;
+    match view.viewer {
+        Some(team) => client
+            .ingest_tick(
+                dotaoss_proto::SideRecord::new(tick, team, view.clone(), Vec::new(), Vec::new()),
+                &mut (),
+            )
+            .expect("client accepts the ground attack tick"),
+        None => client
+            .ingest_spectate(
+                dotaoss_proto::FullRecord::new(tick, view.clone(), Vec::new()),
+                &mut (),
+            )
+            .expect("client accepts the ground attack spectate"),
+    };
 }
 
 #[test]

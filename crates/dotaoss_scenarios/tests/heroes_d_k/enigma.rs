@@ -539,7 +539,7 @@ fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
     );
     assert_eq!(
         (e0.attack_damage_min, e0.attack_damage_max, e0.attack_point),
-        (48, 54, 200)
+        (48, 54, dotaoss_proto::GameSpan::from_millis(200))
     );
 
     for &other in &eidolons[1..] {

@@ -82,7 +82,7 @@ impl DamageLedger {
     pub fn recap(&self, fell_at: u32, killer: RecapKiller) -> DeathRecap {
         let mut sources: Vec<Source> = Vec::new();
         let mut recap = DeathRecap {
-            fell_at,
+            fell_at: dotaoss_proto::Tick::new(fell_at),
             killer,
             rows: Vec::new(),
             physical: 0,

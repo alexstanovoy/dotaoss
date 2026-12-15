@@ -222,10 +222,11 @@ fn replayed_view(
             .project_record(&dotaoss_proto::ReplayRecord::SideFacts(facts))
             .is_none()
     );
+    let tick = raw.tick;
     match projector.project_record(&dotaoss_proto::ReplayRecord::Msg(
-        dotaoss_proto::ServerMsg::Snapshot { view: raw },
+        dotaoss_proto::ServerMsg::Spectate(dotaoss_proto::FullRecord::new(tick, raw, Vec::new())),
     )) {
-        Some(dotaoss_proto::ServerMsg::Snapshot { view }) => view,
-        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+        Some(dotaoss_proto::ServerMsg::Tick(record)) => record.view,
+        other => panic!("a spectate record projects to a team tick, got {other:?}"),
     }
 }

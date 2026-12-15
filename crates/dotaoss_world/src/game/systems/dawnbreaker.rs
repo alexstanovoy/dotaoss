@@ -1209,7 +1209,7 @@ impl World {
             .iter()
             .any(|day| day.owner == unit && day.until > self.tick);
         let natural = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day),
+            self.clock().saturating_add(self.clock_shift.day.count()),
             self.schedule(),
         );
         if own_day || natural.night {

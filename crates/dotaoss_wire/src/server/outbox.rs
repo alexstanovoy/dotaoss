@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use dotaoss_proto::{
-    EventKind, LEN_PREFIX, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, decode_payload, encode_frame,
+    EventKind, LEN_PREFIX, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, Tick, decode_payload,
     encode_frame_to_vec,
 };
 
@@ -136,17 +136,18 @@ enum Queued {
 }
 
 struct QueuedTick {
-    /// The encoded snapshot of the tick, without skipped ticks.
-    snapshot: Vec<u8>,
-    tick: u32,
-    events: Vec<EventKind>,
-    /// An observation of this snapshot alone. Dropped when the snapshot is skipped.
+    /// The encoded atomic `ServerMsg::Tick` or `ServerMsg::Spectate` frame, without skipped ticks.
+    frame: Vec<u8>,
+    tick: Tick,
+    /// An observation of this tick's snapshot alone. Dropped when the tick is skipped.
     workshop: Option<Vec<u8>>,
     /// Ticks this one replaced, oldest first.
     skipped: Vec<SkippedTick>,
     /// Whether it is the first tick the peer is sent, which no later one
     /// replaces.
     first: bool,
+    /// Whether this entry is a same-tick pause update while the simulation tick is frozen.
+    pause_update: bool,
 }
 
 /// Urgent frames held for the writer at most; a probe past them goes unanswered, as a lost
@@ -222,22 +223,22 @@ impl Outbox {
         self.enqueue(Queued::Compress);
     }
 
-    /// Queues a tick, its encoded snapshot and its events, replacing any tick
-    /// still waiting.
+    /// Queues an atomic tick frame (`ServerMsg::Tick` or `ServerMsg::Spectate`), replacing any
+    /// older coalescible tick still waiting.
     pub fn push_tick(
         &self,
-        snapshot: Vec<u8>,
-        tick: u32,
-        events: Vec<EventKind>,
+        frame: Vec<u8>,
+        tick: Tick,
         workshop: Option<Vec<u8>>,
+        pause_update: bool,
     ) {
         self.enqueue(Queued::Tick(Box::new(QueuedTick {
-            snapshot,
+            frame,
             tick,
-            events,
             workshop,
             skipped: Vec::new(),
             first: false,
+            pause_update,
         })));
     }
 
@@ -255,32 +256,64 @@ impl Outbox {
             state.queue.remove(at);
         }
         if let Queued::Tick(newer) = &mut entry {
-            newer.first = !state.ticked;
-            state.ticked = true;
-        }
-        if let Queued::Tick(newer) = &mut entry
-            && let Some(at) = state
-                .queue
-                .iter()
-                .position(|queued| matches!(queued, Queued::Tick(tick) if !tick.first))
-        {
-            match state.queue.remove(at) {
-                Some(Queued::Tick(older)) if older.tick < newer.tick => {
-                    let older = *older;
-                    newer.skipped = older.skipped;
-                    newer.skipped.push(SkippedTick {
-                        tick: older.tick,
-                        events: older.events,
-                    });
-                    if newer.skipped.len() > MAX_SKIPPED_TICKS {
-                        state.aborted = true;
+            if newer.pause_update {
+                if let Some(at) = state.queue.iter().position(|queued| {
+                    matches!(
+                        queued,
+                        Queued::Tick(older) if older.pause_update && older.tick == newer.tick
+                    )
+                }) {
+                    if let Some(Queued::Tick(older)) = state.queue.remove(at) {
+                        newer.skipped = older.skipped;
                     }
                 }
-                _ => {
-                    state.aborted = true;
-                    drop(state);
-                    self.wake.notify_one();
-                    return;
+            } else {
+                newer.first = !state.ticked;
+                state.ticked = true;
+                // Drop any older queued pause updates superseded by this advancing tick.
+                while let Some(at) = state.queue.iter().position(|queued| {
+                    matches!(
+                        queued,
+                        Queued::Tick(older) if older.pause_update && older.tick < newer.tick
+                    )
+                }) {
+                    if let Some(Queued::Tick(older)) = state.queue.remove(at) {
+                        newer.skipped.extend(older.skipped);
+                    }
+                }
+                if let Some(at) = state.queue.iter().position(|queued| {
+                    matches!(
+                        queued,
+                        Queued::Tick(tick) if !tick.first && !tick.pause_update
+                    )
+                }) {
+                    match state.queue.remove(at) {
+                        Some(Queued::Tick(older)) if older.tick < newer.tick => {
+                            let older = *older;
+                            let Some(events) = extract_tick_events(&older.frame) else {
+                                state.aborted = true;
+                                drop(state);
+                                self.wake.notify_one();
+                                return;
+                            };
+                            let mut skipped = older.skipped;
+                            skipped.push(SkippedTick {
+                                tick: older.tick,
+                                events,
+                            });
+                            skipped.extend(std::mem::take(&mut newer.skipped));
+                            newer.skipped = skipped;
+                            if newer.skipped.len() > MAX_SKIPPED_TICKS {
+                                state.aborted = true;
+                            }
+                        }
+                        _ => {
+                            state.aborted = true;
+                            drop(state);
+                            self.wake.notify_one();
+                            return;
+                        }
+                    }
                 }
             }
         }
@@ -530,28 +563,41 @@ impl Drop for SentOnExit<'_> {
     }
 }
 
-/// A tick's snapshot frame, its Workshop observation when present, then its events frame.
+fn extract_tick_events(frame: &[u8]) -> Option<Vec<EventKind>> {
+    match decode_payload::<ServerMsg>(frame.get(LEN_PREFIX..)?).ok()? {
+        ServerMsg::Tick(record) => Some(record.events),
+        ServerMsg::Spectate(record) => Some(record.events),
+        _ => None,
+    }
+}
+
+/// Optional Workshop castability frame followed by the atomic `ServerMsg::Tick` / `Spectate` frame.
 fn tick_frames(queued: QueuedTick) -> Option<Vec<u8>> {
-    let mut bytes = queued.snapshot;
+    let mut frame = queued.frame;
     if !queued.skipped.is_empty() {
-        let ServerMsg::Snapshot { mut view } =
-            decode_payload::<ServerMsg>(bytes.get(LEN_PREFIX..)?).ok()?
-        else {
-            return None;
+        let msg = match decode_payload::<ServerMsg>(frame.get(LEN_PREFIX..)?).ok()? {
+            ServerMsg::Tick(mut record) => {
+                if !record.view.skipped_ticks.is_empty() || record.tick != queued.tick {
+                    return None;
+                }
+                record.view.skipped_ticks = queued.skipped;
+                ServerMsg::Tick(record)
+            }
+            ServerMsg::Spectate(mut record) => {
+                if !record.view.skipped_ticks.is_empty() || record.tick != queued.tick {
+                    return None;
+                }
+                record.view.skipped_ticks = queued.skipped;
+                ServerMsg::Spectate(record)
+            }
+            _ => return None,
         };
-        if !view.skipped_ticks.is_empty() || view.tick != queued.tick {
-            return None;
-        }
-        view.skipped_ticks = queued.skipped;
-        bytes = encode_frame_to_vec(&ServerMsg::Snapshot { view }).ok()?;
+        frame = encode_frame_to_vec(&msg).ok()?;
     }
-    if let Some(workshop) = queued.workshop {
-        bytes.extend(workshop);
+    if let Some(mut bytes) = queued.workshop {
+        bytes.extend(frame);
+        Some(bytes)
+    } else {
+        Some(frame)
     }
-    let events = ServerMsg::Events {
-        tick: queued.tick,
-        events: queued.events,
-    };
-    encode_frame(&events, &mut bytes).ok()?;
-    Some(bytes)
 }

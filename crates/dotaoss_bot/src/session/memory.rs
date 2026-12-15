@@ -92,12 +92,12 @@ impl BodyMemory {
             match self.bodies[..known].binary_search_by_key(&unit.id, |held| held.unit.id) {
                 Ok(at) => {
                     let role = classify_role(view, unit, Some(self.bodies[at].role));
-                    self.bodies[at].tick = view.tick;
+                    self.bodies[at].tick = view.tick.index();
                     self.bodies[at].role = role;
                     copy_unit_view(&mut self.bodies[at].unit, unit);
                 }
                 Err(_) => self.bodies.push(Remembered {
-                    tick: view.tick,
+                    tick: view.tick.index(),
                     role: classify_role(view, unit, None),
                     unit: unit.clone(),
                 }),
@@ -162,7 +162,8 @@ impl BodyMemory {
 mod tests {
     use super::*;
     use dotaoss_proto::{
-        Angle, Attributes, EffectId, EffectView, Fixed, HeroId, PlayerView, StatusFlags, Team, Vec2,
+        Angle, Attributes, EffectId, EffectView, Fixed, GameSpan, HeroId, PlayerView, StatusFlags,
+        Team, Tick, Ticks, Vec2,
     };
 
     fn hero_unit(idx: u32, slot: SlotId, team: Team, illusion: bool) -> UnitView {
@@ -171,7 +172,7 @@ mod tests {
             objective_ready: None,
             deny: None,
             barriers: Vec::new(),
-            id: EntityId { idx, generation: 1 },
+            id: EntityId::new(idx, 1),
             kind: UnitKind::Hero,
             team,
             pos: Vec2::from_ints(100, 100),
@@ -187,8 +188,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -211,11 +212,11 @@ mod tests {
                 .then_some(EffectView {
                     effective_controls: 0,
                     id: EffectId::ILLUSION,
-                    ticks_left: Some(200),
+                    ticks_left: Some(Ticks::new(200)),
                     stacks: None,
                     caster: None,
                     inflictor: None,
-                    ticks_total: Some(200),
+                    ticks_total: Some(Ticks::new(200)),
                 })
                 .into_iter()
                 .collect(),
@@ -259,9 +260,9 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            respawn_left: 0,
+            respawn_left: Ticks::ZERO,
             creep_score: None,
-            seen_at: Some(1),
+            seen_at: Some(Tick::new(1)),
             backpack: None,
             bought_back_at: None,
             buyback: None,
@@ -272,26 +273,20 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
-            death_cost: None,
             death_time: None,
+            neutral_offer: None,
         }
     }
 
     #[test]
     fn illusions_never_collapse_into_or_replace_canonical_hero_memory() {
         let mut mem = BodyMemory::default();
-        let main_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
-        let ill_id = EntityId {
-            idx: 5,
-            generation: 1,
-        };
+        let main_id = EntityId::new(10, 1);
+        let ill_id = EntityId::new(5, 1);
 
         // Tick 10: real hero (id 10) and lower-id illusion (id 5) both visible.
         mem.fold(&WorldView {
-            tick: 10,
+            tick: Tick::new(10),
             viewer: Some(Team::Radiant),
             units: vec![
                 hero_unit(5, SlotId(0), Team::Radiant, true),
@@ -304,7 +299,7 @@ mod tests {
 
         // Tick 20: real hero dies/leaves view while illusion (id 5) remains in view.
         mem.fold(&WorldView {
-            tick: 20,
+            tick: Tick::new(20),
             viewer: Some(Team::Radiant),
             units: vec![hero_unit(5, SlotId(0), Team::Radiant, true)],
             players: vec![player(SlotId(0), Team::Radiant, Some(main_id))],
@@ -318,7 +313,7 @@ mod tests {
 
         // Tick 30: illusion also leaves view; hero_of still resolves canonical main hero, never illusion.
         mem.fold(&WorldView {
-            tick: 30,
+            tick: Tick::new(30),
             viewer: Some(Team::Radiant),
             units: Vec::new(),
             players: vec![player(SlotId(0), Team::Radiant, None)],
@@ -339,12 +334,9 @@ mod tests {
     #[test]
     fn courier_out_of_view_stays_named_for_its_seat_until_the_seat_shows_another() {
         let mut mem = BodyMemory::default();
-        let courier = EntityId {
-            idx: 30,
-            generation: 1,
-        };
+        let courier = EntityId::new(30, 1);
         let view = |tick, units| WorldView {
-            tick,
+            tick: Tick::new(tick),
             viewer: Some(Team::Radiant),
             units,
             players: vec![player(SlotId(0), Team::Radiant, None)],
@@ -358,10 +350,7 @@ mod tests {
         assert_eq!(mem.courier_of(SlotId(0)), Some(courier), "lying dead");
         assert_eq!(mem.courier_of(SlotId(1)), None, "another seat's");
 
-        let fresh = EntityId {
-            idx: 31,
-            generation: 1,
-        };
+        let fresh = EntityId::new(31, 1);
         mem.fold(&view(
             20_000,
             vec![courier_unit(31, SlotId(0), Team::Radiant)],
@@ -372,17 +361,11 @@ mod tests {
     #[test]
     fn ambiguous_disguised_enemy_hero_never_overwrites_canonical_enemy_hero() {
         let mut mem = BodyMemory::default();
-        let real_enemy = EntityId {
-            idx: 20,
-            generation: 1,
-        };
-        let disguised_copy = EntityId {
-            idx: 25,
-            generation: 1,
-        };
+        let real_enemy = EntityId::new(20, 1);
+        let disguised_copy = EntityId::new(25, 1);
 
         mem.fold(&WorldView {
-            tick: 10,
+            tick: Tick::new(10),
             viewer: Some(Team::Radiant),
             units: vec![hero_unit(20, SlotId(1), Team::Dire, false)],
             players: vec![player(SlotId(1), Team::Dire, Some(real_enemy))],
@@ -390,14 +373,14 @@ mod tests {
         });
         // Enemy spawns illusions so PlayerView.unit is None and EffectId::ILLUSION is withheld.
         mem.fold(&WorldView {
-            tick: 20,
+            tick: Tick::new(20),
             viewer: Some(Team::Radiant),
             units: vec![hero_unit(25, SlotId(1), Team::Dire, false)],
             players: vec![player(SlotId(1), Team::Dire, None)],
             ..Default::default()
         });
         mem.fold(&WorldView {
-            tick: 30,
+            tick: Tick::new(30),
             viewer: Some(Team::Radiant),
             units: Vec::new(),
             players: vec![player(SlotId(1), Team::Dire, None)],

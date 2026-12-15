@@ -198,10 +198,7 @@ mod rune_tests {
 
     #[test]
     fn rune_reports_merge_combat_log_chat_and_bottle_transitions() {
-        let unit = EntityId {
-            idx: 25,
-            generation: 1,
-        };
+        let unit = EntityId::new(25, 1);
         let kind = RuneKind::Haste;
         let activation = EventKind::RuneActivated {
             unit,
@@ -249,10 +246,7 @@ mod rune_tests {
 
     #[test]
     fn distinct_rune_pickups_in_one_broadcast_sample_are_kept() {
-        let unit = EntityId {
-            idx: 25,
-            generation: 1,
-        };
+        let unit = EntityId::new(25, 1);
         let chat = |time, gold| {
             RuneReport::Activated(RuneActivation {
                 unit,
@@ -279,10 +273,7 @@ mod rune_tests {
 
     #[test]
     fn wave4_b13_separate_source_times_distinguish_quick_release_from_a_fill_echo() {
-        let unit = EntityId {
-            idx: 1324,
-            generation: 1,
-        };
+        let unit = EntityId::new(1324, 1);
         let kind = RuneKind::Bounty;
         let fill = 1_370.433_3_f32.to_bits();
         let echo = RuneReport::Activated(RuneActivation {
@@ -1334,18 +1325,12 @@ mod tests {
         let hero_lookup = |k: &str| match k {
             "npc_dota_hero_meepo" => Some((
                 SlotId(0),
-                EntityId {
-                    idx: 10,
-                    generation: 1,
-                },
+                EntityId::new(10, 1),
                 Team::Radiant,
             )),
             "npc_dota_hero_puck" => Some((
                 SlotId(5),
-                EntityId {
-                    idx: 20,
-                    generation: 1,
-                },
+                EntityId::new(20, 1),
                 Team::Dire,
             )),
             _ => None,
@@ -1398,17 +1383,11 @@ mod tests {
         assert!(matches!(
             out[0],
             EventKind::Died {
-                unit: EntityId {
-                    idx: 10,
-                    generation: 1
-                },
-                killer: Some(EntityId {
-                    idx: 20,
-                    generation: 1
-                }),
+                unit,
+                killer: Some(killer),
                 denied: false,
                 ..
-            }
+            } if unit == EntityId::new(10, 1) && killer == EntityId::new(20, 1)
         ));
     }
 
@@ -1419,18 +1398,12 @@ mod tests {
         let hero_lookup = |k: &str| match k {
             "npc_dota_hero_meepo" => Some((
                 SlotId(0),
-                EntityId {
-                    idx: 10,
-                    generation: 1,
-                },
+                EntityId::new(10, 1),
                 Team::Radiant,
             )),
             "npc_dota_hero_puck" => Some((
                 SlotId(5),
-                EntityId {
-                    idx: 20,
-                    generation: 1,
-                },
+                EntityId::new(20, 1),
                 Team::Dire,
             )),
             _ => None,
@@ -1492,18 +1465,9 @@ mod tests {
             "npc_dota_hero_lion",
         ]);
         let names = CombatLogNames::new(&tables);
-        let pl_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
-        let puck_id = EntityId {
-            idx: 20,
-            generation: 1,
-        };
-        let lion_id = EntityId {
-            idx: 11,
-            generation: 1,
-        };
+        let pl_id = EntityId::new(10, 1);
+        let puck_id = EntityId::new(20, 1);
+        let lion_id = EntityId::new(11, 1);
         let hero_lookup = |k: &str| match k {
             "npc_dota_hero_phantom_lancer" => Some((SlotId(0), pl_id, Team::Radiant)),
             "npc_dota_hero_lion" => Some((SlotId(1), lion_id, Team::Radiant)),
@@ -1612,10 +1576,7 @@ mod tests {
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
             Some((
                 SlotId(seat),
-                EntityId {
-                    idx: u32::from(seat) + 100,
-                    generation: 1,
-                },
+                EntityId::new(u32::from(seat) + 100, 1),
                 team,
             ))
         };
@@ -1658,11 +1619,11 @@ mod tests {
             &out[..],
             [
                 EventKind::Damaged {
-                    source: Some(EntityId { idx: 109, .. }),
+                    source: Some(source),
                     ..
                 },
                 EventKind::Damaged { source: None, .. },
-            ]
+            ] if source.index() == 109
         ));
     }
 
@@ -1823,10 +1784,7 @@ mod tests {
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
             Some((
                 SlotId(seat),
-                EntityId {
-                    idx: u32::from(seat) + 100,
-                    generation: 1,
-                },
+                EntityId::new(u32::from(seat) + 100, 1),
                 team,
             ))
         };
@@ -1882,14 +1840,8 @@ mod tests {
             "necrolyte_heartstopper_aura",
         ]);
         let names = CombatLogNames::new(&tables);
-        let huskar_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
-        let puck_id = EntityId {
-            idx: 20,
-            generation: 1,
-        };
+        let huskar_id = EntityId::new(10, 1);
+        let puck_id = EntityId::new(20, 1);
         let hero_lookup = |k: &str| match k {
             "npc_dota_hero_huskar" => Some((SlotId(0), huskar_id, Team::Radiant)),
             "npc_dota_hero_puck" => Some((SlotId(5), puck_id, Team::Dire)),
@@ -1962,14 +1914,8 @@ mod tests {
             "juggernaut_healing_ward",
         ]);
         let names = CombatLogNames::new(&tables);
-        let jugg_id = EntityId {
-            idx: 10,
-            generation: 1,
-        };
-        let puck_id = EntityId {
-            idx: 11,
-            generation: 1,
-        };
+        let jugg_id = EntityId::new(10, 1);
+        let puck_id = EntityId::new(11, 1);
         let hero_lookup = |k: &str| match k {
             "npc_dota_hero_juggernaut" => Some((SlotId(0), jugg_id, Team::Radiant)),
             "npc_dota_hero_puck" => Some((SlotId(1), puck_id, Team::Radiant)),
@@ -2030,7 +1976,7 @@ mod tests {
     const DIRE: u32 = 3;
 
     fn unit_id(idx: u32) -> EntityId {
-        EntityId { idx, generation: 1 }
+        EntityId::new(idx, 1)
     }
 
     fn standing(idx: u32, role: UnitRole, owner: u8) -> CombatUnit {

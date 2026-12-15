@@ -216,8 +216,9 @@ impl Tracks {
         if let Some(owner) = owner {
             self.remove_replaced_own_bodies(view, owner);
         }
+        let tick = view.tick.index();
         self.entities
-            .retain(|entity| view.tick.saturating_sub(entity.last_seen_tick) <= forget_after);
+            .retain(|entity| tick.saturating_sub(entity.last_seen_tick) <= forget_after);
         self.make_entity_room(view);
         for entity in &mut self.entities {
             entity.visible = false;
@@ -231,16 +232,16 @@ impl Tracks {
                 // stood up anew, and its track starts afresh.
                 Some(entity) if entity.last_death.is_some() => {
                     let mut history = entity.direction_history;
-                    history.observe(view.tick, unit.pos);
-                    *entity = new_entity(view.tick, unit);
+                    history.observe(tick, unit.pos);
+                    *entity = new_entity(tick, unit);
                     entity.direction_history = history;
                 }
-                Some(entity) => update_entity(entity, view.tick, unit),
+                Some(entity) => update_entity(entity, tick, unit),
                 None => fresh.push(index),
             }
         }
         if !fresh.is_empty() {
-            self.merge_fresh(view.tick, &view.units, &fresh);
+            self.merge_fresh(tick, &view.units, &fresh);
         }
         fresh.clear();
         self.fresh = fresh;
@@ -478,7 +479,6 @@ impl Tracks {
             | EventKind::BossFell { .. }
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. }
-            | EventKind::Scan { .. }
             | EventKind::ItemDestroyed { .. }
             | EventKind::ItemPlaced { .. }
             | EventKind::ItemTaken { .. }
@@ -490,8 +490,7 @@ impl Tracks {
             | EventKind::ProjectileEnded { .. }
             | EventKind::UnitSpawned { .. }
             | EventKind::UnitRespawned { .. }
-            | EventKind::UnitDeathPose { .. }
-            | EventKind::NeutralCrafting(_) => {}
+            | EventKind::UnitDeathPose { .. } => {}
         }
     }
 
@@ -685,18 +684,19 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
 mod tests {
     use super::*;
     use dotaoss_proto::{
-        Angle, Attributes, EffectId, EffectView, Fixed, HeroId, PlayerView, SlotId, Vec2,
+        Angle, Attributes, EffectId, EffectView, Fixed, GameSpan, HeroId, PlayerView, SlotId, Tick,
+        Ticks, Vec2,
     };
 
     fn illusion_effect() -> EffectView {
         EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(300),
+            ticks_left: Some(Ticks::new(300)),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(300),
+            ticks_total: Some(Ticks::new(300)),
         }
     }
 
@@ -713,10 +713,7 @@ mod tests {
             objective_ready: None,
             deny: None,
             barriers: Vec::new(),
-            id: EntityId {
-                idx: id,
-                generation: 1,
-            },
+            id: EntityId::new(id, 1),
             kind: UnitKind::Hero,
             team,
             pos,
@@ -732,8 +729,8 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 300,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(300),
             attack_speed: 100,
             attack_speed_fraction: 0,
             armor: Fixed::ZERO,
@@ -793,9 +790,9 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            respawn_left: 0,
+            respawn_left: Ticks::ZERO,
             creep_score: None,
-            seen_at: Some(1),
+            seen_at: Some(Tick::new(1)),
             backpack: None,
             bought_back_at: None,
             buyback: None,
@@ -806,14 +803,14 @@ mod tests {
             courier_respawn_left: None,
             reliable_gold: None,
             abandoned: false,
-            death_cost: None,
             death_time: None,
+            neutral_offer: None,
         }
     }
 
     fn radiant_snapshot(tick: u32, main: EntityId, units: Vec<UnitView>) -> WorldView {
         WorldView {
-            tick,
+            tick: Tick::new(tick),
             viewer: Some(Team::Radiant),
             units,
             players: vec![player_row(SlotId(0), Team::Radiant, Some(main))],
@@ -838,18 +835,9 @@ mod tests {
             slot: SlotId(0),
             team: Team::Radiant,
         };
-        let main_id = EntityId {
-            idx: 1,
-            generation: 1,
-        };
-        let illusion_id = EntityId {
-            idx: 2,
-            generation: 1,
-        };
-        let clone_id = EntityId {
-            idx: 3,
-            generation: 1,
-        };
+        let main_id = EntityId::new(1, 1);
+        let illusion_id = EntityId::new(2, 1);
+        let clone_id = EntityId::new(3, 1);
         let mut tracks = Tracks::default();
         let view1 = radiant_snapshot(
             10,
@@ -895,22 +883,10 @@ mod tests {
             slot: SlotId(0),
             team: Team::Radiant,
         };
-        let main_id = EntityId {
-            idx: 1,
-            generation: 1,
-        };
-        let illusion_id = EntityId {
-            idx: 2,
-            generation: 1,
-        };
-        let clone_id = EntityId {
-            idx: 3,
-            generation: 1,
-        };
-        let replaced_main = EntityId {
-            idx: 4,
-            generation: 1,
-        };
+        let main_id = EntityId::new(1, 1);
+        let illusion_id = EntityId::new(2, 1);
+        let clone_id = EntityId::new(3, 1);
+        let replaced_main = EntityId::new(4, 1);
         let mut tracks = Tracks::default();
         let view1 = radiant_snapshot(
             10,

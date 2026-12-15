@@ -108,7 +108,7 @@ pub(super) fn effect(stacks: u32, ticks: u32) -> EffectView {
     EffectView {
         effective_controls: 0,
         id: RAZE_EFFECT,
-        ticks_left: Some(ticks),
+        ticks_left: Some(dotaoss_proto::Ticks::new(ticks)),
         stacks: Some(stacks),
         caster: None,
         inflictor: None,

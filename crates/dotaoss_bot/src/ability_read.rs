@@ -1218,7 +1218,9 @@ pub fn item_in_cast_point(unit: &UnitView) -> Option<bool> {
 #[cfg(test)]
 mod courier_handoff_tests {
     use super::*;
-    use dotaoss_proto::{Angle, Attributes, EntityId, Fixed, HeroId, StatusFlags, Team, Vec2};
+    use dotaoss_proto::{
+        Angle, Attributes, EntityId, Fixed, GameSpan, HeroId, StatusFlags, Team, Vec2,
+    };
 
     fn dummy_hero(hero: HeroId, level: u8) -> UnitView {
         UnitView {
@@ -1226,10 +1228,7 @@ mod courier_handoff_tests {
             objective_ready: None,
             deny: None,
             barriers: Vec::new(),
-            id: EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            id: EntityId::new(1, 1),
             kind: UnitKind::Hero,
             team: Team::Radiant,
             pos: Vec2::ZERO,
@@ -1243,8 +1242,8 @@ mod courier_handoff_tests {
             attack_damage_min: 58,
             attack_damage_max: 62,
             attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 400,
+            attack_time: GameSpan::from_millis(1700),
+            attack_point: GameSpan::from_millis(400),
             attack_speed: 100,
             attack_speed_fraction: 0,
             ability_layout_epoch: 0,

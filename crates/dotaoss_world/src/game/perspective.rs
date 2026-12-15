@@ -1,7 +1,7 @@
 //! The facts each side may learn, shared by served and local matches.
 
 use dotaoss_core::disclosure::{attack_target, objective_actor};
-use dotaoss_proto::{EventKind, SlotId, SlotOrder, Team, WorkshopCastabilityView, WorldView};
+use dotaoss_proto::{EventKind, SlotId, SlotOrder, Team, Tick, WorkshopCastabilityView, WorldView};
 
 use crate::game::project::ProjectScratch;
 use crate::game::{DelayLine, Event, Handles, World};
@@ -26,7 +26,7 @@ pub(crate) fn write_side_view_into(
     mut workshop: Option<&mut WorkshopCastabilityView>,
 ) {
     if let Some(ref mut ws) = workshop {
-        ws.tick = world.tick;
+        ws.tick = Tick::new(world.tick);
         ws.team = team;
         ws.units.clear();
     }
@@ -205,9 +205,7 @@ fn visible_events_raw_into(events: &[Event], viewing: Option<Team>, out: &mut Ve
 
 const fn event_priority(event: &EventKind) -> u8 {
     match event {
-        EventKind::NeutralCrafting(_)
-        | EventKind::RetiredItemState { .. }
-        | EventKind::Scan { .. }
+        EventKind::RetiredItemState { .. }
         | EventKind::StructureDestroyed { .. }
         | EventKind::BossFell { .. }
         | EventKind::MegaCreeps { .. }
@@ -572,14 +570,7 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
             slot: _,
             item: _,
             active: _,
-        }
-        | EventKind::Scan {
-            team: _,
-            charges: _,
-            next_charge_in: _,
-            radars: _,
-        }
-        | EventKind::NeutralCrafting(_) => {}
+        } => {}
         EventKind::AbilityCast { .. }
         | EventKind::ProjectileLaunched { .. }
         | EventKind::ProjectileEnded { .. }

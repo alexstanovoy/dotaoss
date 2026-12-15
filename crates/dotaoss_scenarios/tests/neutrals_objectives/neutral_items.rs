@@ -8,7 +8,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{CampKind, DOTA_ID, NEUTRAL_CRAFTING, map_of, neutral_craft_cost, rules};
 use dotaoss_proto::{
-    AbilityId, Cheat, DamageKind, EventKind, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason,
+    AbilityId, Cheat, DamageKind, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason,
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
@@ -84,22 +84,18 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
         ])
         .build();
     s.start_game();
-    let ev = s.measure(rad, |s| {
-        s.hero(rad)
-            .try_order(Order::Cheat {
-                cheat: Cheat::Madstone { amount: 6 },
-            })
-            .expect_rejected(RejectReason::NeutralItemsDisabled);
-        s.hero(rad)
-            .try_order(Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
-            })
-            .expect_rejected(RejectReason::NeutralItemsDisabled);
-    });
-    ev.assert_never("knob-OFF emits zero NeutralCrafting events", |e| {
-        matches!(e, EventKind::NeutralCrafting(_))
-    });
+    s.hero(rad)
+        .try_order(Order::Cheat {
+            cheat: Cheat::Madstone { amount: 6 },
+        })
+        .expect_rejected(RejectReason::NeutralItemsDisabled);
+    s.hero(rad)
+        .try_order(Order::CraftNeutral {
+            artifact: 0,
+            enchantment: 0,
+        })
+        .expect_rejected(RejectReason::NeutralItemsDisabled);
+    assert!(s.player(rad).neutral_offer.is_none());
     assert!(s.session(rad).my_neutral_crafting().is_none());
 }
 
@@ -573,15 +569,15 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
 }
 
 #[test]
-fn neutral_crafting_emits_only_on_change() {
-    let (mut s, [rad, _dire]) = sf_duel();
+fn neutral_crafting_stays_stable_when_idle_and_private_from_enemies() {
+    let (mut s, [rad, dire]) = sf_duel();
     s.start_game();
     s.hero(rad).madstone(6);
-    let ev = s.measure(rad, |s| s.advance(2.s()));
-    ev.assert_never(
-        "idle ticks emit zero redundant NeutralCrafting events",
-        |e| matches!(e, EventKind::NeutralCrafting(_)),
-    );
+    let before = s.player(rad).neutral_offer.clone();
+    assert!(before.is_some());
+    s.advance(2.s());
+    assert_eq!(s.player(rad).neutral_offer, before);
+    assert!(s.view_of(dire).seat_player(rad).unwrap().neutral_offer.is_none());
 }
 
 // ── 4. Neutral Slot Use, Restrictions, Cooldown, Regalia & Sight/Fog ─────────
@@ -1450,16 +1446,12 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
             Fixed::ZERO..=Fixed::from_int(100),
         ),
     );
+    let _ = mark;
     let madstone = s
-        .events_for(sven)
-        .since(mark)
-        .all()
-        .filter_map(|e| match &e.kind {
-            EventKind::NeutralCrafting(view) => Some(view.madstone),
-            _ => None,
-        })
-        .last()
-        .unwrap_or(0);
+        .player(sven)
+        .neutral_offer
+        .as_ref()
+        .map_or(0, |view| view.madstone);
     assert!(
         madstone >= 2,
         "walking over Madstone Bundle must award Madstone, got {madstone}"
@@ -1642,7 +1634,10 @@ fn item_enhancement_manic_bat_percentage_stacks_with_bat_override() {
         Some(item("item_enhancement_manic")),
         false,
     );
-    assert_eq!(s.view(snap).attack_time, at_plain * 82 / 100);
+    assert_eq!(
+        s.view(snap).attack_time.millis(),
+        at_plain.millis() * 82 / 100
+    );
 }
 
 #[test]

@@ -84,15 +84,18 @@ fn match_instants_reject_regression_and_exhaustion() {
 #[test]
 fn game_clock_shifts_do_not_change_the_match_instant() {
     let mut view = WorldView {
-        tick: 10,
+        tick: Tick::new(10),
         ..WorldView::default()
     };
     let pregame = Ticks::new(40);
     assert_eq!(view.game_time(pregame).unwrap().since_horn(), -30);
-    view.clock = Some(ClockShift { game: 30, day: 100 });
+    view.clock = Some(ClockShift {
+        game: Ticks::new(30),
+        day: Ticks::new(100),
+    });
     assert_eq!(view.game_time(pregame).unwrap().since_horn(), 0);
     assert_eq!(view.tick(), Tick::new(10));
-    view.tick = u32::MAX;
+    view.tick = Tick::new(u32::MAX);
     assert_eq!(view.game_time(pregame), Err(NumberError::Overflow));
 }
 
@@ -122,8 +125,9 @@ fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
     use crate::{Cheat, MAX_MODIFIER_TICKS, ModifierSpec, RejectReason, Target};
     for ticks in [0, 1, MAX_MODIFIER_TICKS, MAX_MODIFIER_TICKS + 1] {
         let target = Target::None;
+        let ticks_val = Ticks::new(ticks);
         let expected = if matches!(ticks, 1 | MAX_MODIFIER_TICKS) {
-            Ok(Some(Ticks::new(ticks)))
+            Ok(Some(ticks_val))
         } else {
             Err(RejectReason::BadCheat)
         };
@@ -131,19 +135,25 @@ fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
             Cheat::ApplyModifier {
                 target,
                 spec: ModifierSpec::NOMINAL,
-                ticks,
+                ticks: ticks_val,
             },
-            Cheat::Stun { target, ticks },
-            Cheat::SpellImmunity { target, ticks },
+            Cheat::Stun {
+                target,
+                ticks: ticks_val,
+            },
+            Cheat::SpellImmunity {
+                target,
+                ticks: ticks_val,
+            },
             Cheat::Control {
                 target,
                 control: crate::ControlKind::Root,
-                ticks,
+                ticks: ticks_val,
             },
             Cheat::Restore {
                 health_bp: 1,
                 mana_bp: 0,
-                ticks,
+                ticks: ticks_val,
             },
         ] {
             assert_eq!(cheat.modifier_duration(), expected);
@@ -155,10 +165,14 @@ fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
 #[test]
 fn draft_and_chat_delays_keep_their_clock_domains() {
     use crate::{PickPhase, SayRefusal};
-    let phase = PickPhase::Tactical { left_ms: 1200 };
+    let phase = PickPhase::Tactical {
+        left: GameSpan::from_millis(1200),
+    };
     assert_eq!(phase.time_left(), Some(GameSpan::from_millis(1200)));
     assert_eq!(PickPhase::Waiting.time_left(), None);
-    let limit = SayRefusal::TooFast { retry_in_ms: 701 };
+    let limit = SayRefusal::TooFast {
+        retry_in: GameSpan::from_millis(701),
+    };
     assert_eq!(limit.retry_in_match(), Some(GameSpan::from_millis(701)));
     assert_eq!(
         limit.retry_on_host(),

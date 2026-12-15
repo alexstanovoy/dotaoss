@@ -276,7 +276,11 @@ fn a_native_launch_observed_at_lease_expiry_still_emits_its_completion_stop() {
 }
 
 fn receive_promotion_tick(session: &mut BotSession, view: &mut dotaoss_proto::WorldView) {
-    view.tick = session.current().expect("previous view").tick + 1;
+    view.tick = session
+        .current()
+        .expect("previous view")
+        .tick
+        .saturating_add(dotaoss_proto::Ticks::new(1));
     support::ingest_tick(session, view.clone(), Vec::new());
 }
 
@@ -310,7 +314,7 @@ fn native_promotion_observation() -> (
     hero.attack_damage = 1000;
     hero.attack_damage_min = 1000;
     hero.attack_damage_max = 1000;
-    hero.attack_point = 400;
+    hero.attack_point = dotaoss_proto::GameSpan::from_millis(400);
     let creep = view
         .units
         .iter_mut()
@@ -377,7 +381,7 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
         "promotion must happen before expiry"
     );
     let mut confirmations = 0;
-    while session.current().expect("view").tick <= deadline {
+    while session.current().expect("view").tick.index() <= deadline {
         receive_promotion_tick(&mut session, &mut view);
         let turn = lua.think(&session).expect("next turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
@@ -391,12 +395,12 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
             .filter(|issued| matches!(issued.order, dotaoss_proto::Order::Swap { .. }))
             .count();
         if markers > 0 {
-            assert_eq!(view.tick, native.tick + 9);
+            assert_eq!(view.tick.index(), native.tick + 9);
             assert_eq!(markers, 1);
             confirmations += 1;
         }
         let state = lua.state.borrow();
-        if view.tick < deadline {
+        if view.tick.index() < deadline {
             let pending = state.bots[0]
                 .pending_once
                 .expect("the original native request remains leased");
@@ -421,8 +425,8 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
         confirmations, 1,
         "the script's explicit same-target call actually ran"
     );
-    assert!(view.tick > deadline);
-    view.tick += 1;
+    assert!(view.tick.index() > deadline);
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     support::ingest_tick(
         &mut session,
         view,

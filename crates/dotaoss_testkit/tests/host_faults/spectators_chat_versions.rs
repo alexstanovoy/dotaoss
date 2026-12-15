@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use dotaoss_core::{DOTA_ID, rules};
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, EntityId, Heard, HeroId, Line, Order, Ping, PingAt, PingKind,
-    RejectReason, ReplayRecord, Role, RulePreset, SayRefusal, SeatKey, ServerMsg, SlotId,
-    SlotOrder, Speaker, Team, Vec2,
+    Audience, Body, ClientMsg, DraftAction, EntityId, GameSpan, Heard, HeroId, Line, MatchAction,
+    Order, Ping, PingAt, PingKind, RejectReason, ReplayRecord, Role, RulePreset, SayRefusal,
+    SeatKey, ServerMsg, SlotId, SlotOrder, Speaker, Team, Vec2,
 };
 use dotaoss_testkit::host::{
     ChatOpts, MemoryHost, OrderDelay, ReservedSeat, SeatChat, Spectators, VersionSource,
@@ -109,7 +109,7 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
 
     // Prove seated peers DO observe order settlement metadata when `seen: Some(tick)` is supplied.
     let seat1_saw_settlement = step2[1].iter().chain(&step3[1]).any(|m| {
-        matches!(m, ServerMsg::Snapshot { view } if view.order_delays.iter().any(|d| d.settled.is_some()))
+        matches!(m, ServerMsg::Tick(rec) if rec.view.order_delays.iter().any(|d| d.settled.is_some()))
     });
     assert!(
         seat1_saw_settlement,
@@ -128,7 +128,8 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
     );
     assert!(
         open_msgs.iter().all(|m| match m {
-            ServerMsg::Snapshot { view } => view.order_delays.iter().all(|d| d.settled.is_none()),
+            ServerMsg::Tick(rec) => rec.view.order_delays.iter().all(|d| d.settled.is_none()),
+            ServerMsg::Spectate(full) => full.view.order_delays.iter().all(|d| d.settled.is_none()),
             _ => true,
         }),
         "open spectator gets no settlement metadata even while seat 1 observes one"
@@ -227,12 +228,10 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
     assert_eq!(snap.viewer, None);
     let rad_hero = snap.player(SlotId(0)).and_then(|p| p.unit).expect("hero");
     assert!(snap.unit(rad_hero).expect("u").neutral.is_some());
-    assert!(!late_msgs.iter().any(|m| {
-        matches!(m, ServerMsg::Events { events, .. } if events.iter().any(|e| matches!(
-            e,
-            dotaoss_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(1) && v.madstone >= 5
-        )))
-    }));
+    assert!(
+        snap.players.iter().all(|p| p.neutral_offer.is_none()),
+        "open delayed spectator never sees private neutral offers"
+    );
 }
 
 #[test]
@@ -260,11 +259,9 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
         send_msg(
             &mut host,
             p,
-            &ClientMsg::PickHero {
-                hero: HeroId::SHADOW_FIEND,
-            },
+            &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
         );
-        send_msg(&mut host, p, &ClientMsg::SetReady(true));
+        send_msg(&mut host, p, &ClientMsg::Draft(DraftAction::SetReady(true)));
     }
     let _ = start_lockstep_match(&mut host, &[r, d]);
     let _ = drain_replies(&mut host, keyed);
@@ -350,9 +347,11 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
             .iter()
             .filter_map(|m| match m {
                 ServerMsg::SayRefused { reason } => Some(match *reason {
-                    SayRefusal::TooFast { retry_in_ms } => {
-                        assert!((1..=1000).contains(&retry_in_ms));
-                        SayRefusal::TooFast { retry_in_ms: 0 }
+                    SayRefusal::TooFast { retry_in } => {
+                        assert!((1..=1000).contains(&retry_in.millis()));
+                        SayRefusal::TooFast {
+                            retry_in: GameSpan::ZERO,
+                        }
                     }
                     other => other,
                 }),
@@ -363,7 +362,9 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
             Some(_) => vec![
                 SayRefusal::NotAllowed,
                 SayRefusal::Unfit,
-                SayRefusal::TooFast { retry_in_ms: 0 },
+                SayRefusal::TooFast {
+                    retry_in: GameSpan::ZERO,
+                },
             ],
             None => vec![
                 SayRefusal::NotAllowed,
@@ -371,7 +372,9 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
                 SayRefusal::NotAllowed,
                 SayRefusal::NotAllowed,
                 SayRefusal::NotAllowed,
-                SayRefusal::TooFast { retry_in_ms: 0 },
+                SayRefusal::TooFast {
+                    retry_in: GameSpan::ZERO,
+                },
             ],
         };
         assert_eq!(refusals, expected, "{seats}");
@@ -433,10 +436,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
                 to: Audience::Team,
                 body: Body::Ping(Ping {
                     kind: PingKind::Danger,
-                    at: PingAt::Unit(EntityId {
-                        idx: 999_999,
-                        generation: 0,
-                    }),
+                    at: PingAt::Unit(EntityId::new(999_999, 0)),
                 }),
             }),
         );
@@ -464,7 +464,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
             else {
                 panic!("expected unit ping");
             };
-            assert_ne!(named.generation, 0);
+            assert_ne!(named.generation(), 0);
         } else {
             assert!(replay_pings.is_empty());
         }
@@ -563,11 +563,9 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
     send_msg(
         &mut host,
         bot,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, bot, &ClientMsg::SetReady(true));
+    send_msg(&mut host, bot, &ClientMsg::Draft(DraftAction::SetReady(true)));
     let _ = start_lockstep_match(&mut host, &[bot]);
 
     let watcher = connect_and_hello(&mut host, Role::Spectator, "w", None);
@@ -580,7 +578,7 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
         .expect("watcher SeatIdentity");
     assert_eq!(w_id, identity);
 
-    send_msg(&mut host, bot, &ClientMsg::LeaveGame);
+    send_msg(&mut host, bot, &ClientMsg::Match(MatchAction::Leave));
     host.rst(bot);
     host.rst(watcher);
     assert!(host.advance(Duration::ZERO).expect("end").is_some());

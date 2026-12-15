@@ -47,10 +47,10 @@ fn supplied_pregame_ticks_are_already_on_the_match_grid() {
     let mut setup = rules_for_rate(DOTA_ID, RulePreset::HeroDemo, rate);
     assert_eq!(setup.fixed_respawn(), Some(Ticks::new(68)));
     assert_eq!(setup.pregame(), Ticks::new(1));
-    setup.pregame_ticks = 103;
+    setup.pregame_ticks = Ticks::new(103);
     let schedule = rules::MatchSchedule::new(&setup, rate).unwrap();
     assert_eq!(schedule.minute(1), Some(Tick::new(103 + 60 * 17)));
-    setup.pregame_ticks = u32::MAX;
+    setup.pregame_ticks = Ticks::new(u32::MAX);
     assert_eq!(
         rules::MatchSchedule::new(&setup, rate).unwrap_err().field,
         "pregame_ticks"

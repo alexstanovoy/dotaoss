@@ -16,7 +16,7 @@ use dotaoss_proto::limits::{
 use dotaoss_proto::{
     AbilityId, AbilityView, Attribute, Attributes, BackpackView, CastView, ChannelView,
     Disassembly, DispenserView, EffectId, Fixed, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView,
-    RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents, UnitKind,
+    RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents, Ticks, UnitKind,
 };
 use dotaoss_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use rustc_hash::FxHashMap;
@@ -500,7 +500,7 @@ fn read_item_view_in(
             };
             Some(StoredRune {
                 kind,
-                ticks_left: Some(bottle_rune_ticks_left(stored_at, now_secs)),
+                ticks_left: Some(Ticks::new(bottle_rune_ticks_left(stored_at, now_secs))),
             })
         } else {
             bottle_rune_since.remove(&item_entity.index());
@@ -520,6 +520,7 @@ fn read_item_view_in(
     let expires_in = if id == ItemId::AEGIS {
         read_f32(item_entity, item_paths.purchase_time.as_ref())
             .and_then(|pt| aegis_expires_in(pt, now_secs))
+            .map(Ticks::new)
     } else {
         None
     };
@@ -533,14 +534,12 @@ fn read_item_view_in(
         raw_charges,
         now_secs,
     );
-    let alternate_action = dotaoss_core::item_alternate_action(def, def.aim);
 
     Some(ItemView {
-        alternate_action,
         id,
         charges,
-        cooldown_left,
-        mute_left,
+        cooldown_left: Ticks::new(cooldown_left),
+        mute_left: Ticks::new(mute_left),
         mode,
         mana_cost,
         range: def.cast_range,
@@ -1183,7 +1182,7 @@ pub(crate) fn read_hero_kit(
                 .clamp(1, max_view_ticks);
             active_cast = Some(CastView {
                 ability: Some(ab_id),
-                goes_off_in,
+                goes_off_in: Ticks::new(goes_off_in),
             });
             active_cast_elapsed = cast_start
                 .filter(|&s| s > 0.0)
@@ -1212,20 +1211,19 @@ pub(crate) fn read_hero_kit(
                 if elapsed <= max_ch {
                     active_channel = Some(ChannelView {
                         ability: ab_id,
-                        elapsed,
+                        elapsed: Ticks::new(elapsed),
                     });
                 }
             }
         }
 
         let view = AbilityView {
-            alternate_action: None,
             enabled,
             visible: true,
             id: ab_id,
             level: Some(level),
             max_level,
-            cooldown_left,
+            cooldown_left: Ticks::new(cooldown_left),
             mana_cost: Some(mana_cost),
             range: Some(range),
             aim,
@@ -1233,8 +1231,7 @@ pub(crate) fn read_hero_kit(
             on,
             learnable,
             charges,
-            charge_restore_left,
-            courier_role: dotaoss_core::ability_def(ab_id).and_then(|d| d.courier_role),
+            charge_restore_left: Ticks::new(charge_restore_left),
         };
         if let Some(parent) = sub_parent {
             hidden_sub_entities.push((ab_ent.index(), s2_hidden, view, parent));
@@ -1287,24 +1284,7 @@ pub(crate) fn read_hero_kit(
         &replicated_entities,
         &stolen_entities,
     );
-    let hero_upgrades = dotaoss_proto::HeroUpgrades {
-        scepter_blessing: mod_flags.scepter_active,
-        ..mod_flags.upgrades
-    };
-    for ab in &mut abilities {
-        if let Some(def) = dotaoss_core::ability_def(ab.id) {
-            let auto_cast = ability_autocast.get(&ab.id).copied().unwrap_or(false);
-            let eff_def = dotaoss_core::effective_targeting(def, hero_upgrades, auto_cast, |key| {
-                talent_keys.is_some_and(|keys| {
-                    keys.iter()
-                        .enumerate()
-                        .any(|(i, &k)| k == key && learned_talents.has(TalentSlot(i as u8)))
-                })
-            });
-            ab.alternate_action =
-                dotaoss_core::ability_alternate_action(&eff_def, ab.passive, hero_upgrades);
-        }
-    }
+    let _ = ability_autocast;
 
     // Read item slots 0..18:
     //   0..6   -> active inventory (6)
@@ -1356,8 +1336,6 @@ pub(crate) fn read_hero_kit(
             && slot_idx < HERO_ITEM_SLOTS
         {
             view.aim = Some(dotaoss_proto::Aim::Unit);
-            view.alternate_action = dotaoss_core::item_def(view.id)
-                .and_then(|def| dotaoss_core::item_alternate_action(def, view.aim));
         }
         // Detect active item cast point / channel on usable slots (inventory, TP, neutral).
         let is_usable_slot = slot_idx < INVENTORY_SLOTS
@@ -1399,7 +1377,7 @@ pub(crate) fn read_hero_kit(
                         .clamp(1, max_item_ticks);
                     active_cast = Some(CastView {
                         ability: None,
-                        goes_off_in,
+                        goes_off_in: Ticks::new(goes_off_in),
                     });
                     active_cast_elapsed = cast_start
                         .filter(|&st| st > 0.0)
@@ -1649,22 +1627,18 @@ pub(crate) fn read_courier_kit(
         let passive = ab_def.is_some_and(|d| d.passive);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false);
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
-        let alternate_action = ab_def.and_then(|def| {
-            dotaoss_core::ability_alternate_action(def, passive, HeroUpgrades::default())
-        });
 
         by_canonical.insert(
             ab_id,
             (
                 ab_ent.index(),
                 AbilityView {
-                    alternate_action,
                     enabled: Some(level > 0 && !passive && s2_activated),
                     visible: true,
                     id: ab_id,
                     level: Some(level),
                     max_level,
-                    cooldown_left,
+                    cooldown_left: Ticks::new(cooldown_left),
                     mana_cost: Some(mana_cost),
                     range: Some(range),
                     aim,
@@ -1672,8 +1646,7 @@ pub(crate) fn read_courier_kit(
                     on,
                     learnable: Some(false),
                     charges: 0,
-                    charge_restore_left: 0,
-                    courier_role: dotaoss_core::ability_def(ab_id).and_then(|d| d.courier_role),
+                    charge_restore_left: Ticks::ZERO,
                 },
             ),
         );
@@ -1848,19 +1821,15 @@ pub(crate) fn read_controllable_unit_kit(
             read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
 
         let s2_activated = read_bool(ab_ent, ab_paths.activated.as_ref()).unwrap_or(true);
-        let alternate_action = ab_def.and_then(|def| {
-            dotaoss_core::ability_alternate_action(def, passive, HeroUpgrades::default())
-        });
         let slot_idx = abilities.len() as u8;
         ability_entity_to_slot.push((ab_ent.index(), slot_idx));
         abilities.push(AbilityView {
-            alternate_action,
             enabled: Some(level > 0 && !passive && s2_activated),
             visible: true,
             id: ab_id,
             level: Some(level),
             max_level,
-            cooldown_left,
+            cooldown_left: Ticks::new(cooldown_left),
             mana_cost: Some(mana_cost),
             range: Some(range),
             aim,
@@ -1868,8 +1837,7 @@ pub(crate) fn read_controllable_unit_kit(
             on,
             learnable: Some(false),
             charges,
-            charge_restore_left,
-            courier_role: dotaoss_core::ability_def(ab_id).and_then(|d| d.courier_role),
+            charge_restore_left: Ticks::new(charge_restore_left),
         });
     }
 
@@ -2040,7 +2008,7 @@ fn carried_stats(
             .iter()
             .take(INVENTORY_SLOTS)
             .flatten()
-            .filter(|item| item.mute_left == 0)
+            .filter(|item| item.mute_left.is_zero())
     };
     let has_active_gem =
         !is_illusion && active_items().any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT);
@@ -4344,13 +4312,12 @@ fn layout_rubick_hud(
 
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
-        alternate_action: None,
         enabled: Some(false),
         visible: true,
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(0),
         range: Some(0),
         aim: dotaoss_proto::Aim::Own,
@@ -4358,8 +4325,7 @@ const fn empty_ability_view() -> AbilityView {
         on: false,
         learnable: Some(false),
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: None,
+        charge_restore_left: Ticks::ZERO,
     }
 }
 
@@ -4530,8 +4496,8 @@ pub(crate) fn compute_hero_derived_stats(
             Some(StatModifier {
                 name: dotaoss_core::effect_def(effect.id)?.key,
                 stacks: effect.stacks.unwrap_or(0),
-                ticks_left: effect.ticks_left,
-                ticks_total: effect.ticks_total,
+                ticks_left: effect.ticks_left.map(Ticks::count),
+                ticks_total: effect.ticks_total.map(Ticks::count),
                 ..StatModifier::default()
             })
         })
@@ -4612,11 +4578,10 @@ mod tests {
     #[test]
     fn gem_passive_works_while_active_reveal_is_on_cooldown() {
         let item = ItemView {
-            alternate_action: None,
             id: ItemId::GEM_OF_TRUE_SIGHT,
             charges: None,
-            cooldown_left: 35,
-            mute_left: 0,
+            cooldown_left: Ticks::new(35),
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -4643,7 +4608,7 @@ mod tests {
                 item: ItemId(224),
                 level: 1,
             }),
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(0),
             active: true,
         };
@@ -4656,7 +4621,7 @@ mod tests {
         let mut neutral = NeutralEquipmentView {
             artifact: ItemId(214),
             enchantment: None,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(0),
             active: false,
         };
@@ -4727,13 +4692,12 @@ mod tests {
 
     fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {
-            alternate_action: None,
             enabled: None,
             visible: true,
             id,
             level: Some(1),
             max_level: 4,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(0),
             range: Some(0),
             aim: dotaoss_proto::Aim::Own,
@@ -4741,8 +4705,7 @@ mod tests {
             on: false,
             learnable: Some(false),
             charges: 0,
-            charge_restore_left: 0,
-            courier_role: dotaoss_core::ability_def(id).and_then(|d| d.courier_role),
+            charge_restore_left: Ticks::ZERO,
         }
     }
 
@@ -5316,11 +5279,10 @@ mod tests {
 
     fn equipped_stat_item(id: ItemId) -> ItemView {
         ItemView {
-            alternate_action: None,
             id,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -5624,11 +5586,11 @@ mod tests {
         let blind_effect = EffectView {
             effective_controls: 0,
             id: EffectId::RAVENS_VEIL_BLIND,
-            ticks_left: Some(90),
+            ticks_left: Some(Ticks::new(90)),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(90),
+            ticks_total: Some(Ticks::new(90)),
         };
         let blinded = compute_hero_derived_stats(
             HeroId::PUDGE,
@@ -5675,7 +5637,7 @@ mod tests {
                     item: manic_id,
                     level: 1,
                 }),
-                cooldown_left: 0,
+                cooldown_left: Ticks::ZERO,
                 mana_cost: Some(0),
                 active: false,
             }),
@@ -5802,11 +5764,11 @@ mod tests {
         let phase_eff = EffectView {
             effective_controls: 0,
             id: EffectId::PHASE_BOOTS_ACTIVE,
-            ticks_left: Some(90),
+            ticks_left: Some(Ticks::new(90)),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(90),
+            ticks_total: Some(Ticks::new(90)),
         };
         let flags = UnitModifierFlags {
             phase_active: true,
@@ -5840,11 +5802,11 @@ mod tests {
         let gale_eff = EffectView {
             effective_controls: 0,
             id: EffectId::VENOMANCER_VENOMOUS_GALE,
-            ticks_left: Some(225),
+            ticks_left: Some(Ticks::new(225)),
             stacks: None,
             caster: None,
             inflictor: None,
-            ticks_total: Some(450),
+            ticks_total: Some(Ticks::new(450)),
         };
         let slowed = compute_hero_derived_stats(
             HeroId::AXE,
@@ -5994,11 +5956,10 @@ mod tests {
 
         // 3. Courier 9-slot packing recovers items in slots 6..8 into empty slots of 0..6.
         let item = |id: ItemId| ItemView {
-            alternate_action: None,
             id,
             charges: Some(1),
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -6049,7 +6010,7 @@ mod tests {
         let unenchanted = NeutralEquipmentView {
             artifact: ItemId(214), // item_divine_regalia (+25% damage, +0 MS)
             enchantment: None,
-            cooldown_left: 0,
+            cooldown_left: Ticks::ZERO,
             mana_cost: Some(0),
             active: false,
         };
@@ -6100,8 +6061,8 @@ mod tests {
         let slowres = EffectView {
             effective_controls: 0,
             id: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
-            ticks_left: Some(60),
-            ticks_total: Some(60),
+            ticks_left: Some(Ticks::new(60)),
+            ticks_total: Some(Ticks::new(60)),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -6136,8 +6097,8 @@ mod tests {
         let frost = EffectView {
             effective_controls: 0,
             id: EffectId::FROST,
-            ticks_left: Some(60),
-            ticks_total: Some(60),
+            ticks_left: Some(Ticks::new(60)),
+            ticks_total: Some(Ticks::new(60)),
             stacks: None,
             caster: None,
             inflictor: None,

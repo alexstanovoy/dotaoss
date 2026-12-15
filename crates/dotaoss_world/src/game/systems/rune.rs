@@ -182,10 +182,7 @@ impl World {
         if count == 0 || self.runes.and(POWER_ROTATION).is_empty() {
             return None;
         }
-        let key = EntityId {
-            idx: self.rune_draws,
-            generation: 0,
-        };
+        let key = EntityId::new(self.rune_draws, 0);
         let mut stream = self.rng.for_unit(Purpose::Rune, key, 0);
         let mut cycle = self.rune_cycle;
         let kind = cycle.draw(self.runes, |n| stream.below(n))?;
@@ -274,10 +271,7 @@ impl World {
         // source, not its generation): two spawners placing on one tick do not share a phase. A
         // spawner that places several runes on one tick takes the draws in turn, the nth rune
         // standing on the map after the nth, so that no two placements share one.
-        let key = EntityId {
-            idx: self.clock(),
-            generation: 0,
-        };
+        let key = EntityId::new(self.clock(), 0);
         let source = u8::try_from(spot).expect("a map has fewer than 256 rune spawners");
         let mut stream = self.rng.for_unit(Purpose::RunePlace, key, source);
         for _ in 0..occupied.len() {

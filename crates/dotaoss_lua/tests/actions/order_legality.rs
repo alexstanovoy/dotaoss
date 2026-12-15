@@ -26,19 +26,19 @@ fn castable_with_cost(
         slot.id = item;
         slot.aim = Some(Aim::Own);
         slot.charges = Some(charges);
-        slot.cooldown_left = 0;
-        slot.mute_left = 0;
+        slot.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        slot.mute_left = dotaoss_proto::Ticks::ZERO;
         slot.mana_cost = mana_cost.unwrap_or(0);
         slot.rune = rune.then_some(StoredRune {
             kind: RuneKind::Haste,
-            ticks_left: Some(100),
+            ticks_left: Some(dotaoss_proto::Ticks::new(100)),
         });
         unit.items[0] = Some(slot);
     });
     if let Some(cost) = mana_cost {
         let shown = session.own_hero().expect("own hero");
         assert_eq!(
-            shown.items[0].as_ref().expect("scroll").cooldown_left,
+            shown.items[0].as_ref().expect("scroll").cooldown_left.count(),
             0,
             "no shared startup cooldown"
         );
@@ -80,8 +80,8 @@ fn fully_castable_accepts_mango_at_full_mana_and_rejects_zero_max_mana() {
         mango.id = ItemId::MANGO;
         mango.aim = Some(Aim::Own);
         mango.charges = Some(1);
-        mango.cooldown_left = 0;
-        mango.mute_left = 0;
+        mango.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        mango.mute_left = dotaoss_proto::Ticks::ZERO;
         mango.mana_cost = 0;
         unit.items[0] = Some(mango);
     });
@@ -124,21 +124,21 @@ fn fully_castable_keeps_a_ready_ability_available_when_hidden_control_is_unknown
 fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
     let session = session_with_view(|unit| {
         unit.abilities[0].level = Some(1);
-        unit.abilities[0].cooldown_left = 0;
+        unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
         unit.abilities[0].mana_cost = Some(0);
         let mut stick = unit.items[0].expect("catalogue item");
         stick.id = ItemId::MAGIC_STICK;
         stick.aim = Some(Aim::Own);
         stick.charges = Some(1);
-        stick.cooldown_left = 0;
-        stick.mute_left = 0;
+        stick.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        stick.mute_left = dotaoss_proto::Ticks::ZERO;
         stick.mana_cost = 0;
         unit.items[0] = Some(stick);
         unit.effects.push(EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(1000),
-            ticks_total: Some(1000),
+            ticks_left: Some(dotaoss_proto::Ticks::new(1000)),
+            ticks_total: Some(dotaoss_proto::Ticks::new(1000)),
             stacks: None,
             caster: None,
             inflictor: None,
@@ -175,16 +175,14 @@ fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> Bo
     let mut session = sessions.remove(0);
     let id = session.own_hero().expect("hero").id;
     let mut view = session.current().expect("view").clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     change(
         view.units
             .iter_mut()
             .find(|unit| unit.id == id)
             .expect("own body"),
     );
-    session
-        .ingest(dotaoss_proto::ServerMsg::Snapshot { view }, &mut ())
-        .expect("view ingestion");
+    support::ingest_tick(&mut session, view, Vec::new());
     session
 }
 
@@ -192,7 +190,7 @@ fn session_with_view(mut change: impl FnMut(&mut dotaoss_proto::UnitView)) -> Bo
 fn fully_castable_rejects_negative_mana_costs_from_a_server_view() {
     let session = session_with_view(|unit| {
         unit.abilities[0].level = Some(1);
-        unit.abilities[0].cooldown_left = 0;
+        unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
         unit.abilities[0].mana_cost = Some(-1);
         unit.items[0].as_mut().expect("grenade").mana_cost = -1;
     });
@@ -214,7 +212,7 @@ fn fully_castable_respects_an_abilitys_cast_while_stunned_exception() {
         let ability = &mut unit.abilities[0];
         ability.id = dotaoss_proto::AbilityId(85);
         ability.level = Some(1);
-        ability.cooldown_left = 0;
+        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
         ability.mana_cost = Some(0);
         unit.statuses.bits |= dotaoss_proto::StatusFlags::STUNNED;
     });
@@ -242,8 +240,8 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                     unit.effects.push(dotaoss_proto::EffectView {
                         effective_controls: 0,
                         id: dotaoss_proto::EffectId::ILLUSION,
-                        ticks_left: Some(100),
-                        ticks_total: Some(100),
+                        ticks_left: Some(dotaoss_proto::Ticks::new(100)),
+                        ticks_total: Some(dotaoss_proto::Ticks::new(100)),
                         stacks: None,
                         caster: None,
                         inflictor: None,
@@ -258,14 +256,14 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                     grenade.id = ItemId::BLOOD_GRENADE;
                     grenade.aim = Some(dotaoss_proto::Aim::Point);
                     grenade.charges = Some(1);
-                    grenade.cooldown_left = 0;
-                    grenade.mute_left = 0;
+                    grenade.cooldown_left = dotaoss_proto::Ticks::ZERO;
+                    grenade.mute_left = dotaoss_proto::Ticks::ZERO;
                     grenade.mana_cost = cost;
                     unit.items[0] = Some(grenade);
                 } else {
                     unit.items.fill(None);
                     unit.abilities[0].level = Some(1);
-                    unit.abilities[0].cooldown_left = 0;
+                    unit.abilities[0].cooldown_left = dotaoss_proto::Ticks::ZERO;
                     unit.abilities[0].mana_cost = Some(cost);
                 }
             });
@@ -300,7 +298,7 @@ fn available_damage_includes_passive_continuous_projections_even_when_the_caster
                 ability.id = id;
                 ability.level = Some(level);
                 ability.passive = true;
-                ability.cooldown_left = 0;
+                ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
                 ability.mana_cost = Some(0);
                 unit.abilities = vec![ability];
                 unit.items.fill(None);
@@ -339,8 +337,8 @@ fn available_damage_includes_a_ready_grenade_but_excludes_disables_and_missing_c
         let session = session_with_view(|unit| {
             let mut grenade = unit.items[0].expect("grenade");
             grenade.charges = charges;
-            grenade.cooldown_left = 0;
-            grenade.mute_left = 0;
+            grenade.cooldown_left = dotaoss_proto::Ticks::ZERO;
+            grenade.mute_left = dotaoss_proto::Ticks::ZERO;
             grenade.mana_cost = 0;
             unit.items.fill(None);
             unit.items[0] = Some(grenade);

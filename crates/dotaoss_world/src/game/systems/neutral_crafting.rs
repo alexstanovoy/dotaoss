@@ -5,11 +5,10 @@ use dotaoss_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
     neutral_craft_cost, neutral_game_seconds, neutral_offer_open, next_neutral_tier, rules,
 };
-use dotaoss_proto::{EventKind, ItemId, NeutralCraftingView, RejectReason, SlotId, Team};
+use dotaoss_proto::{ItemId, NeutralOfferView, RejectReason, SlotId, Team};
 
 use crate::game::{
-    Entity, Event, EventVisibility, ItemStack, NeutralCraftingEmitted, NeutralCraftingSeat,
-    NeutralCraftingWorld, NeutralSlot, World,
+    Entity, ItemStack, NeutralCraftingSeat, NeutralCraftingWorld, NeutralSlot, World,
 };
 
 use super::fight::Killer;
@@ -525,40 +524,39 @@ impl World {
         self.recycle_entity_snapshot(carriers);
     }
 
-    /// Emits neutral crafting (own side + full spectator/replay) and equipped neutral slot
-    /// (own side + full spectator/replay + opponent on first sight or change while visible)
-    /// events only when state or visibility changes. Emits nothing when neutral items are off.
-    pub(crate) fn neutral_crafting_facts(&mut self, events: &mut Vec<Event>) {
-        if !self.neutral_crafting.enabled {
-            return;
-        }
-        if self.neutral_crafting.seats.len() < self.seats.len() {
-            self.neutral_crafting
-                .seats
-                .resize(self.seats.len(), NeutralCraftingSeat::default());
-        }
-        let seconds = neutral_game_seconds(self.clock(), self.schedule());
-        for index in 0..self.seats.len() {
-            self.emit_seat_neutral_crafting(index, seconds, events);
-        }
-    }
-
-    /// What a seat's own side is told of its crafting state at `seconds`: the options of the offer
-    /// only while the seat can craft one of them ([`neutral_offer_open`]).
-    fn neutral_crafting_view(
+    /// Projects one seat's neutral crafting state into a reusable [`NeutralOfferView`]
+    /// (`None` when neutral items are disabled). The offer's item options are revealed only while
+    /// the seat can craft ([`neutral_offer_open`]).
+    pub(crate) fn project_neutral_offer(
         &self,
         index: usize,
         seconds: Option<u32>,
-    ) -> (NeutralCraftingView, bool) {
-        let nc = self.neutral_crafting.seats[index];
+        reuse: Option<NeutralOfferView>,
+    ) -> Option<NeutralOfferView> {
+        if !self.neutral_crafting.enabled {
+            return None;
+        }
+        let nc = self
+            .neutral_crafting
+            .seats
+            .get(index)
+            .copied()
+            .unwrap_or_default();
         let offer_tier = nc.offer.map(|offer| offer.tier);
         let open = neutral_offer_open(seconds, nc.madstone, nc.crafted_tier, nc.recrafts);
-        let (artifacts, enchantments) = match nc.offer {
-            Some(offer) if open => (offer.artifacts().to_vec(), offer.enchantments().to_vec()),
-            _ => (Vec::new(), Vec::new()),
+        let (mut artifacts, mut enchantments) = match reuse {
+            Some(mut prev) => {
+                prev.artifacts.clear();
+                prev.enchantments.clear();
+                (prev.artifacts, prev.enchantments)
+            }
+            None => (Vec::new(), Vec::new()),
         };
-        let view = NeutralCraftingView {
-            slot: self.seats[index].slot,
+        if let Some(offer) = nc.offer.filter(|_| open) {
+            artifacts.extend_from_slice(offer.artifacts());
+            enchantments.extend_from_slice(offer.enchantments());
+        }
+        Some(NeutralOfferView {
             madstone: nc.madstone,
             madstone_cap: madstone_cap(nc.crafted_tier, seconds),
             crafted_tier: nc.crafted_tier,
@@ -567,52 +565,6 @@ impl World {
             craft_cost: offer_tier.and_then(|_| neutral_craft_cost(nc.crafted_tier, nc.recrafts)),
             artifacts,
             enchantments,
-        };
-        (view, open)
-    }
-
-    fn emit_seat_neutral_crafting(
-        &mut self,
-        index: usize,
-        seconds: Option<u32>,
-        events: &mut Vec<Event>,
-    ) {
-        let (view, open) = self.neutral_crafting_view(index, seconds);
-        let key = NeutralCraftingEmitted {
-            madstone: view.madstone,
-            madstone_cap: view.madstone_cap,
-            crafted_tier: view.crafted_tier,
-            recrafts: view.recrafts,
-            craft_cost: view.craft_cost,
-            offer: self.neutral_crafting.seats[index].offer,
-            open,
-        };
-        if self.neutral_crafting.seats[index].emitted == Some(key) {
-            return;
-        }
-        self.neutral_crafting.seats[index].emitted = Some(key);
-        let own_side = EventVisibility::OneTeam(self.seats[index].team);
-        events.push(Event::Fact {
-            kind: EventKind::NeutralCrafting(Box::new(view)),
-            visible_to: own_side,
-            gold_hidden_from: None,
-            source_told_to: own_side,
-        });
-    }
-
-    /// Read-only catch-up neutral facts for a live spectator who just joined mid-match or
-    /// switched `ViewAs` (`viewing == None` for full map, `Some(team)` for one side).
-    pub fn neutral_crafting_catchup_events(&self, viewing: Option<Team>) -> Vec<EventKind> {
-        if !self.neutral_crafting.enabled {
-            return Vec::new();
-        }
-        let seconds = neutral_game_seconds(self.clock(), self.schedule());
-        (0..self.seats.len())
-            .filter(|&index| index < self.neutral_crafting.seats.len())
-            .filter(|&index| viewing.is_none_or(|team| team == self.seats[index].team))
-            .map(|index| {
-                EventKind::NeutralCrafting(Box::new(self.neutral_crafting_view(index, seconds).0))
-            })
-            .collect()
+        })
     }
 }

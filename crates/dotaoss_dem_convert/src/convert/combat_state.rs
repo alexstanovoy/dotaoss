@@ -198,15 +198,15 @@ impl AggroTracker {
                 .action_phase
                 .filter(|p| p.phase == UnitActionPhase::AttackWindup)
                 .map(|phase| {
-                    let point = u64::from(unit.attack_point)
+                    let point = u64::from(unit.attack_point.millis())
                         .saturating_mul(u64::from(rules::TICKS_PER_SECOND));
                     let strike_bound = (point.div_ceil(1000) + 1).min(u64::from(u32::MAX)) as u32;
                     let strike_in = strike_bound
-                        .saturating_sub(phase.elapsed)
+                        .saturating_sub(phase.elapsed.count())
                         .clamp(1, strike_bound.max(1));
                     SwingView {
                         target: mem.target,
-                        strike_in,
+                        strike_in: dotaoss_proto::Ticks::new(strike_in),
                     }
                 });
             let engaged = mem.engaged || swing.is_some();
@@ -215,8 +215,8 @@ impl AggroTracker {
                 target: Some(mem.target),
                 swing,
                 returning: false,
-                held_for: Some(0),
-                draw_wait: Some(0),
+                held_for: Some(dotaoss_proto::Ticks::ZERO),
+                draw_wait: Some(dotaoss_proto::Ticks::ZERO),
                 engaged,
                 aggressive: mem.aggressive,
                 chasing: mem.chasing && !engaged,
@@ -373,7 +373,7 @@ mod viewer_trackers {
             // Record dead seated heroes so their subsequent return emits `UnitRespawned`.
             let mut currently_dead_heroes: FxHashSet<EntityId> = FxHashSet::default();
             for player in &view.players {
-                if player.respawn_left > 0
+                if !player.respawn_left.is_zero()
                     && let Some(uid) = player.unit
                 {
                     currently_dead_heroes.insert(uid);
@@ -613,7 +613,7 @@ mod viewer_trackers {
 
         fn build_recap(&self, fell_at: u32, killer: RecapKiller) -> DeathRecap {
             let mut recap = DeathRecap {
-                fell_at,
+                fell_at: dotaoss_proto::Tick::new(fell_at),
                 killer,
                 rows: Vec::new(),
                 physical: 0,
@@ -779,7 +779,7 @@ mod viewer_trackers {
         pub(crate) fn attach_to_players(&mut self, view: &mut WorldView) {
             for player in &mut view.players {
                 let ledger = self.by_slot.entry(player.slot).or_default();
-                if player.respawn_left == 0 {
+                if player.respawn_left.is_zero() {
                     ledger.frozen_recap = None;
                 }
                 if let Some(kit) = &mut player.kit {
@@ -903,9 +903,7 @@ impl RecentCastPointTracker {
 /// Priority tier matching `dotaoss_server::game::perspective::event_priority`.
 const fn event_priority(event: &EventKind) -> u8 {
     match event {
-        EventKind::NeutralCrafting(_)
-        | EventKind::RetiredItemState { .. }
-        | EventKind::Scan { .. }
+        EventKind::RetiredItemState { .. }
         | EventKind::StructureDestroyed { .. }
         | EventKind::BossFell { .. }
         | EventKind::MegaCreeps { .. }
@@ -1033,7 +1031,7 @@ impl MeatHookTetherTracker {
     fn alloc_id(&mut self) -> EntityId {
         let idx = HOOK_TETHER_IDX_BASE.saturating_add(self.next_seq);
         self.next_seq = self.next_seq.wrapping_add(1);
-        EntityId { idx, generation: 1 }
+        EntityId::new(idx, 1)
     }
 
     /// Updates active Meat Hook trajectories from this tick's casts and catch modifiers,

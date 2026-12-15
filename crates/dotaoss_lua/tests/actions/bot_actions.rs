@@ -91,13 +91,23 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
         }
         let streams = step(&mut local, &mut sessions, &turn.bots[0].orders);
         for message in &streams[0] {
-            if let dotaoss_proto::ServerMsg::Events { tick, events } = message {
-                let count=events.iter().filter(|event|matches!(event,EventKind::AttackLaunched {attacker,..} if *attacker==own)).count();
+            if let dotaoss_proto::ServerMsg::Tick(rec) = message {
+                let count = rec
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(event, EventKind::AttackLaunched { attacker, .. } if *attacker == own)
+                    })
+                    .count();
                 launches += count;
                 if count > 0 {
-                    launch_tick.get_or_insert(*tick);
+                    launch_tick.get_or_insert(rec.tick);
                 }
-                if events.iter().any(|event|matches!(event,EventKind::Damaged {source:Some(source),..} if *source==own)) {damage_tick.get_or_insert(*tick);}
+                if rec.events.iter().any(|event| {
+                    matches!(event, EventKind::Damaged { source: Some(source), .. } if *source == own)
+                }) {
+                    damage_tick.get_or_insert(rec.tick);
+                }
             }
         }
         arrived |= sessions[0]
@@ -457,7 +467,7 @@ fn a_hero_that_stays_dead_has_no_current_or_waiting_action_on_later_ticks() {
         })],
     );
     for _ in 0..5 {
-        assert!(sessions[0].current().unwrap().players[0].respawn_left > 0);
+        assert!(!sessions[0].current().unwrap().players[0].respawn_left.is_zero());
         let turn = lua.think(&sessions[0]).unwrap();
         support::assert_ran_clean(&turn);
         assert!(turn.bots[0].orders.is_empty());
@@ -521,7 +531,10 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
     step(&mut local, &mut sessions, &[IssuedOrder::hero(first)]);
     let bound = 5 * dotaoss_core::rules::TICKS_PER_SECOND;
     for elapsed in 1..=bound {
-        assert_eq!(sessions[0].current().unwrap().tick - started, elapsed);
+        assert_eq!(
+        sessions[0].current().unwrap().tick.index() - started.index(),
+        elapsed
+    );
         let order = controller.update(&sessions[0]);
         if elapsed < bound {
             assert!(order.is_none());
@@ -682,10 +695,10 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             })],
         );
         assert!(
-            sessions[0].own_hero().unwrap().items[0]
+            !sessions[0].own_hero().unwrap().items[0]
                 .unwrap()
                 .cooldown_left
-                > 0
+                .is_zero()
         );
     }
     if case == "not_ready" {
@@ -716,7 +729,12 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
                 }),
             ],
         );
-        assert!(sessions[0].own_hero().unwrap().items[0].unwrap().mute_left > 0);
+        assert!(
+            !sessions[0].own_hero().unwrap().items[0]
+                .unwrap()
+                .mute_left
+                .is_zero()
+        );
     }
     let use_call = match case {
         "target_dies" => {
@@ -748,7 +766,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         "stunned" => before.push(Order::Cheat {
             cheat: Cheat::Stun {
                 target: Target::None,
-                ticks: 60,
+                ticks: dotaoss_proto::Ticks::new(60),
             },
         }),
         "target_dies" => before.push(Order::Cheat {
@@ -760,7 +778,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             cheat: Cheat::Control {
                 target: Target::None,
                 control: dotaoss_proto::ControlKind::Mute,
-                ticks: 60,
+                ticks: dotaoss_proto::Ticks::new(60),
             },
         }),
         _ => {}
@@ -779,7 +797,14 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         })
         .collect();
     assert!(refusals.contains(&expected), "{case}: {refusals:?}");
-    assert!(!streams[0].iter().any(|msg|matches!(msg,dotaoss_proto::ServerMsg::Events {events,..} if events.iter().any(|event|matches!(event,EventKind::ItemUsed {..})))),"{case}: refused uses must not claim application");
+    assert!(
+        !streams[0].iter().any(|msg| matches!(
+            msg,
+            dotaoss_proto::ServerMsg::Tick(rec)
+                if rec.events.iter().any(|event| matches!(event, EventKind::ItemUsed { .. }))
+        )),
+        "{case}: refused uses must not claim application"
+    );
     let next = lua.think(&sessions[0]).unwrap();
     assert!(next.failures.is_empty(), "{case}: {:?}", next.failures);
     assert_eq!(
@@ -870,7 +895,7 @@ fn item_controller_success_survives_recent_event_eviction() {
         }
     )));
     let mut view = sessions[0].current().unwrap().clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     view.skipped_ticks.clear();
     support::ingest_tick(
         &mut sessions[0],
@@ -1010,8 +1035,8 @@ fn item_controller_two_queued_uses_require_two_applications() {
         let count = streams[0]
             .iter()
             .filter_map(|msg| {
-                if let dotaoss_proto::ServerMsg::Events { events, .. } = msg {
-                    Some(events)
+                if let dotaoss_proto::ServerMsg::Tick(rec) = msg {
+                    Some(&rec.events)
                 } else {
                     None
                 }
@@ -1063,7 +1088,7 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
             "stun" => Order::Cheat {
                 cheat: Cheat::Stun {
                     target: Target::None,
-                    ticks: 60,
+                    ticks: dotaoss_proto::Ticks::new(60),
                 },
             },
             "sale" => Order::Sell { slot: ItemSlot(0) },
@@ -1155,8 +1180,11 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
             target: Target::Pos(at),
         })],
     );
-    let damage = |session: &dotaoss_bot::BotSession, after: u32| {
-        session.recent_events().iter().any(|event|event.tick>after && matches!(event.kind,EventKind::Damaged {source:Some(source),inflictor:Some(Inflictor::Item(ItemId::BLOOD_GRENADE)),..} if source==own))
+    let damage = |session: &dotaoss_bot::BotSession, after: dotaoss_proto::Tick| {
+        session.recent_events().iter().any(|event| {
+            event.tick > after
+                && matches!(event.kind, EventKind::Damaged { source: Some(source), inflictor: Some(Inflictor::Item(ItemId::BLOOD_GRENADE)), .. } if source == own)
+        })
     };
     let thrown = sessions[0].current().unwrap().tick;
     for _ in 0..60 {
@@ -1370,7 +1398,7 @@ fn play_scroll_script(
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         let orders = turn.bots[0].orders.clone();
         if !orders.is_empty() {
-            turns.push((sessions[0].current().unwrap().tick, orders.clone()));
+            turns.push((sessions[0].current().unwrap().tick.index(), orders.clone()));
         }
         step(&mut local, &mut sessions, &orders);
     }
@@ -1720,7 +1748,7 @@ fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() 
             .item_use_observation(teammate)
             .expect("both Radiant seats are told the use");
         assert_eq!(observed.item, ItemId::TOWN_PORTAL_SCROLL);
-        assert_eq!(observed.tick, sessions[0].current().unwrap().tick);
+        assert_eq!(observed.tick, sessions[0].current().unwrap().tick.index());
     }
     assert_eq!(sessions[0].item_use_observation(enemy), None);
     assert_eq!(

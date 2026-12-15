@@ -1,8 +1,9 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    AbilityId, AbilitySlot, EntityId, EventKind, Fixed, Heard, HeroId, ItemId, ItemSlot, Line,
-    MapId, MatchRules, Order, PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    AbilityDraftSnapshot, AbilityId, AbilitySlot, DraftChoice, EntityId, EventKind, Fixed,
+    GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId,
+    SayRefusal, SeatKey, SlotId, Team, Tick, Ticks, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -103,12 +104,12 @@ pub struct CaptainsModeState {
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_CM_TEAM_PICKS }>"
     )]
     pub dire_picks: Vec<HeroId>,
-    /// Milliseconds remaining on the current phase's base timer (`0` while draining reserve).
-    pub phase_left_ms: u32,
-    /// Radiant's remaining reserve time pool in milliseconds.
-    pub radiant_reserve_ms: u32,
-    /// Dire's remaining reserve time pool in milliseconds.
-    pub dire_reserve_ms: u32,
+    /// Time remaining on the current phase's base timer (`GameSpan::ZERO` while draining reserve).
+    pub phase_left: GameSpan,
+    /// Radiant's remaining reserve time pool.
+    pub radiant_reserve: GameSpan,
+    /// Dire's remaining reserve time pool.
+    pub dire_reserve: GameSpan,
 }
 
 /// Where the hero selection stands (see the [`contract`](crate::contract)).
@@ -119,27 +120,27 @@ pub enum PickPhase {
     Waiting,
     /// The selection time is running.
     Selecting {
-        /// Milliseconds until it runs out, as the server saw it when it sent
-        /// this.
-        left_ms: u32,
+        /// Time until it runs out, as the server saw it when it sent this.
+        left: GameSpan,
     },
     /// The selection time ran out: a seat still without a hero loses starting
     /// gold for every second until it picks.
     Late {
-        /// Milliseconds until a seat still without a hero is given a random
-        /// one, as the server saw it when it sent this.
-        left_ms: u32,
+        /// Time until a seat still without a hero is given a random one, as
+        /// the server saw it when it sent this.
+        left: GameSpan,
     },
     /// Every hero is picked and final: the tactical phase, in which the
     /// seats plan their start (the shop is theirs to browse) before the match
     /// begins.
     Tactical {
-        /// Milliseconds until the match begins, as the server saw it when it
-        /// sent this.
-        left_ms: u32,
+        /// Time until the match begins, as the server saw it when it sent this.
+        left: GameSpan,
     },
     /// Captains Mode (`GAMEMODE_CM`) draft and hero assignment phase.
     CaptainsMode(CaptainsModeState),
+    /// Ability Draft (`GAMEMODE_ABILITY_DRAFT`) snake draft phase.
+    AbilityDraft(AbilityDraftSnapshot),
 }
 
 /// What the shop asks for one item.
@@ -368,7 +369,7 @@ pub struct SlotStats {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MatchStats {
     /// Length of the match in ticks.
-    pub duration: u32,
+    pub duration: Ticks,
     /// One entry per seat, sorted by [`SlotId`].
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
     pub slots: Vec<SlotStats>,
@@ -384,7 +385,7 @@ pub struct MatchLeave {
     pub slot: SlotId,
     /// The server-world tick at which the departure was accepted, before the next advance.
     /// Zero also represents a departure before the world starts.
-    pub tick: u32,
+    pub tick: Tick,
 }
 
 /// What a server that runs one match for a launcher reports when the match
@@ -424,7 +425,7 @@ pub struct OutgoingOrder {
     pub order: Order,
     /// The tick of the snapshot it was decided on, from which the server
     /// measures the order delay.
-    pub seen: u32,
+    pub seen: Tick,
     /// Whether it waits its turn in the unit's queue (Dota's Shift).
     pub queue: bool,
 }
@@ -439,6 +440,136 @@ impl OutgoingOrder {
             seen: Some(self.seen),
             queue: self.queue,
         }
+    }
+}
+
+/// Draft-phase command submitted by a seat.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DraftAction {
+    /// Select a hero during All Pick, or assign a drafted team hero during Captains Mode `HeroAssign`.
+    PickHero(HeroId),
+    /// Toggle lock-in / ready during All Pick (requires a picked hero).
+    SetReady(bool),
+    /// Claim `SlotId` as team captain during Captains Mode `CaptainPick`.
+    SetCaptain(SlotId),
+    /// Ban a hero during Captains Mode.
+    Ban(HeroId),
+    /// Draft a hero into the team's pool during Captains Mode.
+    Draft(HeroId),
+    /// Pick a hero body or ability during Ability Draft.
+    TakeAbility(DraftChoice),
+}
+
+/// Match-control command submitted by a seat.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MatchAction {
+    /// Request a normal player pause (subject to 3:00 early ban and 5-minute cooldown).
+    Pause,
+    /// Request unpausing an active pause (subject to 1s min hold and 5s/30s enemy lock).
+    Unpause,
+    /// Request a debug pause (bypasses early ban and per-seat cooldown; bot seats only on live server).
+    DebugPause,
+    /// Permanently leave the match (cancels during draft/strategy; abandons & checks forfeit in-match).
+    Leave,
+}
+
+/// Fog-filtered, handle-aliased atomic tick record for one team side.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SideRecord {
+    #[serde(skip)]
+    pool_owner: u64,
+    pub tick: Tick,
+    pub team: Team,
+    pub view: WorldView,
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_EVENTS_PER_BATCH }>"
+    )]
+    pub events: Vec<EventKind>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_ORDERS_TOLD }>")]
+    pub orders: Vec<SlotOrder>,
+}
+
+impl PartialEq for SideRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.tick == other.tick
+            && self.team == other.team
+            && self.view == other.view
+            && self.events == other.events
+            && self.orders == other.orders
+    }
+}
+
+impl Eq for SideRecord {}
+
+impl SideRecord {
+    /// Construct a [`SideRecord`] with the given tick, team, view, events, and orders.
+    #[must_use]
+    pub const fn new(
+        tick: Tick,
+        team: Team,
+        view: WorldView,
+        events: Vec<EventKind>,
+        orders: Vec<SlotOrder>,
+    ) -> Self {
+        Self {
+            pool_owner: 0,
+            tick,
+            team,
+            view,
+            events,
+            orders,
+        }
+    }
+
+    /// Construct an empty [`SideRecord`] for `team`.
+    #[must_use]
+    pub fn empty(team: Team) -> Self {
+        Self {
+            pool_owner: 0,
+            tick: Tick::ZERO,
+            team,
+            view: WorldView::default(),
+            events: Vec::new(),
+            orders: Vec::new(),
+        }
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_pool_owner(pool_owner: u64, team: Team) -> Self {
+        Self {
+            pool_owner,
+            ..Self::empty(team)
+        }
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    pub const fn pool_owner(&self) -> u64 {
+        self.pool_owner
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    pub fn tag_pool_owner(&mut self, pool_owner: u64) {
+        self.pool_owner = pool_owner;
+    }
+}
+
+/// Full-map atomic tick record for open spectators and `.drp` replay recordings.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct FullRecord {
+    pub tick: Tick,
+    pub view: WorldView,
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_EVENTS_PER_BATCH }>"
+    )]
+    pub events: Vec<EventKind>,
+}
+
+impl FullRecord {
+    pub const fn new(tick: Tick, view: WorldView, events: Vec<EventKind>) -> Self {
+        Self { tick, view, events }
     }
 }
 
@@ -501,13 +632,10 @@ pub enum ClientMsg {
         )]
         agent: Option<String>,
     },
-    /// Choose a hero for the seat this connection holds. A hero the server
-    /// does not allow, or any pick once the seat was ready with one, changes
-    /// nothing (see the [`contract`](crate::contract)).
-    PickHero { hero: HeroId },
-    /// Declare readiness, or withdraw it. The match starts when every seat is
-    /// filled, picked and ready.
-    SetReady(bool),
+    /// Interactive draft action (All Pick, Captains Mode, or Ability Draft).
+    Draft(DraftAction),
+    /// Match-level control action (pause, unpause, debug pause, permanent leave).
+    Match(MatchAction),
     /// Tell one of the units this seat drives what to do.
     ///
     /// Each unit takes at most one order given unqueued per tick, the last
@@ -523,11 +651,10 @@ pub enum ClientMsg {
         order: Order,
         /// The tick of the view the order was given on. Absent when the
         /// sender does not say; the server measures no delay from it then.
-        seen: Option<u32>,
+        seen: Option<Tick>,
         /// Whether the order waits its turn behind what the unit does and has
         /// queued, as Dota's Shift-queue; unqueued, an order that
-        /// queues (`dotaoss_core::order_queues`) replaces the unit's queue. Last on the
-        /// wire.
+        /// queues (`dotaoss_core::order_queues`) replaces the unit's queue.
         queue: bool,
     },
     /// Declare that this participant has finished thinking about a tick.
@@ -535,7 +662,7 @@ pub enum ClientMsg {
     /// Only meaningful in [`TickMode::Lockstep`].
     Ack {
         /// The tick being acknowledged.
-        tick: u32,
+        tick: Tick,
     },
     /// Choose whose eyes a spectator watches through.
     ///
@@ -558,28 +685,9 @@ pub enum ClientMsg {
     /// on, chat aside, as [`ServerMsg::Compressed`] parts of one stream.
     /// Allowed once the `Hello` is sent; a second one changes nothing.
     Compress(Codec),
-    /// Leaves the match for good, as Dota's LEAVE GAME: a seat that sends it while the match is
-    /// being played leaves it, and its team loses at once (the game is then reported as
-    /// won by the others, naming the leaver). Once the match is decided it changes nothing.
-    /// A seat that sends it in the lobby (the picks) cancels the match, as Dota cancels one
-    /// abandoned during hero selection: nobody plays it, and there is no result.
-    LeaveGame,
     /// Asks the server to answer at once with [`ServerMsg::Echo`] naming the same `id`, so the
-    /// sender can time the round trip of the connection. The server's network side answers it
-    /// the moment it reads it, on the connection's own threads: never through the simulation, so
-    /// the answer waits for no tick and nothing of it reaches the match. Allowed on any
-    /// connection, `Hello` or not.
+    /// sender can time the round trip of the connection.
     Probe { id: u32 },
-    /// Request a match pause from a seated participant.
-    Pause,
-    /// Request the resume countdown from a seated participant.
-    Unpause,
-    /// Claim or assign a same-team seat as Captains Mode captain during `CaptainPick`.
-    SetCaptain { slot: SlotId },
-    /// Ban a hero during the sender's team's Captains Mode ban turn.
-    CmBan { hero: HeroId },
-    /// Draft a hero into the sender's team pool during its Captains Mode pick turn.
-    CmPick { hero: HeroId },
     /// Report the camera for this seat's recording. It never changes the match or another view.
     Camera(CameraTarget),
 }
@@ -635,22 +743,11 @@ pub enum ServerMsg {
         /// The public description of it.
         info: MatchInfo,
     },
-    /// The state of the world on one tick, already filtered through this team's
-    /// fog. Sent whole on every tick.
-    Snapshot {
-        /// The state. Its own [`WorldView::tick`] says which tick it is.
-        view: WorldView,
-    },
-    /// What happened during a tick, filtered to what this team may know.
-    /// Sent after every snapshot, including an empty batch, to complete that tick.
-    Events {
-        tick: u32,
-        /// The events, in the order the simulation produced them.
-        #[serde(
-            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_EVENTS_PER_BATCH }>"
-        )]
-        events: Vec<EventKind>,
-    },
+    /// Atomic per-tick world view and events for one team side (seated players and team-POV
+    /// spectators). Also carries same-tick pause updates while the simulation tick is frozen.
+    Tick(SideRecord),
+    /// Atomic per-tick full-map world view and events for open spectators and `.drp` replays.
+    Spectate(FullRecord),
     /// An order was not accepted.
     OrderRejected {
         /// Which order, by the sequence number it was sent with.
@@ -667,7 +764,7 @@ pub enum ServerMsg {
     /// [`contract`](crate::contract)).
     Orders {
         /// Which tick they were applied on.
-        tick: u32,
+        tick: Tick,
         /// The orders, in the order they were applied: by [`SlotId`], then
         /// in the order each seat gave them.
         #[serde(
@@ -729,7 +826,7 @@ pub enum ServerMsg {
         /// on when the order was read. A server that delays orders on purpose
         /// (`--order-delay-ticks`) carries it out later still; the first snapshot after it tells
         /// the measured delay ([`WorldView::order_delays`](crate::WorldView::order_delays)).
-        tick: u32,
+        tick: Tick,
         /// When it was read, in microseconds since the connection opened, on the server's
         /// monotonic clock.
         at_us: u64,
@@ -770,16 +867,98 @@ pub enum ServerMsg {
     },
     /// The public identity of one seat, also sent to late spectators.
     SeatIdentity(crate::SeatIdentity),
-    /// A pause transition or timer update while simulation snapshots are stopped.
-    PauseChanged { tick: u32, pause: crate::PauseView },
-    /// Sparse readiness for the snapshot just sent to a bot seat. Precedes that tick's Events.
+    /// Sparse readiness for currently visible foreign units sent to a bot seat.
     WorkshopCastability(WorkshopCastabilityView),
+}
+
+impl ServerMsg {
+    /// Variant index of [`ServerMsg::Tick`] in postcard encoding.
+    const TICK_VARIANT: u32 = 3;
+
+    /// Encodes a [`ServerMsg::Tick`] wire frame for `record` with an empty `orders` list,
+    /// avoiding cloning `record.view` or `record.events` on the live server hot path.
+    pub fn encode_tick_without_orders_frame(
+        record: &SideRecord,
+    ) -> Result<Vec<u8>, crate::CodecError> {
+        Self::encode_tick_parts_frame(record.tick, record.team, &record.view, &record.events, &[])
+    }
+
+    /// Encodes a [`ServerMsg::Tick`] wire frame from borrowed parts without cloning.
+    pub fn encode_tick_parts_frame(
+        tick: Tick,
+        team: Team,
+        view: &WorldView,
+        events: &[EventKind],
+        orders: &[SlotOrder],
+    ) -> Result<Vec<u8>, crate::CodecError> {
+        #[derive(Serialize)]
+        struct SideRecordRef<'a> {
+            tick: Tick,
+            team: Team,
+            view: &'a WorldView,
+            events: &'a [EventKind],
+            orders: &'a [SlotOrder],
+        }
+        struct TickMsgRef<'a>(SideRecordRef<'a>);
+        impl Serialize for TickMsgRef<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_newtype_variant(
+                    "ServerMsg",
+                    ServerMsg::TICK_VARIANT,
+                    "Tick",
+                    &self.0,
+                )
+            }
+        }
+        crate::encode_frame_to_vec(&TickMsgRef(SideRecordRef {
+            tick,
+            team,
+            view,
+            events,
+            orders,
+        }))
+    }
+
+    /// Variant index of [`ServerMsg::Spectate`] in postcard encoding.
+    const SPECTATE_VARIANT: u32 = 4;
+
+    /// Encodes a [`ServerMsg::Spectate`] wire frame from borrowed view and event slices without
+    /// cloning.
+    pub fn encode_spectate_frame(
+        tick: Tick,
+        view: &WorldView,
+        events: &[EventKind],
+    ) -> Result<Vec<u8>, crate::CodecError> {
+        #[derive(Serialize)]
+        struct FullRecordRef<'a> {
+            tick: Tick,
+            view: &'a WorldView,
+            events: &'a [EventKind],
+        }
+        struct SpectateMsgRef<'a>(Tick, &'a WorldView, &'a [EventKind]);
+        impl Serialize for SpectateMsgRef<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let inner = FullRecordRef {
+                    tick: self.0,
+                    view: self.1,
+                    events: self.2,
+                };
+                serializer.serialize_newtype_variant(
+                    "ServerMsg",
+                    ServerMsg::SPECTATE_VARIANT,
+                    "Spectate",
+                    &inner,
+                )
+            }
+        }
+        crate::encode_frame_to_vec(&SpectateMsgRef(tick, view, events))
+    }
 }
 
 /// Workshop readiness for currently visible foreign units in one side's snapshot.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct WorkshopCastabilityView {
-    pub tick: u32,
+    pub tick: Tick,
     pub team: Team,
     /// Sorted by entity handle. Omitted units have no ready spells or equipment to disclose.
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_VIEW_UNITS }>")]
@@ -850,7 +1029,7 @@ pub enum ReplayRecord {
     /// The orders the server accepted on one tick.
     Orders {
         /// Which tick they were applied on.
-        tick: u32,
+        tick: Tick,
         /// The orders, in the order they were applied: by [`SlotId`], then
         /// in the order each seat gave them.
         #[serde(
@@ -862,7 +1041,7 @@ pub enum ReplayRecord {
     /// in, among the records of the tick it stood on.
     Heard(Heard),
     /// A permanent departure accepted at this tick. Recorded even if the match has no result.
-    Leave { tick: u32, slot: SlotId },
+    Leave { tick: Tick, slot: SlotId },
     /// The public identity of a seated player, when known. Never identifies an observer.
     SeatName {
         slot: SlotId,
@@ -879,7 +1058,7 @@ pub enum ReplayRecord {
     SideFacts(SideFacts),
     /// The camera of one seat at this tick. It never reaches a live spectator stream.
     Camera {
-        tick: u32,
+        tick: Tick,
         slot: SlotId,
         view: ReplayCamera,
     },
@@ -888,7 +1067,7 @@ pub enum ReplayRecord {
     /// records of later ticks do not tell (the match's opening records, the latest state of
     /// each kind, the snapshot of `tick`). A reader that came through the frames before skips
     /// them; the frame's later records begin with tick `tick + 1`.
-    Keyframe { tick: u32, records: u32 },
+    Keyframe { tick: Tick, records: u32 },
 }
 
 /// The facts of one tick that a side's replay needs and the snapshot of everything cannot give
@@ -896,7 +1075,7 @@ pub enum ReplayRecord {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SideFacts {
     /// The tick of the snapshot these facts belong to.
-    pub tick: u32,
+    pub tick: Tick,
     /// Each illusion with the hero it shows as. The snapshot names its controller, who is
     /// not that hero's seat when another unit made it (a Scepter Phantasm of an ally).
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SIDE_IMAGES }>")]

@@ -65,17 +65,22 @@ impl World {
                     control,
                     effect: dotaoss_core::control_effect(control),
                 },
-                ticks,
+                ticks.count(),
             ),
             Cheat::Stun { target, ticks } => {
-                self.cheat_put_modifier(unit, target, dotaoss_core::ModifierKind::Stunned, ticks);
+                self.cheat_put_modifier(
+                    unit,
+                    target,
+                    dotaoss_core::ModifierKind::Stunned,
+                    ticks.count(),
+                );
             }
             Cheat::SpellImmunity { target, ticks } => {
                 self.cheat_put_modifier(
                     unit,
                     target,
                     dotaoss_core::ModifierKind::SpellImmunity,
-                    ticks,
+                    ticks.count(),
                 );
             }
             Cheat::Damage {
@@ -126,7 +131,7 @@ impl World {
                     applied.retain(|held| held.origin != AppliedOrigin::Cheat);
                     applied.push(AppliedModifier {
                         spec,
-                        ticks_left: Some(ticks),
+                        ticks_left: Some(ticks.count()),
                         origin: AppliedOrigin::Cheat,
                     });
                     self.applied.insert(mark, applied);
@@ -221,7 +226,10 @@ impl World {
             Cheat::TimeOfDay { night } => {
                 let now = self.time_of_day();
                 if now.night != night {
-                    self.clock_shift.day = self.clock_shift.day.saturating_add(now.ticks_left);
+                    self.clock_shift.day = self
+                        .clock_shift
+                        .day
+                        .saturating_add(dotaoss_proto::Ticks::new(now.ticks_left));
                 }
             }
             Cheat::CreateCreeps { enemy, at } => {
@@ -300,7 +308,7 @@ impl World {
                 ticks,
             } => {
                 if let Some(unit) = unit {
-                    self.restore_over(unit, (health_bp, mana_bp), ticks);
+                    self.restore_over(unit, (health_bp, mana_bp), ticks.count());
                 }
             }
             Cheat::Madstone { amount } => {
@@ -315,7 +323,10 @@ impl World {
                     .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
                 if target > self.clock() {
                     let ahead = target - self.clock();
-                    self.clock_shift.game = self.clock_shift.game.saturating_add(ahead);
+                    self.clock_shift.game = self
+                        .clock_shift
+                        .game
+                        .saturating_add(dotaoss_proto::Ticks::new(ahead));
                     self.advance_shop_stock(ahead);
                 }
                 self.ensure_neutral_offers();
@@ -1016,7 +1027,10 @@ impl World {
             return;
         }
         let ahead = horn - next;
-        self.clock_shift.game = self.clock_shift.game.saturating_add(ahead);
+        self.clock_shift.game = self
+            .clock_shift
+            .game
+            .saturating_add(dotaoss_proto::Ticks::new(ahead));
         self.advance_shop_stock(ahead);
         for glyph in &mut self.glyphs {
             if let Some(due) = &mut glyph.next_charge {
@@ -1151,9 +1165,7 @@ impl World {
         if self.neutral_crafting.enabled
             && let Some(nc) = self.neutral_crafting.seats.get_mut(seat)
         {
-            let emitted = nc.emitted;
             *nc = crate::game::NeutralCraftingSeat::default();
-            nc.emitted = emitted;
             self.ensure_neutral_offers();
         }
     }

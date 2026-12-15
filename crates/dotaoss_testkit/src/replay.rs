@@ -24,10 +24,7 @@ use crate::view::{DeliveredEvent, TeamView};
 #[cfg(feature = "parity")]
 use crate::{Checkpoint, EventSeq, instant_to_duration};
 
-const NAMELESS: EntityId = EntityId {
-    idx: 0,
-    generation: 0,
-};
+const NAMELESS: EntityId = EntityId::new(0, 0);
 
 fn zero_and_sort<T: Debug>(items: &mut [T], mut zero: impl FnMut(&mut T)) {
     for item in items.iter_mut() {
@@ -144,9 +141,9 @@ impl TestServer {
         let mut projector = SideProjector::for_replay(team);
         let mut out = Vec::new();
         for record in &records {
-            if let Some(ServerMsg::Events { tick, events }) = projector.project_record(record) {
-                let time = instant_to_duration(Tick::new(tick), rate);
-                for kind in events {
+            if let Some(ServerMsg::Tick(rec)) = projector.project_record(record) {
+                let time = instant_to_duration(rec.tick, rate);
+                for kind in rec.events {
                     let seq = EventSeq(out.len());
                     out.push(DeliveredEvent { seq, time, kind });
                 }
@@ -183,8 +180,8 @@ impl TestServer {
                 .expect("decode replay record")
                 .expect("complete replay record");
             for (_, projector, views) in &mut projectors {
-                if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&decoded) {
-                    views.insert(view.tick(), view);
+                if let Some(ServerMsg::Tick(rec)) = projector.project_record(&decoded) {
+                    views.insert(rec.tick, rec.view);
                 }
             }
         }

@@ -403,27 +403,6 @@ pub enum EventKind {
         item: ItemId,
         active: bool,
     },
-    /// A side's Scan, told again in every batch of events to the side itself and to a spectator
-    /// who sees all, never to the other side, from the first time the side's Scan was used or
-    /// touched: until then the side holds what `dotaoss_core::ScanLedger::untouched` says of the
-    /// game clock, so a match nobody scans in sends what it sent before. The other side is told
-    /// nothing of it, whatever a scan found.
-    Scan {
-        /// The side whose Scan it is.
-        team: Team,
-        /// Charges the side holds.
-        charges: u8,
-        /// Ticks until the next charge arrives; none while the side holds every charge.
-        next_charge_in: Option<u32>,
-        /// The scans of the side that are looking now, oldest first.
-        #[serde(
-            deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SCAN_RADARS }>"
-        )]
-        radars: Vec<RadarView>,
-    },
-    /// A seat's private neutral crafting state, restated per tick when neutral items are enabled.
-    /// Told only to the seat's own side and to full spectators/replays, never to the opponent.
-    NeutralCrafting(Box<NeutralCraftingView>),
     /// A unit's position jumped: it was put somewhere in an instant, so that a client must not
     /// draw it moving through the places between. Told, by the rule that sets the unit down, for
     /// every such placement the simulation makes (a Blink, a teleport's arrival, a swap, a pull
@@ -525,56 +504,6 @@ pub enum RelocationCause {
     Forced,
     /// The match put it there with no unit's effect behind it: a cheat of a test or demo match.
     Placed,
-}
-
-/// One enchantment option offered in a neutral crafting choice.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct NeutralEnchantmentView {
-    pub item: ItemId,
-    pub level: u8,
-}
-
-/// A seat's private Madstone balance and current neutral crafting offer.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct NeutralCraftingView {
-    pub slot: SlotId,
-    pub madstone: u16,
-    /// Maximum Madstone this seat may hold until the next tier unlocks; absent once unlimited.
-    pub madstone_cap: Option<u16>,
-    /// Highest tier crafted so far (`0` when none crafted yet, otherwise `1..=4`).
-    pub crafted_tier: u8,
-    /// Completed top-tier recrafts (`0` on the first top-tier craft).
-    pub recrafts: u16,
-    /// Tier of the current offer (`1..=4`), if one is open to craft or recraft.
-    pub offer_tier: Option<u8>,
-    /// Madstone cost of the current offer, including any recraft increment.
-    pub craft_cost: Option<u16>,
-    /// Offered artifact items, in selection index order. Empty until the seat can craft one of
-    /// them (the tier unlocked and the Madstone in hand): a side learns no option of a tier before
-    /// it can take one.
-    #[serde(
-        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ARTIFACTS }>"
-    )]
-    pub artifacts: Vec<ItemId>,
-    /// Offered enchantments, in selection index order. Empty as long as `artifacts` is.
-    #[serde(
-        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_NEUTRAL_ENCHANTMENTS }>"
-    )]
-    pub enchantments: Vec<NeutralEnchantmentView>,
-}
-
-/// A Scan that is looking: where, for how long still, and what its latest look found. It tells
-/// presence and nothing else: no count, no hero, no place of any hero. A scan looks as it is
-/// placed and then every `dotaoss_core::rules::SCAN_LOOK_TICKS` of its lifetime.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RadarView {
-    /// The centre of the area it looks in, `dotaoss_core::rules::SCAN_RADIUS` wide.
-    pub at: Vec2,
-    /// Ticks until it ends; 0 in the batch of its last tick.
-    pub ticks_left: u32,
-    /// Whether the latest look found an enemy hero in the area. Looked for again at every
-    /// look, so it may change while the scan runs.
-    pub found: bool,
 }
 
 /// The seats a [`EventKind::Died`] names as assisting, in seat order.

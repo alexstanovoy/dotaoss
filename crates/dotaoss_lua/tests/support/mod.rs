@@ -332,7 +332,7 @@ pub fn durable_creep_encounter(
         dotaoss_proto::Vec2::from_ints(9216, 9216),
         Fixed::from_int(800),
     );
-    for _ in 0..sessions[0].statics().metadata().rules.pregame_ticks + 1200 {
+    for _ in 0..sessions[0].statics().metadata().rules.pregame_ticks.count() + 1200 {
         let order = issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Move {
@@ -565,12 +565,12 @@ pub fn stationary_creep_encounter(
                     max_hp: 40000,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 3000,
+                ticks: dotaoss_proto::Ticks::new(3000),
             },
             Cheat::Control {
                 target: Target::Unit(id),
                 control: ControlKind::Stun,
-                ticks: 3000,
+                ticks: dotaoss_proto::Ticks::new(3000),
             },
         ] {
             orders.push(issue(
@@ -800,12 +800,12 @@ pub fn advance_sessions(local: &mut LocalMatch, sessions: &mut [BotSession], tic
 #[allow(dead_code, reason = "shared observed-view edit")]
 pub fn advance(session: &mut BotSession, change: impl FnOnce(&mut dotaoss_proto::WorldView)) {
     let mut view = session.current().expect("current view").clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     change(&mut view);
     ingest_tick(session, view, Vec::new());
 }
 
-/// Completes one tick of `session` the way the server sends it: the snapshot, then that tick's events.
+/// Completes one tick of `session` the way the server sends it: one atomic `ServerMsg::Tick`.
 #[allow(dead_code, reason = "shared observed-tick ingestion")]
 pub fn ingest_tick(
     session: &mut BotSession,
@@ -813,12 +813,19 @@ pub fn ingest_tick(
     events: Vec<dotaoss_proto::EventKind>,
 ) {
     let tick = view.tick;
+    let team = view.viewer.unwrap_or_else(|| session.team());
     session
-        .ingest(ServerMsg::Snapshot { view }, &mut ())
-        .expect("snapshot");
-    session
-        .ingest(ServerMsg::Events { tick, events }, &mut ())
-        .expect("events");
+        .ingest(
+            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                tick,
+                team,
+                view,
+                events,
+                Vec::new(),
+            )),
+            &mut (),
+        )
+        .expect("tick");
 }
 
 /// Strips own-side-only fields from a synthetic enemy `UnitView` cloned from an own-side hero so
@@ -838,14 +845,14 @@ pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
         dotaoss_core::redact_neutral_runtime(neutral);
     }
     for ability in &mut unit.abilities {
-        ability.cooldown_left = 0;
+        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
         ability.learnable = None;
         ability.level = None;
         ability.range = None;
         ability.mana_cost = None;
         ability.on &= dotaoss_core::is_public_ability_toggle(ability.id);
         ability.charges = 0;
-        ability.charge_restore_left = 0;
+        ability.charge_restore_left = dotaoss_proto::Ticks::ZERO;
     }
     for item in unit
         .items
@@ -853,8 +860,8 @@ pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
         .flatten()
         .chain(unit.town_portal.iter_mut())
     {
-        item.cooldown_left = 0;
-        item.mute_left = 0;
+        item.cooldown_left = dotaoss_proto::Ticks::ZERO;
+        item.mute_left = dotaoss_proto::Ticks::ZERO;
         item.selling = None;
         item.locked = None;
         item.disassembly = None;

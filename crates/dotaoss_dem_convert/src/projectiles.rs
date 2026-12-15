@@ -226,7 +226,7 @@ impl ProjectileTracker {
     fn alloc_id(&mut self) -> EntityId {
         let idx = PROJECTILE_IDX_BASE.saturating_add(self.next_id);
         self.next_id = self.next_id.wrapping_add(1);
-        EntityId { idx, generation: 1 }
+        EntityId::new(idx, 1)
     }
 
     /// Handles a `TE_Projectile` or `TE_ProjectileLoc` message.
@@ -722,8 +722,8 @@ mod tests {
             move_speed: Fixed::from_int(300),
             attack_damage: 30,
             attack_range: Fixed::from_int(500),
-            attack_time: 1500,
-            attack_point: 300,
+            attack_time: dotaoss_proto::GameSpan::from_millis(1500),
+            attack_point: dotaoss_proto::GameSpan::from_millis(300),
             attack_speed: 100,
             armor: Fixed::ZERO,
             magic_resist: Fixed::ZERO,
@@ -783,10 +783,7 @@ mod tests {
         tracker.tracking_by_handle.insert(
             42,
             ActiveProjectile {
-                id: EntityId {
-                    idx: 1,
-                    generation: 1,
-                },
+                id: EntityId::new(1, 1),
                 x: 0.0,
                 y: 0.0,
                 vx: 0.0,
@@ -808,10 +805,7 @@ mod tests {
                 disjointable: true,
             },
         );
-        let eid = EntityId {
-            idx: 77,
-            generation: 1,
-        };
+        let eid = EntityId::new(77, 1);
         let units = vec![dummy_neutral_unit(eid, Team::Radiant)];
         let mut by_src = FxHashMap::default();
         by_src.insert(77u32, (eid, (0.0, 0.0), 0usize));
@@ -836,10 +830,7 @@ mod tests {
         tracker.linear_by_handle.insert(
             7,
             ActiveProjectile {
-                id: EntityId {
-                    idx: 2,
-                    generation: 1,
-                },
+                id: EntityId::new(2, 1),
                 x: 0.0,
                 y: 0.0,
                 vx: 300.0,
@@ -886,13 +877,7 @@ mod tests {
     #[test]
     fn linear_spells_omit_attack_model_keep_separate_handles_and_hide_in_fog() {
         let mut tracker = ProjectileTracker::new();
-        let mut caster = dummy_neutral_unit(
-            EntityId {
-                idx: 10,
-                generation: 1,
-            },
-            Team::Dire,
-        );
+        let mut caster = dummy_neutral_unit(EntityId::new(10, 1), Team::Dire);
         caster.kind = UnitKind::Hero;
         caster.hero = Some(dotaoss_proto::HeroId::MIRANA);
         caster.neutral = None;
@@ -900,13 +885,7 @@ mod tests {
             radiant: false,
             dire: true,
         });
-        let mut ally_target = dummy_neutral_unit(
-            EntityId {
-                idx: 11,
-                generation: 1,
-            },
-            Team::Radiant,
-        );
+        let mut ally_target = dummy_neutral_unit(EntityId::new(11, 1), Team::Radiant);
         ally_target.kind = UnitKind::Hero;
         ally_target.hero = Some(dotaoss_proto::HeroId::AXE);
         ally_target.neutral = None;
@@ -919,10 +898,7 @@ mod tests {
         tracker.tracking_by_handle.insert(
             5,
             ActiveProjectile {
-                id: EntityId {
-                    idx: 100_000,
-                    generation: 1,
-                },
+                id: EntityId::new(100_000, 1),
                 x: 0.0,
                 y: 0.0,
                 vx: 0.0,
@@ -947,10 +923,7 @@ mod tests {
         tracker.linear_by_handle.insert(
             5,
             ActiveProjectile {
-                id: EntityId {
-                    idx: 100_001,
-                    generation: 1,
-                },
+                id: EntityId::new(100_001, 1),
                 x: 0.0,
                 y: 0.0,
                 vx: 850.0,

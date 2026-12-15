@@ -6,7 +6,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use dotaoss_core::rules;
-use dotaoss_proto::{EventKind, Heard, SlotOrder, Team};
+use dotaoss_proto::{Heard, SlotOrder, Team};
 
 /// The longest delay a late spectator may be given, in seconds.
 pub const MAX_DELAY_SECS: u32 = 600;
@@ -78,14 +78,9 @@ impl fmt::Display for Spectators {
 /// One tick as the late spectators are shown it.
 pub struct HeldTick {
     pub tick: u32,
-    /// The snapshot frames: everything, Radiant's and Dire's (see [`sight`]).
+    /// Atomic tick frames: full-map `Spectate`, Radiant `Tick`, Dire `Tick` (see [`sight`]).
     /// None for one that did not encode.
     pub frames: [Option<Vec<u8>>; 3],
-    /// The events each of the three may know.
-    pub events: [Vec<EventKind>; 3],
-    /// Catch-up neutral facts captured at `tick` for delayed spectators joining or switching
-    /// `ViewAs` without leaking live future state.
-    pub catchup: [Vec<EventKind>; 3],
     /// Every order taken on the tick, told with the whole map.
     pub orders: Vec<SlotOrder>,
     /// The lines said live while the match stood on this tick that late

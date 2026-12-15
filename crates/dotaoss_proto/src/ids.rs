@@ -13,10 +13,10 @@ use crate::{IdSpace, RegisteredId, registered};
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntityId {
     /// The side's own count, or in a view of everything the simulation's slot.
-    pub idx: u32,
+    idx: u32,
     /// Zero in a side's own handles; in a view of everything, the slot's
     /// generation, bumped every time the slot is reused and never zero.
-    pub generation: u32,
+    generation: u32,
 }
 
 /// A seat in the match, `0..` the number of seats.
@@ -26,9 +26,29 @@ pub struct EntityId {
 pub struct SlotId(pub u8);
 
 impl EntityId {
+    /// Construct a handle from its slot index and generation.
+    ///
+    /// Side-aliased handles use `generation == 0`; authoritative and full-map handles carry
+    /// non-zero generations.
+    pub const fn new(index: u32, generation: u32) -> Self {
+        Self {
+            idx: index,
+            generation,
+        }
+    }
+
+    /// Construct a side-aliased handle (`generation == 0`).
+    pub const fn side(index: u32) -> Self {
+        Self {
+            idx: index,
+            generation: 0,
+        }
+    }
+
     pub const fn index(self) -> u32 {
         self.idx
     }
+
     pub const fn generation(self) -> u32 {
         self.generation
     }

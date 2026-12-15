@@ -108,7 +108,7 @@ fn oracle_roshan_forecast_uses_the_exact_window_and_replay_clock() {
     assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
     assert_eq!(
         replay.team_snapshots[0][2].lairs[0].predicted_respawn_at,
-        Some(4200)
+        Some(dotaoss_proto::Tick::new(4200))
     );
     assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
     assert!(
@@ -124,7 +124,7 @@ fn source_team_permissions_gate_each_forecast_independently() {
     assert_eq!(replay.snapshots[2].predicted_power_rune, None);
     assert_eq!(
         replay.snapshots[2].lairs[0].predicted_respawn_at,
-        Some(4200)
+        Some(dotaoss_proto::Tick::new(4200))
     );
 
     let replay = prognosticate_replay(true, true, false);
@@ -138,7 +138,7 @@ fn spectator_roshan_countdown_uses_its_own_exact_forecast() {
     assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
     assert_eq!(
         replay.snapshots[2].lairs[0].predicted_respawn_at,
-        Some(4200)
+        Some(dotaoss_proto::Tick::new(4200))
     );
     assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
     assert!(
@@ -168,15 +168,21 @@ fn player_death_cost_and_death_time_match_economy_rules() {
         .find(|p| p.team == Team::Dire)
         .expect("Dire seat");
 
-    assert_eq!(rad.death_cost, Some(200));
-    assert_eq!(dire.death_cost, Some(40));
+    assert_eq!(dotaoss_core::player_death_cost(rad), Some(200));
+    assert_eq!(dotaoss_core::player_death_cost(dire), Some(40));
     assert_eq!(
         rad.death_time,
-        Some(dotaoss_core::respawn_wait(12, 25 * 30, false))
+        Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
+            12,
+            25 * 30,
+            false
+        )))
     );
     assert_eq!(
         dire.death_time,
-        Some(dotaoss_core::respawn_wait(6, 0, false))
+        Some(dotaoss_proto::Ticks::new(dotaoss_core::respawn_wait(
+            6, 0, false
+        )))
     );
 }
 
@@ -230,7 +236,7 @@ fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
     let deny_of = |idx: u32| {
         view.units
             .iter()
-            .find(|u| u.id.idx == idx)
+            .find(|u| u.id.index() == idx)
             .expect("unit present")
             .deny
             .clone()
@@ -300,7 +306,7 @@ fn objective_readiness_covers_shrine_outpost_watcher_and_twin_gate() {
     let ready_of = |idx: u32| {
         view.units
             .iter()
-            .find(|u| u.id.idx == idx)
+            .find(|u| u.id.index() == idx)
             .expect("objective present")
             .objective_ready
     };
@@ -392,24 +398,36 @@ fn item_sell_price_and_alternate_action_match_shop_rules() {
     let hero = view
         .units
         .iter()
-        .find(|u| u.id.idx == 10)
+        .find(|u| u.id.index() == 10)
         .expect("Clockwerk");
 
     let item0 = hero.items[0].as_ref().expect("Blink");
     assert_eq!(item0.sell_price, Some(2250));
-    assert_eq!(item0.alternate_action, Some(AlternateAction::Fountain));
+    assert_eq!(
+        dotaoss_core::item_view_alternate_action(item0),
+        Some(AlternateAction::Fountain)
+    );
 
     let item1 = hero.items[1].as_ref().expect("Force Staff");
     assert_eq!(item1.sell_price, Some(1100));
-    assert_eq!(item1.alternate_action, Some(AlternateAction::SelfUnit));
+    assert_eq!(
+        dotaoss_core::item_view_alternate_action(item1),
+        Some(AlternateAction::SelfUnit)
+    );
 
     let item2 = hero.items[2].as_ref().expect("Chainmail");
     assert_eq!(item2.sell_price, Some(275));
-    assert_eq!(item2.alternate_action, Some(AlternateAction::SelfUnit));
+    assert_eq!(
+        dotaoss_core::item_view_alternate_action(item2),
+        Some(AlternateAction::SelfUnit)
+    );
 
     let tp_view = hero.town_portal.as_ref().expect("TP scroll");
     assert_eq!(tp_view.sell_price, None);
-    assert_eq!(tp_view.alternate_action, Some(AlternateAction::Fountain));
+    assert_eq!(
+        dotaoss_core::item_view_alternate_action(tp_view),
+        Some(AlternateAction::Fountain)
+    );
 }
 
 #[test]
@@ -436,8 +454,8 @@ fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let am = view.units.iter().find(|u| u.id.idx == 10).expect("AM");
-    let jugg = view.units.iter().find(|u| u.id.idx == 11).expect("Jugg");
+    let am = view.units.iter().find(|u| u.id.index() == 10).expect("AM");
+    let jugg = view.units.iter().find(|u| u.id.index() == 11).expect("Jugg");
 
     let find_ab = |u: &dotaoss_proto::UnitView, id: AbilityId| {
         u.abilities
@@ -448,9 +466,10 @@ fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
     };
 
     assert_eq!(find_ab(am, AbilityId::MANA_BREAK).enabled, Some(false));
-    assert_eq!(find_ab(am, AbilityId::ANTIMAGE_BLINK).enabled, Some(true));
+    let am_blink = find_ab(am, AbilityId::ANTIMAGE_BLINK);
+    assert_eq!(am_blink.enabled, Some(true));
     assert_eq!(
-        find_ab(am, AbilityId::ANTIMAGE_BLINK).alternate_action,
+        dotaoss_core::unit_ability_alternate_action(view, am, &am_blink),
         Some(AlternateAction::Fountain)
     );
     assert_eq!(find_ab(jugg, AbilityId::BLADE_FURY).enabled, Some(false));
@@ -479,8 +498,8 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let lina = view.units.iter().find(|u| u.id.idx == 10).expect("Lina");
-    let am = view.units.iter().find(|u| u.id.idx == 11).expect("AM");
+    let lina = view.units.iter().find(|u| u.id.index() == 10).expect("Lina");
+    let am = view.units.iter().find(|u| u.id.index() == 11).expect("AM");
 
     assert_eq!(lina.active_item, Some(ItemSlot(15)));
     assert_eq!(
@@ -542,7 +561,7 @@ fn unit_template_and_summoned_by_identify_models_and_causes() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let unit = |idx: u32| view.units.iter().find(|u| u.id.idx == idx).expect("unit");
+    let unit = |idx: u32| view.units.iter().find(|u| u.id.index() == idx).expect("unit");
 
     assert_eq!(
         unit(10).template,
@@ -601,16 +620,7 @@ fn illusion_emits_side_facts_images_before_snapshot() {
         .expect("SideFacts matching snapshot tick");
     assert_eq!(
         facts.images,
-        vec![(
-            EntityId {
-                idx: 12,
-                generation: 1
-            },
-            EntityId {
-                idx: 11,
-                generation: 1
-            }
-        )]
+        vec![(EntityId::new(12, 1), EntityId::new(11, 1))]
     );
 
     let facts_pos = replay
@@ -621,8 +631,8 @@ fn illusion_emits_side_facts_images_before_snapshot() {
     let snap_pos = replay
         .records
         .iter()
-        .position(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == first_tick))
-        .expect("Snapshot record");
+        .position(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(rec)) if rec.tick == first_tick))
+        .expect("Spectate record");
     assert_eq!(
         facts_pos + 1,
         snap_pos,
@@ -663,18 +673,18 @@ fn shrine_and_lotus_pool_populate_gathering_progress() {
 
     let replay = convert_and_validate(m.build());
     let last = replay.snapshots.last().expect("snapshot");
-    let shrine_u = last.units.iter().find(|u| u.id.idx == 30).expect("Shrine");
-    let pool_u = last.units.iter().find(|u| u.id.idx == 31).expect("Pool");
+    let shrine_u = last.units.iter().find(|u| u.id.index() == 30).expect("Shrine");
+    let pool_u = last.units.iter().find(|u| u.id.index() == 31).expect("Pool");
 
     let sg = shrine_u.gathering.expect("Shrine gathering progress");
     assert_eq!(sg.side, Team::Radiant);
-    assert!(sg.progress > 0 && sg.progress <= sg.ticks);
-    assert_eq!(sg.ticks, dotaoss_core::SHRINE_COUNTDOWN_TICKS);
+    assert!(sg.progress.count() > 0 && sg.progress <= sg.ticks);
+    assert_eq!(sg.ticks.count(), dotaoss_core::SHRINE_COUNTDOWN_TICKS);
 
     let pg = pool_u.gathering.expect("Lotus Pool gathering progress");
     assert_eq!(pg.side, Team::Dire);
-    assert!(pg.progress > 0 && pg.progress <= pg.ticks);
-    assert_eq!(pg.ticks, dotaoss_core::FIRST_PLUCK_TICKS);
+    assert!(pg.progress.count() > 0 && pg.progress <= pg.ticks);
+    assert_eq!(pg.ticks.count(), dotaoss_core::FIRST_PLUCK_TICKS);
 }
 
 #[test]
@@ -765,10 +775,7 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
     assert!(cast_ev.0.is_some(), "AbilityCast must carry cast point");
     assert_eq!(
         cast_ev.1,
-        Some(EntityId {
-            idx: 11,
-            generation: 1
-        }),
+        Some(EntityId::new(11, 1)),
         "AbilityCast must resolve target unit"
     );
     assert!(cast_ev.2.is_some(), "AbilityCast must carry caster facing");
@@ -1087,7 +1094,7 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
     assert!(
         records
             .iter()
-            .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { .. }))),
+            .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(..)))),
         "buffered stream without trailer must still contain validated snapshots"
     );
 
@@ -1147,32 +1154,23 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
                 dotaoss_proto::encode_frame(&record, &mut buf).expect("encode orders");
                 hasher.update(&buf);
             }
-            ReplayRecord::Msg(ServerMsg::Snapshot { mut view }) => {
+            ReplayRecord::Msg(ServerMsg::Spectate(mut full)) => {
                 gameplay_snapshots += 1;
-                for unit in &mut view.units {
+                for unit in &mut full.view.units {
                     if unit.activity != ActivityView::default() {
                         viewer_activities += 1;
                         unit.activity = ActivityView::default();
                     }
                 }
-                for player in &mut view.players {
+                for player in &mut full.view.players {
                     if let Some(kit) = player.kit.as_mut()
                         && kit.recap.take().is_some()
                     {
                         viewer_recaps += 1;
                     }
                 }
-                buf.clear();
-                dotaoss_proto::encode_frame(
-                    &ReplayRecord::Msg(ServerMsg::Snapshot { view }),
-                    &mut buf,
-                )
-                .expect("encode canonical snapshot");
-                hasher.update(&buf);
-            }
-            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => {
-                let mut gameplay_evs = Vec::with_capacity(events.len());
-                for ev in events {
+                let mut gameplay_evs = Vec::with_capacity(full.events.len());
+                for ev in full.events {
                     if is_viewer_only_event(&ev) {
                         viewer_events += 1;
                         continue;
@@ -1185,18 +1183,14 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
                     }
                     gameplay_evs.push(ev);
                 }
-                if !gameplay_evs.is_empty() {
-                    buf.clear();
-                    dotaoss_proto::encode_frame(
-                        &ReplayRecord::Msg(ServerMsg::Events {
-                            tick,
-                            events: gameplay_evs,
-                        }),
-                        &mut buf,
-                    )
-                    .expect("encode canonical events");
-                    hasher.update(&buf);
-                }
+                full.events = gameplay_evs;
+                buf.clear();
+                dotaoss_proto::encode_frame(
+                    &ReplayRecord::Msg(ServerMsg::Spectate(full)),
+                    &mut buf,
+                )
+                .expect("encode canonical spectate");
+                hasher.update(&buf);
             }
             other => {
                 buf.clear();
@@ -1257,7 +1251,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         .map(|b| format!("{b:02x}"))
         .collect();
     const EXPECTED_GAMEPLAY_DIGEST: &str =
-        "586a2fe35df68e1e6e6485b92b24d00ad135779def03b847f6e67cee1e5ced51";
+        "69dad014e790bcba1d22b4387820958528eeb5c35f9dd0f43890112523bb23df";
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"

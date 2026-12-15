@@ -255,7 +255,7 @@ fn dirty_stats_match_a_full_recompute_for_dynamic_hero_stats() {
     ] {
         let mut fixture = HeroTestFixture::new(hero, 400);
         fixture.set_level_and_skills(fixture.hero, 18, [4, 4, 4, 3]);
-        fixture.world.clock_shift.day = rules::TICKS_PER_SECOND * 300;
+        fixture.world.clock_shift.day = dotaoss_proto::Ticks::new(rules::TICKS_PER_SECOND * 300);
         fixture.world.health.get_mut(fixture.hero).unwrap().hp = Fixed::from_int(80);
         fixture.world.health.get_mut(fixture.foe).unwrap().hp = Fixed::from_int(100);
         fixture.step(2);
@@ -446,7 +446,7 @@ fn map2_stat_flush_skips_most_bodies_in_lane_play() {
         hero: HeroId::SHADOW_FIEND,
     });
     let mut world = World::for_match(&config, config.rng());
-    world.clock_shift.game = world.schedule().first_wave() - 1;
+    world.clock_shift.game = dotaoss_proto::Ticks::new(world.schedule().first_wave() - 1);
     // Sample live waves and camps after the first minute's natural spawns.
     for _ in 0..=rules::NEUTRAL_SPAWN_PERIOD_TICKS {
         world.step();

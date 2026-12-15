@@ -227,7 +227,7 @@ fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_telep
         command(dotaoss_proto::Cheat::Levels { count: 5 }),
         command(dotaoss_proto::Cheat::Stun {
             target: Target::None,
-            ticks: 3 * dotaoss_core::rules::TICKS_PER_SECOND,
+            ticks: dotaoss_proto::Ticks::new(3 * dotaoss_core::rules::TICKS_PER_SECOND),
         }),
         command(dotaoss_proto::Cheat::Teleport { at: away }),
     ]);

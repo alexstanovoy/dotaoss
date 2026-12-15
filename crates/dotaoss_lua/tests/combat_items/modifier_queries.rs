@@ -30,17 +30,17 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
         unit.statuses.bits |= StatusFlags::STUNNED | StatusFlags::INVISIBLE | StatusFlags::CASTING;
         unit.cast = Some(CastView {
             ability: Some(AbilityId::RAZE_NEAR),
-            goes_off_in: 3,
+            goes_off_in: dotaoss_proto::Ticks::new(3),
         });
         unit.effects = vec![
             EffectView {
                 effective_controls: 0,
                 id: EffectId::STUNNED,
-                ticks_left: Some(75),
+                ticks_left: Some(dotaoss_proto::Ticks::new(75)),
                 stacks: None,
                 caster: None,
                 inflictor: None,
-                ticks_total: Some(150),
+                ticks_total: Some(dotaoss_proto::Ticks::new(150)),
             },
             EffectView {
                 effective_controls: 0,
@@ -157,11 +157,11 @@ fn effect(id: EffectId) -> EffectView {
     EffectView {
         effective_controls: 0,
         id,
-        ticks_left: Some(90),
+        ticks_left: Some(dotaoss_proto::Ticks::new(90)),
         stacks: None,
         caster: None,
         inflictor: None,
-        ticks_total: Some(90),
+        ticks_total: Some(dotaoss_proto::Ticks::new(90)),
     }
 }
 

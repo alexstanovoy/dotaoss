@@ -54,7 +54,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
         let enemy = snapshot
             .units
             .iter_mut()
-            .find(|u| u.unit.id.idx == 501)
+            .find(|u| u.unit.id.index() == 501)
             .unwrap();
         enemy.last_attack_at = Some(30);
         enemy.unit.items = vec![Some(treads_item(None))];
@@ -72,7 +72,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
         let neutral = snapshot
             .units
             .iter_mut()
-            .find(|u| u.unit.id.idx == 502)
+            .find(|u| u.unit.id.index() == 502)
             .unwrap();
         neutral.unit.neutral_creep = Some(dotaoss_core::NeutralKind::GraniteGolem.id());
     });
@@ -150,10 +150,7 @@ fn workshop_runes_expose_only_currently_observed_availability_and_type() {
         let mut snapshot = state.snapshot.take().unwrap();
         snapshot.map = dotaoss_core::map_of(dotaoss_proto::MapId(0));
         snapshot.runes.push(RuneView {
-            id: dotaoss_proto::EntityId {
-                idx: 999,
-                generation: 1,
-            },
+            id: dotaoss_proto::EntityId::new(999, 1),
             pos: snapshot.map.rune_spots[0].at,
             kind: RuneKind::Haste,
             gold: None,
@@ -176,7 +173,7 @@ fn workshop_runes_expose_only_currently_observed_availability_and_type() {
     .unwrap();
     let mut state = rig.state.borrow_mut();
     assert!(
-        matches!(state.orders[0].order, Order::Take { target: Target::Unit(id) } if id.idx == 999)
+        matches!(state.orders[0].order, Order::Take { target: Target::Unit(id) } if id.index() == 999)
     );
     let snapshot = state.snapshot.as_mut().unwrap();
     snapshot.runes.clear();
@@ -200,12 +197,9 @@ fn a_filtered_client_rejects_full_view_rune_sight_marks() {
     let (_, mut sessions) = super::guard_tests::support::local(&[Team::Radiant, Team::Dire]);
     let session = &mut sessions[0];
     let mut view = session.current().unwrap().clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     view.runes.push(RuneView {
-        id: dotaoss_proto::EntityId {
-            idx: 999,
-            generation: 1,
-        },
+        id: dotaoss_proto::EntityId::new(999, 1),
         pos: dotaoss_proto::Vec2::from_ints(4000, 4000),
         kind: RuneKind::Regeneration,
         gold: None,
@@ -216,7 +210,16 @@ fn a_filtered_client_rejects_full_view_rune_sight_marks() {
         expires_at: None,
     });
     let error = session
-        .ingest(dotaoss_proto::ServerMsg::Snapshot { view }, &mut ())
+        .ingest(
+            dotaoss_proto::ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                view.tick,
+                Team::Radiant,
+                view,
+                Vec::new(),
+                Vec::new(),
+            )),
+            &mut (),
+        )
         .unwrap_err();
     assert!(
         error

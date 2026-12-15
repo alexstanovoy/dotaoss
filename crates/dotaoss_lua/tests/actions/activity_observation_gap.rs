@@ -307,8 +307,8 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                 // beats of progress to the animation per tick.
                 assert_eq!(speed, 125);
                 assert_eq!(
-                    phase.elapsed,
-                    first.elapsed + ticks * 1250,
+                    phase.elapsed.count(),
+                    first.elapsed.count() + ticks * 1250,
                     "exact visible wind-up progress per tick"
                 );
                 advanced = true;
@@ -379,8 +379,8 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
         for (index, (session, mut stream)) in sessions.iter_mut().zip(streams).enumerate() {
             if index == observer {
                 for message in &mut stream {
-                    if let dotaoss_proto::ServerMsg::Snapshot { view } = message {
-                        for unit in &mut view.units {
+                    if let dotaoss_proto::ServerMsg::Tick(rec) = message {
+                        for unit in &mut rec.view.units {
                             if unit.hero.is_some() && unit.team == team(actor) {
                                 unit.action_phase = None;
                                 omitted = true;

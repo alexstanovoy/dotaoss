@@ -270,8 +270,10 @@ impl Outgoing {
         if matches!(
             msg,
             ClientMsg::Order { .. }
-                | ClientMsg::PickHero { .. }
-                | ClientMsg::SetReady(_)
+                | ClientMsg::Draft(
+                    dotaoss_proto::DraftAction::PickHero(_)
+                        | dotaoss_proto::DraftAction::SetReady(_)
+                )
                 | ClientMsg::ViewAs { .. }
                 | ClientMsg::Compress(_)
         ) {

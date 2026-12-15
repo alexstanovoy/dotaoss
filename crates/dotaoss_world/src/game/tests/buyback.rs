@@ -26,7 +26,7 @@ fn step_radiant(local: &mut LocalMatch, seq: u32, order: Order) {
     let outgoing = OutgoingOrder {
         seq,
         unit: None,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
         queue: false,
         order,
     };

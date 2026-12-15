@@ -721,7 +721,7 @@ impl ModifierTracker {
             }
             out.push(RelocateWarning {
                 destination: source2_to_vec2(x, y),
-                ticks_left,
+                ticks_left: dotaoss_proto::Ticks::new(ticks_left),
             });
         }
         out
@@ -828,8 +828,8 @@ impl ModifierTracker {
                 team,
                 center,
                 radius,
-                remaining_ticks,
-                formation_ticks,
+                remaining_ticks: dotaoss_proto::Ticks::new(remaining_ticks),
+                formation_ticks: dotaoss_proto::Ticks::new(formation_ticks),
             });
         }
         dotaoss_core::visibility::finalize_ground_zones(None, &mut out);
@@ -1045,11 +1045,11 @@ impl ModifierTracker {
                 EffectView {
                     effective_controls: 0,
                     id: effect_id,
-                    ticks_left,
+                    ticks_left: ticks_left.map(dotaoss_proto::Ticks::new),
                     stacks,
                     caster,
                     inflictor,
-                    ticks_total,
+                    ticks_total: ticks_total.map(dotaoss_proto::Ticks::new),
                 },
             );
         }
@@ -2288,11 +2288,11 @@ mod tests {
         let mut effects = [EffectView {
             effective_controls: 0,
             id: EffectId::ILLUSION,
-            ticks_left: Some(30),
+            ticks_left: Some(dotaoss_proto::Ticks::new(30)),
             stacks: None,
             caster: None,
             inflictor: Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)),
-            ticks_total: Some(30),
+            ticks_total: Some(dotaoss_proto::Ticks::new(30)),
         }];
         attribute_terrorblade_illusion(&mut effects, None, |_| None);
         assert_eq!(effects[0].inflictor, None);
@@ -2670,7 +2670,7 @@ mod tests {
             "public Split Earth must sort before non-public Arena of Blood"
         );
         assert!(
-            arena.formation_ticks > 0,
+            !arena.formation_ticks.is_zero(),
             "Arena of Blood must report remaining formation ticks during wind-up"
         );
     }

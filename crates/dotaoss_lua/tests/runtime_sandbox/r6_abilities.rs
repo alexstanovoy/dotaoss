@@ -78,7 +78,7 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 1000,
+                ticks: dotaoss_proto::Ticks::new(1000),
             },
         }),
     );
@@ -89,7 +89,7 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
             .current()
             .expect("view")
             .player(SlotId(0))
-            .is_some_and(|p| p.respawn_left > 0)
+            .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
         }
@@ -99,7 +99,7 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
             .current()
             .expect("view")
             .player(SlotId(0))
-            .is_some_and(|p| p.respawn_left > 0),
+            .is_some_and(|p| !p.respawn_left.is_zero()),
         "Sven must be dead before checking dead CanAbilityBeUpgraded"
     );
 

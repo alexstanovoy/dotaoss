@@ -485,33 +485,33 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // These pins cover encoded snapshots and events on wire version 9.
+    // These pins cover encoded atomic `ServerMsg::Tick` streams on wire version 9 (W9 batched break).
     let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
             // Macropyre publishes its active ground zones in WorldView.ground_zones.
-            0x489c_1474_0e67_fc34,
+            0x88ff_287d_5f58_dc7a,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
             // Blood Rite publishes its active ground zone in WorldView.ground_zones (W4 S01-01).
-            0xee3f_d790_f87e_3a3b,
+            0x1dc1_57e7_e785_8e4b,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
             // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
-            0x79e5_e612_3ef4_1a16,
+            0x5ca6_1639_9570_f5ea,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
             // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
-            0x89c0_7c42_664b_5326,
+            0xee75_83b0_cb95_41fe,
         ),
-        (HeroId::SVEN, None, 0x51fa_0b39_99ef_15c9),
+        (HeroId::SVEN, None, 0x40ae_da83_75bf_f15b),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(
@@ -569,18 +569,16 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
         assert!(fixture.world.refused.is_empty(), "{order:?} was refused");
         commands = &[];
         saw_record |= !fixture.world.owned_effects.is_idle();
+        let view = fixture.world.view(Team::Radiant);
         fold_gameplay_frame(
             &mut digest,
-            &ServerMsg::Snapshot {
-                view: fixture.world.view(Team::Radiant),
-            },
-        );
-        fold_gameplay_frame(
-            &mut digest,
-            &ServerMsg::Events {
-                tick: fixture.world.tick,
-                events: crate::game::perspective::visible_events(&events, Some(Team::Radiant)),
-            },
+            &ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                view.tick,
+                Team::Radiant,
+                view,
+                crate::game::perspective::visible_events(&events, Some(Team::Radiant)),
+                Vec::new(),
+            )),
         );
     }
     assert!(saw_record, "{hero:?} {order:?} must register an effect");

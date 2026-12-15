@@ -4,11 +4,9 @@
 use std::time::Duration;
 
 use dotaoss_core::{CampDef, DOTA_ID, NeutralKind, map_of};
-#[cfg(feature = "parity")]
-use dotaoss_proto::Tick;
 use dotaoss_proto::{
     AbilityId, DemoUnit, EntityId, EventKind, Fixed, ItemId, LairView, PoolView, RuneKind,
-    RuneView, Target, Team, Ticks, TimeOfDayOverride, UnitKind, UnitView, Vec2,
+    RuneView, Target, Team, TimeOfDayOverride, UnitKind, UnitView, Vec2,
 };
 
 use crate::{
@@ -119,7 +117,7 @@ impl TestServer {
         if let Some(ov) = view.time_of_day_override {
             return ov == TimeOfDayOverride::Night;
         }
-        dotaoss_core::time_of_day(view.day_tick(), self.schedule).night
+        dotaoss_core::time_of_day(view.day_tick().index(), self.schedule).night
     }
 
     #[must_use]
@@ -324,11 +322,9 @@ impl TestServer {
             .iter()
             .find(|g| g.team == team)?;
         Some(GlyphState {
-            active: g.active_for > 0,
-            active_for: ticks_to_duration(Ticks::new(g.active_for), rate),
-            ready_after: g
-                .ready_after
-                .map(|t| ticks_to_duration(Ticks::new(t), rate)),
+            active: !g.active_for.is_zero(),
+            active_for: ticks_to_duration(g.active_for, rate),
+            ready_after: g.ready_after.map(|t| ticks_to_duration(t, rate)),
             charges: g.charges,
         })
     }
@@ -340,23 +336,15 @@ impl TestServer {
         self.note_raw_read(|| "scan_state".into());
         let rate = self.tick_rate();
         let side = self.sessions[viewer.index()].session().scan(team)?;
-        let game_tick = self.raw_view(viewer.index()).game_tick();
         Some(ScanState {
-            charges: side.ledger.charges,
-            next_charge_in: side.ledger.next_charge.map(|at| {
-                ticks_to_duration(
-                    Tick::new(at)
-                        .since(Tick::new(game_tick))
-                        .unwrap_or(Ticks::ZERO),
-                    rate,
-                )
-            }),
+            charges: side.charges,
+            next_charge_in: side.next_charge_in.map(|t| ticks_to_duration(t, rate)),
             radars: side
                 .radars
-                .into_iter()
+                .iter()
                 .map(|r| ScanRadar {
                     at: r.at,
-                    remaining: ticks_to_duration(r.ticks_left(), rate),
+                    remaining: ticks_to_duration(r.ticks_left, rate),
                     found: r.found,
                 })
                 .collect(),

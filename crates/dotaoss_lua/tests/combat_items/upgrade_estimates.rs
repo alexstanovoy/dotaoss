@@ -46,7 +46,7 @@ fn estimate(shard: bool) -> i32 {
         let mut held = unit.abilities[0];
         held.id = ability;
         held.level = Some(1);
-        held.cooldown_left = 0;
+        held.cooldown_left = dotaoss_proto::Ticks::ZERO;
         unit.abilities = vec![held];
         let player = view
             .players

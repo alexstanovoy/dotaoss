@@ -223,8 +223,8 @@ impl Refeed {
         if let ServerMsg::MatchStart { info } = &message {
             return self.start(info);
         }
-        if let ServerMsg::Snapshot { view } = &message
-            && view.viewer != self.session.as_ref().map(|s| s.team())
+        if matches!(&message, ServerMsg::Spectate(_))
+            || matches!(&message, ServerMsg::Tick(record) if record.view.viewer != self.session.as_ref().map(|s| s.team()))
         {
             return Err(io::Error::other(
                 "re-feed requires recorded filtered seat views; fogless replay is not a seat recording",
@@ -235,8 +235,8 @@ impl Refeed {
             .as_mut()
             .ok_or_else(|| io::Error::other("recording needs match start before views"))?;
         match session.ingest(message, &mut ()).map_err(failed)? {
-            Ingested::TickComplete { tick, .. } if self.last != Some(tick) => {
-                self.think(tick, orders)?
+            Ingested::Tick { tick, .. } if self.last != Some(tick.index()) => {
+                self.think(tick.index(), orders)?
             }
             Ingested::Over { winner, .. } => self.outcome.winner = Some(winner),
             Ingested::Aborted { reason, .. } => self.outcome.aborted = Some(reason),

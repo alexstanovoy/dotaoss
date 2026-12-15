@@ -46,11 +46,11 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
     let view1 = opening[0]
         .iter()
         .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => Some(view),
+            ServerMsg::Tick(rec) => Some(&rec.view),
             _ => None,
         })
         .expect("tick 1 snapshot");
-    assert_eq!(view1.tick, 1);
+    assert_eq!(view1.tick, dotaoss_proto::Tick::new(1));
     let starting_gold = view1
         .player(SlotId(0))
         .expect("player 0")
@@ -67,14 +67,14 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
             seq: 10,
             unit: None,
             order: buy,
-            seen: 1,
+            seen: dotaoss_proto::Tick::new(1),
             queue: false,
         },
         OutgoingOrder {
             seq: 11,
             unit: None,
             order: buy,
-            seen: 1,
+            seen: dotaoss_proto::Tick::new(1),
             queue: false,
         },
     ];
@@ -92,11 +92,11 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
     let view2 = step2[0]
         .iter()
         .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => Some(view),
+            ServerMsg::Tick(rec) => Some(&rec.view),
             _ => None,
         })
         .expect("tick 2 snapshot");
-    assert_eq!(view2.tick, 2);
+    assert_eq!(view2.tick, dotaoss_proto::Tick::new(2));
     let player2 = view2.player(SlotId(0)).expect("player 0");
     assert_eq!(player2.gold, Some(starting_gold - cost));
     let hero = view2.unit(player2.unit.expect("hero")).expect("hero view");
@@ -114,7 +114,9 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
     let tick2_orders = tape
         .into_iter()
         .find_map(|rec| match rec {
-            ReplayRecord::Orders { tick: 2, orders } => Some(orders),
+            ReplayRecord::Orders { tick, orders } if tick == dotaoss_proto::Tick::new(2) => {
+                Some(orders)
+            }
             _ => None,
         })
         .expect("replay records tick 2 orders");

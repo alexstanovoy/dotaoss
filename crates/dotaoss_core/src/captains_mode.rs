@@ -458,9 +458,9 @@ impl CaptainsModeDraft {
             bans: self.bans.clone(),
             radiant_picks: self.radiant_picks.clone(),
             dire_picks: self.dire_picks.clone(),
-            phase_left_ms: self.phase_left.millis(),
-            radiant_reserve_ms: self.radiant_reserve.millis(),
-            dire_reserve_ms: self.dire_reserve.millis(),
+            phase_left: self.phase_left,
+            radiant_reserve: self.radiant_reserve,
+            dire_reserve: self.dire_reserve,
         })
     }
 
@@ -856,9 +856,9 @@ mod tests {
         let init = draft.state().expect("active");
         assert_eq!(init.phase, CaptainsModePhase::CaptainPick);
         assert_eq!(cm_heropick_state(init.phase), 6);
-        assert_eq!(init.phase_left_ms, 10_000);
-        assert_eq!(init.radiant_reserve_ms, 130_000);
-        assert_eq!(init.dire_reserve_ms, 130_000);
+        assert_eq!(init.phase_left, GameSpan::from_millis(10_000));
+        assert_eq!(init.radiant_reserve, GameSpan::from_millis(130_000));
+        assert_eq!(init.dire_reserve, GameSpan::from_millis(130_000));
 
         // Cross-team captain claim is rejected; duplicate team claim is rejected.
         assert!(!draft.set_captain(SlotId(0), SlotId(5)));
@@ -911,7 +911,11 @@ mod tests {
                 "step {step_idx}"
             );
             assert_eq!(draft.active_team(), Some(expected_team), "step {step_idx}");
-            assert_eq!(state.phase_left_ms, expected_ms, "step {step_idx}");
+            assert_eq!(
+                state.phase_left,
+                GameSpan::from_millis(expected_ms),
+                "step {step_idx}"
+            );
 
             let hero = HeroId(step_idx as u16);
             let captain = if expected_team == Team::Radiant {
@@ -948,7 +952,7 @@ mod tests {
         let assign_state = draft.state().expect("hero assign");
         assert_eq!(assign_state.phase, CaptainsModePhase::HeroAssign);
         assert_eq!(cm_heropick_state(assign_state.phase), 31);
-        assert_eq!(assign_state.phase_left_ms, 60_000);
+        assert_eq!(assign_state.phase_left, GameSpan::from_millis(60_000));
         assert_eq!(assign_state.bans.len(), 14);
         assert_eq!(assign_state.radiant_picks.len(), 5);
         assert_eq!(assign_state.dire_picks.len(), 5);
@@ -1009,7 +1013,10 @@ mod tests {
 
         // CaptainPick timeout auto-assigns first seats (0 and 5) and enters BAN1.
         assert!(!draft.advance(5_000));
-        assert_eq!(draft.state().unwrap().phase_left_ms, 5_000);
+        assert_eq!(
+            draft.state().unwrap().phase_left,
+            GameSpan::from_millis(5_000)
+        );
         assert!(draft.advance(5_000));
         assert_eq!(draft.captain(Team::Radiant), Some(SlotId(0)));
         assert_eq!(draft.captain(Team::Dire), Some(SlotId(5)));
@@ -1024,12 +1031,15 @@ mod tests {
         // Drain BAN1 base time (20s): enters reserve without timing out.
         assert!(!draft.advance(20_000));
         let mid = draft.state().unwrap();
-        assert_eq!(mid.phase_left_ms, 0);
-        assert_eq!(mid.radiant_reserve_ms, 130_000);
+        assert_eq!(mid.phase_left, GameSpan::ZERO);
+        assert_eq!(mid.radiant_reserve, GameSpan::from_millis(130_000));
 
         // Drain 100s of Radiant reserve -> still in BAN1 with 30s reserve left.
         assert!(!draft.advance(100_000));
-        assert_eq!(draft.state().unwrap().radiant_reserve_ms, 30_000);
+        assert_eq!(
+            draft.state().unwrap().radiant_reserve,
+            GameSpan::from_millis(30_000)
+        );
 
         // Drain final 30s of Radiant reserve -> skips BAN1, enters BAN2 (Radiant, 20s base, 0 reserve).
         assert!(draft.advance(30_000));
@@ -1042,9 +1052,9 @@ mod tests {
             }
         );
         assert_eq!(ban2.bans.len(), 0);
-        assert_eq!(ban2.phase_left_ms, 20_000);
-        assert_eq!(ban2.radiant_reserve_ms, 0);
-        assert_eq!(ban2.dire_reserve_ms, 130_000);
+        assert_eq!(ban2.phase_left, GameSpan::from_millis(20_000));
+        assert_eq!(ban2.radiant_reserve, GameSpan::ZERO);
+        assert_eq!(ban2.dire_reserve, GameSpan::from_millis(130_000));
 
         // BAN2 with 0 reserve times out after exactly 20s and skips ban.
         assert!(draft.advance(20_000));
@@ -1151,10 +1161,16 @@ mod tests {
         assert_eq!(cm_heropick_state(CaptainsModePhase::Intro), 5);
         assert!(!draft.set_captain(SlotId(0), SlotId(0)));
         assert!(!draft.advance(3_000));
-        assert_eq!(draft.state().unwrap().phase_left_ms, 2_000);
+        assert_eq!(
+            draft.state().unwrap().phase_left,
+            GameSpan::from_millis(2_000)
+        );
         assert!(draft.advance(2_000));
         assert_eq!(draft.phase(), Some(CaptainsModePhase::CaptainPick));
-        assert_eq!(draft.state().unwrap().phase_left_ms, CM_CAPTAIN_PICK_MS);
+        assert_eq!(
+            draft.state().unwrap().phase_left,
+            GameSpan::from_millis(CM_CAPTAIN_PICK_MS)
+        );
     }
 
     #[test]

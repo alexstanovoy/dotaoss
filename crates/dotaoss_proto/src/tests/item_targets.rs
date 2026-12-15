@@ -3,7 +3,7 @@
 use crate::*;
 
 fn handle(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 fn item_use(target: Option<EntityId>) -> EventKind {
@@ -34,7 +34,7 @@ fn an_item_use_roundtrips_its_optional_unit_target() {
 #[test]
 fn an_item_uses_caster_and_target_are_both_translated() {
     let mut event = item_use(Some(handle(9)));
-    event.visit_ids(&mut |id| id.idx += 100);
+    event.visit_ids(&mut |id| *id = EntityId::new(id.index() + 100, id.generation()));
     assert_eq!(
         event,
         EventKind::ItemUsed {

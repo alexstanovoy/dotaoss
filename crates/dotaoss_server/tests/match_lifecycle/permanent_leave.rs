@@ -40,8 +40,9 @@ impl Transport for LeaveAndHangUp {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         match msg {
-            ClientMsg::Ack { tick } if *tick >= self.leave_at => {
-                self.link.send(&ClientMsg::LeaveGame)?;
+            ClientMsg::Ack { tick } if tick.index() >= self.leave_at => {
+                self.link
+                    .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
                 Err(std::io::Error::other("hung up after leaving"))
             }
             _ => Ok(()),
@@ -64,11 +65,12 @@ impl Transport for LeaveAndStay {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         if let ClientMsg::Ack { tick } = msg
-            && *tick >= self.leave_at
+            && tick.index() >= self.leave_at
             && !self.sent
         {
             self.sent = true;
-            self.link.send(&ClientMsg::LeaveGame)?;
+            self.link
+                .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
         }
         Ok(())
     }
@@ -278,7 +280,7 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
             .stats
             .leaves
             .iter()
-            .map(|left| (left.slot.0, left.tick))
+            .map(|left| (left.slot.0, left.tick.index()))
             .collect();
         assert!(
             !reported.is_empty(),

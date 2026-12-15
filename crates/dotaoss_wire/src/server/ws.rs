@@ -1191,7 +1191,7 @@ fn ws_hang_up_flushes_match_over_before_returning() {
     let match_over = ServerMsg::MatchOver {
         winner: Team::Radiant,
         stats: MatchStats {
-            duration: 900,
+            duration: dotaoss_proto::Ticks::new(900),
             slots: Vec::new(),
             leaves: Vec::new(),
         },

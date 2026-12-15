@@ -510,9 +510,9 @@ fn ability_view(
             }),
             learnable,
             mana_cost: ability.mana_cost.unwrap_or(0),
-            cooldown_left: observed.then_some(ability.cooldown_left),
+            cooldown_left: observed.then_some(ability.cooldown_left.count()),
             charges: ability.charges,
-            charge_restore_left: ability.charge_restore_left,
+            charge_restore_left: ability.charge_restore_left.count(),
             hidden: !ability.visible,
         });
     }
@@ -590,7 +590,7 @@ fn item_view(
         }),
         learnable: false,
         mana_cost: item.mana_cost,
-        cooldown_left: observed.then_some(item.cooldown_left),
+        cooldown_left: observed.then_some(item.cooldown_left.count()),
         charges: item.charges.unwrap_or(0),
         charge_restore_left: 0,
         hidden: false,

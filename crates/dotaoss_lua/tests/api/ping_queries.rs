@@ -28,7 +28,7 @@ fn ping(kind: PingKind, at: PingAt) -> Line {
 
 /// `speaker` says `line` on the next tick; returns the tick it was watching when it spoke, which stamps the line.
 fn say(local: &mut LocalMatch, sessions: &mut [BotSession], speaker: usize, line: Line) -> u32 {
-    let spoken = sessions[speaker].current().expect("speaker's view").tick;
+    let spoken = sessions[speaker].current().expect("speaker's view").tick.index();
     let mut lines: Vec<&[Line]> = vec![&[]; sessions.len()];
     lines[speaker] = std::slice::from_ref(&line);
     let orders: Vec<&[OutgoingOrder]> = vec![&[]; sessions.len()];
@@ -187,10 +187,7 @@ fn a_latest_ping_at_an_untracked_unit_reads_the_empty_ping_not_an_older_one() {
         ping(PingKind::Regular, PingAt::Spot(Vec2::from_ints(8192, 8192))),
     );
     let now = sessions[0].current().expect("view").tick;
-    let unnamed = EntityId {
-        idx: 99_999,
-        generation: 1,
-    };
+    let unnamed = EntityId::new(99_999, 1);
     sessions[0]
         .ingest(
             ServerMsg::Heard(Heard {

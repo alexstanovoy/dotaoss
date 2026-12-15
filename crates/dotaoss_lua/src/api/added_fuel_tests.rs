@@ -205,10 +205,7 @@ mod pins {
         inflictor: Option<dotaoss_proto::Inflictor>,
     ) -> dotaoss_proto::ProjectileView {
         dotaoss_proto::ProjectileView {
-            id: dotaoss_proto::EntityId {
-                idx: 99999,
-                generation: 1,
-            },
+            id: dotaoss_proto::EntityId::new(99999, 1),
             pos: dotaoss_proto::Vec2::ZERO,
             facing: dotaoss_proto::Angle::default(),
             team: Team::Radiant,
@@ -226,10 +223,7 @@ mod pins {
     fn item_special_and_damage_reads_pay_for_each_value_entry() {
         let mut rig = Rig::new(|_, _| {});
         let mut measure = |name, item: &dotaoss_core::ItemDef| {
-            let id = dotaoss_proto::EntityId {
-                idx: 99999,
-                generation: 1,
-            };
+            let id = dotaoss_proto::EntityId::new(99999, 1);
             let identity = abilities::Identity::GroundItem { id, item: item.id };
             let handle =
                 abilities::handle(rig.lua.vm(), &mut rig.state.borrow_mut(), Some(identity))
@@ -325,7 +319,7 @@ mod pins {
             .unwrap()
             .units
             .iter()
-            .find(|known| known.unit.id.idx == 70059)
+            .find(|known| known.unit.id.index() == 70059)
             .unwrap()
             .unit
             .id;
@@ -626,7 +620,7 @@ mod pins {
             let enemy = snapshot
                 .units
                 .iter_mut()
-                .find(|known| known.unit.id.idx == 70_002)
+                .find(|known| known.unit.id.index() == 70_002)
                 .unwrap();
             enemy.unit.owner = Some(SlotId(1));
             enemy.unit.hero = Some(HeroId::SHADOW_FIEND);

@@ -269,7 +269,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
         )
         .expect("script");
         for phase in 1..=3 {
-            view.tick += 1;
+            view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
             if phase < 3 {
                 let unit = view
                     .units
@@ -291,7 +291,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                 unit.channel = if phase == 1 {
                     Some(dotaoss_proto::ChannelView {
                         ability: AbilityId::DISMEMBER,
-                        elapsed: 1,
+                        elapsed: dotaoss_proto::Ticks::new(1),
                     })
                 } else {
                     None
@@ -299,7 +299,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                 unit.cast = if phase == 2 {
                     Some(dotaoss_proto::CastView {
                         ability: None,
-                        goes_off_in: 2,
+                        goes_off_in: dotaoss_proto::Ticks::new(2),
                     })
                 } else {
                     None
@@ -313,8 +313,6 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     sellable_slots: 0,
                     reincarnating: false,
                     neutral: None,
-                    max_hp: 0,
-                    max_mana: 0,
                     recap: None,
                 };
                 view.units.retain(|unit| unit.id != own);
@@ -324,7 +322,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     .iter_mut()
                     .find(|player| player.slot == slot)
                     .expect("player");
-                player.respawn_left = 100;
+                player.respawn_left = dotaoss_proto::Ticks::new(100);
                 player.deaths = 1;
                 player.kit = Some(kit);
             }
@@ -391,7 +389,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                     Cheat::ApplyModifier {
                         target: Target::None,
                         spec: scale,
-                        ticks: 4000,
+                        ticks: dotaoss_proto::Ticks::new(4000),
                     },
                 ],
             );
@@ -519,7 +517,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let turn = lua.think(&sessions[observer]).expect("observed cast");
         support::assert_ran_clean(&turn);
         for _ in 0..90 {
-            if sessions[caster].own_player().expect("player").respawn_left > 0 {
+            if !sessions[caster].own_player().expect("player").respawn_left.is_zero() {
                 break;
             }
             assert!(
@@ -529,7 +527,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                     .cast
                     .is_some(),
                 "death must occur before the cast finishes: tick={} hp={} attacker={:?} aggro={:?}",
-                sessions[caster].current().expect("view").tick,
+                sessions[caster].current().expect("view").tick.index(),
                 sessions[caster].own_hero().expect("caster").hp,
                 sessions[observer].own_hero().expect("attacker").statuses,
                 sessions[observer].current().expect("view").aggro
@@ -537,11 +535,11 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             step(&mut local, &mut sessions, &[&[], &[]]);
         }
         assert!(
-            sessions[caster]
+            !sessions[caster]
                 .own_player()
                 .expect("dead player")
                 .respawn_left
-                > 0
+                .is_zero()
         );
         let remembered = sessions[observer]
             .known(victim)
@@ -558,7 +556,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 .expect("view")
                 .players
                 .iter()
-                .any(|player| player.slot == SlotId(caster as u8) && player.respawn_left > 0)
+                .any(|player| player.slot == SlotId(caster as u8) && !player.respawn_left.is_zero())
         );
         let turn = lua.think(&sessions[observer]).expect("public death");
         support::assert_ran_clean(&turn);
@@ -630,12 +628,12 @@ fn active_item_uses_the_received_physical_slot() {
     )
     .unwrap();
     for phase in 1..=3 {
-        view.tick += 1;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
         hero.active_item = (phase < 3).then_some(dotaoss_proto::ItemSlot(0));
         hero.cast = (phase == 1).then_some(dotaoss_proto::CastView {
             ability: None,
-            goes_off_in: 1,
+            goes_off_in: dotaoss_proto::Ticks::new(1),
         });
         hero.statuses.bits &= !dotaoss_proto::StatusFlags::CASTING;
         if phase == 1 {

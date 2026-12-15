@@ -4,7 +4,9 @@ pub use dotaoss_replay::writer::ReplayWriter;
 
 #[cfg(test)]
 mod tests {
-    use dotaoss_proto::{EventKind, ReplayRecord, ServerMsg, encode_frame_to_vec};
+    use dotaoss_proto::{
+        EventKind, FullRecord, ReplayRecord, ServerMsg, Tick, Ticks, encode_frame_to_vec,
+    };
     use dotaoss_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
     use dotaoss_replay::writer::msg_record_frame;
 
@@ -13,15 +15,21 @@ mod tests {
     #[test]
     fn a_message_recorded_from_its_frame_is_the_record_encoded_afresh() {
         for msg in [
-            ServerMsg::Events {
-                tick: 300,
-                events: vec![EventKind::TreeGrew {
+            ServerMsg::Spectate(FullRecord::new(
+                Tick::new(300),
+                dotaoss_proto::WorldView {
+                    tick: Tick::new(300),
+                    ..dotaoss_proto::WorldView::default()
+                },
+                vec![EventKind::TreeGrew {
                     at: dotaoss_proto::Vec2::from_ints(512, 768),
                 }],
-            },
-            ServerMsg::Snapshot {
-                view: dotaoss_proto::WorldView::default(),
-            },
+            )),
+            ServerMsg::Spectate(FullRecord::new(
+                Tick::ZERO,
+                dotaoss_proto::WorldView::default(),
+                Vec::new(),
+            )),
         ] {
             let frame = encode_frame_to_vec(&msg).expect("a message encodes");
             let (head, payload) = msg_record_frame(&frame).expect("a record");
@@ -88,7 +96,14 @@ mod tests {
                 },
             });
         }
-        writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick: 900, events }));
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+            Tick::new(900),
+            dotaoss_proto::WorldView {
+                tick: Tick::new(900),
+                ..dotaoss_proto::WorldView::default()
+            },
+            events,
+        ))));
         assert!(writer.finish(), "the cap closed the stream");
         let bought = |bytes: &[u8]| {
             decode(bytes)
@@ -161,19 +176,16 @@ mod tests {
         view.units = (0..MAX_VIEW_UNITS as u32 / 6)
             .map(|idx| {
                 let mut unit = template.clone();
-                unit.id = dotaoss_proto::EntityId { idx, generation: 1 };
+                unit.id = dotaoss_proto::EntityId::new(idx, 1);
                 unit.effects = (0..MAX_EFFECTS_PER_UNIT)
                     .map(|_| dotaoss_proto::EffectView {
                         effective_controls: 0,
                         id: dotaoss_proto::EffectId::SHADOWRAZE,
-                        ticks_left: Some(draw()),
+                        ticks_left: Some(Ticks::new(draw())),
                         stacks: Some(draw()),
-                        caster: Some(dotaoss_proto::EntityId {
-                            idx: draw(),
-                            generation: draw(),
-                        }),
+                        caster: Some(dotaoss_proto::EntityId::new(draw(), draw())),
                         inflictor: None,
-                        ticks_total: Some(draw()),
+                        ticks_total: Some(Ticks::new(draw())),
                     })
                     .collect();
                 unit
@@ -194,11 +206,11 @@ mod tests {
             if writer.is_truncated() {
                 break;
             }
+            let tick = Tick::new(tick);
             view.tick = tick;
-            let frame =
-                encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() }).expect("a frame");
+            let frame = ServerMsg::encode_spectate_frame(tick, &view, &[]).expect("a frame");
             assert!((2 << 20..4 << 20).contains(&frame.len()), "{}", frame.len());
-            writer.record_snapshot(&view, &frame);
+            writer.record_spectate(tick, &view, &[], &frame);
         }
         assert!(writer.finish(), "the size cap closed the replay");
         let size = std::fs::metadata(&path).expect("the replay").len();
@@ -241,7 +253,15 @@ mod tests {
                 },
             });
         }
-        ReplayRecord::Msg(ServerMsg::Events { tick, events })
+        let tick = Tick::new(tick);
+        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+            tick,
+            dotaoss_proto::WorldView {
+                tick,
+                ..dotaoss_proto::WorldView::default()
+            },
+            events,
+        )))
     }
 
     /// Small caps fed mixed compressible and incompressible records never overshoot their byte

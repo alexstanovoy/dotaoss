@@ -18,11 +18,11 @@ fn preamble() -> Vec<u8> {
 /// streaming decoder releases records before reading the next block.
 fn records_past_window() -> Vec<u8> {
     let mut frames = Vec::new();
-    let event = encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Events {
-        tick: 0,
-        events: Vec::new(),
+    let event = encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Orders {
+        tick: dotaoss_proto::Tick::ZERO,
+        orders: Vec::new(),
     }))
-    .expect("an empty event batch encodes");
+    .expect("an empty order batch encodes");
     while frames.len() <= 2048 {
         frames.extend_from_slice(&event);
     }

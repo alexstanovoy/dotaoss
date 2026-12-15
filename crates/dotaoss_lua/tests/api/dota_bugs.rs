@@ -35,10 +35,7 @@ fn enemy_observation(body: &UnitView, id: EntityId, position: Vec2) -> UnitView 
 #[test]
 fn wsb_dota_bug_get_hero_last_seen_info_returns_location_and_age() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let enemy = EntityId {
-        idx: 777,
-        generation: 1,
-    };
+    let enemy = EntityId::new(777, 1);
     let shown = enemy_observation(
         sessions[1].own_hero().expect("dire hero"),
         enemy,
@@ -76,7 +73,7 @@ fn wsb_dota_bug_get_hero_last_seen_info_returns_location_and_age() {
     support::assert_ran_clean(&turn1);
 
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 90;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(90));
     view.players[1].unit = None;
     view.units.retain(|unit| unit.id != enemy);
     support::ingest_tick(&mut sessions[0], view, Vec::new());
@@ -171,17 +168,14 @@ fn wsb_dota_bug_get_num_couriers_stable_across_respawn() {
     // 2. Courier dies (disappears from live units): roster remains 5.
     let dead_id = dire_couriers[0].id;
     let mut dead_view = view.clone();
-    dead_view.tick += 1;
+    dead_view.tick = dead_view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     dead_view.units.retain(|u| u.id != dead_id);
     support::ingest_tick(&mut sessions[5], dead_view, Vec::new());
     support::assert_ran_clean(&lua.think(&sessions[5]).expect("dead think"));
 
     // 3. Courier respawns with a fresh generation/entity id for the same owner: still 5, never 6!
     let mut respawned = dire_couriers[0].clone();
-    let new_id = EntityId {
-        idx: respawned.id.idx,
-        generation: respawned.id.generation + 1,
-    };
+    let new_id = EntityId::new(respawned.id.index(), respawned.id.generation() + 1);
     respawned.id = new_id;
     for eff in &mut respawned.effects {
         if eff.caster == Some(dead_id) {
@@ -189,7 +183,7 @@ fn wsb_dota_bug_get_num_couriers_stable_across_respawn() {
         }
     }
     let mut respawn_view = view;
-    respawn_view.tick += 2;
+    respawn_view.tick = respawn_view.tick.saturating_add(dotaoss_proto::Ticks::new(2));
     respawn_view.units.retain(|u| u.id != dead_id);
     respawn_view.units.push(respawned);
     respawn_view.units.sort_unstable_by_key(|u| u.id);

@@ -25,7 +25,7 @@ const TICK_RATE: usize = TickRate::DOTA.per_second() as usize;
 #[test]
 fn a_hero_with_an_active_item_lifetime_fits_352_bytes() {
     let mut hero = hero_unit();
-    hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
+    hero.items[0].as_mut().expect("fixture item").expires_in = Some(Ticks::new(300 * TICK_RATE as u32));
     let len = encoded_len(&hero);
     assert!(len <= 352, "hero unit grew to {len} bytes");
 }
@@ -39,9 +39,11 @@ fn a_creep_fits_107_bytes() {
 
 #[test]
 fn a_1v1_snapshot_fits_in_a_tcp_burst() {
-    let msg = ServerMsg::Snapshot {
+    let msg = ServerMsg::Spectate(FullRecord {
+        tick: Tick::new(5400),
         view: world_view(UNITS_1V1 - 1),
-    };
+        events: Vec::new(),
+    });
     let len = encoded_len(&msg);
     let per_second = len * TICK_RATE;
 
@@ -67,7 +69,7 @@ fn an_order_stays_small() {
             seq: 12345,
             unit: None,
             order,
-            seen: Some(u32::MAX),
+            seen: Some(Tick::new(u32::MAX)),
             queue: true,
         };
         let len = encoded_len(&msg);
@@ -78,10 +80,7 @@ fn an_order_stays_small() {
 /// The widest a cheat order can be: every number at its wire maximum.
 #[test]
 fn the_widest_cheat_order_fits_its_budget() {
-    let widest = EntityId {
-        idx: u32::MAX,
-        generation: u32::MAX,
-    };
+    let widest = EntityId::new(u32::MAX, u32::MAX);
     let msg = ClientMsg::Order {
         seq: u32::MAX,
         unit: Some(widest),
@@ -102,10 +101,10 @@ fn the_widest_cheat_order_fits_its_budget() {
                     gold_income: ModifierSpec::MAX_SCALE,
                     attack_speed: -ModifierSpec::MAX_ATTACK_SPEED,
                 },
-                ticks: MAX_MODIFIER_TICKS,
+                ticks: Ticks::new(MAX_MODIFIER_TICKS),
             },
         },
-        seen: Some(u32::MAX),
+        seen: Some(Tick::new(u32::MAX)),
         queue: true,
     };
     let len = encoded_len(&msg);
@@ -146,23 +145,20 @@ fn a_modifier_cheat_encodes_canonically() {
 
 #[test]
 fn an_empty_view_costs_almost_nothing() {
-    let msg = ServerMsg::Snapshot {
+    let msg = ServerMsg::Spectate(FullRecord {
+        tick: Tick::ZERO,
         view: empty_world_view(),
-    };
+        events: Vec::new(),
+    });
     let len = encoded_len(&msg);
-    // The clock shift's and the cheat switches' absence are one byte each, and the runes' list its
-    // length's, as are the pools', lairs', tethers' and Relocate warnings' lists.
-    // The missing power rune prediction also takes one byte.
-    // The empty zone list and the absent pause take one byte each.
-    // The semantic planted-tree metadata list adds its one-byte empty length.
-    assert!(len <= 32, "an empty snapshot cost {len} bytes");
+    assert!(len <= 36, "an empty spectate record cost {len} bytes");
 }
 
 /// The hero fixture with a forced-movement phase and an active channel.
 #[test]
 fn a_hero_with_active_motion_channel_and_item_lifetime_fits_361_bytes() {
     let mut hero = hero_unit();
-    hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
+    hero.items[0].as_mut().expect("item").expires_in = Some(Ticks::new(300 * TICK_RATE as u32));
     hero.forced = Some(crate::ForcedView {
         ability: crate::AbilityId(86),
         phase: crate::ForcedPhase::Airborne,
@@ -171,7 +167,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_fits_361_bytes() {
     });
     hero.channel = Some(crate::ChannelView {
         ability: crate::AbilityId::DISMEMBER,
-        elapsed: 80,
+        elapsed: Ticks::new(80),
     });
     let len = encoded_len(&hero);
     assert!(len <= 361, "active hero unit grew to {len} bytes");
@@ -184,7 +180,7 @@ fn an_active_action_phase_fits_its_seven_byte_wire_budget() {
     // One Some tag, one enum tag and one maximal-width u32 varint.
     hero.action_phase = Some(crate::ActionPhaseView {
         phase: crate::UnitActionPhase::Channel,
-        elapsed: 1 << 28,
+        elapsed: Ticks::new(1 << 28),
     });
     assert_eq!(
         encoded_len(&hero) - absent,

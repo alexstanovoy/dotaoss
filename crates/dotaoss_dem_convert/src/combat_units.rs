@@ -349,7 +349,7 @@ mod tests {
     use super::*;
 
     fn id(idx: u32) -> EntityId {
-        EntityId { idx, generation: 1 }
+        EntityId::new(idx, 1)
     }
 
     fn unit(idx: u32, role: UnitRole, owner: Option<u8>) -> CombatUnit {

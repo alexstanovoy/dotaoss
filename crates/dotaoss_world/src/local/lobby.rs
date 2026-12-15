@@ -175,18 +175,23 @@ impl LocalLobby {
         let pick = if let Some(cm) = &self.cm {
             match cm.state() {
                 Some(state) => PickPhase::CaptainsMode(state),
-                None => PickPhase::Tactical { left_ms: 0 },
+                None => PickPhase::Tactical {
+                    left: dotaoss_proto::GameSpan::ZERO,
+                },
             }
         } else if self.roster.all_locked_in() {
-            PickPhase::Tactical { left_ms: 0 }
+            PickPhase::Tactical {
+                left: dotaoss_proto::GameSpan::ZERO,
+            }
         } else if elapsed_ms >= pick_ms {
             PickPhase::Late {
-                left_ms: (pick_ms + rules::PICK_PENALTY_SECS as u32 * 1000)
-                    .saturating_sub(elapsed_ms),
+                left: dotaoss_proto::GameSpan::from_millis(
+                    (pick_ms + rules::PICK_PENALTY_SECS as u32 * 1000).saturating_sub(elapsed_ms),
+                ),
             }
         } else {
             PickPhase::Selecting {
-                left_ms: pick_ms - elapsed_ms,
+                left: dotaoss_proto::GameSpan::from_millis(pick_ms - elapsed_ms),
             }
         };
         ServerMsg::LobbyState {

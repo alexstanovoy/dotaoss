@@ -2158,8 +2158,8 @@ impl World {
         if self.tick.saturating_sub(stack.bought_tick) <= rules::SELL_REFUND_TICKS {
             return true;
         }
-        let grace = rules::PREGAME_SELL_REFUND_TICKS.min(self.rules.pregame_ticks);
-        let bought_clock = stack.bought_tick.saturating_add(self.clock_shift.game);
+        let grace = rules::PREGAME_SELL_REFUND_TICKS.min(self.rules.pregame_ticks.count());
+        let bought_clock = stack.bought_tick.saturating_add(self.clock_shift.game.count());
         bought_clock < grace && self.clock() <= grace
     }
 

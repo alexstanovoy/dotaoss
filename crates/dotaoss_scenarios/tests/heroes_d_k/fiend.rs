@@ -203,7 +203,7 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
 
     assert!(matches!(
         s.view(sf).cast,
-        Some(CastView { ability: Some(Ab::RAZE_NEAR), goes_off_in }) if goes_off_in > 0
+        Some(CastView { ability: Some(Ab::RAZE_NEAR), goes_off_in }) if !goes_off_in.is_zero()
     ));
     let enemy_sf = s.seen_hero(foe, sf);
     assert_eq!(enemy_sf.cast, None, "enemy must not receive CastView");
@@ -645,7 +645,7 @@ fn scepter_requiem_crowded_damage_trace_is_deterministic() {
                 amount,
                 inflictor: Some(Inflictor::Ability(Ab::REQUIEM)),
                 ..
-            } => Some((e.time, target.idx, amount)),
+            } => Some((e.time, target.index(), amount)),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -695,13 +695,13 @@ fn shard_shadowraze_reduces_cd_for_real_heroes_only_and_applies_stacking_slow_wi
     // S&Y 16% status resistance shortens 6.0s (180t) slow duration to 151t.
     assert_eq!(
         s.view(foe).effect(Ef::SHADOWRAZE).unwrap().ticks_total,
-        Some(180)
+        Some(dotaoss_proto::Ticks::new(180))
     );
     s.hero(foe).item(ItemId::SANGE_AND_YASHA);
     s.hero(sf).refresh().cast(Ab::RAZE_NEAR).until_cast();
     assert_eq!(
         s.view(foe).effect(Ef::SHADOWRAZE).unwrap().ticks_total,
-        Some(151)
+        Some(dotaoss_proto::Ticks::new(151))
     );
 }
 

@@ -632,7 +632,7 @@ fn shrine_gathering_is_hidden_until_the_observer_has_vision() {
         .gathering
         .expect("countdown");
     assert_eq!(told.side, Team::Radiant);
-    assert!(told.progress > 0 && told.progress < told.ticks);
+    assert!(!told.progress.is_zero() && told.progress < told.ticks);
     assert_eq!(
         unit_view_at(&s, dire, UnitKind::Shrine, pos).and_then(|u| u.gathering),
         None
@@ -720,7 +720,7 @@ fn an_enemy_in_the_shrine_runs_its_countdown_back() {
     s.hero(dire).at(pos + pt(0, 200));
     s.advance(0.35.s());
     let contested = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
-    assert!(contested.progress < half.progress - 10);
+    assert!(contested.progress.count() < half.progress.count() - 10);
 
     let (mark, start) = (s.checkpoint(), s.game_time());
     s.hero(rad).at(map_of(DOTA_ID).fountains[0]);
@@ -908,7 +908,7 @@ fn a_glyph_fortifies_the_buildings_and_leaves_a_held_outpost_bare() {
     let (mut s, [rad, _]) = TestServer::builder()
         .no_creeps()
         .with_spectator()
-        .rule(|r| r.pregame_ticks = 0)
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::ZERO)
         .seats([
             Seat::rad(HeroId::SHADOW_FIEND),
             Seat::dire(HeroId::SHADOW_FIEND),
@@ -942,7 +942,7 @@ fn objective_rules_roshan_decay_lotus_schedule_fountain_and_silenced_channels() 
     assert_eq!(dotaoss_core::ROSHAN_LAIR.respawn_bounds(5), [300, 420]);
     assert_eq!(dotaoss_core::ROSHAN_LAIR.respawn_bounds(7), [300, 300]);
 
-    let sched = rules::Schedule::of(rules_for(DOTA_ID, RulePreset::Default).pregame_ticks);
+    let sched = rules::Schedule::of(rules_for(DOTA_ID, RulePreset::Default).pregame_ticks.count());
     assert_eq!(
         dotaoss_core::grown_at(sched.at_minute(36), sched),
         LotusTier::Healing
@@ -992,16 +992,22 @@ fn contested_shrine_regresses_at_2x_and_shares_countdown() {
     });
     s.hero(axe).at(shrine_pos + pt(50, 0));
     s.advance(2.s());
-    let after_rad = s.unit_view(shrine).gathering.unwrap().progress;
+    let after_rad = s.unit_view(shrine).gathering.unwrap().progress.count();
     assert!(after_rad >= 55);
 
     s.hero(sven).at(shrine_pos + pt(-50, 0));
     s.advance(333.ms());
-    let after_contested = s.unit_view(shrine).gathering.map_or(0, |g| g.progress);
+    let after_contested = s
+        .unit_view(shrine)
+        .gathering
+        .map_or(0, |g| g.progress.count());
     let drop = after_rad.saturating_sub(after_contested);
     s.hero(axe).at(ARENA_WEST);
     s.advance(333.ms());
-    let after_dire = s.unit_view(shrine).gathering.map_or(0, |g| g.progress);
+    let after_dire = s
+        .unit_view(shrine)
+        .gathering
+        .map_or(0, |g| g.progress.count());
     assert!(
         drop >= 18 && after_dire > after_contested,
         "drop={drop}, {after_contested}->{after_dire}"
@@ -1238,7 +1244,7 @@ fn shrine_empty_rewinds_at_1x_while_contested_rewinds_at_2x_and_swap_continues_m
     let before_empty = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
     s.advance(500.ms());
     let after_empty = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
-    assert_eq!(before_empty.progress - after_empty.progress, 15);
+    assert_eq!(before_empty.progress.count() - after_empty.progress.count(), 15);
 
     // 3. Rebuild back up, then contest for 0.5s (15 ticks) -> rewinds at 2x (-30 ticks).
     s.hero(rad).at(pos + pt(150, 0));
@@ -1247,7 +1253,10 @@ fn shrine_empty_rewinds_at_1x_while_contested_rewinds_at_2x_and_swap_continues_m
     let before_contest = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
     s.advance(500.ms());
     let after_contest = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
-    assert_eq!(before_contest.progress - after_contest.progress, 30);
+    assert_eq!(
+        before_contest.progress.count() - after_contest.progress.count(),
+        30
+    );
 
     // 4. Radiant leaves and Dire stands alone -> Dire continues from remaining progress and takes it.
     s.hero(dire).at(away_dire);

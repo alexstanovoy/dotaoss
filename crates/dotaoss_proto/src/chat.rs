@@ -1,7 +1,7 @@
 //! What players and spectators say to each other: never part of the match
 //! (see the [`contract`](crate::contract)).
 
-use crate::{AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, SlotId, Vec2};
+use crate::{AbilitySlot, EntityId, GameSpan, HeroId, ItemId, ItemSlot, SlotId, Tick, Vec2};
 use serde::{Deserialize, Serialize};
 
 /// Who a line is for.
@@ -159,7 +159,7 @@ pub struct Heard {
     /// The game tick the speaker was watching when it spoke: the live tick
     /// for a seat, the tick its feed stood on for a late spectator. Absent
     /// before the match.
-    pub tick: Option<u32>,
+    pub tick: Option<Tick>,
     pub from: Speaker,
     pub line: Line,
 }
@@ -167,9 +167,9 @@ pub struct Heard {
 /// Why a [`ClientMsg::Say`](crate::ClientMsg::Say) was not passed on.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SayRefusal {
-    /// Over the speaker's rate. The retry delay is in milliseconds of game time
-    /// for a seat in a match, and real time for lobby and spectator text.
-    TooFast { retry_in_ms: u32 },
+    /// Over the speaker's rate. The retry delay is game time for a seat in a
+    /// match, and wall time for lobby and spectator text.
+    TooFast { retry_in: GameSpan },
     /// This speaker may not talk to this audience on this server, or the
     /// server's chat is off.
     NotAllowed,

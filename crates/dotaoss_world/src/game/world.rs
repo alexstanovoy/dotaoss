@@ -2059,8 +2059,6 @@ impl World {
         self.note_what_is_shown();
         self.flush_jumps(events);
         self.note_rune_spawns(events);
-        self.scan_facts(events);
-        self.neutral_crafting_facts(events);
         self.tick_applied();
         // What Movement, Actions, Damage and the applied stat changes ran down moved settles
         // before anything shows it: the view reads the stat table as the tick leaves it, and the
@@ -2137,13 +2135,13 @@ impl World {
     /// schedule of the match (waves, camps, the passive gold, the day) runs
     /// on it.
     pub fn clock(&self) -> u32 {
-        self.tick.saturating_add(self.clock_shift.game)
+        self.tick.saturating_add(self.clock_shift.game.count())
     }
 
     /// The match's clock: the horn after its rules' pregame, and what is timed
     /// from it.
     pub fn schedule(&self) -> dotaoss_core::rules::Schedule {
-        dotaoss_core::rules::Schedule::of(self.rules.pregame_ticks)
+        dotaoss_core::rules::Schedule::of(self.rules.pregame_ticks.count())
     }
 
     /// Shop geometry for this world's map and active shop range.
@@ -2159,7 +2157,7 @@ impl World {
     /// The time of day now, moved on by the night toggle or active Eclipse temporary night.
     pub fn time_of_day(&self) -> dotaoss_core::TimeOfDay {
         let mut tod = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day),
+            self.clock().saturating_add(self.clock_shift.day.count()),
             self.schedule(),
         );
         if let Some(override_) = self.time_of_day_override() {

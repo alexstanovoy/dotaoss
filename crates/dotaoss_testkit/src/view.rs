@@ -585,14 +585,14 @@ impl<'a> PlayerSnap<'a> {
     pub fn is_buyback_ready(&self) -> bool {
         self.raw
             .buyback
-            .is_some_and(|b| Tick::new(b.ready_at) <= self.current_tick)
+            .is_some_and(|b| b.ready_at <= self.current_tick)
     }
     #[must_use]
     pub fn buyback_cooldown_remaining(&self) -> Duration {
         let left = self
             .raw
             .buyback
-            .and_then(|b| Tick::new(b.ready_at).since(self.current_tick))
+            .and_then(|b| b.ready_at.since(self.current_tick))
             .unwrap_or(Ticks::ZERO);
         ticks_to_duration(left, self.tick_rate)
     }
@@ -637,7 +637,7 @@ impl<'a> PlayerSnap<'a> {
     #[must_use]
     pub fn courier_respawn(&self) -> Duration {
         ticks_to_duration(
-            Ticks::new(self.raw.courier_respawn_left.unwrap_or(0)),
+            self.raw.courier_respawn_left.unwrap_or(Ticks::ZERO),
             self.tick_rate,
         )
     }
@@ -1455,8 +1455,8 @@ mod tests {
                 team: Team::Radiant,
                 center: Vec2::ZERO,
                 radius: 100,
-                remaining_ticks: 5,
-                formation_ticks: 0,
+                remaining_ticks: Ticks::new(5),
+                formation_ticks: Ticks::ZERO,
             }],
             ..WorldView::default()
         };

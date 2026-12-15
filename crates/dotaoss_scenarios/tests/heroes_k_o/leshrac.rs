@@ -401,7 +401,10 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
     s.wait_until(2.s(), "Dire sees public Split Earth echo", |srv| {
         marker(&srv.view_of(riki)).is_some()
     });
-    assert_eq!(marker(&s.view_of(riki)).unwrap().remaining_ticks, 0);
+    assert_eq!(
+        marker(&s.view_of(riki)).unwrap().remaining_ticks,
+        dotaoss_proto::Ticks::ZERO
+    );
     assert!(
         s.view_of(riki)
             .ground_zones

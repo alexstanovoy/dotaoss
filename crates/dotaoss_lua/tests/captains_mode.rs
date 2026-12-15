@@ -324,15 +324,7 @@ fn lua_captains_mode_full_draft_exercises_all_742a_apis_and_enters_live_match() 
             )
             .expect("seat session");
             for msg in stream.into_iter().skip(1) {
-                let wire = match msg {
-                    dotaoss_server::local::LocalMessage::Wire(wire) => *wire,
-                    dotaoss_server::local::LocalMessage::Snapshot(view) => ServerMsg::Snapshot {
-                        view: (*view).clone(),
-                    },
-                    dotaoss_server::local::LocalMessage::Events { tick, events } => {
-                        ServerMsg::Events { tick, events }
-                    }
-                };
+                let wire = msg.into_wire();
                 session.ingest(wire, &mut ()).expect("ingest opening");
             }
             session
@@ -818,11 +810,11 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
             for ((link, _), session) in links.iter_mut().zip(sessions.iter_mut()) {
                 loop {
                     let msg = link.recv().expect("recv").expect("open");
-                    let is_snap = matches!(msg, ServerMsg::Snapshot { .. });
+                    let is_snap = matches!(msg, ServerMsg::Tick(_));
                     session.ingest(msg, &mut ()).expect("ingest");
                     if is_snap {
                         let tick = session.current().unwrap().tick;
-                        assert_eq!(tick, expected_tick);
+                        assert_eq!(tick.index(), expected_tick);
                         link.send(&ClientMsg::Ack { tick }).expect("ack");
                         break;
                     }

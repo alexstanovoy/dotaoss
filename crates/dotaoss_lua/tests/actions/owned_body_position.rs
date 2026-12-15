@@ -28,7 +28,7 @@ fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [BotSession], index: us
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 4000,
+                ticks: dotaoss_proto::Ticks::new(4000),
             },
         ],
     );
@@ -44,7 +44,7 @@ fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [BotSession], index: us
                     physical_damage: ModifierSpec::MAX_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
-                ticks: 4000,
+                ticks: dotaoss_proto::Ticks::new(4000),
             },
             Cheat::Teleport {
                 at: Vec2::from_ints(9936, 9440),
@@ -84,14 +84,14 @@ fn kill_and_expire(
     commands[1 - index].push(attack);
     step(local, sessions, &[&commands[0], &commands[1]]);
     for _ in 0..90 {
-        if sessions[index].own_player().expect("player").respawn_left > 0 {
+        if !sessions[index].own_player().expect("player").respawn_left.is_zero() {
             break;
         }
         step(local, sessions, &[&[], &[]]);
     }
     // A level 10 hero waits 34 seconds to respawn.
     assert_eq!(
-        sessions[index].own_player().expect("player").respawn_left,
+        sessions[index].own_player().expect("player").respawn_left.count(),
         34 * 30,
         "the real death leaves enough time for track expiry"
     );
@@ -109,7 +109,7 @@ fn kill_and_expire(
         step(local, sessions, &[&[], &[]]);
     }
     assert_eq!(
-        sessions[index].own_player().expect("player").respawn_left,
+        sessions[index].own_player().expect("player").respawn_left.count(),
         34 * 30 - 482,
         "the retreat order and the 481 ticks after it have passed"
     );
@@ -181,7 +181,7 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let player = sessions[index].own_player().expect("player");
         assert_eq!(
-            player.respawn_left,
+            player.respawn_left.count(),
             34 * 30 - 483,
             "the purchase step is one tick past the expiry stretch"
         );

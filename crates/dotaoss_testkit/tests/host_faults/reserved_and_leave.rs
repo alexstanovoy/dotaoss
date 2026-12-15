@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use dotaoss_core::{CM_DRAFT_ORDER, CaptainsModeConfig, DOTA_ID, DraftAction as CmRuleAction};
 use dotaoss_proto::{
-    Audience, Body, CaptainsModePhase, ClientMsg, HeroId, MatchLeave, Order, PickPhase, PlayerId,
-    RejectReason, Role, RulePreset, SeatKey, ServerMsg, SlotId, Target, Team, Vec2,
+    Audience, Body, CaptainsModePhase, ClientMsg, DraftAction, HeroId, MatchAction, MatchLeave,
+    Order, PickPhase, PlayerId, RejectReason, Role, RulePreset, SeatKey, ServerMsg, SlotId, Target,
+    Team, Tick, Vec2,
 };
 use dotaoss_testkit::host::{
     MatchEnd, MemoryHost, OrderDelay, Spectators, check_opts, drain_replies, extract_welcome,
@@ -74,9 +75,7 @@ fn reserved_admission_keys_roles_and_spectator_caps() {
     send_msg(
         &mut host,
         p0,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
     let p0_msgs = drain_replies(&mut host, p0);
     assert!(
@@ -176,8 +175,8 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
         let (p2, _, _) = join_bot(&mut host, "r2", k2, HeroId::SHADOW_FIEND, true);
         let _ = start_lockstep_match(&mut host, &[p0, p1, p2]);
 
-        // Seat 0 sends LeaveGame followed by a buy order and chat on its still-open connection.
-        send_msg(&mut host, p0, &ClientMsg::LeaveGame);
+        // Seat 0 sends Leave followed by a buy order and chat on its still-open connection.
+        send_msg(&mut host, p0, &ClientMsg::Match(MatchAction::Leave));
         send_msg(
             &mut host,
             p0,
@@ -187,7 +186,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
                 order: Order::Buy {
                     item: dotaoss_proto::ItemId::BOOTS,
                 },
-                seen: Some(1),
+                seen: Some(Tick::new(1)),
                 queue: false,
             },
         );
@@ -195,7 +194,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
 
         // Survivors advance ticks without needing Ack from departed seat 0.
         let t2 = step_lockstep(&mut host, &[p1, p2], 1);
-        assert_eq!(last_snapshot(&t2[1]).expect("t2").tick, 2);
+        assert_eq!(last_snapshot(&t2[1]).expect("t2").tick, Tick::new(2));
         let hero0 = last_snapshot(&t2[1])
             .expect("t2")
             .player(SlotId(0))
@@ -243,7 +242,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
             MatchEnd::Abandoned {
                 leaves: vec![MatchLeave {
                     slot: SlotId(0),
-                    tick: 1
+                    tick: Tick::new(1),
                 }],
                 absent: Vec::new(),
             }
@@ -257,7 +256,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
     let mut dh = MemoryHost::new(d_opts).expect("dh");
     let (solo, slot, _) = join_bot(&mut dh, "leaver", None, HeroId::SHADOW_FIEND, true);
     let _ = start_lockstep_match(&mut dh, &[solo]);
-    send_msg(&mut dh, solo, &ClientMsg::LeaveGame);
+    send_msg(&mut dh, solo, &ClientMsg::Match(MatchAction::Leave));
     let end = dh.advance(Duration::ZERO).expect("forfeit").expect("over");
     assert!(matches!(
         end,
@@ -277,8 +276,10 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
     let (p1, _, _) = join_bot(&mut host, "leaves", None, HeroId::SHADOW_FIEND, false);
     {
         let pipe = host.pipe_mut(p1).expect("p1");
-        pipe.queue_msg(&ClientMsg::SetReady(true)).expect("ready");
-        pipe.queue_msg(&ClientMsg::LeaveGame).expect("leave");
+        pipe.queue_msg(&ClientMsg::Draft(DraftAction::SetReady(true)))
+            .expect("ready");
+        pipe.queue_msg(&ClientMsg::Match(MatchAction::Leave))
+            .expect("leave");
     }
     host.pump_all(p1);
     let end = host
@@ -290,7 +291,7 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
         MatchEnd::Abandoned {
             leaves: vec![MatchLeave {
                 slot: SlotId(1),
-                tick: 0
+                tick: Tick::ZERO,
             }],
             absent: Vec::new(),
         }
@@ -316,7 +317,8 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
     let _ = drain_replies(&mut h2, back);
     {
         let pipe = h2.pipe_mut(back).expect("back");
-        pipe.queue_msg(&ClientMsg::LeaveGame).expect("leave");
+        pipe.queue_msg(&ClientMsg::Match(MatchAction::Leave))
+            .expect("leave");
         pipe.queue_msg(&ClientMsg::hello(Role::Player, "again", Some(KEYS[0])))
             .expect("hello");
     }
@@ -330,7 +332,7 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
         MatchEnd::Abandoned {
             leaves: vec![MatchLeave {
                 slot: SlotId(0),
-                tick: 0
+                tick: Tick::ZERO,
             }],
             absent: Vec::new(),
         }
@@ -352,14 +354,14 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     assert!(dh.advance(Duration::ZERO).expect("start").is_none());
     assert!(dh.advance(TICK).expect("t1").is_none());
     let _ = drain_replies(&mut dh, p0);
-    send_msg(&mut dh, p0, &ClientMsg::Pause);
+    send_msg(&mut dh, p0, &ClientMsg::Match(MatchAction::Pause));
     for _ in 0..5 {
         assert!(dh.advance(TICK).expect("tick").is_none());
         let msgs = drain_replies(&mut dh, p0);
         assert!(
             !msgs
                 .iter()
-                .any(|m| matches!(m, ServerMsg::PauseChanged { .. })),
+                .any(|m| matches!(m, ServerMsg::Tick(rec) if rec.view.pause.is_some())),
             "dummy seat must not bypass early pause ban"
         );
     }
@@ -407,7 +409,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
 
     // r0 disconnects; r2 pauses -> enemy d1 sees 900-tick lock, orders rejected NotReady.
     h4.rst(r0);
-    send_msg(&mut h4, r2, &ClientMsg::Pause);
+    send_msg(&mut h4, r2, &ClientMsg::Match(MatchAction::Pause));
     assert!(
         h4.advance(Duration::ZERO)
             .expect("pause broadcast")
@@ -416,7 +418,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     let lock1 = drain_replies(&mut h4, d1)
         .into_iter()
         .find_map(|m| match m {
-            ServerMsg::PauseChanged { pause, .. } => Some(pause.unpause_locked_ticks),
+            ServerMsg::Tick(rec) => rec.view.pause.map(|p| p.unpause_lock.count()),
             _ => None,
         })
         .expect("pause changed");
@@ -431,7 +433,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
             order: Order::Move {
                 target: Target::Pos(Vec2::from_ints(500, 500)),
             },
-            seen: Some(1),
+            seen: Some(Tick::new(1)),
             queue: false,
         },
     );
@@ -452,11 +454,11 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     let r0_msgs = drain_replies(&mut h4, r0_back);
     assert!(r0_msgs.iter().any(|m| matches!(
         m,
-        ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks <= 150
+        ServerMsg::Tick(rec) if rec.view.pause.is_some_and(|pause| pause.unpause_lock.count() <= 150)
     )));
     assert!(drain_replies(&mut h4, d1).iter().any(|m| matches!(
         m,
-        ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks <= 150
+        ServerMsg::Tick(rec) if rec.view.pause.is_some_and(|pause| pause.unpause_lock.count() <= 150)
     )));
     // Drop r0 again so disconnect episode remains active across unpause -> tick 2 -> second disconnect.
     h4.rst(r0_back);
@@ -465,7 +467,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     for _ in 0..30 {
         assert!(h4.advance(TICK).expect("min pause").is_none());
     }
-    send_msg(&mut h4, r2, &ClientMsg::Unpause);
+    send_msg(&mut h4, r2, &ClientMsg::Match(MatchAction::Unpause));
     assert!(
         h4.advance(Duration::ZERO)
             .expect("unpause broadcast")
@@ -473,7 +475,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     );
     assert!(drain_replies(&mut h4, d1).iter().any(|m| matches!(
         m,
-        ServerMsg::PauseChanged { pause, .. } if pause.resume_countdown_ticks > 0
+        ServerMsg::Tick(rec) if rec.view.pause.is_some_and(|pause| !pause.resume_countdown.is_zero())
     )));
     for _ in 0..90 {
         assert!(h4.advance(TICK).expect("resume").is_none());
@@ -482,11 +484,11 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     let _ = drain_replies(&mut h4, r2);
     let _ = drain_replies(&mut h4, r3);
     let t2 = step_lockstep(&mut h4, &[d1, r2, r3], 1);
-    assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, 2);
+    assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, Tick::new(2));
 
     // Second teammate r2 disconnects and r3 re-pauses: episode lock must be <= 820 (never reset to 900!).
     h4.rst(r2);
-    send_msg(&mut h4, r3, &ClientMsg::Pause);
+    send_msg(&mut h4, r3, &ClientMsg::Match(MatchAction::Pause));
     assert!(
         h4.advance(Duration::ZERO)
             .expect("re-pause broadcast")
@@ -495,7 +497,9 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
     let lock2 = drain_replies(&mut h4, d1)
         .into_iter()
         .find_map(|m| match m {
-            ServerMsg::PauseChanged { tick: 2, pause } => Some(pause.unpause_locked_ticks),
+            ServerMsg::Tick(rec) if rec.tick == Tick::new(2) => {
+                rec.view.pause.map(|p| p.unpause_lock.count())
+            }
             _ => None,
         })
         .expect("re-pause");
@@ -540,12 +544,12 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
     send_msg(
         &mut host,
         peers[0],
-        &ClientMsg::SetCaptain { slot: slots[0] },
+        &ClientMsg::Draft(DraftAction::SetCaptain(slots[0])),
     );
     send_msg(
         &mut host,
         peers[1],
-        &ClientMsg::SetCaptain { slot: slots[1] },
+        &ClientMsg::Draft(DraftAction::SetCaptain(slots[1])),
     );
     let mut rad_picks = Vec::new();
     let mut dire_picks = Vec::new();
@@ -559,10 +563,10 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
         let hero = HeroId(idx as u16);
         match step_def.action {
             CmRuleAction::Ban(_) => {
-                send_msg(&mut host, cap, &ClientMsg::CmBan { hero });
+                send_msg(&mut host, cap, &ClientMsg::Draft(DraftAction::Ban(hero)));
             }
             CmRuleAction::Pick(_) => {
-                send_msg(&mut host, cap, &ClientMsg::CmPick { hero });
+                send_msg(&mut host, cap, &ClientMsg::Draft(DraftAction::Draft(hero)));
                 if team == Team::Radiant {
                     rad_picks.push(hero);
                 } else {
@@ -572,10 +576,18 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
         }
     }
     for (i, &hero) in rad_picks.iter().enumerate() {
-        send_msg(&mut host, peers[i * 2], &ClientMsg::PickHero { hero });
+        send_msg(
+            &mut host,
+            peers[i * 2],
+            &ClientMsg::Draft(DraftAction::PickHero(hero)),
+        );
     }
     for (i, &hero) in dire_picks.iter().enumerate() {
-        send_msg(&mut host, peers[i * 2 + 1], &ClientMsg::PickHero { hero });
+        send_msg(
+            &mut host,
+            peers[i * 2 + 1],
+            &ClientMsg::Draft(DraftAction::PickHero(hero)),
+        );
     }
     let opening = start_lockstep_match(&mut host, &peers);
     let info = opening[0]
@@ -587,7 +599,7 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
         .expect("MatchStart");
     assert_eq!(info.rules.preset, RulePreset::CaptainsMode);
     assert_eq!(info.picks.len(), 10);
-    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, 1);
+    assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, Tick::new(1));
 
     // 2. Timeout auto-draft over MemoryHost (zero manual inputs, exact host-tick timers).
     let fast_cfg = CaptainsModeConfig {
@@ -712,12 +724,12 @@ fn late_joining_reserved_seat_counts_as_disconnected_for_pause_rules_and_same_wi
     let _ = drain_replies(&mut host, d2);
 
     // Before r0 ever joins, early 3:00 pause ban still applies (never-joined seat != disconnected).
-    send_msg(&mut host, r1, &ClientMsg::Pause);
+    send_msg(&mut host, r1, &ClientMsg::Match(MatchAction::Pause));
     let _ = step_lockstep(&mut host, &[r1, d2], 1);
     assert!(
         !drain_replies(&mut host, d2)
             .iter()
-            .any(|m| matches!(m, ServerMsg::PauseChanged { .. })),
+            .any(|m| matches!(m, ServerMsg::Tick(rec) if rec.view.pause.is_some())),
         "never-joined seat must not bypass early pause ban"
     );
 
@@ -730,18 +742,18 @@ fn late_joining_reserved_seat_counts_as_disconnected_for_pause_rules_and_same_wi
     host.rst(r0);
 
     // Now r1 pauses before 3:00 -> succeeds AND enemy d2 sees full 900-tick (30s) disconnect lock!
-    send_msg(&mut host, r1, &ClientMsg::Pause);
+    send_msg(&mut host, r1, &ClientMsg::Match(MatchAction::Pause));
     assert!(host.advance(Duration::ZERO).expect("pause").is_none());
     let lock = drain_replies(&mut host, d2)
         .into_iter()
         .find_map(|m| match m {
-            ServerMsg::PauseChanged { pause, .. } => Some(pause.unpause_locked_ticks),
+            ServerMsg::Tick(rec) => rec.view.pause.map(|p| p.unpause_lock.count()),
             _ => None,
         })
         .expect("late-join disconnect must allow pre-3:00 pause");
     assert_eq!(lock, 900, "enemy must face full 30s disconnect lock");
 
-    // P2-1: LeaveGame + hang-up in the same gather window before 3:00 must NOT allow a teammate
+    // P2-1: Leave + hang-up in the same gather window before 3:00 must NOT allow a teammate
     // to bypass the 3:00 early pause ban.
     let mut o2 = make_lockstep(opts(221));
     o2.players = 3;
@@ -756,15 +768,15 @@ fn late_joining_reserved_seat_counts_as_disconnected_for_pause_rules_and_same_wi
     let (enemy, _, _) = join_bot(&mut h2, "enemy", Some(KEYS[2]), HeroId::LINA, true);
     let _ = start_lockstep_match(&mut h2, &[l0, ally, enemy]);
 
-    // Same gather window: LeaveGame, immediate hang-up, and ally Pause before any tick_turn runs!
-    send_msg(&mut h2, l0, &ClientMsg::LeaveGame);
+    // Same gather window: Leave, immediate hang-up, and ally Pause before any tick_turn runs!
+    send_msg(&mut h2, l0, &ClientMsg::Match(MatchAction::Leave));
     h2.rst(l0);
-    send_msg(&mut h2, ally, &ClientMsg::Pause);
+    send_msg(&mut h2, ally, &ClientMsg::Match(MatchAction::Pause));
     let msgs = step_lockstep(&mut h2, &[ally, enemy], 1);
     assert!(
         !msgs[1]
             .iter()
-            .any(|m| matches!(m, ServerMsg::PauseChanged { .. })),
+            .any(|m| matches!(m, ServerMsg::Tick(rec) if rec.view.pause.is_some())),
         "leaver who hung up in same gather window must not bypass 3:00 pause ban"
     );
 }
@@ -781,8 +793,8 @@ fn referee_receives_match_result_but_zero_snapshots_events_or_orders() {
     let (p1, _, _) = join_bot(&mut host, "one", Some(KEYS[1]), HeroId::SVEN, true);
     let _ = start_lockstep_match(&mut host, &[p0, p1]);
     let _ = step_lockstep(&mut host, &[p0, p1], 1);
-    send_msg(&mut host, p0, &ClientMsg::LeaveGame);
-    send_msg(&mut host, p1, &ClientMsg::Ack { tick: 2 });
+    send_msg(&mut host, p0, &ClientMsg::Match(MatchAction::Leave));
+    send_msg(&mut host, p1, &ClientMsg::Ack { tick: Tick::new(2) });
     let end = host
         .advance(Duration::ZERO)
         .expect("forfeit")
@@ -815,7 +827,7 @@ fn referee_receives_match_result_but_zero_snapshots_events_or_orders() {
     assert!(
         !ref_msgs.iter().any(|m| matches!(
             m,
-            ServerMsg::Snapshot { .. } | ServerMsg::Events { .. } | ServerMsg::Orders { .. }
+            ServerMsg::Tick(_) | ServerMsg::Spectate(_) | ServerMsg::Orders { .. }
         )),
         "referee must receive zero snapshots, events, or orders: {ref_msgs:?}"
     );

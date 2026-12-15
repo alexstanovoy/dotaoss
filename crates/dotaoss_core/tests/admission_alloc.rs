@@ -8,16 +8,16 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use dotaoss_core::admission::{
-    Facts, PendingOrder, PendingOrders, ScanState, TargetQuery, Verdict, admit, prepare,
+    Facts, PendingOrder, PendingOrders, TargetQuery, Verdict, admit, prepare,
 };
 use dotaoss_core::match_info::MatchGeometry;
 use dotaoss_core::projection::SpectatorRecord;
-use dotaoss_core::{Catalogue, ScanLedger, default_rules, map_of};
+use dotaoss_core::{Catalogue, default_rules, map_of};
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, AbilityView, Aim, Angle, Attributes, EntityId, EventKind, Fixed,
+    AbilityId, AbilitySlot, AbilityView, Aim, Angle, Attributes, EntityId, Fixed, GameSpan,
     GlyphView, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, Kit, MapId, MatchInfo,
-    NeutralCraftingView, Order, Pick, PlayerView, SlotId, StatusFlags, StockView, Target, Team,
-    TickMode, UnitKind, UnitView, Vec2, WorldView,
+    NeutralOfferView, Order, Pick, PlayerView, ScanView, SlotId, StatusFlags, StockView, Target,
+    Team, Tick, TickMode, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 struct CountingAlloc;
@@ -58,10 +58,7 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         objective_ready: None,
         deny: None,
         barriers: Vec::new(),
-        id: EntityId {
-            idx: id,
-            generation: 1,
-        },
+        id: EntityId::new(id, 1),
         kind,
         team,
         pos,
@@ -93,8 +90,8 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         action_phase: None,
         seen_by: None,
         attack_range: Fixed::from_int(500),
-        attack_time: 1700,
-        attack_point: 500,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(500),
         attack_speed: 100,
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
@@ -138,9 +135,9 @@ fn sample_player(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView
         kills: 0,
         deaths: 0,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         creep_score: None,
-        seen_at: Some(1),
+        seen_at: Some(Tick::new(1)),
         backpack: None,
         bought_back_at: None,
         buyback: None,
@@ -151,8 +148,8 @@ fn sample_player(slot: SlotId, team: Team, unit: Option<EntityId>) -> PlayerView
         courier_respawn_left: None,
         reliable_gold: None,
         abandoned: false,
-        death_cost: None,
         death_time: None,
+        neutral_offer: None,
     }
 }
 
@@ -168,13 +165,12 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         map.fountains[0],
     );
     hero.abilities.push(AbilityView {
-        alternate_action: None,
         enabled: None,
         visible: true,
         id: AbilityId::LAGUNA_BLADE,
         level: Some(1),
         max_level: 3,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(280),
         range: Some(600),
         aim: Aim::Unit,
@@ -182,15 +178,13 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         on: false,
         learnable: Some(true),
         charges: 0,
-        charge_restore_left: 0,
-        courier_role: None,
+        charge_restore_left: Ticks::ZERO,
     });
     hero.items[0] = Some(ItemView {
-        alternate_action: None,
         id: ItemId::BLINK_DAGGER,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 1200,
@@ -231,10 +225,23 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let hero_id = hero.id;
     let shared_ally_id = shared_ally.id;
     let enemy_id = enemy.id;
-    let player0 = sample_player(SlotId(0), Team::Radiant, Some(hero_id));
+    let mut player0 = sample_player(SlotId(0), Team::Radiant, Some(hero_id));
+    player0.neutral_offer = Some(NeutralOfferView {
+        madstone: 10,
+        madstone_cap: Some(15),
+        crafted_tier: 0,
+        recrafts: 0,
+        offer_tier: Some(1),
+        craft_cost: Some(5),
+        artifacts: vec![ItemId::GRISGRIS],
+        enchantments: vec![dotaoss_proto::NeutralEnchantmentView {
+            item: ItemId::GRISGRIS,
+            level: 1,
+        }],
+    });
     let player1 = sample_player(SlotId(1), Team::Radiant, Some(shared_ally_id));
     let mut dead_player = sample_player(SlotId(2), Team::Dire, Some(enemy_id));
-    dead_player.respawn_left = 120;
+    dead_player.respawn_left = Ticks::new(120);
     let mut dead_items = hero.items.clone();
     if let Some(item) = dead_items[0].as_mut() {
         item.owner = SlotId(2);
@@ -246,8 +253,6 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         sellable_slots: 1,
         reincarnating: false,
         neutral: None,
-        max_hp: 600,
-        max_mana: 400,
         recap: None,
     });
 
@@ -260,19 +265,25 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             item,
             left: 2,
             max: 4,
-            restock_left: 0,
+            restock_left: Ticks::ZERO,
         })
         .collect();
     let view = WorldView {
-        tick: 15_000,
+        tick: Tick::new(15_000),
         viewer: Some(Team::Radiant),
         units: vec![hero, courier, shared_ally, enemy],
         players: vec![player0, player1, dead_player],
         glyphs: vec![GlyphView {
             team: Team::Radiant,
-            active_for: 0,
-            ready_after: Some(0),
+            active_for: Ticks::ZERO,
+            ready_after: Some(Ticks::ZERO),
             charges: Some(1),
+        }],
+        scans: vec![ScanView {
+            team: Team::Radiant,
+            charges: 1,
+            next_charge_in: Some(Ticks::new(900)),
+            radars: Vec::new(),
         }],
         stock,
         ..Default::default()
@@ -280,31 +291,10 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let mut spectator_view = view.clone();
     spectator_view.viewer = None;
     let record = SpectatorRecord {
-        tick: dotaoss_proto::Tick::new(spectator_view.tick),
+        tick: spectator_view.tick,
         view: spectator_view,
         side_facts: Default::default(),
-        events: vec![
-            EventKind::Scan {
-                team: Team::Radiant,
-                charges: 1,
-                next_charge_in: Some(900),
-                radars: Vec::new(),
-            },
-            EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-                slot: SlotId(0),
-                madstone: 10,
-                madstone_cap: Some(15),
-                crafted_tier: 0,
-                recrafts: 0,
-                offer_tier: Some(1),
-                craft_cost: Some(5),
-                artifacts: vec![ItemId::GRISGRIS],
-                enchantments: vec![dotaoss_proto::NeutralEnchantmentView {
-                    item: ItemId::GRISGRIS,
-                    level: 1,
-                }],
-            })),
-        ],
+        events: Vec::new(),
         orders: Vec::new(),
     };
     let match_info = MatchInfo {
@@ -342,13 +332,6 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         rules,
     };
     let geometry = MatchGeometry::new(&match_info).expect("geometry");
-    let scan = ScanState::new(
-        ScanLedger {
-            charges: 1,
-            next_charge: None,
-        },
-        0,
-    );
     let mut pending = PendingOrders::default();
     pending.bind_hero(Some(hero_id));
     pending.push(PendingOrder {
@@ -371,7 +354,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     TRACKING.store(true, Ordering::SeqCst);
 
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
-        .with_scan(Some(scan))
+        .with_neutral_items(true)
         .with_pending(&pending);
 
     let mut legal_count = 0usize;
@@ -455,7 +438,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     );
     let dead_sell = admit(&dead_facts, None, Order::Sell { slot: ItemSlot(0) }, false);
 
-    // SpectatorRecord oracle path (event-derived ScanState + NeutralCraftingView).
+    // SpectatorRecord oracle path (view-embedded ScanView + NeutralOfferView).
     let spec_facts = Facts::from_spectator(&record, SlotId(0), &geometry);
     let spec_craft = spec_facts.as_ref().map(|f| {
         admit(

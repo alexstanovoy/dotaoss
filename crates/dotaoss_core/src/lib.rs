@@ -276,7 +276,7 @@ pub fn is_public_ability_toggle(id: dotaoss_proto::AbilityId) -> bool {
 
 /// Keep the visible equipment identity while withholding the artifact's runtime.
 pub fn redact_neutral_runtime(neutral: &mut dotaoss_proto::NeutralEquipmentView) {
-    neutral.cooldown_left = 0;
+    neutral.cooldown_left = dotaoss_proto::Ticks::ZERO;
     neutral.mana_cost = None;
     neutral.active = false;
 }

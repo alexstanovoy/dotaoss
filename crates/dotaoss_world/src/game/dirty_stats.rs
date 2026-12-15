@@ -669,7 +669,7 @@ impl World {
     fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {
         let night = self.time_of_day().night;
         let natural = dotaoss_core::time_of_day(
-            self.clock().saturating_add(self.clock_shift.day),
+            self.clock().saturating_add(self.clock_shift.day.count()),
             self.schedule(),
         );
         let natural_day_share =

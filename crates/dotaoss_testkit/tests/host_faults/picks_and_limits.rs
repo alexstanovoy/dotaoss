@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use dotaoss_core::{DOTA_ID, rules};
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, HeroId, PickPhase, RejectReason, Role, RulePreset, ServerMsg, SlotId,
+    Audience, Body, ClientMsg, DraftAction, HeroId, PickPhase, RejectReason, Role, RulePreset,
+    ServerMsg, SlotId, Tick,
 };
 use dotaoss_testkit::host::{
     LOBBY_BROADCAST_INTERVAL, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER,
@@ -35,11 +36,13 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
     send_msg(
         &mut host,
         punctual,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, punctual, &ClientMsg::SetReady(true));
+    send_msg(
+        &mut host,
+        punctual,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
     assert!(host.advance(Duration::from_secs(1)).expect("1s").is_none());
 
     // Reconnect tardy after 1s and flush throttle interval: verify countdown kept ticking (~950 ms left).
@@ -54,9 +57,9 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
         .into_iter()
         .find_map(|m| match m {
             ServerMsg::LobbyState {
-                pick: PickPhase::Selecting { left_ms },
+                pick: PickPhase::Selecting { left },
                 ..
-            } => Some(left_ms),
+            } => Some(left.millis()),
             _ => None,
         })
         .expect("Selecting countdown");
@@ -76,11 +79,13 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
     send_msg(
         &mut host,
         tardy2,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, tardy2, &ClientMsg::SetReady(true));
+    send_msg(
+        &mut host,
+        tardy2,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
     assert!(host.advance(Duration::ZERO).expect("start").is_none());
     assert!(host.advance(TICK).expect("tick 1").is_none());
 
@@ -107,11 +112,9 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
         send_msg(
             &mut bh,
             b,
-            &ClientMsg::PickHero {
-                hero: HeroId::PUDGE,
-            },
+            &ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
         );
-        send_msg(&mut bh, b, &ClientMsg::SetReady(true));
+        send_msg(&mut bh, b, &ClientMsg::Draft(DraftAction::SetReady(true)));
     }
     assert!(bh.advance(Duration::ZERO).expect("bot start").is_none());
     assert!(
@@ -130,11 +133,9 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
         send_msg(
             &mut hh,
             p,
-            &ClientMsg::PickHero {
-                hero: HeroId::PUDGE,
-            },
+            &ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
         );
-        send_msg(&mut hh, p, &ClientMsg::SetReady(true));
+        send_msg(&mut hh, p, &ClientMsg::Draft(DraftAction::SetReady(true)));
     }
     assert!(
         hh.advance(Duration::ZERO)
@@ -233,8 +234,8 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
             .is_none()
     );
     let _ = drain_replies(&mut dh, dp);
-    send_msg(&mut dh, dp, &ClientMsg::SetReady(false));
-    send_msg(&mut dh, dp, &ClientMsg::SetReady(false));
+    send_msg(&mut dh, dp, &ClientMsg::Draft(DraftAction::SetReady(false)));
+    send_msg(&mut dh, dp, &ClientMsg::Draft(DraftAction::SetReady(false)));
     assert!(
         dh.advance(LOBBY_BROADCAST_INTERVAL)
             .expect("noop")
@@ -256,9 +257,7 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
     send_msg(
         &mut h1,
         p0,
-        &ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     );
     assert!(
         h1.advance(LOBBY_BROADCAST_INTERVAL)
@@ -276,9 +275,7 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
     send_msg(
         &mut h1,
         p0,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
     assert!(
         h1.advance(LOBBY_BROADCAST_INTERVAL)
@@ -303,8 +300,16 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
         let b = connect_and_hello(&mut h2, Role::Bot, "b", None);
         let _ = drain_replies(&mut h2, a);
         let _ = drain_replies(&mut h2, b);
-        send_msg(&mut h2, a, &ClientMsg::PickHero { hero: HeroId::LINA });
-        send_msg(&mut h2, b, &ClientMsg::PickHero { hero: HeroId::LINA });
+        send_msg(
+            &mut h2,
+            a,
+            &ClientMsg::Draft(DraftAction::PickHero(HeroId::LINA)),
+        );
+        send_msg(
+            &mut h2,
+            b,
+            &ClientMsg::Draft(DraftAction::PickHero(HeroId::LINA)),
+        );
         assert!(
             h2.advance(LOBBY_BROADCAST_INTERVAL)
                 .expect("flush")
@@ -329,11 +334,9 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
     send_msg(
         &mut h3,
         a,
-        &ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     );
-    send_msg(&mut h3, a, &ClientMsg::SetReady(true));
+    send_msg(&mut h3, a, &ClientMsg::Draft(DraftAction::SetReady(true)));
     assert!(
         h3.advance(LOBBY_BROADCAST_INTERVAL)
             .expect("ready")
@@ -343,19 +346,15 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
     send_msg(
         &mut h3,
         a,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut h3, a, &ClientMsg::SetReady(false));
+    send_msg(&mut h3, a, &ClientMsg::Draft(DraftAction::SetReady(false)));
     send_msg(
         &mut h3,
         a,
-        &ClientMsg::PickHero {
-            hero: HeroId::SHADOW_FIEND,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut h3, a, &ClientMsg::SetReady(true));
+    send_msg(&mut h3, a, &ClientMsg::Draft(DraftAction::SetReady(true)));
     assert!(
         h3.advance(LOBBY_BROADCAST_INTERVAL)
             .expect("re-ready")
@@ -424,9 +423,7 @@ fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_dra
     send_msg(
         &mut h5,
         s0,
-        &ClientMsg::PickHero {
-            hero: HeroId::PUDGE,
-        },
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     );
     assert!(h5.advance(Duration::ZERO).expect("select").is_none());
     assert!(h5.advance(Duration::from_secs(1)).expect("late").is_none());
@@ -570,7 +567,7 @@ fn inbound_budget_isolates_seated_and_reconnecting_players_from_unseated_crowd()
         for _ in 0..MAX_QUEUED_MESSAGES_PER_PEER {
             host.pipe_mut(spec)
                 .expect("spec")
-                .queue_msg(&ClientMsg::SetReady(true))
+                .queue_msg(&ClientMsg::Draft(DraftAction::SetReady(true)))
                 .expect("queue");
             if let Some(ev) = host.pump_event(spec) {
                 held.push(ev);
@@ -660,7 +657,7 @@ fn ungreeted_peers_receive_no_ticks_mid_match_stranger_order_closes_and_order_re
     let _ = drain_replies(&mut host, spec);
 
     let t1 = start_lockstep_match(&mut host, &[p0, p1]);
-    assert_eq!(last_snapshot(&t1[0]).expect("t1").tick, 1);
+    assert_eq!(last_snapshot(&t1[0]).expect("t1").tick, Tick::new(1));
     let _ = drain_replies(&mut host, spec);
     assert!(
         drain_replies(&mut host, silent_stranger).is_empty(),
@@ -690,9 +687,9 @@ fn ungreeted_peers_receive_no_ticks_mid_match_stranger_order_closes_and_order_re
             m,
             ServerMsg::OrderReceived {
                 seq: 42,
-                tick: 2,
+                tick,
                 ..
-            }
+            } if *tick == Tick::new(2)
         )),
         "ordering seat must receive OrderReceived naming next tick: {p0_msgs:?}"
     );
@@ -711,6 +708,6 @@ fn ungreeted_peers_receive_no_ticks_mid_match_stranger_order_closes_and_order_re
 
     // Advancing ticks still sends zero snapshots or events to the ungreeted peer.
     let t2 = step_lockstep(&mut host, &[p0, p1], 1);
-    assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, 2);
+    assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, Tick::new(2));
     assert!(drain_replies(&mut host, silent_stranger).is_empty());
 }

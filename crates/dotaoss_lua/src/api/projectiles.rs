@@ -120,7 +120,7 @@ fn inflictor_identity(
 /// Lossless deterministic integer handle for a live linear projectile (fits in f64's exact
 /// 53-bit integer range: 32 bits of `idx` plus 21 bits of `generation`).
 fn linear_handle(id: EntityId) -> i64 {
-    (((u64::from(id.generation) & 0x001F_FFFF) << 32) | u64::from(id.idx)) as i64
+    (((u64::from(id.generation()) & 0x001F_FFFF) << 32) | u64::from(id.index())) as i64
 }
 
 fn projectile_level_idx(state: &State, proj: ProjectileView) -> usize {

@@ -39,7 +39,7 @@ pub(super) fn glaives_transfer_active(
     else {
         return false;
     };
-    let Some(partner) = entities.resolve(crate::game::Index(partner.idx), partner.generation)
+    let Some(partner) = entities.resolve(crate::game::Index(partner.index()), partner.generation())
     else {
         return false;
     };

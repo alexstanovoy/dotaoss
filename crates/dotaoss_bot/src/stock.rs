@@ -240,7 +240,7 @@ impl Snapshot {
                 let passive = dotaoss_proto::NeutralEquipmentView {
                     artifact: enchantment.item,
                     enchantment: None,
-                    cooldown_left: 0,
+                    cooldown_left: dotaoss_proto::Ticks::ZERO,
                     mana_cost: Some(0),
                     active: false,
                 };
@@ -537,7 +537,7 @@ pub fn mode<B: Budget>(
     let (order, once) = decision(snapshot, own, mode).map_err(|error| meter.error(error))?;
     let source = own.id;
     let tick = snapshot.tick;
-    let expires_at = native_once_deadline(tick, own.attack_point);
+    let expires_at = native_once_deadline(tick, own.attack_point.millis());
     if let Some(target) = attack_target {
         state.bot.target = target;
         state.bot.default_target = target.is_some();

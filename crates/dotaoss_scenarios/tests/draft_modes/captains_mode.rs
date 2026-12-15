@@ -56,8 +56,8 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     };
     assert_eq!(initial.phase, CaptainsModePhase::CaptainPick);
     assert_eq!(initial.first_pick, Team::Radiant);
-    assert_eq!(initial.radiant_reserve_ms, 130_000);
-    assert_eq!(initial.dire_reserve_ms, 130_000);
+    assert_eq!(initial.radiant_reserve, dotaoss_proto::GameSpan::from_millis(130_000));
+    assert_eq!(initial.dire_reserve, dotaoss_proto::GameSpan::from_millis(130_000));
 
     assert_eq!(
         submit(
@@ -97,9 +97,15 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     let Some(DraftPhase::CaptainsMode(after_reserve)) = m.draft_phase() else {
         panic!("expected cm state");
     };
-    assert_eq!(after_reserve.phase_left_ms, 0);
-    assert_eq!(after_reserve.radiant_reserve_ms, 129_000);
-    assert_eq!(after_reserve.dire_reserve_ms, 130_000);
+    assert_eq!(after_reserve.phase_left, dotaoss_proto::GameSpan::ZERO);
+    assert_eq!(
+        after_reserve.radiant_reserve,
+        dotaoss_proto::GameSpan::from_millis(129_000)
+    );
+    assert_eq!(
+        after_reserve.dire_reserve,
+        dotaoss_proto::GameSpan::from_millis(130_000)
+    );
 
     let mut expected_bans = Vec::new();
     let mut expected_rad = Vec::new();

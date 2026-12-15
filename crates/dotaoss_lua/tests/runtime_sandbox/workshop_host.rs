@@ -756,7 +756,7 @@ fn all_pick_accepts_a_pick_ninety_seconds_into_hero_selection() {
         .select_heroes(90 * dotaoss_core::rules::TICKS_PER_SECOND)
         .expect("draft frame");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert_eq!(lobby.pick, PickPhase::Late { left_ms: 15_000 });
+    assert_eq!(lobby.pick, PickPhase::Late { left: dotaoss_proto::GameSpan::from_millis(15_000) });
     assert!(turn.complete);
 }
 

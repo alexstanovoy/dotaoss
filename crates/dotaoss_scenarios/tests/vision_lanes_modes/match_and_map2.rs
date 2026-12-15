@@ -60,7 +60,7 @@ fn solomid<const N: usize>(seats: [Seat; N]) -> SeatedBuilder<N> {
 fn pregame<const N: usize>(ticks: u32, seats: [Seat; N]) -> SeatedBuilder<N> {
     TestServer::builder()
         .no_creeps()
-        .rule(move |r| r.pregame_ticks = ticks)
+        .rule(move |r| r.pregame_ticks = dotaoss_proto::Ticks::new(ticks))
         .all_vision(true)
         .seats(seats)
 }
@@ -227,7 +227,7 @@ fn default_maps_spawn_expected_lane_wave_counts() {
         let (mut s, [r, _]) = TestServer::builder()
             .map(map_id)
             .preset(RulePreset::Default)
-            .rule(|r| r.pregame_ticks = 30)
+            .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(30))
             .all_vision(true)
             .seats(sf_pair())
             .build();
@@ -248,7 +248,9 @@ fn solomid_first_death_respawns_and_second_death_loses() {
 
         s.hero(killer).destroy(loser);
         assert!(
-            !s.is_match_over() && s.player(loser).deaths == 1 && s.player(loser).respawn_left > 0
+            !s.is_match_over()
+                && s.player(loser).deaths == 1
+                && !s.player(loser).respawn_left.is_zero()
         );
         s.wait_for_respawn(loser, 4.s());
         assert_eq!(s.view(loser).id, loser_id);
@@ -502,13 +504,13 @@ fn solomid_replay_parity_preserves_result_stats_and_rule_overrides() {
     let t1 = mid_t1(&s, r, Team::Dire);
     s.hero(r).destroy(t1);
     let (winner, stats) = s.wait_for_match_over(2.s());
-    assert!(winner == Team::Radiant && stats.duration > 0);
+    assert!(winner == Team::Radiant && !stats.duration.is_zero());
     s.assert_all_replay_parity_since(cp0);
 
     let info = match_info(&s);
     assert_eq!(
         (info.rules.death_limit, info.rules.fixed_respawn_ticks),
-        (10, Some(300))
+        (10, Some(dotaoss_proto::Ticks::new(300)))
     );
     let records = record_meta(&s, false);
     let rules_rec = records
@@ -564,7 +566,7 @@ fn creep_last_hit_allied_xp_split_and_deny_rules() {
         Seat::rad(HeroId::AXE).east(100),
         Seat::dire(HeroId::SHADOW_FIEND).at(offset(ARENA_WEST, 0, 200)),
     ])
-    .rule(|r| r.pregame_ticks = 900)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(900))
     .build();
 
     let spot = offset(ARENA_WEST, 80, 120);
@@ -602,7 +604,7 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
         Seat::rad(HeroId::SHADOW_FIEND),
         Seat::dire(HeroId::SHADOW_FIEND).east(150).level(4),
     ])
-    .rule(|r| r.pregame_ticks = 3000)
+    .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(3000))
     .fixed_respawn(1.s())
     .build();
     let d_id = s.entity_of(r, d).unwrap();
@@ -657,7 +659,7 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
 #[test]
 fn passive_gold_and_xp_start_after_horn_continue_while_dead_and_pay_reliable_gold() {
     let (mut s, [r, d]) = TestServer::arena(arena_sf_pair())
-        .rule(|r| r.pregame_ticks = 300)
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(300))
         .build();
     assert_eq!((s.player(r).gold(), s.player(d).gold()), (600, 600));
     s.advance(1.s());
@@ -830,7 +832,7 @@ fn dead_hero_identity_cooldowns_and_fountain_respawn() {
     assert_eq!(s.player(r).unit, Some(r_id));
     assert!(s.player(r).kit.is_some());
     let d_of_r = s.view_of(d).seat_player(r).unwrap();
-    assert!(d_of_r.unit.is_none() && d_of_r.kit.is_none() && d_of_r.respawn_left > 0);
+    assert!(d_of_r.unit.is_none() && d_of_r.kit.is_none() && !d_of_r.respawn_left.is_zero());
 
     s.wait_for_respawn(r, 35.s());
     assert_eq!(s.view(r).id, r_id);
@@ -877,7 +879,7 @@ fn neutral_creep_kill_enforces_minimum_26s_respawn_timer() {
 #[test]
 fn hero_xp_level_thresholds_and_level_30_at_66600() {
     let (mut s, [r, _]) = TestServer::arena(sf_pair())
-        .rule(|r| r.pregame_ticks = 900)
+        .rule(|r| r.pregame_ticks = dotaoss_proto::Ticks::new(900))
         .build();
     s.hero(r).experience(66_599);
     assert_eq!(s.player(r).level, 29);

@@ -93,7 +93,9 @@ fn a_spectator_reconnects_during_picks_and_plays_after_the_scenery_is_repeated()
         seat.session().and_then(|s| s.current()).is_some(),
         "the match starts for the reconnected spectator"
     );
-    driver.send(&ClientMsg::LeaveGame).expect("end the match");
+    driver
+        .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
+        .expect("end the match");
     server.join().expect("server thread").expect("match ended");
 }
 
@@ -210,9 +212,11 @@ fn a_seat_that_leaves_loses_the_match() {
     // The match runs once a snapshot comes.
     while !matches!(
         leaver.recv().expect("the link holds"),
-        Some(ServerMsg::Snapshot { .. })
+        Some(ServerMsg::Tick(_))
     ) {}
-    leaver.send(&ClientMsg::LeaveGame).expect("sent");
+    leaver
+        .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
+        .expect("sent");
     drop(leaver);
     let end = server.join().expect("the server thread").expect("an end");
     let MatchEnd::Over { winner, left, .. } = end else {

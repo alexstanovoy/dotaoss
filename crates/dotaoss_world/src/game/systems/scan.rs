@@ -9,9 +9,9 @@
 //! side is told is the same whether a scan happened or not.
 
 use dotaoss_core::{ScanLedger, rules, side_index};
-use dotaoss_proto::{EventKind, MAX_SCAN_RADARS, RadarView, RejectReason, SlotId, Team, Vec2};
+use dotaoss_proto::{MAX_SCAN_RADARS, RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2};
 
-use crate::game::{Event, EventVisibility, Radar, ScanSide, World};
+use crate::game::{Radar, ScanSide, World};
 
 impl World {
     /// What a side's Scan holds now: its ledger as the clock leaves it, or what the clock alone
@@ -161,40 +161,52 @@ impl World {
         }
     }
 
-    /// What this tick tells of each side's Scan, restated in every batch to the side itself:
-    /// its charges and the scans that look for it, from the first time it used or touched its
-    /// Scan on. The other side is told nothing, whatever a scan found.
-    pub(crate) fn scan_facts(&self, events: &mut Vec<Event>) {
-        for team in [Team::Radiant, Team::Dire] {
+    /// Projects authorized Scan state into `scans`, recycling entries and inner `radars` buffers
+    /// for zero steady-state allocations.
+    ///
+    /// Team views (`Some(team)`) receive only `team`'s own Scan state; full omniscient views
+    /// (`None`) receive `[Radiant, Dire]`.
+    pub(crate) fn project_scans(&self, viewer: Option<Team>, scans: &mut Vec<ScanView>) {
+        let teams: &[Team] = match viewer {
+            None => &[Team::Radiant, Team::Dire],
+            Some(team) if side_index(team).is_some() => core::slice::from_ref(
+                if team == Team::Radiant {
+                    &Team::Radiant
+                } else {
+                    &Team::Dire
+                },
+            ),
+            Some(_) => &[],
+        };
+        let clock = self.clock();
+        for (slot, &team) in teams.iter().enumerate() {
             let Some(index) = side_index(team) else {
                 continue;
             };
-            if self.scans.0[index].is_none() {
-                continue;
-            }
             let held = self.scan_ledger(index);
-            let mut radars: Vec<RadarView> = self.scans.0[index]
-                .iter()
-                .flat_map(|side| side.radars.iter().flatten())
-                .map(|radar| RadarView {
-                    at: radar.at,
-                    ticks_left: radar.ticks_left,
-                    found: radar.found,
-                })
-                .collect();
-            radars.sort_by_key(|radar| radar.ticks_left);
-            let told = EventVisibility::OneTeam(team);
-            events.push(Event::Fact {
-                kind: EventKind::Scan {
+            if slot == scans.len() {
+                scans.push(ScanView {
                     team,
                     charges: held.charges,
-                    next_charge_in: held.next_in(self.clock()),
-                    radars,
-                },
-                visible_to: told,
-                gold_hidden_from: None,
-                source_told_to: told,
-            });
+                    next_charge_in: held.next_in(clock).map(Ticks::new),
+                    radars: Vec::new(),
+                });
+            }
+            let view = &mut scans[slot];
+            view.team = team;
+            view.charges = held.charges;
+            view.next_charge_in = held.next_in(clock).map(Ticks::new);
+            view.radars.clear();
+            if let Some(side) = &self.scans.0[index] {
+                view.radars
+                    .extend(side.radars.iter().flatten().map(|radar| RadarView {
+                        at: radar.at,
+                        ticks_left: Ticks::new(radar.ticks_left),
+                        found: radar.found,
+                    }));
+                view.radars.sort_by_key(|radar| radar.ticks_left);
+            }
         }
+        scans.truncate(teams.len());
     }
 }

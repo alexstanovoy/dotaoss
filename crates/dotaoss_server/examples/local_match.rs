@@ -120,7 +120,8 @@ fn main() {
             let order = IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(middle),
             });
-            let due = (view.tick <= 1 || view.tick % 600 == 1) && session.own_hero().is_some();
+            let due = (view.tick.index() <= 1 || view.tick.index() % 600 == 1)
+                && session.own_hero().is_some();
             let sent = due.then(|| {
                 let mut seat = session.seated().expect("a snapshot was seen");
                 let seen = seat.latest();

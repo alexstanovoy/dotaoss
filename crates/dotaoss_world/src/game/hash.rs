@@ -7,8 +7,9 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EffectId, EntityId,
-    HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId,
-    ObjectiveSet, Order, ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
+    GameSpan, GameTick, HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec,
+    NeutralId, ObjectiveSet, Order, ProjectileModel, RejectReason, RulePreset, SlotId, Talents,
+    Target, Tick, Ticks,
 };
 use dotaoss_proto::{PlantedTreeView, RuneSet, TreeKind};
 
@@ -17,7 +18,86 @@ use crate::engine::{Fnv, StateHash, state_hash};
 state_hash!(AbilityId(0));
 state_hash!(ItemId(0));
 state_hash!(SlotId(0));
-state_hash!(EntityId { idx, generation });
+impl StateHash for EntityId {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.index().state_hash(fnv);
+        self.generation().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for EntityId {
+    fn low() -> Self {
+        Self::new(crate::engine::Specimen::low(), crate::engine::Specimen::low())
+    }
+    fn high() -> Self {
+        Self::new(crate::engine::Specimen::high(), crate::engine::Specimen::high())
+    }
+}
+
+impl StateHash for Tick {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.index().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for Tick {
+    fn low() -> Self {
+        Self::new(crate::engine::Specimen::low())
+    }
+    fn high() -> Self {
+        Self::new(crate::engine::Specimen::high())
+    }
+}
+
+impl StateHash for Ticks {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.count().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for Ticks {
+    fn low() -> Self {
+        Self::new(crate::engine::Specimen::low())
+    }
+    fn high() -> Self {
+        Self::new(crate::engine::Specimen::high())
+    }
+}
+
+impl StateHash for GameTick {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.since_horn().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for GameTick {
+    fn low() -> Self {
+        Self::from_since_horn(crate::engine::Specimen::low())
+    }
+    fn high() -> Self {
+        Self::from_since_horn(crate::engine::Specimen::high())
+    }
+}
+
+impl StateHash for GameSpan {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.millis().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for GameSpan {
+    fn low() -> Self {
+        Self::from_millis(crate::engine::Specimen::low())
+    }
+    fn high() -> Self {
+        Self::from_millis(crate::engine::Specimen::high())
+    }
+}
 state_hash!(HeroId(0));
 state_hash!(AbilitySlot(0));
 state_hash!(ItemSlot(0));
@@ -134,10 +214,9 @@ impl StateHash for Target {
                 fnv.u8(1);
                 pos.state_hash(fnv);
             }
-            Target::Unit(EntityId { idx, generation }) => {
+            Target::Unit(id) => {
                 fnv.u8(2);
-                idx.state_hash(fnv);
-                generation.state_hash(fnv);
+                id.state_hash(fnv);
             }
             Target::Vector { start, end } => {
                 fnv.u8(0x77);

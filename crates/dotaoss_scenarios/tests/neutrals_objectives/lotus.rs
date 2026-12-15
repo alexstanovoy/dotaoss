@@ -191,7 +191,7 @@ fn both_sides_are_told_what_both_pools_hold_wherever_their_heroes_are() {
         assert_eq!(raw.pools.len(), 2);
         assert!(raw.pools.iter().all(|p| p.lotuses == 1
             && p.tier == LotusTier::Healing
-            && p.next_in.is_some_and(|t| t > 0)
+            && p.next_in.is_some_and(|t| !t.is_zero())
             && raw.units.iter().any(|u| u.id == p.id)));
     }
 }

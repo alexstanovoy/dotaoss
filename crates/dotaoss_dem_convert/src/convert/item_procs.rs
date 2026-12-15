@@ -141,9 +141,9 @@ impl SphereState {
             .flatten()
             .filter(|item| item.id == ItemId::LINKENS_SPHERE)
         {
-            if item.cooldown_left > 0 {
+            if !item.cooldown_left.is_zero() {
                 state.cooling += 1;
-            } else if item.mute_left == 0 {
+            } else if item.mute_left.is_zero() {
                 state.ready += 1;
             }
         }
@@ -307,9 +307,10 @@ impl ItemProcs {
         events: &mut Vec<EventKind>,
     ) {
         let spheres = &mut self.spheres;
+        let tick = view.tick.index();
         self.blocks.retain_mut(|cue| {
-            let observed_at = *cue.observed_at.get_or_insert(view.tick);
-            if view.tick.saturating_sub(observed_at) > BROADCAST_TICKS {
+            let observed_at = *cue.observed_at.get_or_insert(tick);
+            if tick.saturating_sub(observed_at) > BROADCAST_TICKS {
                 return false;
             }
             let Some(carrier) = resolve(cue.carrier) else {
@@ -377,7 +378,8 @@ impl ItemProcs {
         attack_events: &[usize],
         events: &mut Vec<EventKind>,
     ) {
-        let recent = |tick| view.tick.saturating_sub(tick) <= BROADCAST_TICKS;
+        let view_tick = view.tick.index();
+        let recent = |tick| view_tick.saturating_sub(tick) <= BROADCAST_TICKS;
         self.critical_hits.retain(|hit| recent(hit.tick));
         for &event in attack_events {
             let EventKind::Damaged {
@@ -396,14 +398,14 @@ impl ItemProcs {
                     carrier,
                     target,
                     item,
-                    tick: view.tick,
+                    tick: view_tick,
                     event,
                     marked_critical: critical,
                 });
             }
         }
         self.critical_cues.retain_mut(|cue| {
-            if !recent(*cue.observed_at.get_or_insert(view.tick)) {
+            if !recent(*cue.observed_at.get_or_insert(view_tick)) {
                 return false;
             }
             let Some(target) = cue.target.and_then(&resolve) else {
@@ -423,7 +425,7 @@ impl ItemProcs {
             };
             if hits.next().is_none() {
                 let hit = self.critical_hits.remove(index);
-                if hit.tick == view.tick
+                if hit.tick == view_tick
                     && let EventKind::Damaged { critical, .. } = &mut events[hit.event]
                 {
                     *critical = true;
@@ -482,7 +484,7 @@ fn carried_critical_item(unit: &UnitView) -> Option<ItemId> {
         .iter()
         .take(rules::INVENTORY_SLOTS)
         .flatten()
-        .filter(|item| item.mute_left == 0)
+        .filter(|item| item.mute_left.is_zero())
         .map(|item| item.id)
         .filter(|&id| {
             item_def(id).is_some_and(|def| {

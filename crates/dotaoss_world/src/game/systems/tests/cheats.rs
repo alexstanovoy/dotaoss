@@ -50,7 +50,7 @@ fn an_unbounded_cheat_is_turned_away_even_when_it_skips_the_gate() {
         let apply = Cheat::ApplyModifier {
             target,
             spec,
-            ticks,
+            ticks: dotaoss_proto::Ticks::new(ticks),
         };
         world.cheat(SlotId(0), Some(hero), apply, &mut Vec::new());
         assert!(!world.applied.contains(hero), "{case}");
@@ -138,7 +138,7 @@ fn control_kind_break_mute_hex_and_ethereal_apply_status_and_rules() {
             Cheat::Control {
                 target: Target::None,
                 control,
-                ticks: 30,
+                ticks: dotaoss_proto::Ticks::new(30),
             },
         );
         let view = w.view(dotaoss_proto::Team::Radiant);
@@ -276,7 +276,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Silence,
-            ticks: 90,
+            ticks: dotaoss_proto::Ticks::new(90),
         },
     );
     cheat(
@@ -284,7 +284,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Stun,
-            ticks: 90,
+            ticks: dotaoss_proto::Ticks::new(90),
         },
     );
     cheat(
@@ -317,7 +317,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Ethereal,
-            ticks: 90,
+            ticks: dotaoss_proto::Ticks::new(90),
         },
     );
     assert!(world.attack_immune(hero));

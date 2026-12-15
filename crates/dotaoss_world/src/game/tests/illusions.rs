@@ -68,7 +68,7 @@ fn hidden_dealer_non_hero_death_clears_credited_hero() {
     use crate::game::{Event, EventVisibility};
     use dotaoss_proto::EntityId;
 
-    let id = |idx| EntityId { idx, generation: 1 };
+    let id = |idx| EntityId::new(idx, 1);
     let events = [Event::Fact {
         kind: EventKind::Died {
             unit: id(10),

@@ -53,8 +53,16 @@ fn lobby_send(server: &mut Server, id: PlayerId, msg: ClientMsg) {
 }
 
 fn ready(server: &mut Server, id: PlayerId) {
-    lobby_send(server, id, ClientMsg::PickHero { hero: HERO });
-    lobby_send(server, id, ClientMsg::SetReady(true));
+    lobby_send(
+        server,
+        id,
+        ClientMsg::Draft(dotaoss_proto::DraftAction::PickHero(HERO)),
+    );
+    lobby_send(
+        server,
+        id,
+        ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)),
+    );
 }
 
 fn messages(bytes: &[u8]) -> Vec<ServerMsg> {
@@ -199,7 +207,8 @@ impl Match {
 fn ticks(msgs: Vec<ServerMsg>) -> Vec<u32> {
     msgs.into_iter()
         .filter_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => Some(view.tick),
+            ServerMsg::Tick(rec) => Some(rec.tick.index()),
+            ServerMsg::Spectate(rec) => Some(rec.tick.index()),
             _ => None,
         })
         .collect()
@@ -223,7 +232,7 @@ fn a_stalled_client_slows_neither_the_tick_nor_the_other_player() {
                     ClientMsg::Order {
                         seq: 1,
                         unit: None,
-                        seen: Some(BEFORE),
+                        seen: Some(dotaoss_proto::Tick::new(BEFORE)),
                         queue: false,
                         order: Order::Buy {
                             item: dotaoss_proto::ItemId::HEALING_SALVE,
@@ -240,25 +249,33 @@ fn a_stalled_client_slows_neither_the_tick_nor_the_other_player() {
             assert_eq!(ticks(output(&game.server, slow)), [tick]);
         }
         for msg in output(&reference.server, reference_slow) {
-            if let ServerMsg::Events { tick, events } = msg
-                && tick > BEFORE
+            if let ServerMsg::Tick(rec) = msg
+                && rec.tick.index() > BEFORE
             {
-                expected.push(SkippedTick { tick, events });
+                expected.push(SkippedTick {
+                    tick: rec.tick,
+                    events: rec.events,
+                });
             }
         }
     }
     // The slow connection's first read after unblocking contains all the replaced ticks.
     let resumed = output(&game.server, slow);
-    let (view, skipped) = resumed
+    let rec = resumed
         .iter()
         .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => Some((view.tick, &view.skipped_ticks)),
+            ServerMsg::Tick(rec) => Some(rec),
             _ => None,
         })
         .unwrap();
+    let view = rec.tick.index();
+    let skipped = &rec.view.skipped_ticks;
     assert_eq!(view, BEFORE + HELD);
     assert_eq!(
-        skipped.iter().map(|entry| entry.tick).collect::<Vec<_>>(),
+        skipped
+            .iter()
+            .map(|entry| entry.tick.index())
+            .collect::<Vec<_>>(),
         (BEFORE + 1..view).collect::<Vec<_>>()
     );
     let last = expected.pop().unwrap();
@@ -267,9 +284,8 @@ fn a_stalled_client_slows_neither_the_tick_nor_the_other_player() {
         "the held ticks carry a shop event"
     );
     assert_eq!(*skipped, expected);
-    assert!(resumed.into_iter().any(|msg| matches!(
-        msg, ServerMsg::Events { tick, events } if tick == last.tick && events == last.events
-    )));
+    assert_eq!(rec.tick, last.tick);
+    assert_eq!(rec.events, last.events);
     game.step();
     assert_eq!(ticks(output(&game.server, slow)), [view + 1]);
 }
@@ -359,12 +375,12 @@ impl Bot {
                         continue;
                     }
                 }
-                if let ServerMsg::Snapshot { view } = &msg {
-                    self.skipped += view.skipped_ticks.len();
+                if let ServerMsg::Tick(rec) = &msg {
+                    self.skipped += rec.view.skipped_ticks.len();
                 }
                 let seat = self.seat.as_mut().unwrap();
                 let reply = match seat.ingest(msg, &mut ()).expect("a sound stream") {
-                    Ingested::TickComplete { .. } if playing => {
+                    Ingested::Tick { .. } if playing => {
                         let session = seat.session_mut().unwrap();
                         if session.own_hero().is_none() {
                             continue;
@@ -574,7 +590,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
         for msg in messages(&bytes) {
             started |= matches!(
                 seat.ingest(msg, &mut ()).unwrap(),
-                Ingested::TickComplete { tick: 1 }
+                Ingested::Tick { tick, .. } if tick.index() == 1
             );
         }
         if started {
@@ -637,8 +653,8 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
         game.step();
         let mut completed = None;
         for msg in output(&game.server, replacement) {
-            if let Ingested::TickComplete { tick } = seat.ingest(msg, &mut ()).unwrap() {
-                completed = Some(tick);
+            if let Ingested::Tick { tick, .. } = seat.ingest(msg, &mut ()).unwrap() {
+                completed = Some(tick.index());
             }
         }
         assert_eq!(completed, Some(tick));
@@ -657,7 +673,12 @@ fn lockstep_never_waits_for_the_disconnected_seat_or_a_stale_ack_on_return() {
         .iter()
         .find_map(seated_with_rejoin)
         .unwrap();
-    game.input(steady, ClientMsg::Ack { tick: 1 });
+    game.input(
+        steady,
+        ClientMsg::Ack {
+            tick: dotaoss_proto::Tick::new(1),
+        },
+    );
     assert!(!game.server.all_acked(1, &game.inbox.acks));
     game.event(NetEvent::Disconnected(lost));
     game.step();
@@ -672,15 +693,30 @@ fn lockstep_never_waits_for_the_disconnected_seat_or_a_stale_ack_on_return() {
             .slot,
         old.slot
     );
-    game.input(steady, ClientMsg::Ack { tick: 2 });
+    game.input(
+        steady,
+        ClientMsg::Ack {
+            tick: dotaoss_proto::Tick::new(2),
+        },
+    );
     game.step();
     assert_eq!(ticks(output(&game.server, returned)), [3]);
     assert!(
         !game.server.all_acked(3, &game.inbox.acks),
         "the next tick does need the new connection's ack"
     );
-    game.input(steady, ClientMsg::Ack { tick: 3 });
-    game.input(returned, ClientMsg::Ack { tick: 3 });
+    game.input(
+        steady,
+        ClientMsg::Ack {
+            tick: dotaoss_proto::Tick::new(3),
+        },
+    );
+    game.input(
+        returned,
+        ClientMsg::Ack {
+            tick: dotaoss_proto::Tick::new(3),
+        },
+    );
     game.step();
 }
 
@@ -751,7 +787,7 @@ mod launcher {
         ));
         assert!(output(&server, first).into_iter().all(|msg| !matches!(
             msg,
-            ServerMsg::MatchStart { .. } | ServerMsg::Snapshot { .. }
+            ServerMsg::MatchStart { .. } | ServerMsg::Tick(_) | ServerMsg::Spectate(_)
         )));
     }
 

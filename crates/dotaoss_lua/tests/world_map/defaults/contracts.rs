@@ -170,10 +170,7 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
             .find(|unit| unit.team == Team::Dire && unit.kind == UnitKind::Hero)
             .expect("public enemy")
             .clone();
-        enemy.id = dotaoss_proto::EntityId {
-            idx: 90000,
-            generation: 0,
-        };
+        enemy.id = dotaoss_proto::EntityId::new(90000, 0);
         enemy.team = Team::Dire;
         support::redact_enemy_unit(&mut enemy);
         enemy.owner = if kind == UnitKind::Hero {
@@ -280,7 +277,7 @@ fn native_once_waits_without_respamming_then_recovers_a_rejected_or_dropped_atta
             hero.attack_damage = 1000;
             hero.attack_damage_min = 1000;
             hero.attack_damage_max = 1000;
-            hero.attack_point = point;
+            hero.attack_point = dotaoss_proto::GameSpan::from_millis(point);
             let creep = view
                 .units
                 .iter_mut()

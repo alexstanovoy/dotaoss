@@ -467,7 +467,10 @@ fn omnislash_refuses_blade_fury_and_tp_allows_ward_bkb_phase_and_queues_move() {
             target: Target::None,
         })
         .expect_rejected(RejectReason::Disabled);
-    assert_eq!(s.view(jugg).town_portal.as_ref().unwrap().cooldown_left, 0);
+    assert_eq!(
+        s.view(jugg).town_portal.as_ref().unwrap().cooldown_left,
+        dotaoss_proto::Ticks::ZERO
+    );
     s.hero(jugg)
         .cast_on(Ab::HEALING_WARD, arena_offset(0, 150))
         .until_cast()

@@ -8,7 +8,6 @@
 
 use dotaoss_proto::{
     HeroId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, decode_payload,
-    encode_frame_to_vec,
 };
 use dotaoss_world::{Match, MatchCommand, MatchConfig, OrderDelay, Side};
 use std::sync::{Mutex, OnceLock};
@@ -83,8 +82,8 @@ fn fresh(cfg: &MatchConfig, key: usize, delay: OrderDelay) -> Option<Match> {
 
 fn publish(game: &mut Match) {
     for side in [Side::Radiant, Side::Dire] {
-        let view = game.side(side).view.clone();
-        encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("a view encodes");
+        let record = game.side(side);
+        ServerMsg::encode_tick_without_orders_frame(record).expect("a tick encodes");
     }
 }
 
@@ -110,7 +109,9 @@ fuzz_target!(|data: &[u8]| {
         };
         for given in orders {
             seq = seq.wrapping_add(1);
-            let seen = Some(dotaoss_proto::Tick::new(tick.min(game.tick().index())));
+            let seen = Some(dotaoss_proto::Tick::new(
+                tick.index().min(game.tick().index()),
+            ));
             let _ = game.submit(
                 given.slot,
                 seq,
@@ -123,6 +124,7 @@ fuzz_target!(|data: &[u8]| {
             );
         }
         let ticks = tick
+            .index()
             .saturating_sub(game.tick().index())
             .clamp(1, MAX_TICKS_PER_RECORD);
         for _ in 0..ticks {

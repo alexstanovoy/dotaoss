@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use dotaoss_proto::{
-    Cheat, ClientMsg, EntityId, Fixed, HeroId, ItemSlot, Order, ReplayRecord, Role, SeatKey,
-    SlotId, SlotOrder, Target, Vec2, encode_frame_to_vec,
+    Cheat, ClientMsg, DraftAction, EntityId, Fixed, HeroId, ItemSlot, Order, ReplayRecord, Role,
+    SeatKey, SlotId, SlotOrder, Target, Tick, Ticks, Vec2, encode_frame_to_vec,
 };
 
 /// One piece: the connection, then the message's payload.
@@ -25,7 +25,7 @@ fn order(seq: u32, order: Order) -> ClientMsg {
         seq,
         unit: None,
         order,
-        seen: Some(seq),
+        seen: Some(Tick::new(seq)),
         // Every other order queued, so the corpus reaches the queues.
         queue: seq % 2 == 0,
     }
@@ -52,20 +52,13 @@ fn main() {
         ),
         (
             0,
-            ClientMsg::PickHero {
-                hero: HeroId::SHADOW_FIEND,
-            },
+            ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
         ),
-        (
-            1,
-            ClientMsg::PickHero {
-                hero: HeroId::PUDGE,
-            },
-        ),
+        (1, ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE))),
         // Hold the remaining input until the host starts the match, so
         // even an immediately drained seed reaches the order path.
-        (0x08, ClientMsg::SetReady(true)),
-        (0x09, ClientMsg::SetReady(true)),
+        (0x08, ClientMsg::Draft(DraftAction::SetReady(true))),
+        (0x09, ClientMsg::Draft(DraftAction::SetReady(true))),
         (
             2,
             ClientMsg::ViewAs {
@@ -140,16 +133,13 @@ fn main() {
                 },
             ),
         ),
-        (0, ClientMsg::Ack { tick: 3 }),
+        (0, ClientMsg::Ack { tick: Tick::new(3) }),
         (
             1,
             order(
                 2,
                 Order::Attack {
-                    target: Target::Unit(EntityId {
-                        idx: 1,
-                        generation: 1,
-                    }),
+                    target: Target::Unit(EntityId::new(1, 1)),
                 },
             ),
         ),
@@ -165,7 +155,7 @@ fn main() {
     std::fs::write(dir.join("seed-truncated"), &input[..input.len() / 2]).expect("seed");
     let lobby: Vec<u8> = script
         .iter()
-        .take_while(|(_, msg)| !matches!(msg, ClientMsg::SetReady(_)))
+        .take_while(|(_, msg)| !matches!(msg, ClientMsg::Draft(DraftAction::SetReady(_))))
         .flat_map(|(conn, msg)| piece(*conn, msg))
         .collect();
     std::fs::write(dir.join("seed-lobby"), lobby).expect("seed");
@@ -182,8 +172,11 @@ fn neutral_order_seeds() {
         queue: false,
     };
     let frame = |tick, orders: Vec<SlotOrder>| {
-        let body =
-            &encode_frame_to_vec(&ReplayRecord::Orders { tick, orders }).expect("encodes")[4..];
+        let body = &encode_frame_to_vec(&ReplayRecord::Orders {
+            tick: Tick::new(tick),
+            orders,
+        })
+        .expect("encodes")[4..];
         let mut out = u16::try_from(body.len())
             .expect("small")
             .to_le_bytes()
@@ -219,10 +212,7 @@ fn neutral_order_seeds() {
                 }),
                 slot_order(Order::Use {
                     slot: ItemSlot::NEUTRAL,
-                    target: Target::Unit(EntityId {
-                        idx: 0,
-                        generation: 1,
-                    }),
+                    target: Target::Unit(EntityId::new(0, 1)),
                 }),
                 slot_order(Order::Use {
                     slot: ItemSlot(200),
@@ -327,7 +317,7 @@ fn session_ingest_seeds() {
     use dotaoss_world::{MatchConfig, OrderDelay};
 
     let mut rules = rules_for(DEMO_ID, RulePreset::HeroDemo);
-    rules.pregame_ticks = 0;
+    rules.pregame_ticks = Ticks::ZERO;
     let cfg = MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),

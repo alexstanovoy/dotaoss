@@ -553,7 +553,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
             unit: None,
             order: Order::Cheat { cheat },
             queue: false,
-            seen: local.tick(),
+            seen: dotaoss_proto::Tick::new(local.tick()),
         })
         .collect();
     let stream = local.step(&[&orders, &[]]).expect("setup");
@@ -572,7 +572,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
                 enchantment: 0,
             },
             queue: false,
-            seen: local.tick(),
+            seen: dotaoss_proto::Tick::new(local.tick()),
         };
         let stream = local.step(&[&[craft], &[]]).expect("craft");
         assert!(
@@ -816,23 +816,11 @@ fn session_from(local: &mut LocalMatch, info: &dotaoss_proto::MatchInfo) -> Clie
         SessionOptions::default(),
     )
     .expect("seat");
-    let mut stream = local.restate().remove(0);
-    let facts = local
-        .world()
-        .neutral_crafting_catchup_events(Some(Team::Radiant));
-    for message in &mut stream {
-        if let ServerMsg::Events { events, .. } = message {
-            events.extend(facts.iter().cloned());
-        }
-    }
+    let stream = local.restate().remove(0);
     for message in stream {
-        let snapshot = matches!(message, ServerMsg::Snapshot { .. });
         session
             .ingest(message, &mut ())
             .expect("projected seat stream");
-        if snapshot {
-            assert!(SeatCandidateTable::from_session(&session).is_none());
-        }
     }
     session
 }
@@ -853,7 +841,7 @@ fn assert_projection(session: &ClientSession, table: &SeatCandidateTable<'_>, st
     match state {
         State::Dead => {
             assert!(!table.controlled_bodies()[0].alive);
-            assert!(session.own_player().unwrap().respawn_left > 0);
+            assert!(!session.own_player().unwrap().respawn_left.is_zero());
         }
         State::LowMadstone => assert!(
             table
@@ -1050,7 +1038,7 @@ fn parity_match_on(hero: HeroId, catalogue: dotaoss_core::Catalogue) -> Parity {
             unit: None,
             order: Order::Cheat { cheat },
             queue: false,
-            seen: local.tick(),
+            seen: dotaoss_proto::Tick::new(local.tick()),
         })
         .collect();
     local.step(&[&orders, &[], &[]]).expect("setup");
@@ -1289,7 +1277,7 @@ fn seat_order(local: &LocalMatch, seq: u32, order: Order) -> OutgoingOrder {
         unit: None,
         order,
         queue: false,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
     }
 }
 
@@ -1457,32 +1445,12 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     // Step 1 tick so initial units and sight settle.
     let _ = m.step();
 
-    // NeutralCrafting events are emitted on change (not restated every tick); track the latest
-    // per-seat view across ticks while also asserting direct extraction on change ticks.
-    let mut tracked_crafting: [Option<dotaoss_proto::NeutralCraftingView>; 4] =
-        [None, None, None, None];
-    let fold_crafting =
-        |events: &[dotaoss_proto::EventKind],
-         tracked: &mut [Option<dotaoss_proto::NeutralCraftingView>; 4]| {
-            for event in events {
-                if let dotaoss_proto::EventKind::NeutralCrafting(nc) = event
-                    && let Some(slot) = tracked.get_mut(usize::from(nc.slot.0))
-                {
-                    *slot = Some((**nc).clone());
-                }
-            }
-        };
-    fold_crafting(&m.record().events, &mut tracked_crafting);
-
-    let assert_spectator_phase = |m: &mut Match,
-                                  tracked: &[Option<dotaoss_proto::NeutralCraftingView>; 4],
-                                  label: &str| {
+    let assert_spectator_phase = |m: &mut Match, label: &str| {
         let mut checked = 0usize;
         let mut legal = 0usize;
         let mut illegal = 0usize;
         let mut unknown_purchase_history = 0usize;
         let mut unknown_dynamic_ground = 0usize;
-        let mut unknown_delegated_crafting = 0usize;
         let record = m.record().clone();
         let world = m.test_world();
         let rad_courier = world.seats[0].courier.map(wire_id);
@@ -1497,13 +1465,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             if player.abandoned {
                 continue;
             }
-            let base_facts =
+            let facts =
                 Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
-            let facts = if base_facts.neutral_crafting().is_some() {
-                base_facts
-            } else {
-                base_facts.with_neutral(true, tracked[usize::from(seat.0)].as_ref())
-            };
             assert!(!facts.cheats());
             assert_eq!(facts.neutral_items(), Some(true));
             let hero_id = player.unit;
@@ -1831,13 +1794,6 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                         unknown_dynamic_ground += 1;
                         continue;
                     }
-                    Verdict::Unknown(UnknownReason::HiddenState)
-                        if matches!(order, Order::CraftNeutral { .. })
-                            && unit.is_some_and(|named| player.unit != Some(named)) =>
-                    {
-                        unknown_delegated_crafting += 1;
-                        continue;
-                    }
                     Verdict::Unknown(_) => {
                         panic!(
                             "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue}: SpectatorRecord returned {verdict:?} (server={expected:?})"
@@ -1937,22 +1893,14 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             checked > 500 && legal > 0 && illegal > 0,
             "phase={label}: expected non-trivial coverage (checked={checked}, legal={legal}, illegal={illegal})"
         );
-        (
-            unknown_purchase_history,
-            unknown_dynamic_ground,
-            unknown_delegated_crafting,
-        )
+        (unknown_purchase_history, unknown_dynamic_ground)
     };
 
     // Phase 1: pregame (Scan 0 charges untouched, neutral items before tier 1 -> NotReady,
     // cheats = false, starting gold 600, shop at fountain). Each of the 4 heroes starts with a
     // free TP scroll whose `Sell` checks `free_charges` (PurchaseHistory).
-    let (ph1, dg1, dc1) = assert_spectator_phase(&mut m, &tracked_crafting, "pregame");
-    assert_eq!(
-        (ph1, dc1),
-        (4, 0),
-        "expected 4 pregame starting-TP PurchaseHistory checks and 0 delegated crafts"
-    );
+    let (ph1, dg1) = assert_spectator_phase(&mut m, "pregame");
+    assert_eq!(ph1, 4, "expected 4 pregame starting-TP PurchaseHistory checks");
     assert!(
         dg1 <= 16,
         "unexpected DynamicGround count in pregame: {dg1}"
@@ -2012,16 +1960,18 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     world.settle();
     m.invalidate_projections();
     let _ = m.step();
-    fold_crafting(&m.record().events, &mut tracked_crafting);
 
-    // On the tick where Madstone + tier-1 unlock occurred, `from_spectator` extracts
-    // `EventKind::NeutralCrafting` directly without needing `.with_neutral(...)`.
+    // Neutral offer state lives directly on `PlayerView::neutral_offer` on every tick.
     let rec_offer = m.record().clone();
     let lina_offer =
         Facts::from_spectator(&rec_offer, SlotId(0), &geometry).expect("lina offer facts");
     assert!(
-        lina_offer.neutral_crafting().is_some(),
-        "from_spectator must derive NeutralCraftingView directly on a change tick"
+        lina_offer
+            .view()
+            .player(SlotId(0))
+            .and_then(|player| player.neutral_offer.as_ref())
+            .is_some(),
+        "from_spectator must carry PlayerView::neutral_offer directly"
     );
     assert_eq!(
         admit(
@@ -2036,7 +1986,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         Verdict::Legal
     );
 
-    // Spend Radiant's Scan charges so `EventKind::Scan` carries `active_radars == 2` and `charges == 0`.
+    // Spend Radiant's Scan charges so `WorldView::scans` carries 2 active radars and 0 charges.
     for seq in 1..=2u32 {
         m.submit(
             SlotId(0),
@@ -2052,15 +2002,20 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         )
         .expect("submit scan");
         let _ = m.step();
-        fold_crafting(&m.record().events, &mut tracked_crafting);
     }
 
     let rec_mid = m.record().clone();
     let lina_mid = Facts::from_spectator(&rec_mid, SlotId(0), &geometry).expect("lina mid facts");
-    let lina_scan = lina_mid.scan_state().expect("event-derived scan state");
+    let lina_scan = lina_mid
+        .view()
+        .scans
+        .iter()
+        .find(|scan| scan.team == Team::Radiant)
+        .expect("view-embedded scan state");
     assert_eq!(
-        lina_scan.active_radars, 2,
-        "from_spectator must derive active_radars > 0 from EventKind::Scan"
+        lina_scan.radars.len(),
+        2,
+        "from_spectator must expose active radars directly in WorldView::scans"
     );
     assert_eq!(
         admit(
@@ -2074,14 +2029,10 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         Verdict::Illegal(dotaoss_proto::RejectReason::NoScanCharge)
     );
 
-    let (ph2, dg2, dc2) = assert_spectator_phase(
-        &mut m,
-        &tracked_crafting,
-        "midgame_scan_spent_and_neutral_offer",
-    );
+    let (ph2, dg2) = assert_spectator_phase(&mut m, "midgame_scan_spent_and_neutral_offer");
     assert!(
-        dg2 > 0 && dc2 > 0,
-        "midgame phase must exercise DynamicGround ({dg2}) and delegated ally CraftNeutral ({dc2}); PurchaseHistory={ph2}"
+        dg2 > 0,
+        "midgame phase must exercise DynamicGround ({dg2}); PurchaseHistory={ph2}"
     );
 
     // Verify hostile spell on visible Dire hero yields HostilitySight (shows vs can_see),
@@ -2129,22 +2080,21 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     world.settle();
     m.invalidate_projections();
     let _ = m.step();
-    fold_crafting(&m.record().events, &mut tracked_crafting);
-    let _ = assert_spectator_phase(&mut m, &tracked_crafting, "dead_hero");
+    let _ = assert_spectator_phase(&mut m, "dead_hero");
 }
 
 #[test]
 fn candidate_table_observes_pending_orders_from_session() {
     use dotaoss_client::IssuedOrder;
     use dotaoss_core::admission::UnknownReason;
-    use dotaoss_proto::{PlayerId, Tick};
+    use dotaoss_proto::PlayerId;
 
     let mut local = scenario_with_cheats(HeroId::SHADOW_FIEND, State::Baseline, SEEDS[0], false);
     local.world_mut().glyphs[0].charges = 1;
     local.world_mut().glyphs[0].usable_at = 0;
     let mut session = session_of(&mut local);
     assert!(session.bind_connection(PlayerId(7)));
-    let seen = Tick::new(session.current().expect("current view").tick);
+    let seen = session.current().expect("current view").tick;
     session
         .seated()
         .expect("seated")

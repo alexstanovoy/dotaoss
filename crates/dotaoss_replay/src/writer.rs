@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, Tick, TickRate,
-    WorldView, encode_frame, encode_preamble,
+    EventKind, LEN_PREFIX, MAX_PAYLOAD_LEN, REPLAY_PREAMBLE_MAGIC, ReplayRecord, ServerMsg, Tick,
+    TickRate, WorldView, encode_frame, encode_preamble,
 };
 use zstd::stream::write::Encoder;
 
@@ -497,26 +497,36 @@ impl ReplayWriter {
             if !recorded || !self.emit_keyframes {
                 return;
             }
-            if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
+            if let ReplayRecord::Msg(ServerMsg::Spectate(rec)) = record {
                 self.join.observe_snapshot(self.frame_buf.clone());
-                self.schedule_keyframe(view.tick());
+                self.schedule_keyframe(rec.tick);
+            } else if let ReplayRecord::Msg(ServerMsg::Tick(rec)) = record {
+                self.join.observe_snapshot(self.frame_buf.clone());
+                self.schedule_keyframe(rec.tick);
             } else {
                 self.join.observe(record, &self.frame_buf);
             }
         }
     }
 
-    /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
-    /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
-    pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
+    /// Appends an atomic spectate record: the frame it was encoded to, written without encoding it
+    /// again (the bytes [`ReplayWriter::record`] would write for it), and the view and events the
+    /// metadata recorder reads.
+    pub fn record_spectate(
+        &mut self,
+        tick: Tick,
+        view: &WorldView,
+        events: &[EventKind],
+        frame: &[u8],
+    ) {
         if self.emit_keyframes {
-            self.keyframe_before(view.tick());
+            self.keyframe_before(tick);
         }
         let step = self.record_msg_frame(frame);
         if !matches!(step, WriteStep::Rejected)
             && let Some(meta) = self.meta.as_mut()
         {
-            meta.recorder.view(view);
+            meta.recorder.spectate(tick, view, events);
         }
         if let WriteStep::Written(written) = step {
             let recorded = written.is_ok();
@@ -526,7 +536,7 @@ impl ReplayWriter {
                 && let Some((head, payload)) = msg_record_frame(frame)
             {
                 self.join.observe_snapshot([&head[..], payload].concat());
-                self.schedule_keyframe(view.tick());
+                self.schedule_keyframe(tick);
             }
         }
     }
@@ -548,12 +558,12 @@ impl ReplayWriter {
     fn keyframe_before(&mut self, next_tick: Tick) {
         if let Some(tick) = self.keyframe_due.filter(|tick| next_tick > *tick) {
             self.keyframe_due = None;
-            self.start_keyframe(tick.index());
+            self.start_keyframe(tick);
         }
     }
 
     /// Starts a new Zstandard frame with a keyframe of `tick`, whose records are all written.
-    fn start_keyframe(&mut self, tick: u32) {
+    fn start_keyframe(&mut self, tick: Tick) {
         if self.out.is_none() {
             return;
         }
@@ -584,7 +594,7 @@ impl ReplayWriter {
         match self.write_parts(&parts) {
             Some(Ok(())) => {
                 if let Some(meta) = self.meta.as_mut() {
-                    meta.recorder.keyframe(tick, offset);
+                    meta.recorder.keyframe(tick.index(), offset);
                 }
                 self.after_write(Ok(()));
             }
@@ -1015,12 +1025,14 @@ mod tests {
                 ReplayWriter::open(Some(&drp), cap, Some(&meta), true).expect("file writer");
             let mut buffer = ReplayWriter::buffered(cap, true).expect("buffer writer");
             let match_start = ReplayRecord::Msg(ServerMsg::MatchStart { info: match_info() });
-            let snapshot = ReplayRecord::Msg(ServerMsg::Snapshot {
+            let snapshot = ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
+                tick: Tick::new(5400),
                 view: WorldView {
-                    tick: 5400,
+                    tick: Tick::new(5400),
                     ..Default::default()
                 },
-            });
+                events: Vec::new(),
+            }));
             for writer in [&mut file, &mut buffer] {
                 writer.record(&match_start);
                 writer.record(&snapshot);
@@ -1079,10 +1091,14 @@ mod tests {
         ));
         let mut writer = ReplayWriter::create(&path, Some(16 << 20)).expect("writer");
         let header_bytes = writer.unpacked;
-        let event = ReplayRecord::Msg(ServerMsg::Events {
-            tick: 1,
+        let event = ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
+            tick: Tick::new(1),
+            view: WorldView {
+                tick: Tick::new(1),
+                ..Default::default()
+            },
             events: Vec::new(),
-        });
+        }));
         let event_len = encode_frame_to_vec(&event).expect("encodes").len() as u64;
         // Room for the header and one event, not two.
         writer.max_unpacked_bytes = header_bytes + event_len;
@@ -1186,13 +1202,17 @@ mod tests {
     }
 
     #[test]
-    fn msg_record_frame_matches_fresh_encode_for_events() {
-        let msg = ServerMsg::Events {
-            tick: 300,
+    fn msg_record_frame_matches_fresh_encode_for_spectate() {
+        let msg = ServerMsg::Spectate(dotaoss_proto::FullRecord {
+            tick: Tick::new(300),
+            view: WorldView {
+                tick: Tick::new(300),
+                ..Default::default()
+            },
             events: vec![EventKind::TreeGrew {
                 at: dotaoss_proto::Vec2::from_ints(512, 768),
             }],
-        };
+        });
         let frame = encode_frame_to_vec(&msg).expect("a message encodes");
         let (head, payload) = msg_record_frame(&frame).expect("a record");
         let recorded = [&head[..], payload].concat();
@@ -1217,10 +1237,10 @@ mod tests {
         }));
         // A truncated frame fails `msg_record_frame` before touching the Zstd encoder.
         let view = WorldView {
-            tick: 1,
+            tick: Tick::new(1),
             ..Default::default()
         };
-        writer.record_snapshot(&view, &[0u8; 2]);
+        writer.record_spectate(Tick::new(1), &view, &[], &[0u8; 2]);
         assert!(writer.is_truncated());
         assert!(writer.out.is_none());
         let stats = writer.finish_with_stats();
@@ -1295,12 +1315,17 @@ mod tests {
             info: match_info(),
         }));
         for tick in [0, 30, 900, 930, 1800] {
-            with_kf.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
-                view: WorldView {
+            let tick = Tick::new(tick);
+            with_kf.record(&ReplayRecord::Msg(ServerMsg::Spectate(
+                dotaoss_proto::FullRecord {
                     tick,
-                    ..WorldView::default()
+                    view: WorldView {
+                        tick,
+                        ..WorldView::default()
+                    },
+                    events: Vec::new(),
                 },
-            }));
+            )));
         }
         let (stats, kf_buffers) = with_kf.finish_buffered();
         assert!(!stats.truncated);
@@ -1326,12 +1351,17 @@ mod tests {
             info: match_info(),
         }));
         for tick in [0, 30, 900, 930, 1800] {
-            writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
-                view: WorldView {
+            let tick = Tick::new(tick);
+            writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(
+                dotaoss_proto::FullRecord {
                     tick,
-                    ..WorldView::default()
+                    view: WorldView {
+                        tick,
+                        ..WorldView::default()
+                    },
+                    events: Vec::new(),
                 },
-            }));
+            )));
         }
         let (stats, buffers) = writer.finish_buffered();
         assert!(!stats.truncated);
@@ -1353,7 +1383,7 @@ mod tests {
         let ticks: Vec<u32> = records
             .iter()
             .filter_map(|rec| match rec {
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
+                ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(rec.tick.index()),
                 _ => None,
             })
             .collect();

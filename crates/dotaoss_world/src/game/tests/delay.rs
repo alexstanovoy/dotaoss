@@ -71,8 +71,8 @@ fn jittered_orders_never_overtake_and_wait_within_their_bounds() {
     for (_, views) in &ticked {
         for view in views {
             assert_eq!(view.slot, SlotId(0));
-            assert!((2..=5).contains(&view.ticks), "{view:?}");
-            told.push(view.ticks);
+            assert!((2..=5).contains(&view.ticks.count()), "{view:?}");
+            told.push(view.ticks.count());
         }
     }
     told.sort_unstable();
@@ -89,12 +89,12 @@ fn without_a_delay_every_order_takes_effect_on_the_next_tick() {
             views,
             &vec![OrderDelayView {
                 slot: SlotId(0),
-                ticks: 0,
+                ticks: dotaoss_proto::Ticks::ZERO,
                 settled: Some(dotaoss_proto::OrderSettlement {
                     connection: None,
                     sequence: seq as u32,
-                    seen: Some(seq as u32),
-                    tick: seq as u32 + 1
+                    seen: Some(dotaoss_proto::Tick::new(seq as u32)),
+                    tick: dotaoss_proto::Tick::new(seq as u32 + 1),
                 }),
             }]
         );
@@ -168,7 +168,7 @@ fn cheats_given_on_one_tick_all_take_effect() {
     let gold = world.seats[0].gold;
     let (commands, _) = line.advance(&mut world, &mut refused);
     assert_eq!(commands.len(), 4, "every one goes through");
-    assert!(world.clock_shift.game > 0, "the game began");
+    assert!(!world.clock_shift.game.is_zero(), "the game began");
     assert!(world.creeps_halted);
     assert_eq!(world.seats[0].gold, gold + 100);
 }
@@ -242,11 +242,18 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         SessionOptions::default(),
     )
     .expect("own seat");
+    let opening_view = world.view(Team::Radiant);
     client
-        .ingest_snapshot(world.view(Team::Radiant), &mut ())
-        .expect("opening snapshot");
-    client
-        .ingest_events(world.tick, &[], &mut ())
+        .ingest_tick(
+            dotaoss_proto::SideRecord::new(
+                opening_view.tick,
+                Team::Radiant,
+                opening_view,
+                Vec::new(),
+                Vec::new(),
+            ),
+            &mut (),
+        )
         .expect("opening tick");
 
     let issue = |client: &mut ClientSession, order: IssuedOrder| {
@@ -267,7 +274,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         line.give(
             &world,
             hero_order(out_move.seq, out_move.order),
-            Some(out_move.seen)
+            Some(out_move.seen.index())
         ),
         Ok(())
     );
@@ -282,7 +289,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         line.give(
             &world,
             hero_order(out_use.seq, out_use.order),
-            Some(out_use.seen)
+            Some(out_use.seen.index())
         ),
         Err(RejectReason::EmptySlot)
     );
@@ -307,7 +314,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         line.give(
             &world,
             hero_order(out_buy.seq, out_buy.order),
-            Some(out_buy.seen)
+            Some(out_buy.seen.index())
         ),
         Ok(())
     );
@@ -322,7 +329,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         line.give(
             &world,
             hero_order(out_cast.seq, out_cast.order),
-            Some(out_cast.seen)
+            Some(out_cast.seen.index())
         ),
         Ok(())
     );

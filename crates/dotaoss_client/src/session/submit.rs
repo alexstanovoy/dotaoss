@@ -79,7 +79,7 @@ impl ClientSession {
         if self.owner.is_none() {
             return Err(IssueError::NotSeated);
         }
-        let latest = Tick::new(self.tick().ok_or(IssueError::NoBaseline)?);
+        let latest = self.tick().ok_or(IssueError::NoBaseline)?;
         if self.own_player().is_none() {
             return Err(IssueError::NoBaseline);
         }
@@ -89,7 +89,7 @@ impl ClientSession {
         })
     }
 
-    pub(super) fn prepare(&self, order: IssuedOrder, seen: u32) -> Option<OutgoingOrder> {
+    pub(super) fn prepare(&self, order: IssuedOrder, seen: Tick) -> Option<OutgoingOrder> {
         Some(OutgoingOrder {
             seq: self.ledger.last_seq().unwrap_or(0).checked_add(1)?,
             unit: order.unit,
@@ -208,7 +208,7 @@ impl ReadySeat<'_> {
     ) -> Result<u32, SubmitError<E>> {
         let sent = self
             .session
-            .prepare(command, seen.index())
+            .prepare(command, seen)
             .ok_or(SubmitError::Issue(IssueError::SeqExhausted))?;
         enqueue(&sent).map_err(SubmitError::Enqueue)?;
         self.session

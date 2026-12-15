@@ -101,10 +101,7 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let base = s.view_of(pudge).as_view().clone();
 
     let mut remapped = base.clone();
-    let fresh = EntityId {
-        idx: 999,
-        generation: 7,
-    };
+    let fresh = EntityId::new(999, 7);
     for unit in &mut remapped.units {
         unit.id = fresh;
         unit.control_host = unit.control_host.map(|_| fresh);
@@ -125,8 +122,8 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
         team: Team::Radiant,
         center: ARENA_WEST,
         radius: 225,
-        remaining_ticks: 30,
-        formation_ticks: 0,
+        remaining_ticks: dotaoss_proto::Ticks::new(30),
+        formation_ticks: dotaoss_proto::Ticks::ZERO,
     });
     assert_ne!(without_handles(&base), without_handles(&with_zone));
 
@@ -145,16 +142,10 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let mut q1 = base.clone();
     let mut q2 = base.clone();
     q1.units[0].queue.push(Order::Attack {
-        target: Target::Unit(EntityId {
-            idx: 1,
-            generation: 1,
-        }),
+        target: Target::Unit(EntityId::new(1, 1)),
     });
     q2.units[0].queue.push(Order::Attack {
-        target: Target::Unit(EntityId {
-            idx: 42,
-            generation: 9,
-        }),
+        target: Target::Unit(EntityId::new(42, 9)),
     });
     assert_eq!(without_handles(&q1), without_handles(&q2));
     assert_ne!(without_handles(&base), without_handles(&q1));
@@ -848,7 +839,7 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
         s.view_of(sven)
             .glyphs
             .iter()
-            .any(|g| g.team == Team::Radiant && g.active_for > 0)
+            .any(|g| g.team == Team::Radiant && !g.active_for.is_zero())
     );
     s.hero(sven).scan(ARENA_EAST);
 

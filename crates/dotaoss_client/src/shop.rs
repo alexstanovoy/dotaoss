@@ -453,7 +453,7 @@ pub fn purchase_fits(
 /// A living hero can reach the stash from either base. A hero in normal respawn
 /// can reach it through the kept kit.
 pub fn stash_accessible(view: &WorldView, player: &PlayerView, statics: &MatchStatic) -> bool {
-    if player.respawn_left > 0 {
+    if !player.respawn_left.is_zero() {
         return player.kit.as_ref().is_some_and(|kit| !kit.reincarnating);
     }
     player

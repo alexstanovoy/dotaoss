@@ -845,7 +845,7 @@ fn rubick_curiosity_grants_permanent_stack_on_same_tick_kill() {
     s.advance(65.ms());
     let _ = s.hero(slardar).cast(Ab::GUARDIAN_SPRINT);
     s.wait_until(0.6.s(), "Fade Bolt kills Slardar", |s| {
-        s.player(slardar).respawn_left > 0
+        !s.player(slardar).respawn_left.is_zero()
     });
     s.advance(21.s());
     assert!(s.view(rubick).effect_stacks(Ef::CURIOSITY).unwrap_or(0) > stacks0);

@@ -33,7 +33,7 @@ fn visible_towers_report_their_engine_unit_names() {
 fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let position = sessions[0].map().creep_spawns[0][usize::from(dotaoss_core::rules::LANE_MID)];
-    for _ in 0..=sessions[0].statics().metadata().rules.pregame_ticks + 1 {
+    for _ in 0..=sessions[0].statics().metadata().rules.pregame_ticks.count() + 1 {
         let order = crate::support::issue(
             &mut sessions[0],
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {

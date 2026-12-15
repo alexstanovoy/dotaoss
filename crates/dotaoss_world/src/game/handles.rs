@@ -93,13 +93,14 @@ impl Handles {
             return;
         };
         let side = &mut self.sides[side_idx];
-        if view.tick.is_multiple_of(SWEEP_TICKS) {
-            side.sweep(view.tick, |entity| world.of_wire(entity).is_some());
+        let view_tick = view.tick.index();
+        if view_tick.is_multiple_of(SWEEP_TICKS) {
+            side.sweep(view_tick, |entity| world.of_wire(entity).is_some());
         }
         side.unmask(&self.disguised, |id| {
             world.of_wire(id).is_some_and(|e| world.shows(viewer, e))
         });
-        side.rename(view.tick, |visit| view.visit_ids(visit));
+        side.rename(view_tick, |visit| view.visit_ids(visit));
         view.canonicalize_after_rename();
     }
 

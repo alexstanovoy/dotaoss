@@ -2,8 +2,8 @@
 
 use dotaoss_proto::{
     AbilityId, AbilityView, EffectId, HeroUpgrades, ItemId, ItemSlot, ItemView,
-    NeutralEquipmentView, Order, PlayerView, RejectReason, SlotId, TalentView, Talents, UnitKind,
-    UnitView, WorldView,
+    NeutralEquipmentView, Order, PlayerView, RejectReason, SlotId, TalentView, Talents, Ticks,
+    UnitKind, UnitView, WorldView,
 };
 
 use crate::control::{Act, observed_control};
@@ -208,13 +208,12 @@ pub fn item_in_with_neutral<'a>(
 pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemView> {
     let def = item_def(eq.artifact)?;
     Some(ItemView {
-        alternate_action: None,
         id: eq.artifact,
         // When the equipped Gris-Gris is used its only charge removes the artifact.
         // The accumulated gold is a modifier counter, never an item charge.
         charges: (eq.artifact == ItemId::GRISGRIS).then_some(1),
         cooldown_left: eq.cooldown_left,
-        mute_left: 0,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: eq.mana_cost.unwrap_or(def.mana_cost),
         range: def.cast_range,
@@ -353,7 +352,7 @@ pub(super) fn active_items(unit: &UnitView) -> impl Iterator<Item = &ItemView> {
         .iter()
         .take(crate::rules::INVENTORY_SLOTS)
         .flatten()
-        .filter(|item| item.mute_left == 0)
+        .filter(|item| item.mute_left == Ticks::ZERO)
 }
 
 /// Whether `unit` carries an active Aghanim's Scepter in its inventory.
@@ -457,7 +456,7 @@ pub(super) fn ability_blocked_and_mana(
         CastConditions {
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level.unwrap_or(0),
-            cooldown: ability.cooldown_left,
+            cooldown: ability.cooldown_left.count(),
             held: control.held && !held_exempt,
             feared: (control.feared && !disable_exempt) || (control.taunted && !oo_in_duel),
             rooted: control.rooted || control.leashed,
@@ -523,7 +522,7 @@ pub(super) fn item_stages(
         Err(reason) => return (Verdict::Illegal(reason), Verdict::Legal, Verdict::Legal),
     };
     // The projected aim is the effective one: an upgrade can make a passive entry usable.
-    if let Err(reason) = crate::item_usability(item.aim, item.mute_left, illusion(unit)) {
+    if let Err(reason) = crate::item_usability(item.aim, item.mute_left.count(), illusion(unit)) {
         return (Verdict::Illegal(reason), Verdict::Legal, Verdict::Legal);
     }
     let needs_charge = def.charges > 0 || def.cast_charges > 0;
@@ -535,7 +534,7 @@ pub(super) fn item_stages(
         );
     }
     let pre = if let Err(reason) = crate::item_readiness(
-        item.cooldown_left > 0,
+        item.cooldown_left > Ticks::ZERO,
         gives,
         item.charges.is_some(),
         item.charges.unwrap_or(0),
@@ -611,7 +610,7 @@ pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
         return Verdict::Unknown(UnknownReason::HiddenState);
     };
     if let Some(reason) =
-        crate::ability_resource_refusal(ability.passive, level, ability.cooldown_left)
+        crate::ability_resource_refusal(ability.passive, level, ability.cooldown_left.count())
     {
         return Verdict::Illegal(reason);
     }
@@ -622,7 +621,7 @@ pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
 /// about caster control, inventory copies or the recipient's mana deficit.
 pub fn item_resources(item: &ItemView, slot: ItemSlot, mana: i32) -> Verdict {
     match item_in_usable_slot(item, slot)
-        .and_then(|_| crate::item_usability(item.aim, item.mute_left, false))
+        .and_then(|_| crate::item_usability(item.aim, item.mute_left.count(), false))
     {
         Ok(_) => item_resource_check(item, mana, false),
         Err(reason) => Verdict::Illegal(reason),
@@ -648,7 +647,7 @@ fn self_petrified_smash(unit: &UnitView, ability: &AbilityView) -> bool {
 
 fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {
     if let Err(reason) = crate::item_readiness(
-        item.cooldown_left > 0,
+        item.cooldown_left > Ticks::ZERO,
         gives,
         item.charges.is_some(),
         item.charges.unwrap_or(0),

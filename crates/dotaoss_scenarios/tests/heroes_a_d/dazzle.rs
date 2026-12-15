@@ -48,7 +48,11 @@ fn dazzle_l1_stats_and_innate_weave_match_742a_vpk_and_replay() {
             def.unit.attack_time,
             st.attack_time
         ),
-        (Some(1200), 1700, 1416)
+        (
+            Some(1200),
+            1700,
+            dotaoss_proto::GameSpan::from_millis(1416),
+        )
     );
     assert!(dotaoss_core::is_hero_innate(Ab::INNATE_WEAVE));
 

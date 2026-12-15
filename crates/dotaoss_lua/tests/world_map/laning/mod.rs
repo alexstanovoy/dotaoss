@@ -74,8 +74,8 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             })],
         );
         assert!(
-            sessions[seat].current().expect("view").game_tick()
-                < sessions[seat].statics().metadata().rules.pregame_ticks
+            sessions[seat].current().expect("view").game_tick().index()
+                < sessions[seat].statics().metadata().rules.pregame_ticks.count()
         );
         let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
         assert_eq!(
@@ -215,11 +215,11 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
     );
     let view = sessions[0].current().expect("view");
     assert!(
-        view.tick < sessions[0].statics().metadata().rules.pregame_ticks,
+        view.tick.index() < sessions[0].statics().metadata().rules.pregame_ticks.count(),
         "wall tick is still pregame-sized"
     );
     assert!(
-        view.game_tick() >= sessions[0].statics().metadata().rules.pregame_ticks,
+        view.game_tick().index() >= sessions[0].statics().metadata().rules.pregame_ticks.count(),
         "cheat advances the game clock"
     );
     let sent = orders(&mut team, &sessions[0]);

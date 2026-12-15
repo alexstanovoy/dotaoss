@@ -371,7 +371,7 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
         )
     }));
 
-    assert!(s.view(dire).item(ItemId::BLINK_DAGGER).cooldown_left > 0);
+    assert!(!s.view(dire).item(ItemId::BLINK_DAGGER).cooldown_left.is_zero());
     s.hero(dire)
         .learn(Ab::BERSERKERS_CALL, 1)
         .apply_modifier(
@@ -394,7 +394,13 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
             call.learnable,
             seen.cast
         ),
-        (0, 0, None, None, None)
+        (
+            dotaoss_proto::Ticks::ZERO,
+            dotaoss_proto::Ticks::ZERO,
+            None,
+            None,
+            None,
+        )
     );
 
     s.hero(dire).refresh();

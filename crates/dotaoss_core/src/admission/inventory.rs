@@ -1,7 +1,8 @@
 //! Inventory, stash, put, and take admission over snapshot views.
 
 use dotaoss_proto::{
-    EntityId, ItemId, ItemSlot, ItemView, Kit, RejectReason, SlotId, Target, UnitKind, UnitView,
+    EntityId, ItemId, ItemSlot, ItemView, Kit, RejectReason, SlotId, Target, Ticks, UnitKind,
+    UnitView,
 };
 
 use crate::control::{Act, observed_control};
@@ -33,7 +34,7 @@ impl Facts<'_> {
             self.player.stash.as_deref(),
             self.player.slot,
             shops,
-            self.player.respawn_left > 0,
+            self.player.respawn_left > Ticks::ZERO,
         )
         .with_dead_sellable_slots(self.player.kit.as_ref().map(|kit| kit.sellable_slots))
         .copying(copied)

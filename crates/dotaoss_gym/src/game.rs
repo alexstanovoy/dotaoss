@@ -47,7 +47,8 @@
 use core::marker::PhantomData;
 
 use dotaoss_proto::{
-    EntityId, Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, TickMode, WorldView,
+    EntityId, Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, Tick, TickMode,
+    WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
 use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
@@ -270,7 +271,7 @@ impl<A: Access> Game<A> {
         spec: &MatchSpec,
         opening: &mut [Vec<LocalMessage>],
     ) -> Result<(), GymError> {
-        let seen = self.local.tick();
+        let seen = Tick::new(self.local.tick());
         let mut given: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seats];
         for (index, setup) in spec.setup.iter().enumerate() {
             given[setup.seat].push(OutgoingOrder {
@@ -832,36 +833,28 @@ fn validate_tick(streams: &[&[LocalMessage]]) -> Result<Option<Team>, GymError> 
             })
             .count();
         let (tick, rest) = match &messages[answered..] {
-            [
-                LocalMessage::Snapshot(view),
-                observation,
-                LocalMessage::Events { tick, .. },
-                rest @ ..,
-            ] if view.tick == *tick
-                && matches!(observation.as_wire(), Some(ServerMsg::WorkshopCastability(workshop))
-                        if workshop.tick == *tick && Some(workshop.team) == view.viewer) =>
+            [observation, LocalMessage::Tick(record), rest @ ..]
+                if record.tick == record.view.tick
+                    && matches!(observation.as_wire(), Some(ServerMsg::WorkshopCastability(workshop))
+                        if workshop.tick == record.tick && Some(workshop.team) == record.view.viewer) =>
             {
-                (Some(*tick), rest)
+                (Some(record.tick), rest)
             }
-            [
-                LocalMessage::Snapshot(view),
-                LocalMessage::Events { tick, .. },
-                rest @ ..,
-            ] if view.tick == *tick => (Some(*tick), rest),
+            [LocalMessage::Tick(record), rest @ ..] if record.tick == record.view.tick => {
+                (Some(record.tick), rest)
+            }
             rest => (None, rest),
         };
         let winner = match (rest, rest.first().and_then(LocalMessage::as_wire)) {
             ([], _) if tick.is_some() => None,
             ([_], Some(ServerMsg::MatchOver { winner, stats })) => {
-                if tick.is_some_and(|tick| stats.duration != tick) {
+                if tick.is_some_and(|tick| stats.duration.count() != tick.index()) {
                     return Err(problem("MatchOver's duration is not the tick's"));
                 }
                 Some(*winner)
             }
             _ => {
-                return Err(problem(
-                    "not rejections, Snapshot, Events of one tick, MatchOver",
-                ));
+                return Err(problem("not rejections, Tick, MatchOver"));
             }
         };
         match ending {
@@ -887,10 +880,7 @@ mod tests {
                     .iter()
                     .cloned()
                     .map(|message| match message {
-                        ServerMsg::Snapshot { view } => {
-                            LocalMessage::Snapshot(std::sync::Arc::new(view))
-                        }
-                        ServerMsg::Events { tick, events } => LocalMessage::Events { tick, events },
+                        ServerMsg::Tick(record) => LocalMessage::Tick(std::sync::Arc::new(record)),
                         other => LocalMessage::wire(other),
                     })
                     .collect()
@@ -930,10 +920,10 @@ mod tests {
             .collect()
     }
 
-    fn snapshot(stream: &[LocalMessage]) -> &std::sync::Arc<WorldView> {
+    fn snapshot(stream: &[LocalMessage]) -> &std::sync::Arc<dotaoss_proto::SideRecord> {
         match stream.first() {
-            Some(LocalMessage::Snapshot(view)) => view,
-            _ => panic!("an idle seat's tick begins with its snapshot"),
+            Some(LocalMessage::Tick(record)) => record,
+            _ => panic!("an idle seat's tick begins with its Tick record"),
         }
     }
 
@@ -947,7 +937,7 @@ mod tests {
         let (mut owned, _) = Game::<Player>::new(&spec).expect("a game");
         let (mut shared, _) = Game::<Player>::new_shared(&spec).expect("a game");
         // Past the horn, so units come into the views that reused storage once held fewer of.
-        let until = spec.rules.pregame_ticks + 20 * 30;
+        let until = spec.rules.pregame_ticks.count() + 20 * 30;
         while owned.tick() < until {
             let told = owned.step_batches(&NONE).expect("a tick");
             let streams = shared.step_shared(&NONE, &[]).expect("a tick");
@@ -971,7 +961,7 @@ mod tests {
             } else {
                 (Team::Dire, 5)
             };
-            assert_eq!(snapshot(stream).viewer, Some(side));
+            assert_eq!(snapshot(stream).view.viewer, Some(side));
             assert!(std::sync::Arc::ptr_eq(
                 snapshot(stream),
                 snapshot(&streams[first])
@@ -992,7 +982,7 @@ mod tests {
         ))
         .expect("a game");
         let players = |streams: &[Vec<LocalMessage>]| {
-            [0, 5].map(|seat| snapshot(&streams[seat]).players.as_ptr())
+            [0, 5].map(|seat| snapshot(&streams[seat]).view.players.as_ptr())
         };
         let first = game.step_shared(&NONE, &[]).expect("a tick");
         let storage = players(&first);
@@ -1063,7 +1053,7 @@ mod tests {
                 11,
             );
             let (mut game, _) = Game::<Player>::new(&spec).expect("a game");
-            let lanes_meet = spec.rules.pregame_ticks + 30 * 30;
+            let lanes_meet = spec.rules.pregame_ticks.count() + 30 * 30;
             while game.tick() < lanes_meet {
                 step(&mut game, &NONE);
             }
@@ -1099,10 +1089,10 @@ mod tests {
         let view = tick
             .iter()
             .find_map(|message| match message {
-                ServerMsg::Snapshot { view } => Some(view),
+                ServerMsg::Tick(record) => Some(&record.view),
                 _ => None,
             })
-            .expect("a snapshot");
+            .expect("a tick record");
         assert!(!view.units.is_empty());
         let truth = game.truth();
         for unit in &view.units {
@@ -1112,10 +1102,7 @@ mod tests {
         let hero = truth.hero_of(0).expect("a hero");
         let name = truth.handle_of(0, hero).expect("the seat knows its hero");
         assert_eq!(truth.entity_named(0, name), Some(hero));
-        let nobody = dotaoss_proto::EntityId {
-            idx: u32::MAX,
-            generation: name.generation,
-        };
+        let nobody = dotaoss_proto::EntityId::new(u32::MAX, name.generation());
         assert_eq!(
             truth.entity_named(0, nobody),
             None,
@@ -1154,16 +1141,15 @@ mod tests {
             validate_wire_tick(&[&ended, &good]),
             refused("seats were told different endings")
         );
-        let contract = "not rejections, Snapshot, Events of one tick, MatchOver";
+        let contract = "not rejections, Tick, MatchOver";
         let mut reordered = ended.clone();
-        reordered.swap(1, 2);
+        reordered.swap(0, 1);
         assert_eq!(validate_wire_tick(&[&ended, &reordered]), refused(contract));
-        assert_eq!(validate_wire_tick(&[&good, &good[..1]]), refused(contract));
         let mut wrong_tick = good.clone();
-        let ServerMsg::Events { tick, .. } = &mut wrong_tick[1] else {
-            panic!("a tick includes its events");
+        let ServerMsg::Tick(record) = &mut wrong_tick[0] else {
+            panic!("a tick includes its record");
         };
-        *tick += 1;
+        record.tick = Tick::new(record.tick.index() + 1);
         assert_eq!(validate_wire_tick(&[&good, &wrong_tick]), refused(contract));
         let mut unexpected = good.clone();
         unexpected.insert(0, ServerMsg::Ping);
@@ -1173,7 +1159,7 @@ mod tests {
         late.push(ServerMsg::MatchOver {
             winner: Team::Dire,
             stats: MatchStats {
-                duration: game.tick() + 1,
+                duration: dotaoss_proto::Ticks::new(game.tick() + 1),
                 ..game.truth().stats()
             },
         });

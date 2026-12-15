@@ -98,7 +98,7 @@ fn observe_channel(
             && ch.ability == ab
         {
             started = true;
-            max_own = max_own.max(ch.elapsed);
+            max_own = max_own.max(ch.elapsed.count());
             if hides {
                 assert!(
                     foe_v.player(c_slot).unwrap().unit.is_none() && foe_bodies.is_empty(),
@@ -115,7 +115,7 @@ fn observe_channel(
             .map(|ch| ch.elapsed)
             .max()
         {
-            max_enemy = max_enemy.max(el);
+            max_enemy = max_enemy.max(el.count());
         }
     }
     assert!(
@@ -188,7 +188,7 @@ fn channels_outpost_teleport_and_fiends_gate_warp() {
         if let Some(ch) = s.view(st[0]).channel
             && ch.ability == Ab::TWIN_GATE_WARP
         {
-            max_warp = max_warp.max(ch.elapsed);
+            max_warp = max_warp.max(ch.elapsed.count());
         }
     }
     assert!(
@@ -211,16 +211,25 @@ fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
     let (bound, uid) = (max_channel_ticks(Ab::SHACKLES), s.view(st[0]).id);
     let ingest = |elapsed: u32| {
         let mut view = s.view_of(st[0]).as_view().clone();
-        view.tick += 1;
+        view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let h = view.units.iter_mut().find(|u| u.id == uid).unwrap();
         h.statuses.bits |= Sf::CHANNELLING;
         h.channel = Some(ChannelView {
             ability: Ab::SHACKLES,
-            elapsed,
+            elapsed: dotaoss_proto::Ticks::new(elapsed),
         });
-        s.session(st[0])
-            .clone()
-            .ingest(ServerMsg::Snapshot { view }, &mut ())
+        let tick = view.tick;
+        let team = view.viewer.unwrap_or(Team::Radiant);
+        s.session(st[0]).clone().ingest(
+            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                tick,
+                team,
+                view,
+                Vec::new(),
+                Vec::new(),
+            )),
+            &mut (),
+        )
     };
     ingest(bound).expect("elapsed == bound accepted");
     let err = ingest(bound + 1).expect_err("elapsed > bound rejected");
@@ -291,7 +300,11 @@ fn client_facts_arena_of_blood_ground_zone_and_fog() {
         .find(|z| z.ability == Ab::ARENA_OF_BLOOD)
         .expect("Arena zone");
     assert_eq!((zone.center, zone.radius), (center, 550));
-    assert!(zone.remaining_ticks > 150 && zone.remaining_ticks <= 165 && zone.formation_ticks <= 3);
+    assert!(
+        zone.remaining_ticks.count() > 150
+            && zone.remaining_ticks.count() <= 165
+            && zone.formation_ticks.count() <= 3
+    );
     assert_eq!(s.ground_zone_count(dire, Ab::ARENA_OF_BLOOD), 0);
 }
 
@@ -1576,7 +1589,7 @@ fn timed_clocks(s: &TestServer, seat: SeatHandle, ab: Ab) -> Vec<(u32, u32)> {
         .iter()
         .flat_map(|u| u.effects.iter())
         .filter(|e| e.id == Ef::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ab)))
-        .map(|e| (e.ticks_left.unwrap(), e.ticks_total.unwrap()))
+        .map(|e| (e.ticks_left.unwrap().count(), e.ticks_total.unwrap().count()))
         .collect()
 }
 
@@ -1639,7 +1652,10 @@ fn tb_sheet(s: &TestServer, seat: SeatHandle) -> TbImageSheet {
                         ticks_left,
                         ticks_total,
                         ..
-                    } => Some((*ticks_left, *ticks_total)),
+                    } => Some((
+                        ticks_left.map(dotaoss_proto::Ticks::count),
+                        ticks_total.map(dotaoss_proto::Ticks::count),
+                    )),
                     _ => None,
                 })
                 .collect();
@@ -1759,19 +1775,29 @@ fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
     let evs = vec![EventKind::BoughtBack { slot: SlotId(0) }; 1_045_000];
     view.skipped_ticks = vec![
         SkippedTick {
-            tick: view.tick.saturating_sub(2),
+            tick: dotaoss_proto::Tick::new(view.tick.index().saturating_sub(2)),
             events: evs.clone(),
         },
         SkippedTick {
-            tick: view.tick.saturating_sub(1),
+            tick: dotaoss_proto::Tick::new(view.tick.index().saturating_sub(1)),
             events: evs,
         },
     ];
-    let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("encode snapshot");
+    let tick = view.tick;
+    let team = view.viewer.unwrap_or(Team::Radiant);
+    let frame = encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        tick,
+        team,
+        view,
+        Vec::new(),
+        Vec::new(),
+    )))
+    .expect("encode tick");
     let wire = &frame[4..];
     assert!(wire.len() <= MAX_PAYLOAD_LEN);
-    if let Ok(ServerMsg::Snapshot { view: decoded }) = decode_payload::<ServerMsg>(wire) {
+    if let Ok(ServerMsg::Tick(decoded)) = decode_payload::<ServerMsg>(wire) {
         let bytes: usize = decoded
+            .view
             .skipped_ticks
             .iter()
             .map(|st| st.events.len() * std::mem::size_of::<EventKind>())

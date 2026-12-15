@@ -48,7 +48,7 @@ fn apply_mod(target: Target, spec: ModifierSpec, ticks: u32) -> Order {
         cheat: Cheat::ApplyModifier {
             target,
             spec,
-            ticks,
+            ticks: dotaoss_proto::Ticks::new(ticks),
         },
     }
 }
@@ -85,8 +85,14 @@ impl Observer for Reshape {
 
 fn later(base: &WorldView, dt: u32) -> WorldView {
     let mut v = base.clone();
-    v.tick += dt;
+    v.tick = v.tick.saturating_add(dotaoss_proto::Ticks::new(dt));
     v
+}
+
+fn side_rec(view: WorldView, events: Vec<EventKind>) -> dotaoss_proto::SideRecord {
+    let tick = view.tick;
+    let team = view.viewer.unwrap_or(Team::Radiant);
+    dotaoss_proto::SideRecord::new(tick, team, view, events, Vec::new())
 }
 
 fn fold_events(
@@ -94,9 +100,7 @@ fn fold_events(
     view: WorldView,
     events: Vec<EventKind>,
 ) -> Result<(), SessionError> {
-    let tick = view.tick;
-    session.ingest(ServerMsg::Snapshot { view }, &mut ())?;
-    session.ingest(ServerMsg::Events { tick, events }, &mut ())?;
+    session.ingest(ServerMsg::Tick(side_rec(view, events)), &mut ())?;
     Ok(())
 }
 
@@ -137,7 +141,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
         Cheat::ApplyModifier {
             target: Target::None,
             spec: ModifierSpec::NOMINAL,
-            ticks: 10,
+            ticks: dotaoss_proto::Ticks::new(10),
         },
         Cheat::ClearModifiers {
             target: Target::None,
@@ -488,7 +492,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
         let stun = Order::Cheat {
             cheat: Cheat::Stun {
                 target: Target::None,
-                ticks,
+                ticks: dotaoss_proto::Ticks::new(ticks),
             },
         };
         expect_cheat_rejected(&mut s, rad, stun, Rj::BadCheat);
@@ -497,7 +501,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     let max_stun = Order::Cheat {
         cheat: Cheat::Stun {
             target: Target::None,
-            ticks: MAX_MODIFIER_TICKS,
+            ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
         },
     };
     assert!(s.server_admission(rad, None, max_mod, false).is_ok());
@@ -505,10 +509,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
 
     let pos_mod = apply_mod(Target::Pos(ARENA_WEST), sample_spec(), 10);
     expect_cheat_rejected(&mut s, rad, pos_mod, Rj::WrongTargetKind);
-    let bogus_unit = Target::Unit(EntityId {
-        idx: 999,
-        generation: 3,
-    });
+    let bogus_unit = Target::Unit(EntityId::new(999, 3));
     expect_cheat_rejected(
         &mut s,
         rad,
@@ -640,10 +641,7 @@ fn client_session_ledger_standing_orders_and_tp_events() {
         .build();
 
     let bogus = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(EntityId {
-            idx: 9_000,
-            generation: 1,
-        }),
+        target: Target::Unit(EntityId::new(9_000, 1)),
     });
     s.hero(rad).try_order(bogus.order).expect_any_rejected();
     assert!(!s.session(rad).ledger().repeats(bogus));
@@ -703,8 +701,8 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
 
     for skipped in [false, true] {
         let mut cs = BotSession::new(sf_session(&statics, Some(AckPolicy::Never)));
-        cs.ingest_snapshot(base_view.clone(), &mut ()).unwrap();
-        cs.ingest_events(base_view.tick, &[], &mut ()).unwrap();
+        cs.ingest_tick(side_rec(base_view.clone(), Vec::new()), &mut ())
+            .unwrap();
         let attacker = cs.own_hero().unwrap().id;
         let cast_ev = EventKind::AbilityCast {
             caster: attacker,
@@ -716,11 +714,15 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
             audience: None,
         };
         let v1 = later(&base_view, 1);
-        cs.ingest_snapshot(v1.clone(), &mut ()).unwrap();
-        cs.ingest_events(v1.tick, &[cast_ev], &mut ()).unwrap();
+        cs.ingest_tick(side_rec(v1, vec![cast_ev]), &mut ())
+            .unwrap();
         let before = cs.recent_events().clone();
         let mut v2 = later(cs.current().unwrap(), if skipped { 2 } else { 1 });
-        let launch_t = if skipped { v2.tick - 1 } else { v2.tick };
+        let launch_t = if skipped {
+            dotaoss_proto::Tick::new(v2.tick.index() - 1)
+        } else {
+            v2.tick
+        };
         let burst = vec![
             EventKind::AttackLaunched {
                 attacker,
@@ -733,19 +735,15 @@ fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
                 tick: launch_t,
                 events: burst,
             }];
-            let v2_tick = v2.tick;
-            cs.ingest_snapshot(v2, &mut ()).unwrap();
-            cs.ingest_events(v2_tick, &[], &mut ()).unwrap();
+            cs.ingest_tick(side_rec(v2, Vec::new()), &mut ()).unwrap();
         } else {
-            let v2_tick = v2.tick;
-            cs.ingest_snapshot(v2, &mut ()).unwrap();
-            cs.ingest_events(v2_tick, &burst, &mut ()).unwrap();
+            cs.ingest_tick(side_rec(v2, burst), &mut ()).unwrap();
         }
         assert_eq!(cs.recent_events(), &before);
         assert_eq!(
             cs.entity(attacker).unwrap().last_attack_launched,
             Some(AttackLaunchObservation {
-                tick: launch_t,
+                tick: launch_t.index(),
                 target: None
             })
         );
@@ -765,7 +763,7 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
         cs
     };
 
-    let eid = |idx| EntityId { idx, generation: 1 };
+    let eid = |idx| EntityId::new(idx, 1);
     let missile = |idx| ProjectileView {
         id: eid(idx),
         pos: Vec2::ZERO,
@@ -832,7 +830,7 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
                 item: ItemId::HEALING_SALVE,
                 left: 1,
                 max: 1,
-                restock_left: 0,
+                restock_left: dotaoss_proto::Ticks::ZERO,
             };
             v.stock = vec![shelf(Team::Dire), shelf(Team::Radiant)];
         },
@@ -845,17 +843,11 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
 
     let observer_edits: [ViewEdit; 3] = [
         |v| v.units.reverse(),
-        |v| v.tick = 0,
+        |v| v.tick = dotaoss_proto::Tick::ZERO,
         |v| {
             v.aggro.push(AggroView {
-                unit: EntityId {
-                    idx: 99_999,
-                    generation: 1,
-                },
-                target: Some(EntityId {
-                    idx: 99_998,
-                    generation: 1,
-                }),
+                unit: EntityId::new(99_999, 1),
+                target: Some(EntityId::new(99_998, 1)),
                 swing: None,
                 returning: false,
                 held_for: None,
@@ -868,9 +860,7 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
     ];
     for edit in observer_edits {
         let mut cs = make_session();
-        let msg = ServerMsg::Snapshot {
-            view: later(&base_view, 1),
-        };
+        let msg = ServerMsg::Tick(side_rec(later(&base_view, 1), Vec::new()));
         assert!(matches!(
             cs.ingest(msg, &mut Reshape(edit)),
             Err(IngestError::Session(_))
@@ -889,7 +879,7 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
         .retain(|e| e.id != Ef::ILLUSION);
     let mut cs = sf_session(&statics, Some(AckPolicy::Never));
     assert!(matches!(
-        cs.ingest_snapshot(bad, &mut ()),
+        cs.ingest_tick(side_rec(bad, Vec::new()), &mut ()),
         Err(IngestError::Session(SessionError::AmbiguousOwnHero { .. }))
     ));
 }
@@ -912,7 +902,9 @@ fn client_session_lair_snapshot_validation() {
         ),
         (|v| v.lairs[0].lair = 255, SessionError::LairOutOfRange(255)),
         (
-            |v| v.lairs[0].fell_at = Some(v.game_tick() + 1),
+            |v| {
+                v.lairs[0].fell_at = Some(v.game_tick().saturating_add(dotaoss_proto::Ticks::new(1)))
+            },
             SessionError::LairTimeOutOfRange(0),
         ),
         (
@@ -928,14 +920,16 @@ fn client_session_lair_snapshot_validation() {
         let mut cs1 = sf_session(&lstat, None);
         let mut v = lview.clone();
         edit(&mut v);
-        assert!(
-            matches!(cs1.ingest_snapshot(v, &mut ()), Err(IngestError::Session(ref e)) if *e == want)
-        );
+        assert!(matches!(
+            cs1.ingest_tick(side_rec(v, Vec::new()), &mut ()),
+            Err(IngestError::Session(ref e)) if *e == want
+        ));
 
         let mut cs2 = sf_session(&lstat, None);
-        assert!(
-            matches!(cs2.ingest_snapshot(lview.clone(), &mut Reshape(edit)), Err(IngestError::Session(ref e)) if *e == want)
-        );
+        assert!(matches!(
+            cs2.ingest_tick(side_rec(lview.clone(), Vec::new()), &mut Reshape(edit)),
+            Err(IngestError::Session(ref e)) if *e == want
+        ));
     }
 }
 
@@ -956,11 +950,8 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
 
     for step in 1u32..=34 {
         let mut rad = base_rad.clone();
-        rad.tick = base_rad.tick + step;
+        rad.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(step));
         rad.viewer = Some(Team::Radiant);
-        inbox
-            .push(ServerMsg::Snapshot { view: rad.clone() })
-            .unwrap();
         let events = if step == 34 {
             vec![EventKind::LevelUp {
                 unit: rad_hero,
@@ -970,21 +961,14 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
             Vec::new()
         };
         inbox
-            .push(ServerMsg::Events {
-                tick: rad.tick,
-                events,
-            })
+            .push(ServerMsg::Tick(side_rec(rad, events)))
             .unwrap();
     }
     let mut dire = base_dire;
-    dire.tick = base_rad.tick + 35;
+    dire.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(35));
     dire.viewer = Some(Team::Dire);
-    inbox.push(ServerMsg::Snapshot { view: dire }).unwrap();
     inbox
-        .push(ServerMsg::Events {
-            tick: base_rad.tick + 35,
-            events: Vec::new(),
-        })
+        .push(ServerMsg::Tick(side_rec(dire, Vec::new())))
         .unwrap();
 
     for msg in inbox.take_all() {
@@ -1009,8 +993,8 @@ fn client_session_chat_and_passive_slot_admission() {
     .build();
     s.hero(rad).suicide();
     let snap = s.view_of(rad).as_view().clone();
-    assert!(snap.players[0].respawn_left > 0 && snap.players[0].unit.is_some());
-    assert!(snap.players[1].respawn_left == 0 && snap.players[1].unit.is_none());
+    assert!(!snap.players[0].respawn_left.is_zero() && snap.players[0].unit.is_some());
+    assert!(snap.players[1].respawn_left.is_zero() && snap.players[1].unit.is_none());
 
     let mut session = s.session(rad).clone();
     for (slot, to, text, expect_dead) in [
@@ -1030,7 +1014,7 @@ fn client_session_chat_and_passive_slot_admission() {
             Ok(dotaoss_client::Ingested::Passed(_))
         ));
         let player = session.current().unwrap().player(slot).unwrap();
-        assert_eq!(player.respawn_left > 0, expect_dead);
+        assert_eq!(!player.respawn_left.is_zero(), expect_dead);
     }
 
     // 2. Passive Great Cleave is refused while active Storm Hammer is admitted on the server.

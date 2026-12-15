@@ -37,8 +37,9 @@ impl Transport for LeaveAndHangUp {
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
         self.link.send(msg)?;
         match msg {
-            ClientMsg::Ack { tick } if *tick >= self.leave_at => {
-                self.link.send(&ClientMsg::LeaveGame)?;
+            ClientMsg::Ack { tick } if tick.index() >= self.leave_at => {
+                self.link
+                    .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))?;
                 Err(std::io::Error::other("hung up after leaving"))
             }
             _ => Ok(()),
@@ -74,7 +75,8 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
             while let Some(message) = link.recv().expect("the watcher's feed") {
                 match message {
                     ServerMsg::Ping => link.send(&ClientMsg::Pong).expect("pong"),
-                    ServerMsg::Snapshot { view } => views.push((view.tick, view.viewer)),
+                    ServerMsg::Tick(rec) => views.push((rec.tick.index(), rec.view.viewer)),
+                    ServerMsg::Spectate(rec) => views.push((rec.tick.index(), rec.view.viewer)),
                     ServerMsg::MatchOver { .. } => break,
                     _ => {}
                 }
@@ -151,7 +153,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
         .leaves
         .iter()
         .find(|left| left.slot == SlotId(0))
-        .map(|left| left.tick)
+        .map(|left| left.tick.index())
         .expect("the host's departure is reported");
     assert!(
         views

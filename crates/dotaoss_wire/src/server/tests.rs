@@ -153,7 +153,7 @@ fn preamble_mismatch_on_memory_link_reports_both_build_ids() {
 
 use crate::client::{self, Delivery};
 use crate::{Greeting, Transport};
-use dotaoss_proto::{HeroId, Order, SlotId, TickMode, WorldView};
+use dotaoss_proto::{HeroId, Order, SlotId, TickMode};
 use std::io;
 
 /// Reliable transport. Lost packets stall until the retransmission, so
@@ -291,7 +291,10 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
         assert_eq!(seat.slot, SlotId(1), "seed {seed}");
         assert_eq!(
             net.actions[1..],
-            [ClientMsg::PickHero { hero }, ClientMsg::SetReady(true)],
+            [
+                ClientMsg::Draft(dotaoss_proto::DraftAction::PickHero(hero)),
+                ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)),
+            ],
             "seed {seed}"
         );
         net.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
@@ -307,31 +310,35 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
         })
         .unwrap();
         for tick in 1..=4 {
-            let view = WorldView {
-                tick,
-                ..Default::default()
-            };
-            let bytes = encode_frame_to_vec(&ServerMsg::Snapshot { view }).unwrap();
-            net.server.send_tick(bytes, tick, vec![], None);
+            let tick_id = dotaoss_proto::Tick::new(tick);
+            let mut rec = dotaoss_proto::SideRecord::empty(dotaoss_proto::Team::Radiant);
+            rec.tick = tick_id;
+            rec.view.tick = tick_id;
+            rec.view.viewer = Some(dotaoss_proto::Team::Radiant);
+            let bytes = encode_frame_to_vec(&ServerMsg::Tick(rec)).unwrap();
+            net.server.send_tick(bytes, tick_id, None, false);
         }
         net.elapsed += PING_INTERVAL;
         for tick in [1, 4] {
-            let Some(ServerMsg::Snapshot { view }) = net.recv().unwrap() else {
-                panic!("missing snapshot, seed {seed}")
+            let Some(ServerMsg::Tick(rec)) = net.recv().unwrap() else {
+                panic!("missing tick, seed {seed}")
             };
-            assert_eq!(view.tick, tick, "seed {seed}");
-            let skipped: Vec<_> = view.skipped_ticks.iter().map(|entry| entry.tick).collect();
+            assert_eq!(rec.tick, dotaoss_proto::Tick::new(tick), "seed {seed}");
+            assert_eq!(rec.view.tick, dotaoss_proto::Tick::new(tick), "seed {seed}");
+            let skipped: Vec<_> = rec
+                .view
+                .skipped_ticks
+                .iter()
+                .map(|entry| entry.tick.index())
+                .collect();
             assert_eq!(skipped, (2..tick).collect::<Vec<_>>(), "seed {seed}");
-            assert_eq!(
-                net.recv().unwrap(),
-                Some(ServerMsg::Events {
-                    tick,
-                    events: vec![]
-                }),
-                "seed {seed}"
-            );
+            assert!(rec.events.is_empty(), "seed {seed}");
         }
-        assert_eq!(net.client.receipts().last().unwrap().tick, 8, "seed {seed}");
+        assert_eq!(
+            net.client.receipts().last().unwrap().tick,
+            dotaoss_proto::Tick::new(8),
+            "seed {seed}"
+        );
         assert_eq!(net.client.receipts().pending(), 0, "seed {seed}");
         assert!(net.client.ping().is_some(), "seed {seed}");
         assert_eq!(
@@ -382,29 +389,28 @@ fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
 
 #[test]
 fn coalescing_keeps_castability_with_its_snapshot() {
-    use dotaoss_proto::Team;
+    use dotaoss_proto::{SideRecord, Team, Tick};
     let now = MonoTime::ZERO;
     let (host, mut link) = pair(now);
     drain_server_preamble(&mut link, now);
     host.seat();
     for tick in 1..=3 {
-        let snapshot = ServerMsg::Snapshot {
-            view: WorldView {
-                tick,
-                viewer: Some(Team::Radiant),
-                ..WorldView::default()
-            },
-        };
+        let tick_id = Tick::new(tick);
+        let mut rec = SideRecord::empty(Team::Radiant);
+        rec.tick = tick_id;
+        rec.view.tick = tick_id;
+        rec.view.viewer = Some(Team::Radiant);
+        let msg = ServerMsg::Tick(rec);
         let observation = ServerMsg::WorkshopCastability(dotaoss_proto::WorkshopCastabilityView {
-            tick,
+            tick: tick_id,
             team: Team::Radiant,
             units: Vec::new(),
         });
         host.send_tick(
-            encode_frame_to_vec(&snapshot).expect("snapshot encodes"),
-            tick,
-            Vec::new(),
+            encode_frame_to_vec(&msg).expect("tick encodes"),
+            tick_id,
             Some(encode_frame_to_vec(&observation).expect("observation encodes")),
+            false,
         );
     }
     for (tick, skipped) in [(1, None), (3, Some(2))] {
@@ -413,15 +419,16 @@ fn coalescing_keeps_castability_with_its_snapshot() {
         let len = frame.len();
         reader.push(frame).unwrap();
         link.written(len).unwrap();
-        let messages: [Option<ServerMsg>; 4] =
+        let messages: [Option<ServerMsg>; 3] =
             core::array::from_fn(|_| reader.next_message().expect("decodable frame"));
         assert!(matches!(messages, [
-            Some(ServerMsg::Snapshot { view }),
             Some(ServerMsg::WorkshopCastability(workshop)),
-            Some(ServerMsg::Events { tick: events_tick, .. }),
+            Some(ServerMsg::Tick(rec)),
             None,
-        ] if view.tick == tick && workshop.tick == tick && events_tick == tick
-            && view.skipped_ticks.iter().map(|skipped| skipped.tick).eq(skipped)));
+        ] if workshop.tick == Tick::new(tick)
+            && rec.tick == Tick::new(tick)
+            && rec.view.tick == Tick::new(tick)
+            && rec.view.skipped_ticks.iter().map(|s| s.tick.index()).eq(skipped)));
     }
     assert!(link.poll_transmit(now).unwrap().is_none());
 }
@@ -429,7 +436,7 @@ fn coalescing_keeps_castability_with_its_snapshot() {
 #[test]
 fn a_recorded_peer_preserves_frames_and_reports_a_bad_prefix_after_the_greeting() {
     let hello = ClientMsg::hello(Role::Bot, "recorded", None);
-    let ready = ClientMsg::SetReady(true);
+    let ready = ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true));
     let mut bytes = test_preamble().to_vec();
     bytes.extend(encode_frame_to_vec(&hello).unwrap());
     bytes.extend(encode_frame_to_vec(&ready).unwrap());

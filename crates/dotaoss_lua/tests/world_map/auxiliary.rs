@@ -66,7 +66,7 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
         cast_went |= sessions[0].own_hero().is_some_and(|own| {
             own.abilities
                 .iter()
-                .any(|ability| ability.cooldown_left > 0)
+                .any(|ability| !ability.cooldown_left.is_zero())
         });
         if cast_went || ended {
             break;
@@ -282,8 +282,9 @@ fn low_health_step(
     let source = sessions[0].own_hero().expect("hero").id;
     let mut streams = local.step(&[&[], &[]]).expect("observation step");
     for message in &mut streams[0] {
-        if let dotaoss_proto::ServerMsg::Snapshot { view } = message {
-            view.units
+        if let dotaoss_proto::ServerMsg::Tick(rec) = message {
+            rec.view
+                .units
                 .iter_mut()
                 .find(|unit| unit.id == source)
                 .expect("hero")
@@ -327,7 +328,7 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
         assert_eq!(ability.id, dotaoss_proto::AbilityId::RAZE_NEAR);
         ability.level = Some(1);
         ability.passive = false;
-        ability.cooldown_left = cooldown;
+        ability.cooldown_left = dotaoss_proto::Ticks::new(cooldown);
         let cost = ability.mana_cost.unwrap();
         assert!(cost > 0);
         hero.mana = if enough { cost } else { cost - 1 };
@@ -350,7 +351,11 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
             .expect("enemy");
         enemy.pos = Vec2::from_ints(9216 + dotaoss_core::rules::RAZE_DISTANCE[0], 9216);
         enemy.statuses.bits = 0;
-        view.tick = session.current().expect("view").tick + 1;
+        view.tick = session
+            .current()
+            .expect("view")
+            .tick
+            .saturating_add(dotaoss_proto::Ticks::new(1));
         support::ingest_tick(&mut session, view, Vec::new());
         let turn = team(None).think(&session).expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
@@ -443,7 +448,11 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
         .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(0)))
         .expect("courier");
     courier.items = vec![Some(item(heavy)); dotaoss_proto::limits::COURIER_ITEM_SLOTS];
-    view.tick = session.current().expect("view").tick + 1;
+    view.tick = session
+        .current()
+        .expect("view")
+        .tick
+        .saturating_add(dotaoss_proto::Ticks::new(1));
     support::ingest_tick(&mut session, view, Vec::new());
     let mut lua=team(Some(b"function AbilityUsageThink() end function AbilityLevelUpThink() end function ItemUsageThink() end"));
     lua.add_script(SlotId(0),dotaoss_lua::ScriptKind::Mode(1),"equipment_projection",b"function GetDesire() return 1 end function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)) end").expect("mode");

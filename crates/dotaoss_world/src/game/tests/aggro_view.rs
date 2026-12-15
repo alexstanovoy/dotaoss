@@ -74,9 +74,14 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                 watcher.unit(wire_id(actor)).expect("actor").action_phase,
                 "phase progress must not depend on whether the observer sees the target"
             );
-            let before = encode_frame_to_vec(&ServerMsg::Snapshot {
-                view: world.view(Team::Dire),
-            })
+            let dire_view = world.view(Team::Dire);
+            let before = encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                dire_view.tick,
+                Team::Dire,
+                dire_view,
+                Vec::new(),
+                Vec::new(),
+            )))
             .expect("frame");
             for change in 0..3 {
                 let mut changed = world.clone();
@@ -98,11 +103,16 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
                     }
                 }
                 assert!(!changed.shows(Team::Dire, target));
+                let changed_view = changed.view(Team::Dire);
                 assert_eq!(
                     before,
-                    encode_frame_to_vec(&ServerMsg::Snapshot {
-                        view: changed.view(Team::Dire)
-                    })
+                    encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                        changed_view.tick,
+                        Team::Dire,
+                        changed_view,
+                        Vec::new(),
+                        Vec::new(),
+                    )))
                     .expect("frame"),
                     "hidden property {change}, state {state:?}"
                 );

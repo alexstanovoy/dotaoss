@@ -859,14 +859,12 @@ fn convert_and_decode(dem_bytes: Vec<u8>) -> ConvertedReplay {
                 ReplayRecord::Msg(ServerMsg::MatchStart { info }) => {
                     match_info = Some(info);
                 }
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
-                    snapshots.push(view);
-                }
-                ReplayRecord::Msg(ServerMsg::Events { tick, events: evs }) => {
-                    events.push((tick, evs));
+                ReplayRecord::Msg(ServerMsg::Spectate(record)) => {
+                    snapshots.push(record.view);
+                    events.push((record.tick.index(), record.events));
                 }
                 ReplayRecord::Orders { tick, orders: ords } => {
-                    orders.push((tick, ords));
+                    orders.push((tick.index(), ords));
                 }
                 _ => {}
             }
@@ -1360,11 +1358,11 @@ fn red_doom_and_duel_must_not_reveal_invisible_enemies_without_true_sight() {
         );
         let seen_by_rad = wr.seen_by.expect("seen_by present").radiant;
         let mut rad_proj = SideProjector::for_replay(Team::Radiant);
-        let projected = match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot {
-            view: view.clone(),
-        })) {
-            Some(ServerMsg::Snapshot { view }) => view,
-            other => panic!("expected Snapshot, got {other:?}"),
+        let projected = match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(
+            dotaoss_proto::FullRecord::new(view.tick, view.clone(), Vec::new()),
+        ))) {
+            Some(ServerMsg::Tick(record)) => record.view,
+            other => panic!("expected Tick, got {other:?}"),
         };
         let proj_sees = projected
             .units
@@ -1516,7 +1514,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
     let hybrid_unit = view
         .units
         .iter()
-        .find(|u| u.id.idx == 15)
+        .find(|u| u.id.index() == 15)
         .expect("Venge Aghs illusion must exist");
     assert!(
         hybrid_unit
@@ -2072,7 +2070,7 @@ fn red_chen_martyrdom_must_emit_unit_aim_not_own_aim() {
     let creep = view
         .units
         .iter()
-        .find(|u| u.id.idx == 16 && u.kind == UnitKind::CreepNeutral)
+        .find(|u| u.id.index() == 16 && u.kind == UnitKind::CreepNeutral)
         .expect("Chen's persuaded creep must exist");
     let martyrdom = creep
         .abilities
@@ -2256,7 +2254,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
     let clone_unit = view
         .units
         .iter()
-        .find(|u| u.id.idx == 15)
+        .find(|u| u.id.index() == 15)
         .expect("Rubick Tempest Double clone must exist");
     assert!(
         !clone_unit.is_illusion,
@@ -2290,7 +2288,11 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
         SideProjector::with_statics(Team::Radiant, std::sync::Arc::clone(statics.geometry()));
     let mut msgs = Vec::new();
     rad_proj.project_record_into(
-        &ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() }),
+        &ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+            view.tick,
+            view.clone(),
+            Vec::new(),
+        ))),
         &mut msgs,
     );
     for msg in &msgs {

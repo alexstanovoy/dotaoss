@@ -80,7 +80,7 @@ fn missing_courier_hooks_fetch_and_deliver_with_bounded_retries() {
     assert!(
         delivery_ticks
             .windows(2)
-            .all(|ticks| ticks[1] - ticks[0] == 30),
+            .all(|ticks| ticks[1].index().saturating_sub(ticks[0].index()) == 30),
         "delivery retry ticks: {delivery_ticks:?}"
     );
 }
@@ -172,7 +172,11 @@ fn an_unchanged_unacknowledged_courier_request_retries_exactly_on_its_30_tick_le
     let mut requested = Vec::new();
     for elapsed in 0..=90 {
         if elapsed > 0 {
-            view.tick = session.current().expect("view").tick + 1;
+            view.tick = session
+                .current()
+                .expect("view")
+                .tick
+                .saturating_add(dotaoss_proto::Ticks::new(1));
             support::ingest_tick(&mut session, view.clone(), Vec::new());
         }
         let turn = lua.think(&session).expect("turn");

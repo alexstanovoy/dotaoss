@@ -120,8 +120,11 @@ impl World {
                 let own = viewer.is_none_or(|seen| seen == team);
                 Some(GlyphView {
                     team,
-                    active_for: glyph.structures_until.saturating_sub(self.tick),
-                    ready_after: own.then(|| glyph.ready_after(self.tick)),
+                    active_for: dotaoss_proto::Ticks::new(
+                        glyph.structures_until.saturating_sub(self.tick),
+                    ),
+                    ready_after: own
+                        .then(|| dotaoss_proto::Ticks::new(glyph.ready_after(self.tick))),
                     charges: own.then(|| glyph.held(self.tick).charges),
                 })
             })

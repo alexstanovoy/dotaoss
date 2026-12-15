@@ -129,7 +129,7 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
     for (slot, ability) in state.ability_book(own.id)?.iter().enumerate() {
         if !ability.level.is_some_and(|level| level > 0)
             || ability.passive
-            || ability.cooldown_left != 0
+            || !ability.cooldown_left.is_zero()
             || ability.mana_cost.unwrap_or(i32::MAX).max(0) > own.mana
         {
             continue;

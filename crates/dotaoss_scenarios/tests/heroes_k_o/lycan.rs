@@ -120,7 +120,12 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
             w2.attack_time,
             s.view(lycan).attack_time
         ),
-        (475 + 375, 52 + 14, 675, lycan_at0)
+        (
+            475 + 375,
+            52 + 14,
+            dotaoss_proto::GameSpan::from_millis(675),
+            lycan_at0,
+        )
     );
     assert!(!w2.is_phased());
     let w2_as = w2.attack_speed;

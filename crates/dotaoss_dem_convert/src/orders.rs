@@ -1214,7 +1214,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|idx| (idx == 900).then_some("courier_burst"),
@@ -1272,7 +1272,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -1287,10 +1287,7 @@ mod tests {
         order.ability_id = Some(248);
         let mut decoder = OrderDecoder::new();
         decoder.on_message(&order, &context, &mut OrderCoverage::default());
-        let actor = EntityId {
-            idx: 42,
-            generation: 1,
-        };
+        let actor = EntityId::new(42, 1);
         assert_eq!(decoder.recent_inflictor(actor, ProjectileAim::Linear), None);
         assert!(matches!(decoder.drain_tick()[0].order, Order::Use { .. }));
     }
@@ -1299,10 +1296,7 @@ mod tests {
     fn sale_mark_toggles_only_the_selected_bag_away_from_shops() {
         let mut decoder = OrderDecoder::new();
         let mut coverage = OrderCoverage::default();
-        let actor = EntityId {
-            idx: 42,
-            generation: 1,
-        };
+        let actor = EntityId::new(42, 1);
         let item_slot = ItemSlot(2);
         let at_shop = std::cell::Cell::new(false);
         let context = OrderContext {
@@ -1312,7 +1306,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -1371,7 +1365,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -1409,7 +1403,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
-            entity_id_of_index: &|idx| (idx != shop).then_some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| (idx != shop).then_some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|idx| (idx == shop).then(|| Vec2::from_ints(4000, 9000)),
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -1446,7 +1440,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
         let ab_key = |_: u32| None;
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| {
@@ -1519,7 +1513,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -1638,7 +1632,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, actor: Option<u32>, ent: u32| {
             (actor == Some(200) && ent == 600).then_some((AbilitySlot(2), true))
         };
@@ -1735,7 +1729,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::DARK_SEER));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
             600 => Some((AbilitySlot(3), false)),
             601 => Some((AbilitySlot(1), false)),
@@ -1816,10 +1810,7 @@ mod tests {
             Order::Cast {
                 slot: AbilitySlot(1),
                 target: Target::VectorUnit {
-                    unit: EntityId {
-                        idx: 777,
-                        generation: 1
-                    },
+                    unit: EntityId::new(777, 1),
                     end: source2_to_vec2(500.0, 600.0),
                 },
             }
@@ -1858,7 +1849,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
         let ab_key = |_: u32| None;
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
@@ -1966,7 +1957,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::EARTHSHAKER));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
             600 => Some((AbilitySlot(0), false)), // earthshaker_fissure (Aim::Point only)
             601 => Some((AbilitySlot(3), false)), // dark_seer_wall_of_replica (ground vector)
@@ -2014,10 +2005,7 @@ mod tests {
         let start_bytes = encode_vector_pos(100.0, 200.0);
         let start = source2_to_vec2(100.0, 200.0);
         let end = source2_to_vec2(500.0, 600.0);
-        let unit = EntityId {
-            idx: 999,
-            generation: 1,
-        };
+        let unit = EntityId::new(999, 1);
         let cases = [
             (601, 3, false, Target::Vector { start, end }),
             (602, 0, true, Target::VectorUnit { unit, end }),
@@ -2041,7 +2029,7 @@ mod tests {
             cast.sequence_number = Some(sequence + 1);
             if unit_anchor {
                 cast.order_type = Some(unit_orders::CAST_TARGET);
-                cast.target_index = Some(unit.idx as i32);
+                cast.target_index = Some(unit.index() as i32);
             } else {
                 cast.order_type = Some(unit_orders::CAST_POSITION);
             }
@@ -2078,7 +2066,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::WINTER_WYVERN));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
             600 => Some((AbilitySlot(0), false)), // hoodwink_acorn_shot (alt-cast, not ToggleAuto)
             601 => Some((AbilitySlot(1), false)), // pangolier_swashbuckle (Aim::Vector)
@@ -2197,7 +2185,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::TECHIES));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
             600 => Some((AbilitySlot(0), false)), // abaddon_aphotic_shield (not autocast)
             601 => Some((AbilitySlot(1), false)), // techies_reactive_tazer (Aim::Unit, self-castable)
@@ -2267,10 +2255,7 @@ mod tests {
             out[1].order,
             Order::Cast {
                 slot: AbilitySlot(1),
-                target: Target::Unit(EntityId {
-                    idx: 100,
-                    generation: 1
-                }),
+                target: Target::Unit(EntityId::new(100, 1)),
             }
         );
     }
@@ -2285,7 +2270,7 @@ mod tests {
         let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::MEEPO));
-        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let pos_of = |idx: u32| match idx {
             100 => Some(hero_pos),
             200 => Some(ally_pos),
@@ -2393,10 +2378,7 @@ mod tests {
             out[2].order,
             Order::Use {
                 slot: ItemSlot(0),
-                target: Target::Unit(EntityId {
-                    idx: 200,
-                    generation: 1
-                }),
+                target: Target::Unit(EntityId::new(200, 1)),
             },
             "ward ally-target must remain Target::Unit for sharing"
         );
@@ -2421,7 +2403,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, actor| actor == 77,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MEEPO)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, idx| (idx == 100).then_some((AbilitySlot(1), false)),
             ability_key_of_entity: &|idx| (idx == 900).then_some("meepo_petrify"),
@@ -2478,7 +2460,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, idx| matches!(idx, 500..=502),
             hero_of_slot: &|_| Some((42, HeroId::AXE)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
@@ -2521,7 +2503,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::VOID_SPIRIT)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|idx| match idx {
@@ -2567,7 +2549,7 @@ mod tests {
             is_dead_non_primary_actor: &|_, _| false,
             is_non_networked_cosmetic_ability: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::RUBICK)),
-            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|idx| match idx {

@@ -65,12 +65,12 @@ fn unit_item_in_slot(unit: &UnitView, slot: dotaoss_proto::ItemSlot) -> Option<(
     if slot == dotaoss_proto::ItemSlot::NEUTRAL {
         unit.neutral.map(|eq| (eq.artifact, 0))
     } else if slot == dotaoss_proto::ItemSlot::TOWN_PORTAL {
-        unit.town_portal.map(|item| (item.id, item.mute_left))
+        unit.town_portal.map(|item| (item.id, item.mute_left.count()))
     } else {
         unit.items
             .get(usize::from(slot.0))
             .and_then(Option::as_ref)
-            .map(|item| (item.id, item.mute_left))
+            .map(|item| (item.id, item.mute_left.count()))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,7 +380,7 @@ impl BotActionView for crate::BotSession {
             .map(|player| player.deaths)
     }
     fn tick(&self) -> u32 {
-        self.current().map_or(0, |view| view.tick)
+        self.current().map_or(0, |view| view.tick.index())
     }
     fn visible_unit(&self, id: EntityId) -> Option<&UnitView> {
         self.current()?.unit(id)
@@ -397,7 +397,7 @@ impl BotActionView for crate::BotSession {
     fn impacts(&self) -> impl Iterator<Item = BotActionImpact> {
         self.recent_events()
             .iter()
-            .filter_map(|event| BotActionImpact::observed(event.tick, &event.kind))
+            .filter_map(|event| BotActionImpact::observed(event.tick.index(), &event.kind))
     }
 }
 impl BotActions {
@@ -778,10 +778,7 @@ mod tests {
         BotAction {
             kind: BotActionType::Attack,
             order: Order::Attack {
-                target: Target::Unit(EntityId {
-                    idx: 7,
-                    generation: 1,
-                }),
+                target: Target::Unit(EntityId::new(7, 1)),
             },
             once,
             effect: None,
@@ -810,10 +807,7 @@ mod tests {
     #[test]
     fn overflow_is_atomic_and_a_replaced_body_cannot_keep_queued_orders() {
         let mut state = BotActions::default();
-        state.bind(Some(EntityId {
-            idx: 1,
-            generation: 1,
-        }));
+        state.bind(Some(EntityId::new(1, 1)));
         for _ in 0..BOT_ACTION_CAPACITY {
             state.request(attack(true), BotActionMode::Queue).unwrap();
         }
@@ -823,10 +817,7 @@ mod tests {
             Err(BotActionQueueFull)
         );
         assert_eq!(state, before);
-        state.bind(Some(EntityId {
-            idx: 1,
-            generation: 2,
-        }));
+        state.bind(Some(EntityId::new(1, 2)));
         assert_eq!(state.current_type(), BotActionType::Idle);
         assert_eq!(state.queued_len(), 0);
     }
@@ -835,7 +826,7 @@ mod tests {
 #[cfg(test)]
 mod r7_action_tests {
     use super::*;
-    use dotaoss_proto::{Fixed, ItemSlot, ItemView, SlotId, UnitKind, Vec2};
+    use dotaoss_proto::{Fixed, GameSpan, ItemSlot, ItemView, SlotId, Ticks, UnitKind, Vec2};
 
     fn a_unit() -> UnitView {
         UnitView {
@@ -845,7 +836,7 @@ mod r7_action_tests {
             attack_damage_min: 55,
             attack_damage_max: 55,
             attack_range: Fixed::from_int(600),
-            attack_point: 500,
+            attack_point: GameSpan::from_millis(500),
             armor: Fixed::from_int(3),
             magic_resist: Fixed::from_ratio(25, 100),
             collision: Fixed::from_int(27),
@@ -881,11 +872,10 @@ mod r7_action_tests {
     fn unit_with_item(item: Option<ItemId>) -> UnitView {
         let mut unit = a_unit();
         unit.items = vec![item.map(|id| ItemView {
-            alternate_action: None,
             id,
             charges: None,
-            cooldown_left: 0,
-            mute_left: 0,
+            cooldown_left: Ticks::ZERO,
+            mute_left: Ticks::ZERO,
             mode: None,
             mana_cost: 0,
             range: 0,
@@ -941,10 +931,7 @@ mod r7_action_tests {
     fn drop_and_pickup_actions_track_slot_and_visible_loot_completion() {
         let carrying = unit_with_item(Some(ItemId::IRON_BRANCH));
         let hero = carrying.id;
-        let loot = EntityId {
-            idx: 42,
-            generation: 1,
-        };
+        let loot = EntityId::new(42, 1);
         let drop_order = Order::Put {
             slot: ItemSlot(0),
             target: Target::Pos(Vec2::from_ints(500, 500)),

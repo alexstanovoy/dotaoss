@@ -288,7 +288,7 @@ impl MatchConfig {
             rules.death_limit = limit;
         }
         if let Some(ticks) = self.fixed_respawn_override {
-            rules.fixed_respawn_ticks = Some(ticks);
+            rules.fixed_respawn_ticks = Some(dotaoss_proto::Ticks::new(ticks));
         }
         rules
     }

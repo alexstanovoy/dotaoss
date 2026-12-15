@@ -75,7 +75,7 @@ fn incoming_teleports(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         let location = context.vectors.location(vm, teleport.destination)?;
         vm.raw_set(entry, pid_key, Value::Number(f64::from(player)))?;
         vm.raw_set(entry, loc_key, location)?;
-        vm.raw_set(entry, rem_key, Value::Number(seconds(teleport.ticks_left)))?;
+        vm.raw_set(entry, rem_key, Value::Number(seconds(teleport.ticks_left.count())))?;
         vm.raw_set(
             table,
             Value::Number((index + 1) as f64),

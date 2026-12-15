@@ -4,7 +4,7 @@
 
 use dotaoss_core::{TextFault, chat_text_fault, clean_name, ping_fault};
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, Heard, Line, Ping, SlotId, Speaker, Team, TeamCall,
+    Audience, Body, ClientMsg, Heard, Line, Ping, SlotId, Speaker, Team, TeamCall, Tick,
 };
 
 /// The message that says `text` to `to`, trimmed, or why it may not be
@@ -49,7 +49,7 @@ pub struct Hearer<'a> {
     /// Every seat of the match or the lobby, with its side.
     pub seats: &'a [(SlotId, Team)],
     /// The newest tick heard of; a line is never from a later one.
-    pub tick: Option<u32>,
+    pub tick: Option<Tick>,
 }
 
 /// Whether `heard` is a line this hearer could have been told: its text

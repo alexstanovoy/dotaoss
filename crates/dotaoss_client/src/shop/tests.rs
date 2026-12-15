@@ -1,7 +1,7 @@
 use super::*;
-use crate::session::tests::{test_match_info, test_shop_zone, unit_row, view_at};
+use crate::session::tests::{side_record, test_match_info, test_shop_zone, unit_row, view_at};
 use dotaoss_core::Berth;
-use dotaoss_proto::{Kit, SlotId, UnitKind, Vec2};
+use dotaoss_proto::{Kit, SlotId, Tick, Ticks, UnitKind, Vec2};
 use std::sync::Arc;
 
 fn shop_statics(universal: bool) -> Arc<MatchStatic> {
@@ -63,7 +63,7 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
     let statics = shop_statics(false);
     let mut view = shop_view();
     let player = &mut view.players[0];
-    player.respawn_left = 30;
+    player.respawn_left = Ticks::new(30);
     player.kit = Some(Kit {
         abilities: Vec::new(),
         items: vec![None],
@@ -71,8 +71,6 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
         sellable_slots: 0,
         reincarnating: false,
         neutral: None,
-        max_hp: 0,
-        max_mana: 0,
         recap: None,
     });
     assert!(stash_accessible(&view, &view.players[0], &statics));
@@ -155,13 +153,12 @@ fn a_part_in_hand_comes_off_what_the_shop_asks() {
 
 fn boots() -> ItemView {
     ItemView {
-        alternate_action: None,
         expires_in: None,
         level: 1,
         id: ItemId::BOOTS,
         charges: None,
-        cooldown_left: 0,
-        mute_left: 0,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::ZERO,
         mode: None,
         mana_cost: 0,
         range: 0,
@@ -216,9 +213,12 @@ fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     assert_eq!(quote(&seat, item), None);
     let mut view = shop_view();
     view.units[0].items[0] = Some(boots());
-    observer.ingest_snapshot(view.clone(), &mut ()).unwrap();
+    observer
+        .ingest_tick(side_record(view.clone()), &mut ())
+        .unwrap();
     assert_eq!(quote(&observer, item), None);
-    seat.ingest_snapshot(view.clone(), &mut ()).unwrap();
+    seat.ingest_tick(side_record(view.clone()), &mut ())
+        .unwrap();
     let first = quote(&seat, item).unwrap();
     let expected_first =
         u32::try_from(whole_price(item).unwrap() - whole_price(ItemId::BOOTS).unwrap()).unwrap();
@@ -232,11 +232,10 @@ fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     assert!(quote(&seat, ItemId::BOOTS).unwrap().owned);
     assert_eq!(quote(&seat, ItemId(u16::MAX)), None);
 
-    seat.ingest_events(view.tick, &[], &mut ()).unwrap();
-    view.tick += 1;
+    view.tick = Tick::new(view.tick.index() + 1);
     view.units[0].items[0] = None;
     view.units[0].pos = Vec2::from_ints(5000, 5000);
-    seat.ingest_snapshot(view, &mut ()).unwrap();
+    seat.ingest_tick(side_record(view), &mut ()).unwrap();
     let next = quote(&seat, item).unwrap();
     let expected_next = u32::try_from(whole_price(item).unwrap()).unwrap();
     assert_eq!(next.gold, expected_next);

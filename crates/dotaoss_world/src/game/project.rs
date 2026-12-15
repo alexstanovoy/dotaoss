@@ -6,9 +6,10 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, AggroView, BarrierView, CastView, CreepTier, EffectView, Fixed,
-    Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
-    TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView,
-    WorkshopCastability, WorkshopCastabilityView, WorldView,
+    GameSpan, Inflictor, ItemView, NeutralOfferView, Order, PlayerView, ProjectileView, SideFacts,
+    StatusFlags, SwingView, TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan,
+    TetherView, Tick, Ticks, UnitKind, UnitView, WorkshopCastability, WorkshopCastabilityView,
+    WorldView,
 };
 
 use crate::game::{
@@ -23,10 +24,7 @@ const _: () = assert!(dotaoss_proto::MAX_ABILITY_SLOTS <= u8::BITS as usize);
 
 /// The handle as it travels on the wire.
 pub fn wire_id(entity: Entity) -> dotaoss_proto::EntityId {
-    dotaoss_proto::EntityId {
-        idx: entity.index().0,
-        generation: entity.generation().0.get(),
-    }
+    dotaoss_proto::EntityId::new(entity.index().0, entity.generation().0.get())
 }
 
 impl World {
@@ -156,13 +154,15 @@ impl World {
             pause,
             planted_tree_states,
             time_of_day_override,
+            scans,
         } = view;
         *time_of_day_override = self.time_of_day_override();
-        *tick = self.tick;
+        *tick = Tick::new(self.tick);
         *viewed_as = viewer;
         talents.clear();
         talents.extend(self.project_talents(viewer));
         self.project_players(viewer, players);
+        self.project_scans(viewer, scans);
         self.project_forest(viewer, felled_trees, planted_trees);
         planted_tree_states.clear();
         if let Some(team) = viewer {
@@ -280,11 +280,25 @@ impl World {
     }
 
     fn project_players(&self, viewer: Option<Team>, players: &mut Vec<PlayerView>) {
+        let neutral_seconds = self
+            .neutral_crafting
+            .enabled
+            .then(|| dotaoss_core::neutral_game_seconds(self.clock(), self.schedule()))
+            .flatten();
         for (index, seat) in self.seats.iter().enumerate() {
             if let Some(previous) = players.get_mut(index) {
-                *previous = self.project_player(viewer, seat, previous.stash.take());
+                let prev_stash = previous.stash.take();
+                let prev_offer = previous.neutral_offer.take();
+                *previous = self.project_player(
+                    viewer,
+                    index,
+                    seat,
+                    neutral_seconds,
+                    prev_stash,
+                    prev_offer,
+                );
             } else {
-                players.push(self.project_player(viewer, seat, None));
+                players.push(self.project_player(viewer, index, seat, neutral_seconds, None, None));
             }
         }
         players.truncate(self.seats.len());
@@ -300,8 +314,11 @@ impl World {
     fn project_player(
         &self,
         viewer: Option<Team>,
+        index: usize,
         seat: &Seat,
+        neutral_seconds: Option<u32>,
         stash: Option<Vec<Option<dotaoss_proto::ItemView>>>,
+        neutral_offer: Option<NeutralOfferView>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
         let own = viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
@@ -319,6 +336,9 @@ impl World {
             self.price_sales(&seat.stash, &mut items);
             items
         });
+        let neutral_offer = own
+            .then(|| self.project_neutral_offer(index, neutral_seconds, neutral_offer))
+            .flatten();
         PlayerView {
             slot: seat.slot,
             team: seat.team,
@@ -348,14 +368,14 @@ impl World {
             kills: seat.kills,
             deaths: seat.deaths,
             assists: seat.assists,
-            respawn_left: seat.respawn_left,
+            respawn_left: Ticks::new(seat.respawn_left),
             creep_score: own.then_some(dotaoss_proto::CreepScore {
                 last_hits: seat.last_hits,
                 denies: seat.denies,
             }),
-            seen_at: shown.at,
+            seen_at: shown.at.map(Tick::new),
             backpack: own.then(|| self.backpack_view(seat)).flatten(),
-            bought_back_at: seat.buyback.last,
+            bought_back_at: seat.buyback.last.map(Tick::new),
             buyback: own.then(|| self.buyback_view(seat)),
             upgrades: own.then(|| self.upgrades_chosen_by(seat)),
             scepter_active: own.then(|| seat.unit.is_some_and(|hero| self.has_scepter(hero))),
@@ -369,10 +389,12 @@ impl World {
                     self.price_sales(bag, &mut items);
                     items
                 }),
-            courier_respawn_left: (own && seat.courier_left > 0).then_some(seat.courier_left),
-            death_cost: net_worth.map(|worth| Self::death_gold_loss(worth, seat)),
-            death_time: own
-                .then(|| self.respawn_wait_of(seat.level, seat.buyback.respawn_penalty, false)),
+            courier_respawn_left: (own && seat.courier_left > 0)
+                .then_some(Ticks::new(seat.courier_left)),
+            death_time: own.then(|| {
+                Ticks::new(self.respawn_wait_of(seat.level, seat.buyback.respawn_penalty, false))
+            }),
+            neutral_offer,
         }
     }
 
@@ -481,14 +503,6 @@ impl World {
                 .fold(0u32, |mask, at| mask | (1u32 << at)),
             reincarnating: seat.reincarnating_at.is_some(),
             neutral: self.project_neutral(hero),
-            max_hp: self
-                .stats
-                .get(hero)
-                .map_or(0, |stats| stats.max_hp.to_int()),
-            max_mana: self
-                .stats
-                .get(hero)
-                .map_or(0, |stats| stats.max_mana.to_int()),
             recap: seat.death_recap.clone(),
         }
     }
@@ -544,7 +558,7 @@ impl World {
                 max: dotaoss_core::item_def(held.item)
                     .and_then(|def| def.stock)
                     .map_or(0, |rule| rule.max),
-                restock_left: held.restock_left,
+                restock_left: Ticks::new(held.restock_left),
             })
     }
 
@@ -632,10 +646,10 @@ impl World {
         let own = viewer.is_none() || self.own_to(viewer, entity);
         // A hero's wait is its own side's; a tower's is anyone's to see.
         let draw_wait = match kind {
-            UnitKind::Hero if own => Some(cooldown),
+            UnitKind::Hero if own => Some(Ticks::new(cooldown)),
             UnitKind::Hero => None,
-            UnitKind::Tower => Some(cooldown),
-            _ => Some(0),
+            UnitKind::Tower => Some(Ticks::new(cooldown)),
+            _ => Some(Ticks::ZERO),
         };
         let returning =
             kind_def(kind).neutral && self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home);
@@ -648,14 +662,15 @@ impl World {
         let engaged = carried_target.is_some_and(|on| self.engaged_on(entity, on));
         let told = carried_target.filter(|_| own || kind != UnitKind::Hero || engaged);
         let target = told.map(wire_id);
-        let held_for = target.map(|_| lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick)));
+        let held_for =
+            target.map(|_| Ticks::new(lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick))));
         let swing = own
             .then_some(swing)
             .flatten()
             .filter(|(on, _)| self.carried(viewer, *on))
             .map(|(on, strike_in)| SwingView {
                 target: wire_id(on),
-                strike_in,
+                strike_in: Ticks::new(strike_in),
             });
         let is_hero = kind == UnitKind::Hero;
         let aggressive = is_hero && self.provoked(entity);
@@ -664,7 +679,7 @@ impl World {
             && swing.is_none()
             && !aggressive
             && !chasing
-            && draw_wait.is_none_or(|wait| wait == 0)
+            && draw_wait.is_none_or(|wait| wait == Ticks::ZERO)
             && !returning;
         (!quiet).then(|| AggroView {
             unit: wire_id(entity),
@@ -984,14 +999,19 @@ impl World {
             kind,
             gold: (kind == dotaoss_proto::RuneKind::Bounty).then_some(gold),
             seen_by: self.seen_by_sides(viewer, entity, false),
-            expires_at: self.map.rune_spots.get(usize::from(spot)).and_then(|spot| {
-                dotaoss_core::rune_expires_at(
-                    spot.kind,
-                    self.clock(),
-                    self.schedule(),
-                    self.rules.opening_runes,
-                )
-            }),
+            expires_at: self
+                .map
+                .rune_spots
+                .get(usize::from(spot))
+                .and_then(|spot| {
+                    dotaoss_core::rune_expires_at(
+                        spot.kind,
+                        self.clock(),
+                        self.schedule(),
+                        self.rules.opening_runes,
+                    )
+                })
+                .map(Tick::new),
         })
     }
 
@@ -1479,8 +1499,8 @@ impl World {
         view.gathering = self.zone.get(entity).and_then(|zone| {
             Some(dotaoss_proto::GatheringView {
                 side: zone.side?,
-                progress: zone.progress,
-                ticks: zone.ticks,
+                progress: Ticks::new(zone.progress),
+                ticks: Ticks::new(zone.ticks),
             })
         });
         view.queue.clear();
@@ -1524,8 +1544,14 @@ impl World {
             hp_regen: per_second_view(stats.hp_regen) - self.unholy_strength_drain(entity),
             mana_regen: per_second_view(stats.mana_regen),
             attack_range: stats.attack_range,
-            attack_time: dotaoss_core::attack_duration(stats.attack_time, stats.attack_speed),
-            attack_point: dotaoss_core::attack_duration(attack_point, stats.attack_speed),
+            attack_time: GameSpan::from_millis(dotaoss_core::attack_duration(
+                stats.attack_time,
+                stats.attack_speed,
+            )),
+            attack_point: GameSpan::from_millis(dotaoss_core::attack_duration(
+                attack_point,
+                stats.attack_speed,
+            )),
             attack_speed: stats.attack_speed.to_int(),
             attack_speed_fraction: (stats.attack_speed.raw & 0xffff) as u16,
             ability_layout_epoch: 0,
@@ -1663,9 +1689,9 @@ impl World {
                 level: slot.enchantment.level,
             }),
             cooldown_left: if self.foraged_item_ready(entity) {
-                0
+                Ticks::ZERO
             } else {
-                slot.artifact.cooldown
+                Ticks::new(slot.artifact.cooldown)
             },
             mana_cost: Some(self.item_mana_cost(entity, slot.artifact.id)),
             active: slot.artifact.active,
@@ -1723,8 +1749,6 @@ impl World {
                 for item in view.items.iter_mut().flatten() {
                     if item.id == dotaoss_proto::ItemId::CHAINMAIL {
                         item.aim = Some(dotaoss_proto::Aim::Unit);
-                        item.alternate_action = dotaoss_core::item_def(item.id)
-                            .and_then(|def| dotaoss_core::item_alternate_action(def, item.aim));
                     }
                 }
             }
@@ -1753,7 +1777,7 @@ impl World {
         let mana = self.mana.get(entity).map_or(0, |mana| mana.mana.to_int());
         let castable = |(item, stack): (&ItemView, &ItemStack)| {
             // Dota exposes the damage lock as a cooldown, including for Blink Dagger.
-            item.cooldown_left == 0
+            item.cooldown_left == Ticks::ZERO
                 && stack.damage_mute == 0
                 && mana >= self.item_mana_cost(entity, item.id)
         };
@@ -1776,7 +1800,7 @@ impl World {
             .neutral
             .zip(bag.neutral.as_ref())
             .is_some_and(|(neutral, slot)| {
-                neutral.cooldown_left == 0
+                neutral.cooldown_left == Ticks::ZERO
                     && slot.artifact.damage_mute == 0
                     && mana >= neutral.mana_cost.unwrap_or(0)
             })
@@ -2002,9 +2026,10 @@ fn references_are_carried(view: &WorldView) -> bool {
         })
 }
 
-/// Only retain bounded allocations, with room for ordinary geometric Vec growth.
+/// Only retain bounded allocations, with room for ordinary geometric Vec growth
+/// (including `alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
 fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
-    buffer.len() <= limit && buffer.capacity() <= limit.next_power_of_two()
+    buffer.len() <= limit && buffer.capacity() <= limit.max(4).next_power_of_two()
 }
 
 fn unit_buffers_fit(unit: &UnitView) -> bool {
@@ -2030,6 +2055,10 @@ fn player_buffers_fit(player: &PlayerView) -> bool {
             recyclable_buffer(&kit.abilities, MAX_ABILITY_SLOTS)
                 && recyclable_buffer(&kit.items, HERO_ITEM_SLOTS)
         })
+        && player.neutral_offer.as_ref().is_none_or(|offer| {
+            recyclable_buffer(&offer.artifacts, MAX_NEUTRAL_ARTIFACTS)
+                && recyclable_buffer(&offer.enchantments, MAX_NEUTRAL_ENCHANTMENTS)
+        })
 }
 
 pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
@@ -2048,6 +2077,11 @@ pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
         && recyclable_buffer(&view.talents, MAX_SEATS)
         && recyclable_buffer(&view.teleports, MAX_SEATS)
         && recyclable_buffer(&view.glyphs, MAX_SEATS)
+        && recyclable_buffer(&view.scans, 2)
+        && view
+            .scans
+            .iter()
+            .all(|scan| recyclable_buffer(&scan.radars, MAX_SCAN_RADARS))
         && recyclable_buffer(&view.runes, MAX_SNAPSHOT_RUNES)
         && recyclable_buffer(&view.pools, MAX_LOTUS_POOLS)
         && recyclable_buffer(&view.lairs, MAX_LAIRS)
@@ -2088,6 +2122,17 @@ fn within_limits(view: &WorldView) -> bool {
         && view.planted_tree_states.len() <= MAX_PLANTED_TREES
         && view.stock.len() <= 2 * MAX_SHOP_ENTRIES
         && view.skipped_ticks.len() <= MAX_SKIPPED_TICKS
+        && view.scans.len() <= 2
+        && view
+            .scans
+            .iter()
+            .all(|scan| scan.radars.len() <= MAX_SCAN_RADARS)
+        && view.players.iter().all(|player| {
+            player.neutral_offer.as_ref().is_none_or(|offer| {
+                offer.artifacts.len() <= MAX_NEUTRAL_ARTIFACTS
+                    && offer.enchantments.len() <= MAX_NEUTRAL_ENCHANTMENTS
+            })
+        })
         && [
             view.order_delays.len(),
             view.talents.len(),
@@ -2227,12 +2272,11 @@ fn redact_equipment<'a>(
         dotaoss_core::redact_enemy_ability(ability);
     }
     for item in items {
-        item.cooldown_left = 0;
-        item.mute_left = 0;
+        item.cooldown_left = Ticks::ZERO;
+        item.mute_left = Ticks::ZERO;
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
-        item.alternate_action = None;
         item.sell_price = None;
         if let Some(rune) = &mut item.rune {
             rune.ticks_left = None;
@@ -2295,7 +2339,7 @@ fn ability_view(
         id: held.id,
         level: Some(held.level),
         max_level: def.map_or(0, |def| def.max_level),
-        cooldown_left: held.cooldown,
+        cooldown_left: Ticks::new(held.cooldown),
         mana_cost: Some(crate::game::cost_after(raw_mana, mana_rate_bp)),
         range: Some(dotaoss_core::ability_range(held.id, upgrades)),
         aim: dotaoss_core::ability_aim(held.id, upgrades),
@@ -2303,11 +2347,9 @@ fn ability_view(
         on,
         learnable: Some(can_level),
         charges: 0,
-        charge_restore_left: 0,
+        charge_restore_left: Ticks::ZERO,
         visible: true,
         enabled: None,
-        alternate_action: None,
-        courier_role: def.and_then(|def| def.courier_role),
     }
 }
 
@@ -2355,7 +2397,7 @@ fn empty_ability_view() -> AbilityView {
         id: AbilityId::EMPTY,
         level: Some(0),
         max_level: 0,
-        cooldown_left: 0,
+        cooldown_left: Ticks::ZERO,
         mana_cost: Some(0),
         range: Some(0),
         aim: dotaoss_proto::Aim::Own,
@@ -2363,11 +2405,9 @@ fn empty_ability_view() -> AbilityView {
         on: false,
         learnable: Some(false),
         charges: 0,
-        charge_restore_left: 0,
+        charge_restore_left: Ticks::ZERO,
         visible: false,
         enabled: Some(false),
-        alternate_action: None,
-        courier_role: None,
     }
 }
 
@@ -2733,17 +2773,17 @@ impl World {
         {
             view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
-        (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);
+        let (charges, charge_restore_left) = self.project_ability_charges(entity, ability);
+        view.charges = charges;
+        view.charge_restore_left = Ticks::new(charge_restore_left);
         if let Some(def) = dotaoss_core::ability_def(ability.id) {
             let eff_def =
                 dotaoss_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
                     book.has_talent_key(key)
                 });
             view.aim = eff_def.aim;
-            view.cooldown_left = self.cast_wait(entity, *ability, def);
+            view.cooldown_left = Ticks::new(self.cast_wait(entity, *ability, def));
             view.enabled = Some(self.ability_enabled(entity, *ability));
-            view.alternate_action =
-                dotaoss_core::ability_alternate_action(&eff_def, view.passive, upgrades);
         }
         view.mana_cost = Some(self.ability_mana_cost(entity, ability.id, ability.level));
         self.project_familiar_command(entity, &mut view);
@@ -2936,7 +2976,9 @@ impl World {
         }
         match view.id {
             AbilityId::STONE_FORM_SELF_CAST => view.aim = dotaoss_proto::Aim::Point,
-            AbilityId::SUMMON_FAMILIARS => view.cooldown_left = self.familiar_recall_cooldown(unit),
+            AbilityId::SUMMON_FAMILIARS => {
+                view.cooldown_left = Ticks::new(self.familiar_recall_cooldown(unit));
+            }
             _ => {}
         }
     }
@@ -3414,7 +3456,7 @@ impl World {
         };
         Some(ActionPhaseView {
             phase,
-            elapsed: progress,
+            elapsed: Ticks::new(progress),
         })
     }
 
@@ -3434,7 +3476,10 @@ impl World {
             "channel {ability:?} elapsed {elapsed} exceeds max_channel_ticks {}",
             dotaoss_core::max_channel_ticks(ability)
         );
-        Some(dotaoss_proto::ChannelView { ability, elapsed })
+        Some(dotaoss_proto::ChannelView {
+            ability,
+            elapsed: Ticks::new(elapsed),
+        })
     }
 
     fn forced_view(&self, entity: Entity) -> Option<dotaoss_proto::ForcedView> {
@@ -3554,7 +3599,7 @@ impl World {
         {
             return Some(CastView {
                 ability: Some(ability.id()),
-                goes_off_in: held.ticks_left.unwrap_or(0),
+                goes_off_in: Ticks::new(held.ticks_left.unwrap_or(0)),
             });
         }
         let (ability, point, progress) = match self.action.get(entity)?.state {
@@ -3568,22 +3613,22 @@ impl World {
                     let stats = self.stats.get(entity)?;
                     return Some(CastView {
                         ability: Some(ability),
-                        goes_off_in: phase_ticks_left(
+                        goes_off_in: Ticks::new(phase_ticks_left(
                             stats.attack_point,
                             progress,
                             stats.attack_speed,
-                        ),
+                        )),
                     });
                 }
                 if ability == dotaoss_proto::AbilityId::ARCANE_ORB {
                     let stats = self.stats.get(entity)?;
                     return Some(CastView {
                         ability: Some(ability),
-                        goes_off_in: phase_ticks_left(
+                        goes_off_in: Ticks::new(phase_ticks_left(
                             stats.attack_point,
                             progress,
                             stats.attack_speed,
-                        ),
+                        )),
                     });
                 }
                 let point = dotaoss_core::ability_def(ability).map_or(0, |def| {
@@ -3604,11 +3649,11 @@ impl World {
         let point = self.cast_point_of(entity, point);
         Some(CastView {
             ability,
-            goes_off_in: phase_ticks_left(
+            goes_off_in: Ticks::new(phase_ticks_left(
                 point,
                 progress,
                 Fixed::from_int(rules::BASE_ATTACK_SPEED),
-            ),
+            )),
         })
     }
 
@@ -3706,7 +3751,7 @@ impl World {
 /// [`Modifier::prolong`](crate::game::Modifier::prolong), a refresh by setting
 /// both. The widening below only keeps a view publishable should a new path
 /// forget that; tests assert it never has to.
-fn effect_clock(held: &crate::game::Modifier) -> (Option<u32>, Option<u32>) {
+fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) {
     debug_assert!(
         held.ticks_left.is_none() || held.ticks_left <= held.ticks_total,
         "{:?} has more time left than its full length: {held:?}",
@@ -3715,7 +3760,10 @@ fn effect_clock(held: &crate::game::Modifier) -> (Option<u32>, Option<u32>) {
     let Some(left) = held.ticks_left else {
         return (None, None);
     };
-    (Some(left), Some(held.ticks_total.unwrap_or(left).max(left)))
+    (
+        Some(Ticks::new(left)),
+        Some(Ticks::new(held.ticks_total.unwrap_or(left).max(left))),
+    )
 }
 
 /// A per-tick regeneration as points per second.
@@ -3911,18 +3959,9 @@ mod ground_sight_tests {
         let mut view = world.view(Team::Radiant);
         let template = view.units[0].clone();
         let hero_id = wire_id(hero);
-        let kept_ally = dotaoss_proto::EntityId {
-            idx: 90_000,
-            generation: 1,
-        };
-        let dropped_target = dotaoss_proto::EntityId {
-            idx: 90_001,
-            generation: 1,
-        };
-        let dropped_issuer = dotaoss_proto::EntityId {
-            idx: 90_002,
-            generation: 1,
-        };
+        let kept_ally = dotaoss_proto::EntityId::new(90_000, 1);
+        let dropped_target = dotaoss_proto::EntityId::new(90_001, 1);
+        let dropped_issuer = dotaoss_proto::EntityId::new(90_002, 1);
 
         // Build > MAX_VIEW_UNITS so `bound_entities` trims lower-priority neutral creeps.
         view.units.clear();
@@ -3963,10 +4002,7 @@ mod ground_sight_tests {
         });
         for extra in 0..(dotaoss_proto::limits::MAX_VIEW_UNITS + 4) {
             view.units.push(UnitView {
-                id: dotaoss_proto::EntityId {
-                    idx: 100_000 + extra as u32,
-                    generation: 1,
-                },
+                id: dotaoss_proto::EntityId::new(100_000 + extra as u32, 1),
                 kind: UnitKind::CreepMelee,
                 team: Team::Radiant,
                 ..template.clone()
@@ -3979,7 +4015,7 @@ mod ground_sight_tests {
             target: Some(dropped_target),
             swing: None,
             returning: false,
-            held_for: Some(15),
+            held_for: Some(Ticks::new(15)),
             draw_wait: None,
             engaged: true,
             aggressive: false,

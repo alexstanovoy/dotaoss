@@ -211,12 +211,18 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
                 unit.statuses.bits &= !dotaoss_proto::StatusFlags::INVULNERABLE;
             }
             if let Some(scroll) = unit.town_portal.as_mut() {
-                scroll.cooldown_left += longer;
+                scroll.cooldown_left =
+                    dotaoss_proto::Ticks::new(scroll.cooldown_left.count() + longer);
             }
         }
         for glyph in &mut view.glyphs {
             if let Some(after) = glyph.ready_after.as_mut() {
-                *after += longer;
+                *after = dotaoss_proto::Ticks::new(after.count() + longer);
+            }
+        }
+        for scan in &mut view.scans {
+            if let Some(after) = scan.next_charge_in.as_mut() {
+                *after = dotaoss_proto::Ticks::new(after.count() + longer);
             }
         }
         view
@@ -348,7 +354,7 @@ fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
     assert!(crate::game::check_match_rules(MapId(0), base, false).is_ok());
 
     let mut zero_pregame = base;
-    zero_pregame.pregame_ticks = 0;
+    zero_pregame.pregame_ticks = dotaoss_proto::Ticks::ZERO;
     assert!(
         crate::game::check_match_rules(MapId(0), zero_pregame, false).is_ok(),
         "pregame_ticks=0 must match client rule and be accepted"
@@ -368,7 +374,7 @@ fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
 
     for bad_respawn in [0, crate::game::MAX_FIXED_RESPAWN_OVERRIDE + 1] {
         let mut bad = base;
-        bad.fixed_respawn_ticks = Some(bad_respawn);
+        bad.fixed_respawn_ticks = Some(dotaoss_proto::Ticks::new(bad_respawn));
         let err = crate::game::check_match_rules(MapId(0), bad, false)
             .expect_err("out-of-range fixed_respawn_ticks must be refused");
         let text = err.to_string();
@@ -381,7 +387,7 @@ fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
 
     for bad_pregame in [dotaoss_core::rules::MAX_PREGAME_TICKS + 1, u32::MAX] {
         let mut bad = base;
-        bad.pregame_ticks = bad_pregame;
+        bad.pregame_ticks = dotaoss_proto::Ticks::new(bad_pregame);
         let err = crate::game::check_match_rules(MapId(0), bad, false)
             .expect_err("out-of-range pregame_ticks must be refused");
         let text = err.to_string();

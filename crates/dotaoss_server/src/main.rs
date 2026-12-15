@@ -380,7 +380,7 @@ fn departure(end: &MatchEnd, result_version: u16) -> (Vec<String>, u8) {
             if !leaves.is_empty() {
                 let facts = leaves
                     .iter()
-                    .map(|left| format!("{}@{}", left.slot.0, left.tick))
+                    .map(|left| format!("{}@{}", left.slot.0, left.tick.index()))
                     .collect::<Vec<_>>()
                     .join(",");
                 line.push_str(&format!(" leaves={facts}"));
@@ -466,8 +466,8 @@ fn aborted_line(
 
 /// The length of the match in milliseconds and its report as hex, as a result line carries them.
 fn report_fields(report: &dotaoss_proto::MatchReport) -> (u32, String) {
-    let ms =
-        u64::from(report.stats.duration) * 1000 / u64::from(dotaoss_core::rules::TICKS_PER_SECOND);
+    let ms = u64::from(report.stats.duration.count()) * 1000
+        / u64::from(dotaoss_core::rules::TICKS_PER_SECOND);
     let duration_ms = u32::try_from(ms).unwrap_or(u32::MAX);
     let bytes = encode_match_report(report).expect("a report encodes");
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -956,7 +956,7 @@ mod aborted_tests {
         MatchReport {
             picks: Vec::new(),
             stats: MatchStats {
-                duration: 600,
+                duration: dotaoss_proto::Ticks::new(600),
                 slots: Vec::new(),
                 leaves: Vec::new(),
             },
@@ -1004,7 +1004,7 @@ mod aborted_tests {
         let end = MatchEnd::Abandoned {
             leaves: vec![dotaoss_proto::MatchLeave {
                 slot: SlotId(0),
-                tick: 0,
+                tick: dotaoss_proto::Tick::ZERO,
             }],
             absent: vec![SlotId(1)],
         };

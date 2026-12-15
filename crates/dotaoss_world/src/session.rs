@@ -435,7 +435,7 @@ impl Match {
     fn assemble(parts: MatchParts) -> Self {
         let pool_owner = next_pool_owner();
         let empty_cast = |team| WorkshopCastabilityView {
-            tick: 0,
+            tick: Tick::ZERO,
             team,
             units: Vec::new(),
         };
@@ -557,7 +557,7 @@ impl Match {
         check_order_delays(&setup.delays, draft.seats().len()).map_err(SetupError::Delay)?;
         let info = base_cfg.info();
         let projection_key = base_cfg.projection_key();
-        let horn_tick = base_cfg.effective_rules().pregame_ticks;
+        let horn_tick = base_cfg.effective_rules().pregame_ticks.count();
         let seats = draft
             .seats()
             .iter()
@@ -1029,7 +1029,7 @@ impl Match {
     pub fn stats(&self) -> MatchStats {
         let mut stats = self.world.as_deref().map_or_else(
             || MatchStats {
-                duration: 0,
+                duration: dotaoss_proto::Ticks::ZERO,
                 slots: Vec::new(),
                 leaves: Vec::new(),
             },
@@ -1160,7 +1160,7 @@ impl Match {
         let team = self.seats[idx].team;
         self.seats[idx].abandoned = true;
         self.seats[idx].disconnected = false;
-        let leave_tick = self.sim_tick().map_or(0, Tick::index);
+        let leave_tick = self.sim_tick().unwrap_or(Tick::ZERO);
         self.leaves.push(MatchLeave {
             slot,
             tick: leave_tick,
@@ -1305,7 +1305,7 @@ impl Match {
             .tactical(self.chat_mode, seat, team, world, handles, line)
             .map_err(SubmitError::Chat)?;
         self.pending_heard.push(Heard {
-            tick: Some(world.tick),
+            tick: Some(Tick::new(world.tick)),
             from: Speaker::Seat(seat),
             line: canonical,
         });
@@ -1955,19 +1955,6 @@ impl Match {
         self.project_side(team, true).1
     }
 
-    /// Catch-up neutral crafting events for a mid-match spectator (`None` = omniscient, `Some` = side),
-    /// translated into the team's opaque handles when `viewing` is `Some`.
-    pub fn neutral_crafting_catchup(&mut self, viewing: Option<Side>) -> Vec<EventKind> {
-        let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_mut()) else {
-            return Vec::new();
-        };
-        let mut events = world.neutral_crafting_catchup_events(viewing.map(Side::team));
-        if let Some(side) = viewing {
-            handles.tell_events(side.team(), world.tick, &mut events);
-        }
-        events
-    }
-
     /// Authoritative events emitted during the most recent [`Self::step`].
     #[inline]
     pub fn last_events(&self) -> &[Event] {
@@ -2269,13 +2256,11 @@ mod tests {
             Match::from_config(&cfg, &delays, SeatChat::Pings).expect("match machine");
 
         let extract_stream = |stream: &[LocalMessage]| {
-            let mut snap = None;
-            let mut evts = None;
+            let mut rec = None;
             let mut cast = None;
             for msg in stream {
                 match msg {
-                    LocalMessage::Snapshot(v) => snap = Some(v.as_ref().clone()),
-                    LocalMessage::Events { events, .. } => evts = Some(events.clone()),
+                    LocalMessage::Tick(r) => rec = Some(r.as_ref().clone()),
                     LocalMessage::Wire(w) => {
                         if let ServerMsg::WorkshopCastability(c) = w.as_ref() {
                             cast = Some(c.clone());
@@ -2283,7 +2268,8 @@ mod tests {
                     }
                 }
             }
-            (snap.expect("snapshot"), evts.expect("events"), cast)
+            let rec = rec.expect("tick record");
+            (rec.view, rec.events, cast)
         };
 
         let check_tick = |machine: &mut Match,
@@ -2309,17 +2295,27 @@ mod tests {
 
             let mut match_tape = Vec::new();
             match_tape.push(ReplayRecord::Orders {
-                tick,
+                tick: Tick::new(tick),
                 orders: machine.last_taken_orders().to_vec(),
             });
-            let (full_view, side_facts) = {
+            let (full_view, full_events, side_facts) = {
                 let rec = machine.record();
-                (rec.view.clone(), rec.side_facts.clone())
+                (
+                    rec.view.clone(),
+                    rec.events.clone(),
+                    rec.side_facts.clone(),
+                )
             };
             if !side_facts.is_empty() {
                 match_tape.push(ReplayRecord::SideFacts(side_facts));
             }
-            match_tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full_view }));
+            match_tape.push(ReplayRecord::Msg(ServerMsg::Spectate(
+                dotaoss_proto::FullRecord {
+                    tick: Tick::new(tick),
+                    view: full_view,
+                    events: full_events,
+                },
+            )));
 
             let mut raw_casts = Vec::new();
             for (seat_idx, side) in [(0usize, Side::Radiant), (1usize, Side::Dire)] {
@@ -2345,14 +2341,6 @@ mod tests {
             for raw in raw_casts {
                 match_tape.push(ReplayRecord::Msg(ServerMsg::WorkshopCastability(raw)));
             }
-            let mut wire_events = Vec::new();
-            machine.replay_events_into(&mut wire_events);
-            if !wire_events.is_empty() {
-                match_tape.push(ReplayRecord::Msg(ServerMsg::Events {
-                    tick,
-                    events: wire_events,
-                }));
-            }
             if let Some(outcome) = machine.outcome() {
                 match_tape.push(ReplayRecord::Msg(ServerMsg::MatchOver {
                     winner: outcome.winner.expect("winner"),
@@ -2376,7 +2364,7 @@ mod tests {
         for step_idx in 2..=target_ticks {
             let mut rad_orders = Vec::new();
             let mut dire_orders = Vec::new();
-            let seen = machine.tick().index();
+            let seen = machine.tick();
             if step_idx == 2 {
                 seq[0] += 1;
                 rad_orders.push(OutgoingOrder {
@@ -2459,7 +2447,7 @@ mod tests {
                         .submit(
                             SlotId(slot_idx),
                             o.seq,
-                            Some(Tick::new(o.seen)),
+                            Some(o.seen),
                             MatchCommand::Unit {
                                 unit: o.unit,
                                 order: o.order,

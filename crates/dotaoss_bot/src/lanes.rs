@@ -396,7 +396,7 @@ mod tests {
 
     fn empty_view(viewer: Team) -> WorldView {
         WorldView {
-            tick: 1,
+            tick: dotaoss_proto::Tick::new(1),
             viewer: Some(viewer),
             ..WorldView::default()
         }

@@ -56,12 +56,19 @@ fn death_cost_death_time_privacy_and_replay_parity() {
     .build();
 
     let mark = s.checkpoint();
-    assert_eq!(s.player(sf).death_cost, Some(150), "6000 / 40 = 150");
+    assert_eq!(
+        dotaoss_core::player_death_cost(&s.player(sf)),
+        Some(150),
+        "6000 / 40 = 150"
+    );
     assert_eq!(s.player(sf).death_time(), Some(12.s()));
     let foe_row = s.view_of(killer).seat_player(sf).expect("Radiant row");
-    assert_eq!((foe_row.death_cost, foe_row.death_time), (None, None));
     assert_eq!(
-        s.full_view().seat_player(sf).expect("spec").death_cost,
+        (dotaoss_core::player_death_cost(&foe_row), foe_row.death_time),
+        (None, None)
+    );
+    assert_eq!(
+        dotaoss_core::player_death_cost(&s.full_view().seat_player(sf).expect("spec")),
         Some(150)
     );
 
@@ -71,7 +78,10 @@ fn death_cost_death_time_privacy_and_replay_parity() {
         s.player(sf).respawn_remaining() >= 11.8.s() && s.player(sf).respawn_remaining() <= 12.s(),
         "respawn matches told death_time"
     );
-    assert_eq!(s.player(sf).death_cost, Some(5_850 / 40));
+    assert_eq!(
+        dotaoss_core::player_death_cost(&s.player(sf)),
+        Some(5_850 / 40)
+    );
     s.assert_all_replay_parity_since(mark);
 }
 
@@ -86,7 +96,7 @@ fn death_cost_capped_at_unreliable_gold_and_zero_when_reliable_only() {
     s.grant_reliable_gold(sf, 400);
     s.set_unreliable_gold(sf, 0);
     assert_eq!(
-        s.player(sf).death_cost,
+        dotaoss_core::player_death_cost(&s.player(sf)),
         Some(0),
         "reliable-only purse has 0 death cost"
     );
@@ -94,7 +104,7 @@ fn death_cost_capped_at_unreliable_gold_and_zero_when_reliable_only() {
     s.set_unreliable_gold(sf, 50);
     let rel_before = s.player(sf).reliable_gold();
     assert_eq!(
-        s.player(sf).death_cost,
+        dotaoss_core::player_death_cost(&s.player(sf)),
         Some(50),
         "capped at unreliable gold"
     );
@@ -215,7 +225,7 @@ fn gold_split_reliable_unreliable_and_sell_price_contract_with_replay_parity() {
 
     // Death deducts strictly from unreliable gold.
     let (_, r3, u3) = split(&s);
-    let expected_loss = s.player(sf).death_cost.expect("death cost");
+    let expected_loss = dotaoss_core::player_death_cost(&s.player(sf)).expect("death cost");
     assert!(expected_loss > 0);
     s.hero(killer).destroy(sf);
     s.wait_death(sf);
@@ -252,7 +262,6 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
     .with_spectator()
     .build();
 
-    let (alive_max_hp, alive_max_mana) = (s.view(sf).max_hp, s.view(sf).max_mana);
     assert!(s.player(sf).kit.is_none(), "no kit while alive");
 
     let mark = s.checkpoint();
@@ -271,7 +280,6 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
 
     let rad_player = s.player(sf);
     let kit = rad_player.kit.as_ref().expect("fallen hero carries kit");
-    assert_eq!((kit.max_hp, kit.max_mana), (alive_max_hp, alive_max_mana));
     let recap = kit.recap.as_ref().expect("fallen hero carries recap");
 
     let log = s.events_for(sf).since(mark);

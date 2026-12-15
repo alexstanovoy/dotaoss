@@ -107,8 +107,8 @@ impl From<&UnitView> for UnitStatistics {
             armor: unit.armor,
             attack_damage: unit.attack_damage,
             attack_range: unit.attack_range,
-            attack_time: unit.attack_time,
-            attack_point: unit.attack_point,
+            attack_time: unit.attack_time.millis(),
+            attack_point: unit.attack_point.millis(),
             attack_speed: dotaoss_core::exact_attack_speed(unit),
             move_speed: unit.move_speed,
             bound: unit.bound,
@@ -270,16 +270,16 @@ impl Snapshot {
             felled_trees: view.felled_trees.clone(),
             planted_trees: view.planted_trees.clone(),
             team: session.team(),
-            tick: view.tick,
-            game_tick: view.game_tick(),
-            day_tick: view.day_tick(),
+            tick: view.tick.index(),
+            game_tick: view.game_tick().index(),
+            day_tick: view.day_tick().index(),
             time_of_day_override: view.time_of_day_override,
             horn: session.statics().schedule().pregame().count(),
             map: session.map(),
             players: view
                 .players
                 .iter()
-                .map(|player| capture_player(session, view.tick, player))
+                .map(|player| capture_player(session, view.tick.index(), player))
                 .collect(),
             talents: view
                 .talents
@@ -297,7 +297,7 @@ impl Snapshot {
                 .glyphs
                 .iter()
                 .find(|glyph| glyph.team == session.team())
-                .and_then(|glyph| glyph.ready_after),
+                .and_then(|glyph| glyph.ready_after.map(dotaoss_proto::Ticks::count)),
             attacks: attack_facts(session, view),
             workshop_events: observed_events(session),
             workshop_castability: session.workshop_castability().to_vec(),
@@ -321,7 +321,7 @@ fn action_impacts(session: &BotSession) -> Vec<BotActionImpact> {
     session
         .recent_events()
         .iter()
-        .filter_map(|event| BotActionImpact::observed(event.tick, &event.kind))
+        .filter_map(|event| BotActionImpact::observed(event.tick.index(), &event.kind))
         .collect()
 }
 
@@ -444,7 +444,7 @@ fn capture_player(session: &BotSession, tick: u32, player: &dotaoss_proto::Playe
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
         stash: own.then(|| player.stash.clone()).flatten(),
-        respawn_left: player.respawn_left,
+        respawn_left: player.respawn_left.count(),
         buyback: own.then_some(player.buyback).flatten(),
         scepter_active: own.then_some(player.scepter_active).flatten(),
         upgrades: own.then_some(player.upgrades).flatten(),
@@ -509,7 +509,7 @@ fn capture_pings(session: &BotSession, units: &[KnownUnit]) -> Vec<HeardPing> {
         };
         latest.push(HeardPing {
             from: *from,
-            tick,
+            tick: tick.index(),
             normal: ping.kind == PingKind::Regular,
             at,
         });
@@ -729,7 +729,7 @@ fn observed_events(session: &BotSession) -> Vec<Observed> {
                 _ => return None,
             };
             Some(Observed {
-                tick: observed.tick,
+                tick: observed.tick.index(),
                 event,
             })
         })
@@ -768,7 +768,7 @@ impl Memory {
             {
                 return Err(MemoryError("bot seat or match changed"));
             }
-            if previous.tick.checked_add(1) != Some(tick) {
+            if previous.tick.checked_add(1) != Some(tick.index()) {
                 return Err(MemoryError("repeated or missing bot turn"));
             }
         }

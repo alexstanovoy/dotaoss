@@ -138,9 +138,11 @@ impl Recorder {
     pub fn push(&mut self, record: &ReplayRecord) {
         match record {
             ReplayRecord::Msg(ServerMsg::MatchStart { info }) => self.start(info),
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => self.view(view),
-            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => {
-                self.events(Tick::new(*tick), events)
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => {
+                self.spectate(rec.tick, &rec.view, &rec.events);
+            }
+            ReplayRecord::Msg(ServerMsg::Tick(rec)) => {
+                self.spectate(rec.tick, &rec.view, &rec.events);
             }
             ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => {
                 self.conclude(Some(stats), Some(*winner));
@@ -149,7 +151,7 @@ impl Recorder {
             ReplayRecord::Msg(ServerMsg::MatchAborted {
                 stats: Some(stats), ..
             }) => self.conclude(Some(stats), None),
-            ReplayRecord::Leave { tick, slot } => self.leave(Tick::new(*tick), slot.0),
+            ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.0),
             ReplayRecord::SeatName { slot, name, bot } => self.name(slot.0, name, *bot),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => self.identity(identity),
             _ => {}
@@ -313,7 +315,7 @@ impl Recorder {
                 base_blockers: info.rules.base_blockers,
                 simultaneous_end: info.rules.simultaneous_end,
                 default_hero: info.rules.default_hero.map(|id| id.0),
-                fixed_respawn_ticks: info.rules.fixed_respawn_ticks,
+                fixed_respawn_ticks: info.rules.fixed_respawn_ticks.map(dotaoss_proto::Ticks::count),
                 respawn_where_fell: info.rules.respawn_where_fell,
                 use_hero_starts: info.rules.use_hero_starts,
                 needs_cheats: info.rules.needs_cheats,
@@ -332,6 +334,12 @@ impl Recorder {
                 self.leave(tick, slot as u8);
             }
         }
+    }
+
+    /// An atomic per-tick view and its events.
+    pub fn spectate(&mut self, tick: Tick, view: &WorldView, events: &[EventKind]) {
+        self.view(view);
+        self.events(tick, events);
     }
 
     /// The whole-map view of a tick.

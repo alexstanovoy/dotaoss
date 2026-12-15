@@ -645,7 +645,7 @@ fn place(world: &mut World, hero: Entity, at: Vec2) {
 fn view_digest(views: &(WorldView, WorldView, WorldView)) -> u64 {
     let mut hash = Fnv::new();
     for view in [&views.0, &views.1, &views.2] {
-        hash.u32(view.tick);
+        hash.u32(view.tick.index());
         match view.viewer {
             Some(team) => {
                 hash.some(true);
@@ -655,8 +655,8 @@ fn view_digest(views: &(WorldView, WorldView, WorldView)) -> u64 {
         }
         hash.u32(view.units.len() as u32);
         for unit in &view.units {
-            hash.u32(unit.id.idx);
-            hash.u32(unit.id.generation);
+            hash.u32(unit.id.index());
+            hash.u32(unit.id.generation());
             hash.vec2(unit.pos);
             hash.i32(unit.hp);
         }
@@ -667,12 +667,12 @@ fn view_digest(views: &(WorldView, WorldView, WorldView)) -> u64 {
 }
 
 fn fold(hash: &mut Fnv, view: &WorldView, events: usize) {
-    hash.u32(view.tick);
+    hash.u32(view.tick.index());
     hash.u32(events as u32);
     hash.u32(view.units.len() as u32);
     for unit in &view.units {
-        hash.u32(unit.id.idx);
-        hash.u32(unit.id.generation);
+        hash.u32(unit.id.index());
+        hash.u32(unit.id.generation());
         hash.vec2(unit.pos);
         hash.i32(unit.hp);
         hash.i32(unit.mana);

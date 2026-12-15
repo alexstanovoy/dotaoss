@@ -17,10 +17,7 @@ pub const NAME_GENERATION: u32 = 0;
 
 /// What an unknown or expired side handle resolves to: generation zero, so no authoritative
 /// entity, and every order naming it is refused as naming an unseen target.
-pub const NOBODY: EntityId = EntityId {
-    idx: u32::MAX,
-    generation: 0,
-};
+pub const NOBODY: EntityId = EntityId::new(u32::MAX, 0);
 
 /// Ticks a side handle outlives both its entity and the last tick the side was told of it
 /// (e.g. an event may still name a unit that died while its projectile flew).
@@ -113,7 +110,7 @@ impl ProjectionKey {
     pub fn from_match_info(info: &MatchInfo) -> Self {
         let mut mix = info.match_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ u64::from(info.map.0)
-            ^ (u64::from(info.rules.pregame_ticks) << 16);
+            ^ (u64::from(info.rules.pregame_ticks.count()) << 16);
         for pick in &info.picks {
             mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
         }
@@ -349,10 +346,10 @@ impl SideHandles {
     /// Strictly read-only reverse lookup: authoritative `EntityId` behind `side_handle`, or `None`.
     #[inline]
     pub fn resolve_visible(&self, side_handle: EntityId) -> Option<EntityId> {
-        if side_handle.generation != NAME_GENERATION {
+        if side_handle.generation() != NAME_GENERATION {
             return None;
         }
-        self.behind.get(&side_handle.idx).copied()
+        self.behind.get(&side_handle.index()).copied()
     }
 
     /// Reverse lookup for incoming wire orders/lines: authoritative `EntityId` or [`NOBODY`].
@@ -467,8 +464,8 @@ impl SideHandles {
         let founding = self.founding;
         let masked = &self.masked;
         let set_up = |id: &EntityId| {
-            id.idx < founding
-                && id.generation == 1
+            id.index() < founding
+                && id.generation() == 1
                 && masked
                     .iter()
                     .all(|m| m.hero != *id || (!m.illusion_exposed && !m.mischief_exposed))
@@ -540,8 +537,5 @@ impl SideHandles {
 /// Format an internal monotonic index as a projected wire handle (`generation = 0`).
 #[inline]
 pub const fn projected_name(idx: u32) -> EntityId {
-    EntityId {
-        idx,
-        generation: NAME_GENERATION,
-    }
+    EntityId::new(idx, NAME_GENERATION)
 }

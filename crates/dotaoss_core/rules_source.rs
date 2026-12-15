@@ -378,7 +378,7 @@ pub fn validate_wire_view(root: &Path) -> Result<(), String> {
                 syn::Type::Path(ty) if path_is(&ty.path, "SeenBy") => &["by"],
                 syn::Type::Path(ty) if path_is(&ty.path, "PlayerView") => &["unreliable_gold"],
                 syn::Type::Path(ty) if path_is(&ty.path, "WorldView") => {
-                    &["game_tick", "day_tick", "unit", "player", "projectile"]
+                    &["game_tick", "day_tick", "unit", "player", "projectile", "scan"]
                 }
                 _ => {
                     self.0 = Some("manual impl belongs in a simulation helper module".into());

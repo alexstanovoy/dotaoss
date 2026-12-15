@@ -856,7 +856,7 @@ impl World {
     pub(crate) fn respawn_wait_of(&self, level: u8, penalty: u32, by_neutrals: bool) -> u32 {
         self.rule_overrides
             .fixed_respawn
-            .or(self.rules.fixed_respawn_ticks)
+            .or(self.rules.fixed_respawn_ticks.map(dotaoss_proto::Ticks::count))
             .unwrap_or_else(|| respawn_wait(level, penalty, by_neutrals))
     }
 

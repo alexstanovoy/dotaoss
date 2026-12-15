@@ -77,7 +77,7 @@ fn decide(
     (result, failures_before): (&mut TeamOutcome, u64),
     warned: &mut bool,
 ) -> Option<TeamTurn> {
-    let tick = session.current().expect("a complete tick").tick;
+    let tick = session.current().expect("a complete tick").tick.index();
     match worker.think(session) {
         Ok(turn) => {
             result.hook_activity += turn.hook_activity;

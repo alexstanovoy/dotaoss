@@ -216,10 +216,7 @@ fn native_host_bot_declarations_reach_scripts_and_invalid_slots_are_rejected() {
 fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
     use dotaoss_proto::Vec2;
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let enemy = EntityId {
-        idx: 70_001,
-        generation: 1,
-    };
+    let enemy = EntityId::new(70_001, 1);
     let shown = enemy_observation(
         sessions[1].own_hero().expect("enemy body"),
         enemy,
@@ -252,7 +249,7 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
     let turn = lua.think(&sessions[0]).expect("visible frame");
     assert_move(&turn, 9217, 9438);
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 481;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     view.players[1].unit = None;
     view.units.retain(|unit| unit.id != enemy);
     support::ingest_tick(&mut sessions[0], view, Vec::new());
@@ -287,7 +284,7 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
             }
         }
         let deceased = view.players[1].unit.expect("a hero");
-        view.players[1].respawn_left = 30;
+        view.players[1].respawn_left = dotaoss_proto::Ticks::new(30);
         view.units.retain(|unit| unit.id != deceased);
         view.aggro.retain(|entry| entry.unit != deceased);
     });
@@ -415,7 +412,7 @@ fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_
         let next = view
             .units
             .iter()
-            .map(|unit| unit.id.idx)
+            .map(|unit| unit.id.index())
             .max()
             .expect("units")
             + 1;
@@ -425,10 +422,7 @@ fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_
         ] {
             view.units.push(enemy_observation(
                 &body,
-                EntityId {
-                    idx: next + offset,
-                    generation: 0,
-                },
+                EntityId::new(next + offset, 0),
                 position,
             ));
         }

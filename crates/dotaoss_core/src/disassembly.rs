@@ -35,7 +35,7 @@
 //!   is a choice of the owner's, set or cleared by an order, and a build
 //!   comes unlocked.
 
-use dotaoss_proto::{Attribute, Disassembly, ItemId};
+use dotaoss_proto::{Attribute, Disassembly, ItemId, Ticks};
 
 use crate::{DisassembleRule, ITEMS, item_def};
 
@@ -50,7 +50,7 @@ pub fn disassembly(id: ItemId, window_left: u32) -> Option<Disassembly> {
         DisassembleRule::Never => None,
         DisassembleRule::Always => Some(Disassembly::Always),
         DisassembleRule::Window => (window_left > 0).then_some(Disassembly::Window {
-            ticks_left: window_left,
+            ticks_left: Ticks::new(window_left),
         }),
     }
 }

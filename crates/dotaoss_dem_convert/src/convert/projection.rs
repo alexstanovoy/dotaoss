@@ -8,8 +8,8 @@ use dotaoss_proto::ActivityView;
 use dotaoss_proto::{
     AbilityId, ActionPhaseView, CastView, ChannelView, DenyEligibility, EffectId, EffectView,
     EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId,
-    NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, UnitActionPhase,
-    UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
+    NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, Ticks,
+    UnitActionPhase, UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -272,8 +272,8 @@ impl GatheringTracker {
                 .filter(|_| state.progress > 0)
                 .map(|side| GatheringView {
                     side,
-                    progress: state.progress,
-                    ticks: state.ticks,
+                    progress: Ticks::new(state.progress),
+                    ticks: Ticks::new(state.ticks),
                 });
         }
     }
@@ -417,7 +417,7 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::Channel,
-                elapsed: ch.elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                elapsed: Ticks::new(ch.elapsed.count().saturating_mul(dotaoss_core::BEATS_PER_TICK)),
             });
         }
         if let Some(elapsed) = item_channel_elapsed {
@@ -425,7 +425,7 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::Channel,
-                elapsed: elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                elapsed: Ticks::new(elapsed.saturating_mul(dotaoss_core::BEATS_PER_TICK)),
             });
         }
         if cast.is_some() {
@@ -433,9 +433,11 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::CastPoint,
-                elapsed: cast_elapsed
-                    .unwrap_or(1)
-                    .saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                elapsed: Ticks::new(
+                    cast_elapsed
+                        .unwrap_or(1)
+                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                ),
             });
         }
         let act = network_activity.unwrap_or(0);
@@ -452,7 +454,7 @@ impl ActionPhaseTracker {
                 mem.windup_start_tick = None;
                 return Some(ActionPhaseView {
                     phase: UnitActionPhase::AttackBackswing,
-                    elapsed: secs_to_ticks(now_secs - lat).saturating_mul(attack_gain),
+                    elapsed: Ticks::new(secs_to_ticks(now_secs - lat).saturating_mul(attack_gain)),
                 });
             }
             let start = *mem.windup_start_tick.get_or_insert(dotaoss_tick);
@@ -462,7 +464,7 @@ impl ActionPhaseTracker {
             let elapsed = dotaoss_tick.saturating_sub(start).min(max_windup);
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::AttackWindup,
-                elapsed: elapsed.saturating_mul(attack_gain),
+                elapsed: Ticks::new(elapsed.saturating_mul(attack_gain)),
             });
         }
         mem.windup_start_tick = None;
@@ -470,10 +472,12 @@ impl ActionPhaseTracker {
             let start = *mem.cast_backswing_start_tick.get_or_insert(dotaoss_tick);
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::CastBackswing,
-                elapsed: dotaoss_tick
-                    .saturating_sub(start)
-                    .min(60)
-                    .saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                elapsed: Ticks::new(
+                    dotaoss_tick
+                        .saturating_sub(start)
+                        .min(60)
+                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                ),
             });
         }
         mem.cast_backswing_start_tick = None;
@@ -485,7 +489,7 @@ impl ActionPhaseTracker {
         live: &rustc_hash::FxHashMap<u32, (EntityId, (f64, f64), usize)>,
     ) {
         self.by_entity.retain(|id, _| {
-            live.get(&id.idx)
+            live.get(&id.index())
                 .is_some_and(|(current, _, _)| current == id)
         });
     }
@@ -622,8 +626,8 @@ fn forced_arc_candidate(
             EffectId::BUNNY_HOP => (AbilityId::BUNNY_HOP, 0, 12),
             _ => return None,
         };
-        let total = held.ticks_total.unwrap_or(default_ticks).max(1);
-        let left = held.ticks_left.unwrap_or(1).clamp(1, total);
+        let total = held.ticks_total.map(Ticks::count).unwrap_or(default_ticks).max(1);
+        let left = held.ticks_left.map(Ticks::count).unwrap_or(1).clamp(1, total);
         Some(ForcedView {
             ability,
             phase: ForcedPhase::Airborne,
@@ -671,8 +675,8 @@ pub(super) fn derive_forced_view(
         .iter()
         .find(|e| dotaoss_core::lifts_as_cyclone(e.id))
     {
-        let total = held.ticks_total.unwrap_or(1).max(1);
-        let left = held.ticks_left.unwrap_or(1).clamp(1, total);
+        let total = held.ticks_total.map(Ticks::count).unwrap_or(1).max(1);
+        let left = held.ticks_left.map(Ticks::count).unwrap_or(1).clamp(1, total);
         let elapsed = total.saturating_sub(left).max(1);
         let ramp = (total / 4).clamp(1, 9);
         let progress = elapsed.min(left).min(ramp);
@@ -800,7 +804,7 @@ pub(super) fn enrich_ability_cast_events(
             continue;
         };
         if point.is_none() {
-            *point = recent_cast_points.lookup(view.tick, *caster, *ability);
+            *point = recent_cast_points.lookup(view.tick.index(), *caster, *ability);
         }
         if facing.is_none() {
             *facing = Some(unit.facing);
@@ -840,8 +844,8 @@ mod tests {
     fn effect_view(id: EffectId, ticks_total: u32, ticks_left: u32) -> EffectView {
         EffectView {
             id,
-            ticks_left: Some(ticks_left),
-            ticks_total: Some(ticks_total),
+            ticks_left: Some(Ticks::new(ticks_left)),
+            ticks_total: Some(Ticks::new(ticks_total)),
             stacks: None,
             caster: None,
             inflictor: None,

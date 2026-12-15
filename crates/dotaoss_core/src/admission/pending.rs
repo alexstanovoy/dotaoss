@@ -8,9 +8,9 @@
 
 use std::collections::VecDeque;
 
-use dotaoss_proto::{EntityId, Order, OrderSettlement, PlayerId, UnitView};
+use dotaoss_proto::{EntityId, Order, OrderSettlement, PlayerId, ScanView, Tick, UnitView};
 
-use super::{ScanState, UnknownReason, Verdict};
+use super::{UnknownReason, Verdict};
 
 /// Maximum unconfirmed orders tracked concurrently for one seat: at least a full
 /// intentional-delay window at the wire's per-tick budget.
@@ -29,7 +29,7 @@ pub struct PendingOrder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Entry {
     order: PendingOrder,
-    seen: u32,
+    seen: Tick,
     /// `false` once rejected by the server; retained in the window so an [`OrderSettlement`]
     /// referencing the rejected sequence still advances [`PendingOrders::confirmed_through`].
     active: bool,
@@ -93,12 +93,12 @@ impl PendingOrders {
 
     /// Records an issued order (without a specific `seen` tick), evicting the oldest entry if full.
     pub fn push(&mut self, order: PendingOrder) {
-        self.push_at(order, 0);
+        self.push_at(order, Tick::ZERO);
     }
 
     /// Records an issued order with the `seen` snapshot tick it declared, evicting the oldest entry
     /// in O(1) if the window is full.
-    pub fn push_at(&mut self, order: PendingOrder, seen: u32) {
+    pub fn push_at(&mut self, order: PendingOrder, seen: Tick) {
         if self.orders.len() >= MAX_PENDING_ORDERS
             && let Some(evicted) = self.orders.pop_front()
             && evicted.active
@@ -115,7 +115,7 @@ impl PendingOrders {
 
     /// Correlates a snapshot's [`OrderSettlement`] against this connection's recorded `(seq, seen)`
     /// pairs and settles all entries up to the confirmed sequence.
-    pub fn settle_snapshot(&mut self, settlement: Option<OrderSettlement>, tick: u32) -> u32 {
+    pub fn settle_snapshot(&mut self, settlement: Option<OrderSettlement>, tick: Tick) -> u32 {
         let Some(settled) = settlement else {
             return self.confirmed_through;
         };
@@ -220,7 +220,7 @@ impl PendingOrders {
         }
     }
 
-    pub(super) fn pending_scan(&self, scan: Option<ScanState>) -> Verdict {
+    pub(super) fn pending_scan(&self, scan: Option<&ScanView>) -> Verdict {
         if self.is_empty() {
             return Verdict::Legal;
         }
@@ -232,8 +232,8 @@ impl PendingOrders {
             .filter(|entry| matches!(entry.order, Order::Scan { .. }))
             .count();
         if pending_scans > 0
-            && (pending_scans >= usize::from(side.ledger.charges)
-                || side.active_radars.saturating_add(pending_scans)
+            && (pending_scans >= usize::from(side.charges)
+                || side.radars.len().saturating_add(pending_scans)
                     >= dotaoss_proto::MAX_SCAN_RADARS)
         {
             Verdict::Unknown(UnknownReason::QueueState)

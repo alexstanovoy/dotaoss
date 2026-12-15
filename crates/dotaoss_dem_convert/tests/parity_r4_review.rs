@@ -73,7 +73,7 @@ fn a_heroes_last_hit_on_a_lane_creep_reports_the_creeps_death() {
     assert!(
         deaths.iter().any(|event| matches!(event,
             EventKind::Died { unit, killer: Some(killer), denied: false, .. }
-            if unit.idx == 26 && killer.idx == 10
+            if unit.index() == 26 && killer.index() == 10
         )),
         "the creep the hero last hit must fall as a `Died` with the hero as its killer, as \
          every unit's death does on the live server; got deaths {deaths:?}"
@@ -113,7 +113,7 @@ fn a_last_hits_gold_is_the_creep_deaths_bounty() {
         .collect();
     assert!(
         deaths.iter().any(|event| matches!(event,
-            EventKind::Died { unit, bounty: Some(39), .. } if unit.idx == 25
+            EventKind::Died { unit, bounty: Some(39), .. } if unit.index() == 25
         )),
         "the 39 gold the last hit paid is the fall's bounty, as the live server reports it; got \
          {deaths:?}"
@@ -140,7 +140,7 @@ fn roshans_fall_names_its_physical_killer() {
         .filter(|event| matches!(event, EventKind::BossFell { .. }))
         .collect();
     assert!(
-        matches!(falls.as_slice(), [EventKind::BossFell { killer: Some(killer), .. }] if killer.idx == 10),
+        matches!(falls.as_slice(), [EventKind::BossFell { killer: Some(killer), .. }] if killer.index() == 10),
         "Roshan's fall names the hero that dealt the killing blow, as the live server does; got \
          {falls:?}"
     );
@@ -167,7 +167,7 @@ fn a_heroes_attack_on_a_lane_creep_reports_the_damage() {
     assert!(
         damaged.iter().any(|event| matches!(event,
             EventKind::Damaged { source: Some(source), target, amount: 60, .. }
-            if source.idx == 10 && target.idx == 26
+            if source.index() == 10 && target.index() == 26
         )),
         "the creep whose health fell to the line's 490 took the hero's 60 damage; got {damaged:?}"
     );
@@ -192,11 +192,11 @@ fn a_lane_creeps_attack_on_a_hero_names_the_creep_as_its_source() {
     let replay = convert_and_validate(demo.build());
 
     let damaged: Vec<_> = events(&replay)
-        .filter(|event| matches!(event, EventKind::Damaged { target, .. } if target.idx == 10))
+        .filter(|event| matches!(event, EventKind::Damaged { target, .. } if target.index() == 10))
         .collect();
     assert!(
         damaged.iter().any(|event| matches!(event,
-            EventKind::Damaged { source: Some(source), amount: 20, .. } if source.idx == 25
+            EventKind::Damaged { source: Some(source), amount: 20, .. } if source.index() == 25
         )),
         "the only creep of that name hit the hero, so the damage must name it as its source; \
          got {damaged:?}"
@@ -224,7 +224,7 @@ fn antimage_wearing(modifier: Option<&'static str>) -> dotaoss_proto::UnitView {
     replay.snapshots[0]
         .units
         .iter()
-        .find(|unit| unit.id.idx == 10)
+        .find(|unit| unit.id.index() == 10)
         .expect("the Radiant hero stands")
         .clone()
 }
@@ -303,7 +303,7 @@ fn a_pooled_lane_creep_is_in_no_view_before_it_is_drawn() {
         .iter()
         .chain(replay.team_snapshots.iter().flatten());
     let early: Vec<_> = views
-        .filter(|view| view.tick < 3006)
+        .filter(|view| view.tick < dotaoss_proto::Tick::new(3006))
         .filter(|view| {
             view.units
                 .iter()
@@ -327,7 +327,7 @@ fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
         .iter()
         .find_map(|view| {
             let unit = view.units.iter().find(|unit| {
-                unit.id.idx == 25
+                unit.id.index() == 25
                     && unit.statuses.bits & dotaoss_proto::StatusFlags::HIDDEN_BODY == 0
             })?;
             Some((view.tick, unit.pos))
@@ -337,12 +337,12 @@ fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
         .events
         .iter()
         .flat_map(|(tick, events)| events.iter().map(move |event| (*tick, event)))
-        .filter(|(_, event)| matches!(event, EventKind::UnitSpawned { unit, .. } if unit.idx == 25))
+        .filter(|(_, event)| matches!(event, EventKind::UnitSpawned { unit, .. } if unit.index() == 25))
         .collect();
     assert!(
         matches!(spawns.as_slice(), [(tick, EventKind::UnitSpawned { at, .. })]
-            if *tick == drawn_tick && *at == spawn_point),
-        "a creep Source pools out of sight must spawn once, on tick {drawn_tick} where it is \
+            if *tick == drawn_tick.index() && *at == spawn_point),
+        "a creep Source pools out of sight must spawn once, on tick {drawn_tick:?} where it is \
          first drawn, at its spawn point; got {spawns:?}"
     );
 }

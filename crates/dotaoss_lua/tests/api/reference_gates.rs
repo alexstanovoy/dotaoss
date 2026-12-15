@@ -56,7 +56,7 @@ fn declined(turn: &TeamTurn) -> Vec<(String, u64)> {
 /// Folds one more tick: the given edit of the last view, then the events of that tick.
 fn tick(session: &mut BotSession, edit: impl FnOnce(&mut WorldView), events: Vec<EventKind>) {
     let mut view = session.current().expect("view").clone();
-    view.tick += 1;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
     edit(&mut view);
     view.units.sort_by_key(|unit| unit.id);
     support::ingest_tick(session, view, events);
@@ -64,10 +64,7 @@ fn tick(session: &mut BotSession, edit: impl FnOnce(&mut WorldView), events: Vec
 
 fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) -> UnitView {
     let mut unit = model.clone();
-    unit.id = EntityId {
-        idx: id,
-        generation: 1,
-    };
+    unit.id = EntityId::new(id, 1);
     unit.kind = kind;
     unit.team = team;
     unit.pos = at;
@@ -275,7 +272,10 @@ fn the_damage_window_excludes_the_age_equal_to_the_interval() {
     for _ in 0..29 {
         tick(session, |_| {}, Vec::new());
     }
-    assert_eq!(session.current().unwrap().tick, struck + 29);
+    assert_eq!(
+        session.current().unwrap().tick,
+        struck.saturating_add(dotaoss_proto::Ticks::new(29))
+    );
     passes(
         session,
         &[],

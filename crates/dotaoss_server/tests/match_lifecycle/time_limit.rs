@@ -88,11 +88,11 @@ fn watch_to_the_end(mut link: Link, seated: Seated, moves: &Moves) -> Seen {
             .ingest(msg, &mut ())
             .expect("a stream that makes sense")
         {
-            Ingested::TickComplete { tick } => {
+            Ingested::Tick { tick, .. } => {
                 if seen.ticks == 0 {
                     moves.first_tick();
                 }
-                seen.ticks = tick;
+                seen.ticks = tick.index();
                 let session = seat.session_mut().expect("a tick comes after the start");
                 if let Some(tick) = session.end_turn() {
                     link.send(&ClientMsg::Ack { tick }).expect("an ack");
@@ -178,7 +178,7 @@ fn a_match_at_its_time_limit_warns_ahead_then_ends_as_an_abort_with_its_replay_c
     assert_eq!(reason, AbortReason::TimeLimit);
     assert!(!replay_truncated);
     let report = report.expect("the match as far as it went");
-    assert!(report.stats.duration > 0);
+    assert!(!report.stats.duration.is_zero());
     assert!(
         matches!(
             records.last(),
@@ -314,7 +314,7 @@ fn server_held_by_a_seat_that_does_not_acknowledge(outside: Outside) -> Link {
         let msg = link.recv().unwrap().unwrap();
         if matches!(
             seat.ingest(msg, &mut ()).unwrap(),
-            Ingested::TickComplete { .. }
+            Ingested::Tick { .. }
         ) {
             break;
         }
@@ -512,7 +512,9 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
     line.reset();
     // The client goes on talking (it acknowledges what it saw) into a line that is gone.
     for _ in 0..5 {
-        if let Err(err) = link.send(&ClientMsg::Ack { tick: 1 }) {
+        if let Err(err) = link.send(&ClientMsg::Ack {
+            tick: dotaoss_proto::Tick::new(1),
+        }) {
             assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
         }
         assert!(
@@ -553,7 +555,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
         order: Order::Cheat {
             cheat: Cheat::SetGameTime { seconds: 20 * 60 },
         },
-        seen: game.tick(),
+        seen: dotaoss_proto::Tick::new(game.tick()),
         queue: false,
     };
     for message in game.step(&[&[jump]]).expect("clock jump tick").remove(0) {
@@ -574,7 +576,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
         order: Order::Buy {
             item: ItemId::CIRCLET,
         },
-        seen: tick,
+        seen: dotaoss_proto::Tick::new(tick),
         queue: false,
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
@@ -606,10 +608,10 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let records = game.take_records();
     assert!(matches!(
         records.first(),
-        Some(ReplayRecord::Orders { tick: at, orders }) if *at == tick + 1 && orders.len() == 1
+        Some(ReplayRecord::Orders { tick: at, orders }) if at.index() == tick + 1 && orders.len() == 1
     ));
     assert!(matches!(
         records.get(1),
-        Some(ReplayRecord::Msg(ServerMsg::Snapshot { view })) if view.tick == tick + 1
+        Some(ReplayRecord::Msg(ServerMsg::Spectate(rec))) if rec.tick.index() == tick + 1
     ));
 }

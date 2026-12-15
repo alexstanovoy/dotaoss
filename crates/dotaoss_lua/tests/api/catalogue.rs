@@ -40,16 +40,13 @@ fn ability_session(id: AbilityId, level: u8) -> BotSession {
         let mut ability = actor.abilities[0];
         ability.id = id;
         ability.level = Some(level);
-        ability.cooldown_left = 0;
+        ability.cooldown_left = dotaoss_proto::Ticks::ZERO;
         ability.mana_cost = Some(dotaoss_core::ability_mana_cost(id, level));
         actor.abilities = vec![ability];
         actor.mana = actor.max_mana;
         actor.attack_damage = 0;
         let mut target = actor.clone();
-        target.id = EntityId {
-            idx: 100_000,
-            generation: 0,
-        };
+        target.id = EntityId::new(100_000, 0);
         target.team = Team::Dire;
         support::redact_enemy_unit(&mut target);
         target.owner = None;
@@ -386,7 +383,7 @@ fn a_grab_estimate_rejects_creep_targets() {
             let target = view
                 .units
                 .iter_mut()
-                .find(|unit| unit.id.idx == 100_000)
+                .find(|unit| unit.id.index() == 100_000)
                 .expect("target");
             target.kind = dotaoss_proto::UnitKind::CreepMelee;
             target.hero = None;
@@ -403,15 +400,15 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
     let ability = dotaoss_core::NeutralAbility::RoshanSlam;
     let session = changed_view(ability_session(ability.id(), 1), |view, _| {
         view.clock = Some(dotaoss_proto::ClockShift {
-            game: 10 * 60 * dotaoss_core::rules::TICKS_PER_SECOND,
-            day: 0,
+            game: dotaoss_proto::Ticks::new(10 * 60 * dotaoss_core::rules::TICKS_PER_SECOND),
+            day: dotaoss_proto::Ticks::ZERO,
         });
     });
     let view = session.current().expect("view");
     let target = view
         .units
         .iter()
-        .find(|unit| unit.id.idx == 100_000)
+        .find(|unit| unit.id.index() == 100_000)
         .expect("target");
     let dotaoss_core::Spell::Cast {
         act:
@@ -429,8 +426,8 @@ fn growing_spells_use_the_received_game_clock_instead_of_the_transport_tick() {
     let amount = growth.amount(
         dotaoss_core::at_level(damage, 1),
         1,
-        view.game_tick(),
-        dotaoss_core::rules::Schedule::of(session.statics().metadata().rules.pregame_ticks),
+        view.game_tick().index(),
+        dotaoss_core::rules::Schedule::of(session.statics().metadata().rules.pregame_ticks.count()),
     );
     let ratio = dotaoss_core::mitigate(
         1_000_000,

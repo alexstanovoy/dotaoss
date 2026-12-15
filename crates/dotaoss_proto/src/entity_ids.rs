@@ -101,9 +101,7 @@ impl EventKind {
             | EventKind::TreeGrew { .. }
             | EventKind::RuneSpawned { .. }
             | EventKind::MegaCreeps { .. }
-            | EventKind::BoughtBack { .. }
-            | EventKind::Scan { .. }
-            | EventKind::NeutralCrafting(_) => {}
+            | EventKind::BoughtBack { .. } => {}
         }
     }
 }
@@ -222,6 +220,7 @@ impl WorldView {
             pause: _,
             planted_tree_states: _,
             time_of_day_override: _,
+            scans: _,
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
         for unit in units.iter_mut() {

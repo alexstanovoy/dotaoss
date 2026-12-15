@@ -50,9 +50,14 @@ fn play(busy: bool) -> Seen {
                 .for_each(|byte| told.u8(byte));
         }
         seen.told.push(told.done());
-        let raw = ServerMsg::Snapshot {
-            view: local.world().view(Team::Radiant),
-        };
+        let raw_view = local.world().view(Team::Radiant);
+        let raw = ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            raw_view.tick,
+            Team::Radiant,
+            raw_view,
+            Vec::new(),
+            Vec::new(),
+        ));
         let mut digest = Fnv::new();
         encode_frame_to_vec(&raw)
             .expect("a view fits a frame")
@@ -74,7 +79,7 @@ fn play(busy: bool) -> Seen {
             seq: tick,
             unit: None,
             order,
-            seen: tick,
+            seen: dotaoss_proto::Tick::new(tick),
             queue: false,
         });
         streams = local.step(&[&[], dire.as_slice()]).expect("a step");
@@ -106,11 +111,11 @@ fn handles_tell_view_canonicalizes_tethers_by_translated_id() {
     let world = World::for_match(&cfg, cfg.rng());
     let mut handles = Handles::new(&cfg, &world);
     let mut view = WorldView {
-        tick: 10,
+        tick: dotaoss_proto::Tick::new(10),
         viewer: Some(Team::Radiant),
         tethers: (1000..1012u32)
             .map(|idx| TetherView {
-                id: EntityId { idx, generation: 2 },
+                id: EntityId::new(idx, 2),
                 inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
                 viewer: Team::Radiant,
                 source: None,

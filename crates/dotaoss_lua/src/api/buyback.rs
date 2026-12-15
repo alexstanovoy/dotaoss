@@ -58,7 +58,7 @@ fn told(state: &State, vm: &mut Vm, unit: EntityId) -> Result<Option<Told>, LuaE
         gold,
         buyback.cost,
         snapshot.tick,
-        buyback.ready_at,
+        buyback.ready_at.index(),
         reincarnating,
     )
     .is_ok();
@@ -76,7 +76,7 @@ fn cooldown(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let unit = context.receiver(vm, args)?;
     let told = told(&context.state.borrow(), vm, unit)?;
     vm.results(&[Value::Number(
-        told.map_or(-1.0, |told| seconds(told.buyback.ready_at)),
+        told.map_or(-1.0, |told| seconds(told.buyback.ready_at.index())),
     )])
 }
 
@@ -94,7 +94,7 @@ fn has(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
     let unit = context.receiver(vm, args)?;
     let told = told(&context.state.borrow(), vm, unit)?;
     vm.results(&[Value::Boolean(told.is_some_and(|told| {
-        told.buyback.ready_at <= told.tick && told.gold >= told.buyback.cost
+        told.buyback.ready_at.index() <= told.tick && told.gold >= told.buyback.cost
     }))])
 }
 

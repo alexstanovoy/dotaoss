@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AbilityId, HeroId, SlotId, Team};
+use crate::{AbilityId, HeroId, SlotId, Team, Ticks};
 
 /// Maximum heroes in an Ability Draft pool (10 player seats + 2 extra heroes).
 pub const MAX_AD_POOL_HEROES: usize = 12;
@@ -53,12 +53,14 @@ pub struct DraftAbilitySlot {
 /// Shared pool of 12 hero bodies and 48 abilities (36 basics + 12 ultimates) for Ability Draft.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AbilityDraftPool {
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { MAX_AD_POOL_HEROES }>")]
     pub heroes: Vec<DraftHeroSlot>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { MAX_AD_POOL_ABILITIES }>")]
     pub abilities: Vec<DraftAbilitySlot>,
 }
 
 /// A player's selection on a single Ability Draft turn: either a hero body or an ability.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DraftChoice {
     Hero(HeroId),
     Ability(AbilityId),
@@ -78,6 +80,7 @@ pub struct DraftPickEvent {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DraftedKit {
     pub slot: SlotId,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { MAX_AD_KIT_ABILITIES }>")]
     pub abilities: Vec<AbilityId>,
 }
 
@@ -102,6 +105,7 @@ pub struct SeatDraftState {
     pub slot: SlotId,
     pub team: Team,
     pub hero: Option<HeroId>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { AD_BASIC_QUOTA as usize }>")]
     pub basics: Vec<AbilityId>,
     pub ultimate: Option<AbilityId>,
 }
@@ -119,11 +123,12 @@ impl SeatDraftState {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AbilityDraftSnapshot {
     pub pool: AbilityDraftPool,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
     pub seats: Vec<SeatDraftState>,
     pub round: u8,
     pub turn: u8,
     pub active_slot: Option<SlotId>,
-    pub ticks_remaining: u32,
+    pub ticks_remaining: Ticks,
     pub completed: bool,
 }
 
@@ -169,7 +174,7 @@ mod tests {
             round: 4,
             turn: 9,
             active_slot: None,
-            ticks_remaining: 0,
+            ticks_remaining: Ticks::ZERO,
             completed: true,
         };
         let bytes = postcard::to_allocvec(&snap).expect("encode snapshot");

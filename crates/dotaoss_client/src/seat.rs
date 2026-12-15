@@ -220,12 +220,11 @@ impl<S: SessionDriver> Seat<S> {
                 }
                 return Ok(Ingested::Aborted { reason, stats });
             }
-            ServerMsg::Snapshot { .. } => "server sent Snapshot before MatchStart",
-            ServerMsg::PauseChanged { .. } => "server changed the pause before MatchStart",
+            ServerMsg::Tick(_) => "server sent Tick before MatchStart",
+            ServerMsg::Spectate(_) => "server sent Spectate before MatchStart",
             ServerMsg::WorkshopCastability(_) => {
                 "server sent Workshop castability before MatchStart"
             }
-            ServerMsg::Events { .. } => "server sent Events before MatchStart",
             ServerMsg::OrderRejected { .. } => "server rejected an order before MatchStart",
             ServerMsg::MatchOver { .. } => "server sent MatchOver before MatchStart",
             ServerMsg::Refused { reason } => return Err(SessionError::Refused(reason).into()),
@@ -335,7 +334,7 @@ impl<S: SessionDriver> Seat<S> {
                 Ok(Ingested::Resumed { resend })
             }
             other => {
-                if matches!(other, ServerMsg::Snapshot { .. }) {
+                if matches!(other, ServerMsg::Tick(_) | ServerMsg::Spectate(_)) {
                     self.resuming = false;
                 }
                 session.ingest(other, obs)

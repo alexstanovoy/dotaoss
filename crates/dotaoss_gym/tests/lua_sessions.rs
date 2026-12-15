@@ -158,7 +158,7 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
             let first = game.session(SlotId(range.start as u8)).unwrap();
             let view = first.current_arc().unwrap();
             let weak = Arc::downgrade(view);
-            assert_eq!(view.viewer, Some(teams[side]));
+            assert_eq!(view.view.viewer, Some(teams[side]));
             let turn = local_lua[side].think(first).unwrap();
             assert_turns(turn, wire_lua[side].think(&wire[range.start]).unwrap());
             for index in range {

@@ -303,8 +303,8 @@ impl DelayLine {
                 line.settled = Some(dotaoss_proto::OrderSettlement {
                     connection: held.connection,
                     sequence: cmd.seq,
-                    seen: held.seen,
-                    tick: next,
+                    seen: held.seen.map(dotaoss_proto::Tick::new),
+                    tick: dotaoss_proto::Tick::new(next),
                 });
                 let valid = world
                     .check_ability_stamp(cmd.order, held.ability)
@@ -347,7 +347,7 @@ impl DelayLine {
             .filter_map(|line| {
                 line.measured.map(|ticks| OrderDelayView {
                     slot: line.slot,
-                    ticks,
+                    ticks: dotaoss_proto::Ticks::new(ticks),
                     settled: line.settled,
                 })
             })

@@ -43,17 +43,17 @@ fn tower_and_hero_aggro_populate_world_view_aggro() {
     let tower_aggro = snap
         .aggro
         .iter()
-        .find(|a| a.unit.idx == 20)
+        .find(|a| a.unit.index() == 20)
         .expect("tower must emit AggroView from m_hTowerAttackTarget");
-    assert_eq!(tower_aggro.target.map(|id| id.idx), Some(11));
+    assert_eq!(tower_aggro.target.map(|id| id.index()), Some(11));
     assert!(tower_aggro.engaged);
 
     let hero_aggro = snap
         .aggro
         .iter()
-        .find(|a| a.unit.idx == 10)
+        .find(|a| a.unit.index() == 10)
         .expect("hero must emit AggroView after attack order");
-    assert_eq!(hero_aggro.target.map(|id| id.idx), Some(11));
+    assert_eq!(hero_aggro.target.map(|id| id.index()), Some(11));
     assert!(hero_aggro.swing.is_some());
 }
 
@@ -85,7 +85,7 @@ fn melee_attack_emits_attack_launched_from_last_attack_time() {
             matches!(
                 ev,
                 EventKind::AttackLaunched { attacker, target }
-                    if attacker.idx == 10 && target.map(|t| t.idx) == Some(11)
+                    if attacker.index() == 10 && target.map(|t| t.index()) == Some(11)
             )
         });
     assert!(
@@ -129,7 +129,7 @@ fn instant_position_jump_emits_position_discontinuity() {
                 to,
                 cause,
                 inflictor,
-            } if entity.idx == 10 => Some((from, to, cause, inflictor)),
+            } if entity.index() == 10 => Some((from, to, cause, inflictor)),
             _ => None,
         })
         .expect("Blink jump must emit EventKind::PositionDiscontinuity");
@@ -262,7 +262,7 @@ fn unit_lifecycle_emits_spawned_death_pose_and_respawned_events() {
                 kind: UnitKind::WardCombat,
                 audience: Some(_),
                 ..
-            } if unit.idx == 25
+            } if unit.index() == 25
         )),
         "new summon must emit UnitSpawned"
     );
@@ -273,7 +273,7 @@ fn unit_lifecycle_emits_spawned_death_pose_and_respawned_events() {
                 unit,
                 audience: Some(_),
                 ..
-            } if unit.idx == 11
+            } if unit.index() == 11
         )),
         "dying hero must emit UnitDeathPose"
     );
@@ -284,7 +284,7 @@ fn unit_lifecycle_emits_spawned_death_pose_and_respawned_events() {
                 unit,
                 audience: Some(_),
                 ..
-            } if unit.idx == 11
+            } if unit.index() == 11
         )),
         "respawning hero must emit UnitRespawned"
     );
@@ -321,8 +321,8 @@ fn cyclone_and_force_staff_populate_unit_forced_view() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let am = view.units.iter().find(|u| u.id.idx == 10).expect("AM");
-    let lina = view.units.iter().find(|u| u.id.idx == 11).expect("Lina");
+    let am = view.units.iter().find(|u| u.id.index() == 10).expect("AM");
+    let lina = view.units.iter().find(|u| u.id.index() == 11).expect("Lina");
 
     let am_forced = am.forced.expect("Cyclone must populate UnitView::forced");
     assert_eq!(am_forced.phase, ForcedPhase::Airborne);
@@ -404,7 +404,7 @@ fn dead_hero_kit_populates_validated_death_recap() {
     let dead_snap = replay
         .snapshots
         .iter()
-        .find(|v| v.player(SlotId(0)).is_some_and(|p| p.respawn_left > 0))
+        .find(|v| v.player(SlotId(0)).is_some_and(|p| p.respawn_left.count() > 0))
         .expect("dead snapshot");
     let recap = dead_snap
         .player(SlotId(0))
@@ -533,13 +533,13 @@ fn ability_cast_point_from_order_infest_control_host_and_summon_template() {
 
     let replay = convert_and_validate(m.build());
     let snap0 = &replay.snapshots[0];
-    let naix = snap0.units.iter().find(|u| u.id.idx == 10).expect("Naix");
+    let naix = snap0.units.iter().find(|u| u.id.index() == 10).expect("Naix");
     assert_eq!(
-        naix.control_host.map(|id| id.idx),
+        naix.control_host.map(|id| id.index()),
         Some(20),
         "Infest must populate Lifestealer's UnitView::control_host"
     );
-    let ward_u = snap0.units.iter().find(|u| u.id.idx == 21).expect("ward");
+    let ward_u = snap0.units.iter().find(|u| u.id.index() == 21).expect("ward");
     assert_eq!(
         ward_u.template,
         UnitTemplateId::of_key("npc_dota_venomancer_plague_ward_1")

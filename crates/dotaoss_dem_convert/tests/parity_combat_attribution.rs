@@ -79,7 +79,7 @@ fn the_first_melee_attack_is_released_after_a_zero_last_attack_time() {
 
     assert!(events(&replay).any(|event| matches!(event,
         EventKind::AttackLaunched { attacker, target: Some(target) }
-        if attacker.idx == 10 && target.idx == 11
+        if attacker.index() == 10 && target.index() == 11
     )));
 }
 
@@ -107,7 +107,7 @@ fn a_ranged_release_in_a_skipped_tick_is_emitted_once() {
     });
     let replay = convert_and_validate(demo.build());
 
-    let releases = |ev: &&EventKind| matches!(ev, EventKind::AttackLaunched { attacker, .. } if attacker.idx == 10);
+    let releases = |ev: &&EventKind| matches!(ev, EventKind::AttackLaunched { attacker, .. } if attacker.index() == 10);
     let skipped = replay.snapshots[1]
         .skipped_ticks
         .iter()
@@ -137,7 +137,7 @@ fn entity_level_and_combat_log_levelup_produce_one_event() {
     assert_eq!(
         events(&replay)
             .filter(|event| matches!(event,
-                EventKind::LevelUp { unit, level: 11 } if unit.idx == 10
+                EventKind::LevelUp { unit, level: 11 } if unit.index() == 10
             ))
             .count(),
         1
@@ -159,11 +159,11 @@ fn an_evade_report_and_its_overhead_alert_emit_one_miss() {
 
     let mut misses = events(&replay).filter(|event| {
         matches!(event,
-            EventKind::Missed { target, .. } if target.idx == 11
+            EventKind::Missed { target, .. } if target.index() == 11
         )
     });
     assert!(
-        matches!(misses.next(), Some(EventKind::Missed { source: Some(source), .. }) if source.idx == 10)
+        matches!(misses.next(), Some(EventKind::Missed { source: Some(source), .. }) if source.index() == 10)
     );
     assert_eq!(misses.next(), None);
 }
@@ -191,7 +191,7 @@ fn a_living_units_network_leave_and_return_emit_no_death_or_spawn() {
     let id = replay.snapshots[0]
         .units
         .iter()
-        .find(|unit| unit.id.idx == 25)
+        .find(|unit| unit.id.index() == 25)
         .unwrap()
         .id;
     assert!(replay.snapshots[1].unit(id).is_none());
@@ -311,7 +311,7 @@ fn combat_damage_keeps_a_known_illusion_as_its_physical_attacker() {
 
     assert!(events(&replay).any(|event| matches!(event,
         EventKind::Damaged { source: Some(source), target, amount: 40, .. }
-        if source.idx == 20 && target.idx == 11
+        if source.index() == 20 && target.index() == 11
     )));
 }
 
@@ -334,7 +334,7 @@ fn combat_damage_keeps_a_known_illusion_as_its_target() {
 
     assert!(events(&replay).any(|event| matches!(event,
         EventKind::Damaged { source: Some(source), target, amount: 40, .. }
-        if source.idx == 11 && target.idx == 20
+        if source.index() == 11 && target.index() == 20
     )));
 }
 
@@ -355,7 +355,7 @@ fn a_hero_death_keeps_physical_illusion_killer_and_hero_credit_distinct() {
 
     assert!(events(&replay).any(|event| matches!(event,
         EventKind::Died { unit, killer: Some(killer), credited_hero: Some(credit), .. }
-        if unit.idx == 11 && killer.idx == 20 && credit.idx == 10
+        if unit.index() == 11 && killer.index() == 20 && credit.index() == 10
     )));
 }
 
@@ -384,7 +384,7 @@ fn a_controlled_creeps_ability_event_names_the_creep_as_caster() {
 
     assert!(events(&replay).any(|event| matches!(event,
         EventKind::AbilityCast { caster, target: Some(target), .. }
-        if caster.idx == 25 && target.idx == 11
+        if caster.index() == 25 && target.index() == 11
     )));
 }
 
@@ -414,6 +414,6 @@ fn the_first_postgame_packet_keeps_final_entity_changes_without_events() {
         700
     );
     assert!(
-        matches!(replay.records.last(), Some(ReplayRecord::Msg(ServerMsg::MatchOver { winner: Team::Radiant, stats })) if stats.duration == final_view.tick)
+        matches!(replay.records.last(), Some(ReplayRecord::Msg(ServerMsg::MatchOver { winner: Team::Radiant, stats })) if stats.duration.count() == final_view.tick.index())
     );
 }

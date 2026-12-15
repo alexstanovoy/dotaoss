@@ -217,7 +217,7 @@ impl<'a> SeatCandidateTable<'a> {
             schema_version: CANDIDATE_SCHEMA_VERSION,
             descriptor_digest: descriptor_digest(),
             seat,
-            tick: view.tick,
+            tick: view.tick.index(),
             active_body,
             controlled_bodies,
             visible_entities,

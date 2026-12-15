@@ -421,7 +421,7 @@ mod meepo {
                 unit: None,
                 order: Order::Cheat { cheat },
                 queue: false,
-                seen: local.tick(),
+                seen: dotaoss_proto::Tick::new(local.tick()),
             })
             .collect();
         local.step(&[&orders, &[]]).expect("setup");
@@ -431,8 +431,8 @@ mod meepo {
         let mut session =
             ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
         for mut message in local.restate().remove(0) {
-            if strip_clone_books && let ServerMsg::Snapshot { view, .. } = &mut message {
-                for unit in &mut view.units {
+            if strip_clone_books && let ServerMsg::Tick(record) = &mut message {
+                for unit in &mut record.view.units {
                     if unit.hero == Some(HeroId::MEEPO) && unit.id != wire_id(main) {
                         unit.abilities.clear();
                     }

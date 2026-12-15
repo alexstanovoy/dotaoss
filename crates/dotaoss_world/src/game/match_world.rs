@@ -2166,7 +2166,7 @@ impl World {
     /// The entity behind a handle from the wire, while it still stands.
     pub fn of_wire(&self, id: dotaoss_proto::EntityId) -> Option<Entity> {
         self.entities
-            .resolve(crate::game::Index(id.idx), id.generation)
+            .resolve(crate::game::Index(id.index()), id.generation())
     }
 
     /// The match result, when complete. `Team::Neutral` denotes a Map2 draw.
@@ -2177,7 +2177,7 @@ impl World {
     /// Final numbers for every seat.
     pub fn match_stats(&self) -> MatchStats {
         MatchStats {
-            duration: self.tick,
+            duration: dotaoss_proto::Ticks::new(self.tick),
             leaves: Vec::new(),
             slots: self
                 .seats

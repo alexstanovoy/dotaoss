@@ -351,8 +351,8 @@ impl World {
                 team: arena.team,
                 center: arena.center,
                 radius: arena.radius.to_int(),
-                remaining_ticks: arena.remaining_ticks,
-                formation_ticks: u32::from(arena.formation_left),
+                remaining_ticks: dotaoss_proto::Ticks::new(arena.remaining_ticks),
+                formation_ticks: dotaoss_proto::Ticks::new(u32::from(arena.formation_left)),
             };
             if viewer.is_none_or(|team| {
                 dotaoss_core::visibility::project_ground_zone(&mut zone, team, |center, radius| {

@@ -789,7 +789,7 @@ fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invi
                     && s.view_of(axe).aggro.iter().any(|a| {
                         a.unit == u.id
                             && a.target == Some(puller_id)
-                            && a.held_for.is_some_and(|t| t > 50)
+                            && a.held_for.is_some_and(|t| t.count() > 50)
                     })
             })
             .max_by_key(|u| u.pos.distance_squared(s.view(drow).pos))

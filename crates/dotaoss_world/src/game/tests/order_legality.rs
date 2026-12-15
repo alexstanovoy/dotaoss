@@ -18,7 +18,7 @@ fn send(local: &mut LocalMatch, order: Order, seq: u32) -> Vec<ServerMsg> {
         unit: None,
         order,
         queue: false,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
     };
     local.step(&[&[given], &[]]).expect("step").remove(0)
 }
@@ -105,7 +105,7 @@ fn snapshot(local: &mut LocalMatch) -> WorldView {
         .remove(0)
         .into_iter()
         .find_map(|msg| match msg {
-            ServerMsg::Snapshot { view } => Some(view),
+            ServerMsg::Tick(record) => Some(record.view),
             _ => None,
         })
         .expect("snapshot")
@@ -133,7 +133,7 @@ fn compare_for(
         unit,
         order,
         queue,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
     };
     let stream = local.step(&[&[given], &[]]).expect("step").remove(0);
     let refusal = stream.iter().find_map(|msg| match msg {
@@ -180,7 +180,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         ledger.give(
             200 + index as u32,
             IssuedOrder::hero(order),
-            view.tick,
+            view.tick.index(),
             body,
         );
         let stream = send(&mut local, order, 200 + index as u32);
@@ -384,7 +384,7 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
     let off = OutgoingOrder {
         seq: 8000,
         unit: None,
-        seen: stale.tick(),
+        seen: dotaoss_proto::Tick::new(stale.tick()),
         queue: false,
         order: Order::Cheat {
             cheat: Cheat::AllVision { on: false },
@@ -393,7 +393,7 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
     let stop = OutgoingOrder {
         seq: 8000,
         unit: None,
-        seen: stale.tick(),
+        seen: dotaoss_proto::Tick::new(stale.tick()),
         queue: false,
         order: Order::Move {
             target: Target::None,
@@ -499,7 +499,7 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
     ledger.give(
         300,
         IssuedOrder::hero(throw(1)),
-        view.tick,
+        view.tick.index(),
         &hero_view(&view),
     );
     let stream = send(&mut local, throw(1), 300);
@@ -510,7 +510,8 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
     assert!(body.cast.is_some(), "the throw stands in its cast point");
     let other = body.items[0].as_ref().expect("the other grenade");
     assert_eq!(
-        other.cooldown_left, 0,
+        other.cooldown_left,
+        dotaoss_proto::Ticks::ZERO,
         "the other stack shows no cooldown yet"
     );
     let owing = Reservations::of(&body, ledger.owed(ControlledUnit::Hero));
@@ -605,7 +606,7 @@ fn learn_rejection(
             slot: AbilitySlot(slot),
         },
         queue: false,
-        seen: local.tick(),
+        seen: dotaoss_proto::Tick::new(local.tick()),
     };
     local
         .step(&[&[given], &[]])

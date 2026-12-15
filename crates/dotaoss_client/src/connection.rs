@@ -12,7 +12,7 @@ use crate::session::SessionError;
 
 impl dotaoss_wire::latency::OrderDelaySource for crate::ClientSession {
     fn order_delay(&self) -> Option<u32> {
-        self.order_delay()
+        self.order_delay().map(dotaoss_proto::Ticks::count)
     }
 }
 

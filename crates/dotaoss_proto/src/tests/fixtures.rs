@@ -6,7 +6,7 @@
 use crate::*;
 
 pub fn entity(idx: u32) -> EntityId {
-    EntityId { idx, generation: 1 }
+    EntityId::new(idx, 1)
 }
 
 fn fixed(units: i32) -> Fixed {
@@ -15,14 +15,12 @@ fn fixed(units: i32) -> Fixed {
 
 pub fn ability_view(slot: u16) -> AbilityView {
     AbilityView {
-        courier_role: None,
-        alternate_action: None,
         enabled: None,
         visible: true,
         id: AbilityId(slot),
         level: Some(2),
         max_level: 4,
-        cooldown_left: 40,
+        cooldown_left: Ticks::new(40),
         mana_cost: Some(90),
         range: Some(600),
         aim: Aim::Unit,
@@ -30,19 +28,18 @@ pub fn ability_view(slot: u16) -> AbilityView {
         on: false,
         learnable: Some(true),
         charges: 0,
-        charge_restore_left: 0,
+        charge_restore_left: Ticks::ZERO,
     }
 }
 
 pub fn item_view(slot: u16) -> ItemView {
     ItemView {
-        alternate_action: None,
         expires_in: None,
         level: 1,
         id: ItemId(slot),
         charges: Some(3),
-        cooldown_left: 0,
-        mute_left: 15,
+        cooldown_left: Ticks::ZERO,
+        mute_left: Ticks::new(15),
         mode: None,
         mana_cost: 25,
         range: 400,
@@ -54,7 +51,7 @@ pub fn item_view(slot: u16) -> ItemView {
         disassembly: None,
         rune: (slot == 55).then_some(StoredRune {
             kind: RuneKind::Haste,
-            ticks_left: Some(900),
+            ticks_left: Some(Ticks::new(900)),
         }),
         sell_price: None,
     }
@@ -70,7 +67,7 @@ pub fn rune_view() -> RuneView {
             radiant: true,
             dire: true,
         }),
-        expires_at: Some(7200),
+        expires_at: Some(Tick::new(7200)),
     }
 }
 
@@ -113,7 +110,7 @@ pub fn hero_unit() -> UnitView {
         neutral_creep: None,
         cast: Some(CastView {
             ability: Some(AbilityId(9)),
-            goes_off_in: 12,
+            goes_off_in: Ticks::new(12),
         }),
         queue: vec![
             Order::Move {
@@ -139,8 +136,8 @@ pub fn hero_unit() -> UnitView {
             dire: true,
         }),
         attack_range: fixed(550),
-        attack_time: 1700,
-        attack_point: 500,
+        attack_time: GameSpan::from_millis(1700),
+        attack_point: GameSpan::from_millis(500),
         attack_speed: 100,
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
@@ -167,11 +164,11 @@ pub fn hero_unit() -> UnitView {
             EffectView {
                 effective_controls: 0,
                 id: EffectId(0),
-                ticks_left: Some(120),
+                ticks_left: Some(Ticks::new(120)),
                 stacks: None,
                 caster: Some(entity(2)),
                 inflictor: Some(Inflictor::Item(ItemId::HEALING_SALVE)),
-                ticks_total: Some(300),
+                ticks_total: Some(Ticks::new(300)),
             },
             EffectView {
                 effective_controls: 0,
@@ -231,8 +228,8 @@ pub fn creep_unit(idx: u32) -> UnitView {
         action_phase: None,
         seen_by: None,
         attack_range: fixed(100),
-        attack_time: 1000,
-        attack_point: 466,
+        attack_time: GameSpan::from_millis(1000),
+        attack_point: GameSpan::from_millis(466),
         attack_speed: 100,
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
@@ -304,10 +301,8 @@ pub fn player_view(slot: u8) -> PlayerView {
             sellable_slots: 1,
             reincarnating: false,
             neutral: None,
-            max_hp: 1400,
-            max_mana: 603,
             recap: Some(DeathRecap {
-                fell_at: 1490,
+                fell_at: Tick::new(1490),
                 killer: RecapKiller {
                     attacker: RecapAttacker::Hero(HeroId(3)),
                     player: Some(SlotId(5)),
@@ -343,18 +338,18 @@ pub fn player_view(slot: u8) -> PlayerView {
         kills: 3,
         deaths: 1,
         assists: 0,
-        respawn_left: 0,
+        respawn_left: Ticks::ZERO,
         creep_score: Some(CreepScore {
             last_hits: 42,
             denies: 7,
         }),
-        seen_at: Some(1500),
+        seen_at: Some(Tick::new(1500)),
         backpack: None,
-        bought_back_at: Some(900),
+        bought_back_at: Some(Tick::new(900)),
         buyback: Some(BuybackView {
             cost: 246,
-            ready_at: 15_300,
-            respawn_penalty: 750,
+            ready_at: Tick::new(15_300),
+            respawn_penalty: Ticks::new(750),
         }),
         upgrades: Some(HeroUpgrades {
             shard: true,
@@ -366,18 +361,30 @@ pub fn player_view(slot: u8) -> PlayerView {
         scepter_active: Some(true),
         current_net_worth: Some(540),
         courier_bag: Some(vec![None, Some(item_view(9)), None, None, None, None]),
-        courier_respawn_left: Some(1500),
+        courier_respawn_left: Some(Ticks::new(1500)),
         reliable_gold: None,
         abandoned: false,
-        death_cost: Some(30),
-        death_time: Some(480),
+        death_time: Some(Ticks::new(480)),
+        neutral_offer: Some(NeutralOfferView {
+            madstone: 6,
+            madstone_cap: Some(6),
+            crafted_tier: 0,
+            recrafts: 0,
+            offer_tier: Some(1),
+            craft_cost: Some(6),
+            artifacts: vec![ItemId(164), ItemId(165)],
+            enchantments: vec![NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 1,
+            }],
+        }),
     }
 }
 
 /// A view holding one hero, `creeps` creeps, a projectile and two seats.
 pub fn world_view(creeps: u32) -> WorldView {
     WorldView {
-        tick: 5400,
+        tick: Tick::new(5400),
         viewer: Some(Team::Radiant),
         units: std::iter::once(hero_unit())
             .chain((0..creeps).map(|i| creep_unit(100 + i)))
@@ -391,16 +398,16 @@ pub fn world_view(creeps: u32) -> WorldView {
         aggro: (0..creeps).map(|i| aggro_view(100 + i)).collect(),
         order_delays: vec![OrderDelayView {
             slot: SlotId(0),
-            ticks: 3,
+            ticks: Ticks::new(3),
             settled: Some(OrderSettlement {
                 connection: None,
                 sequence: 10,
-                seen: Some(5390),
-                tick: 5394,
+                seen: Some(Tick::new(5390)),
+                tick: Tick::new(5394),
             }),
         }],
         skipped_ticks: vec![SkippedTick {
-            tick: 5398,
+            tick: Tick::new(5398),
             events: all_events().into_iter().take(2).collect(),
         }],
         stock: vec![stock_view()],
@@ -416,25 +423,25 @@ pub fn world_view(creeps: u32) -> WorldView {
             team: Team::Dire,
             building: entity(40),
             destination: Vec2::from_ints(15000, 14000),
-            ticks_left: 61,
-            ticks_total: 90,
+            ticks_left: Ticks::new(61),
+            ticks_total: Ticks::new(90),
         }],
         glyphs: vec![GlyphView {
             team: Team::Dire,
-            active_for: 120,
-            ready_after: Some(9000),
+            active_for: Ticks::new(120),
+            ready_after: Some(Ticks::new(9000)),
             charges: Some(1),
         }],
         clock: Some(ClockShift {
-            game: 600,
-            day: 9000,
+            game: Ticks::new(600),
+            day: Ticks::new(9000),
         }),
         runes: vec![rune_view()],
         pools: vec![PoolView {
             id: entity(23),
             tier: LotusTier::Great,
             lotuses: 4,
-            next_in: Some(1200),
+            next_in: Some(Ticks::new(1200)),
         }],
         tethers: Vec::new(),
         ground_zones: vec![GroundZoneView {
@@ -443,18 +450,18 @@ pub fn world_view(creeps: u32) -> WorldView {
             team: Team::Radiant,
             center: Vec2::from_ints(5, 10),
             radius: 50,
-            remaining_ticks: 60,
-            formation_ticks: 0,
+            remaining_ticks: Ticks::new(60),
+            formation_ticks: Ticks::ZERO,
         }],
         pause: Some(PauseView {
             paused_by: Some(SlotId(0)),
-            resume_countdown_ticks: PAUSE_RESUME_TICKS,
-            unpause_locked_ticks: 0,
+            resume_countdown: Ticks::new(u32::from(PAUSE_RESUME_TICKS)),
+            unpause_lock: Ticks::ZERO,
         }),
         predicted_power_rune: Some(Vec2::from_ints(9000, 9000)),
         relocate_warnings: vec![RelocateWarning {
             destination: Vec2::from_ints(9000, 9000),
-            ticks_left: 10,
+            ticks_left: Ticks::new(10),
         }],
         cheats: Some(CheatSwitches {
             all_vision: true,
@@ -463,9 +470,9 @@ pub fn world_view(creeps: u32) -> WorldView {
             towers: true,
         }),
         lairs: vec![LairView {
-            predicted_respawn_at: Some(9000),
+            predicted_respawn_at: Some(Tick::new(9000)),
             lair: 0,
-            fell_at: Some(1200),
+            fell_at: Some(Tick::new(1200)),
             falls: 7,
             alive_known_by: SeenBy {
                 radiant: true,
@@ -473,6 +480,16 @@ pub fn world_view(creeps: u32) -> WorldView {
             },
         }],
         time_of_day_override: None,
+        scans: vec![ScanView {
+            team: Team::Radiant,
+            charges: 1,
+            next_charge_in: Some(Ticks::new(4000)),
+            radars: vec![RadarView {
+                at: Vec2::from_ints(7000, 9000),
+                ticks_left: Ticks::new(150),
+                found: true,
+            }],
+        }],
     }
 }
 
@@ -483,7 +500,7 @@ pub fn stock_view() -> StockView {
         item: ItemId(53),
         left: 1,
         max: 3,
-        restock_left: 1800,
+        restock_left: Ticks::new(1800),
     }
 }
 
@@ -494,11 +511,11 @@ pub fn aggro_view(idx: u32) -> AggroView {
         target: Some(entity(7)),
         swing: Some(SwingView {
             target: entity(7),
-            strike_in: 4,
+            strike_in: Ticks::new(4),
         }),
         returning: false,
-        held_for: Some(52),
-        draw_wait: Some(72),
+        held_for: Some(Ticks::new(52)),
+        draw_wait: Some(Ticks::new(72)),
         engaged: true,
         aggressive: false,
         chasing: false,
@@ -525,7 +542,7 @@ pub fn match_info() -> MatchInfo {
             objectives: ObjectiveSet::of(ObjectiveKind::Outposts).with(ObjectiveKind::Shrines),
             runes: RuneSet::of(RuneKind::Bounty).with(RuneKind::Illusion),
             opening_runes: true,
-            pregame_ticks: 900,
+            pregame_ticks: Ticks::new(900),
             universal_shop: true,
             shop_range: 1000,
             free_purchases: false,
@@ -589,10 +606,10 @@ pub fn lobby_slot() -> LobbySlot {
 
 pub fn match_stats() -> MatchStats {
     MatchStats {
-        duration: 54_000,
+        duration: Ticks::new(54_000),
         leaves: vec![MatchLeave {
             slot: SlotId(0),
-            tick: 53_999,
+            tick: Tick::new(53_999),
         }],
         slots: vec![SlotStats {
             slot: SlotId(0),
@@ -727,7 +744,7 @@ fn cheat_orders() -> Vec<Order> {
         Cheat::Restore {
             health_bp: 3500,
             mana_bp: 3500,
-            ticks: 240,
+            ticks: Ticks::new(240),
         },
         Cheat::Destroy {
             target: Target::Unit(entity(7)),
@@ -813,14 +830,14 @@ pub fn modifier_cheat() -> Cheat {
             gold_income: 7_500,
             attack_speed: 600,
         },
-        ticks: 900,
+        ticks: Ticks::new(900),
     }
 }
 
 /// A view of nothing at all.
 pub fn empty_world_view() -> WorldView {
     WorldView {
-        tick: 0,
+        tick: Tick::ZERO,
         ..Default::default()
     }
 }
@@ -982,30 +999,6 @@ pub fn all_events() -> Vec<EventKind> {
             attacker: entity(7),
             target: Some(entity(9)),
         },
-        EventKind::Scan {
-            team: Team::Radiant,
-            charges: 1,
-            next_charge_in: Some(4000),
-            radars: vec![RadarView {
-                at: Vec2::from_ints(7000, 9000),
-                ticks_left: 150,
-                found: true,
-            }],
-        },
-        EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-            slot: SlotId(0),
-            madstone: 6,
-            madstone_cap: Some(6),
-            crafted_tier: 0,
-            recrafts: 0,
-            offer_tier: Some(1),
-            craft_cost: Some(6),
-            artifacts: vec![ItemId(164), ItemId(165)],
-            enchantments: vec![NeutralEnchantmentView {
-                item: ItemId(176),
-                level: 1,
-            }],
-        })),
     ]
 }
 
@@ -1019,18 +1012,28 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             key: Some(SeatKey([7; 32])),
             agent: None,
         },
-        ClientMsg::PickHero { hero: HeroId(0) },
-        ClientMsg::SetReady(true),
+        ClientMsg::Draft(DraftAction::PickHero(HeroId(0))),
+        ClientMsg::Draft(DraftAction::SetReady(true)),
+        ClientMsg::Draft(DraftAction::SetCaptain(SlotId(0))),
+        ClientMsg::Draft(DraftAction::Ban(HeroId(1))),
+        ClientMsg::Draft(DraftAction::Draft(HeroId(2))),
+        ClientMsg::Draft(DraftAction::TakeAbility(DraftChoice::Hero(HeroId::AXE))),
+        ClientMsg::Match(MatchAction::Pause),
+        ClientMsg::Match(MatchAction::Unpause),
+        ClientMsg::Match(MatchAction::DebugPause),
+        ClientMsg::Match(MatchAction::Leave),
         ClientMsg::Order {
             unit: None,
             seq: 12345,
             order: Order::Attack {
                 target: Target::Unit(entity(7)),
             },
-            seen: Some(5399),
+            seen: Some(Tick::new(5399)),
             queue: true,
         },
-        ClientMsg::Ack { tick: 5400 },
+        ClientMsg::Ack {
+            tick: Tick::new(5400),
+        },
         ClientMsg::ViewAs {
             seat: Some(SlotId(1)),
         },
@@ -1040,12 +1043,6 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             body: Body::Text("gg wp 👍".to_string()),
         }),
         ClientMsg::Compress(Codec::Deflate),
-        ClientMsg::LeaveGame,
-        ClientMsg::Pause,
-        ClientMsg::Unpause,
-        ClientMsg::SetCaptain { slot: SlotId(0) },
-        ClientMsg::CmBan { hero: HeroId(1) },
-        ClientMsg::CmPick { hero: HeroId(2) },
         ClientMsg::Camera(CameraTarget {
             position: Vec2::from_ints(8192, 7424),
             height: Fixed::from_int(128),
@@ -1076,9 +1073,13 @@ pub fn slot_order(slot: u8) -> SlotOrder {
 
 /// Every [`ServerMsg`] variant.
 pub fn all_server_msgs() -> Vec<ServerMsg> {
+    let mut side_rec = SideRecord::empty(Team::Radiant);
+    side_rec.tick = Tick::new(5400);
+    side_rec.view = world_view(4);
+    side_rec.events = all_events();
     vec![
         ServerMsg::WorkshopCastability(WorkshopCastabilityView {
-            tick: 5400,
+            tick: Tick::new(5400),
             team: Team::Dire,
             units: vec![(
                 entity(3),
@@ -1088,10 +1089,6 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
                 },
             )],
         }),
-        ServerMsg::PauseChanged {
-            tick: 5400,
-            pause: world_view(0).pause.unwrap(),
-        },
         ServerMsg::SeatIdentity(SeatIdentity {
             slot: SlotId(0),
             name: "engine".into(),
@@ -1108,17 +1105,18 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::LobbyState {
             slots: vec![lobby_slot()],
             same_heroes: true,
-            pick: PickPhase::Selecting { left_ms: 41_500 },
+            pick: PickPhase::Selecting {
+                left: GameSpan::from_millis(41_500),
+            },
             heroes: Vec::new(),
         },
         ServerMsg::MatchStart { info: match_info() },
-        ServerMsg::Snapshot {
-            view: world_view(4),
-        },
-        ServerMsg::Events {
-            tick: 5400,
+        ServerMsg::Tick(side_rec),
+        ServerMsg::Spectate(FullRecord {
+            tick: Tick::new(5400),
+            view: world_view(2),
             events: all_events(),
-        },
+        }),
         ServerMsg::OrderRejected {
             seq: 12345,
             reason: RejectReason::UnknownTarget,
@@ -1172,7 +1170,7 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
             slot: Some(SlotId(0)),
         },
         ServerMsg::Orders {
-            tick: 5400,
+            tick: Tick::new(5400),
             orders: vec![slot_order(0), slot_order(1)],
         },
         ServerMsg::Ping,
@@ -1181,13 +1179,15 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         },
         ServerMsg::Heard(heard()),
         ServerMsg::SayRefused {
-            reason: SayRefusal::TooFast { retry_in_ms: 700 },
+            reason: SayRefusal::TooFast {
+                retry_in: GameSpan::from_millis(700),
+            },
         },
         ServerMsg::Compressed(vec![0, 1, 2, 0xff]),
         ServerMsg::Echo { id: 4_000_000_007 },
         ServerMsg::OrderReceived {
             seq: 41,
-            tick: 5401,
+            tick: Tick::new(5401),
             at_us: 9_000_000_123,
         },
         ServerMsg::Scenery {
@@ -1215,7 +1215,7 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
 /// A team line in Cyrillic and CJK, from a seat in the match.
 fn heard() -> Heard {
     Heard {
-        tick: Some(5400),
+        tick: Some(Tick::new(5400)),
         from: Speaker::Seat(SlotId(1)),
         line: Line {
             to: Audience::Team,
@@ -1227,12 +1227,13 @@ fn heard() -> Heard {
 /// Every [`ReplayRecord`] variant.
 pub fn all_replay_records() -> Vec<ReplayRecord> {
     vec![
-        ReplayRecord::Msg(ServerMsg::Events {
-            tick: 5400,
+        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tick: Tick::new(5400),
+            view: world_view(1),
             events: all_events(),
-        }),
+        })),
         ReplayRecord::Orders {
-            tick: 5400,
+            tick: Tick::new(5400),
             orders: vec![
                 SlotOrder {
                     slot: SlotId(0),
@@ -1254,7 +1255,7 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
             },
         }),
         ReplayRecord::Leave {
-            tick: 5400,
+            tick: Tick::new(5400),
             slot: SlotId(0),
         },
         ReplayRecord::SeatName {
@@ -1263,7 +1264,7 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
             bot: false,
         },
         ReplayRecord::SideFacts(SideFacts {
-            tick: 5400,
+            tick: Tick::new(5400),
             images: vec![(entity(7), entity(3)), (entity(8), entity(3))],
             enemy_bars: vec![(
                 entity(3),
@@ -1271,7 +1272,7 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
             )],
         }),
         ReplayRecord::Camera {
-            tick: 5400,
+            tick: Tick::new(5400),
             slot: SlotId(0),
             view: ReplayCamera::DotaEye {
                 eye: Vec2::from_ints(8192, 7424),
@@ -1287,21 +1288,15 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
 pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
     match msg {
         ClientMsg::Hello { .. } => "Hello",
-        ClientMsg::PickHero { .. } => "PickHero",
-        ClientMsg::SetReady(_) => "SetReady",
+        ClientMsg::Draft(_) => "Draft",
+        ClientMsg::Match(_) => "Match",
         ClientMsg::Order { .. } => "Order",
         ClientMsg::Ack { .. } => "Ack",
         ClientMsg::ViewAs { .. } => "ViewAs",
         ClientMsg::Pong => "Pong",
         ClientMsg::Say(_) => "Say",
         ClientMsg::Compress(_) => "Compress",
-        ClientMsg::LeaveGame => "LeaveGame",
         ClientMsg::Probe { .. } => "Probe",
-        ClientMsg::Pause => "Pause",
-        ClientMsg::Unpause => "Unpause",
-        ClientMsg::SetCaptain { .. } => "SetCaptain",
-        ClientMsg::CmBan { .. } => "CmBan",
-        ClientMsg::CmPick { .. } => "CmPick",
         ClientMsg::Camera(_) => "Camera",
     }
 }
@@ -1313,8 +1308,8 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::Welcome { .. } => "Welcome",
         ServerMsg::LobbyState { .. } => "LobbyState",
         ServerMsg::MatchStart { .. } => "MatchStart",
-        ServerMsg::Snapshot { .. } => "Snapshot",
-        ServerMsg::Events { .. } => "Events",
+        ServerMsg::Tick(_) => "Tick",
+        ServerMsg::Spectate(_) => "Spectate",
         ServerMsg::OrderRejected { .. } => "OrderRejected",
         ServerMsg::MatchOver { .. } => "MatchOver",
         ServerMsg::ParticipantLeft { .. } => "ParticipantLeft",
@@ -1330,7 +1325,6 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::MatchAborted { .. } => "MatchAborted",
         ServerMsg::TimeLimitNear { .. } => "TimeLimitNear",
         ServerMsg::SeatIdentity(_) => "SeatIdentity",
-        ServerMsg::PauseChanged { .. } => "PauseChanged",
         ServerMsg::WorkshopCastability(_) => "WorkshopCastability",
     }
 }

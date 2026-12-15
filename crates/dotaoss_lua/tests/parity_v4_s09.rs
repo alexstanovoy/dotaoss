@@ -39,8 +39,8 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
 
     let dire_cd = sessions[1].own_hero().expect("dire hero").abilities[0].cooldown_left;
     assert!(
-        dire_cd > 0,
-        "setup precondition: Dire's own slot 0 must be on cooldown, got {dire_cd}"
+        !dire_cd.is_zero(),
+        "setup precondition: Dire's own slot 0 must be on cooldown, got {dire_cd:?}"
     );
     let radiant_seen_cd = sessions[0]
         .current()
@@ -52,7 +52,8 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
         .abilities[0]
         .cooldown_left;
     assert_eq!(
-        radiant_seen_cd, 0,
+        radiant_seen_cd,
+        dotaoss_proto::Ticks::ZERO,
         "server redacts enemy ability cooldown to 0 on the wire"
     );
 
@@ -105,8 +106,6 @@ fn dead_hero_retained_statistics_keep_attribute_and_bounty_formulas_after_body_t
             sellable_slots: 0,
             reincarnating: false,
             neutral: None,
-            max_hp: body.max_hp,
-            max_mana: body.max_mana,
             recap: None,
         });
     });
@@ -157,9 +156,9 @@ fn dead_hero_retained_statistics_keep_attribute_and_bounty_formulas_after_body_t
 
     // Expire the dead hero's body track (>480 ticks) while retaining PlayerView.statistics.
     let mut view = sessions[0].current().expect("view").clone();
-    view.tick += 481;
+    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
     view.players[0].deaths = 1;
-    view.players[0].respawn_left = 600;
+    view.players[0].respawn_left = dotaoss_proto::Ticks::new(600);
     view.players[0].kit = kit;
     view.units.retain(|unit| unit.id != own);
     view.aggro.clear();

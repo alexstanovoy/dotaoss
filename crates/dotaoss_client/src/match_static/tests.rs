@@ -1,5 +1,5 @@
 use dotaoss_proto::{
-    HeroId, ItemId, MapId, MatchInfo, Pick, ShopEntry, SlotId, Team, TickMode, Vec2,
+    HeroId, ItemId, MapId, MatchInfo, Pick, ShopEntry, SlotId, Team, TickMode, Ticks, Vec2,
 };
 
 use crate::{MatchStatic, SessionError};
@@ -26,7 +26,7 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         cheats: false,
         catalogue: dotaoss_core::Catalogue::FULL.items(),
         rules: dotaoss_proto::MatchRules {
-            pregame_ticks: 0,
+            pregame_ticks: Ticks::ZERO,
             shop_range: 0,
             objectives: dotaoss_proto::ObjectiveSet::NONE,
             runes: dotaoss_proto::RuneSet::NONE,
@@ -54,7 +54,7 @@ fn retired_map_ids_are_rejected_with_clear_messages() {
 #[test]
 fn match_static_rejects_out_of_range_rule_bounds() {
     let mut zero_pregame = info(Vec::new());
-    zero_pregame.rules.pregame_ticks = 0;
+    zero_pregame.rules.pregame_ticks = Ticks::ZERO;
     assert!(MatchStatic::new(&zero_pregame).is_ok());
 
     let mut over_death = info(Vec::new());
@@ -72,7 +72,7 @@ fn match_static_rejects_out_of_range_rule_bounds() {
 
     for bad_respawn in [0, dotaoss_core::rules::MAX_FIXED_RESPAWN_TICKS + 1] {
         let mut frame = info(Vec::new());
-        frame.rules.fixed_respawn_ticks = Some(bad_respawn);
+        frame.rules.fixed_respawn_ticks = Some(Ticks::new(bad_respawn));
         let err = MatchStatic::new(&frame).expect_err("bad respawn must be refused");
         assert!(matches!(err, SessionError::RuleOutOfRange(_)));
         assert!(
@@ -86,7 +86,7 @@ fn match_static_rejects_out_of_range_rule_bounds() {
 
     let mut over_pregame = info(Vec::new());
     let bad_pregame = dotaoss_core::rules::MAX_PREGAME_TICKS + 1;
-    over_pregame.rules.pregame_ticks = bad_pregame;
+    over_pregame.rules.pregame_ticks = Ticks::new(bad_pregame);
     let err = MatchStatic::new(&over_pregame).expect_err("pregame above max must be refused");
     assert!(matches!(err, SessionError::RuleOutOfRange(_)));
     assert!(

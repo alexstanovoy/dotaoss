@@ -213,7 +213,7 @@ fn disassembly_locks_parts_hides_from_enemy_expires_and_ends_on_use() {
     s.hero(hero).buy("item_power_treads");
     assert!(matches!(
         s.view(hero).try_item("item_power_treads").unwrap().disassembly,
-        Some(Disassembly::Window { ticks_left }) if ticks_left > 0
+        Some(Disassembly::Window { ticks_left }) if !ticks_left.is_zero()
     ));
     assert_eq!(
         s.view_of(foe)
@@ -916,7 +916,7 @@ fn shrapnel_ability_charges_and_enemy_privacy() {
         .until_cast();
     let shrap = s.view(sniper).ability(AbilityId::SHRAPNEL);
     assert_eq!(shrap.charges, 2);
-    assert!(shrap.charge_restore_left > 0);
+    assert!(!shrap.charge_restore_left.is_zero());
 }
 
 #[test]

@@ -194,8 +194,8 @@ impl ClientConfig {
         let slot = welcome.slot.ok_or_else(|| {
             io::Error::other("server accepted the client without assigning a seat")
         })?;
-        link.send(&ClientMsg::PickHero { hero })?;
-        link.send(&ClientMsg::SetReady(true))?;
+        link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::PickHero(hero)))?;
+        link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))?;
         Ok(Seated {
             player: welcome.player,
             slot,

@@ -210,10 +210,7 @@ where
 
 /// Additional heap bytes owned by a decoded [`EventKind`](crate::EventKind) beyond its inline size.
 fn event_heap_bytes(event: &crate::EventKind) -> usize {
-    use crate::{
-        EntityId, EventKind, GoldAward, ItemId, NeutralCraftingView, NeutralEnchantmentView,
-        RadarView,
-    };
+    use crate::{EntityId, EventKind, GoldAward};
     match event {
         EventKind::Died {
             awards,
@@ -230,18 +227,6 @@ fn event_heap_bytes(event: &crate::EventKind) -> usize {
         EventKind::AbilityCast { target, .. } => {
             usize::from(target.is_some()) * size_of::<EntityId>()
         }
-        EventKind::Scan { radars, .. } => radars.capacity().saturating_mul(size_of::<RadarView>()),
-        EventKind::NeutralCrafting(view) => size_of::<NeutralCraftingView>()
-            .saturating_add(
-                view.artifacts
-                    .capacity()
-                    .saturating_mul(size_of::<ItemId>()),
-            )
-            .saturating_add(
-                view.enchantments
-                    .capacity()
-                    .saturating_mul(size_of::<NeutralEnchantmentView>()),
-            ),
         EventKind::ProjectileLaunched { source, target, .. } => {
             (usize::from(source.is_some()) + usize::from(target.is_some())) * size_of::<EntityId>()
         }
@@ -586,24 +571,25 @@ where
 mod tests {
     use super::event_heap_bytes;
     use crate::{
-        CodecError, EffectId, EntityId, EventKind, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS,
-        MAX_DECODED_BYTES, MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN, MAX_SKIPPED_TICKS, ServerMsg,
-        SkippedTick, SlotId, Team, WorldView, decode_payload, encode_frame_to_vec,
+        CodecError, EffectId, EntityId, EventKind, FullRecord, GoldAward, GoldAwardKind,
+        MAX_DEATH_GOLD_AWARDS, MAX_DECODED_BYTES, MAX_EVENTS_PER_BATCH, MAX_PAYLOAD_LEN,
+        MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, SlotId, Team, Tick, WorldView, decode_payload,
+        encode_frame_to_vec,
     };
 
     #[test]
     fn skipped_ticks_accepts_valid_multi_tick_batches() {
         let mut view = WorldView {
-            tick: 10,
+            tick: Tick::new(10),
             ..WorldView::default()
         };
         view.skipped_ticks = vec![
             SkippedTick {
-                tick: 8,
+                tick: Tick::new(8),
                 events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
             },
             SkippedTick {
-                tick: 9,
+                tick: Tick::new(9),
                 events: vec![
                     EventKind::BoughtBack { slot: SlotId(1) },
                     EventKind::MegaCreeps {
@@ -612,7 +598,11 @@ mod tests {
                 ],
             },
         ];
-        let msg = ServerMsg::Snapshot { view: view.clone() };
+        let msg = ServerMsg::Spectate(FullRecord {
+            tick: Tick::new(10),
+            view: view.clone(),
+            events: Vec::new(),
+        });
         let frame = encode_frame_to_vec(&msg).expect("encode valid skipped_ticks");
         let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("decode valid skipped_ticks");
         assert_eq!(decoded, msg);
@@ -626,44 +616,54 @@ mod tests {
 
         // Exactly at MAX_EVENTS_PER_BATCH across two ticks decodes cleanly.
         let mut at_bound = WorldView {
-            tick: 5,
+            tick: Tick::new(5),
             ..WorldView::default()
         };
         at_bound.skipped_ticks = vec![
             SkippedTick {
-                tick: 3,
+                tick: Tick::new(3),
                 events: vec![event.clone(); first],
             },
             SkippedTick {
-                tick: 4,
+                tick: Tick::new(4),
                 events: vec![event.clone(); second],
             },
         ];
-        let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view: at_bound }).expect("encode");
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+            tick: Tick::new(5),
+            view: at_bound,
+            events: Vec::new(),
+        }))
+        .expect("encode");
         assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
         let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("at-bound must decode");
-        let ServerMsg::Snapshot { view } = decoded else {
-            panic!("expected Snapshot");
+        let ServerMsg::Spectate(record) = decoded else {
+            panic!("expected Spectate");
         };
-        assert_eq!(view.skipped_ticks[0].events.len(), first);
-        assert_eq!(view.skipped_ticks[1].events.len(), second);
+        assert_eq!(record.view.skipped_ticks[0].events.len(), first);
+        assert_eq!(record.view.skipped_ticks[1].events.len(), second);
 
         // One event past MAX_EVENTS_PER_BATCH across two ticks is refused before reserving.
         let mut over_bound = WorldView {
-            tick: 5,
+            tick: Tick::new(5),
             ..WorldView::default()
         };
         over_bound.skipped_ticks = vec![
             SkippedTick {
-                tick: 3,
+                tick: Tick::new(3),
                 events: vec![event.clone(); first],
             },
             SkippedTick {
-                tick: 4,
+                tick: Tick::new(4),
                 events: vec![event; second + 1],
             },
         ];
-        let frame = encode_frame_to_vec(&ServerMsg::Snapshot { view: over_bound }).expect("encode");
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+            tick: Tick::new(5),
+            view: over_bound,
+            events: Vec::new(),
+        }))
+        .expect("encode");
         assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
         assert_eq!(
             decode_payload::<ServerMsg>(&frame[4..]),
@@ -675,18 +675,20 @@ mod tests {
     fn skipped_ticks_rejects_oversized_tick_count_and_aggregate_decoded_bytes() {
         // Exceeding MAX_SKIPPED_TICKS empty ticks is rejected before reserving.
         let mut too_many_ticks = WorldView {
-            tick: MAX_SKIPPED_TICKS as u32 + 2,
+            tick: Tick::new(MAX_SKIPPED_TICKS as u32 + 2),
             ..WorldView::default()
         };
         too_many_ticks.skipped_ticks = (0..=MAX_SKIPPED_TICKS)
             .map(|i| SkippedTick {
-                tick: i as u32,
+                tick: Tick::new(i as u32),
                 events: Vec::new(),
             })
             .collect();
-        let frame = encode_frame_to_vec(&ServerMsg::Snapshot {
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+            tick: too_many_ticks.tick,
             view: too_many_ticks,
-        })
+            events: Vec::new(),
+        }))
         .expect("encode");
         assert_eq!(
             decode_payload::<ServerMsg>(&frame[4..]),
@@ -703,36 +705,30 @@ mod tests {
             gross: 49,
         };
         let heavy = EventKind::Died {
-            unit: EntityId {
-                idx: 1,
-                generation: 1,
-            },
+            unit: EntityId::new(1, 1),
             killer: None,
             denied: false,
             gold: 0,
             bounty: Some(86),
             assists: 0,
             awards: Some(Box::new(vec![award; MAX_DEATH_GOLD_AWARDS])),
-            credited_hero: Some(Box::new(EntityId {
-                idx: 2,
-                generation: 1,
-            })),
+            credited_hero: Some(Box::new(EntityId::new(2, 1))),
             bounty_gross: None,
         };
         let per_event = size_of::<EventKind>() + event_heap_bytes(&heavy);
         let over_bytes_count = MAX_DECODED_BYTES / per_event + 1;
         assert!(over_bytes_count <= MAX_EVENTS_PER_BATCH);
         let mut heavy_view = WorldView {
-            tick: 3,
+            tick: Tick::new(3),
             ..WorldView::default()
         };
         heavy_view.skipped_ticks = vec![
             SkippedTick {
-                tick: 1,
+                tick: Tick::new(1),
                 events: vec![heavy.clone(); over_bytes_count / 2],
             },
             SkippedTick {
-                tick: 2,
+                tick: Tick::new(2),
                 events: vec![heavy; over_bytes_count - over_bytes_count / 2],
             },
         ];

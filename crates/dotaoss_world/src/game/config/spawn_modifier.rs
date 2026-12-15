@@ -158,7 +158,7 @@ pub fn check_spawn_modifier(rule: &SpawnModifier) -> Result<(), SpawnModifierErr
         return Err(SpawnModifierError::UnboundedSpec);
     }
     if let ModifierDuration::Ticks(ticks) = rule.duration
-        && !modifier_ticks_bounded(ticks)
+        && !modifier_ticks_bounded(dotaoss_proto::Ticks::new(ticks))
     {
         return Err(SpawnModifierError::BadDuration);
     }

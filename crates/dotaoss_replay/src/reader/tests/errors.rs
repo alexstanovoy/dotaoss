@@ -164,9 +164,9 @@ fn a_replay_without_this_builds_header_is_refused_before_any_message() {
 
 #[test]
 fn deferred_failure_preserves_prior_messages_and_reports_record_and_offset() {
-    let event = ReplayRecord::Msg(ServerMsg::Events {
-        tick: 0,
-        events: Vec::new(),
+    let event = ReplayRecord::Msg(ServerMsg::Orders {
+        tick: dotaoss_proto::Tick::ZERO,
+        orders: Vec::new(),
     });
     let mut bytes = wire(&[snapshot(0), event.clone()]);
     let offset = bytes.len();
@@ -410,10 +410,10 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
 
 #[test]
 fn side_facts_past_a_bound_are_refused_naming_their_record_and_offset() {
-    let entity = |idx| EntityId { idx, generation: 1 };
+    let entity = |idx| EntityId::new(idx, 1);
     let hostile = |images, bars, bar_len| {
         ReplayRecord::SideFacts(SideFacts {
-            tick: 1,
+            tick: dotaoss_proto::Tick::new(1),
             images: vec![(entity(1), entity(2)); images],
             enemy_bars: vec![(entity(3), vec![AbilityId(780); bar_len]); bars],
         })
