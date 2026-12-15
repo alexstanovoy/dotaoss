@@ -1,9 +1,7 @@
 //! Message reservations remain held until the simulation consumes its events.
 
 use super::*;
-use dotaoss_proto::{
-    ClientMsg, PREAMBLE_LEN, Role, WIRE_PREAMBLE_MAGIC, encode_frame_to_vec, encode_preamble,
-};
+use dotaoss_proto::{ClientMsg, Role, WIRE_PREAMBLE_MAGIC, encode_frame_to_vec, encode_preamble};
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, mpsc};
@@ -13,36 +11,17 @@ use std::time::Duration;
 const HANG_GUARD: Duration = Duration::from_secs(300);
 
 struct WatchedStream(TcpStream, mpsc::Sender<()>);
-struct WatchedSource(Box<dyn FrameSource>, mpsc::Sender<()>);
 
-impl FrameSource for WatchedSource {
-    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd> {
-        self.0.read_preamble()
-    }
-
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
-        self.0.next_frame()
-    }
-}
-impl Drop for WatchedSource {
-    fn drop(&mut self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "test drop notifier may fire after the test dropped its receiver"
-        )]
-        let _ = self.1.send(());
-    }
-}
 impl FrameStream for WatchedStream {
-    fn split(
-        self: Box<Self>,
-        id: dotaoss_proto::PlayerId,
-        timeout: Option<Duration>,
-    ) -> std::io::Result<Split> {
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> std::io::Result<()> {
         let Self(stream, ended) = *self;
-        let mut split = Box::new(stream).split(id, timeout)?;
-        split.source = Box::new(WatchedSource(split.source, ended));
-        Ok(split)
+        stream.set_nonblocking(true)?;
+        let tcp = {
+            let _entered = ctx.runtime.enter();
+            tokio::net::TcpStream::from_std(stream)?
+        };
+        super::conn::spawn_tcp_stream(tcp, ctx, Some(ended));
+        Ok(())
     }
 }
 

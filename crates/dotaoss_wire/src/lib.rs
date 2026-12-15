@@ -53,6 +53,10 @@ pub mod socket;
 pub use redial::Redial;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use socket::*;
+#[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
+pub mod tokio_client;
+#[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
+pub use tokio_client::AsyncLink;
 
 #[cfg(all(
     test,

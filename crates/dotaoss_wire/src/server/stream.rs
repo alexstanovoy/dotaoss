@@ -1,14 +1,21 @@
-//! What a connection's threads read frames from and write frames to: a TCP
+//! What a connection's async tasks read frames from and write frames to: a TCP
 //! stream, or a WebSocket served beside it. Everything above (Hello, seats,
 //! pings, the idle timeout, coming back, refusals and the allowance) is the
 //! same for both.
 
 use std::fmt;
-use std::io::{self, BufReader, Read, Write};
-use std::net::{IpAddr, Shutdown, TcpStream};
+use std::io;
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use dotaoss_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, build_id_short_hex};
+use dotaoss_proto::build_id_short_hex;
+use tokio::runtime::Handle;
+use tokio::sync::watch;
+
+use crate::server::conn::{HelloWindow, Receiver};
+use crate::server::{NetEvent, OutboxReader};
 
 /// The kernel send buffer of one connection, in bytes: about four Map2 snapshots (3.3-3.8 KB
 /// each).
@@ -61,16 +68,24 @@ pub enum ReadEnd {
     Breach(Breach),
 }
 
-/// One peer's transport: whole frames in and out.
+/// Context passed into [`FrameStream::spawn_tasks`] when adopting a peer onto the server's
+/// single `tokio` runtime.
+pub struct SpawnContext {
+    pub(crate) runtime: Handle,
+    pub(crate) events: Sender<NetEvent>,
+    pub(crate) receiver: Receiver,
+    pub(crate) outbox: OutboxReader,
+    pub(crate) hello: Arc<HelloWindow>,
+    pub(crate) abort_rx: watch::Receiver<bool>,
+    pub(crate) idle_timeout: Option<Duration>,
+    pub(crate) build_id: [u8; 32],
+}
+
+/// One peer's transport: whole frames in and out, driven asynchronously on the server's `tokio`
+/// runtime with zero per-connection OS threads.
 pub trait FrameStream: Send {
-    /// Splits the transport for a connection's reader and writer threads,
-    /// with `idle_timeout` on every read and every write, and hands back the
-    /// TCP socket underneath, kept to abort the connection.
-    fn split(
-        self: Box<Self>,
-        _id: dotaoss_proto::PlayerId,
-        idle_timeout: Option<Duration>,
-    ) -> io::Result<Split>;
+    /// Spawns the async read and write tasks for this transport onto `ctx.runtime`.
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()>;
 
     /// The address the peer connects from, for the bounds per source; none when the transport
     /// cannot tell, and all such peers count as one source.
@@ -79,129 +94,11 @@ pub trait FrameStream: Send {
     }
 }
 
-/// A transport taken apart for one connection's threads.
-pub struct Split {
-    pub source: Box<dyn FrameSource>,
-    pub sink: Box<dyn FrameSink>,
-    /// The socket underneath: a linger of zero and a shut reading side on it
-    /// abort the connection, whichever thread holds the halves.
-    pub socket: TcpStream,
-}
-
-/// What a connection's reader thread reads.
-pub trait FrameSource: Send {
-    /// Reads the raw 40-byte wire build preamble (`b"DOTAOSS1" || BUILD_ID`)
-    /// before any length-prefixed postcard frame.
-    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd>;
-
-    /// The next frame whole, length prefix included, its payload at most
-    /// [`MAX_CLIENT_PAYLOAD_LEN`] bytes long: a longer one is refused on its
-    /// announced length, before a byte of it is buffered.
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd>;
-}
-
-/// What a connection's writer thread writes.
-pub trait FrameSink: Send {
-    /// Sends the server's raw 40-byte wire build preamble before any frame.
-    fn send_preamble(&mut self, preamble: [u8; PREAMBLE_LEN]) -> io::Result<()>;
-    /// Sends whole frames, one or more back to back. Fails when the peer took
-    /// nothing for the idle timeout or the connection broke.
+/// Test-only synchronous frame sink used by `OutboxReader::run_test_writer`.
+#[cfg(any(test, feature = "test-support"))]
+pub trait TestFrameSink: Send {
+    fn send_preamble(&mut self, preamble: [u8; dotaoss_proto::PREAMBLE_LEN]) -> io::Result<()>;
     fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()>;
-    /// Ends the sending side once what was sent has gone out; the peer
-    /// reads to the end, and the reader goes on until the peer hangs up or
-    /// the writer shuts the reading side.
     fn hang_up(&mut self);
-    /// Ends the reading side, so the connection's reader reports the peer
-    /// gone.
     fn shut_read(&mut self);
-}
-
-impl FrameStream for TcpStream {
-    fn peer(&self) -> Option<IpAddr> {
-        self.peer_addr().ok().map(|addr| addr.ip())
-    }
-
-    fn split(
-        self: Box<Self>,
-        _id: dotaoss_proto::PlayerId,
-        idle_timeout: Option<Duration>,
-    ) -> io::Result<Split> {
-        let stream = *self;
-        // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
-        // which the peer lags longer before it is skipped ahead.
-        if let Err(err) = stream.set_nodelay(true) {
-            tracing::warn!(error = %err, "TCP set_nodelay(true) failed");
-        }
-        if let Err(err) = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER_BYTES) {
-            tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "TCP set_send_buffer_size failed");
-        }
-        stream.set_read_timeout(idle_timeout)?;
-        stream.set_write_timeout(idle_timeout)?;
-        Ok(Split {
-            source: Box::new(TcpSource(BufReader::new(stream.try_clone()?))),
-            sink: Box::new(stream.try_clone()?),
-            socket: stream,
-        })
-    }
-}
-
-/// The reading half of a TCP connection.
-struct TcpSource(BufReader<TcpStream>);
-
-impl FrameSource for TcpSource {
-    fn read_preamble(&mut self) -> Result<[u8; PREAMBLE_LEN], ReadEnd> {
-        let mut preamble = [0u8; PREAMBLE_LEN];
-        self.0
-            .read_exact(&mut preamble)
-            .map_err(|_| ReadEnd::Gone)?;
-        Ok(preamble)
-    }
-
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
-        let mut prefix = [0u8; LEN_PREFIX];
-        self.0.read_exact(&mut prefix).map_err(|_| ReadEnd::Gone)?;
-        let len = crate::frame::length::<MAX_CLIENT_PAYLOAD_LEN>(&prefix)?;
-        let mut frame = vec![0u8; len];
-        frame[..LEN_PREFIX].copy_from_slice(&prefix);
-        self.0
-            .read_exact(&mut frame[LEN_PREFIX..])
-            .map_err(|_| ReadEnd::Gone)?;
-        Ok(frame)
-    }
-}
-
-impl FrameSink for TcpStream {
-    fn send_preamble(&mut self, preamble: [u8; PREAMBLE_LEN]) -> io::Result<()> {
-        self.write_all(&preamble)
-    }
-
-    fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()> {
-        self.write_all(&frames)
-    }
-
-    fn hang_up(&mut self) {
-        if let Err(err) = self.shutdown(Shutdown::Write)
-            && !matches!(
-                err.kind(),
-                io::ErrorKind::NotConnected
-                    | io::ErrorKind::BrokenPipe
-                    | io::ErrorKind::ConnectionReset
-            )
-        {
-            tracing::warn!(error = %err, "TCP shutdown(Write) failed");
-        }
-    }
-
-    fn shut_read(&mut self) {
-        if let Err(err) = self.shutdown(Shutdown::Read)
-            && !matches!(
-                err.kind(),
-                io::ErrorKind::NotConnected
-                    | io::ErrorKind::BrokenPipe
-                    | io::ErrorKind::ConnectionReset
-            )
-        {
-            tracing::warn!(error = %err, "TCP shutdown(Read) failed");
-        }
-    }
 }

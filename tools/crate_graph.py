@@ -143,13 +143,13 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     if root != "testkit":
         banned.add(PREFIX + "testkit")
     if root == "wire":
-        if "server" not in features:
+        if not features.intersection({"server", "tokio"}):
             banned.add("socket2")
-        if not features.intersection({"tokio", "websocket"}):
+        if not features.intersection({"server", "websocket"}):
             banned.add("getrandom")
         if "tokio" not in features:
             banned.update({"tokio", "mio"})
-        if not features.intersection({"websocket", "tokio"}):
+        if not features.intersection({"websocket", "server"}):
             banned.add("tungstenite")
         if "web" not in features:
             banned.add("web-sys")
@@ -165,7 +165,9 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         elif "transport" not in features:
             banned.update({"socket2", "getrandom", "mio", "tokio"})
         elif "web" not in features:
-            banned.update({"web-sys", "socket2", "mio", "tokio"})
+            banned.add("web-sys")
+            if "tokio" not in features:
+                banned.update({"socket2", "mio", "tokio"})
             if not features.intersection({"websocket", "tokio"}):
                 banned.add("getrandom")
         if "replay" not in features:

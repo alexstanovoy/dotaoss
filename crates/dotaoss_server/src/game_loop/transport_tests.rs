@@ -1,14 +1,12 @@
 //! Drive the match clock and transport independently of the host scheduler.
 
 use std::collections::VecDeque;
-use std::io;
-use std::sync::mpsc::SyncSender;
 
 use dotaoss_client::{Ingested, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{FrameReader, Order, SkippedTick, Target};
 
 use super::*;
-use crate::net::{FrameSink, FrameSource, ReadEnd, Split, test_socket_pair};
+use crate::net::{ControlledInput, ControlledStream};
 
 const IDLE: Duration = Duration::from_secs(2);
 const HANG_GUARD: Duration = Duration::from_secs(120);
@@ -464,85 +462,8 @@ fn a_match_over_slow_jittery_capped_and_stalling_lines_plays_to_its_normal_end()
     assert_eq!(game.server.conns.len(), 2, "no line broke");
 }
 
-enum Read {
-    Frame(Vec<u8>),
-    Advance(Duration, SyncSender<()>),
-}
-
-struct ControlledSource {
-    commands: Receiver<Read>,
-    idle: Option<Duration>,
-    silent_for: Duration,
-}
-
-impl FrameSource for ControlledSource {
-    fn read_preamble(&mut self) -> Result<[u8; dotaoss_proto::PREAMBLE_LEN], ReadEnd> {
-        Ok(dotaoss_proto::encode_preamble(
-            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
-            BUILD_ID,
-        ))
-    }
-
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
-        loop {
-            match self.commands.recv().map_err(|_| ReadEnd::Gone)? {
-                Read::Frame(frame) => {
-                    self.silent_for = Duration::ZERO;
-                    return Ok(frame);
-                }
-                Read::Advance(by, advanced) => {
-                    self.silent_for += by;
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "test driver may have dropped the notification channel on teardown"
-                    )]
-                    let _ = advanced.send(());
-                    if self.idle.is_some_and(|idle| self.silent_for >= idle) {
-                        return Err(ReadEnd::Gone);
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct RecordingSink(Sender<Vec<u8>>);
-
-impl FrameSink for RecordingSink {
-    fn send_preamble(&mut self, _bytes: [u8; dotaoss_proto::PREAMBLE_LEN]) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn send_frames(&mut self, bytes: Vec<u8>) -> io::Result<()> {
-        self.0
-            .send(bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::BrokenPipe, error))
-    }
-
-    fn hang_up(&mut self) {}
-    fn shut_read(&mut self) {}
-}
-
-struct ControlledStream(Receiver<Read>, Sender<Vec<u8>>);
-
-impl FrameStream for ControlledStream {
-    fn split(self: Box<Self>, _: PlayerId, idle: Option<Duration>) -> io::Result<Split> {
-        let (_, socket) = test_socket_pair();
-        Ok(Split {
-            source: Box::new(ControlledSource {
-                commands: self.0,
-                idle,
-                silent_for: Duration::ZERO,
-            }),
-            sink: Box::new(RecordingSink(self.1)),
-            socket,
-        })
-    }
-}
-
-fn deliver(server: &Server, tx: &Sender<Read>, msg: ClientMsg) -> NetEvent {
-    tx.send(Read::Frame(encode_frame_to_vec(&msg).unwrap()))
-        .unwrap();
+fn deliver(server: &Server, input: &ControlledInput, msg: ClientMsg) -> NetEvent {
+    assert!(input.send_frame(encode_frame_to_vec(&msg).unwrap()));
     server
         .rx
         .recv_timeout(HANG_GUARD)
@@ -563,9 +484,8 @@ fn until<T>(rx: &Receiver<Vec<u8>>, pick: impl Fn(&ServerMsg) -> Option<T>) -> T
 #[test]
 fn a_half_open_connection_is_released_and_its_client_comes_back() {
     let mut server = server(TickMode::Realtime, 30, Some(IDLE));
-    let (commands, source) = channel();
-    let (sink, downstream) = channel();
-    server.adopt(Box::new(ControlledStream(source, sink)));
+    let (commands, downstream, stream) = ControlledStream::pair();
+    server.adopt(stream);
     let returning = server.conns[0].id;
     let event = deliver(&server, &commands, hello("returning", KEYS[0]));
     server.hear_in_lobby(event);
@@ -592,13 +512,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
         }
     }
     output(&game.server, watcher);
-    let advance = |span| {
-        let (done, advanced) = std::sync::mpsc::sync_channel(0);
-        commands.send(Read::Advance(span, done)).unwrap();
-        advanced
-            .recv_timeout(HANG_GUARD)
-            .expect("the simulated read clock advanced");
-    };
+    let advance = |span| commands.advance(span, HANG_GUARD);
     let quantum = Duration::from_nanos(1);
     advance(IDLE - quantum);
     let premature = peer(&mut game.server);

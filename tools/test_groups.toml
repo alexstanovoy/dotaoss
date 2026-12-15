@@ -1207,5 +1207,5 @@ paths = ["crates/dotaoss_world/src/game/systems/restoration.rs"]
 groups = ["game_items", "game_abilities", "game_heroes", "game_neutrals", "game_combat"]
 
 [crate.dotaoss_wire]
-features = ["tokio", "websocket", "test-support"]
+features = ["server", "websocket", "test-support"]
 wasm_only_features = ["web"]

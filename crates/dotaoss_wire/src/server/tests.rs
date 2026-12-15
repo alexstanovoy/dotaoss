@@ -550,12 +550,15 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::default();
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
     let ws_tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ws");
     let addr = ws_tcp.local_addr().expect("ws addr");
     let ws_listener = crate::server::WsListener::new(ws_tcp, None);
-    let pending = super::pending::PendingAdmissions::new(deadlines.clone());
-    ws_listener.start(tx.clone(), pending).expect("start ws");
+    let (handle, _) = deadlines.runtime_handle().expect("handle");
+    let pending = super::pending::PendingAdmissions::start_on(&handle);
+    ws_listener
+        .spawn_on(&handle, tx.clone(), pending)
+        .expect("start ws");
 
     let client_thread = std::thread::spawn(move || {
         let cfg = crate::ClientConfig {
@@ -611,4 +614,126 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
         matches!(err, crate::HandshakeError::BuildMismatch { ours, theirs } if ours == client_id && theirs == server_id),
         "unexpected ws client error: {err:?}"
     );
+}
+
+#[test]
+fn async_tokio_client_speaks_to_async_tokio_server_driver() {
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    Listeners::from(tcp)
+        .start_with_deadlines(&tx, deadlines.clone())
+        .expect("listeners start");
+
+    let client_task = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .expect("client runtime");
+        rt.block_on(async move {
+            let cfg = crate::ClientConfig { build_id };
+            let mut link =
+                crate::AsyncLink::connect(&addr.to_string(), Duration::from_secs(5), cfg)
+                    .await
+                    .expect("async connect");
+            let welcome = link
+                .greet(Greeting {
+                    role: Role::Bot,
+                    name: "async-bot".into(),
+                    key: None,
+                    agent: None,
+                })
+                .await
+                .expect("async greet");
+            assert_eq!(welcome.slot, Some(SlotId(0)));
+            let echo = link.recv().await.expect("recv echo");
+            assert_eq!(echo, Some(ServerMsg::Echo { id: 99 }));
+            let eof = link.recv().await.expect("recv clean close");
+            assert_eq!(eof, None);
+        });
+    });
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected event");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let NetEvent::Msg(PlayerId(1), queued) =
+        rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello message");
+    };
+    assert!(Greeting::from_message(queued.into_message()).is_ok());
+    conn.seat();
+    conn.send(&ServerMsg::Welcome {
+        player_id: PlayerId(1),
+        slot: Some(SlotId(0)),
+        tick_rate: 30,
+        mode: TickMode::Realtime,
+        rejoin: SeatKey([0x55; 32]),
+    });
+    conn.send(&ServerMsg::Echo { id: 99 });
+    conn.close_and_wait();
+    client_task.join().expect("async client finished");
+    drop(conn);
+    drop(deadlines);
+}
+
+#[test]
+fn server_transport_has_zero_std_mutex_condvar_or_per_connection_threads() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server");
+    let test_files = ["tests.rs", "inbound_tests.rs", "pending_tests.rs"];
+    for entry in std::fs::read_dir(&dir).expect("read src/server") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if test_files.contains(&name) {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("read server source");
+        // Strip trailing `#[cfg(test)]` module and line comments from production scan.
+        let prod = content
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or(&content);
+        let prod = prod.split("#[cfg(test)]\n#[test]").next().unwrap_or(prod);
+        let code: String = prod
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in ["Mutex", "Condvar"] {
+            assert!(
+                !code.contains(forbidden),
+                "{name} must not use `{forbidden}` in production server transport code"
+            );
+        }
+        if name != "admission_deadlines.rs" && name != "listeners.rs" {
+            for forbidden in ["thread::spawn", "thread::Builder"] {
+                assert!(
+                    !code.contains(forbidden),
+                    "{name} must not spawn OS threads (`{forbidden}`) in production server transport code"
+                );
+            }
+        }
+    }
 }

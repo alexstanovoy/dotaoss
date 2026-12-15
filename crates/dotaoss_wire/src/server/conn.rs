@@ -1,26 +1,33 @@
-//! One connected peer: reader thread, writer thread, outbox.
+//! One connected peer: async `tokio` reader and writer tasks over a sans-I/O state machine.
+//!
+//! Zero `std::sync::Mutex`, zero `Condvar`, zero per-connection OS threads.
 
 use std::io;
-use std::net::{IpAddr, Shutdown, TcpStream};
+use std::net::{IpAddr, TcpStream as StdTcpStream};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, Weak};
-use std::thread;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError, ServerMsg,
-    WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload, encode_frame_to_vec, encode_preamble,
+    ClientMsg, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError,
+    ServerMsg, WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload, encode_frame_to_vec,
+    encode_preamble,
 };
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+use tokio::net::tcp::OwnedReadHalf;
+use tokio::sync::watch;
 
+use super::admission_deadlines::DriverRuntime;
 use super::inbound::{PeerBudget, Refused};
 use super::outbox::{Write, Writer};
 use crate::MonoTime;
 use crate::frame::{Decoder, FrameError, payload};
 use crate::server::{
-    AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameSource, FrameStream, Linger,
-    Outbox, Parting, ReadEnd, Split,
+    AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameStream, Linger, Outbox,
+    OutboxReader, Parting, ReadEnd, SEND_BUFFER_BYTES, SpawnContext,
 };
 use crate::time::WallClock;
 
@@ -43,13 +50,17 @@ pub struct Connection {
     pub id: PlayerId,
     /// When it was adopted, for the deadline of its Hello.
     pub opened: MonoTime,
-    /// The address it comes from, which the bounds per source count ([`groups`]); none when
+    /// The address it comes from, which the bounds per source count ([`super::groups`]); none when
     /// the transport cannot tell.
     pub peer: Option<IpAddr>,
-    /// The socket underneath, kept to abort the connection from the server
-    /// thread.
-    socket: Arc<Mutex<Option<TcpStream>>>,
-    outbox: Arc<Outbox>,
+    /// Abort signal for live async tasks; `None` for in-memory connections.
+    abort_tx: Option<Arc<watch::Sender<bool>>>,
+    /// Keeps an owned [`DriverRuntime`] alive while this connection runs.
+    _runtime: Option<Arc<DriverRuntime>>,
+    outbox: Outbox,
+    /// Consumer half held inline ONLY for `Connection::without_writer` unit tests.
+    #[cfg(any(test, feature = "test-support"))]
+    test_outbox: Option<std::cell::RefCell<OutboxReader>>,
     /// The peer's share of the inbound queue.
     budget: Arc<PeerBudget>,
     /// Ticks queued for the peer; each adds to its allowance.
@@ -68,7 +79,7 @@ pub struct LiveConnections {
 }
 
 impl LiveConnections {
-    /// How many connections hold threads now.
+    /// How many connections hold live transport tasks now.
     pub fn count(&self) -> usize {
         self.total.load(Ordering::Acquire)
     }
@@ -107,11 +118,11 @@ impl Drop for Hold {
     }
 }
 
-/// Until it is welcomed, the connection's threads keep a reservation and a hard cutoff.
-struct HelloWindow {
+/// Until it is welcomed, the connection's tasks keep a reservation and a hard cutoff.
+pub(crate) struct HelloWindow {
     deadline: Option<AdmissionDeadline>,
     hold: Hold,
-    socket: Arc<Mutex<Option<TcpStream>>>,
+    abort_tx: Option<Arc<watch::Sender<bool>>>,
 }
 
 impl HelloWindow {
@@ -125,27 +136,15 @@ impl HelloWindow {
 
 impl Drop for HelloWindow {
     fn drop(&mut self) {
-        if self.hold.ungreeted.load(Ordering::Acquire) {
-            close_unwelcomed(&self.socket);
+        if self.hold.ungreeted.load(Ordering::Acquire)
+            && let Some(abort_tx) = &self.abort_tx
+        {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "transport tasks may already have exited"
+            )]
+            let _ = abort_tx.send(true);
         }
-    }
-}
-
-fn close_unwelcomed(socket: &Mutex<Option<TcpStream>>) {
-    let socket = socket
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-    if let Some(socket) = socket
-        && let Err(err) = socket.shutdown(Shutdown::Both)
-        && !matches!(
-            err.kind(),
-            std::io::ErrorKind::NotConnected
-                | std::io::ErrorKind::BrokenPipe
-                | std::io::ErrorKind::ConnectionReset
-        )
-    {
-        tracing::warn!(error = %err, "shutdown of unwelcomed socket failed");
     }
 }
 
@@ -161,7 +160,7 @@ pub struct Terms<'a> {
     pub messages_per_sec: NonZeroU32,
     /// The tick the world is at, which the receipts of orders tell.
     pub world_tick: &'a Arc<AtomicU32>,
-    /// The connections that hold threads.
+    /// The connections that hold live transport tasks.
     pub live: &'a LiveConnections,
     /// How long a peer let go is read on.
     pub linger: &'a Linger,
@@ -170,11 +169,10 @@ pub struct Terms<'a> {
 }
 
 impl Connection {
-    /// Adopts a connected peer on the server's `terms`: spawns its reader and
-    /// writer threads, which count among the live connections until both
-    /// have ended. Fails when the system has no socket handle or thread left
-    /// for it; the reader is spawned last, so a failed connection never
-    /// reports an event.
+    /// Adopts a connected peer on the server's `terms`: spawns lightweight async reader and
+    /// writer tasks on the server's single `tokio` runtime (zero per-connection OS threads),
+    /// which count among [`LiveConnections`] until both end. Fails before spawning any task so a
+    /// failed connection never reports an event.
     pub fn spawn(
         id: PlayerId,
         stream: Box<dyn FrameStream>,
@@ -184,69 +182,69 @@ impl Connection {
     ) -> std::io::Result<Connection> {
         let hold = terms.live.hold()?;
         let peer = stream.peer();
-        let Split {
-            source,
-            sink,
-            socket,
-        } = stream.split(id, terms.idle_timeout)?;
+        let (runtime, runtime_guard) = deadlines.runtime_handle()?;
         let opened = WallClock::now();
         let hello_deadline = opened.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
-        let outbox = Outbox::new(terms.linger);
-        let budget = terms.inbound.peer(terms.idle_timeout);
-        let socket = Arc::new(Mutex::new(Some(socket)));
-        let hard_stop = Arc::clone(&socket);
-        let blocked_writer = Arc::clone(&outbox);
-        let blocked_reader = Arc::clone(&budget);
-        // Normally the server sends a graceful close at the Hello deadline. A peer that will
-        // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
-        let hard_deadline = hello_deadline
+        let hard_after = hello_window
             .checked_add(super::STRANGER_CLOSE_GRACE)
-            .and_then(WallClock::to_instant)
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
             })?;
-        let deadline = deadlines.arm(hard_deadline, move || {
+        let (outbox, outbox_reader) = Outbox::pair(terms.linger);
+        let budget = terms.inbound.peer(terms.idle_timeout);
+        let (abort_tx, abort_rx) = watch::channel(false);
+        let abort_tx = Arc::new(abort_tx);
+
+        // Normally the server sends a graceful close at the Hello deadline. A peer that will
+        // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
+        let hard_abort = Arc::clone(&abort_tx);
+        let blocked_writer = outbox.clone();
+        let blocked_reader = Arc::clone(&budget);
+        let deadline = deadlines.arm(hard_after, move || {
             blocked_reader.close();
             blocked_writer.abort();
-            close_unwelcomed(&hard_stop);
-        });
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "transport tasks may already have exited"
+            )]
+            let _ = hard_abort.send(true);
+        })?;
+
         let hello = Arc::new(HelloWindow {
             deadline: Some(deadline),
             hold,
-            socket: Arc::clone(&socket),
+            abort_tx: Some(Arc::clone(&abort_tx)),
         });
-        let reader_outbox = Arc::clone(&outbox);
-        let writer_outbox = Arc::clone(&outbox);
-        let writer_hello = Arc::clone(&hello);
-        let build_id = terms.build_id;
-        thread::Builder::new().spawn(move || {
-            let _held = writer_hello;
-            writer_outbox.run_writer(sink, build_id);
-        })?;
         let ticks_sent = Arc::new(AtomicU32::new(0));
-        let receiver = Receiver::new(id, terms, opened, &ticks_sent, &budget, reader_outbox);
-        let events = terms.events.clone();
-        let connection = Connection {
+        let receiver = Receiver::new(id, terms, opened, &ticks_sent, &budget, outbox.clone());
+        let ctx = SpawnContext {
+            runtime,
+            events: terms.events.clone(),
+            receiver,
+            outbox: outbox_reader,
+            hello: Arc::clone(&hello),
+            abort_rx,
+            idle_timeout: terms.idle_timeout,
+            build_id: terms.build_id,
+        };
+        stream.spawn_tasks(ctx)?;
+
+        Ok(Connection {
             id,
             opened,
             peer,
-            socket,
+            abort_tx: Some(abort_tx),
+            _runtime: runtime_guard,
             outbox,
+            #[cfg(any(test, feature = "test-support"))]
+            test_outbox: None,
             budget,
             ticks_sent,
             hello: Arc::downgrade(&hello),
             hello_deadline,
-        };
-        if let Err(error) = thread::Builder::new().spawn(move || {
-            let _held = hello;
-            read_loop(source, events, receiver, build_id)
-        }) {
-            connection.abort();
-            return Err(error);
-        }
-        Ok(connection)
+        })
     }
 
     /// Adopt an ordered byte link driven by the caller. No socket, worker
@@ -266,22 +264,24 @@ impl Connection {
         let hello_deadline = now.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
-        let socket = Arc::new(Mutex::new(None));
         let hello = Arc::new(HelloWindow {
             deadline: None,
             hold: terms.live.hold()?,
-            socket: Arc::clone(&socket),
+            abort_tx: None,
         });
         let ticks_sent = Arc::new(AtomicU32::new(0));
         let budget = terms.inbound.peer_with_wait(Duration::ZERO);
-        let outbox = Outbox::new(terms.linger);
-        let receiver = Receiver::new(id, terms, now, &ticks_sent, &budget, Arc::clone(&outbox));
+        let (outbox, outbox_reader) = Outbox::pair(terms.linger);
+        let receiver = Receiver::new(id, terms, now, &ticks_sent, &budget, outbox.clone());
         let connection = Self {
             id,
             opened: now,
             peer,
-            socket,
+            abort_tx: None,
+            _runtime: None,
             outbox,
+            #[cfg(any(test, feature = "test-support"))]
+            test_outbox: None,
             budget,
             ticks_sent,
             hello: Arc::downgrade(&hello),
@@ -289,6 +289,7 @@ impl Connection {
         };
         let link = Conn {
             receiver,
+            outbox_reader,
             writer: Writer::new(now),
             decoder: Decoder::default(),
             build_id: terms.build_id,
@@ -310,9 +311,10 @@ impl Connection {
     #[cfg(any(test, feature = "test-support"))]
     #[expect(clippy::expect_used, reason = "test-support helper")]
     pub fn without_writer(id: PlayerId, terms: &Terms<'_>) -> Self {
-        Self::in_memory(id, terms, MonoTime::ZERO)
-            .expect("test connection")
-            .0
+        let (mut connection, link) =
+            Self::in_memory(id, terms, MonoTime::ZERO).expect("test connection");
+        connection.test_outbox = Some(std::cell::RefCell::new(link.outbox_reader));
+        connection
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -326,7 +328,9 @@ impl Connection {
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_output(&self) -> Option<Vec<u8>> {
-        self.outbox.take_for_test()
+        self.test_outbox
+            .as_ref()
+            .and_then(|outbox| outbox.borrow_mut().take_for_test())
     }
 
     /// The first successful grant cancels the greeting deadline.
@@ -401,12 +405,7 @@ impl Connection {
     pub fn close_and_wait(&self) {
         self.budget.close();
         self.outbox.close(Parting::MatchOver);
-        if self
-            .socket
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
-        {
+        if self.abort_tx.is_some() {
             self.outbox.wait_sent();
         }
     }
@@ -419,37 +418,19 @@ impl Connection {
     }
 
     /// Drops the connection of a peer that is gone or hopeless, without a
-    /// word: what is queued is dropped, and the socket is reset rather than
-    /// closed once the threads let go of it, so a client that is still there
-    /// learns its connection broke (and may dial again) rather than that the
-    /// server ended it.
+    /// word: what is queued is dropped, and the socket is reset (`SO_LINGER = 0`)
+    /// so a client that is still there learns its connection broke (and may dial again)
+    /// rather than that the server ended it.
     pub fn abort(&self) {
         self.budget.close();
-        let socket = self
-            .socket
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(socket) = socket.as_ref() {
-            if let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
-                && !matches!(
-                    err.kind(),
-                    std::io::ErrorKind::NotConnected | std::io::ErrorKind::InvalidInput
-                )
-            {
-                tracing::warn!(error = %err, "set_linger(0) failed during abort");
-            }
-            if let Err(err) = socket.shutdown(Shutdown::Read)
-                && !matches!(
-                    err.kind(),
-                    std::io::ErrorKind::NotConnected
-                        | std::io::ErrorKind::BrokenPipe
-                        | std::io::ErrorKind::ConnectionReset
-                )
-            {
-                tracing::warn!(error = %err, "shutdown(Read) failed during abort");
-            }
-        }
         self.outbox.abort();
+        if let Some(abort_tx) = &self.abort_tx {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "transport tasks may already have exited"
+            )]
+            let _ = abort_tx.send(true);
+        }
     }
 }
 
@@ -459,14 +440,13 @@ impl Drop for Connection {
     }
 }
 
-/// The input machine shared by stream, WebSocket and in-process drivers.
-/// Only the native driver may wait for a shared queue reservation.
-struct Receiver {
-    id: PlayerId,
+/// The input machine shared by TCP, WebSocket, and in-process drivers.
+pub(crate) struct Receiver {
+    pub(crate) id: PlayerId,
     opened: MonoTime,
     allowance: Allowance,
-    budget: Arc<PeerBudget>,
-    outbox: Arc<Outbox>,
+    pub(super) budget: Arc<PeerBudget>,
+    pub(crate) outbox: Outbox,
     world_tick: Arc<AtomicU32>,
 }
 
@@ -477,7 +457,7 @@ impl Receiver {
         opened: MonoTime,
         sent: &Arc<AtomicU32>,
         budget: &Arc<PeerBudget>,
-        outbox: Arc<Outbox>,
+        outbox: Outbox,
     ) -> Self {
         Self {
             id,
@@ -489,40 +469,42 @@ impl Receiver {
         }
     }
 
-    /// Queue first. A native reader can wait for capacity, so the receipt
-    /// must sample the clock and world tick only after the host accepts it.
-    fn on_frame(
+    fn decode_and_handle_control(
         &mut self,
         frame: &[u8],
-        now: impl Fn() -> MonoTime,
-        deliver: impl FnOnce(NetEvent) -> bool,
-    ) -> Result<bool, ReadEnd> {
-        if !self.allowance.take(now()) {
+        now: MonoTime,
+    ) -> Result<Option<(ClientMsg, Option<u32>)>, ReadEnd> {
+        if !self.allowance.take(now) {
             return Err(ReadEnd::Breach(Breach::Flood));
         }
         let bytes = payload::<MAX_CLIENT_PAYLOAD_LEN>(frame)?;
         let msg =
             decode_payload::<ClientMsg>(bytes).map_err(|_| ReadEnd::Breach(Breach::Undecodable))?;
         match msg {
-            ClientMsg::Pong => return Ok(true),
+            ClientMsg::Pong => Ok(None),
             ClientMsg::Probe { id } => {
                 self.urgent(ServerMsg::Echo { id });
-                return Ok(true);
+                Ok(None)
             }
-            _ => {}
+            other => {
+                let order = match other {
+                    ClientMsg::Order { seq, .. } => Some(seq),
+                    _ => None,
+                };
+                Ok(Some((other, order)))
+            }
         }
-        let order = match msg {
-            ClientMsg::Order { seq, .. } => Some(seq),
-            _ => None,
-        };
-        let queued = match self.budget.queue(msg) {
-            Ok(queued) => queued,
-            Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
-            Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
-            Err(Refused::Closed) => return Ok(false),
-        };
+    }
+
+    fn finish_delivery(
+        &self,
+        queued: super::QueuedClientMessage,
+        order: Option<u32>,
+        now: impl FnOnce() -> MonoTime,
+        deliver: impl FnOnce(NetEvent) -> bool,
+    ) -> bool {
         if !deliver(NetEvent::Msg(self.id, queued)) {
-            return Ok(false);
+            return false;
         }
         if let Some(seq) = order
             && self.budget.is_seated()
@@ -536,7 +518,45 @@ impl Receiver {
                     .unwrap_or(u64::MAX),
             });
         }
-        Ok(true)
+        true
+    }
+
+    /// Synchronous frame ingestion for sans-I/O [`Conn`].
+    fn on_frame_sync(
+        &mut self,
+        frame: &[u8],
+        now: MonoTime,
+        deliver: impl FnOnce(NetEvent) -> bool,
+    ) -> Result<bool, ReadEnd> {
+        let Some((msg, order)) = self.decode_and_handle_control(frame, now)? else {
+            return Ok(true);
+        };
+        let queued = match self.budget.queue(msg) {
+            Ok(queued) => queued,
+            Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
+            Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
+            Err(Refused::Closed) => return Ok(false),
+        };
+        Ok(self.finish_delivery(queued, order, || now, deliver))
+    }
+
+    /// Asynchronous frame ingestion for live `tokio` TCP and WebSocket readers.
+    pub(crate) async fn on_frame_async(
+        &mut self,
+        frame: &[u8],
+        now: impl Fn() -> MonoTime,
+        deliver: impl FnOnce(NetEvent) -> bool,
+    ) -> Result<bool, ReadEnd> {
+        let Some((msg, order)) = self.decode_and_handle_control(frame, now())? else {
+            return Ok(true);
+        };
+        let queued = match self.budget.queue_async(msg).await {
+            Ok(queued) => queued,
+            Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
+            Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
+            Err(Refused::Closed) => return Ok(false),
+        };
+        Ok(self.finish_delivery(queued, order, now, deliver))
     }
 
     fn urgent(&self, msg: ServerMsg) {
@@ -545,7 +565,7 @@ impl Receiver {
         }
     }
 
-    fn end(&self, end: ReadEnd) -> NetEvent {
+    pub(crate) fn end(&self, end: ReadEnd) -> NetEvent {
         self.outbox.reader_ended();
         match end {
             ReadEnd::Gone => NetEvent::Disconnected(self.id),
@@ -563,18 +583,198 @@ impl From<FrameError> for ReadEnd {
     }
 }
 
-/// Once the host stops listening, drain until the peer or linger closes
-/// the stream. Closing with unread bytes could reset the peer before it
-/// gets the last messages.
-fn read_loop(
-    mut source: Box<dyn FrameSource>,
+/// Resolves only when `rx` observes `true`; if all senders drop while `false`, stays pending so a
+/// clean [`Parting::MatchOver`] or [`Connection`] drop never spuriously cancels an active task.
+pub(crate) async fn wait_true(rx: &mut watch::Receiver<bool>) {
+    if rx.wait_for(|&flag| flag).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+fn is_benign_shutdown(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::NotConnected | io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
+}
+
+pub(crate) fn spawn_tcp_stream(
+    tcp: TcpStream,
+    ctx: SpawnContext,
+    #[cfg(test)] on_read_exit: Option<Sender<()>>,
+) {
+    // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
+    // which the peer lags longer before it is skipped ahead.
+    if let Err(err) = tcp.set_nodelay(true) {
+        tracing::warn!(error = %err, "TCP set_nodelay(true) failed");
+    }
+    if let Err(err) = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER_BYTES) {
+        tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "TCP set_send_buffer_size failed");
+    }
+    let (read_half, write_half) = tcp.into_split();
+    let (shut_read_tx, shut_read_rx) = watch::channel(false);
+
+    let SpawnContext {
+        runtime,
+        events,
+        receiver,
+        outbox,
+        hello,
+        abort_rx,
+        idle_timeout,
+        build_id,
+    } = ctx;
+
+    let writer_hello = Arc::clone(&hello);
+    let writer_abort = abort_rx.clone();
+    runtime.spawn(async move {
+        let _held = writer_hello;
+        tcp_write_task(
+            write_half,
+            outbox,
+            build_id,
+            idle_timeout,
+            writer_abort,
+            shut_read_tx,
+        )
+        .await;
+    });
+
+    runtime.spawn(async move {
+        let _held = hello;
+        #[cfg(test)]
+        let _exit = on_read_exit.map(ExitNotifier);
+        tcp_read_task(
+            read_half,
+            events,
+            receiver,
+            build_id,
+            idle_timeout,
+            abort_rx,
+            shut_read_rx,
+        )
+        .await;
+    });
+}
+
+#[cfg(test)]
+struct ExitNotifier(Sender<()>);
+
+#[cfg(test)]
+impl Drop for ExitNotifier {
+    fn drop(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test drop notifier may fire after the test dropped its receiver"
+        )]
+        let _ = self.0.send(());
+    }
+}
+
+impl FrameStream for TcpStream {
+    fn peer(&self) -> Option<IpAddr> {
+        self.peer_addr().ok().map(|addr| addr.ip())
+    }
+
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        spawn_tcp_stream(
+            *self,
+            ctx,
+            #[cfg(test)]
+            None,
+        );
+        Ok(())
+    }
+}
+
+impl FrameStream for StdTcpStream {
+    fn peer(&self) -> Option<IpAddr> {
+        self.peer_addr().ok().map(|addr| addr.ip())
+    }
+
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        let stream = *self;
+        stream.set_nonblocking(true)?;
+        let tcp = {
+            let _entered = ctx.runtime.enter();
+            TcpStream::from_std(stream)?
+        };
+        spawn_tcp_stream(
+            tcp,
+            ctx,
+            #[cfg(test)]
+            None,
+        );
+        Ok(())
+    }
+}
+
+async fn read_exact_guarded(
+    reader: &mut BufReader<OwnedReadHalf>,
+    buf: &mut [u8],
+    idle_timeout: Option<Duration>,
+    shut_read: &mut watch::Receiver<bool>,
+    abort_rx: &mut watch::Receiver<bool>,
+) -> Result<(), ReadEnd> {
+    if *abort_rx.borrow() || *shut_read.borrow() {
+        return Err(ReadEnd::Gone);
+    }
+    let has_timeout = idle_timeout.is_some();
+    let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+    tokio::pin!(timeout);
+    tokio::select! {
+        biased;
+        _ = wait_true(shut_read) => Err(ReadEnd::Gone),
+        _ = wait_true(abort_rx) => Err(ReadEnd::Gone),
+        result = reader.read_exact(buf) => result.map(|_| ()).map_err(|_| ReadEnd::Gone),
+        _ = &mut timeout, if has_timeout => Err(ReadEnd::Gone),
+    }
+}
+
+async fn read_tcp_frame(
+    reader: &mut BufReader<OwnedReadHalf>,
+    idle_timeout: Option<Duration>,
+    shut_read: &mut watch::Receiver<bool>,
+    abort_rx: &mut watch::Receiver<bool>,
+) -> Result<Vec<u8>, ReadEnd> {
+    let mut prefix = [0u8; LEN_PREFIX];
+    read_exact_guarded(reader, &mut prefix, idle_timeout, shut_read, abort_rx).await?;
+    let len = crate::frame::length::<MAX_CLIENT_PAYLOAD_LEN>(&prefix)?;
+    let mut frame = vec![0u8; len];
+    frame[..LEN_PREFIX].copy_from_slice(&prefix);
+    read_exact_guarded(
+        reader,
+        &mut frame[LEN_PREFIX..],
+        idle_timeout,
+        shut_read,
+        abort_rx,
+    )
+    .await?;
+    Ok(frame)
+}
+
+async fn tcp_read_task(
+    read_half: OwnedReadHalf,
     events: Sender<NetEvent>,
     mut receiver: Receiver,
     expected_build_id: [u8; 32],
+    idle_timeout: Option<Duration>,
+    mut abort_rx: watch::Receiver<bool>,
+    mut shut_read: watch::Receiver<bool>,
 ) {
-    let end = match source.read_preamble() {
+    let mut reader = BufReader::new(read_half);
+    let mut preamble = [0u8; PREAMBLE_LEN];
+    let end = match read_exact_guarded(
+        &mut reader,
+        &mut preamble,
+        idle_timeout,
+        &mut shut_read,
+        &mut abort_rx,
+    )
+    .await
+    {
         Err(end) => end,
-        Ok(raw) => match check_preamble(&raw, WIRE_PREAMBLE_MAGIC, expected_build_id) {
+        Ok(()) => match check_preamble(&preamble, WIRE_PREAMBLE_MAGIC, expected_build_id) {
             Err(PreambleError::BuildMismatch { theirs, .. }) => {
                 ReadEnd::Breach(Breach::BuildMismatch { theirs })
             }
@@ -582,7 +782,14 @@ fn read_loop(
             Ok(()) => {
                 let mut listening = true;
                 loop {
-                    let frame = match source.next_frame() {
+                    let frame = match read_tcp_frame(
+                        &mut reader,
+                        idle_timeout,
+                        &mut shut_read,
+                        &mut abort_rx,
+                    )
+                    .await
+                    {
                         Ok(frame) => frame,
                         Err(end) => break end,
                     };
@@ -590,7 +797,8 @@ fn read_loop(
                         continue;
                     }
                     match receiver
-                        .on_frame(&frame, WallClock::now, |event| events.send(event).is_ok())
+                        .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
+                        .await
                     {
                         Ok(active) => listening = active,
                         Err(end) => break end,
@@ -606,11 +814,169 @@ fn read_loop(
     let _ = events.send(receiver.end(end));
 }
 
+async fn write_bytes_tcp(
+    write_half: &mut tokio::net::tcp::OwnedWriteHalf,
+    bytes: &[u8],
+    idle_timeout: Option<Duration>,
+    outbox: &mut OutboxReader,
+    abort_rx: &mut watch::Receiver<bool>,
+    rx_open: &mut bool,
+) -> bool {
+    if *abort_rx.borrow() || outbox.is_aborted() {
+        outbox.set_aborted();
+        return false;
+    }
+    let has_timeout = idle_timeout.is_some();
+    let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+    tokio::pin!(timeout);
+    let mut written = 0usize;
+    while written < bytes.len() {
+        tokio::select! {
+            biased;
+            _ = wait_true(abort_rx) => {
+                outbox.set_aborted();
+                return false;
+            }
+            cmd = outbox.recv_cmd(), if *rx_open => {
+                match cmd {
+                    Some(cmd) => {
+                        outbox.apply(cmd);
+                        if outbox.is_aborted() {
+                            return false;
+                        }
+                    }
+                    None => *rx_open = false,
+                }
+            }
+            res = write_half.write(&bytes[written..]) => {
+                match res {
+                    Ok(0) | Err(_) => {
+                        outbox.set_aborted();
+                        return false;
+                    }
+                    Ok(n) => {
+                        written += n;
+                    }
+                }
+            }
+            _ = &mut timeout, if has_timeout => {
+                outbox.set_aborted();
+                return false;
+            }
+        }
+    }
+    true
+}
+
+async fn tcp_write_task(
+    mut write_half: tokio::net::tcp::OwnedWriteHalf,
+    mut outbox: OutboxReader,
+    build_id: [u8; 32],
+    idle_timeout: Option<Duration>,
+    mut abort_rx: watch::Receiver<bool>,
+    shut_read_tx: watch::Sender<bool>,
+) {
+    let mut rx_open = true;
+    let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+    if !write_bytes_tcp(
+        &mut write_half,
+        &preamble,
+        idle_timeout,
+        &mut outbox,
+        &mut abort_rx,
+        &mut rx_open,
+    )
+    .await
+    {
+        finish_tcp_write_abort(&write_half, &outbox, &abort_rx, &shut_read_tx);
+        return;
+    }
+    let mut writer = Writer::new(WallClock::now());
+    loop {
+        if *abort_rx.borrow() {
+            outbox.set_aborted();
+            break;
+        }
+        match writer.poll(&mut outbox, WallClock::now()) {
+            Write::Bytes(bytes) => {
+                if !write_bytes_tcp(
+                    &mut write_half,
+                    &bytes,
+                    idle_timeout,
+                    &mut outbox,
+                    &mut abort_rx,
+                    &mut rx_open,
+                )
+                .await
+                {
+                    break;
+                }
+            }
+            Write::Wait => {
+                let left = writer.ping_due.saturating_duration_since(WallClock::now());
+                tokio::select! {
+                    biased;
+                    _ = wait_true(&mut abort_rx) => {
+                        outbox.set_aborted();
+                        break;
+                    }
+                    cmd = outbox.recv_cmd(), if rx_open => {
+                        match cmd {
+                            Some(cmd) => outbox.apply(cmd),
+                            None => rx_open = false,
+                        }
+                    }
+                    _ = tokio::time::sleep(left) => {}
+                }
+            }
+            Write::HangUp(parting) => {
+                if let Err(err) = write_half.shutdown().await
+                    && !is_benign_shutdown(&err)
+                {
+                    tracing::warn!(error = %err, "TCP shutdown(Write) failed");
+                }
+                outbox.mark_sent();
+                if parting == Parting::MatchOver {
+                    return;
+                }
+                outbox.linger_async(&mut abort_rx).await;
+                break;
+            }
+            Write::Abort => break,
+        }
+    }
+    finish_tcp_write_abort(&write_half, &outbox, &abort_rx, &shut_read_tx);
+}
+
+fn finish_tcp_write_abort(
+    write_half: &tokio::net::tcp::OwnedWriteHalf,
+    outbox: &OutboxReader,
+    abort_rx: &watch::Receiver<bool>,
+    shut_read_tx: &watch::Sender<bool>,
+) {
+    if (outbox.is_aborted() || *abort_rx.borrow())
+        && let Err(err) =
+            socket2::SockRef::from(write_half.as_ref()).set_linger(Some(Duration::ZERO))
+        && !matches!(
+            err.kind(),
+            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
+        )
+    {
+        tracing::warn!(error = %err, "set_linger(0) failed during abort");
+    }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "reader task may already have exited"
+    )]
+    let _ = shut_read_tx.send(true);
+}
+
 /// Nonblocking side of a connection. Present each fragment once and
 /// acknowledge only bytes the carrier accepted. Times share the origin
 /// passed to [`Connection::in_memory`].
 pub struct Conn {
     receiver: Receiver,
+    outbox_reader: OutboxReader,
     writer: Writer,
     decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
     build_id: [u8; 32],
@@ -670,14 +1036,10 @@ impl Conn {
             Err(error) => return self.end(error.into()),
         };
         let mut pending = None;
-        match self.receiver.on_frame(
-            &frame,
-            || now,
-            |event| {
-                pending = Some(event);
-                true
-            },
-        ) {
+        match self.receiver.on_frame_sync(&frame, now, |event| {
+            pending = Some(event);
+            true
+        }) {
             Ok(_) => pending,
             Err(end) => self.end(end),
         }
@@ -738,7 +1100,7 @@ impl Conn {
             return Ok(None);
         }
         if self.written == self.bytes.len() {
-            match self.writer.poll(&self.receiver.outbox, now) {
+            match self.writer.poll(&mut self.outbox_reader, now) {
                 Write::Wait => return Ok(None),
                 Write::Abort | Write::HangUp(_) => {
                     self.closed = true;
@@ -773,91 +1135,189 @@ impl Conn {
 /// failure (no file handles left) does not spin it.
 pub const ACCEPT_RETRY: Duration = Duration::from_millis(10);
 
-pub(super) fn accept_pending(
-    listener: std::net::TcpListener,
+pub(super) async fn accept_tcp(
+    listener: tokio::net::TcpListener,
     events: Sender<NetEvent>,
     pending: super::pending::PendingAdmissions,
 ) {
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let Some(admission) = pending.take(stream.peer_addr().ok().map(|peer| peer.ip()))
-                else {
+    loop {
+        match listener.accept().await {
+            Ok((stream, peer)) => {
+                let Some(admitted) = pending.admit(Some(peer.ip()), Box::new(stream)).await else {
                     continue;
                 };
-                if events
-                    .send(NetEvent::Connected(admission.stream(Box::new(stream))))
-                    .is_err()
-                {
+                if events.send(NetEvent::Connected(admitted)).is_err() {
                     return;
                 }
             }
-            Err(_) => thread::sleep(ACCEPT_RETRY),
+            Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
         }
     }
 }
 
-/// For test transports that carry their data in memory but need a socket for the abort handle.
+/// Test-only async channel stream with a caller-driven virtual idle clock (zero OS sockets,
+/// zero OS threads).
 #[cfg(any(test, feature = "test-support"))]
-#[expect(clippy::expect_used, reason = "test-support helper")]
-pub fn test_socket_pair() -> (TcpStream, TcpStream) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
-    (client, listener.accept().expect("accept").0)
+pub struct ControlledInput(tokio::sync::mpsc::UnboundedSender<ControlledRead>);
+
+#[cfg(any(test, feature = "test-support"))]
+enum ControlledRead {
+    Frame(Vec<u8>),
+    Advance(Duration, std::sync::mpsc::SyncSender<()>),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::super::HELLO_DEADLINE;
-    use super::*;
-    use std::sync::mpsc;
-
-    #[test]
-    fn unwelcomed_peers_are_cut_off_even_when_the_simulation_is_not_reading() {
-        let (events, incoming) = mpsc::channel();
-        let deadlines = AdmissionDeadlines::default();
-        let terms = Terms {
-            events: &events,
-            inbound: &crate::server::InboundBudget::default(),
-            idle_timeout: None,
-            messages_per_sec: super::super::DEFAULT_MESSAGES_PER_SEC,
-            world_tick: &Arc::new(AtomicU32::new(0)),
-            live: &LiveConnections::default(),
-            linger: &Linger::SERVED,
-            build_id: crate::test_config().build_id,
-        };
-        let id = PlayerId(1);
-        let (_client, socket) = test_socket_pair();
-        let conn =
-            Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE).unwrap();
-        let cutoff = conn.opened + HELLO_DEADLINE + super::super::STRANGER_CLOSE_GRACE;
-        let cutoff_instant = WallClock::to_instant(cutoff).unwrap();
-        deadlines.expire_at(cutoff_instant - Duration::from_nanos(1));
-        assert!(conn.socket.lock().unwrap().is_some());
-        deadlines.expire_at(cutoff_instant);
-        assert!(
-            conn.socket.lock().unwrap().is_none(),
-            "the shutdown releases the socket held by the simulation"
-        );
-        assert!(matches!(
-            incoming.recv_timeout(Duration::from_secs(120)).unwrap(),
-            NetEvent::Disconnected(player) if player == id
-        ));
+#[cfg(any(test, feature = "test-support"))]
+impl ControlledInput {
+    /// Queues one encoded client frame onto the controlled transport.
+    pub fn send_frame(&self, frame: Vec<u8>) -> bool {
+        self.0.send(ControlledRead::Frame(frame)).is_ok()
     }
 
-    #[test]
-    fn the_ungreeted_thread_cap_applies_until_hello_or_both_threads_finish() {
-        let live = LiveConnections::default();
-        let held: Vec<_> = (0..MAX_UNGREETED).map(|_| live.hold().unwrap()).collect();
-        assert!(
-            matches!(live.hold(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        held[0].greeted();
-        let replacement = live
-            .hold()
-            .expect("the welcomed connection freed its reservation");
-        assert!(live.hold().is_err());
-        drop(replacement);
-        assert!(live.hold().is_ok());
+    /// Advances the controlled transport's virtual silence timer by `by`, blocking until the
+    /// reader task has processed the step.
+    #[expect(clippy::expect_used, reason = "test-support helper")]
+    pub fn advance(&self, by: Duration, timeout: Duration) {
+        let (done, advanced) = std::sync::mpsc::sync_channel(0);
+        self.0
+            .send(ControlledRead::Advance(by, done))
+            .expect("controlled transport reader is open");
+        advanced
+            .recv_timeout(timeout)
+            .expect("the simulated read clock advanced");
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub struct ControlledStream {
+    reads: tokio::sync::mpsc::UnboundedReceiver<ControlledRead>,
+    writes: Sender<Vec<u8>>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl ControlledStream {
+    /// Creates a matched test input handle, downstream output receiver, and [`FrameStream`].
+    pub fn pair() -> (
+        ControlledInput,
+        std::sync::mpsc::Receiver<Vec<u8>>,
+        Box<dyn FrameStream>,
+    ) {
+        let (read_tx, reads) = tokio::sync::mpsc::unbounded_channel();
+        let (writes, downstream) = std::sync::mpsc::channel();
+        (
+            ControlledInput(read_tx),
+            downstream,
+            Box::new(Self { reads, writes }),
+        )
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl FrameStream for ControlledStream {
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        let Self { mut reads, writes } = *self;
+        let SpawnContext {
+            runtime,
+            events,
+            mut receiver,
+            mut outbox,
+            hello,
+            mut abort_rx,
+            idle_timeout,
+            ..
+        } = ctx;
+        let writer_hello = Arc::clone(&hello);
+        let mut writer_abort = abort_rx.clone();
+        runtime.spawn(async move {
+            let _held = writer_hello;
+            let mut rx_open = true;
+            let mut writer = Writer::new(WallClock::now());
+            loop {
+                if *writer_abort.borrow() {
+                    outbox.set_aborted();
+                    break;
+                }
+                match writer.poll(&mut outbox, WallClock::now()) {
+                    Write::Bytes(bytes) => {
+                        if writes.send(bytes).is_err() {
+                            outbox.set_aborted();
+                            break;
+                        }
+                    }
+                    Write::Wait => {
+                        let left = writer.ping_due.saturating_duration_since(WallClock::now());
+                        tokio::select! {
+                            biased;
+                            _ = wait_true(&mut writer_abort) => {
+                                outbox.set_aborted();
+                                break;
+                            }
+                            cmd = outbox.recv_cmd(), if rx_open => {
+                                match cmd {
+                                    Some(cmd) => outbox.apply(cmd),
+                                    None => rx_open = false,
+                                }
+                            }
+                            _ = tokio::time::sleep(left) => {}
+                        }
+                    }
+                    Write::HangUp(parting) => {
+                        outbox.mark_sent();
+                        if parting == Parting::MatchOver {
+                            return;
+                        }
+                        outbox.linger_async(&mut writer_abort).await;
+                        break;
+                    }
+                    Write::Abort => break,
+                }
+            }
+        });
+        runtime.spawn(async move {
+            let _held = hello;
+            let mut silent_for = Duration::ZERO;
+            let mut listening = true;
+            let end = loop {
+                let next = tokio::select! {
+                    biased;
+                    _ = wait_true(&mut abort_rx) => None,
+                    cmd = reads.recv() => cmd,
+                };
+                match next {
+                    None => break ReadEnd::Gone,
+                    Some(ControlledRead::Frame(frame)) => {
+                        silent_for = Duration::ZERO;
+                        if !listening || receiver.budget.is_closed() {
+                            continue;
+                        }
+                        match receiver
+                            .on_frame_async(&frame, WallClock::now, |event| {
+                                events.send(event).is_ok()
+                            })
+                            .await
+                        {
+                            Ok(active) => listening = active,
+                            Err(end) => break end,
+                        }
+                    }
+                    Some(ControlledRead::Advance(by, advanced)) => {
+                        silent_for += by;
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "test driver may have dropped the notification channel on teardown"
+                        )]
+                        let _ = advanced.send(());
+                        if idle_timeout.is_some_and(|idle| silent_for >= idle) {
+                            break ReadEnd::Gone;
+                        }
+                    }
+                }
+            };
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "server event loop may already have exited and dropped its receiver"
+            )]
+            let _ = events.send(receiver.end(end));
+        });
+        Ok(())
     }
 }

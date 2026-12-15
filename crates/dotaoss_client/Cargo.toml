@@ -22,6 +22,8 @@ transport = ["dep:dotaoss_wire", "dotaoss_wire/native"]
 replay = ["dep:dotaoss_replay", "dotaoss_replay/reader"]
 # WebSocket (ws:// and wss://) for the socket transports.
 websocket = ["transport", "dotaoss_wire/websocket"]
+# Async tokio TCP client (`AsyncLink`); keeps `transport` and `websocket` tokio-free.
+tokio = ["transport", "dotaoss_wire/tokio"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.
 web = ["dep:dotaoss_wire", "dotaoss_wire/web"]
 # Shared session/view test fixtures for downstream workspace crate tests only.

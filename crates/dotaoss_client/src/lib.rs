@@ -98,6 +98,8 @@ pub use shop::*;
 /// Sight over a live or replay session's ground and forest.
 pub type SightGround = dotaoss_core::vision::SightGround<MatchStatic>;
 
+#[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
+pub use connection::async_link::AsyncLink;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use connection::web::WebSocketLink;
 pub use {catalog::*, commands::*};

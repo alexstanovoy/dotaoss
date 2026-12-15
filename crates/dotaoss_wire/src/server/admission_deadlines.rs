@@ -1,156 +1,142 @@
-//! Deadlines for admission resources whose owner may be waiting for the simulation.
+//! Single-runtime `tokio` driver and admission deadlines for the server transport.
+//!
+//! One lightweight current-thread `tokio` runtime drives all listeners, deadlines, TCP streams,
+//! and WebSocket/TLS streams — zero per-connection OS threads, zero `Mutex`, zero `Condvar`.
 
-use std::collections::BTreeMap;
 use std::io;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::Instant;
+use std::time::Duration;
 
-type Key = (Instant, u64);
-type Cleanup = Box<dyn FnOnce() + Send>;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot;
+use tokio::task::AbortHandle;
 
+/// Owned single-thread `tokio` runtime for one listening server instance.
+///
+/// Tasks spawned inside this runtime must hold only [`Handle`], never `Arc<DriverRuntime>`, so
+/// dropping the server's external handles triggers a clean shutdown with no reference cycle.
+pub(crate) struct DriverRuntime {
+    handle: Handle,
+    shutdown: Option<oneshot::Sender<()>>,
+}
+
+impl DriverRuntime {
+    pub(crate) fn start() -> io::Result<Arc<Self>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()?;
+        let handle = runtime.handle().clone();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        thread::Builder::new()
+            .name("dotaoss-net-io".into())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "shutdown completes whether signaled explicitly or via sender drop"
+                    )]
+                    let _ = shutdown_rx.await;
+                });
+                runtime.shutdown_background();
+            })?;
+        Ok(Arc::new(Self {
+            handle,
+            shutdown: Some(shutdown_tx),
+        }))
+    }
+
+    pub(crate) fn handle(&self) -> Handle {
+        self.handle.clone()
+    }
+}
+
+impl Drop for DriverRuntime {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "background driver thread may already have exited"
+            )]
+            let _ = shutdown.send(());
+        }
+    }
+}
+
+/// Process-wide lazy fallback runtime used ONLY when a caller spawns a live connection on an
+/// unstarted [`AdmissionDeadlines::default`] (e.g. isolated unit tests). `MemoryHost` never calls
+/// `Connection::spawn`, so it starts zero runtimes and zero threads.
+fn fallback_runtime() -> io::Result<Arc<DriverRuntime>> {
+    static FALLBACK: OnceLock<Arc<DriverRuntime>> = OnceLock::new();
+    if let Some(runtime) = FALLBACK.get() {
+        return Ok(Arc::clone(runtime));
+    }
+    let started = DriverRuntime::start()?;
+    Ok(Arc::clone(FALLBACK.get_or_init(|| started)))
+}
+
+/// Handle to the server's single async I/O runtime and its admission timers.
+///
+/// [`Default`] starts no runtime or thread (used by deterministic in-memory `MemoryHost`).
+/// [`Self::start`] launches one dedicated `dotaoss-net-io` `tokio` runtime shared by all
+/// listeners, handshakes, deadlines, and connections of the server.
 #[derive(Clone, Default)]
 pub struct AdmissionDeadlines {
-    owner: Arc<Owner>,
+    runtime: Option<Arc<DriverRuntime>>,
 }
 
-#[derive(Default)]
-struct Owner {
-    schedule: Arc<Schedule>,
-}
+impl AdmissionDeadlines {
+    /// Starts a dedicated single-thread `tokio` I/O runtime for a server.
+    pub fn start() -> io::Result<Self> {
+        Ok(Self {
+            runtime: Some(DriverRuntime::start()?),
+        })
+    }
 
-#[derive(Default)]
-struct Schedule {
-    state: Mutex<State>,
-    wake: Condvar,
-}
+    /// Returns the `tokio` runtime handle and optional owned runtime guard to keep it alive.
+    pub(crate) fn runtime_handle(&self) -> io::Result<(Handle, Option<Arc<DriverRuntime>>)> {
+        if let Some(runtime) = &self.runtime {
+            return Ok((runtime.handle(), Some(Arc::clone(runtime))));
+        }
+        if let Ok(current) = Handle::try_current() {
+            return Ok((current, None));
+        }
+        let fallback = fallback_runtime()?;
+        Ok((fallback.handle(), Some(fallback)))
+    }
 
-#[derive(Default)]
-struct State {
-    actions: BTreeMap<Key, Cleanup>,
-    next: u64,
-    stopped: bool,
-}
-
-impl Drop for Owner {
-    fn drop(&mut self) {
-        self.schedule
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .stopped = true;
-        self.schedule.wake.notify_one();
+    /// Arms a one-shot timer on the `tokio` runtime; dropping or cancelling the returned
+    /// [`AdmissionDeadline`] aborts the timer task without running `cleanup`.
+    pub(crate) fn arm(
+        &self,
+        after: Duration,
+        cleanup: impl FnOnce() + Send + 'static,
+    ) -> io::Result<AdmissionDeadline> {
+        let (handle, _guard) = self.runtime_handle()?;
+        let task = handle.spawn(async move {
+            tokio::time::sleep(after).await;
+            cleanup();
+        });
+        Ok(AdmissionDeadline {
+            abort: task.abort_handle(),
+        })
     }
 }
 
 /// A registered deadline, cancelled when the resource is finished or admitted.
 pub(crate) struct AdmissionDeadline {
-    deadlines: AdmissionDeadlines,
-    key: Key,
+    abort: AbortHandle,
 }
 
 impl AdmissionDeadline {
     pub(crate) fn cancel(&self) {
-        let schedule = &self.deadlines.owner.schedule;
-        let removed = schedule
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .actions
-            .remove(&self.key);
-        if removed.is_some() {
-            schedule.wake.notify_one();
-        }
+        self.abort.abort();
     }
 }
 
 impl Drop for AdmissionDeadline {
     fn drop(&mut self) {
         self.cancel();
-    }
-}
-
-impl AdmissionDeadlines {
-    pub fn start() -> io::Result<Self> {
-        let deadlines = Self::default();
-        let schedule = Arc::clone(&deadlines.owner.schedule);
-        thread::Builder::new()
-            .name("dotaoss-admission-deadlines".into())
-            .spawn(move || schedule.run())?;
-        Ok(deadlines)
-    }
-
-    pub(crate) fn arm(
-        &self,
-        due: Instant,
-        cleanup: impl FnOnce() + Send + 'static,
-    ) -> AdmissionDeadline {
-        let schedule = &self.owner.schedule;
-        let mut state = schedule
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let key = (due, state.next);
-        state.next = state.next.wrapping_add(1);
-        state.actions.insert(key, Box::new(cleanup));
-        drop(state);
-        schedule.wake.notify_one();
-        AdmissionDeadline {
-            deadlines: self.clone(),
-            key,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn expire_at(&self, now: Instant) {
-        loop {
-            let action = self
-                .owner
-                .schedule
-                .state
-                .lock()
-                .expect("admission timer lock")
-                .take_due(now);
-            let Some(action) = action else { return };
-            action();
-        }
-    }
-}
-
-impl State {
-    fn next_due(&self) -> Option<Instant> {
-        self.actions.first_key_value().map(|((due, _), _)| *due)
-    }
-
-    fn take_due(&mut self, now: Instant) -> Option<Cleanup> {
-        if self.next_due()? > now {
-            return None;
-        }
-        self.actions.pop_first().map(|(_, action)| action)
-    }
-}
-
-impl Schedule {
-    fn run(&self) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        while !state.stopped {
-            let now = Instant::now();
-            if let Some(action) = state.take_due(now) {
-                drop(state);
-                action();
-                state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            } else if let Some(due) = state.next_due() {
-                state = self
-                    .wake
-                    .wait_timeout(state, due - now)
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            } else {
-                state = self
-                    .wake
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
-        }
     }
 }

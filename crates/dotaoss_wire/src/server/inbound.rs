@@ -6,16 +6,19 @@
 //! its own (bounded by the connection cap) and cannot queue a second message until greeted; thus
 //! strangers cannot fill the shared queue and a reconnecting seat holder's Hello is always heard.
 //! Once greeted, spectators and referees share `unseated` while seated players draw on `seated`.
-//! Waiters on a full shared bucket are served strictly FIFO (no barging by fresh arrivals) up to
-//! their wait deadline, so no waiter can starve behind a flood of fresh frames.
+//! Waiters on a full shared bucket are served strictly FIFO via `tokio::sync::Semaphore` (no
+//! barging by fresh arrivals) up to their wait deadline, with zero `std::sync::Mutex` or `Condvar`.
 
-use std::collections::VecDeque;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::task::Poll;
+use std::time::Duration;
 
 use dotaoss_proto::ClientMsg;
 use dotaoss_proto::limits::MAX_SEATS;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// Reserve the worst-case wire payload per message; decoded object overhead is count-bounded too.
 /// This is the queue of the peers that hold no seat.
@@ -58,149 +61,61 @@ impl Standing {
     }
 }
 
-#[derive(Default)]
-struct Held {
-    unseated: usize,
-    seated: usize,
-    waiters: usize,
-    next_ticket: u64,
-    unseated_waiters: VecDeque<u64>,
-    seated_waiters: VecDeque<u64>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SharedStanding {
-    Unseated,
-    Seated,
-}
-
-impl Held {
-    fn shared(&mut self, standing: SharedStanding) -> (&mut usize, usize, &mut VecDeque<u64>) {
-        match standing {
-            SharedStanding::Unseated => (
-                &mut self.unseated,
-                MAX_QUEUED_CLIENT_MESSAGES,
-                &mut self.unseated_waiters,
-            ),
-            SharedStanding::Seated => (
-                &mut self.seated,
-                MAX_QUEUED_SEATED_MESSAGES,
-                &mut self.seated_waiters,
-            ),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Ticket {
-    None,
-    Unseated(u64),
-    Seated(u64),
-}
-
-impl Ticket {
-    fn for_standing(standing: SharedStanding, id: u64) -> Self {
-        match standing {
-            SharedStanding::Unseated => Self::Unseated(id),
-            SharedStanding::Seated => Self::Seated(id),
-        }
-    }
-
-    fn standing(self) -> Option<SharedStanding> {
-        match self {
-            Self::None => None,
-            Self::Unseated(_) => Some(SharedStanding::Unseated),
-            Self::Seated(_) => Some(SharedStanding::Seated),
-        }
-    }
-
-    fn id(self) -> Option<u64> {
-        match self {
-            Self::None => None,
-            Self::Unseated(id) | Self::Seated(id) => Some(id),
-        }
-    }
-}
-
-/// Removes `ticket` from its shared wait queue if present, waking the next waiter if room exists.
-fn leave_queue(held: &mut Held, ticket: &mut Ticket, freed: &Condvar) {
-    let (standing, id) = match *ticket {
-        Ticket::None => return,
-        Ticket::Unseated(id) => (SharedStanding::Unseated, id),
-        Ticket::Seated(id) => (SharedStanding::Seated, id),
-    };
-    *ticket = Ticket::None;
-    let (count, limit, queue) = held.shared(standing);
-    queue.retain(|&queued| queued != id);
-    if *count < limit && !queue.is_empty() {
-        freed.notify_all();
-    }
-}
-
-/// Tries to take a slot in `standing`'s shared bucket in strict FIFO order (no barging ahead of
-/// earlier waiters). Enqueues a ticket on first wait.
-fn try_take_shared(
-    held: &mut Held,
-    standing: SharedStanding,
-    ticket: &mut Ticket,
-    freed: &Condvar,
-) -> bool {
-    if ticket.standing().is_some_and(|prev| prev != standing) {
-        leave_queue(held, ticket, freed);
-    }
-    let next = held.next_ticket;
-    let (count, limit, queue) = held.shared(standing);
-    match ticket.id() {
-        None => {
-            if queue.is_empty() && *count < limit {
-                *count += 1;
-                return true;
-            }
-            queue.push_back(next);
-            held.next_ticket = next + 1;
-            *ticket = Ticket::for_standing(standing, next);
-            false
-        }
-        Some(id) => {
-            if *count < limit && queue.front() == Some(&id) {
-                queue.pop_front();
-                *count += 1;
-                *ticket = Ticket::None;
-                if *count < limit && !queue.is_empty() {
-                    freed.notify_all();
-                }
-                return true;
-            }
-            false
-        }
-    }
-}
-
 /// The messages every peer of a server holds in the queue, and the readers waiting for room.
 struct Shares {
-    held: Mutex<Held>,
-    freed: Condvar,
+    unseated: Arc<Semaphore>,
+    seated: Arc<Semaphore>,
     wait_limit: Duration,
+    waiters: AtomicUsize,
     #[cfg(test)]
-    parked: Condvar,
+    waiters_watch: watch::Sender<usize>,
 }
 
 impl Default for Shares {
     fn default() -> Self {
-        Self {
-            held: Mutex::default(),
-            freed: Condvar::new(),
-            wait_limit: MAX_INBOUND_WAIT,
-            #[cfg(test)]
-            parked: Condvar::new(),
-        }
+        Self::with_wait_limit(MAX_INBOUND_WAIT)
     }
 }
 
 impl Shares {
-    fn lock(&self) -> MutexGuard<'_, Held> {
-        // The counts are valid between any two statements, so a panic elsewhere leaves them so.
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    fn with_wait_limit(wait_limit: Duration) -> Self {
+        Self {
+            unseated: Arc::new(Semaphore::new(MAX_QUEUED_CLIENT_MESSAGES)),
+            seated: Arc::new(Semaphore::new(MAX_QUEUED_SEATED_MESSAGES)),
+            wait_limit,
+            waiters: AtomicUsize::new(0),
+            #[cfg(test)]
+            waiters_watch: watch::channel(0).0,
+        }
+    }
+
+    fn enter_wait(&self) -> WaiterGuard<'_> {
+        let next = self.waiters.fetch_add(1, Ordering::AcqRel) + 1;
+        #[cfg(test)]
+        {
+            self.waiters_watch.send_replace(next);
+        }
+        #[cfg(not(test))]
+        let _ = next;
+        WaiterGuard { shares: self }
+    }
+}
+
+struct WaiterGuard<'a> {
+    shares: &'a Shares,
+}
+
+impl Drop for WaiterGuard<'_> {
+    fn drop(&mut self) {
+        let prev = self.shares.waiters.fetch_sub(1, Ordering::AcqRel);
+        #[cfg(test)]
+        {
+            self.shares
+                .waiters_watch
+                .send_replace(prev.saturating_sub(1));
+        }
+        #[cfg(not(test))]
+        let _ = prev;
     }
 }
 
@@ -210,33 +125,38 @@ pub struct InboundBudget(Arc<Shares>);
 impl InboundBudget {
     #[cfg(test)]
     pub(super) fn with_wait_limit(limit: Duration) -> Self {
-        Self(Arc::new(Shares {
-            wait_limit: limit,
-            ..Default::default()
-        }))
+        Self(Arc::new(Shares::with_wait_limit(limit)))
     }
 
     #[cfg(test)]
     pub(super) fn waiters(&self) -> usize {
-        self.0.lock().waiters
+        self.0.waiters.load(Ordering::Acquire)
     }
 
     #[cfg(test)]
     pub(super) fn held(&self) -> (usize, usize) {
-        let held = self.0.lock();
-        (held.unseated, held.seated)
+        (
+            MAX_QUEUED_CLIENT_MESSAGES.saturating_sub(self.0.unseated.available_permits()),
+            MAX_QUEUED_SEATED_MESSAGES.saturating_sub(self.0.seated.available_permits()),
+        )
     }
 
     #[cfg(test)]
     pub(super) fn wait_for_waiters(&self, target: usize) {
-        let mut held = self.0.lock();
-        while held.waiters < target {
-            held = self
-                .0
-                .parked
-                .wait(held)
-                .unwrap_or_else(PoisonError::into_inner);
+        if self.waiters() >= target {
+            return;
         }
+        let mut rx = self.0.waiters_watch.subscribe();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("test wait runtime");
+        runtime.block_on(async {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "test waiter ends if either target is reached or watch closes"
+            )]
+            let _ = rx.wait_for(|&count| count >= target).await;
+        });
     }
 
     pub(super) fn peer(&self, idle_timeout: Option<Duration>) -> Arc<PeerBudget> {
@@ -246,6 +166,7 @@ impl InboundBudget {
     }
 
     pub(super) fn peer_with_wait(&self, wait_limit: Duration) -> Arc<PeerBudget> {
+        let (state_tx, _) = watch::channel((Standing::Handshake, false));
         Arc::new(PeerBudget {
             shares: Arc::clone(&self.0),
             queued: AtomicUsize::new(0),
@@ -253,6 +174,7 @@ impl InboundBudget {
             handshake_spent: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             wait_limit,
+            state_tx,
         })
     }
 }
@@ -275,6 +197,7 @@ pub(super) struct PeerBudget {
     handshake_spent: AtomicBool,
     closed: AtomicBool,
     wait_limit: Duration,
+    state_tx: watch::Sender<(Standing, bool)>,
 }
 
 impl PeerBudget {
@@ -297,18 +220,22 @@ impl PeerBudget {
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue. Never demotes a seated peer.
     pub(super) fn greet(&self) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "promote only from Handshake; already Unseated or Seated stays unchanged"
-        )]
-        let _ = self.standing.compare_exchange(
-            Standing::Handshake as u8,
-            Standing::Unseated as u8,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-        drop(self.shares.lock());
-        self.shares.freed.notify_all();
+        if self
+            .standing
+            .compare_exchange(
+                Standing::Handshake as u8,
+                Standing::Unseated as u8,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+        {
+            self.state_tx.send_modify(|state| {
+                if state.0 == Standing::Handshake {
+                    state.0 = Standing::Unseated;
+                }
+            });
+        }
     }
 
     /// From now on the peer's messages draw on the seats' share. Messages it queued before keep
@@ -316,10 +243,9 @@ impl PeerBudget {
     pub(super) fn seat(&self) {
         self.standing
             .store(Standing::Seated as u8, Ordering::Release);
-        // Taking the lock first means a reader either has not yet checked `standing` and will see
-        // it, or is already waiting on `freed` and is woken to switch to the seats' share.
-        drop(self.shares.lock());
-        self.shares.freed.notify_all();
+        self.state_tx.send_modify(|state| {
+            state.0 = Standing::Seated;
+        });
     }
 
     /// Wakes a reader waiting for room and has it give up: the connection is being closed or
@@ -328,13 +254,13 @@ impl PeerBudget {
         if self.closed.swap(true, Ordering::AcqRel) {
             return;
         }
-        // Taking the lock first means the waiter either has not yet checked the flag and will see
-        // it, or is already waiting and is woken.
-        drop(self.shares.lock());
-        self.shares.freed.notify_all();
+        self.state_tx.send_modify(|state| {
+            state.1 = true;
+        });
     }
 
-    /// Queues `message`, waiting up to `wait_limit` for room when the peer's share is full.
+    /// Tries to queue `message` immediately without waiting (for synchronous sans-I/O drivers
+    /// and zero-wait checks). Respects strict FIFO fairness: never barges ahead of parked waiters.
     pub(super) fn queue(
         self: &Arc<Self>,
         message: ClientMsg,
@@ -345,12 +271,43 @@ impl PeerBudget {
         if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
             return Err(Refused::PeerBacklog);
         }
-        match self.acquire_slot() {
-            Ok(standing) => Ok(QueuedClientMessage {
+        match self.try_acquire_slot(self.standing()) {
+            Some(permit) => Ok(QueuedClientMessage {
                 message,
                 _reservation: Reservation {
                     peer: Arc::clone(self),
-                    standing,
+                    _permit: permit,
+                },
+            }),
+            None => {
+                self.queued.fetch_sub(1, Ordering::AcqRel);
+                Err(if self.closed.load(Ordering::Acquire) {
+                    Refused::Closed
+                } else {
+                    Refused::TimedOut
+                })
+            }
+        }
+    }
+
+    /// Asynchronously queues `message`, waiting in strict FIFO order up to `wait_limit` when the
+    /// peer's share is full, and waking immediately on promotion (`greet`/`seat`) or `close`.
+    pub(super) async fn queue_async(
+        self: &Arc<Self>,
+        message: ClientMsg,
+    ) -> Result<QueuedClientMessage, Refused> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Refused::Closed);
+        }
+        if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
+            return Err(Refused::PeerBacklog);
+        }
+        match self.acquire_slot_async().await {
+            Ok(permit) => Ok(QueuedClientMessage {
+                message,
+                _reservation: Reservation {
+                    peer: Arc::clone(self),
+                    _permit: permit,
                 },
             }),
             Err(refused) => {
@@ -360,67 +317,143 @@ impl PeerBudget {
         }
     }
 
-    fn acquire_slot(&self) -> Result<Standing, Refused> {
-        let deadline = (!self.wait_limit.is_zero()).then(|| Instant::now() + self.wait_limit);
-        let mut held = self.shares.lock();
-        let mut ticket = Ticket::None;
-        loop {
-            if self.closed.load(Ordering::Acquire) {
-                leave_queue(&mut held, &mut ticket, &self.shares.freed);
-                return Err(Refused::Closed);
-            }
-            let standing = self.standing();
-            match standing {
-                Standing::Handshake => {
-                    leave_queue(&mut held, &mut ticket, &self.shares.freed);
-                    if self
-                        .handshake_spent
-                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                        .is_ok()
-                    {
-                        return Ok(Standing::Handshake);
-                    }
-                }
-                Standing::Unseated => {
-                    if try_take_shared(
-                        &mut held,
-                        SharedStanding::Unseated,
-                        &mut ticket,
-                        &self.shares.freed,
-                    ) {
-                        return Ok(Standing::Unseated);
-                    }
-                }
-                Standing::Seated => {
-                    if try_take_shared(
-                        &mut held,
-                        SharedStanding::Seated,
-                        &mut ticket,
-                        &self.shares.freed,
-                    ) {
-                        return Ok(Standing::Seated);
-                    }
-                }
-            }
-            let left = deadline.map_or(Duration::ZERO, |due| {
-                due.saturating_duration_since(Instant::now())
-            });
-            if left.is_zero() {
-                leave_queue(&mut held, &mut ticket, &self.shares.freed);
-                return Err(Refused::TimedOut);
-            }
-            held.waiters += 1;
-            #[cfg(test)]
-            self.shares.parked.notify_all();
-            let (guard, _) = self
-                .shares
-                .freed
-                .wait_timeout(held, left)
-                .unwrap_or_else(PoisonError::into_inner);
-            held = guard;
-            held.waiters -= 1;
+    fn try_acquire_slot(&self, standing: Standing) -> Option<Option<OwnedSemaphorePermit>> {
+        match standing {
+            Standing::Handshake => self
+                .handshake_spent
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .ok()
+                .map(|_| None),
+            Standing::Unseated => Arc::clone(&self.shares.unseated)
+                .try_acquire_owned()
+                .ok()
+                .map(Some),
+            Standing::Seated => Arc::clone(&self.shares.seated)
+                .try_acquire_owned()
+                .ok()
+                .map(Some),
         }
     }
+
+    async fn acquire_slot_async(&self) -> Result<Option<OwnedSemaphorePermit>, Refused> {
+        let deadline =
+            (!self.wait_limit.is_zero()).then(|| tokio::time::Instant::now() + self.wait_limit);
+        let mut state_rx = self.state_tx.subscribe();
+        loop {
+            let (standing, closed) = *state_rx.borrow_and_update();
+            if closed || self.closed.load(Ordering::Acquire) {
+                return Err(Refused::Closed);
+            }
+            if let Some(permit) = self.try_acquire_slot(standing) {
+                return Ok(permit);
+            }
+            let Some(due) = deadline else {
+                return Err(Refused::TimedOut);
+            };
+            if tokio::time::Instant::now() >= due {
+                return Err(Refused::TimedOut);
+            }
+            match standing {
+                Standing::Handshake => {
+                    let outcome = self.wait_handshake(&mut state_rx, due).await;
+                    match outcome {
+                        WaitOutcome::StateChanged => continue,
+                        WaitOutcome::TimedOut => return Err(Refused::TimedOut),
+                        WaitOutcome::Closed => return Err(Refused::Closed),
+                        WaitOutcome::Permit(permit) => return Ok(Some(permit)),
+                    }
+                }
+                Standing::Unseated | Standing::Seated => {
+                    let semaphore = match standing {
+                        Standing::Unseated => Arc::clone(&self.shares.unseated),
+                        Standing::Seated => Arc::clone(&self.shares.seated),
+                        Standing::Handshake => continue,
+                    };
+                    match self.wait_semaphore(semaphore, &mut state_rx, due).await {
+                        WaitOutcome::StateChanged => continue,
+                        WaitOutcome::TimedOut => return Err(Refused::TimedOut),
+                        WaitOutcome::Closed => return Err(Refused::Closed),
+                        WaitOutcome::Permit(permit) => {
+                            if self.closed.load(Ordering::Acquire) {
+                                drop(permit);
+                                return Err(Refused::Closed);
+                            }
+                            return Ok(Some(permit));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn wait_handshake(
+        &self,
+        state_rx: &mut watch::Receiver<(Standing, bool)>,
+        due: tokio::time::Instant,
+    ) -> WaitOutcome {
+        let mut changed = pin!(state_rx.changed());
+        let mut sleep = pin!(tokio::time::sleep_until(due));
+        let mut guard: Option<WaiterGuard<'_>> = None;
+        poll_fn(|cx| {
+            if let Poll::Ready(res) = changed.as_mut().poll(cx) {
+                return Poll::Ready(match res {
+                    Ok(()) => WaitOutcome::StateChanged,
+                    Err(_) => WaitOutcome::Closed,
+                });
+            }
+            if guard.is_none() {
+                guard = Some(self.shares.enter_wait());
+            }
+            if sleep.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(WaitOutcome::TimedOut);
+            }
+            Poll::Pending
+        })
+        .await
+    }
+
+    async fn wait_semaphore(
+        &self,
+        semaphore: Arc<Semaphore>,
+        state_rx: &mut watch::Receiver<(Standing, bool)>,
+        due: tokio::time::Instant,
+    ) -> WaitOutcome {
+        let mut acquire = pin!(semaphore.acquire_owned());
+        let mut changed = pin!(state_rx.changed());
+        let mut sleep = pin!(tokio::time::sleep_until(due));
+        let mut guard: Option<WaiterGuard<'_>> = None;
+        poll_fn(|cx| {
+            if let Poll::Ready(res) = changed.as_mut().poll(cx) {
+                return Poll::Ready(match res {
+                    Ok(()) => WaitOutcome::StateChanged,
+                    Err(_) => WaitOutcome::Closed,
+                });
+            }
+            if let Poll::Ready(res) = acquire.as_mut().poll(cx) {
+                return Poll::Ready(match res {
+                    Ok(permit) => WaitOutcome::Permit(permit),
+                    Err(_) => WaitOutcome::Closed,
+                });
+            }
+            // Only advertise this waiter AFTER `acquire.poll(cx)` returned `Pending`, proving
+            // its FIFO node is registered in `tokio::sync::Semaphore` so no fresh arrival can barge.
+            if guard.is_none() {
+                guard = Some(self.shares.enter_wait());
+            }
+            if sleep.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(WaitOutcome::TimedOut);
+            }
+            Poll::Pending
+        })
+        .await
+    }
+}
+
+enum WaitOutcome {
+    Permit(OwnedSemaphorePermit),
+    StateChanged,
+    TimedOut,
+    Closed,
 }
 
 fn reserve(count: &AtomicUsize, limit: usize) -> bool {
@@ -446,7 +479,7 @@ impl QueuedClientMessage {
 
 struct Reservation {
     peer: Arc<PeerBudget>,
-    standing: Standing,
+    _permit: Option<OwnedSemaphorePermit>,
 }
 
 impl Drop for Reservation {
@@ -456,27 +489,6 @@ impl Drop for Reservation {
             .queued
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
             .is_err();
-        let mut held = self.peer.shares.lock();
-        let shared_underflow = match self.standing {
-            Standing::Handshake => false,
-            Standing::Unseated => match held.unseated.checked_sub(1) {
-                Some(next) => {
-                    held.unseated = next;
-                    false
-                }
-                None => true,
-            },
-            Standing::Seated => match held.seated.checked_sub(1) {
-                Some(next) => {
-                    held.seated = next;
-                    false
-                }
-                None => true,
-            },
-        };
-        drop(held);
-        self.peer.shares.freed.notify_all();
         debug_assert!(!queued_underflow, "peer inbound reservation underflow");
-        debug_assert!(!shared_underflow, "shared inbound reservation underflow");
     }
 }

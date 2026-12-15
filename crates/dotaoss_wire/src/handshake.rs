@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use crate::Transport;
 
-const MAX_MESSAGES_BEFORE_WELCOME: usize = 64;
+pub(crate) const MAX_MESSAGES_BEFORE_WELCOME: usize = 64;
 
 /// Payload attached to an `io::ErrorKind::InvalidData` error when the remote
 /// peer's 40-byte wire preamble carries a different 256-bit `BUILD_ID`.

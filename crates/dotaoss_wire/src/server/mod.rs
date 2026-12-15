@@ -1,4 +1,4 @@
-//! Sockets, framing and per-connection threads.
+//! Single-runtime async `tokio` server transport over sans-I/O framing and state.
 
 mod admission_deadlines;
 mod allowance;
@@ -10,7 +10,6 @@ mod outbox;
 mod pending;
 mod source;
 mod stream;
-#[cfg(feature = "tokio")]
 mod ws;
 
 use admission_deadlines::AdmissionDeadline;
@@ -27,13 +26,11 @@ pub use outbox::*;
 pub use pending::MAX_PENDING_CONNECTIONS;
 pub use source::*;
 pub use stream::*;
-#[cfg(feature = "tokio")]
 pub use ws::*;
 
 #[cfg(test)]
 mod inbound_tests;
 #[cfg(test)]
-#[cfg(feature = "tokio")]
 mod pending_tests;
 #[cfg(test)]
 mod tests;

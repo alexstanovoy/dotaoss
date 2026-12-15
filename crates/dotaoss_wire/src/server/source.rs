@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
-use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Connections not past Hello one IPv4 address may hold.
 pub const MAX_PER_IPV4: usize = 16;
@@ -50,51 +49,35 @@ fn prefixed(prefix: IpAddr, bits: u8) -> Group {
 }
 
 /// How many places each group holds of something bounded per source.
-#[derive(Clone, Default)]
-pub struct Places(Arc<Mutex<HashMap<Group, usize>>>);
+///
+/// Owned exclusively by the async admission coordinator task (no locks required).
+#[derive(Default)]
+pub struct Places(HashMap<Group, usize>);
 
 impl Places {
-    fn lock(&self) -> MutexGuard<'_, HashMap<Group, usize>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// A place in every group of `ip`, held until the [`Place`] is dropped; none when any of
-    /// them holds its bound already.
-    pub fn take(&self, ip: IpAddr) -> Option<Place> {
+    /// Reserves a place in every group of `ip`, returning the reserved groups to release later;
+    /// `None` when any group already holds its bound.
+    pub fn try_take(&mut self, ip: IpAddr) -> Option<Vec<Group>> {
         let groups = groups(ip);
-        let mut held = self.lock();
         if groups
             .iter()
-            .any(|(group, most)| held.get(group).is_some_and(|count| count >= most))
+            .any(|(group, most)| self.0.get(group).is_some_and(|count| count >= most))
         {
             return None;
         }
         for (group, _) in &groups {
-            *held.entry(*group).or_insert(0) += 1;
+            *self.0.entry(*group).or_insert(0) += 1;
         }
-        Some(Place {
-            places: self.clone(),
-            groups: groups.into_iter().map(|(group, _)| group).collect(),
-        })
+        Some(groups.into_iter().map(|(group, _)| group).collect())
     }
-}
 
-/// One connection's places, given back on drop.
-pub struct Place {
-    places: Places,
-    groups: Vec<Group>,
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let mut held = self.places.lock();
-        for group in &self.groups {
-            if let Some(count) = held.get_mut(group) {
+    /// Releases a previously reserved set of groups.
+    pub fn release(&mut self, groups: &[Group]) {
+        for group in groups {
+            if let Some(count) = self.0.get_mut(group) {
                 *count -= 1;
                 if *count == 0 {
-                    held.remove(group);
+                    self.0.remove(group);
                 }
             }
         }
@@ -153,26 +136,28 @@ mod tests {
     }
 
     #[test]
-    fn a_place_is_refused_past_any_bound_of_its_groups_and_given_back_on_drop() {
-        let places = Places::default();
-        let held: Vec<Place> = (0..MAX_PER_IPV6_48)
+    fn a_place_is_refused_past_any_bound_of_its_groups_and_given_back_on_release() {
+        let mut places = Places::default();
+        let held: Vec<Vec<Group>> = (0..MAX_PER_IPV6_48)
             .map(|n| {
                 places
-                    .take(ip(&format!("2001:db8:1:{n:x}::1")))
+                    .try_take(ip(&format!("2001:db8:1:{n:x}::1")))
                     .expect("room in the /48")
             })
             .collect();
         assert!(
-            places.take(ip("2001:db8:1:ffff::1")).is_none(),
+            places.try_take(ip("2001:db8:1:ffff::1")).is_none(),
             "the /48 is full"
         );
         assert!(
-            places.take(ip("2001:db8:2::1")).is_some(),
+            places.try_take(ip("2001:db8:2::1")).is_some(),
             "another /48 is not"
         );
-        drop(held);
+        for groups in held {
+            places.release(&groups);
+        }
         assert!(
-            places.take(ip("2001:db8:1:ffff::1")).is_some(),
+            places.try_take(ip("2001:db8:1:ffff::1")).is_some(),
             "given back"
         );
     }

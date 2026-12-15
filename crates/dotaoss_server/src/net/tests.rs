@@ -97,7 +97,7 @@ enum SinkCall {
 /// A sink that takes every frame and tells what else the writer did to it.
 struct RecordingSink(mpsc::Sender<SinkCall>);
 
-impl crate::net::FrameSink for RecordingSink {
+impl crate::net::TestFrameSink for RecordingSink {
     fn send_preamble(&mut self, _bytes: [u8; PREAMBLE_LEN]) -> std::io::Result<()> {
         Ok(())
     }
@@ -134,7 +134,7 @@ impl Parting {
         parting: crate::net::Parting,
         reader_ended: bool,
     ) -> Self {
-        let outbox = crate::net::Outbox::new(linger);
+        let (outbox, reader) = crate::net::Outbox::pair(linger);
         outbox.close(parting);
         if reader_ended {
             outbox.reader_ended();
@@ -142,7 +142,7 @@ impl Parting {
         let (calls, told) = mpsc::channel();
         let (done, ended) = mpsc::channel();
         thread::spawn(move || {
-            outbox.run_writer(Box::new(RecordingSink(calls)), dotaoss_core::BUILD_ID);
+            reader.run_test_writer(Box::new(RecordingSink(calls)), dotaoss_core::BUILD_ID);
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "test may drop ended receiver before writer exits"

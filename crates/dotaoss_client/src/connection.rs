@@ -289,6 +289,78 @@ pub mod socket {
     }
 }
 
+#[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
+pub mod async_link {
+    use std::io;
+    use std::time::Duration;
+
+    use dotaoss_proto::{ClientMsg, Role, SeatKey, ServerMsg};
+
+    use super::{Rules, as_session_error, greeting};
+    use crate::lobby::Lobby;
+    use dotaoss_wire::Build;
+
+    /// An async `tokio` TCP connection bound to this build's [`dotaoss_core::BUILD_ID`].
+    pub struct AsyncLink(dotaoss_wire::AsyncLink);
+
+    impl AsyncLink {
+        /// Connects asynchronously to `address` within `timeout`.
+        pub async fn connect(address: &str, timeout: Duration) -> io::Result<Self> {
+            dotaoss_wire::AsyncLink::connect(address, timeout, Rules::config())
+                .await
+                .map(Self)
+        }
+
+        /// Sends one [`ClientMsg`].
+        pub async fn send(&mut self, msg: &ClientMsg) -> io::Result<()> {
+            self.0.send(msg).await
+        }
+
+        /// Receives the next [`ServerMsg`], answering pings automatically.
+        pub async fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+            self.0.recv().await
+        }
+
+        /// Says hello and awaits the server's welcome.
+        pub async fn greet(
+            &mut self,
+            role: Role,
+            name: &str,
+            key: Option<SeatKey>,
+        ) -> io::Result<Lobby> {
+            self.greet_with_agent(role, name, None, key).await
+        }
+
+        /// As [`Self::greet`], reporting an optional client `agent` tag.
+        pub async fn greet_with_agent(
+            &mut self,
+            role: Role,
+            name: &str,
+            agent: Option<&str>,
+            key: Option<SeatKey>,
+        ) -> io::Result<Lobby> {
+            let welcome = self
+                .0
+                .greet(greeting(role, name, agent, key)?)
+                .await
+                .map_err(as_session_error)?;
+            Ok(Lobby {
+                me: Some(welcome.player),
+                slot: welcome.slot,
+                rejoin: welcome.slot.map(|_| welcome.rejoin),
+                tick_rate: welcome.tick_rate,
+                mode: Some(welcome.mode),
+                ..Default::default()
+            })
+        }
+
+        /// Gracefully shuts down the write half of the connection.
+        pub async fn shutdown(&mut self) -> io::Result<()> {
+            self.0.shutdown().await
+        }
+    }
+}
+
 #[cfg(test)]
 #[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 mod tests;

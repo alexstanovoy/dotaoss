@@ -1,28 +1,27 @@
-//! The WebSocket listener: TLS (when configured) and the upgrade run on a
-//! small tokio runtime of their own, then each connection's frames pass to
-//! and from its reader and writer threads through bounded channels, so
-//! everything above the transport is the TCP code's.
+//! The WebSocket listener: TLS (when configured), upgrade, and per-connection read/write tasks
+//! all run directly on the server's single `tokio` runtime — zero per-connection OS threads,
+//! zero `std::sync::Mutex`, zero `Condvar`.
 //!
-//! One binary message is one frame, length prefix included. The request's
-//! path and `Origin` are not looked at: a seat key authenticates, and no
-//! cookie is ever read. Nor is `X-Forwarded-For`, which any peer could forge:
-//! behind a reverse proxy every peer counts as the proxy's address in the
-//! bounds per source.
+//! One binary message is one frame, length prefix included. The request's path and `Origin` are
+//! not looked at: a seat key authenticates, and no cookie is ever read. Nor is `X-Forwarded-For`,
+//! which any peer could forge: behind a reverse proxy every peer counts as the proxy's address in
+//! the bounds per source.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, Shutdown, TcpStream as StdTcpStream};
+use std::net::{IpAddr, TcpStream as StdTcpStream};
 use std::num::NonZeroU32;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
-use dotaoss_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PlayerId};
-use futures_util::future::{Either, select};
+use dotaoss_proto::{
+    LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError,
+    WIRE_PREAMBLE_MAGIC, check_preamble, encode_preamble,
+};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use rustls::pki_types::pem::PemObject;
@@ -30,7 +29,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::WebSocketStream;
@@ -40,9 +39,11 @@ use tokio_tungstenite::tungstenite::protocol::{
 };
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 
+use super::conn::{Receiver, wait_true};
+use super::outbox::{Write, Writer};
 use crate::server::{
-    ACCEPT_RETRY, Allowance, Breach, FrameSink, FrameSource, FrameStream, Group, NetEvent, ReadEnd,
-    SEND_BUFFER_BYTES, Split,
+    ACCEPT_RETRY, Allowance, Breach, FrameStream, Group, NetEvent, Outbox, OutboxReader, Parting,
+    ReadEnd, SEND_BUFFER_BYTES, SpawnContext,
 };
 use crate::time::WallClock;
 
@@ -53,9 +54,6 @@ const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// Give the writer time to send the reason before disconnect handling can
 /// discard its connection, even if a game frame is already queued.
 const CLOSE_GRACE: Duration = Duration::from_secs(1);
-/// How long the reader waits for the writer to take the idle notice while a game frame is in
-/// the way. A writer that is not stuck frees its slot much sooner.
-const IDLE_HANDOFF: Duration = Duration::from_millis(20);
 /// Handshakes do not consume the adoption slots used by the TCP listener.
 const MAX_HANDSHAKES: usize = 64;
 /// Concurrent pre-auth handshakes one IPv4 address or IPv6 /64 may hold.
@@ -71,8 +69,6 @@ const MAX_LOG_SOURCES: usize = 64;
 const PEER_LOG_LINES: u8 = 4;
 const LOG_WINDOW: Duration = Duration::from_secs(1);
 
-/// Frames read ahead of a connection's reader thread.
-const INBOUND_FRAMES: usize = 16;
 /// The largest message a client may send: one frame of the largest payload.
 const MAX_CLIENT_MESSAGE: usize = LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN;
 /// Bytes read from the socket at once.
@@ -146,34 +142,39 @@ impl WsListener {
         self
     }
 
-    /// Starts accepting on a thread of its own, whose runtime then carries
-    /// every WebSocket connection's bytes; it ends once the server thread is
-    /// gone and another peer connects, as the TCP accept thread does.
-    pub(super) fn start(
+    /// Converts the bound std listener into a tokio listener on `handle` and prepares the
+    /// async WebSocket accept loop to run on that same runtime.
+    pub(super) fn into_accept_future(
         self,
+        handle: &Handle,
         events: std_mpsc::Sender<NetEvent>,
         pending: super::pending::PendingAdmissions,
-    ) -> io::Result<()> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .enable_time()
-            .build()?;
+    ) -> io::Result<impl Future<Output = ()> + Send + 'static> {
         self.listener.set_nonblocking(true)?;
         let listener = {
-            let _entered = runtime.enter();
+            let _entered = handle.enter();
             TcpListener::from_std(self.listener)?
         };
         let tls = self.tls.map(|tls| TlsAcceptor::from(tls.0));
-        thread::Builder::new().spawn(move || {
-            runtime.block_on(accept_all(
-                listener,
-                tls,
-                events,
-                pending,
-                #[cfg(test)]
-                self.held_handshakes,
-            ))
-        })?;
+        Ok(accept_all(
+            listener,
+            tls,
+            events,
+            pending,
+            #[cfg(test)]
+            self.held_handshakes,
+        ))
+    }
+
+    /// Spawns the WebSocket accept loop on `handle`.
+    pub(super) fn spawn_on(
+        self,
+        handle: &Handle,
+        events: std_mpsc::Sender<NetEvent>,
+        pending: super::pending::PendingAdmissions,
+    ) -> io::Result<()> {
+        let future = self.into_accept_future(handle, events, pending)?;
+        handle.spawn(future);
         Ok(())
     }
 }
@@ -197,6 +198,7 @@ struct ActiveHandshake {
     abort: Option<AbortHandle>,
 }
 
+/// Handshake admission table owned directly by [`accept_all`] (zero locks).
 #[derive(Default)]
 struct HandshakeTable {
     next_id: u64,
@@ -230,6 +232,12 @@ impl HandshakeTable {
             abort: None,
         });
         Some(id)
+    }
+
+    fn attach_abort(&mut self, id: u64, abort: AbortHandle) {
+        if let Some(entry) = self.active.iter_mut().find(|entry| entry.id == id) {
+            entry.abort = Some(abort);
+        }
     }
 
     fn evict_for(&mut self, newcomer: Group) -> bool {
@@ -276,39 +284,18 @@ impl HandshakeTable {
     }
 }
 
-#[derive(Clone, Default)]
-struct HandshakePool(Arc<Mutex<HandshakeTable>>);
-
-impl HandshakePool {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HandshakeTable> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    fn admit(&self, ip: IpAddr) -> Option<HandshakeGuard> {
-        let id = self.lock().reserve(ip)?;
-        Some(HandshakeGuard {
-            pool: self.clone(),
-            id,
-        })
-    }
-
-    fn attach_abort(&self, id: u64, abort: AbortHandle) {
-        if let Some(entry) = self.lock().active.iter_mut().find(|entry| entry.id == id) {
-            entry.abort = Some(abort);
-        }
-    }
-}
-
-struct HandshakeGuard {
-    pool: HandshakePool,
+struct HandshakeRelease {
+    tx: mpsc::UnboundedSender<u64>,
     id: u64,
 }
 
-impl Drop for HandshakeGuard {
+impl Drop for HandshakeRelease {
     fn drop(&mut self) {
-        self.pool.lock().release(self.id);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "accept loop may already have exited"
+        )]
+        let _ = self.tx.send(self.id);
     }
 }
 
@@ -324,61 +311,71 @@ async fn accept_all(
     pending: super::pending::PendingAdmissions,
     #[cfg(test)] held_handshakes: Option<std_mpsc::Sender<()>>,
 ) {
-    let handshakes = HandshakePool::default();
+    let mut handshakes = HandshakeTable::default();
+    let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
+    let (log_tx, mut log_rx) = mpsc::unbounded_channel::<LogEvent>();
+    let mut log_window = LogWindow::default();
     let server_gone = Arc::new(AtomicBool::new(false));
-    let logs = Arc::new(Mutex::new(LogWindow::default()));
     let mut log_tick =
         tokio::time::interval_at(tokio::time::Instant::now() + LOG_WINDOW, LOG_WINDOW);
     log_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     while !server_gone.load(Ordering::Relaxed) {
-        let accepted = match select(
-            std::pin::pin!(log_tick.tick()),
-            std::pin::pin!(listener.accept()),
-        )
-        .await
-        {
-            Either::Left(_) => {
-                report_suppressed(&logs, |line| tracing::warn!("{line}"));
-                continue;
+        tokio::select! {
+            biased;
+            Some(id) = release_rx.recv() => {
+                handshakes.release(id);
             }
-            Either::Right((accepted, _)) => accepted,
-        };
-        let (tcp, peer) = match accepted {
-            Ok(accepted) => accepted,
-            Err(_) => {
-                tokio::time::sleep(ACCEPT_RETRY).await;
-                continue;
+            Some(event) = log_rx.recv() => {
+                log_window.record_event(&event);
             }
-        };
-        let Some(guard) = handshakes.admit(peer.ip()) else {
-            continue;
-        };
-        let handshake_id = guard.id;
-        let (tls, events, server_gone) = (tls.clone(), events.clone(), Arc::clone(&server_gone));
-        let pending = pending.clone();
-        let logs = Arc::clone(&logs);
-        #[cfg(test)]
-        let held_handshakes = held_handshakes.clone();
-        let task = tokio::spawn(async move {
-            let opened = open_timed(
-                tcp,
-                tls,
-                logs,
+            _ = log_tick.tick() => {
+                log_window.report_suppressed(|line| tracing::warn!("{line}"));
+            }
+            accepted = listener.accept() => {
+                while let Ok(id) = release_rx.try_recv() {
+                    handshakes.release(id);
+                }
+                let (tcp, peer) = match accepted {
+                    Ok(accepted) => accepted,
+                    Err(_) => {
+                        tokio::time::sleep(ACCEPT_RETRY).await;
+                        continue;
+                    }
+                };
+                let Some(handshake_id) = handshakes.reserve(peer.ip()) else {
+                    continue;
+                };
+                let guard = HandshakeRelease {
+                    tx: release_tx.clone(),
+                    id: handshake_id,
+                };
+                let (tls, events, server_gone) =
+                    (tls.clone(), events.clone(), Arc::clone(&server_gone));
+                let pending = pending.clone();
+                let logs = log_tx.clone();
                 #[cfg(test)]
-                held_handshakes,
-            )
-            .await;
-            drop(guard);
-            if let Ok(stream) = opened
-                && let Some(admission) = pending.take(Some(peer.ip()))
-                && events
-                    .send(NetEvent::Connected(admission.stream(stream)))
-                    .is_err()
-            {
-                server_gone.store(true, Ordering::Relaxed);
+                let held_handshakes = held_handshakes.clone();
+                let task = tokio::spawn(async move {
+                    let opened = open_timed(
+                        tcp,
+                        tls,
+                        logs,
+                        #[cfg(test)]
+                        held_handshakes,
+                    )
+                    .await;
+                    drop(guard);
+                    if let Ok(stream) = opened
+                        && let Some(admitted) = pending.admit(Some(peer.ip()), stream).await
+                        && events.send(NetEvent::Connected(admitted)).is_err()
+                    {
+                        server_gone.store(true, Ordering::Relaxed);
+                    }
+                });
+                handshakes.attach_abort(handshake_id, task.abort_handle());
             }
-        });
-        handshakes.attach_abort(handshake_id, task.abort_handle());
+        }
     }
 }
 
@@ -393,7 +390,7 @@ async fn wait_first_byte(tcp: &TcpStream) -> io::Result<()> {
 async fn open_timed(
     tcp: TcpStream,
     tls: Option<TlsAcceptor>,
-    logs: LogBudget,
+    logs: mpsc::UnboundedSender<LogEvent>,
     #[cfg(test)] held: Option<std_mpsc::Sender<()>>,
 ) -> io::Result<Box<dyn FrameStream>> {
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
@@ -424,7 +421,7 @@ async fn open_timed(
 async fn open(
     tcp: TcpStream,
     tls: Option<TlsAcceptor>,
-    logs: LogBudget,
+    logs: mpsc::UnboundedSender<LogEvent>,
 ) -> io::Result<Box<dyn FrameStream>> {
     // Either failure only costs latency, as on the TCP port.
     if let Err(err) = tcp.set_nodelay(true) {
@@ -433,7 +430,11 @@ async fn open(
     let socket = {
         let socket = socket2::SockRef::from(&tcp);
         if let Err(err) = socket.set_send_buffer_size(SEND_BUFFER_BYTES) {
-            tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "WebSocket set_send_buffer_size failed");
+            tracing::warn!(
+                error = %err,
+                bytes = SEND_BUFFER_BYTES,
+                "WebSocket set_send_buffer_size failed"
+            );
         }
         StdTcpStream::from(socket.try_clone()?)
     };
@@ -446,7 +447,7 @@ async fn open(
 async fn upgrade<S>(
     stream: S,
     socket: StdTcpStream,
-    logs: LogBudget,
+    logs: mpsc::UnboundedSender<LogEvent>,
 ) -> io::Result<Box<dyn FrameStream>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -460,21 +461,15 @@ where
     let ws = tokio_tungstenite::accept_async_with_config(stream, Some(config))
         .await
         .map_err(io::Error::other)?;
-    Ok(Box::new(WsStream {
-        ws,
-        socket,
-        runtime: Handle::current(),
-        logs,
-    }))
+    Ok(Box::new(WsStream { ws, socket, logs }))
 }
 
 /// An upgraded connection, not yet read from.
 struct WsStream<S> {
     ws: WebSocketStream<S>,
-    /// The TCP socket underneath, shared with the runtime.
+    /// Underlying TCP socket handle kept solely for setting `SO_LINGER = 0` on hard abort.
     socket: StdTcpStream,
-    runtime: Handle,
-    logs: LogBudget,
+    logs: mpsc::UnboundedSender<LogEvent>,
 }
 
 impl<S> FrameStream for WsStream<S>
@@ -485,66 +480,75 @@ where
         self.socket.peer_addr().ok().map(|addr| addr.ip())
     }
 
-    fn split(self: Box<Self>, id: PlayerId, idle_timeout: Option<Duration>) -> io::Result<Split> {
-        let (source, sink, socket) = self.spawn_tasks(id, idle_timeout)?;
-        Ok(Split {
-            source: Box::new(source),
-            sink: Box::new(sink),
-            socket,
-        })
-    }
-}
-
-impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> WsStream<S> {
-    fn spawn_tasks(
-        self,
-        id: PlayerId,
-        idle_timeout: Option<Duration>,
-    ) -> io::Result<(WsSource, WsSink, StdTcpStream)> {
-        let WsStream {
-            ws,
-            socket,
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        let Self { ws, socket, logs } = *self;
+        let SpawnContext {
             runtime,
-            logs,
-        } = self;
+            events,
+            receiver,
+            outbox,
+            hello,
+            abort_rx,
+            idle_timeout,
+            build_id,
+        } = ctx;
         let log = Arc::new(SocketLog::new(
-            id,
+            receiver.id,
             socket.peer_addr().ok().map(|peer| peer.ip()),
             logs,
         ));
-        let (sink_socket, task_socket) = (socket.try_clone()?, socket.try_clone()?);
-        let (inbound, frames) = mpsc::channel(INBOUND_FRAMES);
-        let (outbound, queued) = mpsc::channel(1);
-        let (done, finished) = std_mpsc::channel();
         let (sink, stream) = ws.split();
-        runtime.spawn(read_side(
-            stream,
-            inbound,
-            outbound.clone(),
-            idle_timeout,
-            log.clone(),
-        ));
-        runtime.spawn(write_side(
-            sink,
-            queued,
-            idle_timeout,
-            task_socket,
-            done,
-            log,
-        ));
-        Ok((
-            WsSource(frames),
-            WsSink {
-                outbound,
-                finished,
-                socket: sink_socket,
-            },
-            socket,
-        ))
+        let (shut_read_tx, shut_read_rx) = watch::channel(false);
+
+        let writer_hello = Arc::clone(&hello);
+        let writer_abort = abort_rx.clone();
+        let writer_log = Arc::clone(&log);
+        runtime.spawn(async move {
+            let _held = writer_hello;
+            ws_write_task(
+                sink,
+                outbox,
+                build_id,
+                idle_timeout,
+                socket,
+                writer_abort,
+                shut_read_tx,
+                writer_log,
+            )
+            .await;
+        });
+
+        runtime.spawn(async move {
+            let _held = hello;
+            ws_read_task(
+                stream,
+                events,
+                receiver,
+                build_id,
+                idle_timeout,
+                abort_rx,
+                shut_read_rx,
+                log,
+            )
+            .await;
+        });
+        Ok(())
     }
 }
 
-type LogBudget = Arc<Mutex<LogWindow>>;
+#[derive(Clone, Copy)]
+enum LogEnd {
+    Peer,
+    Failure,
+}
+
+struct LogEvent {
+    id: PlayerId,
+    source: Option<IpAddr>,
+    end: LogEnd,
+    first_failure: bool,
+    reason: String,
+}
 
 #[derive(Default)]
 struct LogWindow {
@@ -564,178 +568,108 @@ impl LogWindow {
         *used += 1;
         true
     }
-}
-
-fn report_suppressed(logs: &LogBudget, emit: impl FnOnce(std::fmt::Arguments<'_>)) {
-    let suppressed = logs.lock().map_or(0, |mut window| {
-        window.from_peer.clear();
-        std::mem::take(&mut window.suppressed)
-    });
-    if suppressed != 0 {
-        emit(format_args!(
-            "dotaoss_server: suppressed {suppressed} game WebSocket transport log lines"
-        ));
-    }
-}
-
-#[derive(Clone, Copy)]
-enum LogEnd {
-    Peer,
-    Failure,
-}
-
-struct SocketLog {
-    id: PlayerId,
-    source: Option<IpAddr>,
-    budget: LogBudget,
-    failure_reported: AtomicBool,
-}
-
-impl SocketLog {
-    fn new(id: PlayerId, source: Option<IpAddr>, budget: LogBudget) -> Self {
-        Self {
-            id,
-            source,
-            budget,
-            failure_reported: AtomicBool::new(false),
-        }
-    }
-
-    fn ended(&self, end: LogEnd, reason: std::fmt::Arguments<'_>) {
-        self.emit_end(end, reason, |line| match end {
-            LogEnd::Failure => tracing::warn!("{line}"),
-            LogEnd::Peer => tracing::debug!("{line}"),
-        });
-    }
 
     fn emit_end(
-        &self,
+        &mut self,
+        id: PlayerId,
+        source: Option<IpAddr>,
         end: LogEnd,
+        first_failure: bool,
         reason: std::fmt::Arguments<'_>,
         emit: impl FnOnce(std::fmt::Arguments<'_>),
     ) {
-        // Read and write can both fail as a connection dies. Its first
-        // server-side diagnosis has its own slot, even on a noisy shared IP.
-        let failure = match end {
-            LogEnd::Failure => !self.failure_reported.swap(true, Ordering::Relaxed),
-            LogEnd::Peer => false,
-        };
-        let allowed = failure
-            || self.budget.lock().is_ok_and(|mut budget| {
-                if matches!(end, LogEnd::Peer) && budget.admit_peer_end(self.source) {
-                    true
-                } else {
-                    budget.suppressed = budget.suppressed.saturating_add(1);
-                    false
-                }
-            });
+        let allowed = first_failure
+            || if matches!(end, LogEnd::Peer) && self.admit_peer_end(source) {
+                true
+            } else {
+                self.suppressed = self.suppressed.saturating_add(1);
+                false
+            };
         if allowed {
             emit(format_args!(
                 "dotaoss_server: game WebSocket connection {} {reason}",
-                self.id.0
+                id.0
+            ));
+        }
+    }
+
+    fn record_event(&mut self, event: &LogEvent) {
+        self.emit_end(
+            event.id,
+            event.source,
+            event.end,
+            event.first_failure,
+            format_args!("{}", event.reason),
+            |line| match event.end {
+                LogEnd::Failure => tracing::warn!("{line}"),
+                LogEnd::Peer => tracing::debug!("{line}"),
+            },
+        );
+    }
+
+    fn report_suppressed(&mut self, emit: impl FnOnce(std::fmt::Arguments<'_>)) {
+        self.from_peer.clear();
+        let suppressed = std::mem::take(&mut self.suppressed);
+        if suppressed != 0 {
+            emit(format_args!(
+                "dotaoss_server: suppressed {suppressed} game WebSocket transport log lines"
             ));
         }
     }
 }
 
-#[test]
-fn noisy_websocket_closes_do_not_hide_another_connections_idle_reason() {
-    let budget = Arc::new(Mutex::new(LogWindow::default()));
-    let source = Some(IpAddr::from([127, 0, 0, 1]));
-    let mut noise = 0;
-    for id in 1..=16 {
-        let log = SocketLog::new(PlayerId(id), source, Arc::clone(&budget));
-        log.emit_end(LogEnd::Peer, format_args!("closed by its peer"), |_| {
-            noise += 1
+struct SocketLog {
+    id: PlayerId,
+    source: Option<IpAddr>,
+    tx: mpsc::UnboundedSender<LogEvent>,
+    failure_reported: AtomicBool,
+}
+
+impl SocketLog {
+    fn new(id: PlayerId, source: Option<IpAddr>, tx: mpsc::UnboundedSender<LogEvent>) -> Self {
+        Self {
+            id,
+            source,
+            tx,
+            failure_reported: AtomicBool::new(false),
+        }
+    }
+
+    fn ended(&self, end: LogEnd, reason: std::fmt::Arguments<'_>) {
+        // Read and write can both fail as a connection dies. Its first
+        // server-side diagnosis has its own slot, even on a noisy shared IP.
+        let first_failure = match end {
+            LogEnd::Failure => !self.failure_reported.swap(true, Ordering::Relaxed),
+            LogEnd::Peer => false,
+        };
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "log coordinator exits during listener shutdown"
+        )]
+        let _ = self.tx.send(LogEvent {
+            id: self.id,
+            source: self.source,
+            end,
+            first_failure,
+            reason: reason.to_string(),
         });
     }
-    assert_eq!(noise, usize::from(PEER_LOG_LINES));
-
-    // The player shares an IP with the peer churning through connections.
-    let honest = SocketLog::new(PlayerId(17), source, Arc::clone(&budget));
-    let mut lines = Vec::new();
-    honest.emit_end(
-        LogEnd::Failure,
-        format_args!("closed after going idle"),
-        |line| lines.push(line.to_string()),
-    );
-    honest.emit_end(LogEnd::Failure, format_args!("write also failed"), |line| {
-        lines.push(line.to_string())
-    });
-    assert_eq!(
-        lines,
-        ["dotaoss_server: game WebSocket connection 17 closed after going idle"]
-    );
-
-    let elsewhere = SocketLog::new(
-        PlayerId(18),
-        Some(IpAddr::from([127, 0, 0, 2])),
-        Arc::clone(&budget),
-    );
-    elsewhere.emit_end(LogEnd::Peer, format_args!("closed by its peer"), |line| {
-        lines.push(line.to_string())
-    });
-    assert_eq!(
-        lines.last().unwrap(),
-        "dotaoss_server: game WebSocket connection 18 closed by its peer"
-    );
-
-    let mut summary = None;
-    report_suppressed(&budget, |line| summary = Some(line.to_string()));
-    let suppressed = 16 - PEER_LOG_LINES + 1;
-    assert_eq!(
-        summary.unwrap(),
-        format!("dotaoss_server: suppressed {suppressed} game WebSocket transport log lines")
-    );
 }
 
-#[test]
-fn websocket_log_window_reports_suppression_and_bounds_source_tracking() {
-    let budget = Arc::new(Mutex::new(LogWindow::default()));
-    for index in 0..MAX_LOG_SOURCES {
-        let mut window = budget.lock().unwrap();
-        assert!(window.admit_peer_end(Some(IpAddr::from([
-            127,
-            0,
-            0,
-            u8::try_from(index).unwrap()
-        ]))));
-    }
-    let extra = SocketLog::new(
-        PlayerId(100),
-        Some(IpAddr::from([127, 0, 0, 255])),
-        Arc::clone(&budget),
-    );
-    extra.emit_end(LogEnd::Peer, format_args!("closed by its peer"), |_| {
-        panic!("source table is full")
-    });
-    assert_eq!(budget.lock().unwrap().from_peer.len(), MAX_LOG_SOURCES);
-
-    let mut summaries = Vec::new();
-    report_suppressed(&budget, |line| summaries.push(line.to_string()));
-    report_suppressed(&budget, |line| summaries.push(line.to_string()));
-    assert_eq!(
-        summaries,
-        ["dotaoss_server: suppressed 1 game WebSocket transport log lines"]
-    );
-
-    let mut allowed = false;
-    extra.emit_end(LogEnd::Peer, format_args!("closed by its peer"), |_| {
-        allowed = true
-    });
-    assert!(allowed, "the new window admits the source");
-}
-
-/// What a connection's reader thread is handed: a frame, or why no more come.
-type Inbound = Result<Vec<u8>, ReadEnd>;
-
-/// Reads messages until the peer is gone, breaks the protocol or stays
-/// silent past the idle timeout, passing frames on to the reader thread.
-async fn read_side<S>(
+/// Reads messages directly into [`Receiver`] until the peer is gone, breaks the protocol, or
+/// stays silent past `idle_timeout`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "async task owns all per-connection halves directly without a wrapper mutex"
+)]
+async fn ws_read_task<S>(
     mut stream: SplitStream<WebSocketStream<S>>,
-    inbound: mpsc::Sender<Inbound>,
-    outbound: mpsc::Sender<Outbound>,
+    events: std_mpsc::Sender<NetEvent>,
+    mut receiver: Receiver,
+    expected_build_id: [u8; 32],
     idle_timeout: Option<Duration>,
+    mut abort_rx: watch::Receiver<bool>,
+    mut shut_read: watch::Receiver<bool>,
     log: Arc<SocketLog>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -746,54 +680,85 @@ async fn read_side<S>(
         WallClock::now(),
     );
     let mut preamble_seen = false;
-    loop {
-        let read = match within(idle_timeout, stream.next()).await {
-            None => {
+    let mut listening = true;
+
+    let end = loop {
+        if *abort_rx.borrow() || *shut_read.borrow() {
+            break ReadEnd::Gone;
+        }
+        let has_timeout = idle_timeout.is_some();
+        let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+        tokio::pin!(timeout);
+        let next = tokio::select! {
+            biased;
+            _ = wait_true(&mut shut_read) => break ReadEnd::Gone,
+            _ = wait_true(&mut abort_rx) => break ReadEnd::Gone,
+            next = stream.next() => next,
+            _ = &mut timeout, if has_timeout => {
                 log.ended(
                     LogEnd::Failure,
                     format_args!("closed after {idle_timeout:?} without inbound traffic"),
                 );
-                announce_idle(&outbound).await;
-                Err(ReadEnd::Gone)
+                announce_idle(&receiver.outbox).await;
+                break ReadEnd::Gone;
             }
-            Some(next) => match frame_of(next, &log, !preamble_seen) {
-                Ok(None) => {
-                    if control_allowance.take(WallClock::now()) {
-                        continue;
-                    }
-                    Err(ReadEnd::Breach(Breach::Flood))
-                }
-                Ok(Some(frame)) => {
-                    preamble_seen = true;
-                    Ok(frame)
-                }
-                Err(end) => Err(end),
-            },
         };
-        let last = read.is_err();
-        if inbound.send(read).await.is_err() || last {
-            return;
+        let frame = match frame_of(next, &log, !preamble_seen) {
+            Ok(None) => {
+                if control_allowance.take(WallClock::now()) {
+                    continue;
+                }
+                break ReadEnd::Breach(Breach::Flood);
+            }
+            Ok(Some(frame)) => frame,
+            Err(end) => break end,
+        };
+        if !preamble_seen {
+            let Ok(raw) = <[u8; PREAMBLE_LEN]>::try_from(frame.as_slice()) else {
+                break ReadEnd::Breach(Breach::Unframed);
+            };
+            match check_preamble(&raw, WIRE_PREAMBLE_MAGIC, expected_build_id) {
+                Ok(()) => {
+                    preamble_seen = true;
+                    continue;
+                }
+                Err(PreambleError::BuildMismatch { theirs, .. }) => {
+                    break ReadEnd::Breach(Breach::BuildMismatch { theirs });
+                }
+                Err(PreambleError::BadMagic(_)) => {
+                    break ReadEnd::Breach(Breach::Unframed);
+                }
+            }
         }
-    }
+        if !listening || receiver.budget.is_closed() {
+            continue;
+        }
+        match receiver
+            .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
+            .await
+        {
+            Ok(active) => listening = active,
+            Err(end) => break end,
+        }
+    };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "server event loop may already have exited and dropped its receiver"
+    )]
+    let _ = events.send(receiver.end(end));
 }
 
-/// Tells the writer that the peer went idle and waits until the reason is sent, so the
-/// disconnect that follows cannot discard it. Only a writer that takes the message at once is
-/// waited for: one stuck on a line that takes nothing (a half-open connection) could not deliver
-/// the reason anyway, and waiting would hold the seat past the idle timeout the peer's own
-/// redial is timed against.
-async fn announce_idle(outbound: &mpsc::Sender<Outbound>) {
+/// Tells the writer that the peer went idle and waits briefly until the close reason is flushed,
+/// so the disconnect that follows cannot discard it.
+async fn announce_idle(outbox: &Outbox) {
     let (sent, received) = oneshot::channel();
-    if matches!(
-        within(Some(IDLE_HANDOFF), outbound.send(Outbound::Idle(sent))).await,
-        Some(Ok(()))
-    ) {
+    if outbox.notify_ws_idle(sent) {
         let _ = within(Some(CLOSE_GRACE), received).await;
     }
 }
 
-/// What one read brings the reader thread: a frame, nothing (a control
-/// message, answered by the WebSocket layer), or the end.
+/// What one WebSocket read brings: a frame, nothing (a control message answered by tungstenite),
+/// or the end.
 fn frame_of(
     next: Option<Result<Message, WsError>>,
     log: &SocketLog,
@@ -815,7 +780,7 @@ fn frame_of(
     };
     match message {
         Message::Binary(bytes) if expect_preamble => {
-            if bytes.len() == dotaoss_proto::PREAMBLE_LEN {
+            if bytes.len() == PREAMBLE_LEN {
                 Ok(Some(Vec::from(bytes)))
             } else {
                 Err(ReadEnd::Breach(Breach::Unframed))
@@ -837,107 +802,173 @@ fn frame_of(
     }
 }
 
-/// A binary message as a frame, when its length prefix announces exactly
-/// the rest of it.
+/// A binary message as a frame, when its length prefix announces exactly the rest of it.
 fn whole_frame(bytes: Bytes) -> Option<Vec<u8>> {
     crate::frame::payload::<MAX_CLIENT_PAYLOAD_LEN>(&bytes).ok()?;
     Some(Vec::from(bytes))
 }
 
-/// What a connection's writer thread hands on.
-enum Outbound {
-    Frame(Bytes),
-    /// Close the WebSocket once what came before is sent.
-    HangUp,
-    /// The reader timed out. Acknowledge after flushing the reason so its
-    /// disconnect event cannot race ahead and abort the writer.
-    Idle(oneshot::Sender<()>),
-}
-
-/// Sends what the writer thread hands on, one frame per message. A frame the
-/// peer takes no whole of within the idle timeout breaks the connection:
-/// the socket's reading side is shut, so the reader reports the peer gone.
-/// `done` is dropped once the task ends.
-async fn write_side<S>(
+/// Drives outbound framing, deflate, pings, WebSocket control heartbeats, idle close (`4001`),
+/// graceful close flushing, and linger directly from [`OutboxReader`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "async task owns all per-connection halves directly without a wrapper mutex"
+)]
+async fn ws_write_task<S>(
     mut sink: SplitSink<WebSocketStream<S>, Message>,
-    mut queued: mpsc::Receiver<Outbound>,
+    mut outbox: OutboxReader,
+    build_id: [u8; 32],
     idle_timeout: Option<Duration>,
     socket: StdTcpStream,
-    done: std_mpsc::Sender<()>,
+    mut abort_rx: watch::Receiver<bool>,
+    shut_read_tx: watch::Sender<bool>,
     log: Arc<SocketLog>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let mut rx_open = true;
+    let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+    if !send_ws_guarded(
+        &mut sink,
+        Message::Binary(Bytes::copy_from_slice(&preamble)),
+        idle_timeout,
+        &mut outbox,
+        &mut abort_rx,
+        &mut rx_open,
+        &log,
+    )
+    .await
+    {
+        finish_ws_write_abort(&socket, &outbox, &abort_rx, &shut_read_tx);
+        return;
+    }
+
     let mut heartbeat = idle_timeout.map(|timeout| {
         let period = (timeout / 3).max(Duration::from_millis(10));
-        let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        heartbeat
+        let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        interval
     });
+    let mut writer = Writer::new(WallClock::now());
+
     loop {
-        // Chromium answers control pings in its network service even while
-        // the page is busy; they test the transport, independently of the UI.
-        let next = match select(
-            std::pin::pin!(heartbeat_tick(&mut heartbeat)),
-            std::pin::pin!(queued.recv()),
-        )
-        .await
-        {
-            Either::Right((next, _)) => next,
-            Either::Left(((), _)) => {
-                if send(&mut sink, Message::Ping(Bytes::new()), idle_timeout, &log).await {
-                    continue;
-                }
-                if let Err(err) = socket.shutdown(Shutdown::Read)
-                    && !matches!(
-                        err.kind(),
-                        io::ErrorKind::NotConnected
-                            | io::ErrorKind::BrokenPipe
-                            | io::ErrorKind::ConnectionReset
+        outbox.drain();
+        if let Some(sent) = outbox.take_ws_idle() {
+            let close = Message::Close(Some(CloseFrame {
+                code: CloseCode::from(dotaoss_proto::WEBSOCKET_IDLE_CLOSE),
+                reason: "game transport idle".into(),
+            }));
+            let _ = within(Some(CLOSE_GRACE), sink.send(close)).await;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "idle close caller may have stopped waiting for confirmation"
+            )]
+            let _ = sent.send(());
+            break;
+        }
+        if *abort_rx.borrow() {
+            outbox.set_aborted();
+            break;
+        }
+        match writer.poll(&mut outbox, WallClock::now()) {
+            Write::Bytes(bytes) => {
+                let mut rest = bytes.as_slice();
+                let mut ok = true;
+                while !rest.is_empty() {
+                    let Ok(len) = frame_len(rest) else {
+                        outbox.set_aborted();
+                        ok = false;
+                        break;
+                    };
+                    let (frame, tail) = rest.split_at(len);
+                    if !send_ws_guarded(
+                        &mut sink,
+                        Message::Binary(Bytes::copy_from_slice(frame)),
+                        idle_timeout,
+                        &mut outbox,
+                        &mut abort_rx,
+                        &mut rx_open,
+                        &log,
                     )
-                {
-                    tracing::warn!(error = %err, "WebSocket shutdown(Read) failed after ping error");
-                }
-                break;
-            }
-        };
-        match next {
-            Some(Outbound::Frame(frame)) => {
-                if !send(&mut sink, Message::Binary(frame), idle_timeout, &log).await {
-                    if let Err(err) = socket.shutdown(Shutdown::Read)
-                        && !matches!(
-                            err.kind(),
-                            io::ErrorKind::NotConnected
-                                | io::ErrorKind::BrokenPipe
-                                | io::ErrorKind::ConnectionReset
-                        )
+                    .await
                     {
-                        tracing::warn!(error = %err, "WebSocket shutdown(Read) failed after send error");
+                        ok = false;
+                        break;
                     }
+                    rest = tail;
+                }
+                if !ok {
                     break;
                 }
             }
-            Some(Outbound::Idle(sent)) => {
-                let close = Message::Close(Some(CloseFrame {
-                    code: CloseCode::from(dotaoss_proto::WEBSOCKET_IDLE_CLOSE),
-                    reason: "game transport idle".into(),
-                }));
-                let _ = within(Some(CLOSE_GRACE), sink.send(close)).await;
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "idle close caller may have stopped waiting for confirmation"
-                )]
-                let _ = sent.send(());
-                break;
+            Write::Wait => {
+                let left = writer.ping_due.saturating_duration_since(WallClock::now());
+                let send_heartbeat = tokio::select! {
+                    biased;
+                    _ = wait_true(&mut abort_rx) => {
+                        outbox.set_aborted();
+                        break;
+                    }
+                    cmd = outbox.recv_cmd(), if rx_open => {
+                        match cmd {
+                            Some(cmd) => outbox.apply(cmd),
+                            None => rx_open = false,
+                        }
+                        false
+                    }
+                    _ = heartbeat_tick(&mut heartbeat) => true,
+                    _ = tokio::time::sleep(left) => false,
+                };
+                if send_heartbeat
+                    && !send_ws_guarded(
+                        &mut sink,
+                        Message::Ping(Bytes::new()),
+                        idle_timeout,
+                        &mut outbox,
+                        &mut abort_rx,
+                        &mut rx_open,
+                        &log,
+                    )
+                    .await
+                {
+                    break;
+                }
             }
-            Some(Outbound::HangUp) => {
+            Write::HangUp(parting) => {
                 let _ = within(idle_timeout.or(Some(CLOSE_GRACE)), sink.close()).await;
+                outbox.mark_sent();
+                if parting == Parting::MatchOver {
+                    return;
+                }
+                outbox.linger_async(&mut abort_rx).await;
                 break;
             }
-            None => break,
+            Write::Abort => break,
         }
     }
-    drop(done);
+    finish_ws_write_abort(&socket, &outbox, &abort_rx, &shut_read_tx);
+}
+
+fn finish_ws_write_abort(
+    socket: &StdTcpStream,
+    outbox: &OutboxReader,
+    abort_rx: &watch::Receiver<bool>,
+    shut_read_tx: &watch::Sender<bool>,
+) {
+    if (outbox.is_aborted() || *abort_rx.borrow())
+        && let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
+        && !matches!(
+            err.kind(),
+            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
+        )
+    {
+        tracing::warn!(error = %err, "WebSocket set_linger(0) failed during abort");
+    }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "reader task may already have exited"
+    )]
+    let _ = shut_read_tx.send(true);
 }
 
 async fn heartbeat_tick(heartbeat: &mut Option<tokio::time::Interval>) {
@@ -948,27 +979,63 @@ async fn heartbeat_tick(heartbeat: &mut Option<tokio::time::Interval>) {
     }
 }
 
-async fn send<S>(
+async fn send_ws_guarded<S>(
     sink: &mut SplitSink<WebSocketStream<S>, Message>,
     message: Message,
     deadline: Option<Duration>,
+    outbox: &mut OutboxReader,
+    abort_rx: &mut watch::Receiver<bool>,
+    rx_open: &mut bool,
     log: &SocketLog,
 ) -> bool
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    match within(deadline, sink.send(message)).await {
-        Some(Ok(())) => true,
-        Some(Err(error)) => {
-            log.ended(LogEnd::Failure, format_args!("write failed: {error}"));
-            false
-        }
-        None => {
-            log.ended(
-                LogEnd::Failure,
-                format_args!("write timed out after {deadline:?}"),
-            );
-            false
+    if *abort_rx.borrow() || outbox.is_aborted() {
+        outbox.set_aborted();
+        return false;
+    }
+    let has_deadline = deadline.is_some();
+    let timeout = tokio::time::sleep(deadline.unwrap_or(Duration::ZERO));
+    tokio::pin!(timeout);
+    let send_fut = sink.send(message);
+    tokio::pin!(send_fut);
+    loop {
+        tokio::select! {
+            biased;
+            _ = wait_true(abort_rx) => {
+                outbox.set_aborted();
+                return false;
+            }
+            cmd = outbox.recv_cmd(), if *rx_open => {
+                match cmd {
+                    Some(cmd) => {
+                        outbox.apply(cmd);
+                        if outbox.is_aborted() {
+                            return false;
+                        }
+                    }
+                    None => *rx_open = false,
+                }
+            }
+            res = &mut send_fut => {
+                match res {
+                    Ok(()) => return true,
+                    Err(error) => {
+                        log.ended(LogEnd::Failure, format_args!("write failed: {error}"));
+                        outbox.set_aborted();
+                        return false;
+                    }
+                }
+            }
+            _ = &mut timeout, if has_deadline => {
+                log.ended(
+                    LogEnd::Failure,
+                    format_args!("write timed out after {deadline:?}"),
+                );
+                outbox.set_aborted();
+                return false;
+            }
         }
     }
 }
@@ -981,77 +1048,7 @@ async fn within<F: Future>(limit: Option<Duration>, future: F) -> Option<F::Outp
     }
 }
 
-/// The reader thread's end of a WebSocket connection.
-struct WsSource(mpsc::Receiver<Inbound>);
-
-impl FrameSource for WsSource {
-    fn read_preamble(&mut self) -> Result<[u8; dotaoss_proto::PREAMBLE_LEN], ReadEnd> {
-        let bytes = self.0.blocking_recv().unwrap_or(Err(ReadEnd::Gone))?;
-        bytes
-            .try_into()
-            .map_err(|_| ReadEnd::Breach(Breach::Unframed))
-    }
-
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
-        self.0.blocking_recv().unwrap_or(Err(ReadEnd::Gone))
-    }
-}
-
-/// The writer thread's end of a WebSocket connection.
-struct WsSink {
-    outbound: mpsc::Sender<Outbound>,
-    /// Disconnected once the runtime's side has ended.
-    finished: std_mpsc::Receiver<()>,
-    socket: StdTcpStream,
-}
-
-impl FrameSink for WsSink {
-    fn send_preamble(&mut self, preamble: [u8; dotaoss_proto::PREAMBLE_LEN]) -> io::Result<()> {
-        self.outbound
-            .blocking_send(Outbound::Frame(Bytes::copy_from_slice(&preamble)))
-            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
-    }
-
-    fn send_frames(&mut self, frames: Vec<u8>) -> io::Result<()> {
-        let mut rest = frames.as_slice();
-        while !rest.is_empty() {
-            let (frame, tail) = rest.split_at(frame_len(rest)?);
-            self.outbound
-                .blocking_send(Outbound::Frame(Bytes::copy_from_slice(frame)))
-                .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
-            rest = tail;
-        }
-        Ok(())
-    }
-
-    /// Waits until the close is sent, as a TCP hang-up returns once its bytes
-    /// are with the kernel.
-    fn hang_up(&mut self) {
-        if self.outbound.blocking_send(Outbound::HangUp).is_ok() {
-            let ended = self.finished.recv();
-            debug_assert!(
-                ended.is_err(),
-                "writer drops done sender without sending values"
-            );
-        }
-    }
-
-    fn shut_read(&mut self) {
-        if let Err(err) = self.socket.shutdown(Shutdown::Read)
-            && !matches!(
-                err.kind(),
-                io::ErrorKind::NotConnected
-                    | io::ErrorKind::BrokenPipe
-                    | io::ErrorKind::ConnectionReset
-            )
-        {
-            tracing::warn!(error = %err, "WebSocket shut_read failed");
-        }
-    }
-}
-
-/// The length of the frame at the front of `frames`, which the server
-/// encoded whole.
+/// The length of the frame at the front of `frames`, which the server encoded whole.
 fn frame_len(frames: &[u8]) -> io::Result<usize> {
     let Some(prefix) = frames.first_chunk::<LEN_PREFIX>() else {
         return Err(io::Error::new(
@@ -1070,124 +1067,257 @@ fn frame_len(frames: &[u8]) -> io::Result<usize> {
 }
 
 #[cfg(test)]
-#[test]
-fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
-    use tokio_tungstenite::tungstenite::client;
+mod tests {
+    use super::*;
+    use crate::server::{
+        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
+        Linger, LiveConnections, Terms,
+    };
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-    let address = listener.local_addr().expect("address");
-    let peer = thread::spawn(move || {
-        let socket = StdTcpStream::connect(address).expect("socket");
-        client(format!("ws://{address}"), socket)
-            .expect("upgrade")
-            .0
-    });
-    let (socket, _) = listener.accept().expect("connected");
-    socket.set_nonblocking(true).expect("asynchronous socket");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .expect("runtime");
-    let (mut source, sink, socket) = runtime.block_on(async {
-        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        WsStream {
-            ws,
-            socket,
-            runtime: Handle::current(),
-            logs: Arc::new(Mutex::new(LogWindow::default())),
+    #[test]
+    fn noisy_websocket_closes_do_not_hide_another_connections_idle_reason() {
+        let mut window = LogWindow::default();
+        let source = Some(IpAddr::from([127, 0, 0, 1]));
+        let mut noise = 0;
+        for id in 1..=16 {
+            window.emit_end(
+                PlayerId(id),
+                source,
+                LogEnd::Peer,
+                false,
+                format_args!("closed by its peer"),
+                |_| noise += 1,
+            );
         }
-        .spawn_tasks(PlayerId(1), None)
-        .expect("transport tasks")
-    });
-    let peer = peer.join().expect("upgraded peer");
-    // These are the two actions of Connection::abort and its outbox: shut
-    // the read side and drop the writer's sender, leaving the peer open.
-    socket.shutdown(Shutdown::Read).expect("abort socket");
-    let WsSink {
-        finished, outbound, ..
-    } = sink;
-    drop(outbound);
-    thread::scope(|scope| {
-        let (finish, done) = oneshot::channel();
-        let waiter = scope.spawn(move || {
-            finish
-                .send(finished.recv_timeout(Duration::from_secs(5)))
-                .expect("receiver still waiting for writer finish");
-        });
-        assert_eq!(
-            runtime.block_on(done).expect("writer result"),
-            Err(std_mpsc::RecvTimeoutError::Disconnected)
+        assert_eq!(noise, usize::from(PEER_LOG_LINES));
+
+        // The player shares an IP with the peer churning through connections.
+        let mut lines = Vec::new();
+        window.emit_end(
+            PlayerId(17),
+            source,
+            LogEnd::Failure,
+            true,
+            format_args!("closed after going idle"),
+            |line| lines.push(line.to_string()),
         );
-        waiter.join().expect("observer finished");
-    });
-    assert!(matches!(source.next_frame(), Err(ReadEnd::Gone)));
-    drop(peer);
-}
+        window.emit_end(
+            PlayerId(17),
+            source,
+            LogEnd::Failure,
+            false,
+            format_args!("write also failed"),
+            |line| lines.push(line.to_string()),
+        );
+        assert_eq!(
+            lines,
+            ["dotaoss_server: game WebSocket connection 17 closed after going idle"]
+        );
 
-#[cfg(test)]
-#[test]
-fn excessive_websocket_ping_flood_trips_flood_breach() {
-    use tokio_tungstenite::tungstenite::client;
+        window.emit_end(
+            PlayerId(18),
+            Some(IpAddr::from([127, 0, 0, 2])),
+            LogEnd::Peer,
+            false,
+            format_args!("closed by its peer"),
+            |line| lines.push(line.to_string()),
+        );
+        assert_eq!(
+            lines.last().unwrap(),
+            "dotaoss_server: game WebSocket connection 18 closed by its peer"
+        );
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-    let address = listener.local_addr().expect("address");
-    let (done_tx, done_rx) = std_mpsc::channel();
-    let peer = thread::spawn(move || {
-        let socket = StdTcpStream::connect(address).expect("socket");
-        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
-        for _ in 0..512 {
-            if ws.send(Message::Ping(Bytes::new())).is_err() {
-                break;
-            }
+        let mut summary = None;
+        window.report_suppressed(|line| summary = Some(line.to_string()));
+        let suppressed = 16 - PEER_LOG_LINES + 1;
+        assert_eq!(
+            summary.unwrap(),
+            format!("dotaoss_server: suppressed {suppressed} game WebSocket transport log lines")
+        );
+    }
+
+    #[test]
+    fn websocket_log_window_reports_suppression_and_bounds_source_tracking() {
+        let mut window = LogWindow::default();
+        for index in 0..MAX_LOG_SOURCES {
+            assert!(window.admit_peer_end(Some(IpAddr::from([
+                127,
+                0,
+                0,
+                u8::try_from(index).unwrap()
+            ]))));
         }
-        // Keep the socket open until the server reports the Flood breach so automatic Pong
-        // writes do not fail with BrokenPipe before the ping burst is read.
-        done_rx.recv().expect("test signals peer teardown");
-        drop(ws);
-    });
-    let (socket, _) = listener.accept().expect("connected");
-    socket.set_nonblocking(true).expect("asynchronous socket");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .expect("runtime");
-    let (mut source, _sink, _socket) = runtime.block_on(async {
-        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        WsStream {
-            ws,
-            socket,
-            runtime: Handle::current(),
-            logs: Arc::new(Mutex::new(LogWindow::default())),
-        }
-        .spawn_tasks(PlayerId(1), None)
-        .expect("transport tasks")
-    });
-    let result = thread::scope(|scope| {
-        let (tx, rx) = oneshot::channel();
-        let reader = scope.spawn(move || {
-            tx.send(source.next_frame())
-                .expect("test receiver awaits reader outcome");
+        window.emit_end(
+            PlayerId(100),
+            Some(IpAddr::from([127, 0, 0, 255])),
+            LogEnd::Peer,
+            false,
+            format_args!("closed by its peer"),
+            |_| panic!("source table is full"),
+        );
+        assert_eq!(window.from_peer.len(), MAX_LOG_SOURCES);
+
+        let mut summaries = Vec::new();
+        window.report_suppressed(|line| summaries.push(line.to_string()));
+        window.report_suppressed(|line| summaries.push(line.to_string()));
+        assert_eq!(
+            summaries,
+            ["dotaoss_server: suppressed 1 game WebSocket transport log lines"]
+        );
+
+        let mut allowed = false;
+        window.emit_end(
+            PlayerId(100),
+            Some(IpAddr::from([127, 0, 0, 255])),
+            LogEnd::Peer,
+            false,
+            format_args!("closed by its peer"),
+            |_| allowed = true,
+        );
+        assert!(allowed, "the new window admits the source");
+    }
+
+    #[test]
+    fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
+        use tokio_tungstenite::tungstenite::client;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let peer = std::thread::spawn(move || {
+            let socket = StdTcpStream::connect(address).expect("socket");
+            client(format!("ws://{address}"), socket)
+                .expect("upgrade")
+                .0
         });
-        let outcome = runtime.block_on(rx).expect("reader outcome");
-        reader.join().expect("reader finished");
-        outcome
-    });
-    done_tx.send(()).expect("peer thread still waiting");
-    peer.join().expect("peer finished");
-    assert_eq!(result, Err(ReadEnd::Breach(Breach::Flood)));
+        let (socket, _) = listener.accept().expect("connected");
+        socket.set_nonblocking(true).expect("asynchronous socket");
+        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let (handle, _) = deadlines.runtime_handle().expect("handle");
+        let (log_tx, _log_rx) = mpsc::unbounded_channel();
+        let (stream_tx, stream_rx) = std_mpsc::channel();
+        handle.spawn(async move {
+            let tcp =
+                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+            stream_tx
+                .send(Box::new(WsStream {
+                    ws,
+                    socket,
+                    logs: log_tx,
+                }) as Box<dyn FrameStream>)
+                .expect("send ws stream");
+        });
+        let ws_stream = stream_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("upgraded ws stream");
+        let peer = peer.join().expect("upgraded peer");
+        let (tx, rx) = std_mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: None,
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
+        };
+        let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        conn.abort();
+        let event = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("disconnect event");
+        assert!(matches!(event, NetEvent::Disconnected(PlayerId(1))));
+        while live.count() > 0 {
+            std::thread::yield_now();
+        }
+        drop(peer);
+    }
+
+    #[test]
+    fn excessive_websocket_ping_flood_trips_flood_breach() {
+        use tokio_tungstenite::tungstenite::client;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let (done_tx, done_rx) = std_mpsc::channel();
+        let peer = std::thread::spawn(move || {
+            let socket = StdTcpStream::connect(address).expect("socket");
+            let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+            for _ in 0..512 {
+                if ws.send(Message::Ping(Bytes::new())).is_err() {
+                    break;
+                }
+            }
+            // Keep the socket open until the server reports the Flood breach so automatic Pong
+            // writes do not fail with BrokenPipe before the ping burst is read.
+            done_rx.recv().expect("test signals peer teardown");
+            drop(ws);
+        });
+        let (socket, _) = listener.accept().expect("connected");
+        socket.set_nonblocking(true).expect("asynchronous socket");
+        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let (handle, _) = deadlines.runtime_handle().expect("handle");
+        let (log_tx, _log_rx) = mpsc::unbounded_channel();
+        let (stream_tx, stream_rx) = std_mpsc::channel();
+        handle.spawn(async move {
+            let tcp =
+                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+            stream_tx
+                .send(Box::new(WsStream {
+                    ws,
+                    socket,
+                    logs: log_tx,
+                }) as Box<dyn FrameStream>)
+                .expect("send ws stream");
+        });
+        let ws_stream = stream_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("upgraded ws stream");
+        let (tx, rx) = std_mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: None,
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
+        };
+        let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        let event = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("breach event");
+        done_tx.send(()).expect("peer thread still waiting");
+        peer.join().expect("peer finished");
+        conn.abort();
+        assert!(matches!(
+            event,
+            NetEvent::Breached(PlayerId(1), Breach::Flood)
+        ));
+    }
 }
 
+/// Keep exact test path `server::ws::ws_hang_up_flushes_match_over_before_returning`
+/// referenced by `tools/test_groups.toml` (`server_transport` release-profile check).
 #[cfg(test)]
 #[test]
 fn ws_hang_up_flushes_match_over_before_returning() {
-    use dotaoss_proto::{
-        MatchStats, ServerMsg, Team, WIRE_PREAMBLE_MAGIC, decode_payload, encode_frame_to_vec,
-        encode_preamble,
+    use crate::server::{
+        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
+        Linger, LiveConnections, Terms,
     };
+    use dotaoss_proto::{MatchStats, ServerMsg, Team, decode_payload};
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x42u8; 32];
@@ -1200,11 +1330,10 @@ fn ws_hang_up_flushes_match_over_before_returning() {
             leaves: Vec::new(),
         },
     };
-    let match_over_frame = encode_frame_to_vec(&match_over).expect("encode MatchOver");
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
     let address = listener.local_addr().expect("address");
-    let peer = thread::spawn(move || {
+    let peer = std::thread::spawn(move || {
         let socket = StdTcpStream::connect(address).expect("socket");
         socket
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -1218,44 +1347,50 @@ fn ws_hang_up_flushes_match_over_before_returning() {
 
     let (socket, _) = listener.accept().expect("connected");
     socket.set_nonblocking(true).expect("asynchronous socket");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .expect("runtime");
-    let (_source, mut sink, _socket) = runtime.block_on(async {
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let (handle, _) = deadlines.runtime_handle().expect("handle");
+    let (log_tx, _log_rx) = mpsc::unbounded_channel();
+    let (stream_tx, stream_rx) = std_mpsc::channel();
+    handle.spawn(async move {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        WsStream {
-            ws,
-            socket,
-            runtime: Handle::current(),
-            logs: Arc::new(Mutex::new(LogWindow::default())),
-        }
-        .spawn_tasks(PlayerId(1), None)
-        .expect("transport tasks")
+        stream_tx
+            .send(Box::new(WsStream {
+                ws,
+                socket,
+                logs: log_tx,
+            }) as Box<dyn FrameStream>)
+            .expect("send ws stream");
     });
+    let ws_stream = stream_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("upgraded ws stream");
 
-    thread::scope(|scope| {
-        let (done_tx, done_rx) = oneshot::channel();
-        let writer = scope.spawn(move || {
-            sink.send_preamble(expected_preamble)
-                .expect("queue preamble");
-            sink.send_frames(match_over_frame)
-                .expect("queue MatchOver frame");
-            // Must block until the async WS writer flushes MatchOver and Close even when
-            // compiled with `--release` (`debug_assertions = false`).
-            sink.hang_up();
-            done_tx.send(()).expect("signal hang_up returned");
-        });
-        runtime
-            .block_on(done_rx)
-            .expect("hang_up completes cleanly");
-        writer.join().expect("writer thread finishes");
-    });
-    // Drop the runtime immediately after `hang_up` returns: if `hang_up` did not wait for the
-    // writer task to finish flushing, dropping the runtime would race and lose MatchOver/Close.
-    drop(runtime);
+    let (tx, _rx) = std_mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: None,
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+        .expect("spawn");
+    conn.send(&match_over);
+    // Must block until the async WS writer flushes MatchOver and Close even when
+    // compiled with `--release` (`debug_assertions = false`).
+    conn.close_and_wait();
+    // Drop the runtime immediately after `close_and_wait` returns: if `close_and_wait` did not
+    // wait for the writer task to finish flushing, dropping the runtime would race and lose
+    // MatchOver/Close.
+    drop(conn);
+    drop(deadlines);
 
     let (first, second, third) = peer.join().expect("peer receives frames");
     assert_eq!(

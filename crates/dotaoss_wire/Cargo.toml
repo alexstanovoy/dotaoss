@@ -13,8 +13,16 @@ categories.workspace = true
 [features]
 default = []
 native = ["dep:tracing"]
-server = ["dep:socket2", "dep:tracing"]
-tokio = ["server", "dep:futures-util", "dep:rustls", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite"]
+server = [
+    "tokio",
+    "dep:tracing",
+    "dep:socket2",
+    "dep:futures-util",
+    "dep:rustls",
+    "dep:tokio-rustls",
+    "dep:tokio-tungstenite",
+]
+tokio = ["dep:tokio"]
 test-support = []
 websocket = ["native", "dep:rustls", "rustls/tls12", "dep:tungstenite", "dep:webpki-roots"]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
@@ -30,7 +38,7 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 webpki-roots = { version = "1.0.9", default-features = false, optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"], optional = true }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"], optional = true }
-tokio = { version = "1.53.3", default-features = false, features = ["net", "rt", "sync", "time"], optional = true }
+tokio = { version = "1.53.3", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"], optional = true }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"], optional = true }
 
