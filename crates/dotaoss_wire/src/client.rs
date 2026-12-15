@@ -142,6 +142,11 @@ impl Stream {
         }
     }
 
+    #[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
+    pub(crate) fn has_partial_preamble(&self) -> bool {
+        !self.preamble_ok && self.preamble_len > 0
+    }
+
     pub fn next(&mut self, input: &mut &[u8]) -> io::Result<Option<ServerMsg>> {
         if !self.preamble_ok {
             let need = PREAMBLE_LEN - self.preamble_len;

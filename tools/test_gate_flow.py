@@ -145,6 +145,10 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
             self.traced("cargo clippy"),
         )
         self.assertIn(
+            "cargo clippy -p dotaoss_client --features tokio --all-targets -- -D warnings",
+            self.traced("cargo clippy"),
+        )
+        self.assertIn(
             "cargo test --profile test-fast -p dotaoss_client --no-default-features --lib --quiet",
             self.traced("cargo test"),
         )

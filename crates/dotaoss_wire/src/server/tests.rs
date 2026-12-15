@@ -697,6 +697,153 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
 }
 
 #[test]
+fn async_tokio_client_compresses_and_answers_compressed_pings() {
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (tx, rx) = mpsc::channel();
+    let live = LiveConnections::default();
+    let inbound = InboundBudget::default();
+    let tick = Arc::new(AtomicU32::new(0));
+    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    Listeners::from(tcp)
+        .start_with_deadlines(&tx, deadlines.clone())
+        .expect("listeners start");
+
+    let client_task = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .expect("client runtime");
+        rt.block_on(async move {
+            let cfg = crate::ClientConfig { build_id };
+            let mut link =
+                crate::AsyncLink::connect(&addr.to_string(), Duration::from_secs(5), cfg)
+                    .await
+                    .expect("async connect");
+            let welcome = link
+                .greet(Greeting {
+                    role: Role::Bot,
+                    name: "async-compress".into(),
+                    key: None,
+                    agent: None,
+                })
+                .await
+                .expect("async greet");
+            assert_eq!(welcome.slot, Some(SlotId(0)));
+            link.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
+                .await
+                .expect("send compress");
+            // Server sends a compressed Ping followed by a compressed Echo; AsyncLink must unpack
+            // ServerMsg::Compressed, auto-answer the Ping with Pong, and deliver Echo { id: 42 }.
+            let msg = link.recv().await.expect("recv unpacked echo");
+            assert_eq!(msg, Some(ServerMsg::Echo { id: 42 }));
+            let eof = link.recv().await.expect("recv clean close");
+            assert_eq!(eof, None);
+        });
+    });
+
+    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
+    else {
+        panic!("expected Connected");
+    };
+    let terms = Terms {
+        events: &tx,
+        inbound: &inbound,
+        idle_timeout: Some(Duration::from_secs(5)),
+        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+        world_tick: &tick,
+        live: &live,
+        linger: &Linger::SERVED,
+        build_id,
+    };
+    let conn =
+        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
+    else {
+        panic!("expected Hello");
+    };
+    conn.seat();
+    conn.send(&ServerMsg::Welcome {
+        player_id: PlayerId(1),
+        slot: Some(SlotId(0)),
+        tick_rate: 30,
+        mode: TickMode::Realtime,
+        rejoin: SeatKey([0x77; 32]),
+    });
+    let NetEvent::Msg(PlayerId(1), compress_msg) = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("compress request")
+    else {
+        panic!("expected Compress message");
+    };
+    assert_eq!(
+        compress_msg.into_message(),
+        ClientMsg::Compress(dotaoss_proto::Codec::Deflate)
+    );
+    conn.compress();
+    conn.send(&ServerMsg::Ping);
+    conn.send(&ServerMsg::Echo { id: 42 });
+    conn.close_and_wait();
+    client_task.join().expect("async client finished");
+    drop(conn);
+    drop(deadlines);
+}
+
+#[test]
+fn async_tokio_client_greet_times_out_under_ping_only_server() {
+    use std::io::Write;
+
+    let build_id = crate::test_config().build_id;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = tcp.local_addr().expect("addr");
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+
+    let server = std::thread::spawn(move || {
+        let (mut sock, _) = tcp.accept().expect("accept");
+        sock.write_all(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+            build_id,
+        ))
+        .expect("preamble");
+        let ping = dotaoss_proto::encode_frame_to_vec(&ServerMsg::Ping).expect("ping");
+        while done_rx.try_recv().is_err() {
+            if sock.write_all(&ping).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .expect("client runtime");
+    let res = rt.block_on(async move {
+        let cfg = crate::ClientConfig { build_id };
+        let mut link =
+            crate::AsyncLink::connect(&addr.to_string(), Duration::from_millis(120), cfg)
+                .await
+                .expect("connect");
+        link.greet(Greeting {
+            role: Role::Bot,
+            name: "ping-only".into(),
+            key: None,
+            agent: None,
+        })
+        .await
+    });
+    let _done = done_tx.send(());
+    server.join().expect("server thread");
+    assert!(
+        matches!(res, Err(crate::HandshakeError::Io(ref err)) if err.kind() == std::io::ErrorKind::TimedOut),
+        "greet must time out under a ping-only server, got {res:?}"
+    );
+}
+
+#[test]
 fn tcp_abort_sends_connection_reset_not_eof() {
     use std::io::{ErrorKind, Read, Write};
     use std::net::TcpStream;
