@@ -4,6 +4,30 @@ use dotaoss_proto::{Attribute, Fixed, ItemId, SlotId, TickRate, Ticks, UnitKind}
 
 use crate::{HeldItem, ITEMS, ItemDef, item_def, kind_def, rules};
 
+/// Gold a hero death takes from unreliable gold: `net_worth / DEATH_GOLD_LOSS_SHARE`,
+/// capped at the seat's unreliable gold.
+#[must_use]
+#[inline]
+pub const fn death_gold_loss(net_worth: i32, unreliable_gold: i32) -> i32 {
+    let share = net_worth / rules::DEATH_GOLD_LOSS_SHARE;
+    if share < unreliable_gold {
+        share
+    } else {
+        unreliable_gold
+    }
+}
+
+/// Derived Dota Death Cost tooltip value for a player scoreboard row (`None` when hidden on
+/// the opposing side).
+#[must_use]
+#[inline]
+pub fn player_death_cost(player: &dotaoss_proto::PlayerView) -> Option<i32> {
+    Some(death_gold_loss(
+        player.current_net_worth?,
+        player.unreliable_gold()?,
+    ))
+}
+
 /// Whether one of a side's own units is worn down far enough for that side
 /// to put it out: below its kind's
 /// [`deny_below_pct`](crate::KindDef::deny_below_pct) of what it can hold.

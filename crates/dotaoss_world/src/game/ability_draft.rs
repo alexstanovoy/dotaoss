@@ -1187,10 +1187,11 @@ fn expanded_slots(hero: Option<HeroId>, abilities: &[AbilityId]) -> Vec<AbilityS
     slots
 }
 
-/// Runs a deterministic 5-round snake draft over `cfg.rng()`, replaces `cfg.picks` with the
-/// drafted hero bodies from the shared pool, and returns the per-seat [`DraftedKit`]s.
+/// Runs a deterministic 5-round snake draft over the isolated draft RNG stream (`cfg.draft_rng()`),
+/// replaces `cfg.picks` with the drafted hero bodies from the shared pool, and returns the
+/// per-seat [`DraftedKit`]s.
 pub fn apply_auto_ability_draft(cfg: &mut MatchConfig) -> Result<Vec<DraftedKit>, String> {
-    let mut draft_rng = cfg.rng();
+    let mut draft_rng = cfg.draft_rng();
     let draft_seats: Vec<(SlotId, Team)> = cfg.picks.iter().map(|p| (p.slot, p.team)).collect();
     let draft_cfg = AbilityDraftConfig {
         seat_count: draft_seats.len() as u8,

@@ -625,6 +625,13 @@ pub fn ability_def(id: AbilityId) -> Option<&'static AbilityDef> {
     ABILITIES.get(usize::from(id.0)).filter(|def| !def.retired)
 }
 
+/// Functional courier role of `id`, or `None` for non-courier abilities.
+#[must_use]
+#[inline]
+pub fn courier_ability_role(id: AbilityId) -> Option<dotaoss_proto::CourierAbilityRole> {
+    ability_def(id).and_then(|def| def.courier_role)
+}
+
 /// What one cast costs at a level.
 ///
 /// Zero for a slot that holds nothing castable.

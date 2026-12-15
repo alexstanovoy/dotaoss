@@ -943,6 +943,35 @@ pub fn item_alternate_action(
     }
 }
 
+/// What an alternate press (double-tap or Alt+key) of a visible unit's ability slot does,
+/// derived purely from the snapshot's rules and upgrades.
+#[must_use]
+pub fn unit_ability_alternate_action(
+    view: &dotaoss_proto::WorldView,
+    unit: &dotaoss_proto::UnitView,
+    ability: &dotaoss_proto::AbilityView,
+) -> Option<AlternateAction> {
+    let def = crate::ability_def(ability.id)?;
+    let ctx = crate::admission::TargetingContext::observed(unit, view);
+    let upgrades = HeroUpgrades {
+        scepter_blessing: ctx.scepter,
+        shard: ctx.shard,
+        scepter_option: ctx.scepter_option,
+        shard_option: ctx.shard_option,
+        ..Default::default()
+    };
+    let eff = ctx.targeting(def, ability.on);
+    ability_alternate_action(&eff, ability.passive, upgrades)
+}
+
+/// What an alternate press (double-tap or self-cast) of a visible item slot does,
+/// derived purely from the item's definition and effective wire aim.
+#[must_use]
+pub fn item_view_alternate_action(item: &dotaoss_proto::ItemView) -> Option<AlternateAction> {
+    let def = crate::item_def(item.id)?;
+    item_alternate_action(def, item.aim)
+}
+
 /// Inputs from which a visible unit's effective public [`ActivityView`] is derived.
 #[derive(Clone, Copy, Debug)]
 pub struct ActivityFacts {

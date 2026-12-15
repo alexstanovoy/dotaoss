@@ -223,6 +223,17 @@ impl MatchConfig {
         MatchRng::new(&self.master_key, self.stream)
     }
 
+    /// Independent RNG stream for interactive and automatic Ability Draft pool/pick generation,
+    /// isolated from gameplay [`Self::rng`].
+    pub(crate) fn draft_rng(&self) -> MatchRng {
+        crate::game::MatchSecrets {
+            master_key: self.master_key,
+            stream: self.stream,
+            match_id: self.match_id,
+        }
+        .draft_rng()
+    }
+
     /// The starting gold a seat lost to a late pick.
     pub fn gold_lost_by(&self, slot: dotaoss_proto::SlotId) -> i32 {
         self.starting_gold_lost

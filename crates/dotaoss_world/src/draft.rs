@@ -111,6 +111,12 @@ pub struct AllPickTimings {
     pub seats: Vec<DraftSeat>,
     pub allowed_heroes: Option<Vec<HeroId>>,
     pub same_heroes: bool,
+    /// When `Some`, every seat is forced onto this hero as soon as it is held (or immediately in
+    /// non-waiting drafts), matching single-hero `same_heroes` modes.
+    pub forced_hero: Option<HeroId>,
+    /// Preferred hero assigned to unpicked seats on an operator-forced start (e.g. SoloMid).
+    /// Natural late-pick timeouts ignore this and draw uniformly from free allowed heroes.
+    pub default_hero: Option<HeroId>,
     pub select_ticks: u32,
     pub penalty_ticks: u32,
     pub strategy_ticks: u32,
@@ -123,6 +129,8 @@ impl AllPickTimings {
             seats,
             allowed_heroes: None,
             same_heroes: false,
+            forced_hero: None,
+            default_hero: None,
             select_ticks: ALL_PICK_SELECT_TICKS,
             penalty_ticks: ALL_PICK_PENALTY_TICKS,
             strategy_ticks: STRATEGY_TICKS,
@@ -209,6 +217,8 @@ pub enum MatchAction {
 /// Current draft sub-phase exposed via [`crate::Phase::Draft`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DraftPhase {
+    /// Lobby is open and waiting for required seats to connect before the draft clock starts.
+    Waiting,
     AllPick {
         selecting: bool,
         ticks_left: u32,
@@ -315,6 +325,9 @@ struct AllPickState {
     seats: Vec<AllPickSeat>,
     allowed: Vec<HeroId>,
     same_heroes: bool,
+    forced_hero: Option<HeroId>,
+    default_hero: Option<HeroId>,
+    select_ticks: u32,
     penalty_ticks: u32,
     stage: AllPickStage,
 }
@@ -340,6 +353,7 @@ enum ModeState {
 
 #[derive(Clone, Debug)]
 enum Stage {
+    Waiting(ModeState),
     Drafting(ModeState),
     Strategy {
         ticks_left: u32,
@@ -411,6 +425,7 @@ impl ActiveDraft {
     pub(crate) fn new_all_pick(
         timings: &AllPickTimings,
         secrets: &MatchSecrets,
+        waiting: bool,
     ) -> Result<Self, DraftSetupError> {
         let sorted_seats = validate_and_sort_seats(&timings.seats)?;
         let min_heroes = if timings.same_heroes {
@@ -419,16 +434,47 @@ impl ActiveDraft {
             sorted_seats.len()
         };
         let allowed = resolve_hero_pool(timings.allowed_heroes.as_deref(), min_heroes)?;
+        if let Some(forced) = timings.forced_hero {
+            if hero_def(forced).is_none() {
+                return Err(DraftSetupError::UnknownHero(forced));
+            }
+            if !allowed.contains(&forced) {
+                return Err(DraftSetupError::PoolTooSmall {
+                    available: allowed.len(),
+                    required: min_heroes,
+                });
+            }
+        }
         let mut hero_rng = secrets.hero_stream();
         let seats: Vec<AllPickSeat> = sorted_seats
             .iter()
             .copied()
-            .map(|seat| AllPickSeat {
-                seat,
-                hero: None,
-                locked: false,
-                ready: false,
-                late_secs: 0,
+            .map(|seat| {
+                if seat.dummy {
+                    AllPickSeat {
+                        seat,
+                        hero: Some(timings.forced_hero.unwrap_or(crate::lobby::DUMMY_HERO)),
+                        locked: true,
+                        ready: true,
+                        late_secs: 0,
+                    }
+                } else if !waiting && let Some(forced) = timings.forced_hero {
+                    AllPickSeat {
+                        seat,
+                        hero: Some(forced),
+                        locked: true,
+                        ready: true,
+                        late_secs: 0,
+                    }
+                } else {
+                    AllPickSeat {
+                        seat,
+                        hero: None,
+                        locked: false,
+                        ready: false,
+                        late_secs: 0,
+                    }
+                }
             })
             .collect();
         let initial_stage = if timings.select_ticks > 0 {
@@ -445,11 +491,18 @@ impl ActiveDraft {
             seats,
             allowed,
             same_heroes: timings.same_heroes,
+            forced_hero: timings.forced_hero,
+            default_hero: timings.default_hero,
+            select_ticks: timings.select_ticks,
             penalty_ticks: timings.penalty_ticks,
             stage: initial_stage,
         };
-        let stage = if timings.select_ticks == 0 && timings.penalty_ticks == 0 {
-            ap.draw_missing_picks(&mut hero_rng, 0);
+        let stage = if waiting {
+            Stage::Waiting(ModeState::AllPick(ap))
+        } else if ap.all_locked_in() {
+            Self::post_draft_stage(timings.strategy_ticks, &sorted_seats, ap.finish())
+        } else if timings.select_ticks == 0 && timings.penalty_ticks == 0 {
+            ap.draw_missing_picks(&mut hero_rng, 0, None);
             Self::post_draft_stage(timings.strategy_ticks, &sorted_seats, ap.finish())
         } else {
             Stage::Drafting(ModeState::AllPick(ap))
@@ -465,6 +518,7 @@ impl ActiveDraft {
     pub(crate) fn new_captains_mode(
         timings: &CmTimings,
         secrets: &MatchSecrets,
+        waiting: bool,
     ) -> Result<Self, DraftSetupError> {
         let sorted_seats = validate_and_sort_seats(&timings.seats)?;
         let allowed = resolve_hero_pool(
@@ -483,20 +537,23 @@ impl ActiveDraft {
             sorted_seats.iter().map(|s| (s.slot, s.team)),
         )
         .map_err(DraftSetupError::CaptainsMode)?;
+        let mode = ModeState::CaptainsMode(Box::new(CmState { draft, cm_ticks: 0 }));
         Ok(Self {
             seats: sorted_seats,
             strategy_ticks: timings.strategy_ticks,
             hero_rng,
-            stage: Stage::Drafting(ModeState::CaptainsMode(Box::new(CmState {
-                draft,
-                cm_ticks: 0,
-            }))),
+            stage: if waiting {
+                Stage::Waiting(mode)
+            } else {
+                Stage::Drafting(mode)
+            },
         })
     }
 
     pub(crate) fn new_ability_draft(
         timings: &AdTimings,
         secrets: &MatchSecrets,
+        waiting: bool,
     ) -> Result<Self, DraftSetupError> {
         let sorted_seats = validate_and_sort_seats(&timings.seats)?;
         let mut ad_rng = secrets.draft_rng();
@@ -504,14 +561,19 @@ impl ActiveDraft {
             sorted_seats.iter().map(|s| (s.slot, s.team)).collect();
         let session = AbilityDraftSession::new(&mut ad_rng, &seat_pairs, timings.config)
             .map_err(DraftSetupError::AbilityDraft)?;
+        let mode = ModeState::AbilityDraft(Box::new(AdState {
+            session,
+            rng: ad_rng,
+        }));
         Ok(Self {
             seats: sorted_seats,
             strategy_ticks: timings.strategy_ticks,
             hero_rng: secrets.hero_stream(),
-            stage: Stage::Drafting(ModeState::AbilityDraft(Box::new(AdState {
-                session,
-                rng: ad_rng,
-            }))),
+            stage: if waiting {
+                Stage::Waiting(mode)
+            } else {
+                Stage::Drafting(mode)
+            },
         })
     }
 
@@ -519,28 +581,259 @@ impl ActiveDraft {
         &self.seats
     }
 
-    pub(crate) fn draft_phase(&self) -> Option<DraftPhase> {
-        let Stage::Drafting(mode) = &self.stage else {
+    pub(crate) fn is_waiting(&self) -> bool {
+        matches!(self.stage, Stage::Waiting(_))
+    }
+
+    pub(crate) fn is_pending_start(&self) -> bool {
+        matches!(self.stage, Stage::PendingStart(_))
+    }
+
+    pub(crate) fn is_only_bots(&self) -> bool {
+        !self.seats.is_empty() && self.seats.iter().all(|s| s.bot || s.dummy)
+    }
+
+    pub(crate) fn take_pending_start(&mut self) -> Option<DraftComplete> {
+        if !matches!(self.stage, Stage::PendingStart(_)) {
             return None;
+        }
+        let placeholder = Stage::PendingStart(DraftComplete::empty());
+        match core::mem::replace(&mut self.stage, placeholder) {
+            Stage::PendingStart(done) => Some(done),
+            other => {
+                self.stage = other;
+                None
+            }
+        }
+    }
+
+    /// Transitions a waiting lobby into active drafting (or directly into post-draft if all
+    /// seats are already locked & ready, or if both select and penalty clocks are zero).
+    pub(crate) fn begin_draft(&mut self) -> bool {
+        if !matches!(self.stage, Stage::Waiting(_)) {
+            return false;
+        }
+        let placeholder = Stage::PendingStart(DraftComplete::empty());
+        let Stage::Waiting(mode) = core::mem::replace(&mut self.stage, placeholder) else {
+            return false;
         };
         match mode {
-            ModeState::AllPick(ap) => Some(match ap.stage {
-                AllPickStage::Selecting { ticks_left } => DraftPhase::AllPick {
-                    selecting: true,
-                    ticks_left,
-                    late_ticks: 0,
-                },
-                AllPickStage::Late {
-                    elapsed_ticks,
-                    ticks_left,
-                } => DraftPhase::AllPick {
-                    selecting: false,
-                    ticks_left,
-                    late_ticks: elapsed_ticks,
-                },
-            }),
-            ModeState::CaptainsMode(cm) => cm.draft.state().map(DraftPhase::CaptainsMode),
-            ModeState::AbilityDraft(ad) => Some(DraftPhase::AbilityDraft(ad.session.snapshot())),
+            ModeState::AllPick(mut ap) => {
+                if let Some(forced) = ap.forced_hero {
+                    for seat in &mut ap.seats {
+                        if seat.hero.is_none() {
+                            seat.hero = Some(forced);
+                            seat.locked = true;
+                            seat.ready = true;
+                        }
+                    }
+                }
+                if ap.all_locked_in() {
+                    let result = ap.finish();
+                    self.stage =
+                        Self::post_draft_stage(self.strategy_ticks, &self.seats, result);
+                } else if ap.select_ticks == 0 && ap.penalty_ticks == 0 {
+                    ap.draw_missing_picks(&mut self.hero_rng, 0, None);
+                    let result = ap.finish();
+                    self.stage =
+                        Self::post_draft_stage(self.strategy_ticks, &self.seats, result);
+                } else {
+                    self.stage = Stage::Drafting(ModeState::AllPick(ap));
+                }
+            }
+            other => {
+                self.stage = Stage::Drafting(other);
+            }
+        }
+        true
+    }
+
+    /// Assigns a forced hero to `slot` (locked and ready) during All Pick waiting/drafting.
+    pub(crate) fn force_seat_hero(&mut self, slot: SlotId, hero: HeroId) {
+        let (waiting, ap) = match &mut self.stage {
+            Stage::Waiting(ModeState::AllPick(ap)) => (true, ap),
+            Stage::Drafting(ModeState::AllPick(ap)) => (false, ap),
+            _ => return,
+        };
+        if let Some(seat) = ap.seats.iter_mut().find(|s| s.seat.slot == slot) {
+            seat.hero = Some(hero);
+            seat.locked = true;
+            seat.ready = true;
+        }
+        if !waiting && ap.all_locked_in() {
+            let result = ap.finish();
+            self.enter_post_draft(result);
+        }
+    }
+
+    /// Clears readiness and bot role for a lobby seat whose holder disconnected before start.
+    /// Keeps any hero pick and lock state intact.
+    pub(crate) fn release_seat(&mut self, slot: SlotId) {
+        if let Some(seat) = self.seats.iter_mut().find(|s| s.slot == slot) {
+            seat.bot = false;
+        }
+        if let Stage::Waiting(ModeState::AllPick(ap)) | Stage::Drafting(ModeState::AllPick(ap)) =
+            &mut self.stage
+            && let Some(seat) = ap.seats.iter_mut().find(|s| s.seat.slot == slot)
+        {
+            seat.seat.bot = false;
+            seat.ready = false;
+        }
+    }
+
+    /// Updates whether `slot` is held by a bot (bot-only lobbies skip Strategy).
+    pub(crate) fn set_seat_bot(&mut self, slot: SlotId, bot: bool) {
+        if let Some(seat) = self.seats.iter_mut().find(|s| s.slot == slot) {
+            seat.bot = bot;
+        }
+        if let Stage::Waiting(ModeState::AllPick(ap)) | Stage::Drafting(ModeState::AllPick(ap)) =
+            &mut self.stage
+            && let Some(seat) = ap.seats.iter_mut().find(|s| s.seat.slot == slot)
+        {
+            seat.seat.bot = bot;
+        }
+    }
+
+    /// Truncates an All Pick lobby in `Waiting` to the first `keep_len` seats (`seated_start`).
+    pub(crate) fn truncate_seats(&mut self, keep_len: usize) -> bool {
+        if keep_len == 0 || keep_len > self.seats.len() {
+            return false;
+        }
+        let Stage::Waiting(ModeState::AllPick(ap)) = &mut self.stage else {
+            return false;
+        };
+        self.seats.truncate(keep_len);
+        ap.seats.truncate(keep_len);
+        true
+    }
+
+    /// Forces the draft / strategy phase to complete immediately (operator `start_after` deadline),
+    /// preferring `default_hero` for any unpicked All Pick seat when configured.
+    pub(crate) fn force_complete(&mut self) -> DraftComplete {
+        let placeholder = Stage::PendingStart(DraftComplete::empty());
+        match core::mem::replace(&mut self.stage, placeholder) {
+            Stage::PendingStart(done) | Stage::Strategy { result: done, .. } => done,
+            Stage::Waiting(mode) | Stage::Drafting(mode) => match mode {
+                ModeState::AllPick(mut ap) => {
+                    let late_secs = match ap.stage {
+                        AllPickStage::Late { elapsed_ticks, .. } => {
+                            elapsed_ticks / TICKS_PER_SECOND
+                        }
+                        AllPickStage::Selecting { .. } => 0,
+                    };
+                    let default = ap.default_hero;
+                    ap.draw_missing_picks(&mut self.hero_rng, late_secs, default);
+                    ap.finish()
+                }
+                ModeState::CaptainsMode(mut cm) => {
+                    while !cm.draft.is_complete() {
+                        let Some(step_ms) = cm.draft.next_clock_boundary_ms() else {
+                            break;
+                        };
+                        let _ = cm.draft.advance(step_ms.max(1));
+                    }
+                    cm.finish()
+                }
+                ModeState::AbilityDraft(mut ad) => {
+                    while !ad.session.is_complete() {
+                        let _ = ad.session.tick(&mut ad.rng);
+                    }
+                    let (picks, kits) = ad
+                        .session
+                        .finish()
+                        .expect("force-completed ability draft must finish cleanly");
+                    DraftComplete {
+                        picks,
+                        kits: Some(kits),
+                        gold_lost: Vec::new(),
+                    }
+                }
+            },
+        }
+    }
+
+    /// Host ticks remaining until the next draft/strategy phase boundary, if any.
+    pub(crate) fn ticks_until_next_boundary(&self) -> Option<u32> {
+        match &self.stage {
+            Stage::Waiting(_) => None,
+            Stage::PendingStart(_) => Some(0),
+            Stage::Strategy { ticks_left, .. } => Some(*ticks_left),
+            Stage::Drafting(mode) => match mode {
+                ModeState::AllPick(ap) => Some(match ap.stage {
+                    AllPickStage::Selecting { ticks_left } | AllPickStage::Late { ticks_left, .. } => {
+                        ticks_left
+                    }
+                }),
+                ModeState::CaptainsMode(cm) => cm.draft.next_clock_boundary_ms().map(|ms| {
+                    let num = u64::from(ms).saturating_mul(u64::from(TICKS_PER_SECOND));
+                    u32::try_from(num.div_ceil(1_000)).unwrap_or(u32::MAX)
+                }),
+                ModeState::AbilityDraft(ad) => Some(ad.session.ticks_remaining()),
+            },
+        }
+    }
+
+    pub(crate) fn seat_state(&self, slot: SlotId) -> Option<(Option<HeroId>, bool)> {
+        match &self.stage {
+            Stage::Waiting(ModeState::AllPick(ap)) | Stage::Drafting(ModeState::AllPick(ap)) => {
+                ap.seats
+                    .iter()
+                    .find(|s| s.seat.slot == slot)
+                    .map(|s| (s.hero, s.ready))
+            }
+            Stage::Waiting(ModeState::CaptainsMode(_))
+            | Stage::Waiting(ModeState::AbilityDraft(_)) => self
+                .seats
+                .iter()
+                .find(|s| s.slot == slot)
+                .map(|_| (None, false)),
+            Stage::Drafting(ModeState::CaptainsMode(cm)) => {
+                let _team = cm.draft.team_of(slot)?;
+                let hero = cm.draft.assigned_hero(slot);
+                Some((hero, hero.is_some()))
+            }
+            Stage::Drafting(ModeState::AbilityDraft(ad)) => ad
+                .session
+                .snapshot()
+                .seats
+                .into_iter()
+                .find(|s| s.slot == slot)
+                .map(|s| {
+                    let complete =
+                        s.hero.is_some() && s.basics.len() == 3 && s.ultimate.is_some();
+                    (s.hero, complete)
+                }),
+            Stage::Strategy { result, .. } | Stage::PendingStart(result) => result
+                .picks
+                .iter()
+                .find(|pick| pick.slot == slot)
+                .map(|pick| (Some(pick.hero), true)),
+        }
+    }
+
+    pub(crate) fn draft_phase(&self) -> Option<DraftPhase> {
+        match &self.stage {
+            Stage::Waiting(_) => Some(DraftPhase::Waiting),
+            Stage::Drafting(mode) => match mode {
+                ModeState::AllPick(ap) => Some(match ap.stage {
+                    AllPickStage::Selecting { ticks_left } => DraftPhase::AllPick {
+                        selecting: true,
+                        ticks_left,
+                        late_ticks: 0,
+                    },
+                    AllPickStage::Late {
+                        elapsed_ticks,
+                        ticks_left,
+                    } => DraftPhase::AllPick {
+                        selecting: false,
+                        ticks_left,
+                        late_ticks: elapsed_ticks,
+                    },
+                }),
+                ModeState::CaptainsMode(cm) => cm.draft.state().map(DraftPhase::CaptainsMode),
+                ModeState::AbilityDraft(ad) => Some(DraftPhase::AbilityDraft(ad.session.snapshot())),
+            },
+            Stage::Strategy { .. } | Stage::PendingStart(_) => None,
         }
     }
 
@@ -553,11 +846,13 @@ impl ActiveDraft {
 
     pub(crate) fn seat_hero(&self, slot: SlotId) -> Option<(Team, HeroId)> {
         match &self.stage {
-            Stage::Drafting(ModeState::AllPick(ap)) => ap
-                .seats
-                .iter()
-                .find(|s| s.seat.slot == slot)
-                .and_then(|s| s.hero.map(|hero| (s.seat.team, hero))),
+            Stage::Waiting(ModeState::AllPick(ap)) | Stage::Drafting(ModeState::AllPick(ap)) => {
+                ap.seats
+                    .iter()
+                    .find(|s| s.seat.slot == slot)
+                    .and_then(|s| s.hero.map(|hero| (s.seat.team, hero)))
+            }
+            Stage::Waiting(_) => None,
             Stage::Drafting(ModeState::CaptainsMode(cm)) => {
                 let team = cm.draft.team_of(slot)?;
                 let hero = cm.draft.assigned_hero(slot)?;
@@ -580,7 +875,8 @@ impl ActiveDraft {
 
     pub(crate) fn ability_draft_pool(&self) -> Option<&AbilityDraftPool> {
         match &self.stage {
-            Stage::Drafting(ModeState::AbilityDraft(ad)) => Some(ad.session.pool()),
+            Stage::Waiting(ModeState::AbilityDraft(ad))
+            | Stage::Drafting(ModeState::AbilityDraft(ad)) => Some(ad.session.pool()),
             _ => None,
         }
     }
@@ -590,45 +886,59 @@ impl ActiveDraft {
         slot: SlotId,
         action: DraftAction,
     ) -> Result<(), DraftSubmitError> {
-        let Stage::Drafting(mode) = &mut self.stage else {
-            return Err(DraftSubmitError::NotInDraft);
-        };
-        let completed = match mode {
-            ModeState::AllPick(ap) => ap.submit(slot, action)?,
-            ModeState::CaptainsMode(cm) => cm.submit(slot, action)?,
-            ModeState::AbilityDraft(ad) => match action {
-                DraftAction::TakeAbility(choice) => {
-                    ad.session
-                        .submit_pick(slot, choice)
-                        .map_err(DraftSubmitError::AbilityDraft)?;
-                    if ad.session.is_complete() {
-                        let (picks, kits) = ad
-                            .session
-                            .finish()
-                            .map_err(DraftSubmitError::AbilityDraft)?;
-                        Some(DraftComplete {
-                            picks,
-                            kits: Some(kits),
-                            gold_lost: Vec::new(),
-                        })
-                    } else {
-                        None
-                    }
+        match &mut self.stage {
+            Stage::Waiting(ModeState::AllPick(ap)) => {
+                let _ = ap.submit(slot, action)?;
+                Ok(())
+            }
+            Stage::Waiting(_) => Err(DraftSubmitError::NotApplicable),
+            Stage::Drafting(mode) => {
+                let completed = match mode {
+                    ModeState::AllPick(ap) => ap.submit(slot, action)?,
+                    ModeState::CaptainsMode(cm) => cm.submit(slot, action)?,
+                    ModeState::AbilityDraft(ad) => match action {
+                        DraftAction::TakeAbility(choice) => {
+                            ad.session
+                                .submit_pick(slot, choice)
+                                .map_err(DraftSubmitError::AbilityDraft)?;
+                            if ad.session.is_complete() {
+                                let (picks, kits) = ad
+                                    .session
+                                    .finish()
+                                    .map_err(DraftSubmitError::AbilityDraft)?;
+                                Some(DraftComplete {
+                                    picks,
+                                    kits: Some(kits),
+                                    gold_lost: Vec::new(),
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        _ => return Err(DraftSubmitError::WrongMode),
+                    },
+                };
+                if let Some(result) = completed {
+                    self.enter_post_draft(result);
                 }
-                _ => return Err(DraftSubmitError::WrongMode),
-            },
-        };
-        if let Some(result) = completed {
-            self.enter_post_draft(result);
+                Ok(())
+            }
+            Stage::Strategy { .. } | Stage::PendingStart(_) => Err(DraftSubmitError::NotInDraft),
         }
-        Ok(())
     }
 
     /// Advances the draft or strategy countdown by one 30 Hz host tick.
     /// Returns `Some(DraftComplete)` on the tick the world should be spawned at tick 0.
     pub(crate) fn step(&mut self) -> Option<DraftComplete> {
+        if matches!(self.stage, Stage::Waiting(_)) {
+            return None;
+        }
         let placeholder = Stage::PendingStart(DraftComplete::empty());
         match core::mem::replace(&mut self.stage, placeholder) {
+            Stage::Waiting(mode) => {
+                self.stage = Stage::Waiting(mode);
+                None
+            }
             Stage::PendingStart(result) => Some(result),
             Stage::Strategy { ticks_left, result } => {
                 if ticks_left > 1 {
@@ -687,6 +997,14 @@ impl ActiveDraft {
             h.u32(u32::from(seat.team == Team::Dire));
         }
         match &self.stage {
+            Stage::Waiting(mode) => {
+                h.u32(0);
+                match mode {
+                    ModeState::AllPick(ap) => Self::hash_all_pick(&mut h, ap),
+                    ModeState::CaptainsMode(cm) => Self::hash_captains_mode(&mut h, cm),
+                    ModeState::AbilityDraft(ad) => Self::hash_ability_draft(&mut h, ad),
+                }
+            }
             Stage::Drafting(ModeState::AllPick(ap)) => Self::hash_all_pick(&mut h, ap),
             Stage::Drafting(ModeState::CaptainsMode(cm)) => Self::hash_captains_mode(&mut h, cm),
             Stage::Drafting(ModeState::AbilityDraft(ad)) => Self::hash_ability_draft(&mut h, ad),
@@ -907,7 +1225,7 @@ impl AllPickState {
                     return Some(self.finish());
                 }
                 if self.penalty_ticks == 0 {
-                    self.draw_missing_picks(rng, 0);
+                    self.draw_missing_picks(rng, 0, None);
                     return Some(self.finish());
                 }
                 self.stage = AllPickStage::Late {
@@ -929,7 +1247,7 @@ impl AllPickState {
                     return None;
                 }
                 let late_secs = next_elapsed / TICKS_PER_SECOND;
-                self.draw_missing_picks(rng, late_secs);
+                self.draw_missing_picks(rng, late_secs, None);
                 Some(self.finish())
             }
         }
@@ -939,21 +1257,35 @@ impl AllPickState {
         !self.seats.is_empty() && self.seats.iter().all(|s| s.hero.is_some() && s.ready)
     }
 
-    fn draw_missing_picks(&mut self, rng: &mut ChaCha8Rng, late_secs: u32) {
+    fn draw_missing_picks(
+        &mut self,
+        rng: &mut ChaCha8Rng,
+        late_secs: u32,
+        default_hero: Option<HeroId>,
+    ) {
         for idx in 0..self.seats.len() {
             let draw = rng.next_u32() as usize;
             if self.seats[idx].hero.is_some() {
                 continue;
             }
-            let free: Vec<HeroId> = self
-                .allowed
-                .iter()
-                .copied()
-                .filter(|&hero| {
-                    self.same_heroes || !self.seats.iter().any(|s| s.hero == Some(hero))
-                })
-                .collect();
-            let hero = free[draw % free.len()];
+            let preferred = default_hero.filter(|&hero| {
+                self.allowed.contains(&hero)
+                    && (self.same_heroes || !self.seats.iter().any(|s| s.hero == Some(hero)))
+            });
+            let hero = match preferred {
+                Some(hero) => hero,
+                None => {
+                    let free: Vec<HeroId> = self
+                        .allowed
+                        .iter()
+                        .copied()
+                        .filter(|&hero| {
+                            self.same_heroes || !self.seats.iter().any(|s| s.hero == Some(hero))
+                        })
+                        .collect();
+                    free[draw % free.len()]
+                }
+            };
             let seat = &mut self.seats[idx];
             seat.hero = Some(hero);
             seat.locked = true;
@@ -1066,7 +1398,7 @@ mod tests {
         timings.penalty_ticks = 90;
         timings.strategy_ticks = 0;
         let secrets = MatchSecrets::from_seed(17);
-        let mut draft = ActiveDraft::new_all_pick(&timings, &secrets).expect("valid ap");
+        let mut draft = ActiveDraft::new_all_pick(&timings, &secrets, false).expect("valid ap");
 
         draft
             .submit(SlotId(0), DraftAction::PickHero(HeroId::LINA))
@@ -1116,7 +1448,8 @@ mod tests {
             strategy_ticks: 0,
         };
         let secrets = MatchSecrets::from_seed(42);
-        let mut draft = ActiveDraft::new_captains_mode(&timings, &secrets).expect("valid cm");
+        let mut draft =
+            ActiveDraft::new_captains_mode(&timings, &secrets, false).expect("valid cm");
         // Total: 1s captain + 24 * 1s draft steps + 1s assign = 26s = 780 host ticks exact.
         for _ in 0..779 {
             assert!(draft.step().is_none());
@@ -1131,7 +1464,8 @@ mod tests {
         timings.config.pick_timeout_ticks = 30;
         timings.strategy_ticks = 0;
         let secrets = MatchSecrets::from_seed(99);
-        let mut draft = ActiveDraft::new_ability_draft(&timings, &secrets).expect("valid ad");
+        let mut draft =
+            ActiveDraft::new_ability_draft(&timings, &secrets, false).expect("valid ad");
         // 5 rounds * 2 seats = 10 turns * 30 ticks = 300 ticks exact.
         for _ in 0..299 {
             assert!(draft.step().is_none());

@@ -628,8 +628,8 @@ fn auto_ability_draft_replaces_cfg_picks_with_drafted_hero_bodies() {
     ];
     let mut cfg = ad_match_config(initial_picks, true);
 
-    // Run independent session with the same RNG to know the expected drafted hero bodies.
-    let mut expected_rng = cfg.rng();
+    // Run independent session with the isolated draft RNG stream to know the expected drafted hero bodies.
+    let mut expected_rng = cfg.draft_rng();
     let seats = vec![(SlotId(0), Team::Radiant), (SlotId(1), Team::Dire)];
     let mut session = AbilityDraftSession::new(
         &mut expected_rng,

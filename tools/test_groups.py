@@ -1531,13 +1531,13 @@ def unused_filters(group: Group, selector: Selector, hits: list[tuple[str, str]]
     return [f"group {group.name}: the filter {f} selects no test" for f in selector.filters if not any(f in n for _, n in hits)]
 
 
-# A run keeps the CPUs its binaries use within its CPU share (its CPUs, under the cgroup's quota and heavy.sh's
+# A run keeps the CPUs its binaries use within its CPU share (its CPUs, under the cgroup's quota and heavy.py's
 # HEAVY_CPUS; TEST_GROUPS_CPUS or --cpus sets it). A binary gets as many test threads as it has tests, up to an inherited
-# RUST_TEST_THREADS (heavy.sh caps it: a test thread may play a game, and games take memory), and starts when the share
+# RUST_TEST_THREADS (heavy.py caps it: a test thread may play a game, and games take memory), and starts when the share
 # has room for the CPUs it used last time (its CPU time over its wall time, in the run's history; its threads before it
 # has one). So the one large binary (dotaoss_server's unit tests) takes most of the share, and the many small ones that
 # mostly wait on sockets and clocks run beside it. The share is what the run may use, not what the machine has free: other
-# jobs beside it are not counted (under heavy.sh without HEAVY_CPUS there is no quota), and a binary may use more than it
+# jobs beside it are not counted (under heavy.py without HEAVY_CPUS there is no quota), and a binary may use more than it
 # used last time, up to its threads, until the next run's history says so.
 # A hang guard: a test binary or command still running after this long is stopped and fails its groups.
 TIMEOUT_SECONDS = 1800

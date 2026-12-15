@@ -497,7 +497,7 @@ impl World {
     /// The gold a fall of a seat's hero takes: a share of its net worth `worth`, from its
     /// unreliable gold alone.
     pub(crate) fn death_gold_loss(worth: i32, seat: &crate::game::Seat) -> i32 {
-        (worth / rules::DEATH_GOLD_LOSS_SHARE).min(seat.unreliable_gold())
+        dotaoss_core::death_gold_loss(worth, seat.unreliable_gold())
     }
 
     /// A player's purse and the current value of their property on the ground or with their team.

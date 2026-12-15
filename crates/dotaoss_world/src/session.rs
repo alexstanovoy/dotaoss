@@ -483,6 +483,20 @@ impl Match {
 
     /// Construct a new match at host tick 0 without panicking on invalid configuration.
     pub fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
+        Self::new_with_waiting(setup, secrets, false)
+    }
+
+    /// Construct a new match whose interactive draft begins in `DraftPhase::Waiting`
+    /// until the host invokes [`Self::begin_draft`] (used by network lobbies awaiting seats).
+    pub fn new_waiting(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
+        Self::new_with_waiting(setup, secrets, true)
+    }
+
+    fn new_with_waiting(
+        setup: &MatchSetup,
+        secrets: &MatchSecrets,
+        waiting: bool,
+    ) -> Result<Self, SetupError> {
         match &setup.draft {
             DraftSetup::Fixed(picks) => {
                 let cfg = setup.to_config_with_picks(secrets, picks.clone());
@@ -507,18 +521,18 @@ impl Match {
                 )
             }
             DraftSetup::AllPick(timings) => {
-                let draft =
-                    ActiveDraft::new_all_pick(timings, secrets).map_err(SetupError::Draft)?;
+                let draft = ActiveDraft::new_all_pick(timings, secrets, waiting)
+                    .map_err(SetupError::Draft)?;
                 Self::from_draft(setup, secrets, draft)
             }
             DraftSetup::CaptainsMode(timings) => {
-                let draft =
-                    ActiveDraft::new_captains_mode(timings, secrets).map_err(SetupError::Draft)?;
+                let draft = ActiveDraft::new_captains_mode(timings, secrets, waiting)
+                    .map_err(SetupError::Draft)?;
                 Self::from_draft(setup, secrets, draft)
             }
             DraftSetup::AbilityDraft(timings) => {
-                let draft =
-                    ActiveDraft::new_ability_draft(timings, secrets).map_err(SetupError::Draft)?;
+                let draft = ActiveDraft::new_ability_draft(timings, secrets, waiting)
+                    .map_err(SetupError::Draft)?;
                 Self::from_draft(setup, secrets, draft)
             }
         }
@@ -725,6 +739,128 @@ impl Match {
     /// Current draft phase, when the match is in an interactive draft.
     pub fn draft_phase(&self) -> Option<DraftPhase> {
         self.draft.as_ref().and_then(|draft| draft.draft_phase())
+    }
+
+    /// Whether the match is waiting for seats to connect before the draft clock begins.
+    #[inline]
+    pub fn draft_waiting(&self) -> bool {
+        self.draft
+            .as_deref()
+            .is_some_and(ActiveDraft::is_waiting)
+    }
+
+    /// Whether the draft/strategy finished and the world is ready to spawn at tick 0.
+    #[inline]
+    pub fn draft_pending_start(&self) -> bool {
+        self.draft
+            .as_deref()
+            .is_some_and(ActiveDraft::is_pending_start)
+    }
+
+    /// Whether every seat in the active draft is a bot or dummy (skips Strategy phase).
+    #[inline]
+    pub fn draft_only_bots(&self) -> bool {
+        self.draft
+            .as_deref()
+            .is_some_and(ActiveDraft::is_only_bots)
+    }
+
+    /// Host ticks remaining until the next draft/strategy phase boundary, if any.
+    pub fn draft_next_boundary_ticks(&self) -> Option<u32> {
+        self.draft
+            .as_deref()
+            .and_then(ActiveDraft::ticks_until_next_boundary)
+    }
+
+    /// Current `(hero, ready)` state of `slot` during draft/strategy or after spawn.
+    pub fn draft_seat_state(&self, slot: SlotId) -> Option<(Option<HeroId>, bool)> {
+        if let Some(world) = self.world.as_deref() {
+            return world.seat(slot).map(|s| (Some(s.hero), true));
+        }
+        self.draft
+            .as_deref()
+            .and_then(|draft| draft.seat_state(slot))
+    }
+
+    /// Transitions a waiting draft lobby into active drafting.
+    pub fn begin_draft(&mut self) -> bool {
+        self.draft
+            .as_deref_mut()
+            .is_some_and(ActiveDraft::begin_draft)
+    }
+
+    /// Forces `slot` onto `hero` (locked and ready) during an All Pick lobby.
+    pub fn force_seat_hero(&mut self, slot: SlotId, hero: HeroId) {
+        if let Some(draft) = self.draft.as_deref_mut() {
+            draft.force_seat_hero(slot, hero);
+        }
+    }
+
+    /// Releases a lobby seat whose holder disconnected (clears readiness and bot role; keeps hero).
+    pub fn release_draft_seat(&mut self, slot: SlotId) {
+        if let Some(draft) = self.draft.as_deref_mut() {
+            draft.release_seat(slot);
+        }
+    }
+
+    /// Updates whether `slot` is held by a bot during the lobby/draft phase.
+    pub fn set_draft_seat_bot(&mut self, slot: SlotId, bot: bool) {
+        if let Some(draft) = self.draft.as_deref_mut() {
+            draft.set_seat_bot(slot, bot);
+        }
+    }
+
+    /// Truncates a waiting All Pick lobby to the first `keep_len` seats (`seated_start`).
+    pub fn close_draft_to_seated(&mut self, keep_len: usize) -> bool {
+        let Some(draft) = self.draft.as_deref_mut() else {
+            return false;
+        };
+        if !draft.truncate_seats(keep_len) {
+            return false;
+        }
+        self.seats.truncate(keep_len);
+        self.info.picks.truncate(keep_len);
+        if let Some(pending) = self.pending_setup.as_deref_mut() {
+            pending.base_cfg.picks.truncate(keep_len);
+            pending.delays.truncate(keep_len);
+        }
+        true
+    }
+
+    /// Spawns tick 0 immediately if the draft/strategy has reached `PendingStart`.
+    pub fn spawn_if_pending(&mut self) -> bool {
+        let done = self
+            .draft
+            .as_deref_mut()
+            .and_then(ActiveDraft::take_pending_start);
+        if let Some(done) = done {
+            self.spawn_from_draft(done);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Immediately force-completes the draft/strategy (operator `start_after`) and spawns tick 0.
+    pub fn force_complete_draft(&mut self) -> bool {
+        let Some(mut draft) = self.draft.take() else {
+            return false;
+        };
+        let done = draft.force_complete();
+        self.spawn_from_draft(done);
+        true
+    }
+
+    /// Whether the match was cancelled (e.g. a seat left during draft/strategy).
+    #[inline]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled
+    }
+
+    /// Whether the match has not yet spawned tick 0 (still in Draft or Strategy).
+    #[inline]
+    pub fn is_in_draft_or_strategy(&self) -> bool {
+        self.draft.is_some()
     }
 
     /// Active Ability Draft pool during an interactive Ability Draft, if any.
