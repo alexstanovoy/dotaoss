@@ -23,9 +23,9 @@ NORMAL = {
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
     "client": {"core", "proto", "wire", "replay"},
-    "bot": {"client", "core", "proto"},
+    "bot": {"client", "core", "proto", "replay"},
     "lua": {"bot", "client", "core", "proto"},
-    "gym": {"bot", "client", "core", "world", "proto"},
+    "gym": {"bot", "client", "core", "world", "proto", "replay"},
     "dem_convert": {"core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
     "testkit": {"world", "core", "proto", "client", "replay", "server", "wire"},
@@ -33,22 +33,22 @@ NORMAL = {
     "dev_features": set(),
 }
 OPTIONAL_NORMAL = {
+    "bot": {"replay"},
     "client": {"replay", "wire"},
+    "gym": {"bot", "client", "core", "replay", "world"},
+    "radovid": {"client", "core", "proto"},
+    "server": {"replay", "wire"},
     "testkit": {"client", "replay", "server", "wire"},
 }
-DEV = {"scenarios": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
-# Remove each exception with the corresponding migration wave; stale entries fail the check.
-LEGACY = {
-    "gym": {"replay"},
-}
-LEGACY_DEV = {
-    "scenarios": {"client", "core", "proto", "replay"},
-    "gym": {"client"},
-    "lua": {"client", "server", "world", "testkit"},
-    "server": {"client", "replay"},
-    "world": {"client"},
+DEV = {
+    "bot": {"replay", "world"},
     "dem_convert": {"client", "replay"},
-    "radovid": {"client", "core", "replay"},
+    "gym": {"client", "lua"},
+    "lua": {"client", "server", "testkit", "world"},
+    "radovid": {"bot", "replay"},
+    "scenarios": {"bot", "client", "core", "proto", "replay", "testkit"},
+    "server": {"bot", "client", "replay", "wire"},
+    "world": {"bot", "client"},
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
@@ -67,11 +67,11 @@ def declarations(package: dict) -> list[str]:
     if not name.startswith(PREFIX):
         return [f"{name}: unknown workspace member"]
     root = name.removeprefix(PREFIX)
-    if root not in NORMAL and root not in LEGACY:
+    if root not in NORMAL:
         return [f"{name}: unknown workspace member"]
     allowed = {
-        "normal": NORMAL.get(root, set()) | LEGACY.get(root, set()),
-        "dev": DEV.get(root, set()) | LEGACY_DEV.get(root, set()) | {"dev_features"},
+        "normal": NORMAL.get(root, set()),
+        "dev": DEV.get(root, set()) | {"dev_features"},
         "build": set(),
     }
     problems = []
@@ -133,41 +133,6 @@ def declarations(package: dict) -> list[str]:
     return problems
 
 
-def stale_legacy(packages: list[dict]) -> list[str]:
-    """Fail if any LEGACY or LEGACY_DEV exception is empty, redundant, or no longer triggered."""
-    declared = {"normal": {}, "dev": {}}
-    for package in packages:
-        name = package["name"]
-        if not name.startswith(PREFIX):
-            continue
-        root = name.removeprefix(PREFIX)
-        declared["normal"][root] = set()
-        declared["dev"][root] = set()
-        for edge in package["dependencies"]:
-            kind = edge["kind"] or "normal"
-            dep = edge["name"]
-            if kind in declared and dep.startswith(PREFIX):
-                declared[kind][root].add(dep.removeprefix(PREFIX))
-
-    problems = []
-    for label, kind, table, baseline in (
-        ("LEGACY", "normal", LEGACY, NORMAL),
-        ("LEGACY_DEV", "dev", LEGACY_DEV, DEV),
-    ):
-        for root, entries in sorted(table.items()):
-            if not entries:
-                problems.append(f"stale {label} entry: {PREFIX}{root} has an empty exception set")
-                continue
-            present = declared[kind].get(root, set())
-            covered = baseline.get(root, set()) | ({"dev_features"} if kind == "dev" else set())
-            for dep in sorted(entries):
-                if dep in covered:
-                    problems.append(f"stale {label} edge: {PREFIX}{root} {kind} -> {PREFIX}{dep} (already allowed)")
-                elif dep not in present:
-                    problems.append(f"stale {label} edge: {PREFIX}{root} {kind} -> {PREFIX}{dep} (not triggered)")
-    return problems
-
-
 def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
     banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
@@ -202,13 +167,18 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         if "replay" not in features:
             banned.update({PREFIX + "replay", "ruzstd"})
     if root == "bot" and "play" not in features:
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd"})
-    if root == "lua" and not features.intersection({"native", "local-arena"}):
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"})
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
+    if root == "lua" and "native" not in features:
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"})
     if root == "gym":
-        banned.update({"socket2", "getrandom", "tokio"})
+        banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "world" not in features:
             banned.update({PREFIX + "world", PREFIX + "client", PREFIX + "bot", PREFIX + "core", PREFIX + "replay"})
+    if root == "radovid":
+        if "radovid" not in features:
+            banned.update({PREFIX + "core", PREFIX + "proto", PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})
+        elif not features.intersection({"native", "web"}):
+            banned.update({PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})
     if root == "testkit":
         if "parity" not in features:
             banned.add(PREFIX + "client")
@@ -230,7 +200,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "native", "local-arena", "play", "e2e"}
+    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "native", "play", "e2e"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")
@@ -312,7 +282,6 @@ def check() -> list[str]:
                 dependencies = {line.split()[0] for line in tree[1:] if line}
                 for bad in sorted(violations(root, features, dependencies)):
                     problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
-    problems.extend(stale_legacy(packages))
     problems.extend(check_fuzz_manifests())
     return problems
 

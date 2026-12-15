@@ -23,6 +23,8 @@ rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
+dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
+dotaoss_world.workspace = true
 # Match the server's ChaCha features in test builds only.
 rand_chacha = { version = "=0.10.0", default-features = false, features = ["default"] }
 

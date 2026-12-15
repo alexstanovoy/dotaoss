@@ -1,9 +1,8 @@
 //! Exercise the stock fallback through the same public turn interface as a native policy.
 mod support;
 
-use dotaoss_bot::{Bot, BotRng, Commands, Turn, memory::Memory, stock::StockBot};
-use dotaoss_bot::BotSession;
-use dotaoss_client::{IssuedOrder};
+use dotaoss_bot::{Bot, BotRng, BotSession, Commands, Turn, stock::StockBot};
+use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, SCRIPT_LIMITS};
 use dotaoss_proto::{HeroId, SlotId, Team};
 
@@ -52,29 +51,6 @@ fn solo_mid_without_overrides_uses_the_native_stock_policy() {
         }
     }
     assert!(issued);
-}
-
-#[test]
-fn memory_refuses_repeated_missing_and_foreign_observations() {
-    let (mut game, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut memory = Memory::new();
-    let hero = sessions[0].own_hero().unwrap();
-    let seen = (sessions[0].current().unwrap().tick, hero.pos);
-    memory.observe(&sessions[0]).unwrap();
-    assert_eq!(memory.last_seen(hero.id), Some(seen));
-    let repeated = "repeated or missing bot turn";
-    assert_eq!(memory.observe(&sessions[0]).err().unwrap().0, repeated);
-    assert_eq!(
-        memory.observe(&sessions[1]).err().unwrap().0,
-        "bot seat or match changed"
-    );
-    for _ in 0..2 {
-        let replies = game.step(&[&[], &[]]).unwrap();
-        for (session, stream) in sessions.iter_mut().zip(replies) {
-            support::fold(session, stream);
-        }
-    }
-    assert_eq!(memory.observe(&sessions[0]).err().unwrap().0, repeated);
 }
 
 #[test]

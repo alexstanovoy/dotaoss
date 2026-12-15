@@ -1,7 +1,6 @@
 """Check manifest edges independently of which optional features Cargo selects."""
 
 import unittest
-from unittest import mock
 
 import crate_graph as graph
 
@@ -219,8 +218,8 @@ class CrateGraph(unittest.TestCase):
             },
         )
         self.assertEqual(
-            graph.violations("gym", {"world"}, {"dotaoss_world", "dotaoss_client", "dotaoss_server", "dotaoss_wire"}),
-            {"dotaoss_server", "dotaoss_wire"},
+            graph.violations("gym", {"world"}, {"dotaoss_world", "dotaoss_client", "dotaoss_server", "dotaoss_wire", "zstd", "ruzstd"}),
+            {"dotaoss_server", "dotaoss_wire", "zstd", "ruzstd"},
         )
         self.assertEqual(
             graph.violations(
@@ -241,10 +240,18 @@ class CrateGraph(unittest.TestCase):
         for dep in ("dotaoss_client", "dotaoss_replay", "dotaoss_server", "dotaoss_wire"):
             self.assertIn(f"dotaoss_testkit normal -> {dep} must be optional", graph.declarations(self.package("testkit", dep, optional=False)))
             self.assertEqual(graph.declarations(self.package("testkit", dep, optional=True)), [])
-        self.assertEqual(graph.violations("bot", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay"}), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay"})
         self.assertEqual(
-            graph.violations("lua", set(), {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"}),
-            {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"},
+            graph.violations("bot", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"}),
+            {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"},
+        )
+        self.assertIn("dotaoss_bot normal -> dotaoss_replay must be optional", graph.declarations(self.package("bot", "dotaoss_replay", optional=False)))
+        self.assertEqual(graph.declarations(self.package("bot", "dotaoss_replay", optional=True)), [])
+        self.assertIn("dotaoss_radovid normal -> dotaoss_client must be optional", graph.declarations(self.package("radovid", "dotaoss_client", optional=False)))
+        self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client", optional=True)), [])
+        self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client", "dotaoss_wire"}), {"dotaoss_client", "dotaoss_wire"})
+        self.assertEqual(
+            graph.violations("lua", set(), {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"}),
+            {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"},
         )
         self.assertEqual(graph.violations("lua", {"native"}, {"dotaoss_wire", "heatel", "getrandom"}), set())
         self.assertIn("dotaoss_lua normal -> dotaoss_server", graph.declarations(self.package("lua", "dotaoss_server")))
@@ -263,13 +270,10 @@ class CrateGraph(unittest.TestCase):
             set(),
         )
 
-    def test_stale_legacy_entries_fail(self):
-        packages = [self.package("server", "dotaoss_core")]
-        with mock.patch.dict(graph.LEGACY, {"server": {"derive"}}, clear=True), \
-                mock.patch.dict(graph.LEGACY_DEV, {"server": {"replay"}}, clear=True):
-            problems = graph.stale_legacy(packages)
-        self.assertIn("stale LEGACY edge: dotaoss_server normal -> dotaoss_derive (not triggered)", problems)
-        self.assertIn("stale LEGACY_DEV edge: dotaoss_server dev -> dotaoss_replay (not triggered)", problems)
+    def test_no_legacy_escape_hatches_remain(self):
+        self.assertFalse(hasattr(graph, "LEGACY"))
+        self.assertFalse(hasattr(graph, "LEGACY_DEV"))
+        self.assertFalse(hasattr(graph, "stale_legacy"))
 
     def test_fuzz_manifests_cannot_enable_dotaoss_world_unstable(self):
         direct = {

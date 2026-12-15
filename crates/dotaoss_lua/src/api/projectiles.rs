@@ -1,6 +1,6 @@
 //! Incoming homing missiles and linear projectiles from the current filtered snapshot.
 
-use dotaoss_proto::{EntityId, Fixed, Inflictor, ItemSlot, ProjectileView, Vec2};
+use dotaoss_proto::{EntityId, Inflictor, ItemSlot, ProjectileView};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use super::{
@@ -10,56 +10,6 @@ use super::{
     players,
 };
 use crate::{BindingError, state::State};
-
-const DEFAULT_LINEAR_RADIUS: f64 = 100.0;
-
-/// Data keys naming a linear projectile's collision width/radius in priority order.
-const LINEAR_RADIUS_KEYS: &[&str] = &[
-    "arrow_width",
-    "spear_width",
-    "hook_width",
-    "dragon_slave_width_initial",
-    "blast_width_initial",
-    "requiem_line_width_start",
-    "wave_width",
-    "shock_width",
-    "dagger_width",
-    "axe_width",
-    "ghostship_width",
-    "crack_width",
-    "projectile_width",
-    "missile_width",
-    "start_width",
-    "width",
-    "start_radius",
-    "radius_start",
-    "starting_aoe",
-    "collision_radius",
-    "latch_radius",
-    "dagger_radius",
-    "twister_radius",
-    "path_radius",
-    "radius",
-];
-
-/// Data keys naming a linear projectile's travel speed in priority order.
-const LINEAR_SPEED_KEYS: &[&str] = &[
-    "arrow_speed",
-    "spear_speed",
-    "hook_speed",
-    "dragon_slave_speed",
-    "orb_speed",
-    "wave_speed",
-    "shock_speed",
-    "dagger_speed",
-    "axe_speed",
-    "blast_speed",
-    "ghostship_speed",
-    "requiem_line_speed",
-    "projectile_speed",
-    "travel_speed",
-    "speed",
-];
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetIncomingTrackingProjectiles", incoming)
@@ -173,33 +123,14 @@ fn linear_handle(id: EntityId) -> i64 {
     (((u64::from(id.generation) & 0x001F_FFFF) << 32) | u64::from(id.idx)) as i64
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "AbilityData values are stored in thousandths and Lua expects world-unit floats"
-)]
-fn ability_value_for(state: &State, proj: ProjectileView, keys: &[&str]) -> Option<f64> {
-    let Inflictor::Ability(id) = proj.inflictor? else {
-        return None;
+fn projectile_level_idx(state: &State, proj: ProjectileView) -> usize {
+    let Some(Inflictor::Ability(id)) = proj.inflictor else {
+        return 0;
     };
-    let data = dotaoss_core::ability_data(dotaoss_core::ability_def(id)?.key)?;
-    let level_idx = proj
-        .source
+    proj.source
         .and_then(|src| state.ability_book(src))
         .and_then(|book| book.iter().find(|ab| ab.id == id))
-        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)));
-    for &key in keys {
-        let Some(entry) = data.find(key) else {
-            continue;
-        };
-        if entry.levels.is_empty() {
-            continue;
-        }
-        let dec = entry.levels[level_idx.min(entry.levels.len() - 1)];
-        if dec.0 > 0 {
-            return Some(f64::from(dec.0) / 1000.0);
-        }
-    }
-    None
+        .map_or(0, |ab| usize::from(ab.level.unwrap_or(0).saturating_sub(1)))
 }
 
 #[expect(
@@ -215,25 +146,11 @@ fn linear_velocity(state: &State, proj: ProjectileView) -> [f64; 3] {
         let [vx, vy] = snapshot.linear_velocities[at].1;
         return [vx, vy, 0.0];
     }
-    let speed = match proj.inflictor {
-        Some(Inflictor::Ability(_)) => ability_value_for(state, proj, LINEAR_SPEED_KEYS),
-        Some(Inflictor::Item(id)) => dotaoss_core::item_def(id).and_then(|def| match def.effect {
-            dotaoss_core::UseSpec::Grenade(grenade) if grenade.speed > 0 => {
-                Some(f64::from(grenade.speed))
-            }
-            _ => None,
-        }),
-        _ => None,
-    };
-    let Some(speed) = speed.filter(|&s| s.is_finite() && s > 0.0) else {
-        return [0.0; 3];
-    };
-    let fixed_speed = Fixed {
-        raw: (speed * 65536.0)
-            .round_ties_even()
-            .clamp(0.0, f64::from(i32::MAX)) as i32,
-    };
-    let delta = dotaoss_core::point_ahead(Vec2::ZERO, proj.facing, fixed_speed);
+    let delta = dotaoss_core::tactics::linear_projectile_static_velocity(
+        proj.inflictor,
+        projectile_level_idx(state, proj),
+        proj.facing,
+    );
     [
         f64::from(delta.x.raw) / 65536.0,
         f64::from(delta.y.raw) / 65536.0,
@@ -241,21 +158,16 @@ fn linear_velocity(state: &State, proj: ProjectileView) -> [f64; 3] {
     ]
 }
 
+#[expect(
+    clippy::float_arithmetic,
+    reason = "AbilityData values are stored in thousandths and Lua expects world-unit floats"
+)]
 fn linear_radius(state: &State, proj: ProjectileView) -> f64 {
-    match proj.inflictor {
-        Some(Inflictor::Ability(_)) => {
-            ability_value_for(state, proj, LINEAR_RADIUS_KEYS).unwrap_or(DEFAULT_LINEAR_RADIUS)
-        }
-        Some(Inflictor::Item(id)) => dotaoss_core::item_def(id)
-            .and_then(|def| match def.effect {
-                dotaoss_core::UseSpec::Grenade(grenade) if grenade.radius > 0 => {
-                    Some(f64::from(grenade.radius))
-                }
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_LINEAR_RADIUS),
-        _ => DEFAULT_LINEAR_RADIUS,
-    }
+    let dec = dotaoss_core::tactics::linear_projectile_radius_dec_at(
+        proj.inflictor,
+        projectile_level_idx(state, proj),
+    );
+    f64::from(dec.0) / 1000.0
 }
 
 fn linear_row(

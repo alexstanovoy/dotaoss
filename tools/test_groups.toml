@@ -22,7 +22,7 @@
 features = ["reader", "writer"]
 
 [crate.dotaoss_lua]
-features = ["local-arena"]
+features = ["native"]
 
 [crate.dotaoss_client]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it).
@@ -105,7 +105,7 @@ tests = [{ crate = "dotaoss_replay" }]
 [[group]]
 name = "lua"
 about = "Lua API, scoped scheduling, native deadlines, confined loading and complete matches"
-tests = [{ crate = "dotaoss_lua", features = ["local-arena"] }]
+tests = [{ crate = "dotaoss_lua", features = ["native"] }]
 
 [[group]]
 name = "client"
@@ -113,9 +113,14 @@ about = "what clients share: sessions, sockets, playback adapters, and 7.42a cli
 tests = [{ crate = "dotaoss_client" }]
 
 [[group]]
+name = "bot"
+about = "bot SDK contracts: BotSession tracking, deterministic StockBot turns, admission legality, and replay corpus"
+tests = [{ crate = "dotaoss_bot" }]
+
+[[group]]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
-tests = [{ crate = "dotaoss_gym", args = ["--include-ignored"] }, { crate = "dotaoss_bot" }]
+tests = [{ crate = "dotaoss_gym", args = ["--include-ignored"] }]
 
 [[group]]
 name = "dem_convert"

@@ -73,6 +73,7 @@ class Routing(unittest.TestCase):
             "radovid",
             "import_items",
             "lua",
+            "bot",
             "gym",
         }
         self.assertEqual(groups_of(f"{WORLD}/game/world.rs"), expected)

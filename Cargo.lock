@@ -490,6 +490,7 @@ dependencies = [
  "dotaoss_dev_features",
  "dotaoss_proto",
  "dotaoss_replay",
+ "dotaoss_world",
  "rand_chacha",
 ]
 
