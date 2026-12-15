@@ -342,7 +342,7 @@ fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_
 }
 
 #[test]
-#[ignore = "pv3 RED: Waveform divides width (200) by 2 (radius 100 vs 200), missing y=240 with Gleipnir"]
+#[ignore = "pv3 RED: Waveform halves its width (morphling.rs cast_waveform radius = width / 2 = 100 + 30 Gleipnir) where Dota hits within width = 200 (+60 Gleipnir) of the path"]
 fn morphling_waveform_gleipnir_aoe_widens_hit_radius() {
     // Live Dota 7029 PASS: Waveform `width = 200` is a 200u radius (`affected_by_aoe_increase = 1`);
     // foe at offset(350, 240) misses without Gleipnir (control: 0 dmg) and is hit for 219 WITH Gleipnir (+60 -> 260u).
@@ -386,4 +386,41 @@ fn morphling_waveform_gleipnir_aoe_widens_hit_radius() {
             "Gleipnir widens Waveform to hit y=240 = 219",
             218..=221,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Waveform halves its width (morphling.rs cast_waveform radius = width / 2 = 100) where Dota hits within width = 200 of the path, plus the hull"]
+fn morphling_waveform_width_is_the_hit_radius_from_the_path() {
+    // Live Dota 7029: `width = 200` is the distance from the path, so with a 24u hero hull a Sven 218u
+    // off the path takes R4 Waveform (300 * 0.73 = 219) and a Sven 232u off it is untouched.
+    // dotaoss uses `width / 2 = 100` and misses both.
+    let (mut s, [morph, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(7)
+            .skills(&[(Ab::WAVEFORM, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .offset(300, 218)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .offset(600, 232)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(morph)
+        .cast_on(Ab::WAVEFORM, arena_east(750))
+        .until_cast();
+    s.advance(900.ms());
+    // Control (both engines): 232u off the path is outside 200 + 24.
+    s.observe_damage_since(m, far)
+        .by_ability(Ab::WAVEFORM)
+        .assert_eq(0);
+    // Live Dota 7029: 218u off the path is inside 200 + 24 (dotaoss: 0).
+    s.observe_damage_since(m, near)
+        .by_ability(Ab::WAVEFORM)
+        .assert_eq(219);
 }
