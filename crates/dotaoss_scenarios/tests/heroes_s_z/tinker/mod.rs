@@ -162,17 +162,34 @@ fn tinker_base_stats_eureka_item_cdr_cap_break_linkens_and_l10l_mana_reduction()
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.3 INT/level under-truncates L11 attack damage to 87 instead of 88 (live Dota 7029: 88, dotaoss: 87)"]
-fn tinker_l11_exact_int_growth_attack_damage() {
-    // Control at L1: 30 INT + 25 avg base = 55 (passes in both engines).
-    // At L11: 30 + 10*3.3 = 63.0 exact INT -> 25 + 63 = 88 avg dmg & 831 max_mana in live Dota 7029;
-    // dotaoss Q16.16 under-truncates attack damage to 87.
+fn tinker_l11_float_int_growth_floors_attack_damage_like_live_dota() {
+    // Live Dota 7029 accumulates INT gain as float32 per level (x += f32(3.3) = 3.2999999):
+    // L11 INT = 62.99999 -> max mana rounds to 75 + 63 * 12 = 831 while attack damage floors INT to
+    // 62 -> 25 + 62 = 87 (captured 84..90). dotaoss's Q16.16 gain agrees.
     let (mut s, [tinker, _sven]) = tinker_passive_vs(1, &[], HeroId::SVEN, 1200);
+    // L1: 30 INT + 25 avg base = 55.
     s.observe(tinker).attack_damage.assert_eq(55);
     s.hero(tinker).level(11);
     s.advance(100.ms());
     s.observe(tinker).max_mana.assert_eq(831);
-    s.observe(tinker).attack_damage.assert_eq(88);
+    s.observe(tinker).attack_damage.assert_eq(87);
+}
+
+#[test]
+#[ignore = "pv3 RED: Q16.16 INT gain truncates below Dota's float32 accumulation (live Dota 7029 L21: 121, dotaoss: 120)"]
+fn tinker_l21_float_int_accumulation_reaches_96_int() {
+    // Live Dota 7029 adds f32(3.3) twenty times in float32 and lands on exactly 96.0 INT at L21
+    // (captured damage 118..124 -> 121); dotaoss's truncated Q16.16 gain gives 95.9998 -> 95 -> 120.
+    // NOTE: the oracle reads `attack_damage` with +-1 slack, so only the logged `act` separates
+    // 121 from 120 on Dota.
+    let (mut s, [tinker, _sven]) = tinker_passive_vs(1, &[], HeroId::SVEN, 1200);
+    // Control: L20 INT = 30 + 19 * 3.3 = 92.7 -> 92 -> 117 in both engines (captured 114..120).
+    s.hero(tinker).level(20);
+    s.advance(100.ms());
+    s.observe(tinker).attack_damage.assert_eq(117);
+    s.hero(tinker).level(21);
+    s.advance(100.ms());
+    s.observe(tinker).attack_damage.assert_eq(121);
 }
 
 #[test]

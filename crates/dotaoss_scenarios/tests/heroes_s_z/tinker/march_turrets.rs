@@ -113,13 +113,14 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
             ),
         );
         s.observe(sven).pos.assert_outside(arena_east(180), fx(60));
-        let exp_drop = (drop_raw * 73 + 50) / 100;
+        // All 9 missiles (3 turrets x 3 shots over 4.5s) have landed by 6.5s in both engines; each
+        // damage event rounds up on L1 Sven (27% MR): ceil(0.73 * drop) + 9 * ceil(0.73 * missile).
+        // When the first missile lands is pinned by `deploy_turrets_first_missile_waits_after_the_drop`.
+        s.advance(5.6.s());
+        let ceil73 = |raw: i32| (raw * 73 + 99) / 100;
         s.observe_damage_since(m, sven)
             .by_ability(Ab::DEPLOY_TURRETS)
-            .assert_in(Interval::data(
-                "Deploy Turrets drop impact + first missile damage",
-                (exp_drop - 5)..=(exp_drop + 160),
-            ));
+            .assert_eq(ceil73(drop_raw) + 9 * ceil73(drop_raw / 2));
     }
 
     // 2. L15R TalentSlot(3) (+100 self-push -> 500u) + L20R TalentSlot(5) (+45 missile dmg -> 125 raw)
@@ -156,18 +157,81 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
     s2.observe_damage_since(m_inv, nyx)
         .by_ability(Ab::DEPLOY_TURRETS)
         .assert_eq(0);
+    // What the turrets do once Dust reveals Nyx is pinned by
+    // `deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval` (pv3 RED).
+}
 
-    // Move Tinker near Nyx and pop Dust -> turrets immediately acquire Nyx and deal L20R boosted missile damage!
-    s2.hero(tinker2)
+#[test]
+#[ignore = "pv3 RED: Deploy Turrets fire their first missile on landing instead of after Dota's spawn slice (live Dota 7029 R4: 117 at 0.9s, dotaoss: 176)"]
+fn deploy_turrets_first_missile_waits_after_the_drop() {
+    // Live Dota 7029: the 0.5s drop deals 160 (117 on L1 Sven) and the turrets' first missile only
+    // lands 1.5..2.0s after the cast, i.e. 1.0..1.5s after the drop (timeline at 0.5s steps: 117, 117,
+    // 117, 176, 235, ...), so at 0.9s Sven has taken the drop alone. dotaoss shoots on landing
+    // (176 = drop + 1 missile by 0.9s).
+    let (mut s, [tinker, sven]) =
+        tinker_passive_vs(7, &[(Ab::DEPLOY_TURRETS, 4)], HeroId::SVEN, 180);
+    s.hero(tinker).set_vitals(None, Some(300));
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(tinker)
+        .cast_on(Ab::DEPLOY_TURRETS, arena_east(100))
+        .until_cast();
+    // Control: nothing lands before the 0.5s drop delay in both engines.
+    s.advance(0.25.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_eq(0);
+    s.advance(0.65.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_eq(117); // ceil(0.73 * 160): the drop alone
+    // Control: all 9 missiles land by 6.5s in both engines: 117 + 9 * ceil(0.73 * 80) = 648.
+    s.advance(5.6.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_eq(648);
+}
+
+#[test]
+#[ignore = "pv3 RED: Deploy Turrets shoot a newly revealed target at once instead of on their missile_spawn_interval cadence (live Dota 7029: 267 at 1.5s after Dust, dotaoss: 534)"]
+fn deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval() {
+    // Live Dota 7029 (L20R Scepter turrets, 125 raw -> 89 per missile on L6 Nyx): the turrets' timer
+    // keeps running while Vendetta hides Nyx, so after Dust the first 3-missile volley lands ~1.0s
+    // later and the next ~2.0..2.4s later (live timeline 0 until 0.8s, then 267 until 2.0s; the
+    // second volley's arrival jitters by ~0.2s between runs, so the read sits mid-plateau at 1.5s).
+    // dotaoss fires all 3 turrets on acquisition (267 by 0.4s) and all 3 again by 1.5s (534).
+    let (mut s, [tinker, nyx]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(20)
+            .learn(Ab::DEPLOY_TURRETS, 4)
+            .scepter()
+            .item("item_dust"),
+        Seat::dire(HeroId::NYX_ASSASSIN)
+            .east(450)
+            .level(6)
+            .learn(Ab::VENDETTA, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(tinker).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.advance(150.ms());
+    let m = s.checkpoint();
+    s.hero(tinker)
+        .cast_on(Ab::DEPLOY_TURRETS, arena_east(60))
+        .until_cast();
+    s.advance(1.8.s());
+    // Control: the turrets ignore invisible Nyx in both engines.
+    s.observe_damage_since(m, nyx)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_eq(0);
+    s.hero(tinker)
         .at(arena_east(400))
         .use_item("item_dust")
         .until_cast();
-    let m_rev = s2.checkpoint();
-    s2.advance(2.2.s());
-    s2.observe_damage_since(m_rev, nyx)
+    s.advance(1.5.s());
+    s.observe_damage_since(m, nyx)
         .by_ability(Ab::DEPLOY_TURRETS)
-        .assert_in(Interval::data(
-            "Revealed Nyx hit by L20R Scepter turret missiles",
-            80..=750,
-        ));
+        .assert_eq(267);
 }
