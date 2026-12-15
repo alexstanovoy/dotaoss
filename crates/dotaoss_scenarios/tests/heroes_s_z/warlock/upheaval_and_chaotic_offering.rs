@@ -1,6 +1,6 @@
 //! Upheaval (E, incl. Shard imps / `unwired.txt` `minor_imp_duration`) and Chaotic Offering (R) tests for Warlock.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
@@ -48,20 +48,17 @@ fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel(
             "R1 Upheaval CD = 45s",
             44750.ms()..=45050.ms(),
         ));
+    // The slow is floor(11% * channel seconds): 13% at +1.2s (282.75), 24% at +2.2s (247).
     s.advance(1.2.s());
-    s.observe(foe).move_speed.assert_in(Interval::data(
-        "R1 Upheaval ~1s slow on Sven (~280..295 MS)",
-        fx(272)..=fx(300),
-    ));
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(1131, 4));
     s.advance(1.0.s());
-    s.observe(foe).move_speed.assert_in(Interval::data(
-        "R1 Upheaval ~2s slow ramps deeper (~245..265 MS)",
-        fx(235)..=fx(270),
-    ));
-    // Stop channel: 1.0s linger holds at +0.5s, clears by +1.4s!
+    s.observe(foe).move_speed.assert_eq(fx(247));
+    // Stop channel: the 1.0s linger holds the last 24% at +0.5s, clears by +1.4s!
     s.hero(warlock).stop();
     s.advance(500.ms());
-    s.observe(foe).move_speed.assert_lt(fx(280));
+    s.observe(foe).move_speed.assert_eq(fx(247));
     s.advance(900.ms());
     s.observe(foe).move_speed.assert_eq(fx(325));
 
@@ -83,20 +80,14 @@ fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel(
             "R4 Upheaval CD = 30s",
             29750.ms()..=30050.ms(),
         ));
-    // Over 3.2s: L20L ticks at 1s (60), 2s (70), 3s (80) = 210 raw * 0.73 = 153 dmg!
+    // Over 3.2s: L20L ticks at 1s (60), 2s (70), 3s (80) raw * 0.73 = 43.8 + 51.1 + 58.4, shown as 44 + 52 + 59.
     s.advance(3.2.s());
     s.observe_damage_since(m4, foe)
         .by_ability(Ab::UPHEAVAL)
-        .assert_in(Interval::data(
-            "R4 + L20L Upheaval 3s Magical DoT (~130..165 dmg)",
-            120..=175,
-        ));
+        .assert_eq(155);
     s.observe_damage_since(m4, edge_foe)
         .by_ability(Ab::UPHEAVAL)
-        .assert_in(Interval::data(
-            "Gleipnir +60 AoE (710u) hits edge_foe at 680u",
-            120..=175,
-        ));
+        .assert_eq(155);
     // Basic dispel (Lotus self-cast) cleanses Upheaval slow right after stopping channel!
     s.hero(warlock).stop();
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
@@ -111,12 +102,10 @@ fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel(
         .until_cast();
     s.advance(2.3.s());
     s.observe(foe).move_speed.assert_eq(fx(325));
+    // BKB (debuff immune, 0.3095 magic multiplier): ticks of 60 and 70 -> 18.6 + 21.7, shown as 39.
     s.observe_damage_since(mb, foe)
         .by_ability(Ab::UPHEAVAL)
-        .assert_in(Interval::data(
-            "Upheaval L20L DoT vs BKB over 2.3s (~35..50 dmg)",
-            28..=58,
-        ));
+        .assert_eq(39);
     s.hero(warlock).stop();
     let _ = (ARENA_WEST, Ef::UPHEAVAL);
 }
@@ -238,4 +227,85 @@ fn warlock_l25r_golem_on_death_stuns_nearby_enemies_probe() {
     s.observe(foe).stunned.assert_false();
     s.advance(500.ms());
     s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Upheaval's slow starts at slow_per_second / 2 (core warlock/stats.rs upheaval: grown.max(per_second / 2)); live Dota 7029 ramps it from 0"]
+fn warlock_upheaval_slow_ramps_from_zero_without_a_half_rate_floor() {
+    // R1 Upheaval slows floor(11% * channel seconds) with no floor: live Dota 7029 shows 1% (321.75) 0.15s
+    // into the channel (2%, 318.5, if the read lands a frame later), 6% (305.5) at +0.6s, 13% at +1.2s.
+    // dotaoss starts at max(11 * t, 11 / 2) = 5% (308.75) and only agrees from +0.5s on.
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(6)
+            .skills(&[(Ab::UPHEAVAL, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(350))
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R1 Upheaval 0.15s in: floor(11 * 0.13..0.2) = 1..2% of 325",
+        Fixed::from_ratio(637, 2)..=Fixed::from_ratio(1287, 4),
+    ));
+    // Controls (both engines): the ramp agrees once 11 * t passes the 5% floor.
+    s.advance(450.ms());
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(611, 2));
+    s.advance(600.ms());
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(1131, 4));
+}
+
+#[test]
+fn warlock_upheaval_r1_slow_caps_at_55_percent_and_damage_ramps_to_35() {
+    // R1 Upheaval: slow floor(11% * t) up to 55% (146.25 on 325 MS), damage 10/s more each second up to 35
+    // (ticks 10, 20, 30, 35, 35, 35 raw * 0.73 on L1 Sven, shown as 8, 15, 22, 26, 26, 26).
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(6)
+            .skills(&[(Ab::UPHEAVAL, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(350))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::UPHEAVAL)
+        .assert_eq(0);
+    for (step_ms, ms_quarters, dealt) in [
+        (600, 1131, 8),   // +1.2s: 13% slow (282.75), tick 1
+        (1000, 988, 23),  // +2.2s: 24% (247), ticks 1..2
+        (1000, 845, 45),  // +3.2s: 35% (211.25), ticks 1..3
+        (1000, 702, 71),  // +4.2s: 46% (175.5), ticks 1..4
+        (1000, 585, 97),  // +5.2s: 55% cap (146.25), ticks 1..5
+        (1000, 585, 123), // +6.2s: still 55%, ticks 1..6
+    ] {
+        s.advance(step_ms.ms());
+        s.observe(foe)
+            .move_speed
+            .assert_eq(Fixed::from_ratio(ms_quarters, 4));
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::UPHEAVAL)
+            .assert_eq(dealt);
+    }
 }
