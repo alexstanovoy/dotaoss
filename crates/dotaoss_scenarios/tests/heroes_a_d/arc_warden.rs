@@ -769,3 +769,109 @@ fn arc_warden_tempest_double_cloning_dual_flux_penalty_bounty_and_handoff() {
         216..=228,
     ));
 }
+
+// =============================================================================
+// 7. Meta-review probes: Tempest Double bounty and penalty timeline
+// =============================================================================
+
+/// Tempest Double death pays `bounty_xp = 100 + 10 * hero level` to its killer: 220 XP for a L12
+/// Arc Warden, and the main hero lives on. (Live Dota reads 221: the oracle's post-horn game adds
+/// its 1 XP / 1.2s passive trickle, which the arena does not run.)
+#[test]
+fn arc_warden_tempest_double_kill_pays_level_scaled_xp_bounty() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(12).skills(&[(Ab::TEMPEST_DOUBLE, 2)]),
+        lina_at(400).level(1),
+    ]);
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    let double = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(double).hold();
+    s.unit(double).set_pools(1, 100);
+    s.advance(100.ms());
+    s.observe(foe).xp.assert_eq(0);
+    s.hero(foe).attack(double).until_death_of(double);
+    s.hero(foe).stop();
+    s.advance(100.ms());
+    s.observe(aw).alive.assert_true();
+    s.observe(foe).xp.assert_eq(220);
+}
+
+/// Tempest Penalty timeline: the double's move speed falls linearly with age to `max_slow = 35%`
+/// over the R2 21s lifetime (300 MS -> 195 MS). Each read allows a 3-frame age window
+/// (`35% / 21s` of 300 MS is 1/6 MS per 30 Hz frame) for the frames between the double's spawn
+/// and the read; both engines read 2 frames of age (Dota 299.667, `dotaoss` 299.67 as it keeps
+/// whole basis points of slow).
+#[test]
+fn arc_warden_tempest_double_penalty_slow_grows_linearly_with_age() {
+    let (mut s, [aw, _foe]) = arena_passive([
+        me().level(12).skills(&[(Ab::TEMPEST_DOUBLE, 2)]),
+        lina_at(1500).level(1),
+    ]);
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    let double = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(double).hold();
+    // 300 * (1 - 0.35 * age / 21s) = 300 * (63000 - 35 * frames) / 63000 at age = elapsed + 0..=3 frames.
+    let at_age = |elapsed_frames: i32| {
+        let ms = |frames: i32| Fixed::from_ratio(300 * (63_000 - 35 * frames), 63_000);
+        Interval::data(
+            "Tempest Penalty 35% over 21s, age elapsed + 0..=3 frames",
+            ms(elapsed_frames + 3)..=ms(elapsed_frames),
+        )
+    };
+    s.observe(double).move_speed.assert_in(at_age(0));
+    s.advance(7.s());
+    s.observe(double).move_speed.assert_in(at_age(210));
+    s.advance(7.s());
+    s.observe(double).move_speed.assert_in(at_age(420));
+    s.advance(6.5.s());
+    s.observe(double).move_speed.assert_in(at_age(615));
+}
+
+/// BKB's duration falls with each use by the same hero (9 -> 8s). The Tempest Double's own BKB
+/// continues the main hero's count: after the main's first BKB, the double's lasts 8s.
+#[test]
+fn arc_warden_tempest_double_bkb_continues_main_hero_duration_tier() {
+    let (mut s, [aw, _foe]) = arena_passive([
+        me().level(12)
+            .skills(&[(Ab::TEMPEST_DOUBLE, 2)])
+            .item("item_black_king_bar"),
+        lina_at(1500).level(1),
+    ]);
+    s.hero(aw).use_item("item_black_king_bar").until_cast();
+    s.wait_status(aw, Sf::DEBUFF_IMMUNE);
+    s.hero(aw)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(200))
+        .until_cast();
+    let double = s.summoned(aw, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.unit(double).hold();
+    s.unit(double).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.observe(double).debuff_immune.assert_true();
+    s.advance(7.6.s());
+    s.observe(double).debuff_immune.assert_true();
+    s.advance(0.6.s());
+    s.observe(double).debuff_immune.assert_false();
+}
+
+/// Flux company: an allied lane creep of the target standing within 225u counts as company and
+/// mutes the damage (the target is not "alone").
+#[test]
+fn arc_warden_flux_allied_creep_of_target_mutes_damage() {
+    let (mut s, [aw, foe]) = arena_passive([
+        me().level(10).skills(&[(Ab::FLUX, 4)]),
+        lina_at(500).level(1),
+    ]);
+    let creep = s.spawn_demo_melee_creep(foe, dotaoss_proto::Team::Dire, arena_east(650));
+    s.advance(100.ms());
+    s.unit(creep).hold();
+    let mark = s.checkpoint();
+    s.hero(aw)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.advance(1.2.s());
+    s.observe_damage_since(mark, foe).assert_eq(0);
+}
