@@ -1,6 +1,6 @@
 //! Position-independent damage projections from observed stats and core spell data.
 
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "the API projects damage over a finite fractional duration"
 )]

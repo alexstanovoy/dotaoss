@@ -1,6 +1,6 @@
 //! Bounded circle and segment projection queries over visible positions and their linear predictions.
 
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]

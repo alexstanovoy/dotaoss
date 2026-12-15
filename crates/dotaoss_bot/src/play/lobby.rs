@@ -190,7 +190,7 @@ impl<'a> LiveDraft<'a> {
                 config,
                 &proposals,
                 fallback || self.retry[index],
-            );
+            )?;
             if let Some(hero) = hero {
                 link.send(&ClientMsg::PickHero { hero })?;
                 self.pending[index] = Some(hero);
@@ -426,24 +426,27 @@ impl<'a> LiveDraft<'a> {
         config: &DraftConfig<'_>,
         proposals: &[BotSeat],
         fallback: bool,
-    ) -> Option<HeroId> {
+    ) -> io::Result<Option<HeroId>> {
         let preferred = config
             .seats
             .iter()
             .find(|seat| seat.slot == slot)
-            .map(|seat| seat.hero);
-        proposals
+            .map(|seat| seat.hero)
+            .ok_or_else(|| {
+                io::Error::other(format!("missing draft seat config for slot {}", slot.0))
+            })?;
+        Ok(proposals
             .iter()
             .find(|seat| seat.slot == slot && self.available(lobby, slot, seat.hero))
             .map(|seat| seat.hero)
             .or_else(|| {
                 fallback
                     .then(|| {
-                        crate::draft::fallback(preferred, &lobby.heroes)
+                        crate::draft::fallback(Some(preferred), &lobby.heroes)
                             .find(|&hero| self.available(lobby, slot, hero))
                     })
                     .flatten()
-            })
+            }))
     }
 }
 
@@ -578,9 +581,15 @@ mod tests {
         assert_eq!(draft.pending[0], None);
         assert!(draft.retry[0]);
         assert_eq!(
-            draft.candidate(&lobby, ours, &config, &[], draft.retry[0]),
+            draft
+                .candidate(&lobby, ours, &config, &[], draft.retry[0])
+                .expect("configured seat candidate"),
             Some(HeroId::SHADOW_FIEND)
         );
+        let missing = draft
+            .candidate(&lobby, SlotId(9), &config, &[], true)
+            .expect_err("missing seat config must error");
+        assert!(missing.to_string().contains("missing draft seat config"));
 
         draft.pending[0] = Some(HeroId::SHADOW_FIEND);
         lobby.slots[0].hero = Some(HeroId::SHADOW_FIEND);

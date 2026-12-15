@@ -161,7 +161,7 @@ fn order_legality_reports_rounded_mana_as_unknown() {
 
 #[test]
 fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
-    use dotaoss_bot::pseudo_queue::{PseudoQueue, check_with_ledger};
+    use dotaoss_bot::pseudo_queue::PseudoQueue;
     use dotaoss_client::{ControlledUnit, IssuedOrder};
     let (mut local, _) = base(HeroId::SHADOW_FIEND);
     let mut ledger = PseudoQueue::default();
@@ -203,16 +203,20 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         context.admit(None, cast, false),
         Verdict::Unknown(UnknownReason::QueueState)
     );
-    assert_eq!(
-        check_with_ledger(
-            &context,
-            None,
-            cast,
-            false,
-            ledger.owed(ControlledUnit::Hero),
-        ),
-        Verdict::Illegal(dotaoss_proto::RejectReason::QueueFull)
-    );
+    let owed = ledger.owed(ControlledUnit::Hero);
+    assert!(owed.casts_waiting());
+    assert!(owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS);
+    let verdict = match context.admit(None, cast, false) {
+        Verdict::Unknown(UnknownReason::QueueState)
+            if dotaoss_core::order_is_cast(cast)
+                && owed.casts_waiting()
+                && owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS =>
+        {
+            Verdict::Illegal(dotaoss_proto::RejectReason::QueueFull)
+        }
+        other => other,
+    };
+    assert_eq!(verdict, Verdict::Illegal(dotaoss_proto::RejectReason::QueueFull));
     let stream = send(&mut local, cast, 1000);
     assert!(stream.iter().any(|msg| matches!(
         msg,

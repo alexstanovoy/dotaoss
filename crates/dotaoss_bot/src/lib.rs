@@ -33,7 +33,6 @@
 
 mod ability_read;
 pub mod bot_actions;
-pub mod candidate_table;
 mod direction_stability;
 pub mod draft;
 pub mod estimate;
@@ -81,6 +80,10 @@ use std::{error::Error, fmt, num::NonZeroU64};
 /// A controller owns the same nonempty, ascending list of seats throughout a match.
 pub trait Bot {
     fn seats(&self) -> &[SlotId];
+    /// Called during hero selection / draft before the first match tick.
+    ///
+    /// Current runners (`play`, `dotaoss_gym`) do not invoke `draft` yet; overriding this method
+    /// is a no-op until lobby-draft runner wiring lands.
     fn draft(&mut self, turn: DraftTurn<'_>, out: &mut Commands) -> Result<(), BotError> {
         let _ = (turn, out);
         Ok(())

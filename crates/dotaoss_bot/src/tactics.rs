@@ -1,8 +1,8 @@
 //! Public tactical queries over observed snapshots and static rule catalogues.
 //!
 //! Covers linear projectile motion and intercept geometry, static/evaluated ability summaries,
-//! barrier and effective-health totals, and hostile ground-hazard proximity. Every function reads
-//! only caller-supplied public views and [`dotaoss_core`] definitions.
+//! and barrier and effective-health totals. Every function reads only caller-supplied public views
+//! and [`dotaoss_core`] definitions.
 #![expect(
     clippy::float_arithmetic,
     reason = "kinematic intercept geometry and millisecond-to-second projections use floats"
@@ -10,7 +10,7 @@
 
 use dotaoss_core::{rules, tactics as core_tactics};
 use dotaoss_proto::{
-    BarrierKind, DamageKind, ProjectileView, StatusFlags, Team, UnitView, Vec2, WorldView,
+    BarrierKind, DamageKind, ProjectileView, StatusFlags, UnitView, Vec2, WorldView,
 };
 
 pub use dotaoss_core::tactics::{AbilityTacticalFacts, ability_static_facts};
@@ -38,16 +38,6 @@ pub fn barrier_totals(unit: &UnitView) -> BarrierTotals {
         }
     }
     totals
-}
-
-/// Whether `unit` cannot currently be targeted or damaged by plain attacks.
-#[must_use]
-pub fn is_attack_immune(unit: &UnitView) -> bool {
-    const IMMUNE: u32 = StatusFlags::ETHEREAL
-        | StatusFlags::INVULNERABLE
-        | StatusFlags::UNTARGETABLE
-        | StatusFlags::OUT_OF_GAME;
-    unit.statuses.bits & IMMUNE != 0
 }
 
 /// Observed displacement and elapsed match ticks. Subtract in a wider type since a path can
@@ -82,22 +72,6 @@ pub struct ProjectileThreat {
     pub miss_distance: f64,
     /// Whether `miss_distance <= projectile_radius + target_bound`.
     pub hits: bool,
-}
-
-/// Proximity of a position to the nearest hostile ground hazard in the snapshot.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GroundHazardProximity {
-    /// True when the unit's bounding circle overlaps the ground zone.
-    pub inside: bool,
-    /// Signed distance in world units from the unit's outer hull to the zone edge (negative when
-    /// overlapping, positive outside).
-    pub distance_to_edge: f64,
-    /// Ticks remaining before the zone activates (zero once active).
-    pub formation_ticks: u32,
-    /// Remaining active ticks if disclosed by the snapshot.
-    pub ticks_left: Option<u32>,
-    /// Radius of the ground hazard in world units.
-    pub radius: i32,
 }
 
 fn projectile_level_idx(view: &WorldView, proj: &ProjectileView) -> usize {
@@ -232,53 +206,13 @@ pub fn effective_hp(unit: &UnitView, kind: DamageKind) -> i32 {
     raw as i32
 }
 
-/// Nearest visible hostile ground hazard to a circular body at `pos` with collision hull `bound`.
-///
-/// Prefers overlapping hazards (`distance_to_edge <= 0`), breaking ties by smallest
-/// `distance_to_edge` and earliest `formation_ticks`.
-#[must_use]
-pub fn nearest_hostile_ground_hazard(
-    view: &WorldView,
-    viewer: Team,
-    pos: Vec2,
-    bound: f64,
-) -> Option<GroundHazardProximity> {
-    let bound = bound.max(0.0);
-    let mut best: Option<GroundHazardProximity> = None;
-    for zone in &view.ground_zones {
-        if zone.team == viewer {
-            continue;
-        }
-        let dx = (i64::from(pos.x.raw) - i64::from(zone.center.x.raw)) as f64 / 65_536.0;
-        let dy = (i64::from(pos.y.raw) - i64::from(zone.center.y.raw)) as f64 / 65_536.0;
-        let edge = (dx * dx + dy * dy).sqrt() - f64::from(zone.radius.max(0)) - bound;
-        let candidate = GroundHazardProximity {
-            inside: edge <= 0.0,
-            distance_to_edge: edge,
-            formation_ticks: zone.formation_ticks,
-            ticks_left: (zone.remaining_ticks > 0).then_some(zone.remaining_ticks),
-            radius: zone.radius,
-        };
-        let replaces = best.is_none_or(|cur| {
-            candidate
-                .distance_to_edge
-                .total_cmp(&cur.distance_to_edge)
-                .then(candidate.formation_ticks.cmp(&cur.formation_ticks))
-                .is_lt()
-        });
-        if replaces {
-            best = Some(candidate);
-        }
-    }
-    best
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dotaoss_client::test_fixtures::unit_row;
     use dotaoss_proto::{
-        AbilityId, Angle, Attributes, BarrierKind, BarrierView, EntityId, Fixed, GroundZoneView,
-        Inflictor, ItemId, UnitKind,
+        AbilityId, Angle, BarrierKind, BarrierView, EntityId, Fixed, Inflictor, ItemId, Team,
+        UnitKind,
     };
 
     fn empty_view() -> WorldView {
@@ -290,79 +224,11 @@ mod tests {
     }
 
     fn stub_unit() -> UnitView {
-        UnitView {
-            id: EntityId {
-                idx: 1,
-                generation: 1,
-            },
-            kind: UnitKind::Hero,
-            team: Team::Radiant,
-            pos: Vec2::from_ints(5000, 5000),
-            facing: Angle { brads: 0 },
-            hp: 1000,
-            max_hp: 1000,
-            mana: 400,
-            max_mana: 400,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 60,
-            attack_damage_min: 55,
-            attack_damage_max: 65,
-            attack_range: Fixed::from_int(500),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            attack_time: 1000,
-            attack_point: 300,
-            armor: Fixed::from_int(10),
-            magic_resist: Fixed::from_ratio(25, 100),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: None,
-            bound: Fixed::from_int(24),
-            collision: Fixed::from_int(24),
-            statuses: StatusFlags { bits: 0 },
-            active_item: None,
-            activity: dotaoss_proto::ActivityView::default(),
-            barriers: Vec::new(),
-            attributes: Attributes {
-                strength: Fixed::from_int(20),
-                agility: Fixed::from_int(20),
-                intelligence: Fixed::from_int(20),
-            },
-            primary: None,
-            hero: None,
-            owner: None,
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            deny: None,
-            objective_ready: None,
-            ability_layout_epoch: 0,
-        }
+        let mut unit = unit_row(1, UnitKind::Hero, 1000);
+        unit.pos = Vec2::from_ints(5000, 5000);
+        unit.armor = Fixed::from_int(10);
+        unit.magic_resist = Fixed::from_ratio(25, 100);
+        unit
     }
 
     #[test]
@@ -445,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn barrier_totals_effective_hp_and_attack_immunity_reflect_unit_state() {
+    fn barrier_totals_and_effective_hp_reflect_unit_state() {
         let mut unit = stub_unit();
         unit.barriers.push(BarrierView {
             kind: BarrierKind::Physical,
@@ -484,49 +350,7 @@ mod tests {
         // Pure ignores armor & magic resist and only All barrier applies => 1100.
         assert_eq!(effective_hp(&unit, DamageKind::Pure), 1100);
 
-        assert!(!is_attack_immune(&unit));
-        unit.statuses.bits |= StatusFlags::ETHEREAL;
-        assert!(is_attack_immune(&unit));
         unit.statuses.bits = StatusFlags::INVULNERABLE;
         assert_eq!(effective_hp(&unit, DamageKind::Pure), i32::MAX);
-    }
-
-    #[test]
-    fn nearest_hostile_ground_hazard_ignores_allied_zones_and_orders_by_edge_distance() {
-        let mut view = empty_view();
-        view.ground_zones.push(GroundZoneView {
-            id: 1,
-            ability: AbilityId::ACID_SPRAY,
-            team: Team::Radiant,
-            center: Vec2::from_ints(5000, 5000),
-            radius: 400,
-            remaining_ticks: 120,
-            formation_ticks: 0,
-        });
-        view.ground_zones.push(GroundZoneView {
-            id: 2,
-            ability: AbilityId::ACID_SPRAY,
-            team: Team::Dire,
-            center: Vec2::from_ints(5600, 5000),
-            radius: 300,
-            remaining_ticks: 90,
-            formation_ticks: 0,
-        });
-        view.ground_zones.push(GroundZoneView {
-            id: 3,
-            ability: AbilityId::ACID_SPRAY,
-            team: Team::Dire,
-            center: Vec2::from_ints(5100, 5000),
-            radius: 250,
-            remaining_ticks: 45,
-            formation_ticks: 12,
-        });
-        let hazard =
-            nearest_hostile_ground_hazard(&view, Team::Radiant, Vec2::from_ints(5000, 5000), 24.0)
-                .expect("hostile hazard");
-        assert!(hazard.inside);
-        assert_eq!(hazard.formation_ticks, 12);
-        assert_eq!(hazard.ticks_left, Some(45));
-        assert!((hazard.distance_to_edge - (-174.0)).abs() < 1e-3);
     }
 }

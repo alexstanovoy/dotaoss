@@ -171,12 +171,7 @@ fn run_live(options: &Options, keys: dotaoss_lua::Keys) -> Result<(), Box<dyn st
     let mut recording = options
         .recording
         .as_ref()
-        .map(|path| -> std::io::Result<_> {
-            let mut output = dotaoss_lua::native::AtomicOutput::create(path)?;
-            let file = output.take_file()?;
-            let writer = dotaoss_bot::play::ReplayWriter::from_file(file, None, false, false)?;
-            Ok((output, writer))
-        })
+        .map(|path| dotaoss_lua::native::ReplayOutput::create(path, None, false, false))
         .transpose()?;
     let result = play_team_recorded(
         joined,
@@ -184,16 +179,7 @@ fn run_live(options: &Options, keys: dotaoss_lua::Keys) -> Result<(), Box<dyn st
         recording.as_mut().map(|(_, writer)| writer),
     )?;
     if let Some((output, writer)) = recording {
-        let truncated = writer.finish();
-        if result.last_tick.is_some() {
-            if truncated {
-                return Err(std::io::Error::other(
-                    "recording cap reached or write failed; recording was not published",
-                )
-                .into());
-            }
-            output.commit()?;
-        }
+        output.commit(writer, result.last_tick.is_some())?;
     }
     report_live(options, keys, &worker, result)
 }

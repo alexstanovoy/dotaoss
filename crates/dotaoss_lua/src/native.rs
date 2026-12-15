@@ -8,7 +8,7 @@ mod selection;
 pub use pack::{DraftOutcome, Pack, prepare_activity_profiles};
 pub use selection::{LobbyLink, prepare_team_lobby};
 mod output;
-pub use output::AtomicOutput;
+pub use output::{AtomicOutput, ReplayOutput};
 mod live;
 mod refeed;
 pub use refeed::{RefeedOutcome, refeed, refeed_fixed_team, refeed_team};

@@ -1,5 +1,5 @@
 //! Read-only ability projections from catalogue metadata and the mechanics' own values.
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "finite observation projections do not change simulation state"
 )]
@@ -158,21 +158,10 @@ fn continuous(amount: f64) -> Option<AbilityDamage> {
     })
 }
 
-/// Damage of one application during `seconds`, before mitigation. The supplied views and
-/// clock are observations; no world or hidden state is read. Non-damaging abilities return None.
-/// Its actor's upgrades are what its unit shows; see [`ability_damage_projection_with`].
-pub fn ability_damage_projection(
-    id: AbilityId,
-    level: u8,
-    seconds: f64,
-    observation: AbilityObservation<'_>,
-) -> Option<AbilityDamage> {
-    let ctx = AbilityEvalContext::from_unit(observation.actor);
-    ability_damage_projection_with(id, level, seconds, observation, &ctx)
-}
-
-/// [`ability_damage_projection`] under a context that knows more of the actor's upgrades and
-/// talents, such as [`AbilityEvalContext::observed`].
+/// Damage of one application during `seconds`, before mitigation, under an evaluation context
+/// that knows the actor's upgrades and talents (such as [`AbilityEvalContext::observed`]). The
+/// supplied views and clock are observations; no world or hidden state is read. Non-damaging
+/// abilities return `None`.
 pub fn ability_damage_projection_with(
     id: AbilityId,
     level: u8,
@@ -1314,6 +1303,16 @@ mod courier_handoff_tests {
             clock: 0,
             schedule: rules::Schedule::of(0),
         }
+    }
+
+    fn ability_damage_projection(
+        id: AbilityId,
+        level: u8,
+        seconds: f64,
+        observation: AbilityObservation<'_>,
+    ) -> Option<AbilityDamage> {
+        let ctx = AbilityEvalContext::from_unit(observation.actor);
+        ability_damage_projection_with(id, level, seconds, observation, &ctx)
     }
 
     #[test]

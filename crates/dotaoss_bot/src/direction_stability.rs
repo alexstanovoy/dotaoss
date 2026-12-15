@@ -1,5 +1,5 @@
 //! Direction changes over one fully observed, consecutive window.
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "the directional statistic is defined in single-precision arithmetic; it is not a simulation rule"
 )]

@@ -418,6 +418,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/map_invariants.rs",
     "crates/dotaoss_world/src/game/tests/order_legality.rs",
     "crates/dotaoss_world/src/game/tests/candidate_legality.rs",
+    "crates/dotaoss_world/src/game/tests/candidate_table.rs",
     "crates/dotaoss_world/src/game/components/tests/movement.rs",
     "crates/dotaoss_scenarios/tests/combat_movement/movement_orders.rs",
     "crates/dotaoss_scenarios/tests/combat_movement/order_legality.rs",

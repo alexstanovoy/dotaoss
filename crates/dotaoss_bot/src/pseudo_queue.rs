@@ -3,34 +3,14 @@
 //! Exact for next-tick orders. Delayed input may meet a different cast; rejections and
 //! subsequent observations reconcile the record. Shift queues are told by UnitView instead.
 
-use dotaoss_core::admission::{Facts, UnknownReason, Verdict, admit, cast_def};
+use dotaoss_core::admission::cast_def;
 use dotaoss_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
 use dotaoss_proto::{
-    AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, RejectReason, StatusFlags, UnitView,
+    AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, StatusFlags, UnitView,
 };
 
 use crate::reservations::order_mana_is_affordable_with_neutral;
 use dotaoss_client::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounded_body};
-
-/// Adds complete, next-tick issued-order evidence for the selected body's pseudo-queue.
-/// Do not supply a ledger if input delay or another controller could make it incomplete.
-pub fn check_with_ledger(
-    facts: &Facts<'_>,
-    unit: Option<EntityId>,
-    order: Order,
-    queue: bool,
-    owed: &OwedOrders,
-) -> Verdict {
-    let verdict = admit(facts, unit, order, queue);
-    if verdict != Verdict::Unknown(UnknownReason::QueueState) {
-        return verdict;
-    }
-    if !queue && is_cast(order) && owed.casts_waiting() && owed.len() >= MAX_QUEUED_ORDERS {
-        Verdict::Illegal(RejectReason::QueueFull)
-    } else {
-        verdict
-    }
-}
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
 /// taken up, if it shows one.

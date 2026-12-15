@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use dotaoss_bot::candidate_table::{
+use super::candidate_table::{
     BodyVerb, CandidateOrder, CandidateTarget, OrderLegality, SeatCandidateTable,
 };
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
@@ -96,7 +96,7 @@ impl Counts {
         &mut self,
         local: &LocalMatch,
         facts: &dotaoss_core::admission::Facts<'_>,
-        resolved: dotaoss_bot::candidate_table::ResolvedCandidate,
+        resolved: super::candidate_table::ResolvedCandidate,
     ) -> Option<Result<(), dotaoss_proto::RejectReason>> {
         let issued = resolved.issued;
         if !issued.queue {
@@ -2126,4 +2126,30 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     let _ = m.step();
     fold_crafting(&m.record().events, &mut tracked_crafting);
     let _ = assert_spectator_phase(&mut m, &tracked_crafting, "dead_hero");
+}
+
+#[test]
+fn candidate_table_observes_pending_orders_from_session() {
+    use dotaoss_client::IssuedOrder;
+    use dotaoss_core::admission::UnknownReason;
+    use dotaoss_proto::{PlayerId, Tick};
+
+    let mut local = scenario_with_cheats(HeroId::SHADOW_FIEND, State::Baseline, SEEDS[0], false);
+    local.world_mut().glyphs[0].charges = 1;
+    local.world_mut().glyphs[0].usable_at = 0;
+    let mut session = session_of(&mut local);
+    assert!(session.bind_connection(PlayerId(7)));
+    let seen = Tick::new(session.current().expect("current view").tick);
+    session
+        .seated()
+        .expect("seated")
+        .issue(IssuedOrder::hero(Order::Glyph), seen, |_| Ok::<_, ()>(()))
+        .expect("issue glyph");
+    let table = SeatCandidateTable::from_session(&session)
+        .expect("candidate table with pending glyph");
+    assert_eq!(
+        table.seat_actions().glyph,
+        OrderLegality::Unknown(UnknownReason::QueueState),
+        "SeatCandidateTable must observe PendingOrders via session.admission_facts()"
+    );
 }

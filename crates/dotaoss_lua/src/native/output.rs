@@ -32,7 +32,7 @@ impl AtomicOutput {
             file: Some(BufWriter::new(file)),
         })
     }
-    pub fn take_file(&mut self) -> io::Result<File> {
+    fn take_file(&mut self) -> io::Result<File> {
         let writer = self
             .file
             .take()
@@ -53,6 +53,46 @@ impl AtomicOutput {
         let mut output = Self::create(path)?;
         write(&mut output)?;
         output.commit()
+    }
+}
+
+/// An atomic replay destination paired with its [`dotaoss_bot::play::ReplayWriter`].
+///
+/// The destination can only be published through [`Self::commit`], which consumes and finishes the
+/// writer first so an unfinished or truncated stream can never replace the target file.
+pub struct ReplayOutput(AtomicOutput);
+
+impl ReplayOutput {
+    pub fn create(
+        destination: &Path,
+        max_bytes: Option<u64>,
+        trailer: bool,
+        keyframes: bool,
+    ) -> io::Result<(Self, dotaoss_bot::play::ReplayWriter)> {
+        let mut output = AtomicOutput::create(destination)?;
+        let file = output.take_file()?;
+        let writer = dotaoss_bot::play::ReplayWriter::from_file(file, max_bytes, trailer, keyframes)?;
+        Ok((Self(output), writer))
+    }
+
+    /// Finishes `writer` and atomically publishes the file when `publish` is true and no records
+    /// were truncated. On failure or when `publish` is false, the temporary file is removed and
+    /// any existing destination file is left untouched.
+    pub fn commit(
+        self,
+        writer: dotaoss_bot::play::ReplayWriter,
+        publish: bool,
+    ) -> io::Result<()> {
+        let finished = writer.finish_checked();
+        if !publish {
+            return Ok(());
+        }
+        if let Err(cause) = finished {
+            return Err(io::Error::other(format!(
+                "recording failed ({cause}); recording was not published"
+            )));
+        }
+        self.0.commit()
     }
 }
 impl Write for AtomicOutput {
@@ -110,6 +150,52 @@ mod tests {
         assert!(!path.is_symlink());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_file(victim).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn capped_replay_output_leaves_destination_untouched_and_removes_temporary() {
+        let root = std::env::temp_dir().join(format!("replay-output-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("match.drp");
+        std::fs::write(&path, b"previous-replay").unwrap();
+
+        let (output, mut writer) = ReplayOutput::create(&path, Some(48), false, false).unwrap();
+        let ping = dotaoss_proto::ReplayRecord::Msg(dotaoss_proto::ServerMsg::Ping);
+        for _ in 0..32 {
+            writer.record(&ping);
+        }
+        let err = output
+            .commit(writer, true)
+            .expect_err("capped recording must not publish");
+        assert!(
+            err.to_string().contains("size cap"),
+            "underlying cap cause must be preserved: {err}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous-replay");
+        assert_eq!(
+            std::fs::read_dir(&root).unwrap().count(),
+            1,
+            "temporary file must be cleaned up on cap failure"
+        );
+
+        let (output, mut writer) = ReplayOutput::create(&path, None, false, false).unwrap();
+        writer.record(&ping);
+        output.commit(writer, false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous-replay");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+
+        let (output, mut writer) = ReplayOutput::create(&path, None, false, false).unwrap();
+        writer.record(&ping);
+        output.commit(writer, true).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(&dotaoss_proto::encode_preamble(
+            dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        )));
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+
+        std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
 }

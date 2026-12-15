@@ -475,11 +475,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::lasthit::{HitRange, next_hit_raised};
     use crate::pseudo_queue::PseudoQueue;
-    use dotaoss_core::admission::{UnknownReason, Verdict};
-    use dotaoss_proto::{
-        CastView, Fixed, GlyphView, ItemId, ItemSlot, ItemView, OrderDelayView, OrderSettlement,
-        StatusFlags, Target, Vec2,
-    };
+    use dotaoss_proto::{CastView, Fixed, ItemId, ItemSlot, ItemView, StatusFlags, Target, Vec2};
 
     #[test]
     fn bot_session_new_keeps_hero_visible_after_buyback_in_recent_event_window() {
@@ -716,49 +712,6 @@ pub(crate) mod tests {
         pq.give(2, explicit, 2, &hero);
         assert_eq!(pq.owed_for(None), pq.owed_for(Some(hero.id)));
         assert!(pq.waits(2));
-    }
-
-    #[test]
-    fn candidate_table_observes_pending_orders_from_session() {
-        let statics = MatchStatic::new(&test_match_info()).expect("statics");
-        let mut session =
-            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
-        assert!(session.bind_connection(PlayerId(7)));
-        let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.pos = session.map().fountains[0];
-        let mut view = view_at(1, vec![hero]);
-        view.glyphs.push(GlyphView {
-            team: Team::Radiant,
-            active_for: 0,
-            ready_after: Some(0),
-            charges: Some(1),
-        });
-        view.order_delays.push(OrderDelayView {
-            slot: SlotId(0),
-            ticks: 0,
-            settled: Some(OrderSettlement {
-                connection: None,
-                sequence: 0,
-                seen: None,
-                tick: 1,
-            }),
-        });
-        session.ingest_snapshot(view, &mut ()).expect("snap 1");
-        session.ingest_events(1, &[], &mut ()).expect("events 1");
-        session
-            .seated()
-            .expect("seated")
-            .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |_| {
-                Ok::<_, ()>(())
-            })
-            .expect("issue glyph");
-        let table = crate::candidate_table::SeatCandidateTable::from_session(&session)
-            .expect("candidate table with pending glyph");
-        assert_eq!(
-            table.seat_actions().glyph,
-            Verdict::Unknown(UnknownReason::QueueState),
-            "SeatCandidateTable must observe PendingOrders via session.admission_facts()"
-        );
     }
 
     #[test]

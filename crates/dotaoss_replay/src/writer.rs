@@ -192,6 +192,7 @@ pub struct ReplayWriter {
     /// The whole-file cap, including its optional trailer.
     file_max_bytes: u64,
     truncated: bool,
+    last_error: Option<String>,
     meta: Option<Meta>,
     trailer: bool,
     profiles: Option<Profiles>,
@@ -369,6 +370,7 @@ impl ReplayWriter {
             max_unpacked_bytes: DEFAULT_REPLAY_MAX_UNPACKED_BYTES,
             file_max_bytes: DEFAULT_REPLAY_MAX_BYTES,
             truncated: false,
+            last_error: None,
             meta: None,
             trailer: false,
             profiles: None,
@@ -431,6 +433,17 @@ impl ReplayWriter {
         self.truncated
     }
 
+    /// First cap or write error that stopped the replay stream, if any.
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    fn record_error(&mut self, cause: impl Into<String>) {
+        if self.last_error.is_none() {
+            self.last_error = Some(cause.into());
+        }
+    }
+
     /// Whether records still go into a stream: a disabled or closed writer drops them, so
     /// what only a record needs is not worth working out.
     pub fn takes_records(&self) -> bool {
@@ -453,6 +466,7 @@ impl ReplayWriter {
             let rate = match info.tick_rate() {
                 Err(error) => {
                     eprintln!("dotaoss_replay: the replay stops here ({error})");
+                    self.record_error(format!("invalid tick rate: {error}"));
                     self.close_at_cap();
                     return;
                 }
@@ -460,6 +474,7 @@ impl ReplayWriter {
             };
             if self.tick_rate.is_some_and(|previous| previous != rate) {
                 eprintln!("dotaoss_replay: the match tick rate changed");
+                self.record_error("the match tick rate changed");
                 self.close_at_cap();
                 return;
             }
@@ -557,6 +572,7 @@ impl ReplayWriter {
             Ok(offset) => offset,
             Err(error) => {
                 eprintln!("dotaoss_replay: the replay stops here ({error})");
+                self.record_error(error.to_string());
                 self.out = None;
                 self.truncated = true;
                 return;
@@ -608,6 +624,7 @@ impl ReplayWriter {
         if let Err(error) = encode_frame(record, &mut frame) {
             self.frame_buf = frame;
             eprintln!("dotaoss_replay: the replay stops here ({error})");
+            self.record_error(error.to_string());
             self.close_at_cap();
             return WriteStep::Rejected;
         }
@@ -630,6 +647,7 @@ impl ReplayWriter {
             eprintln!(
                 "dotaoss_replay: the replay stops here (a frame of {len} bytes holds no record)"
             );
+            self.record_error(format!("a frame of {len} bytes holds no record"));
             self.close_at_cap();
             return WriteStep::Rejected;
         };
@@ -648,6 +666,7 @@ impl ReplayWriter {
             eprintln!(
                 "dotaoss_replay: the replay is closed here, at its unpacked size cap of {max} bytes"
             );
+            self.record_error(format!("unpacked size cap of {max} bytes reached"));
             self.close_at_cap();
             return None;
         }
@@ -717,6 +736,7 @@ impl ReplayWriter {
         }
         let max = self.max_bytes;
         eprintln!("dotaoss_replay: the replay is closed here, at its size cap of {max} bytes");
+        self.record_error(format!("size cap of {max} bytes reached"));
         self.close_at_cap_flushed();
         None
     }
@@ -726,6 +746,7 @@ impl ReplayWriter {
     fn after_write(&mut self, written: Result<(), String>) {
         if let Err(error) = written {
             eprintln!("dotaoss_replay: the replay stops here ({error})");
+            self.record_error(error);
             self.out = None;
             self.truncated = true;
             return;
@@ -734,6 +755,7 @@ impl ReplayWriter {
         if self.written.load(Ordering::Relaxed).saturating_add(end_len) >= self.max_bytes {
             let max = self.max_bytes;
             eprintln!("dotaoss_replay: the replay is closed here, at its size cap of {max} bytes");
+            self.record_error(format!("size cap of {max} bytes reached"));
             self.close_at_cap();
         }
     }
@@ -770,6 +792,7 @@ impl ReplayWriter {
         drop(out);
         if let Err(error) = done {
             eprintln!("dotaoss_replay: the replay's end was not written ({error})");
+            self.record_error(error.to_string());
         }
         self.truncated = true;
     }
@@ -778,6 +801,20 @@ impl ReplayWriter {
     pub fn finish(mut self) -> bool {
         self.end();
         self.truncated
+    }
+
+    /// Ends the stream and flushes everything to disk, returning the first truncation or I/O
+    /// error cause when any records were omitted.
+    pub fn finish_checked(mut self) -> Result<(), String> {
+        self.end();
+        if self.truncated {
+            Err(self
+                .last_error
+                .take()
+                .unwrap_or_else(|| "recording cap reached or write failed".to_owned()))
+        } else {
+            Ok(())
+        }
     }
 
     /// Ends the stream and flushes everything to disk, returning final byte counts and truncation
@@ -893,6 +930,7 @@ impl ReplayWriter {
         });
         if let Err(error) = done {
             eprintln!("dotaoss_replay: the replay's end was not written ({error})");
+            self.record_error(error.to_string());
             self.truncated = true;
         }
     }

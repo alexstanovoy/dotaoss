@@ -2,9 +2,9 @@
 //!
 //! Indices refer to this table's snapshot. A slot's verdict describes its included target.
 //! Use [`SeatCandidateTable::resolve`] for another target or a queued order.
+#![allow(dead_code)]
 
 use dotaoss_core::descriptors::{SHOP_BANK, descriptor_digest, shop_bank_item, shop_bank_items};
-pub use dotaoss_proto::limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, Aim, EffectId, EntityId, Fixed, Inflictor, ItemId,
     ItemSlot, ItemView, NeutralEnchantmentView, Order, RejectReason, SlotId, StatusFlags,

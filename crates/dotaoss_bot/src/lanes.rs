@@ -4,6 +4,7 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 
+use crate::geometry::point;
 use crate::memory::Snapshot;
 use dotaoss_core::{MapDef, lane_polyline, rules};
 use dotaoss_proto::{Fixed, MatchRules, Team, UnitKind, UnitView, Vec2, WorldView};
@@ -20,23 +21,6 @@ pub struct LaneProgress {
     pub amount: f64,
     /// Perpendicular Euclidean distance in world units from the position to the lane polyline.
     pub distance: f64,
-}
-
-/// Projects `pos` onto `lane` (`LANE_MID`, `LANE_TOP`, or `LANE_BOT`) from `perspective`'s side
-/// (`0.0` at `perspective`'s base, `1.0` at the opposing base). Returns `None` if `lane` does not
-/// exist on `map`.
-#[must_use]
-pub fn lane_progress(map: &MapDef, lane: u8, pos: Vec2, perspective: Team) -> Option<LaneProgress> {
-    if lane >= map.lanes {
-        return None;
-    }
-    let line = lane_polyline(map, lane);
-    let (raw_amount, dist_sq) = along_polyline(&line, pos);
-    let amount = orient(raw_amount, perspective);
-    Some(LaneProgress {
-        amount,
-        distance: dist_sq.sqrt(),
-    })
 }
 
 /// Finds the closest valid lane on `map` to `pos`, returning `(lane_id, LaneProgress)` oriented
@@ -68,51 +52,12 @@ pub fn nearest_lane(map: &MapDef, pos: Vec2, perspective: Team) -> Option<(u8, L
     })
 }
 
-/// World position at normalized `amount` (`[0.0, 1.0]`, clamped) along `lane` from `perspective`'s
-/// base toward the opposing base. Returns `None` if `lane` does not exist on `map`.
-#[must_use]
-pub fn lane_location(map: &MapDef, lane: u8, amount: f64, perspective: Team) -> Option<Vec2> {
-    if lane >= map.lanes {
-        return None;
-    }
-    let clamped = if amount < 1.0 { amount.max(0.0) } else { 1.0 };
-    let line = lane_polyline(map, lane);
-    let progress = orient(clamped, perspective);
-    Some(position_along_polyline(
-        &line,
-        polyline_length(&line) * progress,
-        segment_distance,
-    ))
-}
-
 fn orient(raw_amount: f64, perspective: Team) -> f64 {
     if perspective == Team::Dire {
         1.0 - raw_amount
     } else {
         raw_amount
     }
-}
-
-fn fixed_f64(value: Fixed) -> f64 {
-    f64::from(value.raw) / 65_536.0
-}
-
-fn point(pos: Vec2) -> [f64; 2] {
-    [fixed_f64(pos.x), fixed_f64(pos.y)]
-}
-
-fn segment_distance(a: Vec2, b: Vec2) -> f64 {
-    let pa = point(a);
-    let pb = point(b);
-    let dx = pb[0] - pa[0];
-    let dy = pb[1] - pa[1];
-    (dx * dx + dy * dy).sqrt()
-}
-
-fn polyline_length(line: &[Vec2]) -> f64 {
-    line.windows(2)
-        .map(|pair| segment_distance(pair[0], pair[1]))
-        .sum()
 }
 
 /// Walk a lane using the caller's distance units. Workshop measures segment lengths
@@ -176,8 +121,6 @@ pub fn along_point(line: &[Vec2], p: [f64; 2]) -> (f64, f64) {
     }
     (if total > 0.0 { nearest.1 / total } else { 0.0 }, nearest.0)
 }
-
-use along_polyline as along;
 
 pub fn distance(a: Vec2, b: Vec2) -> f64 {
     dotaoss_core::isqrt64(a.distance_squared(b)) as f64 / 65536.0
@@ -288,7 +231,9 @@ pub fn cached_front<E>(
         &other_lines,
     )
     .get(viewer, team, lane);
-    let line = other_lines.pop().map(|(_, line)| line).unwrap_or_default();
+    let line = other_lines
+        .pop()
+        .map_or_else(|| lane_polyline(snapshot.map, lane), |(_, line)| line);
 
     Ok(Front {
         amount: value,
@@ -356,28 +301,6 @@ impl LaneFronts {
     }
 }
 
-/// Observed front progress of `team` on `lane` from `viewer`'s perspective (`0.0` at `viewer`'s
-/// base, `1.0` at the enemy base).
-///
-/// Only living units present in `view.units` are considered: lane creeps whose closest active wave
-/// lane is `lane` (within 1,000 world units), plus living tier 1-3 lane towers unless
-/// `ignore_towers` is set.
-#[must_use]
-pub fn lane_front_amount(
-    view: &WorldView,
-    map: &MapDef,
-    match_rules: MatchRules,
-    viewer: Team,
-    team: Team,
-    lane: u8,
-    ignore_towers: bool,
-) -> f64 {
-    if lane >= map.lanes || usize::from(lane) >= 3 {
-        return 0.0;
-    }
-    lane_fronts(view, map, match_rules, viewer, ignore_towers).get(viewer, team, lane)
-}
-
 /// Computes all six observed lane fronts (`[own, enemy] x [MID, TOP, BOT]`) in a single pass over
 /// `view.units`.
 #[must_use]
@@ -417,7 +340,7 @@ fn observed_fronts<'a>(
             lines
                 .iter()
                 .filter(|(lane, line)| match_rules.wave_lanes.has_lane(*lane) && line.len() >= 2)
-                .map(|(lane, line)| (*lane, along(line, unit.pos)))
+                .map(|(lane, line)| (*lane, along_polyline(line, unit.pos)))
                 .min_by(|(left, (_, d)), (right, (_, e))| d.total_cmp(e).then(left.cmp(right)))
                 .filter(|(_, (_, distance))| *distance < 1000.0 * 1000.0)
                 .map(|(lane, (amount, _))| (lane, amount))
@@ -432,7 +355,7 @@ fn observed_fronts<'a>(
                     return None;
                 }
                 let (_, line) = lines.iter().find(|(at, _)| *at == lane)?;
-                Some((lane, along(line, pos).0))
+                Some((lane, along_polyline(line, pos).0))
             })
         } else {
             None
@@ -454,83 +377,21 @@ fn observed_fronts<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dotaoss_client::test_fixtures::unit_row;
     use dotaoss_core::{DOTA_ID, map_of, rules_for};
-    use dotaoss_proto::{Angle, Attributes, EntityId, Fixed, MapId, RulePreset, StatusFlags};
+    use dotaoss_proto::{MapId, RulePreset};
 
     fn stub_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, hp: i32) -> UnitView {
-        UnitView {
-            id: EntityId {
-                idx: id,
-                generation: 1,
-            },
-            kind,
-            team,
-            pos,
-            facing: Angle { brads: 0 },
-            hp,
-            max_hp: hp.max(1),
-            mana: 0,
-            max_mana: 0,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 20,
-            attack_damage_min: 19,
-            attack_damage_max: 21,
-            attack_range: Fixed::from_int(150),
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            attack_time: 1000,
-            attack_point: 300,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            vision_radius: Some(Fixed::from_int(800)),
-            true_sight_radius: None,
-            bound: Fixed::from_int(24),
-            collision: Fixed::from_int(16),
-            statuses: StatusFlags { bits: 0 },
-            active_item: None,
-            activity: dotaoss_proto::ActivityView::default(),
-            barriers: Vec::new(),
-            attributes: Attributes {
-                strength: Fixed::ZERO,
-                agility: Fixed::ZERO,
-                intelligence: Fixed::ZERO,
-            },
-            primary: None,
-            hero: None,
-            owner: None,
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-            deny: None,
-            objective_ready: None,
-            ability_layout_epoch: 0,
-        }
+        let mut unit = unit_row(id, kind, hp);
+        unit.team = team;
+        unit.pos = pos;
+        unit.owner = None;
+        unit
+    }
+
+    fn lane_point(map: &MapDef, lane: u8, amount: f64) -> Vec2 {
+        let line = lane_polyline(map, lane);
+        lane_position(&line, lane_length(&line) * amount)
     }
 
     fn empty_view(viewer: Team) -> WorldView {
@@ -542,31 +403,20 @@ mod tests {
     }
 
     #[test]
-    fn radiant_and_dire_lane_progress_are_symmetric_and_roundtrip_location() {
+    fn nearest_lane_identifies_each_lane_and_is_symmetric_across_teams() {
         let map = map_of(DOTA_ID);
-        for lane in LANES {
-            let pos = lane_location(map, lane, 0.35, Team::Radiant).expect("valid lane");
-            let rad = lane_progress(map, lane, pos, Team::Radiant).expect("radiant progress");
-            let dire = lane_progress(map, lane, pos, Team::Dire).expect("dire progress");
+        for expected in LANES {
+            let pos = lane_point(map, expected, 0.35);
+            let (found_rad, rad) =
+                nearest_lane(map, pos, Team::Radiant).expect("radiant nearest lane");
+            let (found_dire, dire) =
+                nearest_lane(map, pos, Team::Dire).expect("dire nearest lane");
+            assert_eq!(found_rad, expected);
+            assert_eq!(found_dire, expected);
             assert!((rad.amount - 0.35).abs() < 1e-3, "rad={rad:?}");
             assert!((rad.amount + dire.amount - 1.0).abs() < 1e-6);
             assert!(rad.distance < 1.0);
             assert!((rad.distance - dire.distance).abs() < 1e-6);
-        }
-        assert!(lane_progress(map, 9, Vec2::ZERO, Team::Radiant).is_none());
-        assert!(lane_location(map, 9, 0.5, Team::Radiant).is_none());
-    }
-
-    #[test]
-    fn nearest_lane_identifies_each_lane_midpoint() {
-        let map = map_of(DOTA_ID);
-        for expected in LANES {
-            let mid = lane_location(map, expected, 0.5, Team::Radiant).expect("midpoint");
-            let (found, progress) =
-                nearest_lane(map, mid, Team::Radiant).expect("nearest lane exists");
-            assert_eq!(found, expected);
-            assert!((progress.amount - 0.5).abs() < 1e-3);
-            assert!(progress.distance < 1.0);
         }
     }
 
@@ -585,7 +435,7 @@ mod tests {
         view.units
             .push(stub_unit(1, UnitKind::Tower, Team::Radiant, mid_t2, 2000));
 
-        let creep_pos = lane_location(map, rules::LANE_TOP, 0.62, Team::Radiant).expect("top");
+        let creep_pos = lane_point(map, rules::LANE_TOP, 0.62);
         view.units.push(stub_unit(
             2,
             UnitKind::CreepMelee,
@@ -593,7 +443,7 @@ mod tests {
             creep_pos,
             550,
         ));
-        let enemy_pos = lane_location(map, rules::LANE_BOT, 0.44, Team::Radiant).expect("bot");
+        let enemy_pos = lane_point(map, rules::LANE_BOT, 0.44);
         view.units.push(stub_unit(
             3,
             UnitKind::CreepRanged,
@@ -605,9 +455,8 @@ mod tests {
         let with_towers = lane_fronts(&view, map, match_rules, Team::Radiant, false);
         let without_towers = lane_fronts(&view, map, match_rules, Team::Radiant, true);
 
-        let t2_expected = lane_progress(map, rules::LANE_MID, mid_t2, Team::Radiant)
-            .expect("t2")
-            .amount;
+        let mid_line = lane_polyline(map, rules::LANE_MID);
+        let t2_expected = along_polyline(&mid_line, mid_t2).0;
         assert!((with_towers.own[usize::from(rules::LANE_MID)] - t2_expected).abs() < 1e-6);
         assert_eq!(without_towers.own[usize::from(rules::LANE_MID)], 0.0);
         assert!((with_towers.own[usize::from(rules::LANE_TOP)] - 0.62).abs() < 1e-3);
@@ -620,7 +469,7 @@ mod tests {
         let map = map_of(DOTA_ID);
         let match_rules = rules_for(DOTA_ID, RulePreset::Default);
         let mut view = empty_view(Team::Radiant);
-        let top_mid = lane_location(map, rules::LANE_TOP, 0.5, Team::Radiant).expect("top");
+        let top_mid = lane_point(map, rules::LANE_TOP, 0.5);
         view.units.push(stub_unit(
             1,
             UnitKind::CreepMelee,
@@ -653,8 +502,8 @@ mod tests {
                 })
             })
             .find(|&point| {
-                let mid_distance = along(&mid_line, point).1;
-                (1.0..1_000_000.0).contains(&mid_distance) && along(&bot_line, point).1 > 1.0
+                let mid_distance = along_polyline(&mid_line, point).1;
+                (1.0..1_000_000.0).contains(&mid_distance) && along_polyline(&bot_line, point).1 > 1.0
             })
             .expect("full-map lanes approach each other in base");
         let mut view = empty_view(Team::Radiant);

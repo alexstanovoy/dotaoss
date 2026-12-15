@@ -230,6 +230,50 @@ impl TurnStream {
     }
 }
 
+pub(super) struct IssueCounts {
+    pub sent: u64,
+    pub unsent: u32,
+    pub refused: u32,
+}
+
+/// Filters `orders` through [`crate::orders::delivery`], issues admitted ones over `transport`,
+/// counts held-back dead-hero orders and local refusals, and stops the batch on `TooManyPending`.
+pub(super) fn issue_orders<E>(
+    transport: &mut impl Transport,
+    session: &mut BotSession,
+    orders: impl IntoIterator<Item = IssuedOrder>,
+    map_issue: impl Fn(IssueError) -> E,
+    map_io: impl Fn(std::io::Error) -> E,
+) -> Result<IssueCounts, E> {
+    let mut counts = IssueCounts {
+        sent: 0,
+        unsent: 0,
+        refused: 0,
+    };
+    for order in orders {
+        match crate::orders::delivery(session, order) {
+            crate::orders::Delivery::Send => {}
+            crate::orders::Delivery::Bodiless => {
+                counts.unsent = counts.unsent.saturating_add(1);
+                continue;
+            }
+            crate::orders::Delivery::Repeat => continue,
+        }
+        let mut seat = session.seated().map_err(&map_issue)?;
+        let seen = seat.latest();
+        match seat.issue(order, seen, |outgoing| transport.send(&outgoing.message())) {
+            Ok(_) => counts.sent += 1,
+            Err(SubmitError::Issue(IssueError::Refused(_))) => {
+                counts.refused = counts.refused.saturating_add(1);
+            }
+            Err(SubmitError::Issue(IssueError::TooManyPending)) => break,
+            Err(SubmitError::Enqueue(err)) => return Err(map_io(err)),
+            Err(SubmitError::Issue(err)) => return Err(map_issue(err)),
+        }
+    }
+    Ok(counts)
+}
+
 /// Sends what the bot decided on the tick, then the acknowledgement, and
 /// says how many hero orders it held back for a dead hero and how many were
 /// refused locally before hitting the wire.
@@ -238,39 +282,18 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     session: &mut BotSession,
     decide: &mut impl FnMut(&BotSession) -> I,
 ) -> Result<(u32, u32), PlayError<E>> {
-    let hero_down = session.own_hero().is_none();
-    let own_hero_id = session.own_player().and_then(|player| player.unit);
-    let retained_body = own_hero_id.is_some();
-    let mut unsent = 0u32;
-    let mut refused = 0u32;
-    for order in decide(session) {
-        if hero_down
-            && (order.unit.is_none() || order.unit == own_hero_id)
-            && dotaoss_core::order_waits_for_hero(order.order, retained_body)
-        {
-            unsent = unsent.saturating_add(1);
-            continue;
-        }
-        if session.ledger().repeats(order) {
-            continue;
-        }
-        let mut seat = session.seated().map_err(issue_to_play_error)?;
-        let seen = seat.latest();
-        match seat.issue(order, seen, |outgoing| transport.send(&outgoing.message())) {
-            Ok(_) => {}
-            Err(SubmitError::Issue(IssueError::Refused(_))) => {
-                refused = refused.saturating_add(1);
-                continue;
-            }
-            Err(SubmitError::Issue(IssueError::TooManyPending)) => break,
-            Err(SubmitError::Enqueue(err)) => return Err(PlayError::Io(err)),
-            Err(SubmitError::Issue(err)) => return Err(issue_to_play_error(err)),
-        }
-    }
+    let orders = decide(session);
+    let counts = issue_orders(
+        transport,
+        session,
+        orders,
+        issue_to_play_error,
+        PlayError::Io,
+    )?;
     if let Some(tick) = session.end_turn() {
         transport.send(&ClientMsg::Ack { tick })?;
     }
-    Ok((unsent, refused))
+    Ok((counts.unsent, counts.refused))
 }
 
 fn issue_to_play_error<E>(error: IssueError) -> PlayError<E> {

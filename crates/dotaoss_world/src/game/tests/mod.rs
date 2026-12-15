@@ -7,6 +7,7 @@ mod base_blockers;
 mod bounty;
 mod buyback;
 mod candidate_legality;
+mod candidate_table;
 mod cast_start;
 mod client;
 mod core_rules;

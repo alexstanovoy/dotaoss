@@ -195,11 +195,10 @@ pub enum Delivery {
 }
 
 pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
-    let retained_body = session
-        .own_player()
-        .is_some_and(|player| player.unit.is_some());
+    let own_hero_id = session.own_player().and_then(|player| player.unit);
+    let retained_body = own_hero_id.is_some();
     if session.own_hero().is_none()
-        && order.unit.is_none()
+        && (order.unit.is_none() || order.unit == own_hero_id)
         && dotaoss_core::order_waits_for_hero(order.order, retained_body)
     {
         Delivery::Bodiless
@@ -335,5 +334,41 @@ mod reconcile_tests {
             .unwrap();
         session.ingest_events(4, &[], &mut ()).unwrap();
         assert_eq!(reconcile_directive(&session, order), None);
+    }
+
+    #[test]
+    fn delivery_holds_back_dead_hero_orders_whether_implicit_or_named_by_id() {
+        let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
+        let mut session =
+            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        let hero_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let mut view = test_fixtures::view_at(1, vec![]);
+        view.players[0].unit = Some(hero_id);
+        view.players[0].respawn_left = 10;
+        session.ingest_snapshot(view, &mut ()).unwrap();
+        session.ingest_events(1, &[], &mut ()).unwrap();
+        assert!(session.own_hero().is_none());
+
+        let move_order = Order::Move {
+            target: Target::Pos(Vec2::from_ints(200, 200)),
+        };
+        assert_eq!(
+            delivery(&session, IssuedOrder::hero(move_order)),
+            Delivery::Bodiless
+        );
+        assert_eq!(
+            delivery(
+                &session,
+                IssuedOrder {
+                    unit: Some(hero_id),
+                    order: move_order,
+                    queue: false,
+                },
+            ),
+            Delivery::Bodiless
+        );
     }
 }
