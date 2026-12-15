@@ -842,7 +842,7 @@ fn lifestealer_infest_creep_takeover_drain_and_ancient_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Infest R1 creep drain is silent HP loss in Dota 7029 (damage_taken=0, hp=905), spell damage in dotaoss (damage_taken=28)"]
+#[ignore = "pv3 RED: Infest R1 creep drain is silent HP loss in Dota 7029 (damage_taken=0, hp=905), spell damage in dotaoss (damage_taken=30)"]
 fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
     let (mut s, [ls, _foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
@@ -855,16 +855,39 @@ fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
         .until_effect(ls, Ef::INFEST);
     s.observe(creep).max_hp.assert_eq(950);
 
-    // Control (PASS in both): creep HP visibly drains over 2.2s (950 -> 905 in Dota 7029, 922 in dotaoss).
+    // Control (PASS in both): the infested creep is still alive and draining.
     let m = s.checkpoint();
     s.advance(2200.ms());
-    s.observe(creep).hp.assert_in(Interval::data(
-        "Control: R1 creep HP drains over 2.2s",
-        895..=930,
-    ));
+    s.observe(creep).alive.assert_true();
 
-    // RED: Live Dota 7029 drains creep HP silently (damage_taken == 0, HP loss); dotaoss pushes regular Pure spell damage (28).
+    // RED: Live Dota 7029 drains creep HP silently (damage_taken == 0, HP loss); dotaoss pushes regular Pure spell damage (30).
     s.observe_damage_since(m, creep).assert_eq(0);
+}
+
+/// R1 Infest creep drain cadence (`creep_max_hp_drain_pct_per_second = 1.5` of the 950 max HP):
+/// live Dota 7029 starts draining on the frame the host is taken, 2 HP every 0.1s (938 / 928 / 905
+/// at 0.5s / 1.0s / 2.2s: ~20 HP/s, as if each 1.425 HP tick were rounded up on integer health).
+/// `dotaoss` deals one 14.25 Pure tick per second starting a second late: 950 / 935 / 922.
+#[test]
+#[ignore = "pv3 RED: Infest creep drain ticks 1.5% once per second after a 1s delay in dotaoss (2 HP every 0.1s from the first frame in Dota 7029)"]
+fn lifestealer_infest_creep_drain_timeline() {
+    let (mut s, [ls, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(Hero::LINA).east(1200).level(1),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    // Control (passes in both engines): the host takes Infest's +400 HP.
+    s.observe(creep).max_hp.assert_eq(950);
+    s.advance(500.ms());
+    s.observe(creep).hp.assert_eq(938);
+    s.advance(500.ms());
+    s.observe(creep).hp.assert_eq(928);
+    s.advance(1200.ms());
+    s.observe(creep).hp.assert_eq(905);
 }
 
 #[test]
@@ -1042,4 +1065,27 @@ fn lifestealer_infest_warlock_golem_hero_eligibility_and_host_death_pop() {
         "Host death pop deals R1 Consume burst",
         104..=111,
     ));
+}
+
+/// Scepter Infest on an enemy hero attacks it from inside starting on the frame Lifestealer
+/// enters: live Dota 7029 lands the first inside attack at once, then about every
+/// `attack_rate_enemy = 1.0s` (4 attacks before the 4s auto-exit). Its per-hit damage on this Axe
+/// varies 49..65 across live runs, and Dota does not report it as attack damage, so the read is
+/// "the host has taken damage", not a value. `dotaoss` waits a full interval first (no damage one
+/// frame in, 3 attacks in all). Control: Lifestealer is inside the host in both engines.
+#[test]
+#[ignore = "pv3 RED: Scepter Infest's first inside attack waits attack_rate_enemy (1s) in dotaoss (lands on entry in Dota 7029)"]
+fn lifestealer_scepter_infest_enemy_first_inside_attack_lands_on_entry() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::dire(Hero::AXE).east(350).level(18),
+    ]);
+    s.hero(foe).item("item_vitality_booster");
+    let mark = s.checkpoint();
+    s.hero(ls)
+        .cast_on(Ab::INFEST, foe)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(33.ms());
+    s.observe(ls).has_effect(Ef::INFEST).assert_true();
+    s.observe_damage_since(mark, foe).assert_gt(0);
 }
