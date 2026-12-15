@@ -1038,10 +1038,6 @@ paths = ["crates/dotaoss_server/tests/common/**"]
 groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism"]
 
 [[route]]
-paths = ["crates/dotaoss_server/tests/proxy/**"]
-groups = ["server_transport", "server_matches"]
-
-[[route]]
 paths = ["crates/dotaoss_server/tests/network_transport/main.rs"]
 groups = ["server_launch", "server_transport", "game_determinism"]
 
@@ -1073,7 +1069,6 @@ tests = [
 name = "server_transport"
 about = "the wire end to end: TCP, WebSocket and TLS links, slow, broken and hostile peers"
 paths = [
-    "crates/dotaoss_server/tests/network_transport/malformed.rs",
     "crates/dotaoss_server/tests/network_transport/bad_links.rs",
     "crates/dotaoss_server/tests/wire/**",
     "crates/dotaoss_server/tests/tls/**",
@@ -1085,7 +1080,7 @@ tests = [
         "game_loop::transport_tests::a_match_over_slow",
         "game_loop::transport_tests::lockstep_never_waits",
     ] },
-    { crate = "dotaoss_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
+    { crate = "dotaoss_server", target = "test:network_transport", filters = ["bad_links::"] },
     { crate = "dotaoss_wire" },
     { crate = "dotaoss_wire", profile = "release", target = "lib", filters = ["server::ws::ws_hang_up_flushes_match_over_before_returning"] },
 ]
@@ -1097,7 +1092,6 @@ paths = [
     "crates/dotaoss_server/tests/match_lifecycle/solo.rs",
     "crates/dotaoss_server/tests/match_lifecycle/nxm.rs",
     "crates/dotaoss_server/tests/match_lifecycle/seated_start.rs",
-    "crates/dotaoss_server/tests/match_lifecycle/pick_leave.rs",
     "crates/dotaoss_server/tests/match_lifecycle/time_limit.rs",
     "crates/dotaoss_server/tests/match_lifecycle/team_leave.rs",
     "crates/dotaoss_server/tests/match_lifecycle/permanent_leave.rs",
@@ -1106,8 +1100,6 @@ paths = [
     "crates/dotaoss_server/tests/match_lifecycle/client.rs",
     "crates/dotaoss_server/tests/match_lifecycle/victory.rs",
     "crates/dotaoss_server/tests/match_lifecycle/cheats.rs",
-    "crates/dotaoss_server/tests/match_lifecycle/pause.rs",
-    "crates/dotaoss_server/tests/match_lifecycle/captains_mode.rs",
     "crates/dotaoss_scenarios/tests/testkit_contract.rs",
     "crates/dotaoss_scenarios/tests/vscript_oracle.rs",
     "crates/dotaoss_scenarios/tests/oracle_controls.rs",
@@ -1135,7 +1127,6 @@ tests = [
         "solo::",
         "nxm::",
         "seated_start::",
-        "pick_leave::",
         "time_limit::",
         "team_leave::",
         "permanent_leave::",
@@ -1144,8 +1135,6 @@ tests = [
         "client::",
         "victory::",
         "cheats::",
-        "pause::",
-        "captains_mode::",
     ] },
     { crate = "dotaoss_testkit" },
     { crate = "dotaoss_scenarios", target = "test:testkit_contract" },

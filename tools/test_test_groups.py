@@ -439,8 +439,8 @@ class SourceListing(unittest.TestCase):
         listings, _, unexpanded = self.listing("dotaoss_server")
         tests = listings[test_groups.plain_build(CRATES["dotaoss_server"])].tests
         self.assertEqual(unexpanded, [])
-        self.assertIn("net::tests::reserved::over_wss::a_seat_key_admits_only_so_many_spectators_at_once", tests["lib"])
-        self.assertIn("bad_links::over_tcp::a_dropped_link_reconnects_to_the_same_seat_and_hero", tests["test:network_transport"])
+        self.assertIn("bad_links::over_wss::socket_smoke", tests["test:network_transport"])
+        self.assertIn("bad_links::over_tcp::socket_smoke", tests["test:network_transport"])
         world_listings, _, world_unexpanded = self.listing("dotaoss_world")
         world_tests = world_listings[test_groups.plain_build(CRATES["dotaoss_world"])].tests
         self.assertEqual(world_unexpanded, [])

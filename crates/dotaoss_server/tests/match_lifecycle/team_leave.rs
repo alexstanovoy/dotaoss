@@ -36,11 +36,21 @@ struct Leaving {
     link: Link,
     leave_at: Option<u32>,
     go: Option<Receiver<()>>,
+    on_friend_left: Option<Sender<()>>,
 }
 
 impl Transport for Leaving {
     fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
-        self.link.recv()
+        let msg = self.link.recv()?;
+        if let Some(ServerMsg::ParticipantLeft {
+            slot: Some(dotaoss_proto::SlotId(1)),
+            ..
+        }) = &msg
+            && let Some(tx) = self.on_friend_left.take()
+        {
+            let _notified = tx.send(());
+        }
+        Ok(msg)
     }
 
     fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
@@ -78,6 +88,7 @@ fn player(
     name: &'static str,
     leave_at: Option<u32>,
     go: Option<Receiver<()>>,
+    on_friend_left: Option<Sender<()>>,
 ) -> thread::JoinHandle<(Team, u32)> {
     thread::spawn(move || {
         let mut link = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
@@ -88,15 +99,24 @@ fn player(
             Some(SeatKey([key; 32])),
         )
         .expect("a seat");
-        let mut leaving = Leaving { link, leave_at, go };
+        let mut leaving = Leaving {
+            link,
+            leave_at,
+            go,
+            on_friend_left,
+        };
         let outcome = play(&mut leaving, seated, &mut (), |_| Vec::new()).expect("played");
         (outcome.winner, outcome.ticks)
     })
 }
 
-/// The friend: drops its connection at tick 30, then takes its seat back with its key, tells
-/// `back` and plays to the end.
-fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
+/// The friend: drops its connection at tick 30, waits causally until the server announces its
+/// departure to its teammate, then takes its seat back with its key, tells `back` and plays to the end.
+fn friend_dropping_then_back(
+    address: &str,
+    friend_left: Receiver<()>,
+    back: &Sender<()>,
+) -> (Team, u32) {
     let key = Some(SeatKey([2; 32]));
     let mut first = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let seated = join(&mut first, "friend", HeroId::SHADOW_FIEND, key).expect("a seat");
@@ -104,26 +124,19 @@ fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
         link: first,
         drop_at: 30,
     };
-    // Ends when the link drops itself: the connection goes with it.
     assert!(matches!(
         play(&mut dropping, seated, &mut (), |_| Vec::new()),
         Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
     ));
     drop(dropping);
-    let started = std::time::Instant::now();
-    loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "the friend's seat never came back"
-        );
-        let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
-        if let Ok(seated) = join(&mut link, "friend", HeroId::SHADOW_FIEND, key) {
-            back.send(()).expect("the host waits for the friend");
-            let outcome = play(&mut link, seated, &mut (), |_| Vec::new()).expect("played");
-            return (outcome.winner, outcome.ticks);
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
+    friend_left
+        .recv_timeout(HANG_GUARD)
+        .expect("the server released the friend's seat");
+    let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
+    let seated = join(&mut link, "friend", HeroId::SHADOW_FIEND, key).expect("reclaimed seat");
+    back.send(()).expect("the host waits for the friend");
+    let outcome = play(&mut link, seated, &mut (), |_| Vec::new()).expect("played");
+    (outcome.winner, outcome.ticks)
 }
 
 fn recorded_leaves(path: &std::path::Path) -> Vec<dotaoss_proto::MatchLeave> {
@@ -188,11 +201,19 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
     // before the host leaves: a drop in the lobby, or a leave heard while the seat is empty, are
     // other scenarios.
     let (back, host_may_leave) = channel();
-    let host = player(address.clone(), 1, "host", Some(60), Some(host_may_leave));
-    let enemy = player(address.clone(), 3, "enemy", Some(240), None);
+    let (friend_left_tx, friend_left_rx) = channel();
+    let host = player(
+        address.clone(),
+        1,
+        "host",
+        Some(60),
+        Some(host_may_leave),
+        Some(friend_left_tx),
+    );
+    let enemy = player(address.clone(), 3, "enemy", Some(240), None, None);
     let friend = {
         let address = address.clone();
-        thread::spawn(move || friend_dropping_then_back(&address, &back))
+        thread::spawn(move || friend_dropping_then_back(&address, friend_left_rx, &back))
     };
     host.join().expect("the host played");
     let (friend_won, friend_ticks) = friend.join().expect("the friend played");

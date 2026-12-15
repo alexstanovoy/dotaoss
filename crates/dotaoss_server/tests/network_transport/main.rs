@@ -6,6 +6,5 @@ mod wire;
 
 mod bad_links;
 mod launcher;
-mod malformed;
 mod replay_cap;
 mod startup;

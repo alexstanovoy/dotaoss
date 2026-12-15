@@ -63,8 +63,8 @@ fn duration_to_host_ticks(duration: Duration) -> u32 {
 #[inline]
 fn elapsed_host_ticks(origin: MonoTime, now: MonoTime) -> u64 {
     let nanos = now.saturating_duration_since(origin).as_nanos();
-    let ticks = nanos.saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND))
-        / 1_000_000_000;
+    let ticks =
+        nanos.saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND)) / 1_000_000_000;
     u64::try_from(ticks).unwrap_or(u64::MAX)
 }
 
@@ -233,7 +233,7 @@ const MAX_LOBBY_DRAIN: usize = 4096;
 
 /// Minimum interval between consecutive `LobbyState` broadcasts in the lobby phase (at most 20/s),
 /// while the first change after an idle span flushes immediately with zero latency.
-pub(crate) const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
+pub const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
 
 /// How often the server broadcasts updated Captains Mode phase/reserve timers while waiting for
 /// captain or player input.
@@ -385,24 +385,18 @@ pub fn run_ability_draft(
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub hello_deadline: Option<Duration>,
-    /// The lobby's time: the time to start the match, to give up on nobody coming, to broadcast
-    /// the lobby again and of the picks. A [`Clock::manual`] one moves only when the test says.
+    /// The lobby's time.
     pub clock: Clock,
     /// A peer let go is read on until this fires, not for [`Linger::SERVED`]'s span.
     pub linger: Option<crate::net::LingerSwitch>,
-    /// The lobby reads no event while this is held: a test queues several before it hears any.
-    pub hold: Option<std::sync::Arc<Hold>>,
 }
 
 /// Only a driven host uses the injected time for both lobby and play.
-/// Socket tests can still hold just the lobby while I/O uses real time.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Clock {
     #[default]
     Wall,
     Driven(MonoTime),
-    #[cfg(test)]
-    Manual(std::sync::Arc<std::sync::Mutex<MonoTime>>),
 }
 
 impl Clock {
@@ -410,52 +404,15 @@ impl Clock {
         match self {
             Clock::Wall => WallClock::now(),
             Clock::Driven(now) => *now,
-            #[cfg(test)]
-            Clock::Manual(now) => *now.lock().expect("the test clock"),
         }
     }
 
     fn live_now(&self) -> MonoTime {
         match self {
             Self::Driven(now) => *now,
-            _ => WallClock::now(),
+            Self::Wall => WallClock::now(),
         }
     }
-
-    /// The longest a wait for an event may last: a manual clock moves without telling the lobby,
-    /// which therefore looks at it again soon.
-    fn poll(&self) -> Option<Duration> {
-        match self {
-            Clock::Wall | Clock::Driven(_) => None,
-            #[cfg(test)]
-            Clock::Manual(_) => Some(Duration::from_millis(2)),
-        }
-    }
-
-    /// A clock standing still at the time it is made.
-    #[cfg(test)]
-    pub(crate) fn manual() -> Clock {
-        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(WallClock::now())))
-    }
-
-    /// Moves a manual clock on by `by`.
-    #[cfg(test)]
-    pub(crate) fn advance(&self, by: Duration) {
-        let Clock::Manual(now) = self else {
-            panic!("only a manual clock is moved by hand");
-        };
-        let mut guard = now.lock().expect("the test clock");
-        *guard = guard.saturating_add(by);
-    }
-}
-
-/// The lobby's hold ([`TestHooks::hold`]): the test sets `held`, and the lobby says it stopped
-/// reading by setting `holding`, until `held` is let go.
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct Hold {
-    pub held: std::sync::atomic::AtomicBool,
-    pub holding: std::sync::atomic::AtomicBool,
 }
 
 /// [`run`] with clocks a test holds.
@@ -573,8 +530,6 @@ fn configured_server(
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
         ability_draft: false,
-        #[cfg(test)]
-        hold: hooks.hold,
         admission_deadlines,
         #[cfg(not(test))]
         hello_deadline: HELLO_DEADLINE,
@@ -722,13 +677,15 @@ impl MemoryHost {
         ) {
             return Err(std::io::ErrorKind::NotConnected.into());
         }
-        if self.peers.len() >= crate::net::MAX_PENDING_CONNECTIONS {
+        self.reap_evicted_pipes();
+        if self.server.live.count() >= crate::net::MAX_PENDING_CONNECTIONS {
             return Err(std::io::ErrorKind::WouldBlock.into());
         }
         let id = self
             .server
             .reserve_peer(peer)
             .ok_or(std::io::ErrorKind::WouldBlock)?;
+        self.reap_evicted_pipes();
         let now = self.server.clock.now();
         let hello_window = self.server.hello_deadline;
         let (conn, pipe) =
@@ -738,10 +695,57 @@ impl MemoryHost {
         Ok(id)
     }
 
+    fn reap_evicted_pipes(&mut self) {
+        let mut evicted = Vec::new();
+        for (&id, pipe) in &mut self.peers {
+            let tracked =
+                self.server.conn(id).is_some() || self.server.parting.iter().any(|c| c.id == id);
+            if !tracked {
+                let _ = pipe.link.server.disconnect();
+                if pipe.link.server.is_closed() && !pipe.has_pending_up() {
+                    evicted.push(id);
+                }
+            }
+        }
+        if self.peers.len() >= crate::net::MAX_PENDING_CONNECTIONS {
+            for id in evicted {
+                self.peers.remove(&id);
+            }
+        }
+    }
+
     /// Mutably borrow `peer`'s deterministic [`FaultPipe`] to inject splits, stalls,
     /// half-close, raw bytes, or downstream deflate bombs.
     pub fn pipe_mut(&mut self, peer: PlayerId) -> Option<&mut FaultPipe> {
         self.peers.get_mut(&peer)
+    }
+
+    /// Extract at most one queued upstream [`NetEvent`] from `peer` without feeding it to the
+    /// server yet (allows tests to hold inbound-budget permits or inspect raw breaches).
+    pub fn pump_event(&mut self, peer: PlayerId) -> Option<NetEvent> {
+        let now = self.server.clock.now();
+        self.peers.get_mut(&peer)?.pump_up(now)
+    }
+
+    /// Feed a previously extracted [`NetEvent`] into the host's lobby or match loop.
+    pub fn feed_event(&mut self, event: NetEvent) {
+        self.event(event);
+        self.reap_evicted_pipes();
+    }
+
+    /// Drain raw server->client wire bytes without unpacking (for outer-frame/compression inspection).
+    pub fn raw_transmit(&mut self, peer: PlayerId) -> std::io::Result<Option<Vec<u8>>> {
+        let now = self.server.clock.now();
+        let pipe = self
+            .peers
+            .get_mut(&peer)
+            .ok_or(std::io::ErrorKind::NotConnected)?;
+        let Some(bytes) = pipe.link.server.poll_transmit(now)? else {
+            return Ok(None);
+        };
+        let copy = bytes.to_vec();
+        pipe.link.server.written(copy.len())?;
+        Ok(Some(copy))
     }
 
     /// Pump at most one queued upstream chunk/frame from `peer`'s [`FaultPipe`] into the server.
@@ -754,10 +758,7 @@ impl MemoryHost {
             return false;
         }
         let now = self.server.clock.now();
-        let event = self
-            .peers
-            .get_mut(&peer)
-            .and_then(|pipe| pipe.pump_up(now));
+        let event = self.peers.get_mut(&peer).and_then(|pipe| pipe.pump_up(now));
         if let Some(event) = event {
             self.event(event);
         }
@@ -770,12 +771,7 @@ impl MemoryHost {
     /// Pump all ready upstream bytes from `peer`'s [`FaultPipe`] into the server.
     pub fn pump_all(&mut self, peer: PlayerId) -> bool {
         let mut steps = 0usize;
-        while self
-            .peers
-            .get(&peer)
-            .is_some_and(FaultPipe::has_pending_up)
-            && steps < 65_536
-        {
+        while self.peers.get(&peer).is_some_and(FaultPipe::has_pending_up) && steps < 65_536 {
             if !self.pump(peer) {
                 return false;
             }
@@ -920,7 +916,9 @@ impl MemoryHost {
     /// The last published tick, while a match is running.
     pub fn tick(&self) -> Option<u32> {
         match &self.phase {
-            MemoryPhase::Playing(running) => running.game.sim_tick().map(dotaoss_proto::Tick::index),
+            MemoryPhase::Playing(running) => {
+                running.game.sim_tick().map(dotaoss_proto::Tick::index)
+            }
             _ => None,
         }
     }
@@ -965,6 +963,7 @@ impl MemoryHost {
         for event in expired {
             self.event(event);
         }
+        self.reap_evicted_pipes();
         let end = match &mut self.phase {
             MemoryPhase::Lobby { start, abandon } => {
                 let Some(lobby) = self
@@ -1370,9 +1369,6 @@ struct Server {
     clock: Clock,
     /// What the service that runs the server asks of it: a time limit, a request to stop.
     outside: Outside,
-    /// Tests only: the lobby reads no event while this is held.
-    #[cfg(test)]
-    hold: Option<std::sync::Arc<Hold>>,
     admission_deadlines: AdmissionDeadlines,
     hello_deadline: Duration,
     #[cfg(test)]
@@ -2184,17 +2180,6 @@ impl Server {
     fn lobby_phase(&mut self) -> Lobby {
         let (start_by, mut abandon_by) = self.lobby_deadlines(self.started);
         loop {
-            #[cfg(test)]
-            if let Some(hold) = &self.hold {
-                use std::sync::atomic::Ordering::SeqCst;
-                let held = hold.held.load(SeqCst);
-                hold.holding.store(held, SeqCst);
-                if held {
-                    self.drop_strangers(self.clock.live_now());
-                    std::thread::sleep(Duration::from_millis(1));
-                    continue;
-                }
-            }
             if let Some(ended) = self.lobby_turn() {
                 return ended;
             }
@@ -2523,29 +2508,16 @@ impl Server {
                     self.next_stranger_deadline()
                         .map(|due| due.saturating_duration_since(self.clock.live_now())),
                 )
-                .chain(self.poll())
                 .min();
             let Some(wait) = wait else {
                 return self.rx.recv().ok();
             };
             match self.rx.recv_timeout(wait) {
                 Ok(event) => return Some(event),
-                // What a test holds changed without an event: the lobby looks at it again.
-                Err(RecvTimeoutError::Timeout) if self.poll().is_some() => return None,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
-    }
-
-    /// The longest a wait for an event may last: what a test holds, a manual clock or the lobby's
-    /// hold, changes without an event, and the lobby looks at it again this soon.
-    fn poll(&self) -> Option<Duration> {
-        #[cfg(test)]
-        if self.hold.is_some() {
-            return Some(Duration::from_millis(2));
-        }
-        self.clock.poll()
     }
 
     /// Starts, advances and ends the host-tick clock before the match as time
@@ -2727,10 +2699,8 @@ impl Server {
         for seat in &mut self.roster.seats {
             seat.pick_locked = true;
         }
-        self.pick_clock = LobbyClock::tactical(
-            now_tick,
-            duration_to_host_ticks(self.opts.tactical_time),
-        );
+        self.pick_clock =
+            LobbyClock::tactical(now_tick, duration_to_host_ticks(self.opts.tactical_time));
     }
 
     fn flush_lobby_before_close(&mut self, clock_before: LobbyClock) {
@@ -2973,12 +2943,14 @@ impl Server {
             if let Some(reason) = self.outside_ends() {
                 return Some(self.abort_match(reason, game, cfg, replay));
             }
-            let since = state.waiting_since.unwrap_or(pace.started);
-            let due = self.gather_deadline(game, inbox, pace, since);
-            if !self.turn_ready(game, inbox, pace.now(), due) {
-                return None;
+            if game.pause().is_none() {
+                let since = state.waiting_since.unwrap_or(pace.started);
+                let due = self.gather_deadline(game, inbox, pace, since);
+                if !self.turn_ready(game, inbox, pace.now(), due) {
+                    return None;
+                }
+                state.waiting_since = Some(pace.now());
             }
-            state.waiting_since = Some(pace.now());
         } else if let Some(reason) = self.gather_input(game, cfg, inbox, pace, replay) {
             return Some(self.abort_match(reason, game, cfg, replay));
         }
@@ -3517,7 +3489,8 @@ impl Server {
     ) -> MonoTime {
         if game.pause().is_some() {
             let poll = now + Duration::from_millis(100);
-            if let (Some(clock), Some(left)) = (inbox.pause_clock, game.pause_ticks_until_resume()) {
+            if let (Some(clock), Some(left)) = (inbox.pause_clock, game.pause_ticks_until_resume())
+            {
                 let resume = clock.started
                     + host_ticks_duration(clock.host_ticks_done.saturating_add(u64::from(left)));
                 poll.min(resume)

@@ -1,426 +1,23 @@
-//! The server speaks the protocol end to end over a real socket.
+//! Low-level OS-socket, writer-thread linger, and WebSocket transport heartbeat tests.
+//!
+//! All deterministic host policy and bad-network suites live in `dotaoss_testkit::host_faults`
+//! (`MemoryHost` + `FaultPipe` + `MonoTime`) and `dotaoss_scenarios::draft_modes`.
 
-mod inbound_roles;
-mod versions;
-
-#[macro_use]
-#[path = "../../tests/wire/mod.rs"]
-mod wire;
-
-mod ordered_inventory;
-
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use dotaoss_proto::{
-    Audience, Body, ClientMsg, EventKind, FrameReader, HeroId, Line, Order, PREAMBLE_LEN,
-    RejectReason, ReplayRecord, Role, ServerMsg, SlotId, Target, Team, Vec2, WIRE_PREAMBLE_MAGIC,
-    WorldView, check_preamble, encode_frame_to_vec, encode_preamble,
-};
+use dotaoss_proto::{PREAMBLE_LEN, WIRE_PREAMBLE_MAGIC, encode_preamble};
 
 use crate::OrderDelay;
-use crate::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, HELLO_DEADLINE, MatchEnd, ServerOpts, run};
-use crate::net::{DEFAULT_MESSAGES_PER_SEC, Listeners};
+use crate::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
+use crate::net::DEFAULT_MESSAGES_PER_SEC;
 use crate::spectators::Spectators;
-use wire::{Wire, dial};
 
-/// How long a test waits for something the server does on its own, such as a message it owes or
-/// the end of a match. It guards against a hang and nothing else: a healthy server, however busy
-/// the machine, answers long before it, and no test asserts how long an answer took. Waits in
-/// tests are for the message or state itself, never for a span to pass.
 const HANG_GUARD: Duration = Duration::from_secs(300);
 
-struct TestClient {
-    stream: TcpStream,
-    reader: Inbox,
-}
-
-/// What a test client has read and not yet taken: frames off the socket,
-/// compressed parts unpacked as a client library does.
-struct Inbox {
-    preamble_buf: [u8; PREAMBLE_LEN],
-    preamble_len: usize,
-    preamble_ok: bool,
-    frames: FrameReader,
-    unpacker: dotaoss_wire::Unpacker,
-}
-
-impl Default for Inbox {
-    fn default() -> Self {
-        Self {
-            preamble_buf: [0; PREAMBLE_LEN],
-            preamble_len: 0,
-            preamble_ok: false,
-            frames: FrameReader::new(),
-            unpacker: dotaoss_wire::Unpacker::new(),
-        }
-    }
-}
-
-impl Inbox {
-    fn push(&mut self, bytes: &[u8]) {
-        if self.preamble_ok {
-            self.frames.push(bytes).expect("push");
-            return;
-        }
-        let need = PREAMBLE_LEN - self.preamble_len;
-        let take = need.min(bytes.len());
-        self.preamble_buf[self.preamble_len..self.preamble_len + take]
-            .copy_from_slice(&bytes[..take]);
-        self.preamble_len += take;
-        if self.preamble_len == PREAMBLE_LEN {
-            check_preamble(
-                &self.preamble_buf,
-                WIRE_PREAMBLE_MAGIC,
-                dotaoss_core::BUILD_ID,
-            )
-            .expect("valid server build preamble");
-            self.preamble_ok = true;
-            if take < bytes.len() {
-                self.frames.push(&bytes[take..]).expect("push");
-            }
-        }
-    }
-
-    fn next_message(&mut self) -> Result<Option<ServerMsg>, dotaoss_proto::CodecError> {
-        if !self.preamble_ok {
-            return Ok(None);
-        }
-        loop {
-            if let Some(msg) = self.unpacker.next_message()? {
-                return Ok(Some(msg));
-            }
-            let Some(msg) = self.frames.next_message::<ServerMsg>()? else {
-                return Ok(None);
-            };
-            if let Some(msg) = self.unpacker.take(msg)? {
-                return Ok(Some(msg));
-            }
-        }
-    }
-}
-
-impl TestClient {
-    fn from_stream(mut stream: TcpStream) -> TestClient {
-        stream
-            .set_read_timeout(Some(HANG_GUARD))
-            .expect("set timeout");
-        stream
-            .write_all(&encode_preamble(
-                WIRE_PREAMBLE_MAGIC,
-                dotaoss_core::BUILD_ID,
-            ))
-            .expect("send build preamble");
-        TestClient {
-            stream,
-            reader: Inbox::default(),
-        }
-    }
-
-    fn connect(addr: impl std::net::ToSocketAddrs) -> TestClient {
-        Self::from_stream(TcpStream::connect(addr).expect("connect"))
-    }
-
-    fn send(&mut self, msg: &ClientMsg) {
-        let frame = encode_frame_to_vec(msg).expect("encode");
-        self.stream.write_all(&frame).expect("send");
-    }
-
-    /// The next message; a ping is answered, as every client does, and skipped.
-    fn recv(&mut self) -> ServerMsg {
-        let mut buf = [0u8; 65536];
-        loop {
-            match self.reader.next_message().expect("decode") {
-                Some(ServerMsg::Ping) => self.send(&ClientMsg::Pong),
-                Some(msg) => return msg,
-                None => {}
-            }
-            let n = self.stream.read(&mut buf).expect("read");
-            assert!(n > 0, "server hung up while a message was awaited");
-            self.reader.push(&buf[..n]);
-        }
-    }
-
-    /// Reads on until `pick` takes a message. However many messages come first, as a busy
-    /// machine lets the server get ahead of the reader by any number: the hang guard ends a wait
-    /// for what never comes even while the server keeps pinging.
-    fn recv_until<T>(&mut self, pick: impl FnMut(ServerMsg) -> Option<T>) -> T {
-        self.recv_until_within(HANG_GUARD, "awaited message did not arrive", pick)
-    }
-
-    /// Like [`TestClient::recv_until`], failing with `what` if `limit` elapses before a matching
-    /// message arrives (pings keep the socket readable, so a read timeout alone cannot guard).
-    fn recv_until_within<T>(
-        &mut self,
-        limit: Duration,
-        what: &str,
-        mut pick: impl FnMut(ServerMsg) -> Option<T>,
-    ) -> T {
-        let started = Instant::now();
-        let prev = self.stream.read_timeout().expect("read timeout");
-        let mut buf = [0u8; 65536];
-        loop {
-            while let Some(msg) = self.reader.next_message().expect("decode") {
-                if msg == ServerMsg::Ping {
-                    self.send(&ClientMsg::Pong);
-                } else if let Some(found) = pick(msg) {
-                    self.stream
-                        .set_read_timeout(prev)
-                        .expect("restore read timeout");
-                    return found;
-                }
-            }
-            let Some(left) = limit.checked_sub(started.elapsed()) else {
-                self.stream
-                    .set_read_timeout(prev)
-                    .expect("restore read timeout");
-                panic!("{what} within {limit:?}");
-            };
-            self.stream
-                .set_read_timeout(Some(left.max(Duration::from_millis(1))))
-                .expect("set timeout");
-            match self.stream.read(&mut buf) {
-                Ok(0) => {
-                    self.stream
-                        .set_read_timeout(prev)
-                        .expect("restore read timeout");
-                    panic!("server hung up while awaiting: {what}");
-                }
-                Ok(n) => self.reader.push(&buf[..n]),
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    self.stream
-                        .set_read_timeout(prev)
-                        .expect("restore read timeout");
-                    panic!("{what} within {limit:?}");
-                }
-                Err(error) => {
-                    self.stream
-                        .set_read_timeout(prev)
-                        .expect("restore read timeout");
-                    panic!("read failed while awaiting {what}: {error}");
-                }
-            }
-        }
-    }
-
-    /// Everything the server tells this client up to and with the first message `last` accepts
-    /// (pings answered, not kept). The server tells a client its messages in the order it queued
-    /// them, so a message queued after an event can mark the point by which that event, had the
-    /// client been owed it, has been told.
-    fn collect_until(&mut self, mut last: impl FnMut(&ServerMsg) -> bool) -> Vec<ServerMsg> {
-        let mut told = Vec::new();
-        loop {
-            let msg = self.recv();
-            let done = last(&msg);
-            told.push(msg);
-            if done {
-                return told;
-            }
-        }
-    }
-
-    /// Everything told up to and with the first snapshot of `tick` or later.
-    fn collect_through_tick(&mut self, tick: u32) -> Vec<ServerMsg> {
-        self.collect_until(|msg| matches!(msg, ServerMsg::Snapshot { view } if view.tick >= tick))
-    }
-
-    /// The tick of the next snapshot. Read after the last message a test waited for, it is a tick
-    /// published after the server dealt with whatever caused that message, so a snapshot of that
-    /// tick or later, in any client's stream, comes after everything the server queued for that
-    /// client because of it.
-    fn next_tick(&mut self) -> u32 {
-        self.recv_until(snapshot).tick
-    }
-
-    /// Says `text` to all and reads on until the server gives it back. Everything this client
-    /// sent before has reached the server by then, and so has what other clients had been
-    /// told to have sent; what is queued for the others afterwards comes after the line.
-    fn say_all_and_hear(&mut self, text: &str) -> Vec<ServerMsg> {
-        self.send(&say(Audience::All, text));
-        self.collect_until(|msg| matches!(msg, ServerMsg::Heard(heard) if heard.line.body == Body::Text(text.to_owned())))
-    }
-
-    /// Closes its end of the connection, as a client that leaves does, and reads on until the
-    /// server hangs up too. By then the server has dealt with the departure: what it tells
-    /// the others of it is queued before anything it queues afterwards.
-    fn leave(mut self) {
-        self.stream
-            .shutdown(std::net::Shutdown::Write)
-            .expect("close the sending end");
-        let mut buf = [0u8; 65536];
-        loop {
-            match self.stream.read(&mut buf) {
-                Ok(0) => return,
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return,
-                Err(error) => panic!("the server did not hang up on a leaver: {error}"),
-            }
-        }
-    }
-}
-
-fn say(to: Audience, text: &str) -> ClientMsg {
-    ClientMsg::Say(Line {
-        to,
-        body: Body::Text(text.to_owned()),
-    })
-}
-
-/// A server running on its own thread: where to dial it, and a wait for its end.
-struct RunningServer {
-    addr: std::net::SocketAddr,
-    ended: mpsc::Receiver<std::io::Result<MatchEnd>>,
-}
-
-impl RunningServer {
-    /// Waits for the server to end the match and finish everything it writes, the replay too.
-    fn end(self) -> MatchEnd {
-        self.ended
-            .recv_timeout(HANG_GUARD)
-            .expect("the server ends the match")
-            .expect("a clean end")
-    }
-}
-
-/// A replay file's frames, unpacked; nothing while the server has not
-/// finished writing it.
-fn read_replay(path: &std::path::Path) -> Option<Vec<u8>> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    dotaoss_replay::reader::UnpackedReplay::new(file)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    Some(bytes)
-}
-
-fn start_server(opts: ServerOpts) -> std::net::SocketAddr {
-    start_ending_server(opts).addr
-}
-
-/// Like [`start_server`], but the lobby's time stands still until the test moves the returned
-/// clock: the lobby cannot end ([`ServerOpts::start_after`]) before the connections a test is
-/// about are in, nor broadcast again before the test says the throttle's time passed.
-fn start_clocked_server(opts: ServerOpts) -> (std::net::SocketAddr, crate::game_loop::Clock) {
-    let clock = crate::game_loop::Clock::manual();
-    let hooks = crate::game_loop::TestHooks {
-        clock: clock.clone(),
-        ..Default::default()
-    };
-    (start_hooked_server(opts, hooks), clock)
-}
-
-/// Like [`start_server`], with clocks the test holds.
-fn start_hooked_server(
-    opts: ServerOpts,
-    hooks: crate::game_loop::TestHooks,
-) -> std::net::SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    thread::spawn(move || {
-        if let Err(error) = crate::game_loop::run_hooked(listener, opts, hooks) {
-            // Its clients only see a reset connection: the reason is shown with the test's output.
-            eprintln!("test server did not run: {error}");
-        }
-    });
-    addr
-}
-
-/// Like [`start_server`], for a test that waits for the match to end.
-fn start_ending_server(opts: ServerOpts) -> RunningServer {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    let (done, ended) = mpsc::channel();
-    thread::spawn(move || {
-        let result = run(listener, opts);
-        if let Err(error) = &result {
-            // A test that does not wait for the end only sees a reset connection.
-            eprintln!("test server did not run: {error}");
-        }
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "tests that do not await server exit drop RunningServer::ended"
-        )]
-        let _ = done.send(result);
-    });
-    RunningServer { addr, ended }
-}
-
-/// Starts a server on free ports and returns where a TCP client dials it
-/// over `wire`.
-fn serve_over(opts: ServerOpts, wire: Wire) -> String {
-    let tcp = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let (listeners, addr): (Listeners, _) = match wire {
-        Wire::Tcp => {
-            let addr = tcp.local_addr().expect("addr");
-            (tcp.into(), addr)
-        }
-        #[cfg(feature = "websocket")]
-        Wire::Ws | Wire::Wss => {
-            use crate::net::{Tls, WsListener};
-            use std::path::Path;
-            let ws = TcpListener::bind("127.0.0.1:0").expect("bind");
-            let addr = ws.local_addr().expect("addr");
-            let tls = (wire == Wire::Wss).then(|| {
-                Tls::from_pem_files(Path::new(wire::CERT), Path::new(wire::KEY))
-                    .expect("the test TLS")
-            });
-            (
-                Listeners::with_websocket(tcp, WsListener::new(ws, tls)),
-                addr,
-            )
-        }
-    };
-    thread::spawn(move || run(listeners, opts));
-    dial(wire, &addr.to_string())
-}
-
-/// A connection the server takes, dialled again until the server tells it anything (its first
-/// ping): a server that holds as many connections as it may takes the next once one is freed.
-fn admitted(addr: std::net::SocketAddr) -> TestClient {
-    let started = Instant::now();
-    loop {
-        assert!(started.elapsed() < HANG_GUARD, "no place is freed");
-        let mut client = TestClient::connect(addr);
-        let mut buf = [0u8; 4096];
-        if let Ok(n @ 1..) = client.stream.read(&mut buf) {
-            client.reader.push(&buf[..n]);
-            return client;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn join_as_bot(addr: std::net::SocketAddr, name: &str) -> (TestClient, Option<SlotId>) {
-    hello_as_bot(TestClient::connect(addr), name)
-}
-
-/// Says Hello as a bot on `client`, picks and readies.
-fn hello_as_bot(mut client: TestClient, name: &str) -> (TestClient, Option<SlotId>) {
-    client.send(&ClientMsg::hello(Role::Bot, name, None));
-    let slot = client.recv_until(|msg| match msg {
-        ServerMsg::Welcome { slot, .. } => Some(slot),
-        _ => None,
-    });
-    client.send(&ClientMsg::PickHero {
-        hero: HeroId::SHADOW_FIEND,
-    });
-    client.send(&ClientMsg::SetReady(true));
-    (client, slot)
-}
-
-/// A realtime two-seat match on Map0 with every option off. Nobody is let go for silence: the
-/// test works on one client while the others sit unread, and on a busy machine that takes long
-/// enough to run out any idle time and cost a seat. The tick rate is low for the same reason: the
-/// server cuts off a client that has skipped 900 ticks in a row, so a client left unread for
-/// fifteen seconds at 60 a second would go, and at 20 it keeps its place for three-quarters of a minute.
+/// Base `ServerOpts` shared with `game_loop::transport_tests`.
 pub(crate) fn realtime(seed: u64) -> ServerOpts {
     ServerOpts {
         pick_time: Duration::from_secs(dotaoss_core::rules::PICK_SECS),
@@ -463,201 +60,8 @@ pub(crate) fn realtime(seed: u64) -> ServerOpts {
     }
 }
 
-fn move_order(seq: u32, x: i32, y: i32) -> ClientMsg {
-    ClientMsg::Order {
-        seq,
-        unit: None,
-        order: Order::Move {
-            target: Target::Pos(Vec2::from_ints(x, y)),
-        },
-        seen: None,
-        queue: false,
-    }
-}
-
-fn snapshot(msg: ServerMsg) -> Option<WorldView> {
-    match msg {
-        ServerMsg::Snapshot { view } => Some(view),
-        _ => None,
-    }
-}
-
-fn match_start_picks(msg: ServerMsg) -> Option<usize> {
-    match msg {
-        ServerMsg::MatchStart { info } => Some(info.picks.len()),
-        _ => None,
-    }
-}
-
-/// A client whose raw 40-byte preamble carries a different build ID or bad
-/// magic receives the server's own 40-byte build preamble, is closed before
-/// any postcard frame is decoded, and holds no seat.
-#[test]
-fn a_client_built_with_another_build_is_closed_at_the_preamble_and_takes_no_seat() {
-    let addr = start_server(realtime(5));
-    let expected = encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID);
-    let mut wrong_build = dotaoss_core::BUILD_ID;
-    wrong_build[0] ^= 1;
-    let inverted = dotaoss_core::BUILD_ID.map(|byte| !byte);
-    for theirs in [
-        encode_preamble(WIRE_PREAMBLE_MAGIC, wrong_build),
-        encode_preamble(WIRE_PREAMBLE_MAGIC, inverted),
-        encode_preamble(*b"BADMAGIC", dotaoss_core::BUILD_ID),
-    ] {
-        let mut stranger = TcpStream::connect(addr).expect("connect");
-        stranger
-            .set_read_timeout(Some(HANG_GUARD))
-            .expect("set timeout");
-        stranger.write_all(&theirs).expect("send bad preamble");
-        let mut reply = Vec::new();
-        stranger
-            .read_to_end(&mut reply)
-            .expect("the server hangs up");
-        assert_eq!(
-            reply.as_slice(),
-            expected.as_slice(),
-            "server must reply with its exact 40-byte build preamble and close"
-        );
-    }
-    let (_client, slot) = join_as_bot(addr, "native");
-    assert_eq!(slot, Some(SlotId(0)), "the refused peers held no seat");
-}
-
-#[test]
-fn unreserved_seat_mints_server_rejoin_key_and_rejects_client_chosen_key() {
-    use dotaoss_proto::SeatKey;
-
-    let mut opts = realtime(83);
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600;
-    let addr = start_server(opts);
-
-    let client_chosen = SeatKey([0x55; 32]);
-    let mut c1 = TestClient::connect(addr);
-    c1.hello(Role::Bot, Some(client_chosen));
-    let (slot, minted) = c1.welcome_with_rejoin();
-    assert_eq!(slot, Some(SlotId(0)));
-    assert_ne!(
-        minted, client_chosen,
-        "server must mint its own rejoin key instead of trusting a client-chosen key"
-    );
-    assert_ne!(minted, SeatKey([0; 32]));
-    c1.send(&ClientMsg::PickHero {
-        hero: HeroId::SHADOW_FIEND,
-    });
-    c1.send(&ClientMsg::SetReady(true));
-
-    let (mut c2, _) = join_as_bot(addr, "beta");
-    c1.match_start();
-    c2.match_start();
-    assert_eq!(c1.recv_until(snapshot).tick, 1);
-    assert_eq!(c2.recv_until(snapshot).tick, 1);
-
-    c1.leave();
-
-    // An impostor presenting the client-chosen key is rejected.
-    let mut impostor = TestClient::connect(addr);
-    impostor.hello(Role::Bot, Some(client_chosen));
-    assert_eq!(impostor.refusal(), RejectReason::NotAdmitted);
-
-    // Presenting the server-minted Welcome.rejoin key reclaims seat 0.
-    let mut rightful = TestClient::connect(addr);
-    rightful.hello(Role::Bot, Some(minted));
-    let (rejoined_slot, rejoined_key) = rightful.welcome_with_rejoin();
-    assert_eq!(rejoined_slot, Some(SlotId(0)));
-    assert_eq!(rejoined_key, minted);
-    rightful.match_start();
-    c2.send(&ClientMsg::Ack { tick: 1 });
-    assert_eq!(rightful.recv_until(snapshot).tick, 2);
-}
-
-#[test]
-fn join_exposes_server_minted_rejoin_key_that_reclaims_seat_on_fresh_dial() {
-    use dotaoss_client::Transport as _;
-
-    let mut opts = realtime(84);
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600;
-    let addr = start_server(opts);
-    let addr_str = addr.to_string();
-
-    let (mut link1, seated1) = dotaoss_client::Link::join_with_redial(
-        &addr_str,
-        "alpha",
-        HeroId::SHADOW_FIEND,
-        None,
-        Duration::from_secs(5),
-        dotaoss_client::Redial::OFF,
-    )
-    .expect("first join succeeds");
-    assert_eq!(seated1.slot, SlotId(0));
-    let minted = seated1
-        .rejoin
-        .expect("join must expose server-minted Welcome.rejoin key");
-    assert_ne!(minted, dotaoss_proto::SeatKey([0; 32]));
-
-    let (mut c2, _) = join_as_bot(addr, "beta");
-    loop {
-        if matches!(
-            link1.recv().expect("recv"),
-            Some(ServerMsg::Snapshot { view }) if view.tick == 1
-        ) {
-            break;
-        }
-    }
-    assert_eq!(c2.recv_until(snapshot).tick, 1);
-
-    // Drop the first link (new process / fresh dial without in-memory Redial).
-    drop(link1);
-
-    // Fresh dial using the server-minted key returned by join reclaims seat 0.
-    let mut fresh = dotaoss_client::Link::open(
-        dotaoss_client::Endpoint::parse(&addr_str).expect("endpoint"),
-        Duration::from_secs(5),
-    )
-    .expect("fresh dial")
-    .with_redial(dotaoss_client::Redial {
-        attempts: 10,
-        first_wait: Duration::from_millis(10),
-        longest_wait: Duration::from_millis(50),
-    });
-    let lobby = dotaoss_client::greet(&mut fresh, Role::Bot, "alpha", Some(minted))
-        .expect("rejoin greet with key returned by join must reclaim seat");
-    assert_eq!(lobby.slot, Some(SlotId(0)));
-    assert_eq!(lobby.rejoin, Some(minted));
-    assert_eq!(lobby.seated().and_then(|s| s.rejoin), Some(minted));
-
-    c2.send(&ClientMsg::Ack { tick: 1 });
-    loop {
-        if matches!(
-            fresh.recv().expect("recv"),
-            Some(ServerMsg::Snapshot { view }) if view.tick == 2
-        ) {
-            break;
-        }
-    }
-}
-
-#[test]
-fn a_long_name_is_shown_cut_at_a_whole_character() {
-    let addr = start_server(realtime(5));
-    // Three bytes a character: 32 bytes hold ten whole ones.
-    let name = "\u{20ac}".repeat(20);
-    let (mut client, slot) = join_as_bot(addr, &name);
-    let shown = client.recv_until(|msg| match msg {
-        ServerMsg::LobbyState { slots, .. } => slots
-            .into_iter()
-            .find(|row| Some(row.slot) == slot && !row.name.is_empty())
-            .map(|row| row.name),
-        _ => None,
-    });
-    assert_eq!(dotaoss_core::rules::MAX_SHOWN_NAME_BYTES, 32);
-    assert_eq!(shown, "\u{20ac}".repeat(10));
-}
-
-/// A caller that bound its listeners first has clients waiting in them: a server that goes on
-/// without the recording, or drops them without a word, leaves them a reset connection and
-/// nothing to read. The error must come back from `run`, naming the file and the OS's reason.
+/// A caller that bound its listeners first has clients waiting in them: the error must come back
+/// from `run`, naming the file and the OS's reason.
 #[test]
 fn a_server_that_cannot_create_its_replay_or_meta_file_returns_the_error_naming_the_path() {
     let missing =
@@ -679,206 +83,6 @@ fn a_server_that_cannot_create_its_replay_or_meta_file_returns_the_error_naming_
             error.to_string(),
             format!("{what} {}: {reason}", file.display())
         );
-    }
-}
-
-#[test]
-fn a_realtime_match_reaches_two_clients() {
-    let replay_path = std::env::temp_dir().join(format!(
-        "dotaoss-net-test-realtime-{}.drp",
-        std::process::id()
-    ));
-    let mut opts = realtime(7);
-    opts.replay = Some(replay_path.clone());
-    opts.empty_after = Some(Duration::ZERO);
-    let server = start_ending_server(opts);
-    let addr = server.addr;
-
-    let (mut c1, slot1) = join_as_bot(addr, "alpha");
-    let (mut c2, slot2) = join_as_bot(addr, "beta");
-    assert_eq!(slot1, Some(SlotId(0)));
-    assert_eq!(slot2, Some(SlotId(1)));
-    for client in [&mut c1, &mut c2] {
-        assert_eq!(client.recv_until(match_start_picks), 2);
-    }
-
-    let first = c1.recv_until(snapshot);
-    assert_eq!(first.viewer, Some(Team::Radiant));
-    assert_eq!(first.players.len(), 2);
-    assert!(first.units.iter().any(|u| u.team == Team::Radiant));
-    let first_events = c1.recv_until(|msg| match msg {
-        ServerMsg::Events { tick, events } if tick == first.tick => Some(events),
-        _ => None,
-    });
-    let own = first
-        .player(SlotId(0))
-        .and_then(|player| first.unit(player.unit?))
-        .expect("first view of the Radiant hero");
-    assert!(matches!(
-        first_events.as_slice(),
-        [EventKind::UnitSpawned {
-            unit, hero, at, facing, source: None, inflictor: None, audience: None, ..
-        }] if (*unit, *hero, *at, *facing) == (own.id, own.hero, own.pos, own.facing)
-    ));
-
-    // A legal order passes silently; an impossible one is named and refused.
-    c1.send(&move_order(1, 1000, 1000));
-    c1.send(&ClientMsg::Order {
-        seq: 2,
-        unit: None,
-        order: Order::Buy {
-            item: dotaoss_proto::ItemId(999),
-        },
-        seen: None,
-        queue: false,
-    });
-    let (seq, reason) = c1.recv_until(|msg| match msg {
-        ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
-        _ => None,
-    });
-    assert_eq!(seq, 2);
-    assert_eq!(reason, RejectReason::UnknownItem);
-    let later = c1.recv_until(|msg| snapshot(msg).filter(|view| view.tick > first.tick));
-    assert!(later.tick > first.tick);
-
-    // Hanging up empties the seats; the server ends the match and flushes:
-    // the replay names the wire it was recorded with, then the match.
-    drop(c1);
-    drop(c2);
-    server.end();
-    let bytes = read_replay(&replay_path).expect("the replay is finished");
-    if let Err(err) = std::fs::remove_file(&replay_path) {
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
-    }
-    let mut reader = FrameReader::new();
-    let take = bytes.len().min(reader.remaining_room());
-    reader.push(&bytes[..take]).expect("push");
-    assert!(matches!(
-        reader.next_message::<ReplayRecord>(),
-        Ok(Some(ReplayRecord::Msg(ServerMsg::MatchStart { .. })))
-    ));
-}
-
-#[test]
-fn lockstep_advances_as_fast_as_the_acks_come() {
-    let mut opts = realtime(8);
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600; // ten seconds: only acks can move this match
-    let addr = start_server(opts);
-
-    let (mut c1, _) = join_as_bot(addr, "alpha");
-    let (mut c2, _) = join_as_bot(addr, "beta");
-
-    // Both ack every snapshot; five ticks must pass well inside the timeout.
-    let mut last_tick = 0;
-    for _ in 0..5 {
-        for client in [&mut c1, &mut c2] {
-            let tick = client.recv_until(snapshot).tick;
-            client.send(&ClientMsg::Ack { tick });
-            last_tick = last_tick.max(tick);
-        }
-    }
-    assert!(last_tick >= 4, "the match advanced on acknowledgements");
-}
-
-#[test]
-fn a_dummy_seat_lets_one_client_start_a_match_alone() {
-    let mut opts = realtime(11);
-    opts.map = dotaoss_core::DOTA_ID;
-    opts.rules = dotaoss_proto::RulePreset::SoloMid;
-    opts.immortal_structures = true;
-    opts.dummy_seat = true;
-    let addr = start_server(opts);
-    let (mut client, slot) = join_as_bot(addr, "alone");
-    assert_eq!(slot, Some(SlotId(0)));
-    assert_eq!(client.recv_until(match_start_picks), 2);
-    let view = client.recv_until(|msg| snapshot(msg).filter(|view| view.tick > 1));
-    assert_eq!(view.players.len(), 2);
-}
-
-#[test]
-fn a_connection_that_has_not_said_hello_is_told_no_tick() {
-    let mut opts = realtime(12);
-    opts.map = dotaoss_core::DOTA_ID;
-    opts.rules = dotaoss_proto::RulePreset::SoloMid;
-    opts.dummy_seat = true;
-    // The stranger never answers a ping; what it is told is the point here, not how long it is
-    // kept: no test of this module lets the server drop a silent client, see `realtime`.
-    let addr = start_server(opts);
-    let (mut client, _) = join_as_bot(addr, "seated");
-    client.recv_until(snapshot);
-    let mut silent = TestClient::connect(addr);
-    // Its writer pings it once a second and sends whatever is queued between two pings, so two
-    // pings mean a second of ticks would have reached it, had it been sent any.
-    let mut pings = 0;
-    let mut buf = [0u8; 65536];
-    while pings < 2 {
-        let n = silent.stream.read(&mut buf).expect("the server pings");
-        assert!(n > 0, "the server hung up");
-        silent.reader.push(&buf[..n]);
-        while let Some(msg) = silent.reader.next_message().expect("decode") {
-            assert!(
-                !matches!(msg, ServerMsg::Snapshot { .. } | ServerMsg::Events { .. }),
-                "a stranger was told the fogless world"
-            );
-            pings += usize::from(msg == ServerMsg::Ping);
-        }
-    }
-}
-
-#[test]
-fn a_stranger_that_never_says_hello_is_let_go_and_frees_its_place() {
-    let mut opts = realtime(13);
-    opts.max_connections = Some(1);
-    let addr = start_server(opts);
-    let mut stranger = TestClient::connect(addr);
-    let started = Instant::now();
-    // It answers every ping, as a live client does, and never says Hello.
-    let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("encode");
-    let mut buf = [0u8; 65536];
-    while let Ok(n @ 1..) = stranger.stream.read(&mut buf) {
-        assert!(started.elapsed() < HANG_GUARD, "the stranger is kept");
-        stranger.reader.push(&buf[..n]);
-        while let Some(msg) = stranger.reader.next_message().expect("decode") {
-            if msg == ServerMsg::Ping && stranger.stream.write_all(&pong).is_err() {
-                break;
-            }
-        }
-    }
-    assert!(started.elapsed() >= HELLO_DEADLINE - Duration::from_secs(1));
-    // Let go, it hangs up too, as a client does, and its place is free.
-    drop(stranger);
-    let (_seated, slot) = hello_as_bot(admitted(addr), "late");
-    assert_eq!(slot, Some(SlotId(0)));
-}
-
-/// A peer let go must not keep its connection by talking on: once the server has hung up, it reads
-/// on for a bounded while only, so dropped connections cannot pile up past `max_connections`.
-#[test]
-fn a_stranger_let_go_that_talks_on_is_cut_off() {
-    let mut opts = realtime(13);
-    opts.max_connections = Some(1);
-    let addr = start_server(opts);
-    let mut stranger = TestClient::connect(addr);
-    let started = Instant::now();
-    let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("encode");
-    let mut buf = [0u8; 65536];
-    while let Ok(n @ 1..) = stranger.stream.read(&mut buf) {
-        assert!(started.elapsed() < HANG_GUARD, "the stranger is kept");
-        stranger.reader.push(&buf[..n]);
-        while let Some(msg) = stranger.reader.next_message().expect("decode") {
-            if msg == ServerMsg::Ping && stranger.stream.write_all(&pong).is_err() {
-                break;
-            }
-        }
-    }
-    // Let go, it answers pings that no longer come, as often as a live client would.
-    while stranger.stream.write_all(&pong).is_ok() {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "the server reads a stranger it let go for ever"
-        );
-        thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -918,8 +122,6 @@ impl crate::net::FrameSink for RecordingSink {
     }
 }
 
-/// A writer running on its own thread over an outbox closed with `parting`: what it does to its
-/// sink, and its end.
 struct Parting {
     calls: mpsc::Receiver<SinkCall>,
     ended: mpsc::Receiver<()>,
@@ -955,7 +157,6 @@ impl Parting {
             .expect("the writer acts")
     }
 
-    /// Everything the writer did, once it has ended.
     fn calls_to_its_end(self) -> Vec<SinkCall> {
         self.ended
             .recv_timeout(HANG_GUARD)
@@ -964,8 +165,6 @@ impl Parting {
     }
 }
 
-/// The linger of a peer let go is a test's to end: the writer hangs up and goes on reading, and
-/// shuts the reading side only once the linger runs out.
 #[test]
 fn a_peer_let_go_is_read_on_until_its_linger_runs_out() {
     let switch = crate::net::LingerSwitch::default();
@@ -987,7 +186,6 @@ fn a_peer_let_go_is_read_on_until_its_linger_runs_out() {
     assert_eq!(writer.calls_to_its_end(), [SinkCall::ShutRead]);
 }
 
-/// A server's linger runs out by itself: a span past, the reading side is shut.
 #[test]
 fn a_linger_of_a_span_runs_out_by_itself() {
     let writer = Parting::start(
@@ -1015,8 +213,6 @@ fn a_peer_let_go_that_hangs_up_is_not_waited_for() {
     );
 }
 
-/// At the match's end the server takes no one after: the peer is read until it hangs up, however
-/// long its line takes to deliver the end, and no linger shuts it.
 #[test]
 fn at_the_match_end_a_peer_is_read_on_until_it_hangs_up() {
     let writer = Parting::start(
@@ -1031,49 +227,6 @@ fn at_the_match_end_a_peer_is_read_on_until_it_hangs_up() {
     );
 }
 
-/// A peer refused at its Hello is read on for a while, and counts meanwhile towards
-/// `max_connections` as a stranger of its source: a newcomer from another source that needs its
-/// place cuts it short. The test holds the linger, so only the newcomer can end it.
-#[test]
-fn a_refused_peer_that_talks_on_is_cut_short_for_a_newcomer() {
-    let mut opts = realtime(15);
-    opts.max_connections = Some(1);
-    let switch = crate::net::LingerSwitch::default();
-    let listener = TcpListener::bind("[::]:0").expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let hooks = crate::game_loop::TestHooks {
-        linger: Some(switch.clone()),
-        ..Default::default()
-    };
-    thread::spawn(move || {
-        if let Err(error) = crate::game_loop::run_hooked(listener, opts, hooks) {
-            // Its clients only see a reset connection: the reason is shown with the test's output.
-            eprintln!("test server did not run: {error}");
-        }
-    });
-    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().expect("an address");
-    let elsewhere: std::net::SocketAddr = format!("[::1]:{port}").parse().expect("an address");
-    let mut refused = TestClient::connect(addr);
-    refused.send(&ClientMsg::hello(Role::Referee, "stranger", None));
-    refused.recv_until(|msg| matches!(msg, ServerMsg::Refused { .. }).then_some(()));
-    refused.send(&ClientMsg::Pong);
-    let (_seated, slot) = hello_as_bot(admitted(elsewhere), "newcomer");
-    assert_eq!(slot, Some(SlotId(0)), "the newcomer took the place");
-    // Cut short, the refused peer's words meet a closed connection.
-    let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("encode");
-    let started = Instant::now();
-    while refused.stream.write_all(&pong).is_ok() {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "the server reads the refused peer on"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
-    drop(switch);
-}
-
-/// Order delays are options like any other: a library caller's that do not fit the seats are
-/// refused before the server listens, not found wrong once the match starts.
 #[test]
 fn order_delays_for_other_seats_are_refused_with_the_options() {
     let mut opts = realtime(14);
@@ -1084,254 +237,11 @@ fn order_delays_for_other_seats_are_refused_with_the_options() {
     );
 }
 
-#[test]
-fn a_delayed_order_takes_effect_late_and_its_delay_is_told() {
-    const DELAY: u32 = 3;
-    let mut opts = realtime(12);
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600;
-    opts.dummy_seat = true;
-    opts.order_delays = vec![OrderDelay {
-        base: DELAY,
-        jitter: 0,
-    }];
-    let addr = start_server(opts);
-    let (mut client, slot) = join_as_bot(addr, "late");
-    let slot = slot.expect("a seat");
-    let hero_of = |view: &WorldView| {
-        let unit = view.players.iter().find(|p| p.slot == slot)?.unit?;
-        let hero = view.units.iter().find(|u| u.id == unit)?;
-        Some((hero.pos, hero.facing))
-    };
-    let first = client.recv_until(snapshot);
-    let at_rest = hero_of(&first).expect("the hero stands");
-    client.send(&ClientMsg::Order {
-        seq: 1,
-        unit: None,
-        order: Order::Move {
-            target: Target::Pos(Vec2::from_ints(-2000, 3000)),
-        },
-        seen: Some(first.tick),
-        queue: false,
-    });
-    client.send(&ClientMsg::Ack { tick: first.tick });
-    let due = first.tick + 1 + DELAY;
-    loop {
-        let view = client.recv_until(snapshot);
-        client.send(&ClientMsg::Ack { tick: view.tick });
-        if view.tick < due {
-            assert_eq!(hero_of(&view), Some(at_rest), "tick {}", view.tick);
-            assert!(view.order_delays.is_empty());
-            continue;
-        }
-        assert_ne!(hero_of(&view), Some(at_rest));
-        let settled = view.order_delays[0]
-            .settled
-            .expect("the snapshot confirms the released order");
-        assert_eq!(settled.sequence, 1);
-        assert_eq!(settled.seen, Some(first.tick));
-        assert_eq!(settled.tick, due);
-        assert!(settled.connection.is_some());
-        assert_eq!(
-            view.order_delays
-                .iter()
-                .map(|d| (d.slot, d.ticks))
-                .collect::<Vec<_>>(),
-            vec![(slot, DELAY)]
-        );
-        return;
-    }
-}
-
-/// A snapshot of `tick` some 200 KB long (every collection that holds no unit at its bound), more
-/// than the socket buffers of the tests that use it hold.
-fn bulky_snapshot(tick: u32) -> Vec<u8> {
-    let spot = Vec2::from_ints(7_000, 7_000);
-    let missile = |idx: u32| dotaoss_proto::ProjectileView {
-        id: dotaoss_proto::EntityId { idx, generation: 1 },
-        pos: spot,
-        facing: dotaoss_proto::Angle::default(),
-        team: Team::Radiant,
-        source: None,
-        target: None,
-        inflictor: None,
-        seen_by: None,
-        model: None,
-        disjointable: false,
-        homing: false,
-    };
-    let dropped = |idx: u32| dotaoss_proto::LootView {
-        level: 1,
-        id: dotaoss_proto::EntityId { idx, generation: 1 },
-        pos: spot,
-        item: dotaoss_proto::ItemId::HEALING_SALVE,
-        charges: None,
-        seen_by: None,
-    };
-    let view = WorldView {
-        tick,
-        viewer: Some(Team::Radiant),
-        projectiles: (0..dotaoss_proto::MAX_PROJECTILES as u32)
-            .map(missile)
-            .collect(),
-        planted_trees: vec![spot; dotaoss_proto::MAX_PLANTED_TREES],
-        loot: (0..dotaoss_proto::MAX_SNAPSHOT_LOOT as u32)
-            .map(dropped)
-            .collect(),
-        ..Default::default()
-    };
-    encode_frame_to_vec(&ServerMsg::Snapshot { view }).expect("under the frame limit")
-}
-
-#[test]
-fn a_slow_reader_skips_snapshots_but_no_tick_and_no_event() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let mut client = TestClient::connect(listener.local_addr().expect("addr"));
-    let (stream, _) = listener.accept().expect("accept");
-    // Buffers far below one snapshot, whatever the kernel would grow them to:
-    // a writer that took a snapshot is held there while the peer reads nothing.
-    socket2::SockRef::from(&stream)
-        .set_send_buffer_size(crate::net::SEND_BUFFER_BYTES)
-        .expect("send buffer");
-    socket2::SockRef::from(&client.stream)
-        .set_recv_buffer_size(8 * 1024)
-        .expect("receive buffer");
-    // Held open until the end: closed with the client's pongs unread, the
-    // socket would reset the connection under the client.
-    let held = stream.try_clone().expect("clone");
-    let outbox = crate::net::Outbox::new(&crate::net::Linger::SERVED);
-    let writer = {
-        let outbox = std::sync::Arc::clone(&outbox);
-        thread::spawn(move || outbox.run_writer(Box::new(stream), dotaoss_core::BUILD_ID))
-    };
-    let events = |tick: u32| {
-        vec![EventKind::LevelUp {
-            unit: dotaoss_proto::EntityId {
-                idx: tick,
-                generation: 1,
-            },
-            level: 2,
-        }]
-    };
-    // The writer takes the first tick's snapshot and blocks on it while the peer reads
-    // nothing, so the later ticks coalesce into the last one.
-    outbox.push_tick(bulky_snapshot(1), 1, events(1), None);
-    let deadline = Instant::now() + HANG_GUARD;
-    while !outbox.is_empty() {
-        assert!(Instant::now() < deadline, "the writer takes the first tick");
-        thread::sleep(Duration::from_millis(5));
-    }
-    for tick in 2..=6 {
-        outbox.push_tick(bulky_snapshot(tick), tick, events(tick), None);
-    }
-    outbox.close(crate::net::Parting::MatchOver);
-    let mut seen = Vec::new();
-    loop {
-        match client.recv() {
-            ServerMsg::Snapshot { view } => seen.push((
-                view.tick,
-                view.skipped_ticks
-                    .into_iter()
-                    .map(|skipped| (skipped.tick, skipped.events))
-                    .collect::<Vec<_>>(),
-            )),
-            ServerMsg::Events { tick, events: told } => {
-                assert_eq!(seen.last().map(|(at, _)| *at), Some(tick));
-                assert_eq!(told, events(tick));
-                if tick == 6 {
-                    break;
-                }
-            }
-            ServerMsg::Ping => {}
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-    writer.join().expect("writer");
-    drop(held);
-    let skipped: Vec<(u32, Vec<EventKind>)> = (2..=5).map(|tick| (tick, events(tick))).collect();
-    assert_eq!(seen, vec![(1, Vec::new()), (6, skipped)]);
-}
-
-/// Reads snapshots and events up to the snapshot of tick `until`, checking that every
-/// tick between two snapshots is told once, with its events after its own snapshot;
-/// returns the last tick, the pending events tick and how many ticks were skipped.
-fn read_ticks(
-    client: &mut TestClient,
-    (mut last, mut events_tick): (u32, Option<u32>),
-    until: u32,
-) -> (u32, Option<u32>, usize) {
-    let mut skipped = 0;
-    while last < until {
-        match client.recv() {
-            ServerMsg::Snapshot { view } => {
-                assert_eq!(events_tick, None, "the previous tick's events came");
-                let told: Vec<u32> = view.skipped_ticks.iter().map(|s| s.tick).collect();
-                assert_eq!(told, (last + 1..view.tick).collect::<Vec<_>>());
-                skipped += told.len();
-                last = view.tick;
-                events_tick = Some(view.tick);
-            }
-            ServerMsg::Events { tick, .. } => {
-                assert_eq!(
-                    events_tick.take(),
-                    Some(tick),
-                    "events follow their snapshot"
-                );
-            }
-            _ => {}
-        }
-    }
-    (last, events_tick, skipped)
-}
-
-#[test]
-fn a_reader_that_keeps_up_is_never_skipped_and_a_stalled_one_is_at_once() {
-    let mut opts = realtime(14);
-    // A tick every half second, some 4.6 kB a tick: a reader that reads as the ticks come stays
-    // inside one tick however loaded the machine is (a server thread that waits a whole tick for
-    // the processor would skip it, and the machine's load never takes that long).
-    opts.tick_rate = 2;
-    opts.map = dotaoss_core::DOTA_ID;
-    opts.rules = dotaoss_proto::RulePreset::SoloMid;
-    let addr = start_server(opts);
-    let mut lagging = TestClient::connect(addr);
-    // The smallest receive buffer: a stalled reader's backlog outgrows the buffers in a few
-    // ticks.
-    socket2::SockRef::from(&lagging.stream)
-        .set_recv_buffer_size(4 * 1024)
-        .expect("receive buffer");
-    lagging.send(&ClientMsg::hello(Role::Bot, "lagging", None));
-    lagging.send(&ClientMsg::PickHero {
-        hero: HeroId::SHADOW_FIEND,
-    });
-    lagging.send(&ClientMsg::SetReady(true));
-    // The other seat reads all along and tells the time.
-    let (mut clock, _) = join_as_bot(addr, "clock");
-    let first = lagging.recv_until(snapshot).tick;
-    let (last, pending, skipped) = read_ticks(&mut lagging, (first, Some(first)), first + 8);
-    assert_eq!(skipped, 0, "a reader that keeps up sees every snapshot");
-    // Thirty ticks are played in all, the later twenty or so while the lagging reader reads nothing.
-    let stalled_at = clock.recv_until(snapshot).tick;
-    while clock.recv_until(snapshot).tick < stalled_at + 30 {}
-    let (_, _, skipped) = read_ticks(&mut lagging, (last, pending), stalled_at + 30);
-    assert!(skipped > 0, "a stalled reader is skipped ahead");
-}
-
-mod chat;
-#[cfg(feature = "websocket")]
-mod limits;
-mod lobby_close;
-mod permanent_leave;
-mod pick_clock;
-mod picks;
-mod reserved;
-mod spectators;
-
 #[cfg(feature = "websocket")]
 fn game_websocket(
     idle: Duration,
     hello_deadline: Option<Duration>,
-) -> tokio_tungstenite::tungstenite::WebSocket<TcpStream> {
+) -> tokio_tungstenite::tungstenite::WebSocket<std::net::TcpStream> {
     use tokio_tungstenite::tungstenite::client;
 
     let mut opts = realtime(12);
@@ -1340,13 +250,14 @@ fn game_websocket(
     let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
     let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let address = ws.local_addr().expect("bound");
-    let listeners = Listeners::with_websocket(tcp, crate::net::WsListener::new(ws, None));
+    let listeners =
+        crate::net::Listeners::with_websocket(tcp, crate::net::WsListener::new(ws, None));
     let hooks = crate::game_loop::TestHooks {
         hello_deadline,
         ..Default::default()
     };
     thread::spawn(move || crate::game_loop::run_hooked(listeners, opts, hooks));
-    let socket = TcpStream::connect(address).expect("connection");
+    let socket = std::net::TcpStream::connect(address).expect("connection");
     socket
         .set_read_timeout(Some(Duration::from_secs(10)))
         .expect("read guard");
@@ -1356,7 +267,10 @@ fn game_websocket(
 }
 
 #[cfg(feature = "websocket")]
-fn seated_websocket(idle: Duration) -> tokio_tungstenite::tungstenite::WebSocket<TcpStream> {
+fn seated_websocket(
+    idle: Duration,
+) -> tokio_tungstenite::tungstenite::WebSocket<std::net::TcpStream> {
+    use dotaoss_proto::{ClientMsg, Role, encode_frame_to_vec};
     use tokio_tungstenite::tungstenite::Message;
 
     let mut link = game_websocket(idle, None);
@@ -1377,11 +291,10 @@ fn seated_websocket(idle: Duration) -> tokio_tungstenite::tungstenite::WebSocket
 #[cfg(feature = "websocket")]
 #[test]
 fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
+    use dotaoss_proto::ServerMsg;
     use tokio_tungstenite::tungstenite::Message;
 
     let mut link = seated_websocket(Duration::from_millis(300));
-    // Production's thirty seconds are six five-second idle windows. Each
-    // window spans three control pings. Count replies instead of timing the test.
     let mut replies = 0;
     let mut preamble_seen = false;
     let mut seated = false;
@@ -1422,13 +335,15 @@ fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
 #[cfg(feature = "websocket")]
 #[test]
 fn a_websocket_transport_that_stops_answering_gets_a_close_reason() {
+    use dotaoss_proto::ServerMsg;
+    use std::io::{Read, Write};
+
     let mut link = seated_websocket(Duration::from_millis(300));
     let socket = link.get_mut();
     let mut preamble_seen = false;
     let mut seated = false;
     let mut replied = false;
 
-    // This raw peer answers one heartbeat, then leaves later pings unanswered.
     for _ in 0..256 {
         let mut header = [0; 2];
         socket
@@ -1522,122 +437,4 @@ fn a_websocket_stranger_answering_control_pings_still_needs_hello() {
         }
     }
     panic!("control replies kept a connection that never sent Hello");
-}
-
-fn join_lockstep_seat(
-    addr: std::net::SocketAddr,
-    expected: SlotId,
-    key: Option<dotaoss_proto::SeatKey>,
-) -> (TestClient, dotaoss_proto::SeatKey) {
-    let mut client = TestClient::connect(addr);
-    client.hello(Role::Bot, key);
-    let (slot, rejoin) = client.welcome_with_rejoin();
-    assert_eq!(slot, Some(expected));
-    client.send(&ClientMsg::PickHero {
-        hero: HeroId::SHADOW_FIEND,
-    });
-    client.send(&ClientMsg::SetReady(true));
-    (client, rejoin)
-}
-
-#[test]
-fn lockstep_future_ack_cannot_bypass_pacing_or_persist_across_reconnect() {
-    let mut opts = realtime(81);
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600;
-    let addr = start_server(opts);
-
-    let (mut c1, rejoin0) = join_lockstep_seat(addr, SlotId(0), None);
-    let (mut c2, _) = join_lockstep_seat(addr, SlotId(1), None);
-    c1.match_start();
-    c2.match_start();
-    assert_eq!(c1.recv_until(snapshot).tick, 1);
-    assert_eq!(c2.recv_until(snapshot).tick, 1);
-
-    c1.send(&ClientMsg::Ack { tick: u32::MAX });
-    c1.send(&ClientMsg::Say(Line {
-        to: Audience::All,
-        body: Body::Text("b1".into()),
-    }));
-    while !matches!(c1.recv(), ServerMsg::Heard(h) if h.line.body == Body::Text("b1".into())) {}
-    c2.send(&ClientMsg::Ack { tick: 1 });
-    c2.send(&ClientMsg::Say(Line {
-        to: Audience::All,
-        body: Body::Text("b2".into()),
-    }));
-    let mut saw_tick_2 = false;
-    loop {
-        match c2.recv() {
-            ServerMsg::Snapshot { view } if view.tick >= 2 => saw_tick_2 = true,
-            ServerMsg::Heard(h) if h.line.body == Body::Text("b2".into()) => break,
-            _ => {}
-        }
-    }
-    assert!(!saw_tick_2, "future Ack must not advance lockstep");
-
-    c1.send(&ClientMsg::Ack { tick: 1 });
-    assert_eq!(c1.recv_until(snapshot).tick, 2);
-    assert_eq!(c2.recv_until(snapshot).tick, 2);
-
-    // Disconnect seat 0, advance to tick 3, then reconnect seat 0 at tick 3.
-    drop(c1);
-    c2.send(&ClientMsg::Ack { tick: 2 });
-    assert_eq!(c2.recv_until(snapshot).tick, 3);
-
-    let mut rejoined = TestClient::connect(addr);
-    rejoined.hello(Role::Bot, Some(rejoin0));
-    assert_eq!(rejoined.welcome(), Some(SlotId(0)));
-    rejoined.match_start();
-    c2.send(&ClientMsg::Ack { tick: 3 });
-    assert_eq!(rejoined.recv_until(snapshot).tick, 4);
-    assert_eq!(c2.recv_until(snapshot).tick, 4);
-    rejoined.send(&ClientMsg::Ack { tick: u32::MAX });
-    rejoined.send(&ClientMsg::Ack { tick: 4 });
-    c2.send(&ClientMsg::Ack { tick: 4 });
-    assert_eq!(rejoined.recv_until(snapshot).tick, 5);
-}
-
-#[test]
-fn mid_match_breach_eviction_preserves_seat_role_and_disconnect_pause_lock() {
-    let mut opts = realtime(82);
-    opts.players = 3;
-    opts.mode = dotaoss_proto::TickMode::Lockstep;
-    opts.ack_timeout_ticks = 600;
-    opts.spectators = Spectators::Open;
-    let addr = start_server(opts);
-
-    let mut clients: Vec<_> = (0..3u8)
-        .map(|i| join_lockstep_seat(addr, SlotId(i), None).0)
-        .collect();
-    for client in &mut clients {
-        client.match_start();
-        assert_eq!(client.recv_until(snapshot).tick, 1);
-    }
-
-    // Trigger a protocol breach (oversized frame prefix) to evict seat 0 mid-match.
-    let bad_len = (dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN as u32 + 1).to_le_bytes();
-    clients[0]
-        .stream
-        .write_all(&bad_len)
-        .expect("send oversized prefix");
-    clients[0].assert_hung_up();
-
-    clients[2].send(&ClientMsg::Pause);
-    let pause = clients[2].recv_until(|msg| match msg {
-        ServerMsg::PauseChanged { pause, .. } => Some(pause),
-        _ => None,
-    });
-    assert!(
-        pause.unpause_locked_ticks > 0,
-        "mid-match breach eviction must preserve seat.role so disconnect pause lock holds"
-    );
-
-    let mut watcher = TestClient::connect(addr);
-    watcher.hello(Role::Spectator, None);
-    assert_eq!(watcher.welcome(), None);
-    let seat0 = watcher.recv_until(|msg| match msg {
-        ServerMsg::SeatIdentity(identity) if identity.slot == SlotId(0) => Some(identity),
-        _ => None,
-    });
-    assert!(seat0.bot);
 }

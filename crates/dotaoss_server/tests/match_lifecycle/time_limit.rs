@@ -8,12 +8,10 @@
 //! stands still takes no further than a tick or two past them, never comes near the map's own
 //! end.
 
-#[allow(dead_code)] // the line simulator is shared; this test only resets a line
-use crate::proxy;
-
-use std::net::TcpListener;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io;
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -416,6 +414,71 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
     server.join().expect("the server thread").expect("an end");
 }
 
+/// Minimal zero-sleep TCP relay that counts accepts and supports one-shot RST cut.
+struct ResetRelay {
+    addr: String,
+    accepted: Arc<AtomicUsize>,
+    streams: Arc<Mutex<Vec<TcpStream>>>,
+}
+
+impl ResetRelay {
+    fn start(upstream: SocketAddr) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("relay port");
+        let addr = listener.local_addr().expect("relay addr").to_string();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let streams = Arc::new(Mutex::new(Vec::<TcpStream>::new()));
+        let acc = Arc::clone(&accepted);
+        let kept = Arc::clone(&streams);
+        thread::spawn(move || {
+            for incoming in listener.incoming().flatten() {
+                acc.fetch_add(1, Ordering::Relaxed);
+                let Ok(up) = TcpStream::connect(upstream) else {
+                    break;
+                };
+                if let (Ok(c1), Ok(u1), Ok(c2), Ok(u2)) = (
+                    incoming.try_clone(),
+                    up.try_clone(),
+                    incoming.try_clone(),
+                    up.try_clone(),
+                ) {
+                    if let Ok(mut guard) = kept.lock() {
+                        guard.push(incoming);
+                        guard.push(up);
+                    }
+                    thread::spawn(move || {
+                        let (mut from, mut to) = (c1, u1);
+                        drop(io::copy(&mut from, &mut to));
+                        drop(to.shutdown(Shutdown::Write));
+                    });
+                    thread::spawn(move || {
+                        let (mut from, mut to) = (u2, c2);
+                        drop(io::copy(&mut from, &mut to));
+                        drop(to.shutdown(Shutdown::Write));
+                    });
+                }
+            }
+        });
+        Self {
+            addr,
+            accepted,
+            streams,
+        }
+    }
+
+    fn reset(&self) {
+        if let Ok(mut guard) = self.streams.lock() {
+            for stream in guard.drain(..) {
+                drop(socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO)));
+                drop(stream.shutdown(Shutdown::Both));
+            }
+        }
+    }
+
+    fn accepted(&self) -> usize {
+        self.accepted.load(Ordering::Relaxed)
+    }
+}
+
 /// A seat that heard the match ended does not dial again, whatever its line does after: a
 /// connection that breaks is dialed again, an ending is no break. Over a real line that is
 /// reset the moment after the ending, with the client trying to talk on.
@@ -426,8 +489,8 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
     let flag = Arc::new(AtomicBool::new(false));
     let outside = Outside::new(None, StopRequest::on(Arc::clone(&flag)));
     thread::spawn(move || run_with(listener, opts(None), outside));
-    let line = proxy::Proxy::start(server_address);
-    let endpoint = Endpoint::parse(&line.addr()).expect("an endpoint");
+    let line = ResetRelay::start(server_address);
+    let endpoint = Endpoint::parse(&line.addr).expect("an endpoint");
     let (mut link, _seated) = Link::join_at(
         endpoint,
         "ended",

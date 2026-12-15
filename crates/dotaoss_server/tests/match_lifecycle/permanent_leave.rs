@@ -2,8 +2,9 @@
 
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_bot::{PlayError, play_seat as play};
 use dotaoss_client::{Link, Transport, join};
@@ -79,12 +80,11 @@ enum Verdict {
     Refused,
     /// The key took the seat again after the holder left for good.
     Reseated,
-    /// The seat stayed held for the whole wait: nothing was learned.
-    Inconclusive,
 }
 
-/// The host leaves at tick 60, hangs up, and then asks for its seat back with its key.
-fn host_leaves_then_asks_again(address: &str) -> Verdict {
+/// The host leaves at tick 60, hangs up, waits causally for the server to announce its departure
+/// to its teammate, and then asks for its seat back with its key.
+fn host_leaves_then_asks_again(address: &str, host_left: mpsc::Receiver<()>) -> Verdict {
     let mut link = Link::connect(address, crate::common::IO_GUARD).expect("connected");
     let seated = join(
         &mut link,
@@ -99,26 +99,48 @@ fn host_leaves_then_asks_again(address: &str) -> Verdict {
         Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
     ));
     drop(leaving);
-    let started = Instant::now();
-    loop {
-        let mut again = Link::connect(address, crate::common::IO_GUARD).expect("connected");
-        match join(
-            &mut again,
-            "host",
-            HeroId::SHADOW_FIEND,
-            Some(SeatKey([1; 32])),
-        ) {
-            Ok(_) => {
-                drop(again);
-                return Verdict::Reseated;
-            }
-            Err(error) if error.to_string().contains("SeatHeld") => {}
-            Err(_) => return Verdict::Refused,
+    host_left
+        .recv_timeout(crate::common::IO_GUARD)
+        .expect("server released departed host seat");
+    let mut again = Link::connect(address, crate::common::IO_GUARD).expect("connected");
+    match join(
+        &mut again,
+        "host",
+        HeroId::SHADOW_FIEND,
+        Some(SeatKey([1; 32])),
+    ) {
+        Ok(_) => Verdict::Reseated,
+        Err(error) => {
+            assert!(
+                !error.to_string().contains("SeatHeld"),
+                "seat should be released, not held: {error}"
+            );
+            Verdict::Refused
         }
-        if started.elapsed() > Duration::from_secs(20) {
-            return Verdict::Inconclusive;
+    }
+}
+
+struct WatchHostLeft {
+    link: Link,
+    tx: Option<mpsc::Sender<()>>,
+}
+
+impl Transport for WatchHostLeft {
+    fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+        let msg = self.link.recv()?;
+        if let Some(ServerMsg::ParticipantLeft {
+            slot: Some(dotaoss_proto::SlotId(0)),
+            ..
+        }) = &msg
+            && let Some(tx) = self.tx.take()
+        {
+            let _notified = tx.send(());
         }
-        thread::sleep(Duration::from_millis(50));
+        Ok(msg)
+    }
+
+    fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
+        self.link.send(msg)
     }
 }
 
@@ -132,9 +154,10 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
         seat(3, "enemy", Team::Dire),
     ];
     let server = thread::spawn(move || run(listener, opts(reserved)));
+    let (host_left_tx, host_left_rx) = mpsc::channel();
     let host = {
         let address = address.clone();
-        thread::spawn(move || host_leaves_then_asks_again(&address))
+        thread::spawn(move || host_leaves_then_asks_again(&address, host_left_rx))
     };
     let friend = {
         let address = address.clone();
@@ -147,7 +170,11 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
                 Some(SeatKey([2; 32])),
             )
             .expect("a seat");
-            play(&mut link, seated, &mut (), |_| Vec::new()).expect("played");
+            let mut watching = WatchHostLeft {
+                link,
+                tx: Some(host_left_tx),
+            };
+            play(&mut watching, seated, &mut (), |_| Vec::new()).expect("played");
         })
     };
     let enemy = {

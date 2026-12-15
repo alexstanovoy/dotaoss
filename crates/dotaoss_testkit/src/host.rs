@@ -11,15 +11,21 @@ use dotaoss_proto::{
     WIRE_PREAMBLE_MAGIC, encode_frame_to_vec, encode_preamble,
 };
 
+pub use dotaoss_server::OrderDelay;
 pub use dotaoss_server::chat::{ChatOpts, SeatChat};
-pub use dotaoss_server::game_loop::{MatchEnd, MemoryHost, ServerOpts};
+pub use dotaoss_server::game_loop::{
+    LOBBY_BROADCAST_INTERVAL, MatchEnd, MemoryHost, ServerOpts, check_opts,
+};
 pub use dotaoss_server::lobby::{ReservedSeat, VersionSource};
 pub use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest, TimeLimit};
 pub use dotaoss_server::spectators::Spectators;
 pub use dotaoss_wire as wire;
 pub use dotaoss_wire::MonoTime;
 pub use dotaoss_wire::memory::{FaultPipe, Link, encode_deflate_bomb_frame};
-pub use dotaoss_wire::server::{DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE};
+pub use dotaoss_wire::server::{
+    Breach, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, MAX_QUEUED_CLIENT_MESSAGES,
+    MAX_QUEUED_MESSAGES_PER_PEER, MAX_WATCHERS_PER_GROUP, NetEvent,
+};
 
 /// Build default deterministic [`ServerOpts`] for in-memory host tests (seeded, no files).
 pub fn default_opts(seed: u64) -> ServerOpts {
@@ -130,22 +136,13 @@ pub fn extract_welcome(replies: &[ServerMsg]) -> Option<(Option<SlotId>, SeatKey
 }
 
 /// Convenience helper for seating two bots, picking `hero`, readying, and advancing into `Playing`.
-pub fn seat_two_bots(
-    host: &mut MemoryHost,
-    hero: HeroId,
-) -> ([PlayerId; 2], [SeatKey; 2]) {
+pub fn seat_two_bots(host: &mut MemoryHost, hero: HeroId) -> ([PlayerId; 2], [SeatKey; 2]) {
     let mut ids = [PlayerId(0); 2];
     let mut keys = [SeatKey([0; 32]); 2];
     for i in 0..2 {
-        let (id, replies) = connect_and_hello(
-            host,
-            None,
-            Role::Bot,
-            &format!("bot{i}"),
-            None,
-            None,
-        )
-        .expect("connect bot");
+        let (id, replies) =
+            connect_and_hello(host, None, Role::Bot, &format!("bot{i}"), None, None)
+                .expect("connect bot");
         let (_, rejoin) = extract_welcome(&replies).expect("welcome");
         assert!(send_msg(host, id, &ClientMsg::PickHero { hero }));
         assert!(send_msg(host, id, &ClientMsg::SetReady(true)));

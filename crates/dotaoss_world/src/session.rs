@@ -309,7 +309,8 @@ impl Sight<'_> {
     /// Whether `team` has ground vision of `at`.
     #[inline]
     pub fn lit(&self, team: Team, at: Vec2) -> bool {
-        self.0.is_some_and(|world| world.sight_reaches_point(team, at))
+        self.0
+            .is_some_and(|world| world.sight_reaches_point(team, at))
     }
 
     /// Whether `team` has true sight over a body of radius `bound` standing at `at`.
@@ -469,7 +470,8 @@ impl Match {
                 )
             }
             DraftSetup::AllPick(timings) => {
-                let draft = ActiveDraft::new_all_pick(timings, secrets).map_err(SetupError::Draft)?;
+                let draft =
+                    ActiveDraft::new_all_pick(timings, secrets).map_err(SetupError::Draft)?;
                 Self::from_draft(setup, secrets, draft)
             }
             DraftSetup::CaptainsMode(timings) => {
@@ -982,10 +984,7 @@ impl Match {
             ];
         };
         [
-            ProjectorState::from_side_handles(
-                Side::Radiant,
-                handles.side_handles(Side::Radiant),
-            ),
+            ProjectorState::from_side_handles(Side::Radiant, handles.side_handles(Side::Radiant)),
             ProjectorState::from_side_handles(Side::Dire, handles.side_handles(Side::Dire)),
         ]
     }
@@ -997,10 +996,7 @@ impl Match {
         {
             return Some(held.team);
         }
-        self.seats
-            .iter()
-            .find(|s| s.slot == seat)
-            .map(|s| s.team)
+        self.seats.iter().find(|s| s.slot == seat).map(|s| s.team)
     }
 
     /// Whether `seat` is an occupied seat in this match.
@@ -1197,7 +1193,10 @@ impl Match {
                     self.draft = None;
                     self.pending_setup = None;
                     if !self.leaves.iter().any(|left| left.slot == seat) {
-                        self.leaves.push(MatchLeave { slot: seat, tick: 0 });
+                        self.leaves.push(MatchLeave {
+                            slot: seat,
+                            tick: 0,
+                        });
                     }
                     return Ok(());
                 }
@@ -1214,11 +1213,7 @@ impl Match {
                 let any_dc =
                     self.team_disconnected(Team::Radiant) || self.team_disconnected(Team::Dire);
                 let early_banned = !any_dc
-                    && world.clock()
-                        < world
-                            .schedule()
-                            .horn
-                            .saturating_add(EARLY_PAUSE_BAN_TICKS);
+                    && world.clock() < world.schedule().horn.saturating_add(EARLY_PAUSE_BAN_TICKS);
                 let sim_tick = world.tick;
                 let host_tick = u64::from(self.host_tick);
                 if !self
@@ -1410,11 +1405,7 @@ impl Match {
                 let mut timed_out = [SlotId(0); MAX_SEATS];
                 let mut count = 0usize;
                 for seat in &mut self.seats {
-                    if seat.disconnected
-                        && !seat.abandoned
-                        && !seat.dummy
-                        && seat.seated_at_start
-                    {
+                    if seat.disconnected && !seat.abandoned && !seat.dummy && seat.seated_at_start {
                         seat.disconnected_ticks = seat.disconnected_ticks.saturating_add(1);
                         if seat.disconnected_ticks >= grace && count < MAX_SEATS {
                             timed_out[count] = seat.slot;

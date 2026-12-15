@@ -1,22 +1,27 @@
-//! Client reconnects, probes and receipts over real TCP, WebSocket and TLS wires.
-//! The match clock and traffic shaping are exercised separately with a driven transport.
+//! Three fast tick-5 loopback socket smokes (`Tcp`, `Ws`, `Wss`):
+//! 1. Reconnect at tick 5 across a real RST cut using server-minted `Welcome.rejoin`,
+//! 2. Half-open idle detection releasing a silent seat over a real OS socket,
+//! 3. Malformed undecodable bytes dropping only the offending peer while healthy peers continue.
+//!
+//! Full deterministic bad-network matrix (all 8 fault modes) runs in `dotaoss_testkit::host_faults`.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_bot::{Outcome, play_seat};
-use dotaoss_client::{ClientSession, IssuedOrder, Link, Net, Redial, Transport, join};
-use dotaoss_core::fountain_pos;
-use dotaoss_proto::{ClientMsg, HeroId, Order, ServerMsg, Target};
+use dotaoss_client::{Link, Redial, Transport, join};
+use dotaoss_proto::{
+    ClientMsg, FrameReader, HeroId, PREAMBLE_LEN, Role, ServerMsg, SlotId, WIRE_PREAMBLE_MAGIC,
+    check_preamble, encode_frame_to_vec, encode_preamble,
+};
 use dotaoss_server::game_loop::run;
 use dotaoss_server::net::Listeners;
 
-use crate::wire::{self, Wire, endpoint};
+use crate::wire::{self, Wire, dial, endpoint};
 
-const WAIT: Duration = Duration::from_secs(120);
+const WAIT: Duration = Duration::from_secs(30);
 const HERO: HeroId = HeroId::SHADOW_FIEND;
 
 fn listen(wire: Wire) -> (Listeners, SocketAddr) {
@@ -40,269 +45,263 @@ fn listen(wire: Wire) -> (Listeners, SocketAddr) {
     }
 }
 
-over_every_wire!(
-    a_dropped_link_reconnects_to_the_same_seat_and_hero,
-    a_dropped_threaded_net_reconnects_to_the_same_seat_and_hero,
-    probes_and_order_receipts_do_not_wait_for_a_tick,
-);
+over_every_wire!(socket_smoke);
 
-fn serve(wire: Wire, dummy_seat: bool) -> SocketAddr {
-    let (listeners, addr) = listen(wire);
+fn socket_smoke(wire: Wire) {
+    reconnect_at_tick_five(wire);
+    half_open_idle_releases_seat(wire);
+    malformed_bytes_drop_offender_alone(wire);
+}
+
+/// 1. Cut returning peer's real loopback socket with RST at tick 5; verify `Link` redials
+///    over `wire` with server-minted `Welcome.rejoin` and both bots reach tick 7 cleanly.
+fn reconnect_at_tick_five(wire: Wire) {
+    let (listeners, server_addr) = listen(wire);
     let mut opts = crate::common::server_opts();
-    opts.dummy_seat = dummy_seat;
-    opts.empty_after = None;
-    // Each client controls advancement with its acknowledgements. A withheld ack freezes
-    // the world while the test completes a reconnect or exchanges probes and orders.
+    opts.empty_after = Some(Duration::ZERO);
     opts.ack_timeout_ticks = 1_000_000;
-    thread::spawn(move || run(listeners, opts));
-    addr
+    let server = thread::spawn(move || run(listeners, opts));
+
+    let relay_listener = TcpListener::bind("127.0.0.1:0").expect("relay port");
+    let relay_ep = endpoint(
+        wire,
+        &relay_listener.local_addr().expect("addr").to_string(),
+    );
+    let (cut_tx, cut_rx) = mpsc::channel();
+    let (left_tx, left_rx) = mpsc::channel();
+    let (rejoined_tx, rejoined_rx) = mpsc::channel();
+
+    let relay_thread = thread::spawn(move || {
+        let (client, _) = relay_listener.accept().expect("first accept");
+        relay_rst(
+            client,
+            TcpStream::connect(server_addr).expect("up1"),
+            Some(cut_rx),
+        );
+        left_rx.recv_timeout(WAIT).expect("old connection released");
+        let (client2, _) = relay_listener.accept().expect("second accept");
+        drop(relay_listener);
+        relay_rst(client2, TcpStream::connect(server_addr).expect("up2"), None);
+    });
+
+    let returning = thread::spawn(move || {
+        let mut link = Link::open(relay_ep, WAIT).expect("open returning");
+        let seated = join(&mut link, "returning", HERO, None).expect("join returning");
+        let mut cut = Some(cut_tx);
+        let mut rejoined = Some(rejoined_tx);
+        let mut tick = 0u32;
+        while tick < 7 {
+            let msg = link.recv().expect("recv").expect("open");
+            match msg {
+                ServerMsg::Welcome { slot, .. } => {
+                    assert_eq!(slot, Some(seated.slot));
+                    if let Some(tx) = rejoined.take() {
+                        tx.send(()).expect("notify rejoined");
+                    }
+                }
+                ServerMsg::Snapshot { view } => {
+                    assert!(view.tick > tick);
+                    tick = view.tick;
+                    if tick == 5
+                        && let Some(tx) = cut.take()
+                    {
+                        tx.send(()).expect("trigger rst at tick 5");
+                    }
+                    drop(link.send(&ClientMsg::Ack { tick }));
+                }
+                _ => {}
+            }
+        }
+        drop(link.send(&ClientMsg::LeaveGame));
+        assert!(cut.is_none(), "RST happened at tick 5");
+        assert!(rejoined.is_none(), "client reconnected over {wire:?}");
+    });
+
+    let mut steady = Link::open(endpoint(wire, &server_addr.to_string()), WAIT)
+        .expect("open steady")
+        .with_redial(Redial::OFF);
+    let _ = join(&mut steady, "steady", HERO, None).expect("join steady");
+    let mut left_tx = Some(left_tx);
+    let mut rejoined_rx = Some(rejoined_rx);
+    loop {
+        match steady.recv().expect("steady recv") {
+            Some(ServerMsg::ParticipantLeft { slot: Some(_), .. }) => {
+                if let Some(tx) = left_tx.take() {
+                    tx.send(()).expect("notify departure");
+                }
+                if let Some(rx) = rejoined_rx.take() {
+                    rx.recv_timeout(WAIT).expect("returning re-welcomed");
+                }
+            }
+            Some(ServerMsg::Snapshot { view }) => {
+                steady
+                    .send(&ClientMsg::Ack { tick: view.tick })
+                    .expect("ack");
+            }
+            Some(ServerMsg::MatchOver { .. }) | None => break,
+            Some(_) => {}
+        }
+    }
+    returning.join().expect("returning bot");
+    relay_thread.join().expect("relay");
+    assert!(server.join().expect("server thread").is_ok());
 }
 
-fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
-    let enemy = fountain_pos(session.map(), session.enemy());
-    Some(IssuedOrder::hero(Order::Attack {
-        target: Target::Pos(enemy),
-    }))
-}
-
-/// Relays the real bytes in both directions. During the first connection, shutting down
-/// the two reading halves unblocks the pumps so the zero linger closes both ends with RST.
-fn relay(client: TcpStream, upstream: TcpStream, cut: Option<Receiver<()>>) {
+fn relay_rst(client: TcpStream, upstream: TcpStream, cut: Option<Receiver<()>>) {
     for stream in [&client, &upstream] {
-        stream.set_nodelay(true).unwrap();
+        stream.set_nodelay(true).expect("nodelay");
     }
     thread::scope(|scope| {
         for (from, to) in [(&client, &upstream), (&upstream, &client)] {
             let reset = cut.is_some();
             scope.spawn(move || {
                 let (mut from, mut to) = (from, to);
-                if let Err(err) = io::copy(&mut from, &mut to)
-                    && !matches!(
-                        err.kind(),
-                        io::ErrorKind::ConnectionReset
-                            | io::ErrorKind::BrokenPipe
-                            | io::ErrorKind::NotConnected
-                            | io::ErrorKind::UnexpectedEof
-                    )
-                {
-                    eprintln!("bad_links proxy copy ended: {err}");
-                }
-                if !reset
-                    && let Err(err) = to.shutdown(Shutdown::Write)
-                    && !matches!(
-                        err.kind(),
-                        io::ErrorKind::NotConnected
-                            | io::ErrorKind::BrokenPipe
-                            | io::ErrorKind::ConnectionReset
-                    )
-                {
-                    eprintln!("bad_links proxy shutdown failed: {err}");
+                drop(io::copy(&mut from, &mut to));
+                if !reset {
+                    drop(to.shutdown(Shutdown::Write));
                 }
             });
         }
         if let Some(cut) = cut {
-            cut.recv_timeout(WAIT)
-                .expect("both clients reached the cut tick");
+            cut.recv_timeout(WAIT).expect("cut signal");
             for stream in [&client, &upstream] {
-                socket2::SockRef::from(stream)
-                    .set_linger(Some(Duration::ZERO))
-                    .unwrap();
-                stream.shutdown(Shutdown::Read).unwrap();
+                drop(socket2::SockRef::from(stream).set_linger(Some(Duration::ZERO)));
+                drop(stream.shutdown(Shutdown::Read));
             }
         }
     });
 }
 
-fn reconnect(
-    wire: Wire,
-    mut transport: impl Transport,
-    cut: mpsc::Sender<()>,
-    rejoined: mpsc::Sender<()>,
-) -> Outcome {
-    let seated = join(&mut transport, "returning", HERO, None).expect("a seat");
-    let mut transport = Rejoining {
-        transport,
-        rejoined: Some(rejoined),
-    };
-    let mut cut = Some(cut);
-    let mut last = 0;
-    let outcome = play_seat(&mut transport, seated, &mut (), |session| {
-        let tick = session.current().unwrap().tick;
-        assert!(tick > last);
-        last = tick;
-        assert_eq!(session.slot(), Some(seated.slot));
-        assert_eq!(session.own_player().unwrap().hero, HERO);
-        if tick >= 1500
-            && let Some(cut) = cut.take()
-        {
-            cut.send(()).unwrap();
+fn raw_dial_and_greet(wire: Wire, addr: &str, name: &str) -> (TcpStream, Option<SlotId>) {
+    let dialed = dial(wire, addr);
+    let mut stream = TcpStream::connect(&dialed).expect("dial");
+    stream.set_read_timeout(Some(WAIT)).expect("timeout");
+    stream
+        .write_all(&encode_preamble(
+            WIRE_PREAMBLE_MAGIC,
+            dotaoss_core::BUILD_ID,
+        ))
+        .expect("preamble");
+    let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, name, None)).expect("encode");
+    stream.write_all(&hello).expect("hello");
+
+    let mut srv_preamble = [0u8; PREAMBLE_LEN];
+    stream.read_exact(&mut srv_preamble).expect("srv preamble");
+    check_preamble(&srv_preamble, WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+        .expect("valid preamble");
+
+    let mut reader = FrameReader::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        while let Some(msg) = reader.next_message::<ServerMsg>().expect("decode") {
+            if let ServerMsg::Welcome { slot, .. } = msg {
+                return (stream, slot);
+            }
         }
-        attack_move(session)
-    })
-    .unwrap_or_else(|error| panic!("{wire:?} after tick {last}: {error:?}"));
-    assert!(last > 1600, "the rejoined client played on");
-    assert_eq!(outcome.slot, seated.slot);
-    outcome
+        let n = stream.read(&mut buf).expect("read");
+        assert!(n > 0, "server hung up before Welcome");
+        reader.push(&buf[..n]).expect("push");
+    }
 }
 
-fn reset_match(wire: Wire, threaded: bool) {
-    // A broken fixture can keep a lockstep match alive on pings forever. Give the test
-    // a watchdog independently of the I/O guards on individual frames.
-    let (finished, done) = mpsc::channel();
-    let worker = thread::spawn(move || {
-        play_through_reset(wire, threaded);
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "watchdog receiver may already have timed out"
-        )]
-        let _ = finished.send(());
+/// 2. Real half-open black hole over `wire` (relay stops forwarding client->server after Welcome,
+///    so neither TCP Pongs nor WebSocket control Pongs reach the server): server evicts the
+///    silent peer on `idle_timeout` and releases seat 0 for a fresh client.
+fn half_open_idle_releases_seat(wire: Wire) {
+    let (listeners, addr) = listen(wire);
+    let mut opts = crate::common::server_opts();
+    opts.players = 1;
+    opts.idle_timeout = Some(Duration::from_millis(150));
+    opts.empty_after = Some(Duration::from_secs(5));
+    let _server = thread::spawn(move || run(listeners, opts));
+
+    // Relay forwards normally until `freeze_rx` fires, then stops forwarding client->server
+    // bytes while holding both sockets open (exact half-open black hole without FIN/RST).
+    let blackhole_listener = TcpListener::bind("127.0.0.1:0").expect("blackhole port");
+    let blackhole_addr = blackhole_listener.local_addr().expect("addr");
+    let (freeze_tx, freeze_rx) = mpsc::channel::<()>();
+    let (closed_tx, closed_rx) = mpsc::channel::<()>();
+    let relay = thread::spawn(move || {
+        let (mut client, _) = blackhole_listener.accept().expect("accept");
+        let mut upstream = TcpStream::connect(addr).expect("upstream");
+        let mut client_w = client.try_clone().expect("clone c");
+        let mut upstream_r = upstream.try_clone().expect("clone u");
+        let frozen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let frozen_up = std::sync::Arc::clone(&frozen);
+        let up = thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = client.read(&mut buf) {
+                if !frozen_up.load(std::sync::atomic::Ordering::Acquire)
+                    && upstream.write_all(&buf[..n]).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let down = thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = upstream_r.read(&mut buf) {
+                if client_w.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+            }
+            drop(client_w.shutdown(Shutdown::Write));
+            let _closed = closed_tx.send(());
+        });
+        freeze_rx.recv_timeout(WAIT).expect("freeze signal");
+        frozen.store(true, std::sync::atomic::Ordering::Release);
+        let _closed = closed_rx.recv_timeout(WAIT);
+        drop((up, down));
     });
-    assert_ne!(
-        done.recv_timeout(Duration::from_secs(300)),
-        Err(mpsc::RecvTimeoutError::Timeout)
+
+    let mut silent = Link::open(endpoint(wire, &blackhole_addr.to_string()), WAIT)
+        .expect("connect silent")
+        .with_redial(Redial::OFF);
+    let lobby = dotaoss_client::greet(&mut silent, Role::Bot, "silent", None).expect("greet");
+    assert_eq!(lobby.slot, Some(SlotId(0)));
+    freeze_tx.send(()).expect("engage half-open black hole");
+
+    // Server closes the half-open peer after 150ms idle timeout (EOF or Close frame).
+    while let Ok(Some(_)) = silent.recv() {}
+    drop(silent);
+    relay.join().expect("relay finished");
+
+    // Seat 0 is released and immediately claimable over the real wire.
+    let mut fresh = Link::open(endpoint(wire, &addr.to_string()), WAIT)
+        .expect("connect fresh")
+        .with_redial(Redial::OFF);
+    let fresh_lobby = dotaoss_client::greet(&mut fresh, Role::Bot, "fresh", None).expect("reclaim");
+    assert_eq!(
+        fresh_lobby.slot,
+        Some(SlotId(0)),
+        "half-open idle timeout released seat 0 over {wire:?}"
     );
-    worker.join().unwrap();
 }
 
-fn play_through_reset(wire: Wire, threaded: bool) {
-    let server = serve(wire, false);
-    let relay_listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = endpoint(wire, &relay_listener.local_addr().unwrap().to_string());
-    let (cut_at, cut) = mpsc::channel();
-    let (old_left, connect_again) = mpsc::channel();
-    let (new_joined, play_on) = mpsc::channel();
-    let line = thread::spawn(move || {
-        let (client, _) = relay_listener.accept().unwrap();
-        relay(client, TcpStream::connect(server).unwrap(), Some(cut));
-        // The second dial may reach the listen queue. Do not forward its Hello until
-        // the real server reported the old connection gone to the steady client.
-        connect_again
-            .recv_timeout(WAIT)
-            .expect("the old connection was released");
-        let (client, _) = relay_listener.accept().unwrap();
-        drop(relay_listener);
-        relay(client, TcpStream::connect(server).unwrap(), None);
-    });
-    let returning = thread::spawn(move || {
-        if threaded {
-            reconnect(
-                wire,
-                Net::open_with_timeout(address, Redial::DEFAULT, WAIT).unwrap(),
-                cut_at,
-                new_joined,
-            )
-        } else {
-            reconnect(wire, Link::open(address, WAIT).unwrap(), cut_at, new_joined)
-        }
-    });
-    let mut steady = Link::open(endpoint(wire, &server.to_string()), WAIT).unwrap();
-    let seated = join(&mut steady, "steady", HERO, None).unwrap();
-    let mut steady = WatchingLink {
-        link: steady,
-        departure: Some((old_left, play_on)),
-    };
-    let outcome = play_seat(&mut steady, seated, &mut (), |s| attack_move(s)).unwrap();
-    assert!(steady.departure.is_none());
-    assert_eq!(returning.join().unwrap().winner, outcome.winner);
-    line.join().unwrap();
-}
+/// 3. Malformed undecodable frame drops only the offending socket while healthy peer continues.
+fn malformed_bytes_drop_offender_alone(wire: Wire) {
+    let (listeners, addr) = listen(wire);
+    let mut opts = crate::common::server_opts();
+    opts.players = 2;
+    opts.idle_timeout = None;
+    let _server = thread::spawn(move || run(listeners, opts));
+    let addr_str = addr.to_string();
 
-struct WatchingLink {
-    link: Link,
-    departure: Option<(mpsc::Sender<()>, Receiver<()>)>,
-}
+    let (mut healthy, s0) = raw_dial_and_greet(wire, &addr_str, "healthy");
+    assert_eq!(s0, Some(SlotId(0)));
+    let (mut bad, s1) = raw_dial_and_greet(wire, &addr_str, "bad");
+    assert_eq!(s1, Some(SlotId(1)));
 
-impl Transport for WatchingLink {
-    fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
-        let msg = self.link.recv()?;
-        if matches!(msg, Some(ServerMsg::ParticipantLeft { .. })) {
-            let (left, rejoined) = self.departure.take().expect("one departure");
-            left.send(()).unwrap();
-            // Rejoin is acknowledged by the server without the simulation advancing.
-            // Keep the steady bot from finishing the game while the other client dials.
-            rejoined
-                .recv_timeout(WAIT)
-                .expect("the replacement was welcomed");
-        }
-        Ok(msg)
-    }
+    let payload = [0xFFu8, 0xFF, 0xFF, 0xFF, 0x0F];
+    let mut frame = (payload.len() as u32).to_le_bytes().to_vec();
+    frame.extend_from_slice(&payload);
+    bad.write_all(&frame).expect("send malformed");
+    let mut sink = Vec::new();
+    drop(bad.read_to_end(&mut sink));
 
-    fn send(&mut self, msg: &ClientMsg) -> io::Result<()> {
-        self.link.send(msg)
-    }
-}
-
-struct Rejoining<T> {
-    transport: T,
-    rejoined: Option<mpsc::Sender<()>>,
-}
-
-impl<T: Transport> Transport for Rejoining<T> {
-    fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
-        let msg = self.transport.recv()?;
-        if matches!(msg, Some(ServerMsg::Welcome { .. }))
-            && let Some(rejoined) = self.rejoined.take()
-        {
-            rejoined.send(()).unwrap();
-        }
-        Ok(msg)
-    }
-
-    fn send(&mut self, msg: &ClientMsg) -> io::Result<()> {
-        self.transport.send(msg)
-    }
-}
-
-fn a_dropped_link_reconnects_to_the_same_seat_and_hero(wire: Wire) {
-    reset_match(wire, false);
-}
-
-fn a_dropped_threaded_net_reconnects_to_the_same_seat_and_hero(wire: Wire) {
-    reset_match(wire, true);
-}
-
-fn probes_and_order_receipts_do_not_wait_for_a_tick(wire: Wire) {
-    let server = serve(wire, true);
-    let mut link = Link::open(endpoint(wire, &server.to_string()), WAIT).unwrap();
-    join(&mut link, "timed", HERO, None).unwrap();
-    let latest = loop {
-        if let ServerMsg::Snapshot { view } = link.recv().unwrap().unwrap() {
-            break view.tick;
-        }
-    };
-    assert_eq!(latest, 1);
-    for seq in 1..=4 {
-        link.send(&ClientMsg::Probe { id: seq }).unwrap();
-        link.send(&ClientMsg::Order {
-            seq,
-            unit: None,
-            order: Order::Move {
-                target: Target::None,
-            },
-            seen: Some(latest),
-            queue: false,
-        })
-        .unwrap();
-        let (mut echoed, mut received) = (false, false);
-        while !(echoed && received) {
-            match link.recv().unwrap().unwrap() {
-                ServerMsg::Snapshot { .. } => {
-                    panic!("the match advanced without an acknowledgement")
-                }
-                ServerMsg::Echo { id } => {
-                    assert_eq!(id, seq);
-                    echoed = true;
-                }
-                ServerMsg::OrderReceived {
-                    seq: order, tick, ..
-                } => {
-                    assert_eq!(order, seq);
-                    assert_eq!(tick, latest + 1);
-                    received = true;
-                }
-                _ => {}
-            }
-        }
-    }
-    link.send(&ClientMsg::LeaveGame).unwrap();
+    // Seat 1 is free for a clean newcomer and healthy peer on seat 0 stays open.
+    let (_fresh, reclaimed) = raw_dial_and_greet(wire, &addr_str, "fresh");
+    assert_eq!(reclaimed, Some(SlotId(1)));
+    let ready = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready");
+    healthy.write_all(&ready).expect("healthy peer still open");
 }

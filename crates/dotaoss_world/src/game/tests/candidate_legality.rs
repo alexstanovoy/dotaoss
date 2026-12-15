@@ -1806,10 +1806,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             // delegated shared-ally CraftNeutral whose private offer belongs to the ally seat).
             for (unit, order, queue) in orders {
                 let verdict = admit(&facts, unit, order, queue);
-                let expected: Verdict = m
-                    .test_world()
-                    .check_order(seat, unit, &order, queue)
-                    .into();
+                let expected: Verdict =
+                    m.test_world().check_order(seat, unit, &order, queue).into();
                 match verdict {
                     Verdict::Unknown(UnknownReason::PurchaseHistory) => {
                         assert!(

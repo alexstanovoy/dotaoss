@@ -79,7 +79,12 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
         MatchCommand::Match(MatchAction::DebugPause),
     )
     .expect("debug pause");
-    assert!(matches!(m.phase(), Phase::Paused { by: Some(SlotId(0)) }));
+    assert!(matches!(
+        m.phase(),
+        Phase::Paused {
+            by: Some(SlotId(0))
+        }
+    ));
 
     // Gameplay orders are rejected with NotReady while paused.
     assert_eq!(
@@ -116,7 +121,10 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     );
     submit(&mut m, SlotId(0), MatchCommand::Match(MatchAction::Unpause))
         .expect("ally unpause starts 3s countdown");
-    assert_eq!(m.pause_ticks_until_resume(), Some(PAUSE_RESUME_TICKS as u32));
+    assert_eq!(
+        m.pause_ticks_until_resume(),
+        Some(PAUSE_RESUME_TICKS as u32)
+    );
 
     // Advance 89 ticks: still paused with 1 tick left; tick 90 clears pause, tick 91 advances sim.
     for _ in 0..89 {
@@ -128,7 +136,10 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     assert_eq!(m.phase(), Phase::PreGame);
     assert_eq!(m.sim_tick(), Some(sim_before));
     m.step();
-    assert_eq!(m.sim_tick().map(|t| t.index()), Some(sim_before.index() + 1));
+    assert_eq!(
+        m.sim_tick().map(|t| t.index()),
+        Some(sim_before.index() + 1)
+    );
 
     // Auto-resume triggers 3s countdown at PAUSE_MAX_TICKS (9,000 host ticks = 300 s).
     submit(
@@ -142,7 +153,10 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
     }
     assert_eq!(m.pause_ticks_until_resume(), None);
     m.step();
-    assert_eq!(m.pause_ticks_until_resume(), Some(PAUSE_RESUME_TICKS as u32));
+    assert_eq!(
+        m.pause_ticks_until_resume(),
+        Some(PAUSE_RESUME_TICKS as u32)
+    );
     for _ in 0..PAUSE_RESUME_TICKS {
         m.step();
     }
@@ -245,7 +259,9 @@ fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() 
     m.step();
     assert_eq!(m.leaves().len(), 1);
     assert_eq!(m.leaves()[0].slot, SlotId(1));
-    let outcome = m.outcome().expect("dire forfeited when sole player abandoned");
+    let outcome = m
+        .outcome()
+        .expect("dire forfeited when sole player abandoned");
     assert_eq!(outcome.winner, Some(Team::Radiant));
     assert_eq!(m.forfeit_leaver(), Some(SlotId(1)));
 }

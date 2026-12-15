@@ -185,7 +185,12 @@ impl FaultPipe {
     /// Deliver up to one upstream chunk or frame into the server at virtual time `now`.
     pub fn pump_up(&mut self, now: MonoTime) -> Option<NetEvent> {
         if let Some(ev) = self.link.server.on_timeout(now) {
+            self.up_buf.clear();
             return Some(ev);
+        }
+        if self.link.server.is_closed() {
+            self.up_buf.clear();
+            return None;
         }
         if now < self.up_stall_until {
             return None;
@@ -197,11 +202,16 @@ impl FaultPipe {
                 None
             };
         }
-        let limit = self.up_max_chunk.map_or(self.up_buf.len(), |n| n.min(self.up_buf.len()));
+        let limit = self
+            .up_max_chunk
+            .map_or(self.up_buf.len(), |n| n.min(self.up_buf.len()));
         let mut slice = &self.up_buf[..limit];
         let event = self.link.server.receive(now, &mut slice);
         let consumed = limit - slice.len();
         self.up_buf.drain(..consumed);
+        if self.link.server.is_closed() {
+            self.up_buf.clear();
+        }
         if event.is_some() {
             return event;
         }
@@ -231,7 +241,9 @@ impl FaultPipe {
             let Some(bytes) = self.link.server.poll_transmit(now)? else {
                 return Ok(None);
             };
-            let take = self.down_max_chunk.map_or(bytes.len(), |n| n.min(bytes.len()));
+            let take = self
+                .down_max_chunk
+                .map_or(bytes.len(), |n| n.min(bytes.len()));
             self.down_buf.extend_from_slice(&bytes[..take]);
             self.link.server.written(take)?;
         }
@@ -296,14 +308,8 @@ mod tests {
     fn fault_pipe_handles_split_and_coalesced_frames() {
         let now = MonoTime::ZERO;
         let fx = Fixture::new();
-        let (conn, mut pipe) = FaultPipe::pair(
-            PlayerId(1),
-            None,
-            &fx.terms(None),
-            now,
-            HELLO_DEADLINE,
-        )
-        .expect("pair");
+        let (conn, mut pipe) =
+            FaultPipe::pair(PlayerId(1), None, &fx.terms(None), now, HELLO_DEADLINE).expect("pair");
         pipe.queue_preamble(TEST_BUILD);
         pipe.queue_msg(&ClientMsg::hello(Role::Player, "split", None))
             .expect("queue hello");
@@ -369,14 +375,9 @@ mod tests {
         let t0 = MonoTime::ZERO;
         let idle = Duration::from_secs(5);
         let fx = Fixture::new();
-        let (_conn, mut pipe) = FaultPipe::pair(
-            PlayerId(2),
-            None,
-            &fx.terms(Some(idle)),
-            t0,
-            HELLO_DEADLINE,
-        )
-        .expect("pair");
+        let (_conn, mut pipe) =
+            FaultPipe::pair(PlayerId(2), None, &fx.terms(Some(idle)), t0, HELLO_DEADLINE)
+                .expect("pair");
         pipe.queue_preamble(TEST_BUILD);
         pipe.queue_msg(&ClientMsg::SetReady(true))
             .expect("queue ready");
@@ -391,14 +392,8 @@ mod tests {
     fn fault_pipe_half_close_oversize_and_deflate_bomb_rejected() {
         let t0 = MonoTime::ZERO;
         let fx = Fixture::new();
-        let (conn, mut pipe) = FaultPipe::pair(
-            PlayerId(3),
-            None,
-            &fx.terms(None),
-            t0,
-            HELLO_DEADLINE,
-        )
-        .expect("pair");
+        let (conn, mut pipe) =
+            FaultPipe::pair(PlayerId(3), None, &fx.terms(None), t0, HELLO_DEADLINE).expect("pair");
         // Half-close write notifies server while still letting client drain queued server reply.
         conn.send(&ServerMsg::Echo { id: 9 });
         let ev = pipe.half_close_write();
@@ -415,14 +410,8 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 
         // Oversized upstream length prefix triggers Breach::Oversized immediately.
-        let (_c2, mut bad) = FaultPipe::pair(
-            PlayerId(4),
-            None,
-            &fx.terms(None),
-            t0,
-            HELLO_DEADLINE,
-        )
-        .expect("pair2");
+        let (_c2, mut bad) =
+            FaultPipe::pair(PlayerId(4), None, &fx.terms(None), t0, HELLO_DEADLINE).expect("pair2");
         bad.queue_preamble(TEST_BUILD);
         bad.queue_raw_up(&u32::MAX.to_le_bytes());
         let mut breach = None;

@@ -137,7 +137,10 @@ fn ability_draft_7029_timings_snake_order_and_quotas() {
     }
 
     assert_eq!(seen_turns.len(), 20, "4 seats * 5 rounds = 20 turns");
-    assert_eq!(seen_turns[3], seen_turns[4], "snake reversal between rounds");
+    assert_eq!(
+        seen_turns[3], seen_turns[4],
+        "snake reversal between rounds"
+    );
     assert_eq!(m.info().picks.len(), 4);
     m.step();
     assert_eq!(m.sim_tick().map(|t| t.index()), Some(1));

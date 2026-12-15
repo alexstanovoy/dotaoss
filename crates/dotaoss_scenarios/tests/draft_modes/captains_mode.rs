@@ -115,14 +115,56 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
         let hero = HeroId(step_idx as u16);
 
         if step_idx == 0 {
-            assert!(submit(&mut m, non_cap, MatchCommand::Draft(DraftAction::Ban(HeroId(50)))).is_err());
-            assert!(submit(&mut m, wrong_cap, MatchCommand::Draft(DraftAction::Ban(HeroId(51)))).is_err());
-            assert!(submit(&mut m, cap, MatchCommand::Draft(DraftAction::Draft(HeroId(52)))).is_err());
+            assert!(
+                submit(
+                    &mut m,
+                    non_cap,
+                    MatchCommand::Draft(DraftAction::Ban(HeroId(50)))
+                )
+                .is_err()
+            );
+            assert!(
+                submit(
+                    &mut m,
+                    wrong_cap,
+                    MatchCommand::Draft(DraftAction::Ban(HeroId(51)))
+                )
+                .is_err()
+            );
+            assert!(
+                submit(
+                    &mut m,
+                    cap,
+                    MatchCommand::Draft(DraftAction::Draft(HeroId(52)))
+                )
+                .is_err()
+            );
         } else if step_idx == 1 {
-            assert!(submit(&mut m, cap, MatchCommand::Draft(DraftAction::Ban(HeroId(0)))).is_err());
+            assert!(
+                submit(
+                    &mut m,
+                    cap,
+                    MatchCommand::Draft(DraftAction::Ban(HeroId(0)))
+                )
+                .is_err()
+            );
         } else if step_idx == 7 {
-            assert!(submit(&mut m, cap, MatchCommand::Draft(DraftAction::Draft(HeroId(0)))).is_err());
-            assert!(submit(&mut m, cap, MatchCommand::Draft(DraftAction::Ban(HeroId(60)))).is_err());
+            assert!(
+                submit(
+                    &mut m,
+                    cap,
+                    MatchCommand::Draft(DraftAction::Draft(HeroId(0)))
+                )
+                .is_err()
+            );
+            assert!(
+                submit(
+                    &mut m,
+                    cap,
+                    MatchCommand::Draft(DraftAction::Ban(HeroId(60)))
+                )
+                .is_err()
+            );
         }
 
         match step_def.action {

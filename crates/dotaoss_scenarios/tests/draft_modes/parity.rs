@@ -182,8 +182,12 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
         };
         match step_def.action {
             CmRuleAction::Ban(_) => {
-                submit(&mut drafted, cap, MatchCommand::Draft(DraftAction::Ban(hero)))
-                    .expect("cm ban");
+                submit(
+                    &mut drafted,
+                    cap,
+                    MatchCommand::Draft(DraftAction::Ban(hero)),
+                )
+                .expect("cm ban");
             }
             CmRuleAction::Pick(_) => {
                 submit(
@@ -289,7 +293,11 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
                     drafted.step();
                 }
                 if let Some(DraftPhase::AbilityDraft(after)) = drafted.draft_phase() {
-                    let s0 = after.seats.iter().find(|s| s.slot == slot0).expect("seat 0");
+                    let s0 = after
+                        .seats
+                        .iter()
+                        .find(|s| s.slot == slot0)
+                        .expect("seat 0");
                     chosen_basics[usize::from(slot0.0)] = s0.basics.clone();
                     chosen_ult[usize::from(slot0.0)] = s0.ultimate;
                 }

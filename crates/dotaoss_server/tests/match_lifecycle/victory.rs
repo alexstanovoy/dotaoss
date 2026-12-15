@@ -7,7 +7,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_client::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
@@ -107,7 +107,10 @@ fn solo_mid_ended_by(decider: Decider) -> (Vec<ReplayRecord>, MatchEnd) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let options = opts(Some(replay.clone()));
-    let server = thread::spawn(move || run_with(listener, options, Outside::default()));
+    let (done_tx, server) = mpsc::channel();
+    thread::spawn(move || {
+        drop(done_tx.send(run_with(listener, options, Outside::default())));
+    });
     let (mut link, seated) =
         crate::common::join_seat(&address, "decider", HeroId::SHADOW_FIEND, None).expect("a seat");
     let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(decider))
@@ -198,7 +201,7 @@ fn a_solo_mid_match_decided_by_a_second_death_destroys_the_losers_ancient_on_the
 
 /// A server that lingers on a clock the test moves and tells its end to the test.
 struct Lingering {
-    server: thread::JoinHandle<std::io::Result<MatchEnd>>,
+    server: mpsc::Receiver<std::io::Result<MatchEnd>>,
     told: mpsc::Receiver<MatchEnd>,
     clock: ManualClock,
     link: Link,
@@ -213,7 +216,10 @@ fn decided_and_lingering() -> Lingering {
     let outside = Outside::on_clock(None, StopRequest::NEVER, LimitClock::Manual(clock.clone()))
         .lingering(LINGER)
         .telling(tell);
-    let server = thread::spawn(move || run_with(listener, opts(None), outside));
+    let (done_tx, server) = mpsc::channel();
+    thread::spawn(move || {
+        drop(done_tx.send(run_with(listener, opts(None), outside)));
+    });
     let (mut link, seated) =
         crate::common::join_seat(&address, "lingering", HeroId::SHADOW_FIEND, None)
             .expect("a seat");
@@ -228,18 +234,11 @@ fn decided_and_lingering() -> Lingering {
     }
 }
 
-/// The server thread's result, once it has ended: waited for a bounded time, so a server that does not end fails
-/// the test with what it was waited for instead of hanging it.
-fn ended<T>(server: thread::JoinHandle<T>) -> T {
-    let deadline = Instant::now() + LINK_WAIT;
-    while !server.is_finished() {
-        assert!(
-            Instant::now() < deadline,
-            "the server did not end within {LINK_WAIT:?}"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
-    server.join().expect("the server ends")
+/// Wait for the server thread's result without polling sleeps.
+fn ended<T>(server: mpsc::Receiver<T>) -> T {
+    server
+        .recv_timeout(LINK_WAIT)
+        .expect("the server did not end within LINK_WAIT")
 }
 
 /// Whether the connection still answers: its probe is echoed. The server's side answers it on
@@ -249,8 +248,7 @@ fn answers(link: &mut Link) -> bool {
     if link.send(&ClientMsg::Probe { id: PROBE }).is_err() {
         return false;
     }
-    let deadline = Instant::now() + LINK_WAIT;
-    while Instant::now() < deadline {
+    for _ in 0..4096 {
         match link.recv() {
             Ok(Some(ServerMsg::Echo { id })) if id == PROBE => return true,
             Ok(Some(_)) => {}
@@ -283,7 +281,7 @@ fn the_service_is_told_the_result_at_the_decision_while_the_player_is_still_kept
         answers(&mut link),
         "the player is kept after the result was told"
     );
-    assert!(!server.is_finished(), "the server lingers");
+    assert!(server.try_recv().is_err(), "the server lingers");
     drop(link);
     let returned = ended(server).expect("it ran");
     assert_eq!(
@@ -304,20 +302,23 @@ fn a_player_who_never_leaves_is_let_go_cleanly_at_the_linger_bound() {
     assert!(answers(&mut link), "kept within the linger");
     clock.set(LINGER);
     // The server hangs up: the stream ends cleanly, nothing is reset.
-    let deadline = Instant::now() + LINK_WAIT;
-    loop {
-        assert!(
-            Instant::now() < deadline,
-            "the server did not end the stream within {LINK_WAIT:?} of the clock reaching the linger bound"
-        );
+    let mut hung_up = false;
+    for _ in 0..4096 {
         match link.recv() {
             Ok(Some(_)) => {}
-            Ok(None) => break,
+            Ok(None) => {
+                hung_up = true;
+                break;
+            }
             Err(error) => panic!(
                 "waiting for the server to hang up at the linger bound, the connection broke or timed out instead of ending: {error}"
             ),
         }
     }
+    assert!(
+        hung_up,
+        "the server did not end the stream at the linger bound"
+    );
     ended(server).expect("it ran");
 }
 
@@ -332,7 +333,10 @@ fn a_request_to_stop_ends_the_linger() {
         LimitClock::Manual(ManualClock::new()),
     )
     .lingering(LINGER);
-    let server = thread::spawn(move || run_with(listener, opts(None), outside));
+    let (done_tx, server) = mpsc::channel();
+    thread::spawn(move || {
+        drop(done_tx.send(run_with(listener, opts(None), outside)));
+    });
     let (mut link, seated) =
         crate::common::join_seat(&address, "stopped", HeroId::SHADOW_FIEND, None).expect("a seat");
     dotaoss_bot::play_seat(&mut link, seated, &mut (), deciding(Decider::Tower))
@@ -355,19 +359,21 @@ fn a_request_to_stop_ends_the_linger() {
 /// The server binary as a launcher runs it, with one unreserved seat and cheats: its stdout read
 /// line by line on a thread of its own.
 struct Binary {
-    child: std::process::Child,
+    child: Option<std::process::Child>,
     lines: mpsc::Receiver<String>,
 }
 
 impl Drop for Binary {
     fn drop(&mut self) {
-        if let Err(err) = self.child.kill()
-            && err.kind() != std::io::ErrorKind::InvalidInput
-        {
-            eprintln!("failed to kill child server: {err}");
-        }
-        if let Err(err) = self.child.wait() {
-            eprintln!("failed to wait on child server: {err}");
+        if let Some(mut child) = self.child.take() {
+            if let Err(err) = child.kill()
+                && err.kind() != std::io::ErrorKind::InvalidInput
+            {
+                eprintln!("failed to kill child server: {err}");
+            }
+            if let Err(err) = child.wait() {
+                eprintln!("failed to wait on child server: {err}");
+            }
         }
     }
 }
@@ -406,7 +412,10 @@ impl Binary {
                 }
             }
         });
-        let binary = Binary { child, lines };
+        let binary = Binary {
+            child: Some(child),
+            lines,
+        };
         let listening = binary.line();
         let address = listening
             .strip_prefix("dotaoss_server listening on ")
@@ -439,16 +448,14 @@ fn the_binary_prints_its_result_at_the_decision_and_exits_0_once_its_player_has_
         "the player is kept after the result was printed"
     );
     drop(link);
-    let deadline = std::time::Instant::now() + WAIT;
-    let status = loop {
-        if let Some(status) = binary.child.try_wait().expect("waited on") {
-            break status;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the server exits once its player left"
-        );
-        thread::sleep(Duration::from_millis(20));
-    };
+    let mut child = binary.child.take().expect("child process");
+    let (status_tx, status_rx) = mpsc::channel();
+    thread::spawn(move || {
+        drop(status_tx.send(child.wait()));
+    });
+    let status = status_rx
+        .recv_timeout(WAIT)
+        .expect("the server exits once its player left")
+        .expect("waited on");
     assert!(status.success(), "{status:?}");
 }

@@ -613,11 +613,8 @@ impl ActiveDraft {
     ) -> Result<Self, DraftSetupError> {
         validate_seats(&timings.seats)?;
         let mut ad_rng = secrets.draft_rng();
-        let seat_pairs: Vec<(SlotId, Team)> = timings
-            .seats
-            .iter()
-            .map(|s| (s.slot, s.team))
-            .collect();
+        let seat_pairs: Vec<(SlotId, Team)> =
+            timings.seats.iter().map(|s| (s.slot, s.team)).collect();
         let session = AbilityDraftSession::new(&mut ad_rng, &seat_pairs, timings.config)
             .map_err(DraftSetupError::AbilityDraft)?;
         Ok(Self {
@@ -722,8 +719,10 @@ impl ActiveDraft {
                         .submit_pick(slot, choice)
                         .map_err(DraftSubmitError::AbilityDraft)?;
                     if ad.session.is_complete() {
-                        let (picks, kits) =
-                            ad.session.finish().map_err(DraftSubmitError::AbilityDraft)?;
+                        let (picks, kits) = ad
+                            .session
+                            .finish()
+                            .map_err(DraftSubmitError::AbilityDraft)?;
                         Some(DraftComplete {
                             picks,
                             kits: Some(kits),
@@ -747,9 +746,10 @@ impl ActiveDraft {
     pub(crate) fn step(&mut self) -> Option<DraftComplete> {
         let finished = match &mut self.stage {
             Stage::PendingStart(_) => {
-                let Stage::PendingStart(result) =
-                    core::mem::replace(&mut self.stage, Stage::PendingStart(DraftComplete::empty()))
-                else {
+                let Stage::PendingStart(result) = core::mem::replace(
+                    &mut self.stage,
+                    Stage::PendingStart(DraftComplete::empty()),
+                ) else {
                     unreachable!("checked PendingStart");
                 };
                 return Some(result);
@@ -759,9 +759,10 @@ impl ActiveDraft {
                     *ticks_left -= 1;
                     return None;
                 }
-                let Stage::Strategy { result, .. } =
-                    core::mem::replace(&mut self.stage, Stage::PendingStart(DraftComplete::empty()))
-                else {
+                let Stage::Strategy { result, .. } = core::mem::replace(
+                    &mut self.stage,
+                    Stage::PendingStart(DraftComplete::empty()),
+                ) else {
                     unreachable!("checked Strategy");
                 };
                 return Some(result);
@@ -903,7 +904,11 @@ impl DraftComplete {
 }
 
 impl AllPickState {
-    fn submit(&mut self, slot: SlotId, action: DraftAction) -> Result<Option<DraftComplete>, DraftSubmitError> {
+    fn submit(
+        &mut self,
+        slot: SlotId,
+        action: DraftAction,
+    ) -> Result<Option<DraftComplete>, DraftSubmitError> {
         let Some(idx) = self.seats.iter().position(|s| s.seat.slot == slot) else {
             return Err(DraftSubmitError::NotApplicable);
         };
@@ -1131,10 +1136,7 @@ mod tests {
 
         let clock = LobbyClock::start(100, ALL_PICK_SELECT_TICKS);
         assert_eq!(clock.due_tick(), Some(2_350));
-        assert_eq!(
-            clock.phase(100),
-            PickPhase::Selecting { left_ms: 75_000 }
-        );
+        assert_eq!(clock.phase(100), PickPhase::Selecting { left_ms: 75_000 });
         assert!(!clock.is_past_selection());
 
         let late = LobbyClock::run_out(2_350, ALL_PICK_PENALTY_TICKS);
@@ -1144,10 +1146,7 @@ mod tests {
         assert_eq!(late.late_secs(2_350 + 30), 1);
         assert_eq!(late.late_secs(2_350 + 900), 30);
         assert_eq!(late.late_secs(2_350 + 9_000), 30);
-        assert_eq!(
-            late.phase(2_350 + 300),
-            PickPhase::Late { left_ms: 20_000 }
-        );
+        assert_eq!(late.phase(2_350 + 300), PickPhase::Late { left_ms: 20_000 });
     }
 
     #[test]
