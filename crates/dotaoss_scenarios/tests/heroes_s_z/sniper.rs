@@ -190,8 +190,13 @@ fn sniper_shrapnel_slow_clears_immediately_on_leaving_zone() {
 
     // Move Lina outside the 475u radius to east(1400); live Dota 7029 clears slow within 0.1s.
     // dotaoss keeps SHRAPNEL_SLOW active and MS at 217.5 at 0.5s.
+    // Read at 0.2s too: a default 0.5s aura linger would still slow there, so "gone at 0.5s" alone
+    // could not tell a 0.05s stickiness from Dota's default aura duration.
     s.hero(foe).at(arena_east(1400));
-    s.advance(0.5.s());
+    s.advance(0.2.s());
+    s.observe(foe).has_effect(Ef::SHRAPNEL_SLOW).assert_false();
+    s.observe(foe).move_speed.assert_eq(fixed!(290));
+    s.advance(0.3.s());
     s.observe(foe).has_effect(Ef::SHRAPNEL_SLOW).assert_false();
     s.observe(foe).move_speed.assert_eq(fixed!(290));
 }
@@ -1154,4 +1159,47 @@ fn sniper_assassinate_bkb_and_caster_death_during_windup() {
         .ability(Ab::ASSASSINATE)
         .cooldown
         .assert_eq(0.s());
+}
+
+// =============================================================================
+// Meta-review probes
+// =============================================================================
+
+/// Headshot knockback falls off with distance ("knockback distance increases based on how close
+/// the enemy is to Sniper"). With R4 Take Aim active (attack range 550 + 400 + 300 = 1250), live
+/// Dota 7029 pushes 42.8u from 200u and 21.2u from 800u, which fits `50 * (1 - 0.9 * d / 1250)`.
+/// `dotaoss` never pushes less than half (`25 + 25 * (1 - d / 1250)`): 46u and 34u.
+#[test]
+#[ignore = "pv3 RED: Headshot knockback falloff floors at 50% of max in dotaoss (Dota 7029: 50 * (1 - 0.9 * dist / attack range))"]
+fn sniper_headshot_knockback_distance_falls_off_with_range() {
+    let pushed_to = |tenths: i32| Vec2 {
+        x: ARENA_WEST.x + Fixed::from_ratio(tenths, 10),
+        y: ARENA_WEST.y,
+    };
+    let (mut s, [hero, near, far]) = arena_facing([
+        me().level(7)
+            .skills(&[(Ab::HEADSHOT, 4), (Ab::TAKE_AIM, 4)])
+            .held()
+            .no_auto_attack(),
+        lina_at(200).item("item_heart").passive(),
+        Seat::dire(Hero::LINA)
+            .east(800)
+            .item("item_heart")
+            .passive(),
+    ]);
+    // Control (both engines): Take Aim's guaranteed Headshot lands and slows to 100 MS.
+    s.hero(hero).cast(Ab::TAKE_AIM).until_cast();
+    s.hero(hero).attack(near).until_hit_on(near);
+    s.hero(hero).stop();
+    s.observe(near).move_speed.assert_eq(fixed!(100));
+    s.advance(300.ms());
+    s.observe(near).pos.assert_eq(pushed_to(2428));
+
+    s.hero(hero).refresh_hero(true, true);
+    s.hero(hero).cast(Ab::TAKE_AIM).until_cast();
+    s.hero(hero).attack(far).until_hit_on(far);
+    s.hero(hero).stop();
+    s.observe(far).move_speed.assert_eq(fixed!(100));
+    s.advance(300.ms());
+    s.observe(far).pos.assert_eq(pushed_to(8212));
 }
