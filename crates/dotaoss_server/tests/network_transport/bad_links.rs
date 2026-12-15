@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use dotaoss_client::{Link, Redial, Transport, join};
 use dotaoss_proto::{
-    ClientMsg, FrameReader, HeroId, PREAMBLE_LEN, Role, ServerMsg, SlotId, WIRE_PREAMBLE_MAGIC,
-    check_preamble, encode_frame_to_vec, encode_preamble,
+    ClientMsg, FrameReader, HeroId, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, Role, ServerMsg, SlotId,
+    WIRE_PREAMBLE_MAGIC, check_preamble, encode_frame_to_vec, encode_preamble,
 };
 use dotaoss_server::game_loop::run;
 use dotaoss_server::net::Listeners;
@@ -106,6 +106,7 @@ fn reconnect_at_tick_five(wire: Wire) {
                         && let Some(tx) = cut.take()
                     {
                         tx.send(()).expect("trigger rst at tick 5");
+                        continue;
                     }
                     drop(link.send(&ClientMsg::Ack { tick }));
                 }
@@ -205,15 +206,41 @@ fn raw_dial_and_greet(wire: Wire, addr: &str, name: &str) -> (TcpStream, Option<
 }
 
 /// 2. Real half-open black hole over `wire` (relay stops forwarding client->server after Welcome,
-///    so neither TCP Pongs nor WebSocket control Pongs reach the server): server evicts the
-///    silent peer on `idle_timeout` and releases seat 0 for a fresh client.
+///    so neither TCP Pongs nor WebSocket control Pongs reach the server): a healthy quiet peer
+///    survives the idle timeout via automatic pings while the black-holed peer is evicted and
+///    its seat is reclaimed by a fresh client.
 fn half_open_idle_releases_seat(wire: Wire) {
     let (listeners, addr) = listen(wire);
     let mut opts = crate::common::server_opts();
-    opts.players = 1;
-    opts.idle_timeout = Some(Duration::from_millis(150));
+    opts.players = 2;
+    // TCP pings go out every 1 s, so use 1.5 s on TCP to prove a healthy quiet peer survives.
+    opts.idle_timeout = Some(match wire {
+        Wire::Tcp => Duration::from_millis(1_500),
+        #[cfg(feature = "websocket")]
+        Wire::Ws | Wire::Wss => Duration::from_millis(150),
+    });
     opts.empty_after = Some(Duration::from_secs(5));
     let _server = thread::spawn(move || run(listeners, opts));
+
+    let mut healthy = Link::open(endpoint(wire, &addr.to_string()), WAIT)
+        .expect("connect healthy")
+        .with_redial(Redial::OFF);
+    let healthy_lobby =
+        dotaoss_client::greet(&mut healthy, Role::Bot, "healthy", None).expect("greet healthy");
+    assert_eq!(healthy_lobby.slot, Some(SlotId(0)));
+    // Pump `healthy.recv()` on a background thread so Link automatically answers TCP/WS pings.
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let healthy_ep_alive = thread::spawn(move || {
+        while done_rx.try_recv().is_err() {
+            match healthy.recv() {
+                Ok(Some(_)) => {}
+                other => return Err(format!("healthy peer dropped unexpectedly: {other:?}")),
+            }
+        }
+        healthy
+            .send(&ClientMsg::SetReady(true))
+            .map_err(|err| format!("healthy send failed: {err}"))
+    });
 
     // Relay forwards normally until `freeze_rx` fires, then stops forwarding client->server
     // bytes while holding both sockets open (exact half-open black hole without FIN/RST).
@@ -258,27 +285,37 @@ fn half_open_idle_releases_seat(wire: Wire) {
         .expect("connect silent")
         .with_redial(Redial::OFF);
     let lobby = dotaoss_client::greet(&mut silent, Role::Bot, "silent", None).expect("greet");
-    assert_eq!(lobby.slot, Some(SlotId(0)));
+    assert_eq!(lobby.slot, Some(SlotId(1)));
     freeze_tx.send(()).expect("engage half-open black hole");
 
-    // Server closes the half-open peer after 150ms idle timeout (EOF or Close frame).
+    // Server closes the half-open peer on idle timeout (EOF or Close frame).
     while let Ok(Some(_)) = silent.recv() {}
     drop(silent);
     relay.join().expect("relay finished");
 
-    // Seat 0 is released and immediately claimable over the real wire.
+    // Seat 1 is released and claimable, while healthy peer still holds seat 0!
     let mut fresh = Link::open(endpoint(wire, &addr.to_string()), WAIT)
         .expect("connect fresh")
         .with_redial(Redial::OFF);
     let fresh_lobby = dotaoss_client::greet(&mut fresh, Role::Bot, "fresh", None).expect("reclaim");
     assert_eq!(
         fresh_lobby.slot,
-        Some(SlotId(0)),
-        "half-open idle timeout released seat 0 over {wire:?}"
+        Some(SlotId(1)),
+        "half-open idle timeout released seat 1 while healthy held seat 0 over {wire:?}"
     );
+    done_tx.send(()).expect("stop healthy");
+    // Prompt a LobbyState broadcast so `healthy.recv()` wakes cleanly and checks `done_rx`.
+    fresh
+        .send(&ClientMsg::SetReady(true))
+        .expect("wake healthy");
+    healthy_ep_alive
+        .join()
+        .expect("healthy thread")
+        .expect("healthy peer survived idle timeout");
 }
 
-/// 3. Malformed undecodable frame drops only the offending socket while healthy peer continues.
+/// 3. Malformed undecodable frame and oversized frame/message drop only the offending socket
+///    while the healthy peer continues undisturbed over TCP, WS, and WSS.
 fn malformed_bytes_drop_offender_alone(wire: Wire) {
     let (listeners, addr) = listen(wire);
     let mut opts = crate::common::server_opts();
@@ -292,6 +329,7 @@ fn malformed_bytes_drop_offender_alone(wire: Wire) {
     let (mut bad, s1) = raw_dial_and_greet(wire, &addr_str, "bad");
     assert_eq!(s1, Some(SlotId(1)));
 
+    // 3a. Malformed undecodable payload drops only the offender.
     let payload = [0xFFu8, 0xFF, 0xFF, 0xFF, 0x0F];
     let mut frame = (payload.len() as u32).to_le_bytes().to_vec();
     frame.extend_from_slice(&payload);
@@ -299,9 +337,21 @@ fn malformed_bytes_drop_offender_alone(wire: Wire) {
     let mut sink = Vec::new();
     drop(bad.read_to_end(&mut sink));
 
-    // Seat 1 is free for a clean newcomer and healthy peer on seat 0 stays open.
-    let (_fresh, reclaimed) = raw_dial_and_greet(wire, &addr_str, "fresh");
+    // 3b. Oversized client frame (exceeds MAX_CLIENT_PAYLOAD_LEN on TCP and WS/WSS message cap)
+    //     drops only the offender before allocating / admitting, and frees seat 1 again.
+    let (mut oversize, reclaimed) = raw_dial_and_greet(wire, &addr_str, "oversize");
     assert_eq!(reclaimed, Some(SlotId(1)));
+    let oversize_len = (MAX_CLIENT_PAYLOAD_LEN + 1) as u32;
+    let mut big = Vec::with_capacity(4 + oversize_len as usize);
+    big.extend_from_slice(&oversize_len.to_le_bytes());
+    big.resize(4 + oversize_len as usize, 0u8);
+    drop(oversize.write_all(&big));
+    sink.clear();
+    drop(oversize.read_to_end(&mut sink));
+
+    // Seat 1 is free for a clean newcomer and healthy peer on seat 0 stays open.
+    let (_fresh, reclaimed2) = raw_dial_and_greet(wire, &addr_str, "fresh");
+    assert_eq!(reclaimed2, Some(SlotId(1)));
     let ready = encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready");
     healthy.write_all(&ready).expect("healthy peer still open");
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use dotaoss_core::{DOTA_ID, rules};
 use dotaoss_proto::{
     Audience, Body, ClientMsg, EntityId, Heard, HeroId, Line, Order, Ping, PingAt, PingKind,
-    PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SayRefusal, SeatKey, ServerMsg, SlotId,
+    RejectReason, ReplayRecord, Role, RulePreset, SayRefusal, SeatKey, ServerMsg, SlotId,
     SlotOrder, Speaker, Team, Vec2,
 };
 use dotaoss_testkit::host::{
@@ -15,7 +15,7 @@ use dotaoss_testkit::host::{
 
 use crate::{
     KEYS, assert_refused, connect_and_hello, decode_replay_records, join_bot, last_snapshot,
-    make_lockstep, move_order, opts, reserved_opts, say, start_lockstep_match, step_lockstep,
+    make_lockstep, move_order_seen, opts, reserved_opts, say, start_lockstep_match, step_lockstep,
 };
 
 fn orders_in(msgs: &[ServerMsg]) -> Vec<SlotOrder> {
@@ -102,10 +102,19 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
             seat: Some(SlotId(1)),
         },
     );
-    send_msg(&mut host, p0, &move_order(1, 15000, 15000));
-    send_msg(&mut host, p1, &move_order(2, 16000, 16000));
-    step_lockstep(&mut host, &[p0, p1], 1);
-    step_lockstep(&mut host, &[p0, p1], 2);
+    send_msg(&mut host, p0, &move_order_seen(1, 15000, 15000, Some(1)));
+    send_msg(&mut host, p1, &move_order_seen(2, 16000, 16000, Some(1)));
+    let step2 = step_lockstep(&mut host, &[p0, p1], 1);
+    let step3 = step_lockstep(&mut host, &[p0, p1], 2);
+
+    // Prove seated peers DO observe order settlement metadata when `seen: Some(tick)` is supplied.
+    let seat1_saw_settlement = step2[1].iter().chain(&step3[1]).any(|m| {
+        matches!(m, ServerMsg::Snapshot { view } if view.order_delays.iter().any(|d| d.settled.is_some()))
+    });
+    assert!(
+        seat1_saw_settlement,
+        "seated peer p1 must observe settlement metadata after delayed order with seen: Some(1)"
+    );
 
     let open_msgs = drain_replies(&mut host, open);
     let keyed_msgs = drain_replies(&mut host, keyed);
@@ -122,7 +131,7 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
             ServerMsg::Snapshot { view } => view.order_delays.iter().all(|d| d.settled.is_none()),
             _ => true,
         }),
-        "open spectator gets no settlement metadata"
+        "open spectator gets no settlement metadata even while seat 1 observes one"
     );
     assert_eq!(
         last_snapshot(&keyed_msgs).expect("keyed snap").viewer,
@@ -651,7 +660,4 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
     }
     hh.pump_all(hp);
     assert_refused(&mut hh, hp, RejectReason::VersionNotAllowed);
-
-    // Ensure unused PlayerId warning never fires.
-    let _ = PlayerId(0);
 }

@@ -18,7 +18,7 @@ dotaoss_client = { path = "../crates/dotaoss_client" }
 dotaoss_core = { path = "../crates/dotaoss_core" }
 dotaoss_proto = { path = "../crates/dotaoss_proto" }
 dotaoss_replay = { path = "../crates/dotaoss_replay", features = ["reader"] }
-dotaoss_server = { path = "../crates/dotaoss_server" }
+dotaoss_server = { path = "../crates/dotaoss_server", features = ["test-support"] }
 dotaoss_wire = { path = "../crates/dotaoss_wire", default-features = false }
 dotaoss_world = { path = "../crates/dotaoss_world" }
 libfuzzer-sys = "0.4"

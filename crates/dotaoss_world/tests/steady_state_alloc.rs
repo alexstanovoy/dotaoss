@@ -16,7 +16,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, TickMode, Vec2};
 use dotaoss_world::chat::SeatChat;
-use dotaoss_world::{DraftSetup, Match, MatchCommand, MatchSecrets, MatchSetup, Side, SideRecord};
+use dotaoss_world::{
+    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match, MatchAction,
+    MatchCommand, MatchSecrets, MatchSetup, Phase, Side, SideRecord,
+};
 
 struct CountingAlloc {
     allocs: AtomicUsize,
@@ -170,5 +173,136 @@ fn steady_state_step_allocates_nothing() {
     assert_eq!(
         allocs, 0,
         "300 steady-state 5v5 double-buffered ticks performed {allocs} heap allocations"
+    );
+
+    // Paused steady state (60 host ticks): zero heap allocations while paused.
+    game.submit(
+        SlotId(0),
+        2,
+        None,
+        MatchCommand::Match(MatchAction::DebugPause),
+    )
+    .expect("debug pause");
+    assert!(matches!(game.phase(), Phase::Paused { .. }));
+    let _ = game.step();
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    for _ in 0..60 {
+        let _ = game.step();
+    }
+    let paused_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    assert_eq!(
+        paused_allocs, 0,
+        "60 steady-state Paused host ticks performed {paused_allocs} heap allocations"
+    );
+
+    // Draft (All Pick, Captains Mode, Ability Draft) and Strategy steady-state ticks: zero heap allocations.
+    let seats: Vec<DraftSeat> = (0..10u8)
+        .map(|i| DraftSeat::player(SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+        .collect();
+    let base_setup = |draft: DraftSetup| MatchSetup {
+        map: DOTA_ID,
+        rules: rules_for(DOTA_ID, RulePreset::Default),
+        mode: TickMode::Lockstep,
+        ack_timeout_ticks: 30,
+        draft,
+        delays: Vec::new(),
+        starting_gold_lost: Vec::new(),
+        neutral_items: true,
+        catalogue: Catalogue::FULL,
+        sandbox: None,
+        chat: SeatChat::Pings,
+        disconnect_grace_ticks: None,
+    };
+
+    // 1. All Pick drafting + Strategy countdown.
+    let mut ap_match = Match::new(
+        &base_setup(DraftSetup::AllPick(AllPickTimings::standard(seats.clone()))),
+        &secrets,
+    )
+    .expect("ap match");
+    let _ = ap_match.step();
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    for _ in 0..60 {
+        let _ = ap_match.step();
+    }
+    let ap_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    assert_eq!(
+        ap_allocs, 0,
+        "60 steady-state All Pick draft host ticks performed {ap_allocs} heap allocations"
+    );
+    let heroes = [
+        HeroId::SHADOW_FIEND,
+        HeroId::SVEN,
+        HeroId::CRYSTAL_MAIDEN,
+        HeroId::LINA,
+        HeroId::AXE,
+        HeroId::PUDGE,
+        HeroId::QUEEN_OF_PAIN,
+        HeroId::DRAGON_KNIGHT,
+        HeroId::BANE,
+        HeroId::ZEUS,
+    ];
+    for (idx, hero) in heroes.into_iter().enumerate() {
+        ap_match
+            .submit(
+                SlotId(idx as u8),
+                0,
+                None,
+                MatchCommand::Draft(DraftAction::PickHero(hero)),
+            )
+            .expect("pick");
+        ap_match
+            .submit(
+                SlotId(idx as u8),
+                0,
+                None,
+                MatchCommand::Draft(DraftAction::SetReady(true)),
+            )
+            .expect("ready");
+    }
+    assert!(matches!(ap_match.phase(), Phase::Strategy { .. }));
+    let _ = ap_match.step();
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    for _ in 0..60 {
+        let _ = ap_match.step();
+    }
+    let strat_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    assert_eq!(
+        strat_allocs, 0,
+        "60 steady-state Strategy host ticks performed {strat_allocs} heap allocations"
+    );
+
+    // 2. Captains Mode drafting.
+    let mut cm_match = Match::new(
+        &base_setup(DraftSetup::CaptainsMode(CmTimings::standard(seats.clone()))),
+        &secrets,
+    )
+    .expect("cm match");
+    let _ = cm_match.step();
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    for _ in 0..60 {
+        let _ = cm_match.step();
+    }
+    let cm_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    assert_eq!(
+        cm_allocs, 0,
+        "60 steady-state Captains Mode draft host ticks performed {cm_allocs} heap allocations"
+    );
+
+    // 3. Ability Draft drafting.
+    let mut ad_match = Match::new(
+        &base_setup(DraftSetup::AbilityDraft(AdTimings::standard(seats))),
+        &secrets,
+    )
+    .expect("ad match");
+    let _ = ad_match.step();
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    for _ in 0..60 {
+        let _ = ad_match.step();
+    }
+    let ad_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    assert_eq!(
+        ad_allocs, 0,
+        "60 steady-state Ability Draft host ticks performed {ad_allocs} heap allocations"
     );
 }

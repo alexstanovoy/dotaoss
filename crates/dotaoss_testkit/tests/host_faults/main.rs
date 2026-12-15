@@ -63,13 +63,17 @@ pub(crate) fn say(to: Audience, text: &str) -> ClientMsg {
 }
 
 pub(crate) fn move_order(seq: u32, x: i32, y: i32) -> ClientMsg {
+    move_order_seen(seq, x, y, None)
+}
+
+pub(crate) fn move_order_seen(seq: u32, x: i32, y: i32, seen: Option<u32>) -> ClientMsg {
     ClientMsg::Order {
         seq,
         unit: None,
         order: Order::Move {
             target: Target::Pos(Vec2::from_ints(x, y)),
         },
-        seen: None,
+        seen,
         queue: false,
     }
 }

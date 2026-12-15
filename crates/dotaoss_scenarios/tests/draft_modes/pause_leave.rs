@@ -213,16 +213,16 @@ fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
 fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() {
     assert_eq!(DISCONNECT_ABANDON_TICKS, 5 * 60 * 30);
 
-    let grace = 20;
     let mut m = Match::new(
-        &four_player_fixed_setup(Some(grace), Vec::new()),
+        &four_player_fixed_setup(Some(DISCONNECT_ABANDON_TICKS), Vec::new()),
         &MatchSecrets::from_seed(403),
     )
     .expect("match");
     m.step();
 
+    // First half of cumulative 5-minute grace (4,500 sim ticks).
     m.host(HostFact::Disconnected(SlotId(1)));
-    for _ in 0..10 {
+    for _ in 0..4_500 {
         m.step();
     }
     assert!(m.leaves().is_empty());
@@ -248,9 +248,9 @@ fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() 
     }
     assert!(m.leaves().is_empty());
 
-    // Disconnect again: 9 more sim ticks -> alive (19 < 20); 10th sim tick -> abandoned + forfeit!
+    // Disconnect again: 4,499 more sim ticks -> alive (8,999 < 9,000); 9,000th sim tick -> abandoned + forfeit!
     m.host(HostFact::Disconnected(SlotId(1)));
-    for _ in 0..9 {
+    for _ in 0..4_499 {
         m.step();
     }
     assert!(m.leaves().is_empty());
@@ -350,4 +350,60 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
     assert_eq!(live.forfeit_leaver(), Some(SlotId(1)));
     assert_eq!(live.leaves()[0].tick, 1);
     assert!(live.leaves()[0].tick < live.stats().duration);
+}
+
+#[test]
+fn host_abandoned_pre_spawn_cancels_abandoned_blocks_say_and_both_team_abandon_ends_cleanly() {
+    // 1. HostFact::Abandoned before spawn cancels the match cleanly (matching Leave).
+    let seats = vec![
+        DraftSeat::player(SlotId(1), Team::Dire),
+        DraftSeat::player(SlotId(0), Team::Radiant),
+    ];
+    let mut pre = Match::new(
+        &base_setup(
+            RulePreset::Default,
+            DraftSetup::AllPick(AllPickTimings::standard(seats)),
+        ),
+        &MatchSecrets::from_seed(405),
+    )
+    .expect("unsorted seats sorted cleanly");
+    pre.host(HostFact::Abandoned(SlotId(0)));
+    let cancelled = pre.outcome().expect("cancelled on pre-spawn abandon");
+    assert_eq!(cancelled.winner, None);
+    assert_eq!(pre.leaves().len(), 1);
+    assert_eq!(pre.leaves()[0].slot, SlotId(0));
+
+    // 2. Both teams abandoning on the same tick via disconnect grace ends Match with winner: None,
+    //    and an abandoned seat cannot submit Say.
+    let mut both = Match::new(
+        &four_player_fixed_setup(Some(10), Vec::new()),
+        &MatchSecrets::from_seed(406),
+    )
+    .expect("both");
+    both.step();
+    both.host(HostFact::Abandoned(SlotId(2)));
+    assert_eq!(
+        submit(
+            &mut both,
+            SlotId(2),
+            MatchCommand::Say(dotaoss_proto::Line {
+                to: dotaoss_proto::Audience::All,
+                body: dotaoss_proto::Body::Text("ghost".into()),
+            }),
+        ),
+        Err(SubmitError::Chat(dotaoss_proto::SayRefusal::NotAllowed))
+    );
+    for slot in [SlotId(0), SlotId(1), SlotId(3)] {
+        both.host(HostFact::Disconnected(slot));
+    }
+    for _ in 0..9 {
+        both.step();
+        assert_eq!(both.outcome(), None);
+    }
+    both.step();
+    assert_eq!(both.pending_forfeit(), None);
+    let draw = both
+        .outcome()
+        .expect("simultaneous both-team abandon ends match");
+    assert_eq!(draw.winner, None);
 }

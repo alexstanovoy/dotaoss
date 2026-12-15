@@ -359,21 +359,19 @@ fn a_request_to_stop_ends_the_linger() {
 /// The server binary as a launcher runs it, with one unreserved seat and cheats: its stdout read
 /// line by line on a thread of its own.
 struct Binary {
-    child: Option<std::process::Child>,
+    child: std::process::Child,
     lines: mpsc::Receiver<String>,
 }
 
 impl Drop for Binary {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            if let Err(err) = child.kill()
-                && err.kind() != std::io::ErrorKind::InvalidInput
-            {
-                eprintln!("failed to kill child server: {err}");
-            }
-            if let Err(err) = child.wait() {
-                eprintln!("failed to wait on child server: {err}");
-            }
+        if let Err(err) = self.child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.child.wait() {
+            eprintln!("failed to wait on child server: {err}");
         }
     }
 }
@@ -412,10 +410,7 @@ impl Binary {
                 }
             }
         });
-        let binary = Binary {
-            child: Some(child),
-            lines,
-        };
+        let binary = Binary { child, lines };
         let listening = binary.line();
         let address = listening
             .strip_prefix("dotaoss_server listening on ")
@@ -448,14 +443,16 @@ fn the_binary_prints_its_result_at_the_decision_and_exits_0_once_its_player_has_
         "the player is kept after the result was printed"
     );
     drop(link);
-    let mut child = binary.child.take().expect("child process");
-    let (status_tx, status_rx) = mpsc::channel();
-    thread::spawn(move || {
-        drop(status_tx.send(child.wait()));
-    });
-    let status = status_rx
-        .recv_timeout(WAIT)
-        .expect("the server exits once its player left")
-        .expect("waited on");
+    // Waiting on stdout EOF keeps `binary.child` owned by `Binary` so `Drop` kills it on timeout.
+    loop {
+        match binary.lines.recv_timeout(WAIT) {
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("the server did not exit within {WAIT:?} once its player left")
+            }
+        }
+    }
+    let status = binary.child.wait().expect("waited on");
     assert!(status.success(), "{status:?}");
 }

@@ -14,8 +14,8 @@ use dotaoss_testkit::host::{
 };
 
 use crate::{
-    KEYS, REFEREE, TICK, assert_refused, connect_and_hello, hello_from, last_snapshot, opts,
-    reserved_opts, say,
+    REFEREE, TICK, assert_refused, connect_and_hello, hello_from, join_bot, last_snapshot,
+    make_lockstep, move_order, opts, reserved_opts, say, start_lockstep_match, step_lockstep,
 };
 
 #[test]
@@ -177,14 +177,13 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
     f_opts.same_heroes = true;
     let mut fh = MemoryHost::new(f_opts).expect("fh");
     let f0 = connect_and_hello(&mut fh, Role::Bot, "f0", None);
-    let f1 = connect_and_hello(&mut fh, Role::Bot, "f1", None);
+    let _f1 = connect_and_hello(&mut fh, Role::Bot, "f1", None);
     assert!(fh.advance(Duration::ZERO).expect("forced start").is_none());
     assert!(
         drain_replies(&mut fh, f0)
             .iter()
             .any(|m| matches!(m, ServerMsg::MatchStart { .. }))
     );
-    let _ = f1;
 
     // SoloMid absent deadline picks default SF when allowed; Default preset draws from allowed pool.
     let mut s_opts = reserved_opts(405);
@@ -242,7 +241,212 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
             .is_none()
     );
     assert!(drain_replies(&mut dh, dp).is_empty());
-    let _ = KEYS;
+}
+
+#[test]
+fn live_server_lobby_draft_rules_disallowed_taken_finality_seeded_and_unique_draw() {
+    // 1. Disallowed hero is never picked; allowed hero succeeds afterward.
+    let mut o1 = opts(431);
+    o1.heroes = Some(vec![HeroId::SHADOW_FIEND]);
+    o1.players = 1;
+    o1.same_heroes = false;
+    let mut h1 = MemoryHost::new(o1).expect("h1");
+    let p0 = connect_and_hello(&mut h1, Role::Bot, "solo", None);
+    let _ = drain_replies(&mut h1, p0);
+    send_msg(
+        &mut h1,
+        p0,
+        &ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+    );
+    assert!(
+        h1.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("flush")
+            .is_none()
+    );
+    let slot0_after_bad = drain_replies(&mut h1, p0)
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::LobbyState { slots, .. } => Some(slots[0].hero),
+            _ => None,
+        });
+    assert!(slot0_after_bad.is_none() || slot0_after_bad == Some(None));
+    send_msg(
+        &mut h1,
+        p0,
+        &ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        },
+    );
+    assert!(
+        h1.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("flush")
+            .is_none()
+    );
+    let picked = drain_replies(&mut h1, p0)
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::LobbyState { slots, .. } => slots[0].hero,
+            _ => None,
+        });
+    assert_eq!(picked, Some(HeroId::SHADOW_FIEND));
+
+    // 2. Taken hero is refused when same_heroes=false and accepted when same_heroes=true.
+    for same_heroes in [false, true] {
+        let mut o2 = opts(432);
+        o2.same_heroes = same_heroes;
+        let mut h2 = MemoryHost::new(o2).expect("h2");
+        let a = connect_and_hello(&mut h2, Role::Bot, "a", None);
+        let b = connect_and_hello(&mut h2, Role::Bot, "b", None);
+        let _ = drain_replies(&mut h2, a);
+        let _ = drain_replies(&mut h2, b);
+        send_msg(&mut h2, a, &ClientMsg::PickHero { hero: HeroId::LINA });
+        send_msg(&mut h2, b, &ClientMsg::PickHero { hero: HeroId::LINA });
+        assert!(
+            h2.advance(LOBBY_BROADCAST_INTERVAL)
+                .expect("flush")
+                .is_none()
+        );
+        let b_hero = drain_replies(&mut h2, b)
+            .into_iter()
+            .rev()
+            .find_map(|m| match m {
+                ServerMsg::LobbyState { slots, .. } => Some(slots[1].hero),
+                _ => None,
+            })
+            .expect("lobby state");
+        assert_eq!(b_hero, same_heroes.then_some(HeroId::LINA));
+    }
+
+    // 3. Pick is final once the seat was ready with it (even after unreadying).
+    let mut h3 = MemoryHost::new(opts(433)).expect("h3");
+    let a = connect_and_hello(&mut h3, Role::Bot, "a", None);
+    let _b = connect_and_hello(&mut h3, Role::Bot, "b", None);
+    let _ = drain_replies(&mut h3, a);
+    send_msg(
+        &mut h3,
+        a,
+        &ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+    );
+    send_msg(&mut h3, a, &ClientMsg::SetReady(true));
+    assert!(
+        h3.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("ready")
+            .is_none()
+    );
+    let _ = drain_replies(&mut h3, a);
+    send_msg(
+        &mut h3,
+        a,
+        &ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        },
+    );
+    send_msg(&mut h3, a, &ClientMsg::SetReady(false));
+    send_msg(
+        &mut h3,
+        a,
+        &ClientMsg::PickHero {
+            hero: HeroId::SHADOW_FIEND,
+        },
+    );
+    send_msg(&mut h3, a, &ClientMsg::SetReady(true));
+    assert!(
+        h3.advance(LOBBY_BROADCAST_INTERVAL)
+            .expect("re-ready")
+            .is_none()
+    );
+    let final_hero = drain_replies(&mut h3, a)
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::LobbyState { slots, .. } => slots[0].hero,
+            _ => None,
+        });
+    assert_eq!(final_hero, Some(HeroId::PUDGE));
+
+    // 4. Timeout draws the exact same heroes for the same seed.
+    let timeout_picks = |seed: u64| {
+        let mut o = opts(seed);
+        o.same_heroes = false;
+        o.pick_time = Duration::from_secs(1);
+        o.pick_penalty_time = Duration::from_secs(1);
+        let mut host = MemoryHost::new(o).expect("host");
+        let p0 = connect_and_hello(&mut host, Role::Bot, "p0", None);
+        let _p1 = connect_and_hello(&mut host, Role::Bot, "p1", None);
+        let _ = drain_replies(&mut host, p0);
+        assert!(host.advance(Duration::ZERO).expect("select").is_none());
+        assert!(
+            host.advance(Duration::from_secs(1))
+                .expect("late")
+                .is_none()
+        );
+        assert!(
+            host.advance(Duration::from_secs(1))
+                .expect("start")
+                .is_none()
+        );
+        drain_replies(&mut host, p0)
+            .into_iter()
+            .find_map(|m| match m {
+                ServerMsg::MatchStart { info } => Some(
+                    info.picks
+                        .into_iter()
+                        .map(|p| (p.slot, p.hero))
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .expect("MatchStart")
+    };
+    let draw_a = timeout_picks(434);
+    let draw_b = timeout_picks(434);
+    assert_eq!(draw_a, draw_b);
+    assert_ne!(draw_a[0].1, draw_a[1].1);
+
+    // 5. Timeout draws unique heroes from the allowed pool and never a hero already taken.
+    let mut o5 = opts(435);
+    o5.players = 3;
+    o5.same_heroes = false;
+    o5.heroes = Some(vec![HeroId::PUDGE, HeroId::LINA, HeroId::AXE]);
+    o5.pick_time = Duration::from_secs(1);
+    o5.pick_penalty_time = Duration::from_secs(1);
+    let mut h5 = MemoryHost::new(o5).expect("h5");
+    let s0 = connect_and_hello(&mut h5, Role::Bot, "s0", None);
+    let _s1 = connect_and_hello(&mut h5, Role::Bot, "s1", None);
+    let _s2 = connect_and_hello(&mut h5, Role::Bot, "s2", None);
+    let _ = drain_replies(&mut h5, s0);
+    send_msg(
+        &mut h5,
+        s0,
+        &ClientMsg::PickHero {
+            hero: HeroId::PUDGE,
+        },
+    );
+    assert!(h5.advance(Duration::ZERO).expect("select").is_none());
+    assert!(h5.advance(Duration::from_secs(1)).expect("late").is_none());
+    assert!(h5.advance(Duration::from_secs(1)).expect("start").is_none());
+    let picks5: Vec<HeroId> = drain_replies(&mut h5, s0)
+        .into_iter()
+        .find_map(|m| match m {
+            ServerMsg::MatchStart { info } => {
+                Some(info.picks.into_iter().map(|p| p.hero).collect())
+            }
+            _ => None,
+        })
+        .expect("MatchStart 5");
+    assert_eq!(picks5[0], HeroId::PUDGE);
+    assert_ne!(picks5[1], HeroId::PUDGE);
+    assert_ne!(picks5[2], HeroId::PUDGE);
+    assert_ne!(picks5[1], picks5[2]);
+    for &hero in &picks5 {
+        assert!([HeroId::PUDGE, HeroId::LINA, HeroId::AXE].contains(&hero));
+    }
 }
 
 #[test]
@@ -289,8 +493,9 @@ fn connection_limits_source_eviction_lan_party_and_watcher_bounds() {
     for p in first_lan {
         lh.pipe_mut(p).expect("p").queue_raw_up(&[1, 0, 0, 0, 0xff]);
         lh.pump_all(p);
-        lh.disconnect(p);
     }
+    // Greeted players that drop do not linger as strangers of their address!
+    assert_eq!(lh.parting_count(), 0);
     for i in 0..10 {
         let p = hello_from(&mut lh, near, Role::Bot, &format!("back{i}"), None).expect("rejoin");
         assert!(extract_welcome(&drain_replies(&mut lh, p)).is_some());
@@ -406,4 +611,106 @@ fn inbound_budget_isolates_seated_and_reconnecting_players_from_unseated_crowd()
         Some(Some(SlotId(0)))
     );
     drop(held);
+}
+
+#[test]
+fn refused_peers_linger_against_source_and_are_cut_short_for_newcomer() {
+    let near = Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    let far = Some(IpAddr::V6(Ipv6Addr::LOCALHOST));
+    let mut o = opts(440);
+    o.max_connections = Some(4);
+    o.players = 4;
+    o.spectators = Spectators::Off;
+    let mut host = MemoryHost::new(o).expect("host");
+
+    // Refused Hellos linger in `parting` and count against their source (never calling disconnect).
+    let refused = hello_from(&mut host, near, Role::Spectator, "bad", None).expect("refused");
+    assert_refused(&mut host, refused, RejectReason::NotAdmitted);
+    assert_eq!(
+        host.parting_count(),
+        1,
+        "refused peer must linger in parting against stranger budget"
+    );
+
+    // A fair newcomer from another source cuts the lingering refused peer short and claims seat 0.
+    let fair = hello_from(&mut host, far, Role::Bot, "fair", None).expect("fair");
+    assert_eq!(
+        extract_welcome(&drain_replies(&mut host, fair)).map(|(s, _)| s),
+        Some(Some(SlotId(0)))
+    );
+    assert_eq!(
+        host.parting_count(),
+        0,
+        "lingering refused peer cut short for newcomer"
+    );
+}
+
+#[test]
+fn ungreeted_peers_receive_no_ticks_mid_match_stranger_order_closes_and_order_received_is_seat_only()
+ {
+    let mut o = make_lockstep(opts(441));
+    o.spectators = Spectators::Open;
+    let mut host = MemoryHost::new(o).expect("host");
+
+    // Ungreeted stranger present before match start receives zero ticks or events.
+    let silent_stranger = host.connect().expect("stranger");
+    let (p0, _, _) = join_bot(&mut host, "a", None, HeroId::SHADOW_FIEND, true);
+    let (p1, _, _) = join_bot(&mut host, "b", None, HeroId::SHADOW_FIEND, true);
+    let spec = connect_and_hello(&mut host, Role::Spectator, "spec", None);
+    let _ = drain_replies(&mut host, spec);
+
+    let t1 = start_lockstep_match(&mut host, &[p0, p1]);
+    assert_eq!(last_snapshot(&t1[0]).expect("t1").tick, 1);
+    let _ = drain_replies(&mut host, spec);
+    assert!(
+        drain_replies(&mut host, silent_stranger).is_empty(),
+        "ungreeted peer must receive no MatchStart, Snapshot, or Events"
+    );
+
+    // Mid-match order from an ungreeted peer closes it immediately while the match continues.
+    let mid_stranger = host.connect().expect("mid_stranger");
+    {
+        let pipe = host.pipe_mut(mid_stranger).expect("pipe");
+        pipe.queue_preamble(dotaoss_core::BUILD_ID);
+        pipe.queue_msg(&move_order(1, 500, 500)).expect("order");
+    }
+    host.pump_all(mid_stranger);
+    assert!(
+        !host.is_connected(mid_stranger),
+        "mid-match order from ungreeted peer must close it"
+    );
+
+    // OrderReceived is sent to the ordering seated peer ONLY, naming the next tick (latest + 1).
+    send_msg(&mut host, p0, &move_order(42, 10_000, 10_000));
+    let p0_msgs = drain_replies(&mut host, p0);
+    let p1_msgs = drain_replies(&mut host, p1);
+    let spec_msgs = drain_replies(&mut host, spec);
+    assert!(
+        p0_msgs.iter().any(|m| matches!(
+            m,
+            ServerMsg::OrderReceived {
+                seq: 42,
+                tick: 2,
+                ..
+            }
+        )),
+        "ordering seat must receive OrderReceived naming next tick: {p0_msgs:?}"
+    );
+    assert!(
+        !p1_msgs
+            .iter()
+            .any(|m| matches!(m, ServerMsg::OrderReceived { .. })),
+        "other seat must not receive OrderReceived for seat 0"
+    );
+    assert!(
+        !spec_msgs
+            .iter()
+            .any(|m| matches!(m, ServerMsg::OrderReceived { .. })),
+        "spectator must not receive OrderReceived"
+    );
+
+    // Advancing ticks still sends zero snapshots or events to the ungreeted peer.
+    let t2 = step_lockstep(&mut host, &[p0, p1], 1);
+    assert_eq!(last_snapshot(&t2[0]).expect("t2").tick, 2);
+    assert!(drain_replies(&mut host, silent_stranger).is_empty());
 }

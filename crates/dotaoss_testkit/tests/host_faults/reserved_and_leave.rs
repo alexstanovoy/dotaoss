@@ -217,10 +217,13 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
             ServerMsg::Heard(h) if h.line.body == Body::Text("after leaving".into())
         )));
 
-        // Departed key cannot watch or reclaim; healthy seat key can still watch!
+        // Departed key cannot watch or reclaim (unreserved); healthy seat key can still watch!
         let w_bad = connect_and_hello(&mut host, Role::Spectator, "w_bad", Some(r0));
         assert_refused(&mut host, w_bad, RejectReason::NotAdmitted);
         host.disconnect(w_bad);
+        let reclaim_bad = connect_and_hello(&mut host, Role::Bot, "reclaim_bad", Some(r0));
+        assert_refused(&mut host, reclaim_bad, RejectReason::NotAdmitted);
+        host.disconnect(reclaim_bad);
         let w_ok = connect_and_hello(&mut host, Role::Spectator, "w_ok", Some(r1));
         assert_eq!(
             extract_welcome(&drain_replies(&mut host, w_ok)).map(|(s, _)| s),
@@ -660,4 +663,160 @@ fn check_opts_rejects_invalid_configurations() {
             ))
         );
     }
+
+    // More than 10 seats (either open `players` or `reserved`) are refused with options.
+    let mut o5 = opts(216);
+    o5.players = 11;
+    assert!(check_opts(&o5).is_err(), "players=11 must be refused");
+
+    let mut o6 = opts(217);
+    o6.reserved = (0..11u8)
+        .map(|i| {
+            reserved_seat(
+                SeatKey([100 + i; 32]),
+                &format!("s{i}"),
+                if i < 6 { Team::Radiant } else { Team::Dire },
+            )
+        })
+        .collect();
+    assert!(
+        check_opts(&o6).is_err(),
+        "11 reserved seats must be refused"
+    );
+}
+
+#[test]
+fn late_joining_reserved_seat_counts_as_disconnected_for_pause_rules_and_same_window_leave_does_not()
+ {
+    // P1-1: a player who misses match start (seated_at_start == false), joins mid-match, and later
+    // disconnects MUST unlock early pre-3:00 pause and arm the 30s enemy unpause lock.
+    let mut o = make_lockstep(opts(220));
+    o.players = 3;
+    o.reserved = vec![
+        reserved_seat(KEYS[0], "late_r0", Team::Radiant),
+        reserved_seat(KEYS[1], "r1", Team::Radiant),
+        reserved_seat(KEYS[2], "d2", Team::Dire),
+    ];
+    o.start_after = Some(Duration::from_millis(300));
+    let mut host = MemoryHost::new(o).expect("host");
+    let (r1, _, _) = join_bot(&mut host, "r1", Some(KEYS[1]), HeroId::SHADOW_FIEND, true);
+    let (d2, _, _) = join_bot(&mut host, "d2", Some(KEYS[2]), HeroId::SHADOW_FIEND, true);
+    // Start after deadline without r0 holding its seat at match start!
+    assert!(
+        host.advance(Duration::from_millis(300))
+            .expect("deadline start")
+            .is_none()
+    );
+    assert!(host.advance(Duration::ZERO).expect("tick 1").is_none());
+    let _ = drain_replies(&mut host, r1);
+    let _ = drain_replies(&mut host, d2);
+
+    // Before r0 ever joins, early 3:00 pause ban still applies (never-joined seat != disconnected).
+    send_msg(&mut host, r1, &ClientMsg::Pause);
+    let _ = step_lockstep(&mut host, &[r1, d2], 1);
+    assert!(
+        !drain_replies(&mut host, d2)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::PauseChanged { .. })),
+        "never-joined seat must not bypass early pause ban"
+    );
+
+    // r0 joins late mid-match with its reserved key, then disconnects.
+    let r0 = connect_and_hello(&mut host, Role::Bot, "late_r0", Some(KEYS[0]));
+    assert_eq!(
+        extract_welcome(&drain_replies(&mut host, r0)).map(|(s, _)| s),
+        Some(Some(SlotId(0)))
+    );
+    host.rst(r0);
+
+    // Now r1 pauses before 3:00 -> succeeds AND enemy d2 sees full 900-tick (30s) disconnect lock!
+    send_msg(&mut host, r1, &ClientMsg::Pause);
+    assert!(host.advance(Duration::ZERO).expect("pause").is_none());
+    let lock = drain_replies(&mut host, d2)
+        .into_iter()
+        .find_map(|m| match m {
+            ServerMsg::PauseChanged { pause, .. } => Some(pause.unpause_locked_ticks),
+            _ => None,
+        })
+        .expect("late-join disconnect must allow pre-3:00 pause");
+    assert_eq!(lock, 900, "enemy must face full 30s disconnect lock");
+
+    // P2-1: LeaveGame + hang-up in the same gather window before 3:00 must NOT allow a teammate
+    // to bypass the 3:00 early pause ban.
+    let mut o2 = make_lockstep(opts(221));
+    o2.players = 3;
+    o2.reserved = vec![
+        reserved_seat(KEYS[0], "leaver", Team::Radiant),
+        reserved_seat(KEYS[1], "ally", Team::Radiant),
+        reserved_seat(KEYS[2], "enemy", Team::Dire),
+    ];
+    let mut h2 = MemoryHost::new(o2).expect("h2");
+    let (l0, _, _) = join_bot(&mut h2, "leaver", Some(KEYS[0]), HeroId::AXE, true);
+    let (ally, _, _) = join_bot(&mut h2, "ally", Some(KEYS[1]), HeroId::SVEN, true);
+    let (enemy, _, _) = join_bot(&mut h2, "enemy", Some(KEYS[2]), HeroId::LINA, true);
+    let _ = start_lockstep_match(&mut h2, &[l0, ally, enemy]);
+
+    // Same gather window: LeaveGame, immediate hang-up, and ally Pause before any tick_turn runs!
+    send_msg(&mut h2, l0, &ClientMsg::LeaveGame);
+    h2.rst(l0);
+    send_msg(&mut h2, ally, &ClientMsg::Pause);
+    let msgs = step_lockstep(&mut h2, &[ally, enemy], 1);
+    assert!(
+        !msgs[1]
+            .iter()
+            .any(|m| matches!(m, ServerMsg::PauseChanged { .. })),
+        "leaver who hung up in same gather window must not bypass 3:00 pause ban"
+    );
+}
+
+#[test]
+fn referee_receives_match_result_but_zero_snapshots_events_or_orders() {
+    let mut host = MemoryHost::new(make_lockstep(reserved_opts(222))).expect("host");
+    let referee = connect_and_hello(&mut host, Role::Referee, "ref", Some(REFEREE));
+    assert_eq!(
+        extract_welcome(&drain_replies(&mut host, referee)).map(|(s, _)| s),
+        Some(None)
+    );
+    let (p0, _, _) = join_bot(&mut host, "zero", Some(KEYS[0]), HeroId::AXE, true);
+    let (p1, _, _) = join_bot(&mut host, "one", Some(KEYS[1]), HeroId::SVEN, true);
+    let _ = start_lockstep_match(&mut host, &[p0, p1]);
+    let _ = step_lockstep(&mut host, &[p0, p1], 1);
+    send_msg(&mut host, p0, &ClientMsg::LeaveGame);
+    send_msg(&mut host, p1, &ClientMsg::Ack { tick: 2 });
+    let end = host
+        .advance(Duration::ZERO)
+        .expect("forfeit")
+        .expect("MatchEnd::Over");
+    assert!(matches!(
+        end,
+        MatchEnd::Over {
+            winner: Team::Dire,
+            ..
+        }
+    ));
+
+    let ref_msgs = drain_replies(&mut host, referee);
+    assert!(
+        ref_msgs
+            .iter()
+            .any(|m| matches!(m, ServerMsg::MatchStart { .. })),
+        "referee must receive MatchStart"
+    );
+    assert!(
+        ref_msgs.iter().any(|m| matches!(
+            m,
+            ServerMsg::MatchOver {
+                winner: Team::Dire,
+                ..
+            }
+        )),
+        "referee must receive MatchOver"
+    );
+    assert!(
+        !ref_msgs.iter().any(|m| matches!(
+            m,
+            ServerMsg::Snapshot { .. } | ServerMsg::Events { .. } | ServerMsg::Orders { .. }
+        )),
+        "referee must receive zero snapshots, events, or orders: {ref_msgs:?}"
+    );
 }
