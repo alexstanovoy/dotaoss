@@ -13,7 +13,7 @@ pub use dotaoss_server::game_loop::{
     LOBBY_BROADCAST_INTERVAL, MatchEnd, MemoryHost, ServerOpts, check_opts,
 };
 pub use dotaoss_server::lobby::{ReservedSeat, VersionSource};
-pub use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest, TimeLimit};
+pub use dotaoss_server::outside::{Clock, Outside, StopRequest, TimeLimit, VirtualClock};
 pub use dotaoss_server::spectators::Spectators;
 pub use dotaoss_wire as wire;
 pub use dotaoss_wire::MonoTime;

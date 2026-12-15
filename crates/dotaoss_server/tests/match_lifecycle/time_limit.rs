@@ -3,7 +3,7 @@
 //! the replay is closed whole and plays to that end. A connection that merely breaks is told
 //! nothing: it is a network failure, not an ending.
 //!
-//! No test waits for time to pass: the limit counts on a clock the test moves (`ManualClock`), at
+//! No test waits for time to pass: the limit counts on a clock the test moves (`VirtualClock`), at
 //! definite points of the stream (the first tick, the warning), and the match, which a seat that
 //! stands still takes no further than a tick or two past them, never comes near the map's own
 //! end.
@@ -18,7 +18,7 @@ use std::time::Duration;
 use dotaoss_client::{Endpoint, Ingested, Link, Redial, Seat, Seated, SessionOptions, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, HeroId, ReplayRecord, Role, ServerMsg};
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
-use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest, TimeLimit};
+use dotaoss_server::outside::{Clock, Outside, StopRequest, TimeLimit, VirtualClock};
 
 fn opts(replay: Option<std::path::PathBuf>) -> ServerOpts {
     ServerOpts {
@@ -53,7 +53,7 @@ struct Moves {
     stop: Option<Arc<AtomicBool>>,
     /// The clock of the limit, with the time it is moved to when the first tick comes (the
     /// warning falls due) and the time it is moved to when the warning is told (the limit does).
-    clock: Option<(ManualClock, Duration, Duration)>,
+    clock: Option<(VirtualClock, Duration, Duration)>,
 }
 
 impl Moves {
@@ -62,13 +62,13 @@ impl Moves {
             stop.store(true, Ordering::Relaxed);
         }
         if let Some((clock, warning_due, _)) = &self.clock {
-            clock.set(*warning_due);
+            clock.set_elapsed(*warning_due);
         }
     }
 
     fn warned(&self) {
         if let Some((clock, _, limit_due)) = &self.clock {
-            clock.set(*limit_due);
+            clock.set_elapsed(*limit_due);
         }
     }
 }
@@ -148,8 +148,8 @@ use crate::common::replay_records;
 #[test]
 fn a_match_at_its_time_limit_warns_ahead_then_ends_as_an_abort_with_its_replay_closed() {
     let limit = TimeLimit::new(Duration::from_secs(9), Duration::from_secs(4));
-    let clock = ManualClock::new();
-    let outside = Outside::on_clock(limit, StopRequest::NEVER, LimitClock::Manual(clock.clone()));
+    let clock = VirtualClock::new();
+    let outside = Outside::on_clock(limit, StopRequest::NEVER, Clock::Virtual(clock.clone()));
     let moves = Moves {
         stop: None,
         clock: Some((clock, Duration::from_secs(5), Duration::from_secs(9))),
@@ -356,10 +356,10 @@ fn a_request_to_stop_ends_a_lockstep_match_held_by_a_seat_that_does_not_acknowle
 #[test]
 fn a_time_limit_ends_a_lockstep_match_held_by_a_seat_that_does_not_acknowledge() {
     let limit = TimeLimit::new(Duration::from_secs(4), Duration::from_secs(1));
-    let clock = ManualClock::new();
-    let outside = Outside::on_clock(limit, StopRequest::NEVER, LimitClock::Manual(clock.clone()));
+    let clock = VirtualClock::new();
+    let outside = Outside::on_clock(limit, StopRequest::NEVER, Clock::Virtual(clock.clone()));
     let link = server_held_by_a_seat_that_does_not_acknowledge(outside);
-    clock.set(Duration::from_secs(4));
+    clock.set_elapsed(Duration::from_secs(4));
     assert_eq!(
         abort_reason_within(link, Duration::from_secs(15)),
         Some(AbortReason::TimeLimit),
@@ -385,8 +385,8 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let limit = TimeLimit::new(Duration::from_secs(8), Duration::from_secs(5));
-    let clock = ManualClock::new();
-    let outside = Outside::on_clock(limit, StopRequest::NEVER, LimitClock::Manual(clock.clone()));
+    let clock = VirtualClock::new();
+    let outside = Outside::on_clock(limit, StopRequest::NEVER, Clock::Virtual(clock.clone()));
     let mut options = opts(None);
     options.dummy_seat = false;
     let server = thread::spawn(move || run_with(listener, options, outside));
@@ -394,14 +394,14 @@ fn a_seat_that_joins_after_the_warning_is_told_what_is_left_once() {
     dotaoss_client::greet(&mut early, Role::Player, "early", None).expect("a seat");
     // The warning (at most half the limit ahead of it: four seconds) falls due four seconds in;
     // the lobby is still waiting for its second seat.
-    clock.set(Duration::from_secs(4));
+    clock.set_elapsed(Duration::from_secs(4));
     while !matches!(
         early.recv().expect("the line holds"),
         Some(ServerMsg::TimeLimitNear { remaining_secs: 4 })
     ) {}
     let mut late = Link::connect(&address, crate::common::IO_GUARD).expect("connected");
     dotaoss_client::greet(&mut late, Role::Player, "late", None).expect("a seat");
-    clock.set(Duration::from_secs(8));
+    clock.set_elapsed(Duration::from_secs(8));
     let warned = warnings_until_abort(&mut late);
     assert_eq!(
         warned,

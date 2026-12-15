@@ -10,14 +10,16 @@
 //! start (just before it says `READY`, so a launcher that counts from `READY` sees the game's own
 //! limit fall due first): not game time, which stops with a stuck game, and not ticks, which a
 //! lockstep match spends as fast as the machine allows. The same in lockstep and in realtime.
-//! The clock is behind [`LimitClock`], so that a test moves it by hand instead of waiting.
+//! The clock is [`Clock`] (`dotaoss_wire::time`), so that a test moves a [`VirtualClock`] by hand
+//! instead of waiting.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_proto::AbortReason;
+pub use dotaoss_wire::time::{Clock, MonoTime, VirtualClock};
 
 use crate::game_loop::MatchEnd;
 
@@ -38,52 +40,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// How often a server on a hand-moved clock looks, at the most: a test does not wait for it.
 const LOOK_MANUAL: Duration = Duration::from_millis(5);
 
-/// The clock the time limit counts on: the wall clock from the creation of [`Outside`] (the
-/// binary makes it before it says `READY`), or a hand-moved one for tests.
-#[derive(Clone, Debug)]
-pub enum LimitClock {
-    /// Real time since the instant.
-    Wall(Instant),
-    /// Time only passes when [`ManualClock::set`] says so.
-    Manual(ManualClock),
-}
-
-impl LimitClock {
-    fn elapsed(&self) -> Duration {
-        match self {
-            Self::Wall(origin) => origin.elapsed(),
-            Self::Manual(clock) => clock.elapsed(),
-        }
-    }
-
-    fn is_wall(&self) -> bool {
-        matches!(self, Self::Wall(_))
-    }
-}
-
-/// A clock a test moves: the time the limit has run, in milliseconds, shared by every clone.
-#[derive(Clone, Debug, Default)]
-pub struct ManualClock(Arc<AtomicU64>);
-
-impl ManualClock {
-    /// A clock at zero.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Moves the clock to `elapsed` (it may go backwards: nothing in the server needs it not to).
-    pub fn set(&self, elapsed: Duration) {
-        let millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-        self.0.store(millis, Ordering::SeqCst);
-    }
-
-    fn elapsed(&self) -> Duration {
-        Duration::from_millis(self.0.load(Ordering::SeqCst))
-    }
-}
-
-/// The time a match may last, counted on a [`LimitClock`].
+/// The time a match may last, counted on a [`Clock`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeLimit {
     total: Duration,
@@ -155,7 +112,8 @@ pub struct Outside {
     pub limit: Option<TimeLimit>,
     /// The request to end the match now.
     pub stop: StopRequest,
-    clock: LimitClock,
+    clock: Clock,
+    origin: MonoTime,
     warned: bool,
     /// How long the players are kept, at most, once a fallen Ancient decided the match.
     linger: Duration,
@@ -173,16 +131,18 @@ impl Outside {
     /// Watches a limit and a request, the limit counted from now.
     #[must_use]
     pub fn new(limit: Option<TimeLimit>, stop: StopRequest) -> Self {
-        Self::on_clock(limit, stop, LimitClock::Wall(Instant::now()))
+        Self::on_clock(limit, stop, Clock::Wall)
     }
 
     /// Watches a limit and a request, the limit counted on `clock`.
     #[must_use]
-    pub fn on_clock(limit: Option<TimeLimit>, stop: StopRequest, clock: LimitClock) -> Self {
+    pub fn on_clock(limit: Option<TimeLimit>, stop: StopRequest, clock: Clock) -> Self {
+        let origin = clock.now();
         Self {
             limit,
             stop,
             clock,
+            origin,
             warned: false,
             linger: Duration::ZERO,
             told: None,
@@ -229,7 +189,7 @@ impl Outside {
     /// The time since the limit's clock started.
     #[must_use]
     pub fn elapsed(&self) -> Duration {
-        self.clock.elapsed()
+        self.clock.now().saturating_duration_since(self.origin)
     }
 
     /// What a connection that is admitted after the warning went out is told: the time that is
@@ -358,13 +318,12 @@ mod tests {
 
     #[test]
     fn a_hand_moved_clock_is_the_time_of_the_limit_and_is_looked_at_often() {
-        let clock = ManualClock::new();
+        let clock = VirtualClock::new();
         let limit = TimeLimit::new(secs(600), secs(300));
-        let mut watch =
-            Outside::on_clock(limit, StopRequest::NEVER, LimitClock::Manual(clock.clone()));
+        let mut watch = Outside::on_clock(limit, StopRequest::NEVER, Clock::Virtual(clock.clone()));
         assert_eq!(watch.elapsed(), Duration::ZERO, "no time passes by itself");
         assert_eq!(watch.ask(watch.elapsed()), Ask::Nothing);
-        clock.set(secs(600));
+        clock.set_elapsed(secs(600));
         assert_eq!(watch.elapsed(), secs(600));
         assert_eq!(watch.ask(watch.elapsed()), Ask::End(AbortReason::TimeLimit));
         assert_eq!(watch.look_again_in(Duration::ZERO), Some(LOOK_MANUAL));

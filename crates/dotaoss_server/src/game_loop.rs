@@ -20,7 +20,9 @@ use dotaoss_proto::{
 use dotaoss_wire::MonoTime;
 #[cfg(any(test, feature = "test-support"))]
 use dotaoss_wire::memory::FaultPipe;
-use dotaoss_wire::time::WallClock;
+#[cfg(any(test, feature = "test-support"))]
+use dotaoss_wire::time::VirtualClock;
+use dotaoss_wire::time::{Clock, WallClock};
 
 use self::chat::Rates;
 use crate::chat::ChatOpts;
@@ -387,34 +389,6 @@ pub(crate) struct TestHooks {
     pub hello_deadline: Option<Duration>,
 }
 
-/// Only a driven test host uses injected virtual time for both lobby and play.
-#[derive(Clone, Debug, Default)]
-pub(crate) enum Clock {
-    #[default]
-    Wall,
-    #[cfg(any(test, feature = "test-support"))]
-    Driven(MonoTime),
-}
-
-impl Clock {
-    fn now(&self) -> MonoTime {
-        match self {
-            Clock::Wall => WallClock::now(),
-            #[cfg(any(test, feature = "test-support"))]
-            Clock::Driven(now) => *now,
-        }
-    }
-
-    #[inline]
-    const fn is_driven(&self) -> bool {
-        match self {
-            Clock::Wall => false,
-            #[cfg(any(test, feature = "test-support"))]
-            Clock::Driven(_) => true,
-        }
-    }
-}
-
 /// [`run`] with clocks a test holds.
 #[cfg(test)]
 pub(crate) fn run_hooked(
@@ -628,6 +602,7 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
 #[cfg(any(test, feature = "test-support"))]
 pub struct MemoryHost {
     server: Server,
+    virtual_clock: VirtualClock,
     peers: std::collections::BTreeMap<PlayerId, FaultPipe>,
     phase: MemoryPhase,
     finished_replay: Option<dotaoss_replay::writer::ReplayBuffers>,
@@ -717,12 +692,14 @@ impl MemoryHost {
             #[cfg(test)]
             hooks: TestHooks::default(),
         })?;
+        let virtual_clock = VirtualClock::new();
         server.started = MonoTime::ZERO;
-        server.clock = Clock::Driven(MonoTime::ZERO);
+        server.clock = Clock::Virtual(virtual_clock.clone());
         server.rates = Rates::new(MonoTime::ZERO);
         let (start, abandon) = server.lobby_deadlines(MonoTime::ZERO);
         Ok(Self {
             server,
+            virtual_clock,
             peers: Default::default(),
             phase: MemoryPhase::Lobby { start, abandon },
             finished_replay: None,
@@ -1010,7 +987,7 @@ impl MemoryHost {
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "host clock overflow")
             })?;
-        self.server.clock = Clock::Driven(now);
+        self.virtual_clock.set(now);
         self.server.drop_strangers(now);
         let expired: Vec<_> = self
             .peers
@@ -2782,7 +2759,7 @@ impl Server {
         if game.pause().is_some() && inbox.pause_clock.is_none() {
             let _ = self.update_pause(game, inbox, pace, replay);
         }
-        if self.clock.is_driven() {
+        if self.clock.is_virtual() {
             if let Some(reason) = self.outside_ends() {
                 return Some(self.abort_match(reason, game, replay));
             }

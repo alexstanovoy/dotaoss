@@ -35,7 +35,9 @@ pub mod transport;
 pub use handshake::*;
 pub use ping::*;
 pub use receipts::*;
-pub use time::MonoTime;
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+pub use time::Clock;
+pub use time::{MonoTime, VirtualClock};
 pub use transport::*;
 
 pub mod inbox;

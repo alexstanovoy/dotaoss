@@ -14,7 +14,7 @@ use dotaoss_proto::{
     Cheat, ClientMsg, EventKind, HeroId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind,
 };
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
-use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
+use dotaoss_server::outside::{Clock, Outside, StopRequest, VirtualClock};
 
 /// How long a test waits for the server to speak or end. It guards against a hang only.
 const WAIT: Duration = Duration::from_secs(300);
@@ -207,7 +207,7 @@ fn a_solo_mid_match_decided_by_a_second_death_destroys_the_losers_ancient_on_the
 struct Lingering {
     server: mpsc::Receiver<std::io::Result<MatchEnd>>,
     told: mpsc::Receiver<MatchEnd>,
-    clock: ManualClock,
+    clock: VirtualClock,
     link: Link,
 }
 
@@ -215,9 +215,9 @@ struct Lingering {
 fn decided_and_lingering() -> Lingering {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
-    let clock = ManualClock::new();
+    let clock = VirtualClock::new();
     let (tell, told) = mpsc::channel();
-    let outside = Outside::on_clock(None, StopRequest::NEVER, LimitClock::Manual(clock.clone()))
+    let outside = Outside::on_clock(None, StopRequest::NEVER, Clock::Virtual(clock.clone()))
         .lingering(LINGER)
         .telling(tell);
     let (done_tx, server) = mpsc::channel();
@@ -304,7 +304,7 @@ fn a_player_who_never_leaves_is_let_go_cleanly_at_the_linger_bound() {
     } = decided_and_lingering();
     told.recv_timeout(WAIT).expect("the end is told");
     assert!(answers(&mut link), "kept within the linger");
-    clock.set(LINGER);
+    clock.set_elapsed(LINGER);
     // The server hangs up: the stream ends cleanly, nothing is reset.
     let mut hung_up = false;
     for _ in 0..4096 {
@@ -334,7 +334,7 @@ fn a_request_to_stop_ends_the_linger() {
     let outside = Outside::on_clock(
         None,
         StopRequest::on(std::sync::Arc::clone(&stop)),
-        LimitClock::Manual(ManualClock::new()),
+        Clock::Virtual(VirtualClock::new()),
     )
     .lingering(LINGER);
     let (done_tx, server) = mpsc::channel();

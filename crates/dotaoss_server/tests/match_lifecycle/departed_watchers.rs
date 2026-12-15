@@ -188,7 +188,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
         UnitKind, WIRE_PREAMBLE_MAGIC, decode_preamble, encode_frame_to_vec, encode_preamble,
     };
     use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
-    use dotaoss_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
+    use dotaoss_server::outside::{Clock, Outside, StopRequest, VirtualClock};
     use dotaoss_server::spectators::Spectators;
 
     const IO_TIMEOUT: Duration = crate::common::IO_GUARD;
@@ -236,8 +236,8 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let address = listener.local_addr().expect("loopback address");
-    let clock = ManualClock::new();
-    let outside = Outside::on_clock(None, StopRequest::NEVER, LimitClock::Manual(clock.clone()))
+    let clock = VirtualClock::new();
+    let outside = Outside::on_clock(None, StopRequest::NEVER, Clock::Virtual(clock.clone()))
         .lingering(LINGER);
     let options = ServerOpts {
         players: 1,
@@ -330,7 +330,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
         departing_closed,
         "the server closes the departing watcher's socket"
     );
-    clock.set(LINGER);
+    clock.set_elapsed(LINGER);
     let after_match = std::iter::from_fn(|| staying.recv().expect("read through clean close"))
         .take(16)
         .collect::<Vec<_>>();
