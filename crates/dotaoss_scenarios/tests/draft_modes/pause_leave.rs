@@ -1,0 +1,337 @@
+//! Deterministic host-tick Pause, Disconnect Grace, Abandon, and Leave rules (Dota 7029).
+
+use dotaoss_proto::{
+    HeroId, MatchLeave, Order, PAUSE_RESUME_TICKS, Pick, RejectReason, RulePreset, SlotId, Target,
+    Team, Vec2,
+};
+use dotaoss_testkit::draft_match::{
+    AllPickTimings, DISCONNECT_ABANDON_TICKS, DraftSeat, DraftSetup, EARLY_PAUSE_BAN_TICKS,
+    HostFact, Match, MatchAction, MatchCommand, MatchSecrets, MatchSetup, OrderDelay,
+    PAUSE_COOLDOWN_TICKS, PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS, Phase,
+    SubmitError,
+};
+
+use crate::{base_setup, submit};
+
+fn four_player_fixed_setup(grace: Option<u32>, delays: Vec<OrderDelay>) -> MatchSetup {
+    let mut setup = base_setup(
+        RulePreset::Default,
+        DraftSetup::Fixed(vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::AXE,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::SVEN,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(3),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+        ]),
+    );
+    setup.delays = delays;
+    setup.disconnect_grace_ticks = grace;
+    setup
+}
+
+#[test]
+fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
+    assert_eq!(EARLY_PAUSE_BAN_TICKS, 180 * 30);
+    assert_eq!(PAUSE_COOLDOWN_TICKS, 300 * 30);
+    assert_eq!(PAUSE_MIN_TICKS, 30);
+    assert_eq!(PAUSE_NORMAL_LOCK_TICKS, 150);
+    assert_eq!(PAUSE_RESUME_TICKS, 90);
+    assert_eq!(PAUSE_MAX_TICKS, 300 * 30);
+
+    let mut m = Match::new(
+        &four_player_fixed_setup(None, Vec::new()),
+        &MatchSecrets::from_seed(401),
+    )
+    .expect("match");
+    // Mark slot 1 as dummy to prove dummy seats NEVER bypass the 3:00 early pause ban.
+    m.set_seat_flags(SlotId(1), true, true);
+    m.host(HostFact::Disconnected(SlotId(1)));
+    m.step();
+
+    // Early pause (< 3:00 post-horn) is blocked when no real player is disconnected.
+    assert_eq!(
+        submit(&mut m, SlotId(0), MatchCommand::Match(MatchAction::Pause)),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
+    assert_eq!(m.phase(), Phase::PreGame);
+
+    // DebugPause bypasses early ban and freezes simulation ticks while host ticks keep advancing.
+    let sim_before = m.sim_tick().expect("sim tick");
+    let host_before = m.tick();
+    submit(
+        &mut m,
+        SlotId(0),
+        MatchCommand::Match(MatchAction::DebugPause),
+    )
+    .expect("debug pause");
+    assert!(matches!(m.phase(), Phase::Paused { by: Some(SlotId(0)) }));
+
+    // Gameplay orders are rejected with NotReady while paused.
+    assert_eq!(
+        submit(
+            &mut m,
+            SlotId(2),
+            MatchCommand::Unit {
+                unit: None,
+                order: Order::Move {
+                    target: Target::Pos(Vec2::from_ints(500, 500)),
+                },
+                queue: false,
+            },
+        ),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
+
+    // Advance 29 host ticks (< PAUSE_MIN_TICKS = 30): sim tick stays frozen, ally unpause refused.
+    for _ in 0..29 {
+        m.step();
+    }
+    assert_eq!(m.tick().index(), host_before.index() + 29);
+    assert_eq!(m.sim_tick(), Some(sim_before));
+    assert_eq!(
+        submit(&mut m, SlotId(0), MatchCommand::Match(MatchAction::Unpause)),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
+
+    // Tick 30 reaches PAUSE_MIN_TICKS: enemy still locked (5s = 150 ticks), ally may unpause.
+    m.step();
+    assert_eq!(
+        submit(&mut m, SlotId(1), MatchCommand::Match(MatchAction::Unpause)),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
+    submit(&mut m, SlotId(0), MatchCommand::Match(MatchAction::Unpause))
+        .expect("ally unpause starts 3s countdown");
+    assert_eq!(m.pause_ticks_until_resume(), Some(PAUSE_RESUME_TICKS as u32));
+
+    // Advance 89 ticks: still paused with 1 tick left; tick 90 clears pause, tick 91 advances sim.
+    for _ in 0..89 {
+        m.step();
+        assert!(matches!(m.phase(), Phase::Paused { .. }));
+        assert_eq!(m.sim_tick(), Some(sim_before));
+    }
+    m.step();
+    assert_eq!(m.phase(), Phase::PreGame);
+    assert_eq!(m.sim_tick(), Some(sim_before));
+    m.step();
+    assert_eq!(m.sim_tick().map(|t| t.index()), Some(sim_before.index() + 1));
+
+    // Auto-resume triggers 3s countdown at PAUSE_MAX_TICKS (9,000 host ticks = 300 s).
+    submit(
+        &mut m,
+        SlotId(2),
+        MatchCommand::Match(MatchAction::DebugPause),
+    )
+    .expect("second debug pause");
+    for _ in 0..(PAUSE_MAX_TICKS - 1) {
+        m.step();
+    }
+    assert_eq!(m.pause_ticks_until_resume(), None);
+    m.step();
+    assert_eq!(m.pause_ticks_until_resume(), Some(PAUSE_RESUME_TICKS as u32));
+    for _ in 0..PAUSE_RESUME_TICKS {
+        m.step();
+    }
+    assert_eq!(m.phase(), Phase::PreGame);
+}
+
+#[test]
+fn pause_disconnect_episode_lock_is_shared_and_never_rearms() {
+    let mut m = Match::new(
+        &four_player_fixed_setup(None, Vec::new()),
+        &MatchSecrets::from_seed(402),
+    )
+    .expect("match");
+    m.step();
+
+    m.host(HostFact::Disconnected(SlotId(0)));
+    submit(&mut m, SlotId(2), MatchCommand::Match(MatchAction::Pause))
+        .expect("pause allowed with real disconnect");
+    let pause1 = m.pause().expect("active pause");
+    assert_eq!(pause1.paused_by, Some(SlotId(2)));
+    assert_eq!(pause1.unpause_locked_ticks, 900);
+
+    for _ in 0..PAUSE_MIN_TICKS {
+        m.step();
+    }
+    submit(&mut m, SlotId(2), MatchCommand::Match(MatchAction::Unpause)).expect("unpause");
+    for _ in 0..PAUSE_RESUME_TICKS {
+        m.step();
+    }
+    assert_eq!(m.phase(), Phase::PreGame);
+    m.step();
+    assert_eq!(
+        submit(&mut m, SlotId(2), MatchCommand::Match(MatchAction::Pause)),
+        Err(SubmitError::Order(RejectReason::NotReady)),
+        "seat 2 is on 5-minute pause cooldown"
+    );
+
+    m.host(HostFact::Disconnected(SlotId(2)));
+    submit(&mut m, SlotId(3), MatchCommand::Match(MatchAction::Pause)).expect("seat 3 pauses");
+    let lock2 = m.pause().expect("second pause").unpause_locked_ticks;
+    assert_eq!(
+        lock2,
+        900 - (PAUSE_MIN_TICKS as u16 + PAUSE_RESUME_TICKS + 1),
+        "re-pause must reuse original disconnect episode deadline"
+    );
+
+    m.host(HostFact::Reconnected(SlotId(0)));
+    m.host(HostFact::Reconnected(SlotId(2)));
+    let after_reconnect = m.pause().expect("pause after reconnect");
+    assert!(after_reconnect.unpause_locked_ticks <= PAUSE_NORMAL_LOCK_TICKS);
+}
+
+#[test]
+fn disconnect_grace_abandons_at_exact_9000_sim_ticks_and_freezes_while_paused() {
+    assert_eq!(DISCONNECT_ABANDON_TICKS, 5 * 60 * 30);
+
+    let grace = 20;
+    let mut m = Match::new(
+        &four_player_fixed_setup(Some(grace), Vec::new()),
+        &MatchSecrets::from_seed(403),
+    )
+    .expect("match");
+    m.step();
+
+    m.host(HostFact::Disconnected(SlotId(1)));
+    for _ in 0..10 {
+        m.step();
+    }
+    assert!(m.leaves().is_empty());
+    assert_eq!(m.outcome(), None);
+
+    // Pause for 50 host ticks: disconnect grace MUST NOT tick while paused.
+    submit(
+        &mut m,
+        SlotId(0),
+        MatchCommand::Match(MatchAction::DebugPause),
+    )
+    .expect("debug pause");
+    for _ in 0..50 {
+        m.step();
+    }
+    assert!(m.leaves().is_empty());
+    m.resume_debug_pause();
+
+    // Reconnect for 10 sim ticks: grace does not advance while connected.
+    m.host(HostFact::Reconnected(SlotId(1)));
+    for _ in 0..10 {
+        m.step();
+    }
+    assert!(m.leaves().is_empty());
+
+    // Disconnect again: 9 more sim ticks -> alive (19 < 20); 10th sim tick -> abandoned + forfeit!
+    m.host(HostFact::Disconnected(SlotId(1)));
+    for _ in 0..9 {
+        m.step();
+    }
+    assert!(m.leaves().is_empty());
+    assert_eq!(m.outcome(), None);
+
+    m.step();
+    assert_eq!(m.leaves().len(), 1);
+    assert_eq!(m.leaves()[0].slot, SlotId(1));
+    let outcome = m.outcome().expect("dire forfeited when sole player abandoned");
+    assert_eq!(outcome.winner, Some(Team::Radiant));
+    assert_eq!(m.forfeit_leaver(), Some(SlotId(1)));
+}
+
+#[test]
+fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
+    let seats = vec![
+        DraftSeat {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            bot: false,
+            dummy: false,
+        },
+        DraftSeat {
+            slot: SlotId(1),
+            team: Team::Dire,
+            bot: false,
+            dummy: false,
+        },
+    ];
+    let mut draft_match = Match::new(
+        &base_setup(
+            RulePreset::SoloMid,
+            DraftSetup::AllPick(AllPickTimings::standard(seats)),
+        ),
+        &MatchSecrets::from_seed(404),
+    )
+    .expect("draft");
+    draft_match.step();
+    submit(
+        &mut draft_match,
+        SlotId(1),
+        MatchCommand::Match(MatchAction::Leave),
+    )
+    .expect("leave in draft");
+    let cancelled = draft_match.outcome().expect("cancelled outcome");
+    assert_eq!(cancelled.winner, None);
+    assert_eq!(
+        draft_match.leaves(),
+        &[MatchLeave {
+            slot: SlotId(1),
+            tick: 0
+        }]
+    );
+
+    let mut live = Match::new(
+        &four_player_fixed_setup(None, vec![OrderDelay { base: 3, jitter: 0 }; 4]),
+        &MatchSecrets::from_seed(405),
+    )
+    .expect("live");
+    live.step();
+    submit(
+        &mut live,
+        SlotId(1),
+        MatchCommand::Unit {
+            unit: None,
+            order: Order::Buy {
+                item: dotaoss_proto::ItemId::BOOTS,
+            },
+            queue: false,
+        },
+    )
+    .expect("delayed order accepted before leave");
+    submit(
+        &mut live,
+        SlotId(1),
+        MatchCommand::Match(MatchAction::Leave),
+    )
+    .expect("leave mid-match");
+    assert_eq!(
+        submit(
+            &mut live,
+            SlotId(1),
+            MatchCommand::Unit {
+                unit: None,
+                order: Order::Glyph,
+                queue: false,
+            },
+        ),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
+    assert_eq!(live.pending_forfeit(), Some((Team::Radiant, SlotId(1))));
+    live.step();
+    let outcome = live.outcome().expect("radiant forfeit victory");
+    assert_eq!(outcome.winner, Some(Team::Radiant));
+    assert_eq!(live.forfeit_leaver(), Some(SlotId(1)));
+    assert_eq!(live.leaves()[0].tick, 1);
+    assert!(live.leaves()[0].tick < live.stats().duration);
+}

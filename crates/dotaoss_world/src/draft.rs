@@ -940,10 +940,13 @@ impl AllPickState {
                 if seat.hero.is_none() {
                     return Err(DraftSubmitError::NoHeroPicked);
                 }
-                if seat.locked && !ready {
+                if !ready && matches!(self.stage, AllPickStage::Late { .. }) {
                     return Err(DraftSubmitError::PickLocked);
                 }
                 seat.ready = ready;
+                if ready {
+                    seat.locked = true;
+                }
                 Ok(self.all_locked_in().then(|| self.finish()))
             }
             _ => Err(DraftSubmitError::WrongMode),
@@ -1075,7 +1078,7 @@ impl CmState {
     }
 
     fn finish(&self) -> DraftComplete {
-        let picks = self
+        let mut picks: Vec<Pick> = self
             .draft
             .assignments()
             .map(|(slot, team, hero)| Pick {
@@ -1084,6 +1087,7 @@ impl CmState {
                 hero: hero.expect("completed CM seat has a hero"),
             })
             .collect();
+        picks.sort_by_key(|pick| pick.slot.0);
         DraftComplete {
             picks,
             kits: None,

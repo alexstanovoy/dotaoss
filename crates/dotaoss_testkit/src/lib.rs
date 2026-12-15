@@ -58,6 +58,23 @@ pub use view::{
 };
 pub use world::{GlyphState, ScanRadar, ScanState};
 
+/// Public black-box `dotaoss_world::Match` & `LocalMatch` match/draft/pause facade for
+/// deterministic scenarios (zero ECS/World internals).
+pub mod draft_match {
+    pub use dotaoss_world::chat::SeatChat;
+    pub use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage};
+    pub use dotaoss_world::{
+        AD_EXTRA_HEROES, AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS,
+        AbilityDraftConfig, AbilityDraftPickError, AdTimings, AllPickTimings, CmTimings,
+        DISCONNECT_ABANDON_TICKS, DraftAction, DraftPhase, DraftSeat, DraftSetup, DraftSetupError,
+        DraftSubmitError, EARLY_PAUSE_BAN_TICKS, HostFact, LobbyClock, Match, MatchAction,
+        MatchCommand, MatchConfig, MatchPause, MatchSecrets, MatchSetup, OrderDelay, Outcome,
+        PAUSE_COOLDOWN_TICKS, PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS, Phase,
+        STRATEGY_TICKS, Sandbox, SetupError, Side, SubmitError, WorldHash, cm_tick_ms,
+        ms_to_ticks_ceil, ticks_to_ms,
+    };
+}
+
 /// Radiant side of the standard test arena on `DOTA_ID`: a dry, level clearing of the Radiant
 /// jungle by the bottom river. On the line from 400 west to 1600 east of it a hero stands in
 /// Dota 7.42a exactly where it is put (`FindClearSpaceForUnit` keeps the spot), and from 400

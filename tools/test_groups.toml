@@ -972,6 +972,7 @@ paths = [
     "crates/dotaoss_scenarios/tests/contracts_economy/economy_bounty_credit.rs",
     "crates/dotaoss_scenarios/tests/contracts_economy/economy_buyback.rs",
     "crates/dotaoss_scenarios/tests/contracts_economy/economy_death_cost_recap.rs",
+    "crates/dotaoss_scenarios/tests/draft_modes/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "draft::tests::",
@@ -995,7 +996,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "economy_bounty_credit::",
     "economy_buyback::",
     "economy_death_cost_recap::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:draft_modes" }]
 
 [[group]]
 name = "server_net"
