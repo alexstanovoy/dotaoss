@@ -75,6 +75,7 @@ class Routing(unittest.TestCase):
             "lua",
             "bot",
             "gym",
+            "scenario_contracts",
         }
         self.assertEqual(groups_of(f"{WORLD}/game/world.rs"), expected)
 
@@ -146,6 +147,28 @@ class Selection(unittest.TestCase):
             written("game::tests::base_blockers::channels::x"),
             f"{WORLD}/game/tests/base_blockers/channels.rs",
         )
+
+    def test_test_file_follows_path_attributes_for_flat_and_nested_modules(self):
+        files = {
+            "t/_targets/heroes_a_d.rs": (
+                '#[path = "../heroes/abaddon.rs"]\nmod abaddon;\n'
+                '#[path = "../heroes/batrider/mod.rs"]\nmod batrider;\n'
+            ),
+            "t/heroes/abaddon.rs": "#[test]\nfn shield() {}\n",
+            "t/heroes/batrider/mod.rs": "mod firefly;\n#[test]\nfn resin() {}\n",
+            "t/heroes/batrider/firefly.rs": "#[test]\nfn trail() {}\nmod inner {\n    #[test]\n    fn nested() {}\n}\n",
+        }
+        mod_paths = test_groups.target_module_paths("t/_targets/heroes_a_d.rs", set(files), files.__getitem__)
+        listed = test_groups.Listed(
+            {},
+            {"test:heroes_a_d": test_groups.ROOT / "t/_targets/heroes_a_d.rs"},
+            module_paths={("test:heroes_a_d", mp): test_groups.ROOT / rel for mp, rel in mod_paths.items()},
+        )
+        written = lambda name: str(test_groups.test_file(listed, "test:heroes_a_d", name).relative_to(test_groups.ROOT))  # noqa: E731
+        self.assertEqual(written("abaddon::shield"), "t/heroes/abaddon.rs")
+        self.assertEqual(written("batrider::resin"), "t/heroes/batrider/mod.rs")
+        self.assertEqual(written("batrider::firefly::trail"), "t/heroes/batrider/firefly.rs")
+        self.assertEqual(written("batrider::firefly::inner::nested"), "t/heroes/batrider/firefly.rs")
 
     def test_the_scope_of_a_stamp_follows_the_base_and_the_selection(self):
         one = test_groups.scope_of("a" * 40, ["core"], ["dotaoss_core"], True)
@@ -1036,22 +1059,15 @@ class TestBinaryLdPathTest(unittest.TestCase):
 
 class FastIterationTest(unittest.TestCase):
     def test_invocations_lists_each_build_once_across_env_and_arg_variants(self):
-        chosen = [g for g in GROUPS if g.name in ("game_heroes", "game_world")]
+        chosen = [g for g in GROUPS if g.name in ("game_heroes_a_d", "game_world")]
         calls = []
 
         def fake_list_build(crates, build, include_doc=True):
             calls.append((build, include_doc))
             if build.crate == "dotaoss_scenarios":
-                targets = (
-                    "test:heroes_a_d",
-                    "test:heroes_d_k",
-                    "test:heroes_k_o",
-                    "test:heroes_o_s",
-                    "test:heroes_s_z",
-                    "test:vision_lanes_modes",
-                )
+                targets = ("test:heroes_a_d",)
                 return test_groups.Listed(
-                    tests={t: ["ability_draft::sample" if t == "test:vision_lanes_modes" else "sample"] for t in targets},
+                    tests={t: ["abaddon::sample"] for t in targets},
                     roots={t: test_groups.ROOT / "crates/dotaoss_scenarios/src/lib.rs" for t in targets},
                     executables={t: Path(f"/fake/target/deps/{t.split(':')[1]}-deadbeef") for t in targets},
                     sources=set(),
@@ -1086,12 +1102,12 @@ class FastIterationTest(unittest.TestCase):
         self.assertGreaterEqual(len(runs), 2)
 
     def test_run_profile_override_replaces_default_profile_only(self):
-        chosen = [g for g in GROUPS if g.name in ("proto", "import_items", "game_heroes", "tooling", "radovid", "game_determinism")]
+        chosen = [g for g in GROUPS if g.name in ("proto", "import_items", "game_heroes_a_d", "tooling", "radovid", "game_determinism")]
         overridden = test_groups.with_profile(chosen, "test-fast")
         by_name = {g.name: g for g in overridden}
         self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast"])
         self.assertEqual([s.build.profile for s in by_name["import_items"].selectors], ["release"])
-        self.assertEqual({s.build.profile for s in by_name["game_heroes"].selectors}, {"test-fast"})
+        self.assertEqual({s.build.profile for s in by_name["game_heroes_a_d"].selectors}, {"test-fast"})
         self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
         self.assertEqual(
             by_name["radovid"].selectors[0].before,

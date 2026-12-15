@@ -1,0 +1,1091 @@
+//! Comprehensive Dota 7.42a (`build 7029`) black-box E2E tests for Lifestealer
+//! (`npc_dota_hero_life_stealer`):
+//! - Base stats, level growth, Innate Ghoul Frenzy (+4 AS/level, 0% passive MS, Break), L10 talents
+//! - Q — Rage (ranks 1..4 mana/CD/MS/duration/+80% MR/Debuff Immunity, basic dispel, L25L, Root/Silence/Nullifier)
+//! - W — Open Wounds (ranks 1..4 range/CD/lifesteal, 7s slow decay timeline, L15L/L20L, dispel/BKB/Linken's/Lotus/Blade Mail/status resist)
+//! - E — Feast (ranks 1..4 + L25R max-HP physical damage & pre-mitigation heal, BKB pierce, Break, permanent HP, allied creep deny)
+//! - R — Infest + Consume (allied hero ranks 1..3, regen, L15R/L20R, Gleipnir, basic dispel, creep/neutral/ancient/golem takeover & drain, Shard exit Open Wounds + Infest DoT, Scepter enemy hero)
+
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
+    Team,
+};
+use dotaoss_testkit::{DurationExt, Interval, Seat, arena_east, fixed};
+
+use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
+
+// =============================================================================
+// 1. Base Stats, Level Growth, Ghoul Frenzy Innate, and L10 Talents
+// =============================================================================
+
+#[test]
+fn lifestealer_base_stats_level_growth_ghoul_frenzy_and_l10_talents() {
+    let (mut s, [ls, ls_l10r, foe]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER).level(1),
+        Seat::rad(Hero::LIFE_STEALER).east(-200).level(10),
+        Seat::dire(Hero::LINA).east(350).level(1),
+    ]);
+
+    // L1 exact build 7029 numbers: STR 23 (660 HP), AGI 15 (3.5 armor),
+    // INT 15 (255 mana), MS 320, base damage 46..52.
+    s.observe(ls).max_hp.assert_eq(660);
+    s.observe(ls).max_mana.assert_eq(255);
+    s.observe(ls).move_speed.assert_eq(fixed!(320));
+    s.observe(ls).armor.assert_in(Interval::data(
+        "L1 armor 1 + 15/6 = 3.5",
+        Fixed::from_ratio(345, 100)..=Fixed::from_ratio(355, 100),
+    ));
+    s.observe(ls)
+        .attack_damage
+        .assert_in(Interval::data("L1 base attack damage 46..52", 46..=52));
+
+    // L10 growth: STR 44.6 (floor 44 -> 1080 HP), AGI 32.1 (6.35 armor),
+    // INT 31.2 (floor 31 -> 447 mana), MS stays 320 (0% passive MS from Ghoul Frenzy).
+    s.hero(ls).level(10);
+    s.observe(ls).max_hp.assert_eq(1080);
+    s.observe(ls).max_mana.assert_eq(447);
+    s.observe(ls).move_speed.assert_eq(fixed!(320));
+    s.observe(ls).armor.assert_in(Interval::data(
+        "L10 armor 1 + 32.1/6 = 6.35",
+        Fixed::from_ratio(630, 100)..=Fixed::from_ratio(640, 100),
+    ));
+
+    // L20: Ghoul Frenzy grants +80 AS (20*4) and 0% passive MS; Break disables the +80 AS.
+    // L20 LS (without attribute bonus): STR 68.6 (1560 HP), INT 49.2 (663 mana).
+    s.hero(ls).level(20).at(arena_east(250));
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.observe(ls).max_hp.assert_eq(1560);
+    s.observe(ls).max_mana.assert_eq(663);
+    s.observe(ls).move_speed.assert_eq(fixed!(320));
+
+    let m_unbroken = s.checkpoint();
+    s.hero(ls).attack(foe);
+    s.advance(2500.ms());
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_unbroken, foe)
+        .assert_in(Interval::data("L20 unbroken 4 hits in 2.5s", 275..=400));
+
+    // Apply Break with Silver Edge -> drops +80 Ghoul Frenzy AS (and applies 37.5% slow -> 200 MS).
+    s.hero(foe)
+        .item("item_silver_edge")
+        .use_item("item_silver_edge")
+        .until_effect(foe, Ef::SILVER_EDGE_INVIS);
+    s.hero(foe).attack(ls);
+    s.wait_status(ls, Sf::BROKEN);
+    s.hero(foe).stop();
+    s.observe(ls).move_speed.assert_eq(fixed!(200));
+
+    let m_broken = s.checkpoint();
+    s.hero(ls).attack(foe);
+    s.advance(2500.ms());
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_broken, foe)
+        .assert_in(Interval::data("L20 broken 2-3 hits in 2.5s", 145..=270));
+    s.wait_status_end(ls, Sf::BROKEN);
+    s.observe(ls).move_speed.assert_eq(fixed!(320));
+
+    // L10L (+15 MS -> 335) on ls, and L10R (+4 all stats -> +80 HP, +48 mana) on ls_l10r.
+    s.hero(ls).talent("special_bonus_movement_speed_15");
+    s.hero(ls_l10r).talent("special_bonus_all_stats_4");
+    s.advance(100.ms());
+    s.observe(ls).move_speed.assert_eq(fixed!(335));
+    s.observe(ls_l10r).max_hp.assert_eq(1160);
+    s.observe(ls_l10r).max_mana.assert_eq(495);
+}
+
+// =============================================================================
+// 2. Q — Rage
+// =============================================================================
+
+#[test]
+fn lifestealer_rage_rank_sweep_dispel_mr_ms_l25l_and_interactions() {
+    let (mut s, [ls, lich, cm, lina]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER).level(25),
+        dire(Hero::LICH, 250, 7, &[(Ab::FROST_BLAST, 4)]),
+        dire(Hero::CRYSTAL_MAIDEN, 400, 7, &[(Ab::FROSTBITE, 4)]),
+        dire(Hero::LINA, 550, 7, &[(Ab::DRAGON_SLAVE, 4)]),
+    ]);
+
+    // Control: R4 Dragon Slave (245 magical) vs un-Raged L25 LS (INT 58.2 -> 32.275% MR -> ~166 dmg).
+    let m_ctrl = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(0))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_ctrl, ls).assert_in(Interval::data(
+        "Dragon Slave R4 vs L25 base MR (~166)",
+        160..=174,
+    ));
+
+    // R1..R4: mana (80/100/120/140 from 771 max), CD (21/20/19/18s), MS (+6/9/12/15%),
+    // +80% multiplicative MR (86.45% total -> Dragon Slave deals ~33 dmg), Debuff Immunity, duration (3/4/5/6s).
+    let ranks: [(i32, u64, i32, u64); 4] = [
+        (80, 21, 339, 3000),
+        (100, 20, 349, 4000),
+        (120, 19, 358, 5000),
+        (140, 18, 368, 6000),
+    ];
+    for (mana_cost, cd_s, ms_approx, dur_ms) in ranks {
+        s.hero(ls).learn_ability_order(Ab::RAGE);
+        s.hero(ls).refresh_hero(true, true);
+        s.hero(ls).cast(Ab::RAGE).until_effect(ls, Ef::RAGE);
+
+        s.observe(ls).mana.assert_in(Interval::data(
+            "Rage mana cost",
+            (771 - mana_cost - 3)..=(771 - mana_cost + 6),
+        ));
+        s.observe(ls).debuff_immune.assert_true();
+        s.observe(ls).move_speed.assert_in(Interval::data(
+            "Rage bonus MS",
+            Fixed::from_int(ms_approx - 1)..=Fixed::from_int(ms_approx + 1),
+        ));
+        s.observe(ls)
+            .ability(Ab::RAGE)
+            .cooldown
+            .assert_in(Interval::data(
+                "Rage CD",
+                ((cd_s - 1) * 1000).ms()..=(cd_s * 1000).ms(),
+            ));
+
+        if mana_cost == 140 {
+            s.hero(lina).refresh_hero(true, true);
+            let m_mr = s.checkpoint();
+            s.hero(lina)
+                .cast_on(Ab::DRAGON_SLAVE, arena_east(0))
+                .until_cast();
+            s.advance(600.ms());
+            s.observe_damage_since(m_mr, ls).assert_in(Interval::data(
+                "Rage +80% multiplicative MR vs Dragon Slave (~33)",
+                30..=38,
+            ));
+            s.advance(4400.ms());
+            s.observe(ls).has_effect(Ef::RAGE).assert_true();
+            s.advance(1100.ms());
+        } else {
+            s.advance((dur_ms - 350).ms());
+            s.observe(ls).has_effect(Ef::RAGE).assert_true();
+            s.advance(650.ms());
+        }
+        s.observe(ls).has_effect(Ef::RAGE).assert_false();
+        s.observe(ls).move_speed.assert_eq(fixed!(320));
+    }
+
+    // Basic dispel on cast (clears Lich Frost Blast & CM Frostbite root — castable while Rooted).
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(lich)
+        .cast_on(Ab::FROST_BLAST, ls)
+        .until_effect(ls, Ef::LICH_FROSTNOVA_SLOW);
+    s.hero(cm)
+        .cast_on(Ab::FROSTBITE, ls)
+        .until_effect(ls, Ef::FROSTBITE);
+    s.observe(ls).rooted.assert_true();
+
+    s.hero(ls).cast(Ab::RAGE).until_effect(ls, Ef::RAGE);
+    s.observe(ls)
+        .has_effect(Ef::LICH_FROSTNOVA_SLOW)
+        .assert_false();
+    s.observe(ls).has_effect(Ef::FROSTBITE).assert_false();
+    s.observe(ls).rooted.assert_false();
+
+    // Undispellable by enemy Nullifier.
+    s.hero(lich)
+        .item("item_nullifier")
+        .use_item_on("item_nullifier", ls);
+    s.advance(500.ms());
+    s.observe(ls).has_effect(Ef::RAGE).assert_true();
+    s.wait_effect_end(ls, Ef::RAGE);
+
+    // L25L (+1s Rage duration -> 7.0s).
+    s.hero(ls)
+        .talent("special_bonus_unique_lifestealer")
+        .refresh_hero(true, true)
+        .cast(Ab::RAGE)
+        .until_effect(ls, Ef::RAGE);
+    s.advance(6400.ms());
+    s.observe(ls).has_effect(Ef::RAGE).assert_true();
+    s.advance(950.ms());
+    s.observe(ls).has_effect(Ef::RAGE).assert_false();
+
+    // Silence (Orchid) blocks Rage.
+    s.hero(lich)
+        .item("item_orchid")
+        .use_item_on("item_orchid", ls);
+    s.wait_status(ls, Sf::SILENCED);
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(ls).try_cast(Ab::RAGE).allow_rejected();
+    s.advance(200.ms());
+    s.observe(ls).has_effect(Ef::RAGE).assert_false();
+}
+
+// =============================================================================
+// 3. W — Open Wounds
+// =============================================================================
+
+#[test]
+fn lifestealer_open_wounds_rank_sweep_decay_timeline_and_talents() {
+    let (mut s, [ls, ally, foe]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER).level(20),
+        Seat::rad(Hero::LINA)
+            .east(180)
+            .level(7)
+            .skills(&[(Ab::DRAGON_SLAVE, 4)]),
+        Seat::dire(Hero::LINA).east(300).level(1),
+    ]);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+
+    // R1..R4: cast range (300/400/500/600), mana (90 from 663 max -> 573), CD (30/25/20/15s),
+    // and allied spell lifesteal (20/30/40/50% of R4 Dragon Slave = 245 * 0.715 = 175 dmg).
+    // Ally L7 Lina max HP = 900 -> set_pools(40, 100) = 360 HP.
+    let ranks: [(i32, u64, i32); 4] = [
+        (300, 30, 35), // 20% of 176 = 35
+        (400, 25, 53), // 30% of 176 = 53
+        (500, 20, 70), // 40% of 176 = 70
+        (600, 15, 88), // 50% of 176 = 88
+    ];
+    for (range, cd_s, want_heal) in ranks {
+        s.hero(ls).learn_ability_order(Ab::OPEN_WOUNDS);
+        s.hero(ls).refresh_hero(true, true);
+        s.hero(foe).at(arena_east(range - 20)).set_pools(100, 100);
+        s.hero(ls)
+            .cast_on(Ab::OPEN_WOUNDS, foe)
+            .until_effect(foe, Ef::OPEN_WOUNDS);
+        s.observe(ls)
+            .mana
+            .assert_in(Interval::data("Open Wounds 90 mana", 570..=578));
+        s.observe(ls)
+            .ability(Ab::OPEN_WOUNDS)
+            .cooldown
+            .assert_in(Interval::data(
+                "Open Wounds CD",
+                ((cd_s - 1) * 1000).ms()..=(cd_s * 1000).ms(),
+            ));
+
+        s.hero(ally).refresh_hero(true, true).set_pools(40, 100);
+        let m = s.checkpoint();
+        s.hero(ally)
+            .cast_on(Ab::DRAGON_SLAVE, arena_east(range - 20))
+            .until_cast();
+        s.advance(550.ms());
+        s.observe_damage_since(m, foe).assert_in(Interval::data(
+            "Dragon Slave R4 on L1 Lina (~176)",
+            172..=182,
+        ));
+        s.observe(ally).hp.assert_in(Interval::data(
+            "Open Wounds allied spell lifesteal",
+            (360 + want_heal - 4)..=(360 + want_heal + 8),
+        ));
+        s.wait_effect_end(foe, Ef::OPEN_WOUNDS);
+    }
+
+    // Exact 7s decaying slow timeline on L1 Lina (base MS 290):
+    // Steps: -50, -50, -40, -30, -20, -10, -10 -> 145, 145, 174, 203, 232, 261, 261 -> 290.
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(300)).set_pools(100, 100);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    let expected_ms = [145, 145, 174, 203, 232, 261, 261];
+    s.advance(400.ms());
+    for (sec, &want) in expected_ms.iter().enumerate() {
+        s.observe(foe).move_speed.assert_in(Interval::data(
+            "Open Wounds slow decay step",
+            Fixed::from_int(want - 2)..=Fixed::from_int(want + 2),
+        ));
+        if sec + 1 < expected_ms.len() {
+            s.advance(1000.ms());
+        }
+    }
+    s.advance(900.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+    s.observe(foe).move_speed.assert_eq(fixed!(290));
+
+    // L20L (+25% heal -> 75% spell lifesteal = +132 HP on 176 Dragon Slave)
+    // and L15L (+50 AS on target for allied attackers).
+    s.hero(ls)
+        .talent("special_bonus_unique_lifestealer_4")
+        .talent("special_bonus_unique_lifestealer_6")
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .set_pools(100, 100);
+    s.hero(ally).at(arena_east(150)).refresh_hero(true, true);
+
+    // Control: L7 Lina attacks over 3.8s without Open Wounds (~3 hits = ~150..220 dmg).
+    let m_ctrl = s.checkpoint();
+    s.hero(ally).attack(foe);
+    s.advance(3800.ms());
+    s.hero(ally).stop();
+    s.advance(250.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .assert_in(Interval::data(
+            "L7 Lina without L15L Open Wounds",
+            140..=230,
+        ));
+
+    // Apply Open Wounds -> check 75% spell lifesteal + higher attack damage from L15L +50 AS.
+    s.hero(foe).set_pools(100, 100);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    s.hero(ally).set_pools(40, 100);
+    let m_sp = s.checkpoint();
+    s.hero(ally)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(300))
+        .until_cast();
+    s.advance(550.ms());
+    s.observe_damage_since(m_sp, foe)
+        .assert_in(Interval::data("Dragon Slave R4", 172..=182));
+    s.observe(ally).hp.assert_in(Interval::data(
+        "L20L 75% Open Wounds spell lifesteal (+132)",
+        (360 + 128)..=(360 + 142),
+    ));
+
+    let m_ow = s.checkpoint();
+    s.hero(ally).attack(foe);
+    s.advance(3800.ms());
+    s.hero(ally).stop();
+    s.advance(250.ms());
+    s.observe_damage_since(m_ow, foe).assert_in(Interval::data(
+        "L7 Lina with L15L +50 AS Open Wounds",
+        310..=460,
+    ));
+}
+
+#[test]
+fn lifestealer_open_wounds_dispels_bkb_linkens_lotus_status_resist_and_blade_mail() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 10, &[(Ab::OPEN_WOUNDS, 4)]),
+        Seat::dire(Hero::LINA).east(300).level(1),
+    ]);
+
+    // Linken's Sphere blocks Open Wounds.
+    s.hero(foe).item("item_sphere");
+    s.hero(ls).cast_on(Ab::OPEN_WOUNDS, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+
+    // Lotus Orb basic-dispels existing Open Wounds AND reflects new cast onto Lifestealer.
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    s.activate_lotus(foe);
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    s.observe(ls).has_effect(Ef::OPEN_WOUNDS).assert_true();
+    s.wait_effect_end(foe, Ef::OPEN_WOUNDS);
+    s.wait_effect_end(ls, Ef::OPEN_WOUNDS);
+
+    // Status resistance (Sange and Yasha: 20% SR -> 7s * 0.8 = 5.6s; +25% slow resist + +10% MS):
+    // First step is still the full -50% base step -> 217.5 MS after SnY slow resist & MS bonus.
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(foe).item("item_sange_and_yasha").set_pools(100, 100);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(foe, Ef::OPEN_WOUNDS);
+    s.advance(200.ms());
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Open Wounds starts at -50% step through SnY status+slow resist (217.5)",
+        Fixed::from_ratio(2165, 10)..=Fixed::from_ratio(2185, 10),
+    ));
+    s.advance(5100.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_true();
+    s.advance(900.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+
+    // BKB blocks Open Wounds cast.
+    s.hero(ls).refresh_hero(true, true);
+    s.hero(foe)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe, Sf::DEBUFF_IMMUNE);
+    s.hero(ls)
+        .try_cast_on(Ab::OPEN_WOUNDS, foe)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
+
+    // Blade Mail reflected damage does NOT heal via Open Wounds.
+    s.hero(ls).at(arena_east(220)).refresh_hero(true, true);
+    s.hero(foe)
+        .item("item_blade_mail")
+        .item("item_vitality_booster")
+        .refresh_hero(true, true);
+    s.activate_lotus(foe);
+    s.hero(ls)
+        .cast_on(Ab::OPEN_WOUNDS, foe)
+        .until_effect(ls, Ef::OPEN_WOUNDS);
+    s.hero(foe).set_pools(60, 100);
+    s.hero(foe)
+        .use_item("item_blade_mail")
+        .until_effect(foe, Ef::BLADE_MAIL_REFLECT);
+    let m_bm = s.checkpoint();
+    s.hero(ls).attack(foe).until_hit_on(foe);
+    s.hero(ls).stop();
+    s.advance(150.ms());
+    s.observe_damage_since(m_bm, ls)
+        .assert_in(Interval::data("Blade Mail reflected hit to LS", 25..=110));
+    s.observe_damage_since(m_bm, foe)
+        .assert_in(Interval::data("LS attack on armored foe", 24..=36));
+}
+
+// =============================================================================
+// 4. E — Feast
+// =============================================================================
+
+#[test]
+fn lifestealer_feast_rank_sweep_l25r_and_permanent_hp() {
+    let (mut s, [ls, foe]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER).level(25),
+        Seat::dire(Hero::LINA).east(120).level(1),
+    ]);
+    // 2x Platemail (+20 armor -> 23.5 armor, phys mult 0.4149) + 4x Vitality Booster (1620 max HP):
+    // L25 LS: 1800 max HP (set_pools(50, 100) = 900 HP), base dmg 103..109 (avg 106).
+    // R1..R4 (1.45/2.05/2.65/3.25%) + L25R (4.25%):
+    //   Pre-mitigation heal: 23.5 / 33.2 / 42.9 / 52.6 / 68.8 HP -> 924..930 / 934..941 / 944..951 / 953..961 / 969..977
+    //   Post-armor dmg:      54 / 58 / 61 / 66 / 72
+    s.hero(foe)
+        .item("item_platemail")
+        .item("item_platemail")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+    s.observe(foe).max_hp.assert_eq(1620);
+
+    let ranks: [(i32, i32); 4] = [(54, 24), (58, 33), (62, 43), (66, 53)];
+    for (want_dmg, want_heal) in ranks {
+        s.hero(ls).learn_ability_order(Ab::FEAST);
+        s.hero(foe).set_pools(100, 100);
+        s.hero(ls).set_pools(50, 100);
+        let m = s.checkpoint();
+        s.hero(ls).attack(foe).until_hit_on(foe);
+        s.hero(ls).stop();
+        s.advance(100.ms());
+        s.observe_damage_since(m, foe).assert_in(Interval::data(
+            "Feast physical attack + max-HP bonus dmg through 23.5 armor",
+            (want_dmg - 5)..=(want_dmg + 5),
+        ));
+        s.observe(ls).hp.assert_in(Interval::data(
+            "Feast pre-mitigation max-HP heal",
+            (900 + want_heal - 2)..=(900 + want_heal + 7),
+        ));
+    }
+
+    // L25R (+1% Feast -> 4.25% of 1620 = 68.85 heal -> ~973 HP, ~72 dmg).
+    s.hero(ls).talent("special_bonus_unique_lifestealer_3");
+    s.hero(foe).set_pools(100, 100);
+    s.hero(ls).set_pools(50, 100);
+    let m_tal = s.checkpoint();
+    s.hero(ls).attack(foe).until_hit_on(foe);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_tal, foe)
+        .assert_in(Interval::data("Feast L25R dmg (~72)", 67..=78));
+    s.observe(ls).hp.assert_in(Interval::data(
+        "Feast L25R pre-mitigation heal (~973)",
+        968..=978,
+    ));
+
+    // Permanent max HP: +1 per enemy creep kill (1800 -> 1801), +10 per enemy hero kill (1801 -> 1811).
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(-100));
+    s.advance(100.ms());
+    s.hero(ls).damage_on(creep, 500, Dk::Pure);
+    s.hero(ls).attack(creep).until_death_of(creep);
+    s.advance(100.ms());
+    s.observe(ls).max_hp.assert_eq(1801);
+
+    s.hero(foe).set_pools(1, 100);
+    s.hero(ls).attack(foe).until_death_of(foe);
+    s.advance(100.ms());
+    s.observe(ls).max_hp.assert_eq(1811);
+}
+
+#[test]
+fn lifestealer_feast_bkb_pierce_break_and_allied_creep_deny_threshold() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]),
+        Seat::dire(Hero::LINA).east(120).level(1),
+    ]);
+    // 2x Platemail (23.5 armor, mult 0.4149) + 2x Vitality Booster (1120 max HP).
+    // L10 LS: 1080 max HP (set_pools(50, 100) = 540 HP), base dmg 67..73 (avg 70).
+    s.hero(foe)
+        .item("item_platemail")
+        .item("item_platemail")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+
+    // 1. Pierces BKB: with BKB foe max HP = 1320; Feast 3.25% = 42.9 heal, dmg = (70+42.9)*0.4149 = 47.
+    s.hero(foe)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe, Sf::DEBUFF_IMMUNE);
+    s.hero(foe).set_pools(100, 100);
+    s.hero(ls).set_pools(50, 100);
+    let m_bkb = s.checkpoint();
+    s.hero(ls).attack(foe).until_hit_on(foe);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .assert_in(Interval::data("Feast pierces BKB dmg", 42..=52));
+    s.observe(ls)
+        .hp
+        .assert_in(Interval::data("Feast pierces BKB heal (+43)", 580..=588));
+    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
+
+    // 2. Break (Silver Edge) disables Feast bonus damage & heal (base 70*0.4149 = 29 dmg, 0 heal).
+    s.hero(foe)
+        .item("item_silver_edge")
+        .use_item("item_silver_edge")
+        .until_effect(foe, Ef::SILVER_EDGE_INVIS);
+    s.hero(foe).attack(ls);
+    s.wait_status(ls, Sf::BROKEN);
+    s.hero(foe).stop();
+    s.advance(300.ms()); // let any ranged attack clear before resetting HP!
+    s.hero(foe).set_pools(100, 100);
+    s.hero(ls).set_pools(50, 100);
+    let m_brk = s.checkpoint();
+    s.hero(ls).attack(foe).until_hit_on(foe);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m_brk, foe)
+        .assert_in(Interval::data("Broken LS deals base dmg only", 25..=34));
+    s.observe(ls)
+        .hp
+        .assert_in(Interval::data("Broken LS gets 0 Feast heal", 540..=545));
+    s.wait_status_end(ls, Sf::BROKEN);
+
+    // 3. Allied lane melee creep (550 max HP): above 50% HP cannot be denied; below 50% HP deniable & +1 permanent HP.
+    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, arena_east(-100));
+    s.advance(100.ms());
+    s.hero(ls).damage_on(creep, 220, Dk::Pure); // 330 HP > 50%
+    let m_hi = s.checkpoint();
+    s.hero(ls).attack(creep);
+    s.advance(800.ms());
+    s.hero(ls).stop();
+    s.observe_damage_since(m_hi, creep).assert_eq(0);
+
+    s.hero(ls).damage_on(creep, 120, Dk::Pure); // 210 HP < 50%
+    s.hero(ls).attack(creep).until_death_of(creep);
+    s.advance(100.ms());
+    s.observe(ls).max_hp.assert_eq(1081);
+}
+
+#[test]
+#[ignore = "pv3 RED: Feast allied creep deny heals full 100% in Dota 7029 (~561 HP), halved to 50% in dotaoss (551 HP)"]
+fn lifestealer_feast_allied_creep_deny_heals_full_feast_strength() {
+    let (mut s, [ls, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]),
+        Seat::dire(Hero::LINA).east(1200).level(1),
+    ]);
+    // Control (PASS in both): enemy lane melee creep (550 HP) heals full 3.25% = 17.875 HP (540 -> ~560 HP).
+    let enemy_creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(100));
+    let ally_creep = s.spawn_demo_melee_creep(ls, Team::Radiant, arena_east(-100));
+    s.advance(100.ms());
+
+    s.hero(ls).set_pools(50, 100); // 540 HP
+    s.hero(ls).attack(enemy_creep).until_hit_on(enemy_creep);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe(ls).hp.assert_in(Interval::data(
+        "Control: enemy creep Feast heals full 3.25% (~18 HP -> 556..564)",
+        556..=564,
+    ));
+
+    // Allied lane creep below 50% HP: live Dota 7029 heals FULL 3.25% Feast strength (~18 HP -> 556..564),
+    // while dotaoss halves the heal by creep_deny_percent (50% -> ~9 HP -> ~549 HP).
+    s.hero(ls).damage_on(ally_creep, 340, Dk::Pure); // 210 HP < 50%
+    s.hero(ls).set_pools(50, 100); // 540 HP
+    s.hero(ls).attack(ally_creep).until_hit_on(ally_creep);
+    s.hero(ls).stop();
+    s.advance(100.ms());
+    s.observe(ls).hp.assert_in(Interval::data(
+        "Allied creep deny heals full Feast 3.25% (~18 HP -> 556..564) in Dota 7029",
+        556..=564,
+    ));
+}
+
+// =============================================================================
+// 5. R — Infest + Consume (Allied Hero, Creeps, Ancients, Shard, Scepter)
+// =============================================================================
+
+#[test]
+fn lifestealer_infest_ally_hero_rank_sweep_regen_talents_gleipnir_and_dispel() {
+    let (mut s, [ls, ally, foe_near, foe_gleip, lich]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER).level(20),
+        Seat::rad(Hero::SVEN).east(80).level(1), // L1 Sven: 680 HP, 325 MS
+        Seat::dire(Hero::LINA).east(300).level(1),
+        Seat::dire(Hero::LINA).east(720).level(1), // 640u from creep at east(80): outside 600u, inside 675u Gleipnir!
+        dire(Hero::LICH, -350, 7, &[(Ab::FROST_BLAST, 4)]),
+    ]);
+    s.hero(foe_near).item("item_vitality_booster");
+    s.hero(foe_gleip).item("item_vitality_booster");
+    s.hero(lich)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+
+    // R1..R3 sweep: mana (100/125/150 from 663 max -> 563/538/513), CD (80/65/50s),
+    // ally bonus HP (+400/800/1200 -> 1080/1480/1880), ally bonus MS (+15/20/25% on 325 = 374/390/406),
+    // Consume burst (150/275/400 * 0.715 = 107/197/286).
+    let ranks: [(i32, u64, i32, i32, i32); 3] = [
+        (100, 80, 1080, 374, 107),
+        (125, 65, 1480, 390, 197),
+        (150, 50, 1880, 406, 286),
+    ];
+    for (mana_cost, cd_s, ally_hp, ally_ms, burst_dmg) in ranks {
+        s.hero(ls).learn_ability_order(Ab::INFEST);
+        s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+        s.hero(ally).at(arena_east(80));
+        s.hero(foe_near).set_pools(100, 100);
+        s.hero(foe_gleip).set_pools(100, 100);
+
+        s.hero(ls)
+            .cast_on(Ab::INFEST, ally)
+            .until_effect(ls, Ef::INFEST);
+        s.observe(ls).invulnerable.assert_true();
+        s.observe(ls).mana.assert_in(Interval::data(
+            "Infest mana cost",
+            (663 - mana_cost - 3)..=(663 - mana_cost + 6),
+        ));
+        s.observe(ls)
+            .ability(Ab::INFEST)
+            .cooldown
+            .assert_in(Interval::data(
+                "Infest CD",
+                ((cd_s - 2) * 1000).ms()..=(cd_s * 1000).ms(),
+            ));
+        s.observe(ally).max_hp.assert_eq(ally_hp);
+        s.observe(ally).move_speed.assert_in(Interval::data(
+            "Infest ally bonus MS",
+            Fixed::from_int(ally_ms - 2)..=Fixed::from_int(ally_ms + 2),
+        ));
+
+        let m = s.checkpoint();
+        s.hero(ls).cast(Ab::CONSUME);
+        s.wait_effect_end(ls, Ef::INFEST);
+        s.advance(100.ms());
+        s.observe_damage_since(m, foe_near)
+            .assert_in(Interval::data(
+                "Consume AoE magical burst",
+                (burst_dmg - 4)..=(burst_dmg + 4),
+            ));
+        s.observe(ally).max_hp.assert_eq(680);
+    }
+
+    // Basic dispel on Infest cast (clears Lich Frost Blast; move LS west so AoE does not splash ally).
+    s.hero(ls).refresh_hero(true, true).at(arena_east(-250));
+    s.hero(ally).at(arena_east(120));
+    s.hero(lich)
+        .cast_on(Ab::FROST_BLAST, ls)
+        .until_effect(ls, Ef::LICH_FROSTNOVA_SLOW);
+    s.hero(ls).at(arena_east(40));
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(ls)
+        .has_effect(Ef::LICH_FROSTNOVA_SLOW)
+        .assert_false();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+
+    // Self-regen inside host at R3 (4%/s of 1560 HP = 62.4/s; in 2.0s from 624 -> ~764 HP).
+    s.hero(ls)
+        .refresh_hero(true, true)
+        .at(arena_east(0))
+        .set_pools(40, 100);
+    s.hero(ally).at(arena_east(80));
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(2000.ms());
+    s.observe(ls).hp.assert_in(Interval::data(
+        "Infest R3 4%/s self-regen over 2s (624 -> ~764)",
+        750..=780,
+    ));
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+
+    // L15R (+175 Consume dmg -> 575 * 0.715 = 411), L20R (+12% MS -> +37% = 445.25, +15% bonus HP -> 1380 -> 2060).
+    s.hero(ls)
+        .talent("special_bonus_unique_lifestealer_infest_damage")
+        .talent("special_bonus_unique_lifestealer_infest_target_bonus")
+        .refresh_hero(true, true)
+        .at(arena_east(0));
+    s.hero(ally).at(arena_east(80));
+    s.hero(foe_near).set_pools(100, 100);
+    s.hero(foe_gleip).set_pools(100, 100);
+
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(ally).max_hp.assert_eq(2060);
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "Infest L20R +37% ally MS",
+        Fixed::from_int(443)..=Fixed::from_int(448),
+    ));
+
+    let m_tal = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe_damage_since(m_tal, foe_near)
+        .assert_in(Interval::data("Consume R3 + L15R 575 magical", 407..=417));
+
+    // Gleipnir AoE radius test (600u base vs 675u Gleipnir) using a consumed creep at east(80)
+    // so Lifestealer exits at exact east(80) (640u from foe_gleip at east(720)).
+    s.hero(ally).at(arena_east(-200));
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    s.hero(foe_gleip).set_pools(100, 100);
+    let c_no_gleip = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, c_no_gleip)
+        .until_effect(ls, Ef::INFEST);
+    let m_no_g = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe_damage_since(m_no_g, foe_gleip).assert_eq(0);
+
+    s.hero(ls)
+        .item("item_gungir")
+        .refresh_hero(true, true)
+        .at(arena_east(0));
+    let c_gleip = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, c_gleip)
+        .until_effect(ls, Ef::INFEST);
+    let m_g = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe_damage_since(m_g, foe_gleip)
+        .assert_in(Interval::data(
+            "Consume Gleipnir 675u reaches 640u",
+            407..=417,
+        ));
+}
+
+#[test]
+fn lifestealer_infest_creep_takeover_drain_and_ancient_creep() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 1)]),
+        Seat::dire(Hero::LINA).east(350).level(1),
+    ]);
+
+    // R1 enemy lane creep takeover: +400 HP (550 -> 950), MS = LS 320 * 1.15 = 368,
+    // drains 1.5%/s Pure HP (~14.25 HP/s -> ~28 HP in 2.2s).
+    let creep_r1 = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep_r1)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(creep_r1).max_hp.assert_eq(950);
+    s.observe(creep_r1).move_speed.assert_in(Interval::data(
+        "Infested creep inherits LS MS * 1.15",
+        Fixed::from_int(366)..=Fixed::from_int(370),
+    ));
+    s.advance(2200.ms());
+    s.observe(creep_r1).hp.assert_in(Interval::data(
+        "R1 creep 1.5%/s drain reduces HP over 2.2s",
+        895..=930,
+    ));
+
+    let m_c1 = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe_damage_since(m_c1, foe)
+        .assert_in(Interval::data("R1 creep Consume burst", 104..=111));
+
+    // R3: 0%/s creep HP drain + Ancient neutral creep (Black Dragon, 2000 HP) takeover (`can_target_ancients = 1`).
+    s.hero(ls)
+        .learn_ability_order(Ab::INFEST)
+        .learn_ability_order(Ab::INFEST)
+        .refresh_hero(true, true)
+        .at(arena_east(0));
+    s.hero(foe).set_pools(100, 100);
+    let dragon = s.spawn_demo_neutral_at(ls, NeutralKind::BlackDragon, arena_east(90));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, dragon)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(dragon).max_hp.assert_eq(3200);
+    let m_drain3 = s.checkpoint();
+    s.advance(2200.ms());
+    s.observe(dragon).hp.assert_eq(3200);
+    s.observe_damage_since(m_drain3, dragon).assert_eq(0);
+
+    let m_c3 = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe_damage_since(m_c3, foe)
+        .assert_in(Interval::data("R3 Ancient Consume burst", 282..=290));
+}
+
+#[test]
+#[ignore = "pv3 RED: Infest R1 creep drain is silent HP loss in Dota 7029 (damage_taken=0, hp=905), spell damage in dotaoss (damage_taken=30)"]
+fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
+    let (mut s, [ls, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(Hero::LINA).east(1200).level(1),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(creep).max_hp.assert_eq(950);
+
+    // Control (PASS in both): the infested creep is still alive and draining.
+    let m = s.checkpoint();
+    s.advance(2200.ms());
+    s.observe(creep).alive.assert_true();
+
+    // RED: Live Dota 7029 drains creep HP silently (damage_taken == 0, HP loss); dotaoss pushes regular Pure spell damage (30).
+    s.observe_damage_since(m, creep).assert_eq(0);
+}
+
+/// R1 Infest creep drain cadence (`creep_max_hp_drain_pct_per_second = 1.5` of the 950 max HP):
+/// live Dota 7029 starts draining on the frame the host is taken, 2 HP every 0.1s (938 / 928 / 905
+/// at 0.5s / 1.0s / 2.2s: ~20 HP/s, as if each 1.425 HP tick were rounded up on integer health).
+/// `dotaoss` deals one 14.25 Pure tick per second starting a second late: 950 / 935 / 922.
+#[test]
+#[ignore = "pv3 RED: Infest creep drain ticks 1.5% once per second after a 1s delay in dotaoss (2 HP every 0.1s from the first frame in Dota 7029)"]
+fn lifestealer_infest_creep_drain_timeline() {
+    let (mut s, [ls, _foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::dire(Hero::LINA).east(1200).level(1),
+    ]);
+    let creep = s.spawn_demo_melee_creep(ls, Team::Dire, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    // Control (passes in both engines): the host takes Infest's +400 HP.
+    s.observe(creep).max_hp.assert_eq(950);
+    s.advance(500.ms());
+    s.observe(creep).hp.assert_eq(938);
+    s.advance(500.ms());
+    s.observe(creep).hp.assert_eq(928);
+    s.advance(1200.ms());
+    s.observe(creep).hp.assert_eq(905);
+}
+
+#[test]
+fn lifestealer_shard_infest_open_wounds_and_consumed_creep_dot() {
+    let (mut s, [ls, ally, foe]) = arena_passive([
+        Seat::rad(Hero::LIFE_STEALER)
+            .level(18)
+            .skills(&[(Ab::INFEST, 3), (Ab::OPEN_WOUNDS, 4)])
+            .shard(),
+        Seat::rad(Hero::SVEN).east(80).level(1),
+        Seat::dire(Hero::LINA).east(220).level(1),
+    ]);
+    s.hero(foe)
+        .item("item_vitality_booster")
+        .item("item_vitality_booster")
+        .item("item_vitality_booster");
+
+    // 1. Shard exit from allied hero: applies 3s Open Wounds, NO Infest DoT.
+    s.hero(ls)
+        .cast_on(Ab::INFEST, ally)
+        .until_effect(ls, Ef::INFEST);
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_true();
+    s.observe(foe).has_effect(Ef::INFEST_DOT).assert_false();
+    s.wait_effect_end(foe, Ef::OPEN_WOUNDS);
+
+    // 2. Shard exit from consumed neutral Wildkin (350 + 1200 = 1550 HP):
+    // Applies Open Wounds AND undispellable 3s Infest DoT dealing 30% of 1550 = 465 magical
+    // (465 * 0.715 = 332.5 post-MR DoT across 3 ticks).
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    s.hero(ally).at(arena_east(-200));
+    s.hero(foe).set_pools(100, 100);
+    let wildkin = s.spawn_demo_neutral_at(ls, NeutralKind::Wildkin, arena_east(80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, wildkin)
+        .until_effect(ls, Ef::INFEST);
+    let m_burst = s.checkpoint();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(150.ms());
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_true();
+    s.observe(foe).has_effect(Ef::INFEST_DOT).assert_true();
+    s.observe_damage_since(m_burst, foe)
+        .assert_in(Interval::data(
+            "Shard Wildkin Consume initial burst",
+            282..=292,
+        ));
+
+    // Lotus Orb basic dispel clears Open Wounds, does NOT dispel Infest DoT.
+    s.activate_lotus(foe);
+    s.observe(foe).has_effect(Ef::OPEN_WOUNDS).assert_false();
+    s.observe(foe).has_effect(Ef::INFEST_DOT).assert_true();
+
+    let m_dot = s.checkpoint();
+    s.wait_effect_end(foe, Ef::INFEST_DOT);
+    s.observe_damage_since(m_dot, foe).assert_in(Interval::data(
+        "Shard Wildkin 30% of 1550 HP = 465 magical DoT on L1 Lina (~333)",
+        322..=344,
+    ));
+}
+
+#[test]
+fn lifestealer_scepter_infest_enemy_hero_range_attacks_auto_exit_and_linkens() {
+    let (mut s, [ls, ally, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::rad(Hero::SVEN).east(450).level(1),
+        Seat::dire(Hero::AXE).east(350).level(18),
+    ]);
+    s.hero(ally).item("item_vitality_booster");
+    s.hero(foe).item("item_vitality_booster");
+
+    // Linken's Sphere blocks Scepter Infest.
+    s.hero(foe).item("item_sphere");
+    s.hero(ls).cast_on(Ab::INFEST, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(ls).has_effect(Ef::INFEST).assert_false();
+
+    // Scepter cast range 400u (350u succeeds), CD 20s, duration 4s, attacks enemy from inside
+    // without disarming host, auto-exits with burst.
+    s.hero(ls).refresh_hero(true, true);
+    let m_enemy = s.checkpoint();
+    s.hero(ls)
+        .cast_on(Ab::INFEST, foe)
+        .until_effect(ls, Ef::INFEST);
+    let m_host_atk = s.checkpoint();
+    s.hero(foe).attack(ally).until_hit_on(ally);
+    s.hero(foe).stop();
+    s.observe_damage_since(m_host_atk, ally)
+        .assert_in(Interval::data(
+            "Scepter Infest host is not disarmed",
+            50..=140,
+        ));
+
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(150.ms());
+    s.observe(ls).has_effect(Ef::INFEST).assert_false();
+    s.observe_damage_since(m_enemy, foe)
+        .assert_in(Interval::data(
+            "Scepter Infest 4s attacks + exit burst",
+            450..=950,
+        ));
+}
+
+#[test]
+fn lifestealer_scepter_infest_blocked_by_debuff_immunity() {
+    let (mut s, [ls, foe_ctrl, foe_bkb]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::dire(Hero::AXE).east(180).level(18),
+        Seat::dire(Hero::LINA).east(320).level(18),
+    ]);
+
+    // Control: Scepter Infest enters non-BKB enemy hero cleanly in both engines.
+    s.hero(ls)
+        .cast_on(Ab::INFEST, foe_ctrl)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(ls).has_effect(Ef::INFEST).assert_true();
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+
+    // Debuff Immunity (BKB) blocks Scepter Infest cast on enemy hero in both engines.
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    s.hero(foe_bkb)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe_bkb, Sf::DEBUFF_IMMUNE);
+    s.hero(ls).try_cast_on(Ab::INFEST, foe_bkb).allow_rejected();
+    s.advance(500.ms());
+    s.observe(ls).has_effect(Ef::INFEST).assert_false();
+}
+
+#[test]
+fn lifestealer_infest_warlock_golem_hero_eligibility_and_host_death_pop() {
+    let (mut s, [ls, warlock, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
+        Seat::rad(Hero::WARLOCK)
+            .east(-250)
+            .level(6)
+            .skills(&[(Ab::CHAOTIC_OFFERING, 1)]),
+        Seat::dire(Hero::LINA).east(300).level(1),
+    ]);
+
+    // Allied Warlock Golem (creep-hero, 1500 HP, 320 MS): gets hero bonus (+400 HP -> 1900, +15% MS -> 368),
+    // does NOT die when Lifestealer Consumes.
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(100))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, golem)
+        .until_effect(ls, Ef::INFEST);
+    s.observe(golem).max_hp.assert_eq(1900);
+    s.observe(golem).move_speed.assert_eq(fixed!(368));
+    s.hero(ls).cast(Ab::CONSUME);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.observe(golem).alive.assert_true();
+    s.observe(golem).max_hp.assert_eq(1500);
+
+    // Host death automatically pops Lifestealer out with Consume burst.
+    s.hero(ls).refresh_hero(true, true).at(arena_east(0));
+    let creep = s.spawn_demo_melee_creep(ls, Team::Radiant, arena_east(-80));
+    s.advance(100.ms());
+    s.hero(ls)
+        .cast_on(Ab::INFEST, creep)
+        .until_effect(ls, Ef::INFEST);
+    let m_pop = s.checkpoint();
+    s.hero(foe).damage_on(creep, 1000, Dk::Pure);
+    s.wait_effect_end(ls, Ef::INFEST);
+    s.advance(100.ms());
+    s.observe(ls).alive.assert_true();
+    s.observe_damage_since(m_pop, foe).assert_in(Interval::data(
+        "Host death pop deals R1 Consume burst",
+        104..=111,
+    ));
+}
+
+/// Scepter Infest on an enemy hero attacks it from inside starting on the frame Lifestealer
+/// enters: live Dota 7029 lands the first inside attack at once, then about every
+/// `attack_rate_enemy = 1.0s` (4 attacks before the 4s auto-exit). Its per-hit damage on this Axe
+/// varies 49..65 across live runs, and Dota does not report it as attack damage, so the read is
+/// "the host has taken damage", not a value. `dotaoss` waits a full interval first (no damage one
+/// frame in, 3 attacks in all). Control: Lifestealer is inside the host in both engines.
+#[test]
+#[ignore = "pv3 RED: Scepter Infest's first inside attack waits attack_rate_enemy (1s) in dotaoss (lands on entry in Dota 7029)"]
+fn lifestealer_scepter_infest_enemy_first_inside_attack_lands_on_entry() {
+    let (mut s, [ls, foe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),
+        Seat::dire(Hero::AXE).east(350).level(18),
+    ]);
+    s.hero(foe).item("item_vitality_booster");
+    let mark = s.checkpoint();
+    s.hero(ls)
+        .cast_on(Ab::INFEST, foe)
+        .until_effect(ls, Ef::INFEST);
+    s.advance(33.ms());
+    s.observe(ls).has_effect(Ef::INFEST).assert_true();
+    s.observe_damage_since(mark, foe).assert_gt(0);
+}

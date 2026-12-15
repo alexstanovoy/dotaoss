@@ -1,6 +1,8 @@
-//! Quantization of black-box measurements shared by the E2E suites.
+//! Quantization and shared setup/assertion helpers for black-box E2E scenario suites.
 
 #![forbid(unsafe_code)]
+
+pub mod helpers;
 
 use std::time::Duration;
 

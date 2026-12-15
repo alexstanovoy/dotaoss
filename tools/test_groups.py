@@ -2,7 +2,7 @@
 """The test groups of this repository (tools/test_groups.toml): which tests a change runs, and the proof that none is left out.
 
     tools/test_groups.py check [--base REV | --all] [--no-build]
-                                                      every test in exactly one group, every file routed, at most 30 groups
+                                                      every test in exactly one group, every file routed, at most 36 groups
     tools/test_groups.py list                         every group with its description and whether it is heavy
     tools/test_groups.py plan [--base REV | --all]    the groups and crates the change since the merge-base with REV affects
     tools/test_groups.py run [--record FILE] [--cpus N] [--profile PROFILE] [--affected [--base REV]] [--fast-only] [GROUP...]
@@ -65,7 +65,7 @@ PROFILE = "test-release"
 # A unittest suite is a build of its own: its directory stands where a crate's name does.
 UNITTEST = "unittest"
 # At most this many groups: few enough to know each by name, enough to follow the code's crates and subsystems.
-MAX_GROUPS = 30
+MAX_GROUPS = 36
 # These write reference data by hand; they are not regression contracts and never run in a gate.
 MANUAL_RECORDERS = {
     ("dotaoss_world", "lib"): frozenset({
@@ -171,6 +171,7 @@ class Listed:
     sources: set[str] = field(default_factory=set)  # the crate's files its test binaries are built from (rustc's dep-info)
     unread_doc: bool = False  # read from the source: the doc tests it may hold are not among `tests`
     pending: dict[str, frozenset[str]] = field(default_factory=dict)  # per target: the tests its source ignores as pending parity contracts
+    module_paths: dict[tuple[str, tuple[str, ...]], Path] = field(default_factory=dict)  # (target, module segments) -> resolved file (follows #[path])
 
 
 def git(*args: str) -> str:
@@ -555,7 +556,10 @@ def list_build(crates: dict[str, Crate], build: Build, include_doc: bool = True)
         listed.executables[name] = Path(message["executable"])
         built_from = dep_info(Path(message["executable"]).with_suffix(".d"), crate)
         listed.sources |= built_from
-        listed.pending[name] = pending_contracts(str(Path(target["src_path"]).relative_to(ROOT)), built_from)
+        root_rel = str(Path(target["src_path"]).relative_to(ROOT))
+        listed.pending[name] = pending_contracts(root_rel, built_from)
+        for mod_path, rel_file in target_module_paths(root_rel, built_from).items():
+            listed.module_paths[(name, mod_path)] = ROOT / rel_file
     if include_doc and has_doc:
         doc = subprocess.run(cargo_test(crates, build) + ["--doc", "--", "--list", "--format", "terse"], cwd=ROOT, env=env, capture_output=True, text=True)
         if doc.returncode != 0:
@@ -1110,6 +1114,7 @@ class SourceTarget:
     files: list[tuple[str, tuple]]
     unexpanded: list[str]
     ignored: list[tuple[str, str]] = field(default_factory=list)  # the tests with #[ignore] (libtest name, reason)
+    module_paths: dict[tuple[str, ...], str] = field(default_factory=dict)  # module segments -> relative file path (follows #[path])
 
 
 def source_target(root: str, read, available: set[str], parsed: dict[str, SourceItems]) -> SourceTarget:
@@ -1134,7 +1139,12 @@ def source_target(root: str, read, available: set[str], parsed: dict[str, Source
     for file, _, _ in files:
         for name, bodies in parsed[file].macros.items():
             macros.setdefault(name, []).extend(bodies)
-    found = SourceTarget([], [(file, cfgs) for file, cfgs, _ in files], [])
+    found = SourceTarget(
+        [],
+        [(file, cfgs) for file, cfgs, _ in files],
+        [],
+        module_paths={path: file for file, _, path in files if path},
+    )
     for file, cfgs, path in files:
         work = [(parsed[file], path, cfgs, 0)]  # what a file or an expansion holds, its module path, its cfgs, its depth
         while work:
@@ -1202,6 +1212,8 @@ def list_source(crates: dict[str, Crate], builds: list[Build], read, available: 
                     tests.append(test)
             listed.roots[name] = root
             listed.sources |= {file for file, cfgs in source.files if cfg_holds(cfgs, fact) is not False}
+            for mod_path, rel_file in source.module_paths.items():
+                listed.module_paths[(name, mod_path)] = ROOT / rel_file
         listings[build] = listed
     return listings, unknown, sorted({u for s in sources.values() for u in s.unexpanded})
 
@@ -1210,6 +1222,16 @@ def read_source(path: str) -> str:
     """A file of the tree as the source listing reads it (a file git knows but the tree lacks holds nothing)."""
     file = ROOT / path
     return file.read_text(errors="replace") if file.is_file() else ""
+
+
+PATH_ATTR = re.compile(r"#\s*\[\s*path\s*=")
+
+
+def target_module_paths(root: str, files: set[str], read=read_source) -> dict[tuple[str, ...], str]:
+    """Module path -> relative file path for a target whenever any of its files declares `#[path = ...]`."""
+    if not any(PATH_ATTR.search(read(file)) for file in files):
+        return {}
+    return source_target(root, read, files, {}).module_paths
 
 
 def pending_contracts(root: str, files: set[str], read=read_source) -> frozenset[str]:
@@ -1242,14 +1264,19 @@ def selects(selector: Selector, target: str, name: str) -> bool:
 
 
 def test_file(listed: Listed, target: str, name: str) -> Path:
-    """The file a test is written in: its module path walked down from the target's root, as rustc finds module files."""
+    """The file a test is written in: its module path walked down from the target's root, following `#[path]` when known."""
     if target == "doc":
         return ROOT / name.split(" - ", 1)[0]
     if target == UNITTEST:
         return listed.roots[target] / (name.split(".", 1)[0] + ".py")
+    segments = tuple(name.split("::")[:-1])
+    for length in range(len(segments), 0, -1):
+        resolved = listed.module_paths.get((target, segments[:length]))
+        if resolved is not None:
+            return resolved
     file = listed.roots[target]
     directory = file.parent
-    for segment in name.split("::")[:-1]:
+    for segment in segments:
         found = next((c for c in (directory / f"{segment}.rs", directory / segment / "mod.rs") if c.is_file()), None)
         if found is None:
             break

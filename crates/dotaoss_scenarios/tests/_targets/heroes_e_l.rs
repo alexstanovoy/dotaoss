@@ -1,0 +1,58 @@
+//! Hero scenario shard E–L (`e`..=`l`).
+
+#[path = "../heroes/earth_spirit.rs"]
+mod earth_spirit;
+#[path = "../heroes/earthshaker.rs"]
+mod earthshaker;
+#[path = "../heroes/elder_titan.rs"]
+mod elder_titan;
+#[path = "../heroes/ember_spirit/mod.rs"]
+mod ember_spirit;
+#[path = "../heroes/enchantress/mod.rs"]
+mod enchantress;
+#[path = "../heroes/enigma.rs"]
+mod enigma;
+#[path = "../heroes/faceless_void/mod.rs"]
+mod faceless_void;
+#[path = "../heroes/furion.rs"]
+mod furion;
+#[path = "../heroes/grimstroke.rs"]
+mod grimstroke;
+#[path = "../heroes/gyrocopter.rs"]
+mod gyrocopter;
+#[path = "../heroes/hoodwink.rs"]
+mod hoodwink;
+#[path = "../heroes/huskar.rs"]
+mod huskar;
+#[path = "../heroes/invoker/mod.rs"]
+mod invoker;
+#[path = "../heroes/jakiro.rs"]
+mod jakiro;
+#[path = "../heroes/juggernaut.rs"]
+mod juggernaut;
+#[path = "../heroes/keeper_of_the_light/mod.rs"]
+mod keeper_of_the_light;
+#[path = "../heroes/kez.rs"]
+mod kez;
+#[path = "../heroes/kunkka.rs"]
+mod kunkka;
+#[path = "../heroes/largo.rs"]
+mod largo;
+#[path = "../heroes/legion_commander.rs"]
+mod legion_commander;
+#[path = "../heroes/leshrac.rs"]
+mod leshrac;
+#[path = "../heroes/lich.rs"]
+mod lich;
+#[path = "../heroes/life_stealer.rs"]
+mod life_stealer;
+#[path = "../heroes/lina.rs"]
+mod lina;
+#[path = "../heroes/lion.rs"]
+mod lion;
+#[path = "../heroes/lone_druid.rs"]
+mod lone_druid;
+#[path = "../heroes/luna.rs"]
+mod luna;
+#[path = "../heroes/lycan.rs"]
+mod lycan;

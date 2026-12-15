@@ -1,0 +1,62 @@
+//! Hero scenario shard A–D (`a`..=`d`).
+
+#[path = "../heroes/abaddon.rs"]
+mod abaddon;
+#[path = "../heroes/abyssal_underlord.rs"]
+mod abyssal_underlord;
+#[path = "../heroes/alchemist.rs"]
+mod alchemist;
+#[path = "../heroes/ancient_apparition.rs"]
+mod ancient_apparition;
+#[path = "../heroes/antimage.rs"]
+mod antimage;
+#[path = "../heroes/arc_warden.rs"]
+mod arc_warden;
+#[path = "../heroes/axe.rs"]
+mod axe;
+#[path = "../heroes/bane.rs"]
+mod bane;
+#[path = "../heroes/batrider/mod.rs"]
+mod batrider;
+#[path = "../heroes/beastmaster.rs"]
+mod beastmaster;
+#[path = "../heroes/bex.rs"]
+mod bex;
+#[path = "../heroes/bloodseeker/mod.rs"]
+mod bloodseeker;
+#[path = "../heroes/bounty_hunter.rs"]
+mod bounty_hunter;
+#[path = "../heroes/brewmaster.rs"]
+mod brewmaster;
+#[path = "../heroes/bristleback.rs"]
+mod bristleback;
+#[path = "../heroes/broodmother/mod.rs"]
+mod broodmother;
+#[path = "../heroes/centaur.rs"]
+mod centaur;
+#[path = "../heroes/chaos_knight/mod.rs"]
+mod chaos_knight;
+#[path = "../heroes/chen.rs"]
+mod chen;
+#[path = "../heroes/clinkz.rs"]
+mod clinkz;
+#[path = "../heroes/crystal_maiden.rs"]
+mod crystal_maiden;
+#[path = "../heroes/dark_seer.rs"]
+mod dark_seer;
+#[path = "../heroes/dark_willow.rs"]
+mod dark_willow;
+#[path = "../heroes/dawnbreaker.rs"]
+mod dawnbreaker;
+#[path = "../heroes/dazzle.rs"]
+mod dazzle;
+#[path = "../heroes/death_prophet.rs"]
+mod death_prophet;
+#[path = "../heroes/disruptor.rs"]
+mod disruptor;
+#[path = "../heroes/doom_bringer.rs"]
+mod doom_bringer;
+#[path = "../heroes/dragon_knight.rs"]
+mod dragon_knight;
+#[path = "../heroes/drow_ranger/mod.rs"]
+mod drow_ranger;

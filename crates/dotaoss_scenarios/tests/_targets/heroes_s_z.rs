@@ -1,0 +1,80 @@
+//! Hero scenario shard S–Z (`s`..=`z`).
+
+#[path = "../heroes/sand_king.rs"]
+mod sand_king;
+#[path = "../heroes/shadow_demon.rs"]
+mod shadow_demon;
+#[path = "../heroes/shadow_fiend.rs"]
+mod shadow_fiend;
+#[path = "../heroes/shadow_shaman.rs"]
+mod shadow_shaman;
+#[path = "../heroes/shredder.rs"]
+mod shredder;
+#[path = "../heroes/silencer.rs"]
+mod silencer;
+#[path = "../heroes/skywrath_mage.rs"]
+mod skywrath_mage;
+#[path = "../heroes/slardar.rs"]
+mod slardar;
+#[path = "../heroes/slark/mod.rs"]
+mod slark;
+#[path = "../heroes/snapfire.rs"]
+mod snapfire;
+#[path = "../heroes/sniper.rs"]
+mod sniper;
+#[path = "../heroes/spectre.rs"]
+mod spectre;
+#[path = "../heroes/spirit_breaker.rs"]
+mod spirit_breaker;
+#[path = "../heroes/storm_spirit.rs"]
+mod storm_spirit;
+#[path = "../heroes/sven.rs"]
+mod sven;
+#[path = "../heroes/techies.rs"]
+mod techies;
+#[path = "../heroes/templar_assassin.rs"]
+mod templar_assassin;
+#[path = "../heroes/terrorblade.rs"]
+mod terrorblade;
+#[path = "../heroes/tidehunter.rs"]
+mod tidehunter;
+#[path = "../heroes/tinker/mod.rs"]
+mod tinker;
+#[path = "../heroes/tiny.rs"]
+mod tiny;
+#[path = "../heroes/treant.rs"]
+mod treant;
+#[path = "../heroes/troll_warlord.rs"]
+mod troll_warlord;
+#[path = "../heroes/tusk/mod.rs"]
+mod tusk;
+#[path = "../heroes/undying.rs"]
+mod undying;
+#[path = "../heroes/ursa.rs"]
+mod ursa;
+#[path = "../heroes/vengefulspirit.rs"]
+mod vengefulspirit;
+#[path = "../heroes/venomancer.rs"]
+mod venomancer;
+#[path = "../heroes/viper.rs"]
+mod viper;
+#[path = "../heroes/visage/mod.rs"]
+mod visage;
+#[path = "../heroes/void_spirit.rs"]
+mod void_spirit;
+#[path = "../heroes/warlock/mod.rs"]
+mod warlock;
+#[path = "../heroes/weaver.rs"]
+mod weaver;
+#[path = "../heroes/windrunner.rs"]
+mod windrunner;
+#[path = "../heroes/winter_wyvern.rs"]
+mod winter_wyvern;
+#[path = "../heroes/wisp.rs"]
+mod wisp;
+#[path = "../heroes/witch_doctor.rs"]
+mod witch_doctor;
+#[path = "../heroes/wraith_king.rs"]
+mod wraith_king;
+#[path = "../heroes/zeus/mod.rs"]
+mod zeus;

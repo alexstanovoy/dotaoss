@@ -31,7 +31,7 @@ NORMAL = {
     "dem_convert": {"core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
     "testkit": {"world", "core", "proto", "client", "replay", "server", "wire"},
-    "scenarios": set(),
+    "scenarios": {"core", "proto", "testkit"},
     "dev_features": set(),
 }
 OPTIONAL_NORMAL = {
@@ -48,7 +48,7 @@ DEV = {
     "gym": {"client", "lua"},
     "lua": {"client", "server", "testkit", "world"},
     "radovid": {"bot", "replay"},
-    "scenarios": {"bot", "client", "core", "proto", "replay", "testkit"},
+    "scenarios": {"bot", "client", "replay"},
     "server": {"bot", "client", "replay", "wire"},
     "world": {"bot", "client"},
 }

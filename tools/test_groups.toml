@@ -12,7 +12,7 @@
 #   - a file of a routed crate (dotaoss_server) must be named by a group or a route: `check` fails on one that is not;
 #   - a file outside the crates must be named too: "*" runs every group, an empty list none (documents in a crate too).
 # Group names in a route may end in "*" (every group of that prefix). `check` fails on a pattern that names no file, a
-# filter that selects no test, a test in no group or in two, a group with no test, more than 30 groups, a test target with
+# filter that selects no test, a test in no group or in two, a group with no test, more than 36 groups, a test target with
 # a harness of its own and a bench no group's command runs.
 
 [crate.dotaoss_proto]
@@ -228,7 +228,7 @@ groups = ["game_*"]
 
 [[route]]
 paths = ["crates/dotaoss_world/src/game/systems/tests/mod.rs", "crates/dotaoss_world/src/game/systems/tests/support.rs"]
-groups = ["game_combat", "game_abilities", "game_heroes", "game_match"]
+groups = ["game_combat", "game_abilities", "game_heroes_*", "game_match"]
 
 [[route]]
 paths = ["crates/dotaoss_world/src/game/components/tests/mod.rs", "crates/dotaoss_world/src/game/components/tests/fixtures.rs"]
@@ -260,7 +260,7 @@ paths = [
     "crates/dotaoss_world/src/game/systems/cast_resolve.rs",
     "crates/dotaoss_world/src/game/systems/cast_settle.rs",
 ]
-groups = ["game_abilities", "game_heroes", "game_items", "game_neutrals"]
+groups = ["game_abilities", "game_heroes_*", "game_items", "game_neutrals"]
 
 [[route]]
 paths = [
@@ -268,7 +268,7 @@ paths = [
     "crates/dotaoss_world/src/game/components/projectile.rs",
     "crates/dotaoss_world/src/game/systems/hitting.rs",
 ]
-groups = ["game_combat", "game_abilities", "game_heroes", "game_neutrals"]
+groups = ["game_combat", "game_abilities", "game_heroes_*", "game_neutrals"]
 
 [[route]]
 paths = [
@@ -295,7 +295,7 @@ paths = [
     "crates/dotaoss_world/src/game/components/casting.rs",
     "crates/dotaoss_world/src/game/config/ability.rs",
 ]
-groups = ["game_abilities", "game_heroes", "game_neutrals"]
+groups = ["game_abilities", "game_heroes_*", "game_neutrals"]
 
 [[route]]
 paths = [
@@ -344,6 +344,16 @@ paths = [
     "crates/dotaoss_world/src/game/components/tests/validation.rs",
     "crates/dotaoss_world/src/game/components/tests/protocol.rs",
     "crates/dotaoss_world/src/session.rs",
+    "crates/dotaoss_world/src/game/tests/hero_foundation.rs",
+    "crates/dotaoss_world/src/game/tests/ability_draft.rs",
+    "crates/dotaoss_world/src/game/tests/kit_gates.rs",
+    "crates/dotaoss_world/src/game/tests/agha_grants.rs",
+    "crates/dotaoss_world/src/game/tests/agha_grants/**",
+    "crates/dotaoss_world/src/game/tests/hero_spells_foundation.rs",
+    "crates/dotaoss_world/src/game/tests/hero_ability_draft_internals.rs",
+    "crates/dotaoss_world/src/game/tests/hero_caps_and_kit_gates.rs",
+    "crates/dotaoss_world/src/game/tests/hero_state_hash_and_rng.rs",
+    "crates/dotaoss_world/src/game/tests/wave_f2a.rs",
     "crates/dotaoss_world/tests/steady_state_alloc.rs",
     "crates/dotaoss_world/tests/laning_alloc_budget.rs",
 ]
@@ -378,6 +388,16 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::components::tests::protocol::",
     "game::components::modifiers::size_tests::",
     "session::tests::",
+] }, { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = [
+    "game::tests::ability_draft::",
+    "game::tests::kit_gates::",
+    "game::tests::hero_foundation::",
+    "game::tests::agha_grants::",
+    "game::tests::hero_spells_foundation::",
+    "game::tests::hero_ability_draft_internals::",
+    "game::tests::hero_caps_and_kit_gates::",
+    "game::tests::hero_state_hash_and_rng::",
+    "game::tests::wave_f2a::",
 ] }, { crate = "dotaoss_world", target = "test:steady_state_alloc" }, { crate = "dotaoss_world", target = "test:laning_alloc_budget" }, { crate = "dotaoss_derive" }]
 
 [[group]]
@@ -427,8 +447,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/candidate_legality.rs",
     "crates/dotaoss_world/src/game/tests/candidate_table.rs",
     "crates/dotaoss_world/src/game/components/tests/movement.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/movement_orders.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/order_legality.rs",
+    "crates/dotaoss_scenarios/tests/movement/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::path::",
@@ -446,10 +465,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::order_legality::",
     "game::tests::candidate_legality::",
     "game::components::tests::movement::",
-] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
-    "movement_orders::",
-    "order_legality::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:movement" }]
 
 [[group]]
 name = "game_combat"
@@ -461,10 +477,10 @@ paths = [
     "crates/dotaoss_world/src/game/tests/target_retention.rs",
     "crates/dotaoss_world/src/game/tests/illusions.rs",
     "crates/dotaoss_world/src/game/systems/tests/actions.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/attacks.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/attack_procs.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/illusions_aggro.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/on_attack.rs",
+    "crates/dotaoss_scenarios/tests/combat/attacks.rs",
+    "crates/dotaoss_scenarios/tests/combat/attack_procs.rs",
+    "crates/dotaoss_scenarios/tests/combat/illusions_and_aggro.rs",
+    "crates/dotaoss_scenarios/tests/combat/on_attack.rs",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::systems::hitting::tests::",
@@ -472,10 +488,10 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::target_retention::",
     "game::tests::illusions::",
     "game::systems::tests::actions::",
-] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [
     "attacks::",
     "attack_procs::",
-    "illusions_aggro::",
+    "illusions_and_aggro::",
     "on_attack::",
 ] }]
 
@@ -495,8 +511,8 @@ paths = [
     "crates/dotaoss_world/src/game/tests/fixtures/creep_bounties_025607d6.txt",
     "crates/dotaoss_world/src/game/systems/tests/applied.rs",
     "crates/dotaoss_world/src/game/systems/tests/spawn_modifier.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/casting.rs",
-    "crates/dotaoss_scenarios/tests/combat_movement/modifiers_stats.rs",
+    "crates/dotaoss_scenarios/tests/combat/casting.rs",
+    "crates/dotaoss_scenarios/tests/combat/modifiers_and_stats.rs",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::banish_motion::",
@@ -504,258 +520,284 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::modifier_funnel::",
     "game::systems::tests::applied::",
     "game::systems::tests::spawn_modifier::",
-] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [
     "casting::",
-    "modifiers_stats::",
+    "modifiers_and_stats::",
 ] }]
 
-[[group]]
-name = "game_heroes"
-about = "the heroes' own abilities: Shadow Fiend (razes, souls, feast, requiem) and Pudge (hook, rot, dismember, talents)"
+[[route]]
+# Shared hero infrastructure routes to all four hero shards.
 paths = [
-    "crates/dotaoss_world/src/game/systems/fiend.rs",
-    "crates/dotaoss_world/src/game/systems/feast.rs",
-    "crates/dotaoss_world/src/game/systems/pudge.rs",
-    "crates/dotaoss_world/src/game/systems/hook.rs",
-    "crates/dotaoss_world/src/game/systems/sven.rs",
-    "crates/dotaoss_world/src/game/systems/lion.rs",
-    "crates/dotaoss_world/src/game/systems/queen_of_pain.rs",
-    "crates/dotaoss_world/src/game/systems/axe.rs",
-    "crates/dotaoss_world/src/game/systems/earthshaker.rs",
-    "crates/dotaoss_world/src/game/systems/witch_doctor.rs",
-    "crates/dotaoss_world/src/game/systems/necrophos.rs",
-    "crates/dotaoss_world/src/game/systems/sniper.rs",
-    "crates/dotaoss_world/src/game/systems/tidehunter.rs",
-    "crates/dotaoss_world/src/game/systems/viper.rs",
-    "crates/dotaoss_world/src/game/systems/death_prophet.rs",
-    "crates/dotaoss_world/src/game/systems/riki.rs",
-    "crates/dotaoss_world/src/game/systems/slark.rs",
-    "crates/dotaoss_world/src/game/systems/gyrocopter.rs",
-    "crates/dotaoss_world/src/game/systems/razor.rs",
-    "crates/dotaoss_world/src/game/systems/crystal_maiden.rs",
-    "crates/dotaoss_world/src/game/systems/skywrath_mage.rs",
-    "crates/dotaoss_world/src/game/systems/luna.rs",
-    "crates/dotaoss_world/src/game/systems/wraith_king.rs",
-    "crates/dotaoss_world/src/game/systems/juggernaut.rs",
-    "crates/dotaoss_world/src/game/systems/zeus.rs",
-    "crates/dotaoss_world/src/game/systems/lich.rs",
-    "crates/dotaoss_world/src/game/systems/antimage.rs",
-    "crates/dotaoss_world/src/game/systems/phantom_assassin.rs",
-    "crates/dotaoss_world/src/game/systems/shadow_shaman.rs",
-    "crates/dotaoss_world/src/game/systems/mars.rs",
-    "crates/dotaoss_world/src/game/systems/venomancer.rs",
-    "crates/dotaoss_world/src/game/systems/bounty_hunter.rs",
-    "crates/dotaoss_world/src/game/systems/abaddon.rs",
-    "crates/dotaoss_world/src/game/systems/drow_ranger.rs",
-    "crates/dotaoss_world/src/game/systems/lina.rs",
-    "crates/dotaoss_world/src/game/systems/omniknight.rs",
-    "crates/dotaoss_world/src/game/systems/vengefulspirit.rs",
-    "crates/dotaoss_world/src/game/systems/jakiro.rs",
-    "crates/dotaoss_world/src/game/systems/tusk.rs",
-    "crates/dotaoss_world/src/game/systems/snapfire.rs",
-    "crates/dotaoss_world/src/game/systems/dawnbreaker.rs",
-    "crates/dotaoss_world/src/game/systems/primal_beast.rs",
-    "crates/dotaoss_world/src/game/systems/dark_seer.rs",
-    "crates/dotaoss_world/src/game/systems/huskar.rs",
-    "crates/dotaoss_world/src/game/systems/medusa.rs",
-    "crates/dotaoss_world/src/game/systems/centaur.rs",
-    "crates/dotaoss_world/src/game/systems/bloodseeker.rs",
-    "crates/dotaoss_world/src/game/systems/slardar.rs",
-    "crates/dotaoss_world/src/game/systems/leshrac.rs",
-    "crates/dotaoss_world/src/game/systems/bristleback.rs",
-    "crates/dotaoss_world/src/game/components/shadow_shaman.rs",
-    "crates/dotaoss_world/src/game/components/mars.rs",
-    "crates/dotaoss_world/src/game/systems/legion_commander.rs",
-    "crates/dotaoss_world/src/game/systems/ursa.rs",
-    "crates/dotaoss_world/src/game/systems/spirit_breaker.rs",
-    "crates/dotaoss_world/src/game/systems/dazzle.rs",
-    "crates/dotaoss_world/src/game/systems/dragon_knight.rs",
-    "crates/dotaoss_world/src/game/systems/undying.rs",
-    "crates/dotaoss_world/src/game/systems/night_stalker.rs",
-    "crates/dotaoss_world/src/game/systems/warlock.rs",
-    "crates/dotaoss_world/src/game/systems/chaos_knight.rs",
-    "crates/dotaoss_world/src/game/systems/ogre_magi.rs",
     "crates/dotaoss_world/src/game/components/wave5a.rs",
-    "crates/dotaoss_world/src/game/components/venomancer.rs",
-    "crates/dotaoss_world/src/game/components/bounty_hunter.rs",
-    "crates/dotaoss_world/src/game/components/abaddon.rs",
-    "crates/dotaoss_world/src/game/components/drow_ranger.rs",
-    "crates/dotaoss_world/src/game/components/lina.rs",
-    "crates/dotaoss_world/src/game/components/omniknight.rs",
-    "crates/dotaoss_world/src/game/components/jakiro.rs",
-    "crates/dotaoss_world/src/game/components/tusk.rs",
-    "crates/dotaoss_world/src/game/components/snapfire.rs",
-    "crates/dotaoss_world/src/game/components/dawnbreaker.rs",
-    "crates/dotaoss_world/src/game/components/primal_beast.rs",
-    "crates/dotaoss_world/src/game/components/dark_seer.rs",
-    "crates/dotaoss_world/src/game/components/huskar.rs",
-    "crates/dotaoss_world/src/game/components/medusa.rs",
-    "crates/dotaoss_world/src/game/components/centaur.rs",
-    "crates/dotaoss_world/src/game/components/bloodseeker.rs",
-    "crates/dotaoss_world/src/game/components/slardar.rs",
-    "crates/dotaoss_world/src/game/components/leshrac.rs",
-    "crates/dotaoss_world/src/game/components/bristleback.rs",
-    "crates/dotaoss_world/src/game/systems/muerta.rs",
-    "crates/dotaoss_world/src/game/systems/alchemist.rs",
-    "crates/dotaoss_world/src/game/systems/windrunner.rs",
-    "crates/dotaoss_world/src/game/systems/life_stealer.rs",
-    "crates/dotaoss_world/src/game/systems/magnataur.rs",
-    "crates/dotaoss_world/src/game/systems/nyx_assassin.rs",
-    "crates/dotaoss_world/src/game/systems/ancient_apparition.rs",
-    "crates/dotaoss_world/src/game/systems/disruptor.rs",
-    "crates/dotaoss_world/src/game/systems/tiny.rs",
-    "crates/dotaoss_world/src/game/systems/hoodwink.rs",
-    "crates/dotaoss_world/src/game/systems/kunkka.rs",
-    "crates/dotaoss_world/src/game/systems/sand_king.rs",
-    "crates/dotaoss_world/src/game/systems/pugna.rs",
-    "crates/dotaoss_world/src/game/systems/dark_willow.rs",
-    "crates/dotaoss_world/src/game/systems/storm_spirit.rs",
-    "crates/dotaoss_world/src/game/systems/doom_bringer.rs",
-    "crates/dotaoss_world/src/game/systems/mirana.rs",
-    "crates/dotaoss_world/src/game/systems/enigma.rs",
-    "crates/dotaoss_world/src/game/systems/shredder.rs",
-    "crates/dotaoss_world/src/game/systems/silencer.rs",
-    "crates/dotaoss_world/src/game/systems/obsidian_destroyer.rs",
-    "crates/dotaoss_world/src/game/systems/winter_wyvern.rs",
-    "crates/dotaoss_world/src/game/systems/weaver.rs",
-    "crates/dotaoss_world/src/game/systems/shadow_demon.rs",
-    "crates/dotaoss_world/src/game/systems/faceless_void.rs",
-    "crates/dotaoss_world/src/game/systems/furion.rs",
-    "crates/dotaoss_world/src/game/systems/clinkz.rs",
-    "crates/dotaoss_world/src/game/systems/rattletrap.rs",
-    "crates/dotaoss_world/src/game/systems/bane.rs",
-    "crates/dotaoss_world/src/game/systems/spectre.rs",
-    "crates/dotaoss_world/src/game/systems/templar_assassin.rs",
-    "crates/dotaoss_world/src/game/systems/puck.rs",
-    "crates/dotaoss_world/src/game/systems/batrider.rs",
-    "crates/dotaoss_world/src/game/systems/treant.rs",
-    "crates/dotaoss_world/src/game/systems/enchantress.rs",
-    "crates/dotaoss_world/src/game/systems/abyssal_underlord.rs",
-    "crates/dotaoss_world/src/game/systems/ember_spirit.rs",
     "crates/dotaoss_world/src/game/systems/ability_charges.rs",
-    "crates/dotaoss_world/src/game/systems/void_spirit.rs",
-    "crates/dotaoss_world/src/game/systems/phoenix.rs",
-    "crates/dotaoss_world/src/game/systems/pangolier.rs",
-    "crates/dotaoss_world/src/game/systems/marci.rs",
-    "crates/dotaoss_world/src/game/systems/grimstroke.rs",
-    "crates/dotaoss_world/src/game/systems/monkey_king.rs",
-    "crates/dotaoss_world/src/game/systems/troll_warlord.rs",
-    "crates/dotaoss_world/src/game/systems/phantom_lancer.rs",
-    "crates/dotaoss_world/src/game/systems/terrorblade.rs",
-    "crates/dotaoss_world/src/game/systems/naga_siren.rs",
-    "crates/dotaoss_world/src/game/systems/lycan.rs",
-    "crates/dotaoss_world/src/game/systems/beastmaster.rs",
-    "crates/dotaoss_world/src/game/systems/broodmother.rs",
-    "crates/dotaoss_world/src/game/systems/techies.rs",
-    "crates/dotaoss_world/src/game/systems/tinker.rs",
-    "crates/dotaoss_world/src/game/systems/keeper_of_the_light.rs",
-    "crates/dotaoss_world/src/game/systems/elder_titan.rs",
-    "crates/dotaoss_world/src/game/systems/ringmaster.rs",
-    "crates/dotaoss_world/src/game/systems/largo.rs",
-    "crates/dotaoss_world/src/game/systems/bex.rs",
-    "crates/dotaoss_world/src/game/systems/oracle.rs",
-    "crates/dotaoss_world/src/game/systems/wisp.rs",
-    "crates/dotaoss_world/src/game/systems/earth_spirit.rs",
-    "crates/dotaoss_world/src/game/systems/visage.rs",
-    "crates/dotaoss_world/src/game/systems/arc_warden.rs",
-    "crates/dotaoss_world/src/game/components/earth_spirit.rs",
-    "crates/dotaoss_world/src/game/components/visage.rs",
-    "crates/dotaoss_world/src/game/systems/invoker.rs",
-    "crates/dotaoss_world/src/game/systems/invoker_spells.rs",
-    "crates/dotaoss_world/src/game/systems/invoker_ticks.rs",
-    "crates/dotaoss_world/src/game/components/invoker.rs",
-    "crates/dotaoss_world/src/game/systems/kez.rs",
-    "crates/dotaoss_world/src/game/systems/kez_ticks.rs",
-    "crates/dotaoss_world/src/game/components/kez.rs",
-    "crates/dotaoss_world/src/game/systems/morphling.rs",
-    "crates/dotaoss_world/src/game/systems/morphling_ticks.rs",
-    "crates/dotaoss_world/src/game/components/morphling.rs",
-    "crates/dotaoss_world/src/game/systems/rubick.rs",
-    "crates/dotaoss_world/src/game/systems/rubick_steal.rs",
-    "crates/dotaoss_world/src/game/systems/rubick_curiosity.rs",
-    "crates/dotaoss_world/src/game/components/rubick.rs",
-    "crates/dotaoss_world/src/game/components/arc_warden.rs",
-    "crates/dotaoss_world/src/game/systems/lone_druid.rs",
-    "crates/dotaoss_world/src/game/components/lone_druid.rs",
-    "crates/dotaoss_world/src/game/systems/chen.rs",
-    "crates/dotaoss_world/src/game/components/chen.rs",
-    "crates/dotaoss_world/src/game/systems/brewmaster.rs",
-    "crates/dotaoss_world/src/game/systems/brewlings.rs",
-    "crates/dotaoss_world/src/game/components/brewmaster.rs",
-    "crates/dotaoss_world/src/game/systems/meepo.rs",
-    "crates/dotaoss_world/src/game/components/meepo.rs",
     "crates/dotaoss_world/src/game/systems/cast_helpers.rs",
     "crates/dotaoss_world/src/game/systems/spell_zone.rs",
     "crates/dotaoss_world/src/game/systems/tracking.rs",
     "crates/dotaoss_world/src/game/systems/ground_wave.rs",
-    "crates/dotaoss_world/src/game/components/feast.rs",
-    "crates/dotaoss_world/src/game/components/hook.rs",
-    "crates/dotaoss_world/src/game/components/requiem_line.rs",
     "crates/dotaoss_world/src/game/components/spell_zone.rs",
     "crates/dotaoss_world/src/game/components/tracking.rs",
     "crates/dotaoss_world/src/game/components/ground_wave.rs",
-    "crates/dotaoss_world/src/game/components/lion.rs",
-    "crates/dotaoss_world/src/game/components/earthshaker.rs",
-    "crates/dotaoss_world/src/game/components/witch_doctor.rs",
-    "crates/dotaoss_world/src/game/components/sniper.rs",
-    "crates/dotaoss_world/src/game/components/tidehunter.rs",
-    "crates/dotaoss_world/src/game/components/viper.rs",
-    "crates/dotaoss_world/src/game/components/death_prophet.rs",
-    "crates/dotaoss_world/src/game/components/riki.rs",
-    "crates/dotaoss_world/src/game/components/slark.rs",
-    "crates/dotaoss_world/src/game/components/gyrocopter.rs",
-    "crates/dotaoss_world/src/game/components/razor.rs",
+]
+groups = ["game_heroes_*"]
+
+[[group]]
+name = "game_heroes_a_d"
+about = "heroes A–D: Abaddon through Drow Ranger"
+paths = [
+    "crates/dotaoss_scenarios/tests/_targets/heroes_a_d.rs",
+    "crates/dotaoss_scenarios/tests/heroes/a**",
+    "crates/dotaoss_scenarios/tests/heroes/b**",
+    "crates/dotaoss_scenarios/tests/heroes/c**",
+    "crates/dotaoss_scenarios/tests/heroes/d**",
+    "crates/dotaoss_world/src/game/components/abaddon.rs",
+    "crates/dotaoss_world/src/game/components/arc_warden.rs",
+    "crates/dotaoss_world/src/game/components/bloodseeker.rs",
+    "crates/dotaoss_world/src/game/components/bounty_hunter.rs",
+    "crates/dotaoss_world/src/game/components/brewmaster.rs",
+    "crates/dotaoss_world/src/game/components/bristleback.rs",
+    "crates/dotaoss_world/src/game/components/centaur.rs",
+    "crates/dotaoss_world/src/game/components/chen.rs",
     "crates/dotaoss_world/src/game/components/crystal_maiden.rs",
-    "crates/dotaoss_world/src/game/tests/hero_foundation.rs",
-    "crates/dotaoss_world/src/game/tests/ability_draft.rs",
-    "crates/dotaoss_world/src/game/tests/kit_gates.rs",
-    "crates/dotaoss_world/src/game/tests/agha_grants.rs",
-    "crates/dotaoss_world/src/game/tests/agha_grants/**",
-    "crates/dotaoss_world/src/game/tests/hero_spells_foundation.rs",
-    "crates/dotaoss_world/src/game/tests/hero_ability_draft_internals.rs",
-    "crates/dotaoss_world/src/game/tests/hero_caps_and_kit_gates.rs",
-    "crates/dotaoss_world/src/game/tests/hero_state_hash_and_rng.rs",
-    "crates/dotaoss_world/src/game/tests/shredder.rs",
-    "crates/dotaoss_world/src/game/tests/tinker.rs",
+    "crates/dotaoss_world/src/game/components/dark_seer.rs",
+    "crates/dotaoss_world/src/game/components/dawnbreaker.rs",
+    "crates/dotaoss_world/src/game/components/death_prophet.rs",
+    "crates/dotaoss_world/src/game/components/drow_ranger.rs",
+    "crates/dotaoss_world/src/game/systems/abaddon.rs",
+    "crates/dotaoss_world/src/game/systems/abyssal_underlord.rs",
+    "crates/dotaoss_world/src/game/systems/alchemist.rs",
+    "crates/dotaoss_world/src/game/systems/ancient_apparition.rs",
+    "crates/dotaoss_world/src/game/systems/antimage.rs",
+    "crates/dotaoss_world/src/game/systems/arc_warden.rs",
+    "crates/dotaoss_world/src/game/systems/axe.rs",
+    "crates/dotaoss_world/src/game/systems/bane.rs",
+    "crates/dotaoss_world/src/game/systems/batrider.rs",
+    "crates/dotaoss_world/src/game/systems/beastmaster.rs",
+    "crates/dotaoss_world/src/game/systems/bex.rs",
+    "crates/dotaoss_world/src/game/systems/bloodseeker.rs",
+    "crates/dotaoss_world/src/game/systems/bounty_hunter.rs",
+    "crates/dotaoss_world/src/game/systems/brewlings.rs",
+    "crates/dotaoss_world/src/game/systems/brewmaster.rs",
+    "crates/dotaoss_world/src/game/systems/bristleback.rs",
+    "crates/dotaoss_world/src/game/systems/broodmother.rs",
+    "crates/dotaoss_world/src/game/systems/centaur.rs",
+    "crates/dotaoss_world/src/game/systems/chaos_knight.rs",
+    "crates/dotaoss_world/src/game/systems/chen.rs",
+    "crates/dotaoss_world/src/game/systems/clinkz.rs",
+    "crates/dotaoss_world/src/game/systems/crystal_maiden.rs",
+    "crates/dotaoss_world/src/game/systems/dark_seer.rs",
+    "crates/dotaoss_world/src/game/systems/dark_willow.rs",
+    "crates/dotaoss_world/src/game/systems/dawnbreaker.rs",
+    "crates/dotaoss_world/src/game/systems/dazzle.rs",
+    "crates/dotaoss_world/src/game/systems/death_prophet.rs",
+    "crates/dotaoss_world/src/game/systems/disruptor.rs",
+    "crates/dotaoss_world/src/game/systems/doom_bringer.rs",
+    "crates/dotaoss_world/src/game/systems/dragon_knight.rs",
+    "crates/dotaoss_world/src/game/systems/drow_ranger.rs",
+    "crates/dotaoss_world/src/game/tests/arc_warden.rs",
+]
+tests = [
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::arc_warden::"] },
+    { crate = "dotaoss_scenarios", target = "test:heroes_a_d" },
+]
+
+[[group]]
+name = "game_heroes_e_l"
+about = "heroes E–L: Earth Spirit through Lycan"
+paths = [
+    "crates/dotaoss_scenarios/tests/_targets/heroes_e_l.rs",
+    "crates/dotaoss_scenarios/tests/heroes/e**",
+    "crates/dotaoss_scenarios/tests/heroes/f**",
+    "crates/dotaoss_scenarios/tests/heroes/g**",
+    "crates/dotaoss_scenarios/tests/heroes/h**",
+    "crates/dotaoss_scenarios/tests/heroes/i**",
+    "crates/dotaoss_scenarios/tests/heroes/j**",
+    "crates/dotaoss_scenarios/tests/heroes/k**",
+    "crates/dotaoss_scenarios/tests/heroes/l**",
+    "crates/dotaoss_world/src/game/components/earth_spirit.rs",
+    "crates/dotaoss_world/src/game/components/earthshaker.rs",
+    "crates/dotaoss_world/src/game/components/gyrocopter.rs",
+    "crates/dotaoss_world/src/game/components/huskar.rs",
+    "crates/dotaoss_world/src/game/components/invoker.rs",
+    "crates/dotaoss_world/src/game/components/jakiro.rs",
+    "crates/dotaoss_world/src/game/components/kez.rs",
+    "crates/dotaoss_world/src/game/components/leshrac.rs",
+    "crates/dotaoss_world/src/game/components/lina.rs",
+    "crates/dotaoss_world/src/game/components/lion.rs",
+    "crates/dotaoss_world/src/game/components/lone_druid.rs",
+    "crates/dotaoss_world/src/game/systems/earth_spirit.rs",
+    "crates/dotaoss_world/src/game/systems/earthshaker.rs",
+    "crates/dotaoss_world/src/game/systems/elder_titan.rs",
+    "crates/dotaoss_world/src/game/systems/ember_spirit.rs",
+    "crates/dotaoss_world/src/game/systems/enchantress.rs",
+    "crates/dotaoss_world/src/game/systems/enigma.rs",
+    "crates/dotaoss_world/src/game/systems/faceless_void.rs",
+    "crates/dotaoss_world/src/game/systems/furion.rs",
+    "crates/dotaoss_world/src/game/systems/grimstroke.rs",
+    "crates/dotaoss_world/src/game/systems/gyrocopter.rs",
+    "crates/dotaoss_world/src/game/systems/hoodwink.rs",
+    "crates/dotaoss_world/src/game/systems/huskar.rs",
+    "crates/dotaoss_world/src/game/systems/invoker.rs",
+    "crates/dotaoss_world/src/game/systems/invoker_spells.rs",
+    "crates/dotaoss_world/src/game/systems/invoker_ticks.rs",
+    "crates/dotaoss_world/src/game/systems/jakiro.rs",
+    "crates/dotaoss_world/src/game/systems/juggernaut.rs",
+    "crates/dotaoss_world/src/game/systems/keeper_of_the_light.rs",
+    "crates/dotaoss_world/src/game/systems/kez.rs",
+    "crates/dotaoss_world/src/game/systems/kez_ticks.rs",
+    "crates/dotaoss_world/src/game/systems/kunkka.rs",
+    "crates/dotaoss_world/src/game/systems/largo.rs",
+    "crates/dotaoss_world/src/game/systems/legion_commander.rs",
+    "crates/dotaoss_world/src/game/systems/leshrac.rs",
+    "crates/dotaoss_world/src/game/systems/lich.rs",
+    "crates/dotaoss_world/src/game/systems/life_stealer.rs",
+    "crates/dotaoss_world/src/game/systems/lina.rs",
+    "crates/dotaoss_world/src/game/systems/lion.rs",
+    "crates/dotaoss_world/src/game/systems/lone_druid.rs",
+    "crates/dotaoss_world/src/game/systems/luna.rs",
+    "crates/dotaoss_world/src/game/systems/lycan.rs",
     "crates/dotaoss_world/src/game/tests/invoker.rs",
     "crates/dotaoss_world/src/game/tests/kez.rs",
+]
+tests = [
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::invoker::", "game::tests::kez::"] },
+    { crate = "dotaoss_scenarios", target = "test:heroes_e_l" },
+]
+
+[[group]]
+name = "game_heroes_m_r"
+about = "heroes M–R: Magnus through Rubick"
+paths = [
+    "crates/dotaoss_scenarios/tests/_targets/heroes_m_r.rs",
+    "crates/dotaoss_scenarios/tests/heroes/m**",
+    "crates/dotaoss_scenarios/tests/heroes/n**",
+    "crates/dotaoss_scenarios/tests/heroes/o**",
+    "crates/dotaoss_scenarios/tests/heroes/p**",
+    "crates/dotaoss_scenarios/tests/heroes/q**",
+    "crates/dotaoss_scenarios/tests/heroes/r**",
+    "crates/dotaoss_world/src/game/components/hook.rs",
+    "crates/dotaoss_world/src/game/components/mars.rs",
+    "crates/dotaoss_world/src/game/components/medusa.rs",
+    "crates/dotaoss_world/src/game/components/meepo.rs",
+    "crates/dotaoss_world/src/game/components/morphling.rs",
+    "crates/dotaoss_world/src/game/components/omniknight.rs",
+    "crates/dotaoss_world/src/game/components/primal_beast.rs",
+    "crates/dotaoss_world/src/game/components/razor.rs",
+    "crates/dotaoss_world/src/game/components/riki.rs",
+    "crates/dotaoss_world/src/game/components/rubick.rs",
+    "crates/dotaoss_world/src/game/systems/hook.rs",
+    "crates/dotaoss_world/src/game/systems/magnataur.rs",
+    "crates/dotaoss_world/src/game/systems/marci.rs",
+    "crates/dotaoss_world/src/game/systems/mars.rs",
+    "crates/dotaoss_world/src/game/systems/medusa.rs",
+    "crates/dotaoss_world/src/game/systems/meepo.rs",
+    "crates/dotaoss_world/src/game/systems/mirana.rs",
+    "crates/dotaoss_world/src/game/systems/monkey_king.rs",
+    "crates/dotaoss_world/src/game/systems/morphling.rs",
+    "crates/dotaoss_world/src/game/systems/morphling_ticks.rs",
+    "crates/dotaoss_world/src/game/systems/muerta.rs",
+    "crates/dotaoss_world/src/game/systems/naga_siren.rs",
+    "crates/dotaoss_world/src/game/systems/necrophos.rs",
+    "crates/dotaoss_world/src/game/systems/night_stalker.rs",
+    "crates/dotaoss_world/src/game/systems/nyx_assassin.rs",
+    "crates/dotaoss_world/src/game/systems/obsidian_destroyer.rs",
+    "crates/dotaoss_world/src/game/systems/ogre_magi.rs",
+    "crates/dotaoss_world/src/game/systems/omniknight.rs",
+    "crates/dotaoss_world/src/game/systems/oracle.rs",
+    "crates/dotaoss_world/src/game/systems/pangolier.rs",
+    "crates/dotaoss_world/src/game/systems/phantom_assassin.rs",
+    "crates/dotaoss_world/src/game/systems/phantom_lancer.rs",
+    "crates/dotaoss_world/src/game/systems/phoenix.rs",
+    "crates/dotaoss_world/src/game/systems/primal_beast.rs",
+    "crates/dotaoss_world/src/game/systems/puck.rs",
+    "crates/dotaoss_world/src/game/systems/pudge.rs",
+    "crates/dotaoss_world/src/game/systems/pugna.rs",
+    "crates/dotaoss_world/src/game/systems/queen_of_pain.rs",
+    "crates/dotaoss_world/src/game/systems/rattletrap.rs",
+    "crates/dotaoss_world/src/game/systems/razor.rs",
+    "crates/dotaoss_world/src/game/systems/riki.rs",
+    "crates/dotaoss_world/src/game/systems/ringmaster.rs",
+    "crates/dotaoss_world/src/game/systems/rubick.rs",
+    "crates/dotaoss_world/src/game/systems/rubick_curiosity.rs",
+    "crates/dotaoss_world/src/game/systems/rubick_steal.rs",
     "crates/dotaoss_world/src/game/tests/morphling.rs",
     "crates/dotaoss_world/src/game/tests/rubick.rs",
-    "crates/dotaoss_world/src/game/tests/arc_warden.rs",
-    "crates/dotaoss_world/src/game/tests/wave_f2a.rs",
-    "crates/dotaoss_world/src/game/systems/tests/raze/**",
-    "crates/dotaoss_scenarios/tests/heroes_a_d/**",
-    "crates/dotaoss_scenarios/tests/heroes_d_k/**",
-    "crates/dotaoss_scenarios/tests/heroes_k_o/**",
-    "crates/dotaoss_scenarios/tests/heroes_o_s/**",
-    "crates/dotaoss_scenarios/tests/heroes_s_z/**",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/ability_draft.rs",
 ]
-tests = [{ crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = [
-    "game::tests::ability_draft::",
-    "game::tests::kit_gates::",
-    "game::tests::hero_foundation::",
-    "game::tests::agha_grants::",
-    "game::tests::hero_spells_foundation::",
-    "game::tests::hero_ability_draft_internals::",
-    "game::tests::hero_caps_and_kit_gates::",
-    "game::tests::hero_state_hash_and_rng::",
-    "game::tests::shredder::",
-    "game::tests::tinker::",
-    "game::tests::invoker::",
-    "game::tests::kez::",
-    "game::tests::morphling::",
-    "game::tests::rubick::",
-    "game::tests::arc_warden::",
-    "game::tests::wave_f2a::",
-    "game::systems::tests::raze::",
-] },
-    { crate = "dotaoss_scenarios", target = "test:heroes_a_d" },
-    { crate = "dotaoss_scenarios", target = "test:heroes_d_k" },
-    { crate = "dotaoss_scenarios", target = "test:heroes_k_o" },
-    { crate = "dotaoss_scenarios", target = "test:heroes_o_s" },
+tests = [
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::morphling::", "game::tests::rubick::"] },
+    { crate = "dotaoss_scenarios", target = "test:heroes_m_r" },
+]
+
+[[group]]
+name = "game_heroes_s_z"
+about = "heroes S–Z: Sand King through Zeus"
+paths = [
+    "crates/dotaoss_scenarios/tests/_targets/heroes_s_z.rs",
+    "crates/dotaoss_scenarios/tests/heroes/s**",
+    "crates/dotaoss_scenarios/tests/heroes/t**",
+    "crates/dotaoss_scenarios/tests/heroes/u**",
+    "crates/dotaoss_scenarios/tests/heroes/v**",
+    "crates/dotaoss_scenarios/tests/heroes/w**",
+    "crates/dotaoss_scenarios/tests/heroes/z**",
+    "crates/dotaoss_world/src/game/components/feast.rs",
+    "crates/dotaoss_world/src/game/components/requiem_line.rs",
+    "crates/dotaoss_world/src/game/components/shadow_shaman.rs",
+    "crates/dotaoss_world/src/game/components/slardar.rs",
+    "crates/dotaoss_world/src/game/components/slark.rs",
+    "crates/dotaoss_world/src/game/components/snapfire.rs",
+    "crates/dotaoss_world/src/game/components/sniper.rs",
+    "crates/dotaoss_world/src/game/components/tidehunter.rs",
+    "crates/dotaoss_world/src/game/components/tusk.rs",
+    "crates/dotaoss_world/src/game/components/venomancer.rs",
+    "crates/dotaoss_world/src/game/components/viper.rs",
+    "crates/dotaoss_world/src/game/components/visage.rs",
+    "crates/dotaoss_world/src/game/components/witch_doctor.rs",
+    "crates/dotaoss_world/src/game/systems/feast.rs",
+    "crates/dotaoss_world/src/game/systems/fiend.rs",
+    "crates/dotaoss_world/src/game/systems/sand_king.rs",
+    "crates/dotaoss_world/src/game/systems/shadow_demon.rs",
+    "crates/dotaoss_world/src/game/systems/shadow_shaman.rs",
+    "crates/dotaoss_world/src/game/systems/shredder.rs",
+    "crates/dotaoss_world/src/game/systems/silencer.rs",
+    "crates/dotaoss_world/src/game/systems/skywrath_mage.rs",
+    "crates/dotaoss_world/src/game/systems/slardar.rs",
+    "crates/dotaoss_world/src/game/systems/slark.rs",
+    "crates/dotaoss_world/src/game/systems/snapfire.rs",
+    "crates/dotaoss_world/src/game/systems/sniper.rs",
+    "crates/dotaoss_world/src/game/systems/spectre.rs",
+    "crates/dotaoss_world/src/game/systems/spirit_breaker.rs",
+    "crates/dotaoss_world/src/game/systems/storm_spirit.rs",
+    "crates/dotaoss_world/src/game/systems/sven.rs",
+    "crates/dotaoss_world/src/game/systems/techies.rs",
+    "crates/dotaoss_world/src/game/systems/templar_assassin.rs",
+    "crates/dotaoss_world/src/game/systems/terrorblade.rs",
+    "crates/dotaoss_world/src/game/systems/tests/raze/**",
+    "crates/dotaoss_world/src/game/systems/tidehunter.rs",
+    "crates/dotaoss_world/src/game/systems/tinker.rs",
+    "crates/dotaoss_world/src/game/systems/tiny.rs",
+    "crates/dotaoss_world/src/game/systems/treant.rs",
+    "crates/dotaoss_world/src/game/systems/troll_warlord.rs",
+    "crates/dotaoss_world/src/game/systems/tusk.rs",
+    "crates/dotaoss_world/src/game/systems/undying.rs",
+    "crates/dotaoss_world/src/game/systems/ursa.rs",
+    "crates/dotaoss_world/src/game/systems/vengefulspirit.rs",
+    "crates/dotaoss_world/src/game/systems/venomancer.rs",
+    "crates/dotaoss_world/src/game/systems/viper.rs",
+    "crates/dotaoss_world/src/game/systems/visage.rs",
+    "crates/dotaoss_world/src/game/systems/void_spirit.rs",
+    "crates/dotaoss_world/src/game/systems/warlock.rs",
+    "crates/dotaoss_world/src/game/systems/weaver.rs",
+    "crates/dotaoss_world/src/game/systems/windrunner.rs",
+    "crates/dotaoss_world/src/game/systems/winter_wyvern.rs",
+    "crates/dotaoss_world/src/game/systems/wisp.rs",
+    "crates/dotaoss_world/src/game/systems/witch_doctor.rs",
+    "crates/dotaoss_world/src/game/systems/wraith_king.rs",
+    "crates/dotaoss_world/src/game/systems/zeus.rs",
+    "crates/dotaoss_world/src/game/tests/shredder.rs",
+    "crates/dotaoss_world/src/game/tests/tinker.rs",
+]
+tests = [
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::shredder::", "game::tests::tinker::", "game::systems::tests::raze::"] },
     { crate = "dotaoss_scenarios", target = "test:heroes_s_z" },
-    { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = ["ability_draft::"] },
 ]
 
 [[group]]
@@ -781,14 +823,14 @@ paths = [
     "crates/dotaoss_world/src/game/tests/on_attack.rs",
     "crates/dotaoss_world/src/game/tests/item_visibility.rs",
     "crates/dotaoss_world/src/game/components/tests/use_and_regen.rs",
-    "crates/dotaoss_scenarios/tests/items_shop/**",
+    "crates/dotaoss_scenarios/tests/items/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::item_internals::",
     "game::tests::on_attack::",
     "game::tests::item_visibility::",
     "game::components::tests::use_and_regen::",
-] }, { crate = "dotaoss_scenarios", target = "test:items_shop" }]
+] }, { crate = "dotaoss_scenarios", target = "test:items" }]
 
 [[group]]
 name = "game_vision"
@@ -805,8 +847,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/view_bounds.rs",
     "crates/dotaoss_world/src/game/tests/event_envelope.rs",
     "crates/dotaoss_world/src/game/tests/unit_template.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/vision.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/wards.rs",
+    "crates/dotaoss_scenarios/tests/vision/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::project::",
@@ -815,10 +856,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::view_bounds::",
     "game::tests::event_envelope::",
     "game::tests::unit_template::",
-] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
-    "vision::",
-    "wards::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:vision" }]
 
 [[group]]
 name = "game_lanes"
@@ -836,20 +874,14 @@ paths = [
     "crates/dotaoss_world/src/game/tests/waves.rs",
     "crates/dotaoss_world/src/game/tests/creep_ai.rs",
     "crates/dotaoss_world/src/game/tests/glyph_and_scan.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/glyph_and_scan.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/lanes_and_creeps.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/structures.rs",
+    "crates/dotaoss_scenarios/tests/lanes/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::waves::",
     "game::tests::creep_ai::",
     "game::systems::target::ranking_tests::",
     "game::tests::glyph_and_scan::",
-] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
-    "glyph_and_scan::",
-    "lanes_and_creeps::",
-    "structures::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:lanes" }]
 
 [[group]]
 name = "game_neutrals"
@@ -879,11 +911,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/neutral_casts.rs",
     "crates/dotaoss_world/src/game/tests/neutral_items.rs",
     "crates/dotaoss_world/src/game/tests/neutral_passives.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/jungle.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_artifacts.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_casts.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_items.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_passives.rs",
+    "crates/dotaoss_scenarios/tests/neutrals/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::jungle::",
@@ -891,13 +919,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::neutral_casts::",
     "game::tests::neutral_items::",
     "game::tests::neutral_passives::",
-] }, { crate = "dotaoss_scenarios", target = "test:neutrals_objectives", filters = [
-    "jungle::",
-    "neutral_artifacts::",
-    "neutral_casts::",
-    "neutral_items::",
-    "neutral_passives::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:neutrals" }]
 
 [[group]]
 name = "game_objectives"
@@ -918,15 +940,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/runes.rs",
     "crates/dotaoss_world/src/game/tests/objectives.rs",
     "crates/dotaoss_world/src/game/tests/twin_gates.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/lotus.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/objectives.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/parity_waves.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/roshan.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/roshan_loot.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/runes.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/tormentor.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/twin_gates.rs",
-    "crates/dotaoss_scenarios/tests/neutrals_objectives/world_mechanics.rs",
+    "crates/dotaoss_scenarios/tests/objectives/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::runes::",
@@ -934,17 +948,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::roshan_loot::",
     "game::tests::objectives::",
     "game::tests::twin_gates::",
-] }, { crate = "dotaoss_scenarios", target = "test:neutrals_objectives", filters = [
-    "lotus::",
-    "objectives::",
-    "parity_waves::",
-    "roshan::",
-    "roshan_loot::",
-    "runes::",
-    "tormentor::",
-    "twin_gates::",
-    "world_mechanics::",
-] }]
+] }, { crate = "dotaoss_scenarios", target = "test:objectives" }]
 
 also_paths = ["crates/dotaoss_world/src/game/systems/forced.rs"]
 
@@ -973,13 +977,8 @@ paths = [
     "crates/dotaoss_world/src/game/tests/bounty.rs",
     "crates/dotaoss_world/src/game/tests/death_recap.rs",
     "crates/dotaoss_world/src/game/systems/tests/cheats.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/cheats_and_client.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/hero_demo.rs",
-    "crates/dotaoss_scenarios/tests/vision_lanes_modes/match_and_map2.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/economy_bounty_credit.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/economy_buyback.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/economy_death_cost_recap.rs",
-    "crates/dotaoss_scenarios/tests/draft_modes/**",
+    "crates/dotaoss_scenarios/tests/economy/**",
+    "crates/dotaoss_scenarios/tests/modes/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "draft::tests::",
@@ -995,15 +994,47 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::bounty::",
     "game::tests::death_recap::",
     "game::systems::tests::cheats::",
-] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
-    "cheats_and_client::",
-    "hero_demo::",
-    "match_and_map2::",
-] }, { crate = "dotaoss_scenarios", target = "test:contracts_economy", filters = [
-    "economy_bounty_credit::",
-    "economy_buyback::",
-    "economy_death_cost_recap::",
-] }, { crate = "dotaoss_scenarios", target = "test:draft_modes" }]
+] }, { crate = "dotaoss_scenarios", target = "test:economy" }, { crate = "dotaoss_scenarios", target = "test:modes" }]
+
+[[group]]
+name = "scenario_contracts"
+about = "black-box wire view contracts, replay parity, order-legality parity, testkit DSL, and VScript oracle"
+paths = [
+    "crates/dotaoss_scenarios/tests/contracts/**",
+    "crates/dotaoss_scenarios/tests/oracle/**",
+    "crates/dotaoss_scenarios/tests/dota_bugs.rs",
+    "crates/dotaoss_scenarios/tests/lead_refutations.rs",
+    "crates/dotaoss_scenarios/tests/new_red_dotaoss_bugs.rs",
+    "crates/dotaoss_scenarios/tests/ruleparity_skills.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part2.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part3.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part4.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part5.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part6.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part8.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part9.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part10.rs",
+]
+also_paths = ["crates/dotaoss_world/src/game/project.rs"]
+tests = [
+    { crate = "dotaoss_testkit" },
+    { crate = "dotaoss_scenarios", target = "test:contracts" },
+    { crate = "dotaoss_scenarios", target = "test:oracle" },
+    { crate = "dotaoss_scenarios", target = "test:dota_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:lead_refutations" },
+    { crate = "dotaoss_scenarios", target = "test:new_red_dotaoss_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:ruleparity_skills" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part2" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part3" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part4" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part5" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part6" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part8" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part9" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part10" },
+]
 
 [[group]]
 name = "server_net"
@@ -1020,25 +1051,12 @@ tests = [
 ]
 
 [[route]]
-paths = ["crates/dotaoss_scenarios/Cargo.toml", "crates/dotaoss_scenarios/src/lib.rs"]
+paths = ["crates/dotaoss_scenarios/Cargo.toml", "crates/dotaoss_scenarios/src/**"]
 groups = ["@dotaoss_scenarios"]
-[[route]]
-paths = ["crates/dotaoss_scenarios/tests/neutrals_objectives/main.rs"]
-groups = ["game_neutrals", "game_objectives"]
 
 [[route]]
-paths = ["crates/dotaoss_scenarios/tests/combat_movement/main.rs"]
-groups = ["game_combat", "game_movement", "game_abilities"]
-
-[[route]]
-paths = ["crates/dotaoss_scenarios/tests/vision_lanes_modes/main.rs"]
-groups = ["game_vision", "game_lanes", "game_heroes", "game_match"]
-
-[[route]]
-paths = [
-    "crates/dotaoss_scenarios/tests/contracts_economy/main.rs",
-]
-groups = ["game_match", "server_matches"]
+paths = ["crates/dotaoss_scenarios/tests/combat/main.rs"]
+groups = ["game_combat", "game_abilities"]
 
 [[route]]
 paths = ["crates/dotaoss_server/tests/common/**"]
@@ -1107,26 +1125,6 @@ paths = [
     "crates/dotaoss_server/tests/match_lifecycle/client.rs",
     "crates/dotaoss_server/tests/match_lifecycle/victory.rs",
     "crates/dotaoss_server/tests/match_lifecycle/cheats.rs",
-    "crates/dotaoss_scenarios/tests/testkit_contract.rs",
-    "crates/dotaoss_scenarios/tests/vscript_oracle.rs",
-    "crates/dotaoss_scenarios/tests/oracle_controls.rs",
-    "crates/dotaoss_scenarios/tests/dota_bugs.rs",
-    "crates/dotaoss_scenarios/tests/lead_refutations.rs",
-    "crates/dotaoss_scenarios/tests/new_red_dotaoss_bugs.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part2.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part3.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part4.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part5.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part6.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part8.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part9.rs",
-    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part10.rs",
-    "crates/dotaoss_scenarios/tests/ruleparity_skills.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/client_replay_parity.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_privacy.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_units.rs",
-    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_world.rs",
 ]
 tests = [
     { crate = "dotaoss_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
@@ -1142,29 +1140,6 @@ tests = [
         "client::",
         "victory::",
         "cheats::",
-    ] },
-    { crate = "dotaoss_testkit" },
-    { crate = "dotaoss_scenarios", target = "test:testkit_contract" },
-    { crate = "dotaoss_scenarios", target = "test:vscript_oracle" },
-    { crate = "dotaoss_scenarios", target = "test:oracle_controls" },
-    { crate = "dotaoss_scenarios", target = "test:dota_bugs" },
-    { crate = "dotaoss_scenarios", target = "test:lead_refutations" },
-    { crate = "dotaoss_scenarios", target = "test:new_red_dotaoss_bugs" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part2" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part3" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part4" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part5" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part6" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part8" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part9" },
-    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part10" },
-    { crate = "dotaoss_scenarios", target = "test:ruleparity_skills" },
-    { crate = "dotaoss_scenarios", target = "test:contracts_economy", filters = [
-        "client_replay_parity::",
-        "view_contract_privacy::",
-        "view_contract_units::",
-        "view_contract_world::",
     ] },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
@@ -1204,7 +1179,7 @@ groups = ["game_abilities", "game_neutrals", "game_objectives", "game_determinis
 [[route]]
 # Every source of healing uses the same restoration path.
 paths = ["crates/dotaoss_world/src/game/systems/restoration.rs"]
-groups = ["game_items", "game_abilities", "game_heroes", "game_neutrals", "game_combat"]
+groups = ["game_items", "game_abilities", "game_heroes_*", "game_neutrals", "game_combat"]
 
 [crate.dotaoss_wire]
 features = ["server", "websocket", "test-support"]
