@@ -44,37 +44,38 @@ fn broodmother_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.4 AGI gain truncates L11/L21 AGI by 1 point (83 vs 84, 117 vs 118)"]
+#[ignore = "pv3 RED: Q16.16 stores the 3.4 AGI gain as 3.39999, so whole-AGI levels floor one point short (L11 84 -> 83 damage, L21 118 -> 117; armor 8.0 -> 7.99998)"]
 fn broodmother_exact_integer_agi_growth_at_l11_and_l21() {
+    // Live Dota 7029: AGI = 20 + 10 * 3.4 = 54.0 at L11 and 20 + 20 * 3.4 = 88.0 at L21 (float32 rounds
+    // 10 * 3.4f to exactly 34), so attack damage is 30 + 54 = 84 and 30 + 88 = 118.
+    // dotaoss: 3.4 in Q16.16 is 3.3999939, AGI reaches 53.9999 / 87.9999, and the damage floors to 83 / 117.
+    // The armor gap (7.99998 vs 8.0) is below the oracle's float tolerance; the damage gap is the visible one.
     let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 500, 1, &[]);
-    // In-test controls passing in both engines: L1 (50 dmg) and L10 (80 dmg).
+    // In-test controls passing in both engines: L1 (50 dmg) and L10 (80 dmg, AGI 50.6 is not a whole number).
     s.observe(b).attack_damage.assert_eq(50);
     s.hero(b).level(10);
     s.advance(100.ms());
     s.observe(b).attack_damage.assert_eq(80);
 
-    // L11 (+10 level-ups): AGI = 20 + 10*3.4 = 54.0 exact -> Armor = -1 + 54/6 = 8.0, Dmg = 30 + 54 = 84.
-    // DotaOSS represents 3.4 in Q16.16 as 3.3999939 -> 53.9999 -> floors to 53 -> 83 dmg, 7.99998 armor.
     s.hero(b).level(11);
     s.advance(100.ms());
     s.observe(b).max_hp.assert_eq(1140);
     s.observe(b).max_mana.assert_eq(531);
-    s.observe(b).armor.assert_eq(fx(8));
     s.observe(b).attack_damage.assert_eq(84);
+    s.observe(b).armor.assert_eq(fx(8));
 
-    // L21 (+20 level-ups): AGI = 20 + 20*3.4 = 88.0 exact -> Armor = 41/3, Dmg = 30 + 88 = 118.
     s.hero(b).level(21);
     s.advance(100.ms());
     s.observe(b).max_hp.assert_eq(1720);
     s.observe(b).max_mana.assert_eq(771);
+    s.observe(b).attack_damage.assert_eq(118);
     s.observe(b)
         .armor
         .assert_ratio(41, 3, "L21 Brood armor -1 + 88/6");
-    s.observe(b).attack_damage.assert_eq(118);
 }
 
 #[test]
-#[ignore = "pv3 RED: innate Spider's Milk reports ability level 0 instead of 1 on wire"]
+#[ignore = "pv3 RED: hidden innate Spider's Milk is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn broodmother_spiders_milk_innate_reports_level_1_at_spawn() {
     let (s, [b, _]) = brood_passive_vs(HeroId::AXE, 500, 1, &[]);
     // In-test control passing in both engines.
@@ -83,7 +84,8 @@ fn broodmother_spiders_milk_innate_reports_level_1_at_spawn() {
         .ability(Ab::INSATIABLE_HUNGER)
         .level
         .assert_eq(0);
-    // Live Dota 7029 reports level 1 for innate broodmother_spiders_milk; DotaOSS reports 0.
+    // Live Dota 7029 reports level 1 for innate broodmother_spiders_milk. dotaoss grants it level 1
+    // (`AbilityBook::grant`), but the hidden slot never reaches the wire, so the observer reads 0.
     s.observe(b).ability(Ab::SPIDERS_MILK).level.assert_eq(1);
 }
 
