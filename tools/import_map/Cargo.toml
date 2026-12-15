@@ -11,7 +11,7 @@ description = "Writes DotaOSS's map from map packages: the ground, the forest, t
 [workspace]
 
 [dependencies]
-heatel = { path = "../../../heatel", default-features = false }
+heatel = { path = "../../../heatel", default-features = false, features = ["physics", "resource", "vpk"] }
 heatel_dota = { path = "../../../heatel/crates/heatel_dota", default-features = false }
 import_common = { path = "../import_common" }
 sha2 = { version = "0.11.1", default-features = false }
