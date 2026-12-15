@@ -319,21 +319,21 @@ fn enchantress_enchant_talents_buff_enchanted_creep_and_not_hero_at_level_zero()
 }
 
 #[test]
-#[ignore = "pv3 RED: learning Enchant R4 leaks L20L creep talent (+200 HP, +30 dmg) onto Enchantress herself (1540/158 vs 1340/128)"]
+#[ignore = "pv3 RED: dotaoss (stats apply_enchant_talents) gives Enchantress herself the Enchant talents (+200 HP, +30 dmg, +5 armor); live Dota 7029 gives them only to her units, despite the tooltip"]
 fn enchantress_enchant_talents_do_not_buff_enchantress_at_enchant_level_4() {
-    // Control at Enchant level 0: L20L does not change Enchantress (1340 HP, 128 dmg).
-    // After learning Enchant R4: live Dota 7029 keeps Enchantress at 1340 HP & 128 dmg, while
-    // DotaOSS leaks the creep talent onto Enchantress (1540 HP, 158 dmg).
-    let (mut s, [e, _]) = ench_passive_vs(HeroId::LION, 1200, 21, &[]);
+    // The talent tooltips say "for Enchantress and her units", and dotaoss implements that. Live Dota
+    // 7029 keeps Enchantress at 1340 HP / 128 dmg / 11.17 armor after the talents, in the natural order
+    // (Enchant R4 learned first) as well as with the talents learned before Enchant.
+    let (mut s, [e, _]) = ench_passive_vs(HeroId::LION, 1200, 21, &[(Ab::ENCHANT, 4)]);
+    s.advance(100.ms());
+    // Control (both engines): L21 Enchantress before the talents.
+    s.observe(e).max_hp.assert_eq(1340);
+    s.observe(e).attack_damage.assert_eq(128);
+
     s.hero(e)
         .talent(TalentSlot(1))
         .talent(TalentSlot(3))
         .talent(TalentSlot(4));
-    s.advance(100.ms());
-    s.observe(e).max_hp.assert_eq(1340);
-    s.observe(e).attack_damage.assert_eq(128);
-
-    s.hero(e).learn(Ab::ENCHANT, 4);
     s.advance(100.ms());
     s.observe(e).max_hp.assert_eq(1340);
     s.observe(e).attack_damage.assert_eq(128);

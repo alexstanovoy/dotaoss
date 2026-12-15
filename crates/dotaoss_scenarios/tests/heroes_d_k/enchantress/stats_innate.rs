@@ -27,10 +27,12 @@ fn enchantress_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 2.1 AGI gain gives slightly low armor at L11 (7.66664 vs 7.66667) & L21 (11.16662 vs 11.16667)"]
+#[ignore = "pv3 RED: Q16.16 stores the 2.1 AGI gain as 2.09999, so L11/L21 armor lands one raw unit low (7.66664 vs 7.66667, 11.16662 vs 11.16667); HP, mana and damage are exact"]
 fn enchantress_exact_integer_agi_growth_at_l11_and_l21() {
     // 19 + 10*2.1 = 40.0 AGI at L11 -> armor 1 + 40/6 = 46/6 = 7.66667 (DotaOSS gets 7.66664).
     // 19 + 20*2.1 = 61.0 AGI at L21 -> armor 1 + 61/6 = 67/6 = 11.16667 (DotaOSS gets 11.16662).
+    // The gap is one Q16.16 raw unit: inside the oracle's own float tolerance and with no whole-number
+    // effect (INT-primary damage is exact), so it only shows in dotaoss's exact Fixed comparison.
     let (mut s, [e, _]) = ench_passive_vs(HeroId::LION, 900, 1, &[]);
     s.observe(e)
         .armor
@@ -55,7 +57,7 @@ fn enchantress_exact_integer_agi_growth_at_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: innate Rabble-Rouser reports ability level 0 instead of 1 on wire"]
+#[ignore = "pv3 RED: hidden innate Rabble-Rouser is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn enchantress_rabblerouser_innate_reports_level_1_at_spawn() {
     // Control: unlearned Impetus reports level 0; innate Rabble-Rouser reports level 1 on live Dota 7029.
     let (s, [e, _]) = ench_passive_vs(HeroId::LION, 900, 1, &[]);

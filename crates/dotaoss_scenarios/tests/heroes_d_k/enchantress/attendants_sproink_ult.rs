@@ -93,11 +93,11 @@ fn enchantress_natures_attendants_rank_sweep_timeline_and_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Nature's Attendants fires 14 pulses (252 HP, ally=369) instead of 15 pulses (270 HP, ally=387) on live Dota 7029"]
+#[ignore = "pv3 RED: R1 Nature's Attendants stops at 14 pulses (0.5s..7.0s); live Dota 7029 keeps the buff past 7.0s and pulses a 15th time near 7.5s"]
 fn enchantress_natures_attendants_r1_fires_15_pulses_total() {
-    // Control at +0.6s (1 pulse = 18 + ~1.3 regen) passes in both engines.
-    // After R1 ends (+7.8s): live Dota 7029 has pulsed 15 times (15 * 18 = 270 + ~17 regen -> 385..=389),
-    // whereas DotaOSS stops at 14 pulses (252 + ~17 -> 369) because buff expires before 7.5s pulse.
+    // R1: 9 wisps * 4 HP/s * 0.5s = 18 HP a pulse, heal_duration 7s, first pulse 0.5s after the cast.
+    // Live Dota 7029: +268 at 7.25s (14 pulses = 252 + regen) with the buff still on, then +287 at 7.75s
+    // (15th pulse) with the buff gone. dotaoss: +268, then only regen (+269).
     let (mut s, [e, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ENCHANTRESS)
             .level(10)
@@ -115,20 +115,27 @@ fn enchantress_natures_attendants_r1_fires_15_pulses_total() {
     .build();
 
     s.set_hp(ally, 100);
+    let h0 = s.observe(ally).hp;
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
     s.advance(600.ms());
-    s.observe(ally)
-        .hp
-        .assert_in(Interval::data("R1 control pulse 1 (18 + regen)", 118..=121));
+    (s.observe(ally).hp - h0.clone()).assert_in(Interval::data(
+        "R1 pulse 1 = 18 + 1..2 regen (set_hp costs dotaoss one extra tick)",
+        19..=20,
+    ));
 
-    s.advance(7.2.s());
+    // Control (both engines): 14 pulses by 7.25s, buff still on.
+    s.advance(6650.ms());
+    (s.observe(ally).hp - h0.clone()).assert_eq(268);
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_true();
+
+    // Live Dota 7029: the 15th pulse lands by 7.75s and the buff is gone.
+    s.advance(500.ms());
     s.observe(e)
         .has_effect(Ef::NATURES_ATTENDANTS)
         .assert_false();
-    s.observe(ally).hp.assert_in(Interval::data(
-        "R1 total heal across 15 pulses (270 HP + ~16.8 regen)",
-        385..=389,
-    ));
+    (s.observe(ally).hp - h0).assert_eq(287);
 }
 
 #[test]
@@ -181,8 +188,12 @@ fn enchantress_natures_attendants_talents_ms_heal_and_wisps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Refresher double-cast of Nature's Attendants replaces old cloud (174 HP) instead of stacking 2 clouds (244..=322 HP)"]
+#[ignore = "pv3 RED: a Refresher re-cast of Nature's Attendants replaces the running cloud in dotaoss; live Dota 7029 keeps both clouds pulsing independently"]
 fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
+    // R4: 9 wisps * 16 HP/s * 0.5s = 72 HP a pulse, first pulse 0.5s after each cast.
+    // Cloud 1 starts at T0, cloud 2 at T1 = T0 + 0.3s cast point + Refresher frames. Reading at
+    // T1 + 0.85s sits >= 0.15s from every pulse: cloud 1 pulsed at T0+0.5 and T0+1.0, cloud 2 at T1+0.5.
+    // Live Dota 7029: 3 pulses (216 + regen). dotaoss replaced cloud 1 before its first pulse: 1 pulse.
     let (mut s, [e, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ENCHANTRESS)
             .level(10)
@@ -204,12 +215,14 @@ fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
     ])
     .build();
 
+    // Control (both engines): one cast pulses once by +0.6s.
     s.set_hp(ally, 100);
+    let h0 = s.observe(ally).hp;
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
     s.advance(600.ms());
-    s.observe(ally).hp.assert_in(Interval::data(
-        "Single Attendants cast 1 pulse (72 + regen)",
-        172..=175,
+    (s.observe(ally).hp - h0).assert_in(Interval::data(
+        "R4 pulse 1 = 72 + 1..2 regen (set_hp costs dotaoss one extra tick)",
+        73..=74,
     ));
 
     s.advance(13.5.s());
@@ -218,13 +231,14 @@ fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
         .assert_false();
     s.hero(e).refresh_hero(true, true);
     s.set_hp(ally, 100);
+    let h1 = s.observe(ally).hp;
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
     s.hero(e).use_item("item_refresher").until_cast();
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
-    s.advance(600.ms());
-    s.observe(ally).hp.assert_in(Interval::data(
-        "Refresher double-cast stacks 2 independent Attendants clouds (>= 144 HP in 0.6s)",
-        244..=322,
+    s.advance(850.ms());
+    (s.observe(ally).hp - h1).assert_in(Interval::data(
+        "3 pulses = 216 + 3..4 regen over the ~1.5s since set_hp",
+        219..=220,
     ));
 }
 
