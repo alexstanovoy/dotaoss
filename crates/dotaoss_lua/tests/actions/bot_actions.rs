@@ -467,7 +467,11 @@ fn a_hero_that_stays_dead_has_no_current_or_waiting_action_on_later_ticks() {
         })],
     );
     for _ in 0..5 {
-        assert!(!sessions[0].current().unwrap().players[0].respawn_left.is_zero());
+        assert!(
+            !sessions[0].current().unwrap().players[0]
+                .respawn_left
+                .is_zero()
+        );
         let turn = lua.think(&sessions[0]).unwrap();
         support::assert_ran_clean(&turn);
         assert!(turn.bots[0].orders.is_empty());
@@ -532,9 +536,9 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
     let bound = 5 * dotaoss_core::rules::TICKS_PER_SECOND;
     for elapsed in 1..=bound {
         assert_eq!(
-        sessions[0].current().unwrap().tick.index() - started.index(),
-        elapsed
-    );
+            sessions[0].current().unwrap().tick.index() - started.index(),
+            elapsed
+        );
         let order = controller.update(&sessions[0]);
         if elapsed < bound {
             assert!(order.is_none());

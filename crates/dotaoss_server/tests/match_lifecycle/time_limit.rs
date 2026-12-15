@@ -312,10 +312,7 @@ fn server_held_by_a_seat_that_does_not_acknowledge(outside: Outside) -> Link {
     let mut seat = Seat::new(seated, SessionOptions::default());
     loop {
         let msg = link.recv().unwrap().unwrap();
-        if matches!(
-            seat.ingest(msg, &mut ()).unwrap(),
-            Ingested::Tick { .. }
-        ) {
+        if matches!(seat.ingest(msg, &mut ()).unwrap(), Ingested::Tick { .. }) {
             break;
         }
     }

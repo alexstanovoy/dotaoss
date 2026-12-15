@@ -97,7 +97,8 @@ fuzz_target!(|data: &[u8]| {
         base: u32::from(knobs >> 6),
         jitter: u32::from((knobs >> 3) & 1),
     };
-    let cache_key = usize::from(shaped) | (usize::from(knobs >> 6) << 4) | (usize::from((knobs >> 3) & 1) << 6);
+    let cache_key =
+        usize::from(shaped) | (usize::from(knobs >> 6) << 4) | (usize::from((knobs >> 3) & 1) << 6);
     let Some(mut game) = fresh(&cfg, cache_key, delay) else {
         return;
     };

@@ -75,7 +75,8 @@ fn decoded_weight(message: &ServerMsg) -> usize {
                         + ad.seats
                             .iter()
                             .map(|s| {
-                                size_of::<SeatDraftState>() + s.basics.len() * size_of::<AbilityId>()
+                                size_of::<SeatDraftState>()
+                                    + s.basics.len() * size_of::<AbilityId>()
                             })
                             .sum::<usize>()
                 }

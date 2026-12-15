@@ -366,8 +366,10 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
                 pool[index],
             )))
             .expect("pick hero");
-            link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))
-                .expect("lock hero");
+            link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+                true,
+            )))
+            .expect("lock hero");
         }
         let locked = game_message(&mut links[0], |message| match message {
             ServerMsg::LobbyState {
@@ -436,8 +438,10 @@ fn play_seat(handoff: Handoff, hero: HeroId, tls: Tls) -> JoinHandle<Played> {
                 hero,
             )))
             .expect("pick");
-            link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))
-                .expect("ready");
+            link.send(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+                true,
+            )))
+            .expect("ready");
             seated.hero = Some(hero);
             (link, seated)
         } else {
@@ -864,13 +868,15 @@ fn a_ticket_reconnects_mid_match_and_a_spectator_watches_with_it() {
     while ticks < 20 {
         // A lockstep match advances as its seats acknowledge ticks.
         if let Some(ServerMsg::Tick(record)) = link.recv().expect("link") {
-            link.send(&ClientMsg::Ack { tick: record.tick }).expect("ack");
+            link.send(&ClientMsg::Ack { tick: record.tick })
+                .expect("ack");
             ticks += 1;
         }
     }
     let mut seen = 0;
     while seen < 5 {
-        if let Some(ServerMsg::Tick(_) | ServerMsg::Spectate(_)) = watcher.recv().expect("watcher") {
+        if let Some(ServerMsg::Tick(_) | ServerMsg::Spectate(_)) = watcher.recv().expect("watcher")
+        {
             seen += 1;
         }
     }

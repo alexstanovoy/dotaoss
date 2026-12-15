@@ -315,7 +315,10 @@ impl Recorder {
                 base_blockers: info.rules.base_blockers,
                 simultaneous_end: info.rules.simultaneous_end,
                 default_hero: info.rules.default_hero.map(|id| id.0),
-                fixed_respawn_ticks: info.rules.fixed_respawn_ticks.map(dotaoss_proto::Ticks::count),
+                fixed_respawn_ticks: info
+                    .rules
+                    .fixed_respawn_ticks
+                    .map(dotaoss_proto::Ticks::count),
                 respawn_where_fell: info.rules.respawn_where_fell,
                 use_hero_starts: info.rules.use_hero_starts,
                 needs_cheats: info.rules.needs_cheats,

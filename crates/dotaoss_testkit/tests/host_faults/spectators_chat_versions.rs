@@ -565,7 +565,11 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
         bot,
         &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     );
-    send_msg(&mut host, bot, &ClientMsg::Draft(DraftAction::SetReady(true)));
+    send_msg(
+        &mut host,
+        bot,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
     let _ = start_lockstep_match(&mut host, &[bot]);
 
     let watcher = connect_and_hello(&mut host, Role::Spectator, "w", None);

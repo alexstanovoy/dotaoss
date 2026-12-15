@@ -67,7 +67,9 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
         )
         .expect("script");
         for phase in 1..=5 {
-            view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(if phase == 5 { 481 } else { 1 }));
+            view.tick = view
+                .tick
+                .saturating_add(dotaoss_proto::Ticks::new(if phase == 5 { 481 } else { 1 }));
             let unit = view
                 .units
                 .iter_mut()

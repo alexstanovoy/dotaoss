@@ -569,7 +569,13 @@ fn bot_actions_tracks_neutral_slot_activation() {
         .map(|e| e.kind.clone())
         .collect();
     bot.ingest_tick(
-        dotaoss_proto::SideRecord::new(next_tick, Team::Radiant, next_view, next_events, Vec::new()),
+        dotaoss_proto::SideRecord::new(
+            next_tick,
+            Team::Radiant,
+            next_view,
+            next_events,
+            Vec::new(),
+        ),
         &mut (),
     )
     .unwrap();

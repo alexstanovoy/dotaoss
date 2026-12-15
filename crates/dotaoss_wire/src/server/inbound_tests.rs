@@ -94,7 +94,10 @@ fn connection_with_linger(
 }
 
 fn send_while_consumer_is_held(peer: &mut TcpStream, done: &mpsc::Receiver<()>, count: usize) {
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&frame.repeat(count)).expect("messages sent");
     peer.shutdown(std::net::Shutdown::Write)
         .expect("finished sending");
@@ -163,7 +166,10 @@ fn inbound_queue_bounds_all_peers_and_a_full_queue_makes_a_peer_wait_instead_of_
     );
     let (waiting, mut peer, _done) = connection(100, &send, &live, &inbound);
     waiting.greet();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&frame)
         .expect("a message sent into a full queue");
     // Consuming the events gives the waiting reader its room; whichever comes first of the two
@@ -196,7 +202,10 @@ fn a_reader_waiting_for_room_ends_when_its_connection_is_dropped() {
     }
     let (waiting, mut peer, done) = connection(100, &send, &live, &inbound);
     waiting.greet();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&frame)
         .expect("a message sent into a full queue");
     // The queue stays full: nothing consumes it, so only the drop can end the waiting reader.
@@ -237,7 +246,10 @@ fn closing_a_connection_while_its_reader_waits_ends_the_reader_and_leaves_no_slo
     let inbound = InboundBudget::default();
     let fillers = fill_unseated(&send, &live, &inbound);
     let held_events: Vec<_> = receive.try_iter().collect();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
 
     let zero_linger = Linger::For(Duration::ZERO);
     let (closed, mut closed_peer, closed_done) =
@@ -312,7 +324,10 @@ fn seating_a_peer_wakes_its_reader_from_a_full_unseated_queue() {
 
     let (conn, mut peer, _done) = connection(200, &send, &live, &inbound);
     conn.greet();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&frame).expect("sent into full queue");
     inbound.wait_for_waiters(1);
 
@@ -346,7 +361,10 @@ fn a_reader_waiting_past_its_deadline_stops_waiting_and_leaves_no_slot_held() {
 
     let (waiting, mut peer, done) = connection(300, &send, &live, &inbound);
     waiting.greet();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&frame).expect("sent into full queue");
 
     done.recv_timeout(HANG_GUARD)
@@ -428,7 +446,10 @@ fn a_pre_hello_peer_gets_its_first_frame_when_unseated_is_full_and_cannot_queue_
     let (fresh, mut peer, done) = connection(400, &send, &live, &inbound);
     let hello =
         encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "returning", None)).expect("encoded");
-    let second = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let second = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     peer.write_all(&hello).expect("hello sent");
     peer.write_all(&second).expect("second frame sent");
 
@@ -474,7 +495,10 @@ fn a_waiting_reader_takes_the_next_freed_slot_ahead_of_fresh_arrivals() {
 
     let (waiter, mut waiter_peer, _done) = connection(410, &send, &live, &inbound);
     waiter.greet();
-    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).expect("encoded");
+    let frame = encode_frame_to_vec(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+        true,
+    )))
+    .expect("encoded");
     waiter_peer.write_all(&frame).expect("sent into full queue");
     inbound.wait_for_waiters(1);
 
@@ -489,7 +513,9 @@ fn a_waiting_reader_takes_the_next_freed_slot_ahead_of_fresh_arrivals() {
         .expect("one held message");
     drop(held_events.swap_remove(msg_idx));
     assert!(
-        barger.queue(ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))).is_err(),
+        barger
+            .queue(ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))
+            .is_err(),
         "a fresh arrival must not barge ahead of a parked waiter"
     );
 

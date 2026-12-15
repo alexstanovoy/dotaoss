@@ -56,8 +56,14 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     };
     assert_eq!(initial.phase, CaptainsModePhase::CaptainPick);
     assert_eq!(initial.first_pick, Team::Radiant);
-    assert_eq!(initial.radiant_reserve, dotaoss_proto::GameSpan::from_millis(130_000));
-    assert_eq!(initial.dire_reserve, dotaoss_proto::GameSpan::from_millis(130_000));
+    assert_eq!(
+        initial.radiant_reserve,
+        dotaoss_proto::GameSpan::from_millis(130_000)
+    );
+    assert_eq!(
+        initial.dire_reserve,
+        dotaoss_proto::GameSpan::from_millis(130_000)
+    );
 
     assert_eq!(
         submit(

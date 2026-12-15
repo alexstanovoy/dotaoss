@@ -1744,7 +1744,9 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                 match msg {
                     ServerMsg::Spectate(record) => {
                         let same_tick_pause = record.view.pause.is_some()
-                            && snapshots.last().is_some_and(|prev| prev.tick == record.tick);
+                            && snapshots
+                                .last()
+                                .is_some_and(|prev| prev.tick == record.tick);
                         if let Some(pause) = record.view.pause {
                             pauses.push((record.tick.index(), pause));
                         }

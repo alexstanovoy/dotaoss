@@ -20,7 +20,9 @@ fn team(source: &[u8], stress: GcStress) -> LuaTeam {
 
 fn wave(session: &mut BotSession, first: u32, generation: u32, count: u32) {
     let mut view = session.current().expect("view").clone();
-    view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(DEFAULT_FORGET_AFTER_TICKS + 1));
+    view.tick = view
+        .tick
+        .saturating_add(dotaoss_proto::Ticks::new(DEFAULT_FORGET_AFTER_TICKS + 1));
     let template = session.own_hero().expect("hero").clone();
     view.units.retain(|unit| unit.id.index() < 100_000);
     for index in 0..count {

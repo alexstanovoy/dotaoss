@@ -28,10 +28,16 @@ impl StateHash for EntityId {
 #[cfg(test)]
 impl crate::engine::Specimen for EntityId {
     fn low() -> Self {
-        Self::new(crate::engine::Specimen::low(), crate::engine::Specimen::low())
+        Self::new(
+            crate::engine::Specimen::low(),
+            crate::engine::Specimen::low(),
+        )
     }
     fn high() -> Self {
-        Self::new(crate::engine::Specimen::high(), crate::engine::Specimen::high())
+        Self::new(
+            crate::engine::Specimen::high(),
+            crate::engine::Specimen::high(),
+        )
     }
 }
 

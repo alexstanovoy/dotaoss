@@ -263,10 +263,7 @@ mod tests {
         assert!(!pause.request_resume(Team::Radiant, true, now));
         assert!(!pause.request_resume(Team::Dire, true, now));
         assert_eq!(
-            pause
-                .view([true, false], now)
-                .expect("paused")
-                .unpause_lock,
+            pause.view([true, false], now).expect("paused").unpause_lock,
             Ticks::new(900)
         );
         // Without disconnect, enemy still faces the 5s (150-tick) normal lock.
@@ -373,10 +370,7 @@ mod tests {
         assert!(pause.start(SlotId(0), Team::Radiant, 1, false, now));
         pause.observe_disconnect(now);
         assert_eq!(
-            pause
-                .view([true, false], now)
-                .expect("paused")
-                .unpause_lock,
+            pause.view([true, false], now).expect("paused").unpause_lock,
             Ticks::new(900)
         );
 

@@ -1465,8 +1465,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             if player.abandoned {
                 continue;
             }
-            let facts =
-                Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
+            let facts = Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
             assert!(!facts.cheats());
             assert_eq!(facts.neutral_items(), Some(true));
             let hero_id = player.unit;
@@ -1900,7 +1899,10 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     // cheats = false, starting gold 600, shop at fountain). Each of the 4 heroes starts with a
     // free TP scroll whose `Sell` checks `free_charges` (PurchaseHistory).
     let (ph1, dg1) = assert_spectator_phase(&mut m, "pregame");
-    assert_eq!(ph1, 4, "expected 4 pregame starting-TP PurchaseHistory checks");
+    assert_eq!(
+        ph1, 4,
+        "expected 4 pregame starting-TP PurchaseHistory checks"
+    );
     assert!(
         dg1 <= 16,
         "unexpected DynamicGround count in pregame: {dg1}"

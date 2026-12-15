@@ -22,7 +22,10 @@ fn dota_time_is_negative_before_the_horn_and_counts_from_it() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let view = sessions[0].current().expect("view");
     let horn = sessions[0].statics().metadata().rules.pregame_ticks;
-    assert!(view.tick.index() < horn.count(), "the match starts before the horn");
+    assert!(
+        view.tick.index() < horn.count(),
+        "the match starts before the horn"
+    );
     assert_eq!(view.game_tick(), view.tick, "no cheat moved the clock");
     let expected = (f64::from(view.tick.index()) - f64::from(horn.count())) / 30.0;
     think(

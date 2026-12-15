@@ -28,7 +28,11 @@ fn ping(kind: PingKind, at: PingAt) -> Line {
 
 /// `speaker` says `line` on the next tick; returns the tick it was watching when it spoke, which stamps the line.
 fn say(local: &mut LocalMatch, sessions: &mut [BotSession], speaker: usize, line: Line) -> u32 {
-    let spoken = sessions[speaker].current().expect("speaker's view").tick.index();
+    let spoken = sessions[speaker]
+        .current()
+        .expect("speaker's view")
+        .tick
+        .index();
     let mut lines: Vec<&[Line]> = vec![&[]; sessions.len()];
     lines[speaker] = std::slice::from_ref(&line);
     let orders: Vec<&[OutgoingOrder]> = vec![&[]; sessions.len()];

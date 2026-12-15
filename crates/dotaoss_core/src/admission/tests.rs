@@ -2,8 +2,8 @@ use super::objective::{cast_verdict, interaction_verdict};
 use super::*;
 use dotaoss_proto::{
     Angle, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
-    NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView,
-    StoredRune, Team, Tick, Vec2,
+    NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView, StoredRune,
+    Team, Tick, Vec2,
 };
 
 fn dummy_body(mana: i32, casting: bool) -> UnitView {

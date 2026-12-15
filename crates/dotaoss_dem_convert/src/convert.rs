@@ -3649,7 +3649,11 @@ impl Converter {
             .target_team
             .and_then(|value| team_from_dota(value as i32));
         let dead_now = |unit: EntityId, team: Team, hero: bool| {
-            let serial = self.slot_serial.get(unit.index() as usize).copied().flatten()?;
+            let serial = self
+                .slot_serial
+                .get(unit.index() as usize)
+                .copied()
+                .flatten()?;
             let body = entities
                 .by_handle(Handle::new(unit.index(), serial))
                 .filter(|e| e.is_active())?;

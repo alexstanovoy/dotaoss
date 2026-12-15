@@ -442,7 +442,10 @@ impl ClientSession {
             return Ok(());
         }
         // Live wire order: WorkshopCastability(T) arrives immediately before Tick(T).
-        if self.current().is_none_or(|view| observation.tick > view.tick) {
+        if self
+            .current()
+            .is_none_or(|view| observation.tick > view.tick)
+        {
             if self.stream.pending_workshop.is_some() {
                 return Err(SessionError::Stream(
                     "duplicate pending Workshop castability",
@@ -1542,7 +1545,10 @@ pub(crate) mod tests {
         let mut session =
             ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
                 .expect("seat");
-        let shared = Arc::new(side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])));
+        let shared = Arc::new(side_record(view_at(
+            1,
+            vec![unit_row(1, UnitKind::Hero, 600)],
+        )));
         session
             .ingest_shared_tick(Arc::clone(&shared), &mut ())
             .expect("ingest shared");
@@ -1864,7 +1870,9 @@ pub(crate) mod tests {
         let hero = unit_row(1, UnitKind::Hero, 600);
         let mut view = view_at(1, vec![hero]);
         assert_eq!(
-            session.ingest_tick(side_record(view.clone()), &mut ()).unwrap(),
+            session
+                .ingest_tick(side_record(view.clone()), &mut ())
+                .unwrap(),
             Ingested::Tick {
                 tick: Tick::new(1),
                 body_changed: true,
@@ -1878,7 +1886,9 @@ pub(crate) mod tests {
         };
         view.pause = Some(pause);
         assert_eq!(
-            session.ingest_tick(side_record(view.clone()), &mut ()).unwrap(),
+            session
+                .ingest_tick(side_record(view.clone()), &mut ())
+                .unwrap(),
             Ingested::Paused {
                 tick: Tick::new(1),
                 pause: Some(pause),
@@ -1921,7 +1931,10 @@ pub(crate) mod tests {
             )
             .unwrap();
         let err = session
-            .ingest(ServerMsg::Tick(side_record(view_at(2, vec![hero]))), &mut ())
+            .ingest(
+                ServerMsg::Tick(side_record(view_at(2, vec![hero]))),
+                &mut (),
+            )
             .unwrap_err();
         assert!(
             matches!(err, IngestError::Session(SessionError::Stream(_))),

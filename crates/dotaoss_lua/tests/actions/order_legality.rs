@@ -38,7 +38,11 @@ fn castable_with_cost(
     if let Some(cost) = mana_cost {
         let shown = session.own_hero().expect("own hero");
         assert_eq!(
-            shown.items[0].as_ref().expect("scroll").cooldown_left.count(),
+            shown.items[0]
+                .as_ref()
+                .expect("scroll")
+                .cooldown_left
+                .count(),
             0,
             "no shared startup cooldown"
         );

@@ -25,7 +25,8 @@ const TICK_RATE: usize = TickRate::DOTA.per_second() as usize;
 #[test]
 fn a_hero_with_an_active_item_lifetime_fits_352_bytes() {
     let mut hero = hero_unit();
-    hero.items[0].as_mut().expect("fixture item").expires_in = Some(Ticks::new(300 * TICK_RATE as u32));
+    hero.items[0].as_mut().expect("fixture item").expires_in =
+        Some(Ticks::new(300 * TICK_RATE as u32));
     let len = encoded_len(&hero);
     assert!(len <= 352, "hero unit grew to {len} bytes");
 }

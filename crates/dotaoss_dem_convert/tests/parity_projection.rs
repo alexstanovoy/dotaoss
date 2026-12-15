@@ -455,7 +455,11 @@ fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
     let am = view.units.iter().find(|u| u.id.index() == 10).expect("AM");
-    let jugg = view.units.iter().find(|u| u.id.index() == 11).expect("Jugg");
+    let jugg = view
+        .units
+        .iter()
+        .find(|u| u.id.index() == 11)
+        .expect("Jugg");
 
     let find_ab = |u: &dotaoss_proto::UnitView, id: AbilityId| {
         u.abilities
@@ -498,7 +502,11 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let lina = view.units.iter().find(|u| u.id.index() == 10).expect("Lina");
+    let lina = view
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("Lina");
     let am = view.units.iter().find(|u| u.id.index() == 11).expect("AM");
 
     assert_eq!(lina.active_item, Some(ItemSlot(15)));
@@ -561,7 +569,12 @@ fn unit_template_and_summoned_by_identify_models_and_causes() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let unit = |idx: u32| view.units.iter().find(|u| u.id.index() == idx).expect("unit");
+    let unit = |idx: u32| {
+        view.units
+            .iter()
+            .find(|u| u.id.index() == idx)
+            .expect("unit")
+    };
 
     assert_eq!(
         unit(10).template,
@@ -631,7 +644,9 @@ fn illusion_emits_side_facts_images_before_snapshot() {
     let snap_pos = replay
         .records
         .iter()
-        .position(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(rec)) if rec.tick == first_tick))
+        .position(
+            |r| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(rec)) if rec.tick == first_tick),
+        )
         .expect("Spectate record");
     assert_eq!(
         facts_pos + 1,
@@ -673,8 +688,16 @@ fn shrine_and_lotus_pool_populate_gathering_progress() {
 
     let replay = convert_and_validate(m.build());
     let last = replay.snapshots.last().expect("snapshot");
-    let shrine_u = last.units.iter().find(|u| u.id.index() == 30).expect("Shrine");
-    let pool_u = last.units.iter().find(|u| u.id.index() == 31).expect("Pool");
+    let shrine_u = last
+        .units
+        .iter()
+        .find(|u| u.id.index() == 30)
+        .expect("Shrine");
+    let pool_u = last
+        .units
+        .iter()
+        .find(|u| u.id.index() == 31)
+        .expect("Pool");
 
     let sg = shrine_u.gathering.expect("Shrine gathering progress");
     assert_eq!(sg.side, Team::Radiant);

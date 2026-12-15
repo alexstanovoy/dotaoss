@@ -512,9 +512,7 @@ pub fn rules_for(map: MapId, preset: RulePreset) -> MatchRules {
 pub fn rules_for_rate(map: MapId, preset: RulePreset, rate: TickRate) -> MatchRules {
     let mut setup = preset_rules(map_of(map), preset);
     match preset {
-        RulePreset::HeroDemo => {
-            setup.fixed_respawn_ticks = Some(rate.ticks(rules::DEMO_RESPAWN))
-        }
+        RulePreset::HeroDemo => setup.fixed_respawn_ticks = Some(rate.ticks(rules::DEMO_RESPAWN)),
         RulePreset::SoloMid => setup.pregame_ticks = rate.ticks(rules::SOLO_MID_PREGAME),
         RulePreset::Default | RulePreset::CaptainsMode => {
             setup.pregame_ticks = Ticks::new(default_pregame(map, rate));

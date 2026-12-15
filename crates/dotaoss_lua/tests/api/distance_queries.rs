@@ -80,7 +80,9 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
             assert_eq!(turn.bots[0].orders.len(), 1);
             if phase < 3 {
                 let mut view = sessions[index].current().expect("view").clone();
-                view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(if phase == 1 { 1 } else { 481 }));
+                view.tick = view
+                    .tick
+                    .saturating_add(dotaoss_proto::Ticks::new(if phase == 1 { 1 } else { 481 }));
                 view.units.retain(|unit| unit.id != enemy);
                 view.aggro.clear();
                 view.projectiles.clear();

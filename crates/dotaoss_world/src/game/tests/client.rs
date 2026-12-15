@@ -330,8 +330,9 @@ fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence
         world.step();
         let fall = world.clock();
         if seconds > 0 {
-            world.clock_shift.game =
-                dotaoss_proto::Ticks::new(fall + seconds * rules::TICKS_PER_SECOND - world.tick - 1);
+            world.clock_shift.game = dotaoss_proto::Ticks::new(
+                fall + seconds * rules::TICKS_PER_SECOND - world.tick - 1,
+            );
             world.step();
         }
         let mut session = session_for(&cfg.info(), 0);

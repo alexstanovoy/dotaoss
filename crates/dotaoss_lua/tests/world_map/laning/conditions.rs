@@ -101,8 +101,7 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
     }
     let view = sessions[0].current().expect("final view");
     assert!(
-        view.game_tick().index()
-            < sessions[0].statics().metadata().rules.pregame_ticks.count()
+        view.game_tick().index() < sessions[0].statics().metadata().rules.pregame_ticks.count()
     );
     assert!(
         !view.units.iter().any(|unit| unit.kind == UnitKind::Tower
@@ -152,7 +151,10 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
         .id;
     attack(&mut local, &mut sessions, victim);
     for _ in 0..90 {
-        if !sessions[0].current().expect("view").players[0].respawn_left.is_zero() {
+        if !sessions[0].current().expect("view").players[0]
+            .respawn_left
+            .is_zero()
+        {
             break;
         }
         advance(&mut local, &mut sessions, 1, &[]);

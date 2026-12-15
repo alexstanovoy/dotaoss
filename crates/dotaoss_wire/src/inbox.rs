@@ -156,7 +156,8 @@ impl Inbox {
         own: usize,
     ) -> usize {
         let Some(at) = self.entries.iter().rposition(|entry| {
-            tick_view_ref(&entry.message).is_some_and(|(view, _)| Some(view.tick) != self.first_tick)
+            tick_view_ref(&entry.message)
+                .is_some_and(|(view, _)| Some(view.tick) != self.first_tick)
         }) else {
             return 0;
         };
@@ -246,7 +247,9 @@ impl Inbox {
 
 #[cfg(test)]
 mod tests {
-    use dotaoss_proto::{EntityId, EventKind, FullRecord, GoldAward, GoldAwardKind, ItemId, SlotId, Team};
+    use dotaoss_proto::{
+        EntityId, EventKind, FullRecord, GoldAward, GoldAwardKind, ItemId, SlotId, Team,
+    };
 
     use super::*;
     use crate::weight::event_cost;
@@ -291,7 +294,11 @@ mod tests {
     fn a_page_that_keeps_up_gets_every_tick_whole() {
         let mut inbox = Inbox::default();
         push_ticks(&mut inbox, 1..=10);
-        assert_eq!(inbox.received(), 10, "every atomic tick is counted as it comes");
+        assert_eq!(
+            inbox.received(),
+            10,
+            "every atomic tick is counted as it comes"
+        );
         let taken = inbox.take_all();
         assert_eq!(taken.len(), 10, "ten atomic ticks");
         assert!(
@@ -314,7 +321,11 @@ mod tests {
         let views = snapshots(&taken);
         let last = views.last().expect("a snapshot");
         assert_eq!(last.tick, Tick::new(ticks), "the latest state is there");
-        let skipped: Vec<u32> = last.skipped_ticks.iter().map(|tick| tick.tick.index()).collect();
+        let skipped: Vec<u32> = last
+            .skipped_ticks
+            .iter()
+            .map(|tick| tick.tick.index())
+            .collect();
         assert_eq!(
             skipped.len(),
             MAX_SKIPPED_TICKS,
@@ -336,7 +347,11 @@ mod tests {
         let views = snapshots(&taken);
         let last = views.last().expect("a snapshot");
         assert_eq!(last.tick, Tick::new(102));
-        let ticks: Vec<u32> = last.skipped_ticks.iter().map(|tick| tick.tick.index()).collect();
+        let ticks: Vec<u32> = last
+            .skipped_ticks
+            .iter()
+            .map(|tick| tick.tick.index())
+            .collect();
         assert!(
             ticks.windows(2).all(|pair| pair[0] < pair[1]),
             "skipped ticks are strictly increasing: {ticks:?}"
@@ -392,7 +407,9 @@ mod tests {
                 .entries
                 .iter()
                 .rev()
-                .find_map(|entry| tick_view_ref(&entry.message).map(|(view, _)| (view, entry.carried)))
+                .find_map(|entry| {
+                    tick_view_ref(&entry.message).map(|(view, _)| (view, entry.carried))
+                })
                 .expect("a snapshot");
             assert_eq!(
                 last.0.tick,

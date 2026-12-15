@@ -284,20 +284,18 @@ impl BotSession {
     ) -> Result<Ingested, IngestError<O::Error>> {
         let tracks = &self.tracks;
         let mut changed = false;
-        let ingested = self.session.ingest_shared_tick_checked(
-            record,
-            obs,
-            |validated, viewer_changed| {
-                changed = viewer_changed;
-                if !viewer_changed {
-                    validate_position_deltas(
-                        tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                        validated,
-                    )?;
-                }
-                Ok(())
-            },
-        )?;
+        let ingested =
+            self.session
+                .ingest_shared_tick_checked(record, obs, |validated, viewer_changed| {
+                    changed = viewer_changed;
+                    if !viewer_changed {
+                        validate_position_deltas(
+                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                            validated,
+                        )?;
+                    }
+                    Ok(())
+                })?;
         self.fold_ingested_tick(&ingested, changed);
         Ok(ingested)
     }
@@ -310,20 +308,18 @@ impl BotSession {
     ) -> Result<Ingested, IngestError<O::Error>> {
         let tracks = &self.tracks;
         let mut changed = false;
-        let ingested = self.session.ingest_spectate_checked(
-            record,
-            obs,
-            |validated, viewer_changed| {
-                changed = viewer_changed;
-                if !viewer_changed {
-                    validate_position_deltas(
-                        tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                        validated,
-                    )?;
-                }
-                Ok(())
-            },
-        )?;
+        let ingested =
+            self.session
+                .ingest_spectate_checked(record, obs, |validated, viewer_changed| {
+                    changed = viewer_changed;
+                    if !viewer_changed {
+                        validate_position_deltas(
+                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                            validated,
+                        )?;
+                    }
+                    Ok(())
+                })?;
         self.fold_ingested_tick(&ingested, changed);
         Ok(ingested)
     }

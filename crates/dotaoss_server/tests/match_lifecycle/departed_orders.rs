@@ -54,9 +54,7 @@ impl Transport for LeaveThenOrder {
                 self.link
                     .send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
             }
-            Some(left)
-                if self.injected < 3 && tick.index() >= left + 3 * (self.injected + 1) =>
-            {
+            Some(left) if self.injected < 3 && tick.index() >= left + 3 * (self.injected + 1) => {
                 self.injected += 1;
                 self.link.send(&ClientMsg::Order {
                     seq: 1000 + self.injected,

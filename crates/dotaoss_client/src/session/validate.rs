@@ -180,9 +180,9 @@ fn enemy_unit_leaks(unit: &dotaoss_proto::UnitView) -> bool {
         || unit.controllable_by.is_some()
         || unit.control_host.is_some()
         || unit.statuses.bits & StatusFlags::PRIVATE != 0
-        || unit
-            .neutral
-            .is_some_and(|slot| !slot.cooldown_left.is_zero() || slot.mana_cost.is_some() || slot.active)
+        || unit.neutral.is_some_and(|slot| {
+            !slot.cooldown_left.is_zero() || slot.mana_cost.is_some() || slot.active
+        })
         || unit.abilities.iter().any(|ability| {
             !ability.cooldown_left.is_zero()
                 || ability.learnable.is_some()

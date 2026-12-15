@@ -607,7 +607,10 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             has_item(h0(v), ItemId::HEALING_SALVE)
         }),
         (Typed("-startgame"), |v, _| {
-            v.game_tick().index() >= dotaoss_core::default_rules(map_of(MapId(1))).pregame_ticks.count()
+            v.game_tick().index()
+                >= dotaoss_core::default_rules(map_of(MapId(1)))
+                    .pregame_ticks
+                    .count()
         }),
         (Typed("-createhero pudge enemy"), |v, _| {
             v.player(SlotId(1))
@@ -708,7 +711,9 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             !p0(v).respawn_left.is_zero() && p0(v).deaths == 1
         }),
         (Typed("-resetbuyback"), |v, _| {
-            p0(v).buyback.is_some_and(|b| b.ready_at > dotaoss_proto::Tick::ZERO)
+            p0(v)
+                .buyback
+                .is_some_and(|b| b.ready_at > dotaoss_proto::Tick::ZERO)
         }),
         (Button(Cheat::ResetHero), |v, _| {
             p0(v).level == 1

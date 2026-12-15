@@ -310,8 +310,7 @@ fn a_shared_team_view_is_bound_to_the_match_descriptor_instance() {
     let match_info = info(Vec::new());
     let statics = MatchStatic::new(&match_info).unwrap();
     let other = MatchStatic::new(&match_info).unwrap();
-    let shared =
-        SharedTeamView::new(&other, team_record(&other, Team::Radiant, 1).into()).unwrap();
+    let shared = SharedTeamView::new(&other, team_record(&other, Team::Radiant, 1).into()).unwrap();
     let mut seat =
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
     assert_eq!(

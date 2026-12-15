@@ -9,7 +9,9 @@
 //! side is told is the same whether a scan happened or not.
 
 use dotaoss_core::{ScanLedger, rules, side_index};
-use dotaoss_proto::{MAX_SCAN_RADARS, RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2};
+use dotaoss_proto::{
+    MAX_SCAN_RADARS, RadarView, RejectReason, ScanView, SlotId, Team, Ticks, Vec2,
+};
 
 use crate::game::{Radar, ScanSide, World};
 
@@ -169,13 +171,13 @@ impl World {
     pub(crate) fn project_scans(&self, viewer: Option<Team>, scans: &mut Vec<ScanView>) {
         let teams: &[Team] = match viewer {
             None => &[Team::Radiant, Team::Dire],
-            Some(team) if side_index(team).is_some() => core::slice::from_ref(
-                if team == Team::Radiant {
+            Some(team) if side_index(team).is_some() => {
+                core::slice::from_ref(if team == Team::Radiant {
                     &Team::Radiant
                 } else {
                     &Team::Dire
-                },
-            ),
+                })
+            }
             Some(_) => &[],
         };
         let clock = self.clock();

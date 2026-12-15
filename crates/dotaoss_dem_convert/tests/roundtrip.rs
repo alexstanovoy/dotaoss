@@ -168,7 +168,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                             }
                         }
                         if view.pause.is_some()
-                            && prev_view.as_ref().is_some_and(|prev| prev.tick == view.tick)
+                            && prev_view
+                                .as_ref()
+                                .is_some_and(|prev| prev.tick == view.tick)
                         {
                             // Same-tick pause update while frozen.
                         } else {
@@ -188,7 +190,10 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                             // Order-to-frame causality check: `Orders { tick: T }` sits right before
                             // `Spectate[T]` and takes effect between `Spectate[T-1]` and `Spectate[T]`.
                             if let Some((ord_tick, ords)) = pending_orders.take() {
-                                assert_eq!(ord_tick, view.tick, "Orders tick must match Spectate tick");
+                                assert_eq!(
+                                    ord_tick, view.tick,
+                                    "Orders tick must match Spectate tick"
+                                );
                                 if let Some(prev) = prev_view.as_ref() {
                                     for rec in &ords {
                                         let actor_id = rec
@@ -201,9 +206,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                                     let player = world.player(rec.slot)?;
                                                     let abilities = actor_id
                                                         .and_then(|id| {
-                                                            world
-                                                                .unit(id)
-                                                                .map(|unit| unit.abilities.as_slice())
+                                                            world.unit(id).map(|unit| {
+                                                                unit.abilities.as_slice()
+                                                            })
                                                         })
                                                         .or_else(|| {
                                                             (actor_id == player.unit)
@@ -220,9 +225,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                                     if before.learnable == Some(true) {
                                                         learn_learnable_true += 1;
                                                     }
-                                                    if observed(view)
-                                                        .is_some_and(|after| after.level > before.level)
-                                                    {
+                                                    if observed(view).is_some_and(|after| {
+                                                        after.level > before.level
+                                                    }) {
                                                         learn_immediate_levelup += 1;
                                                     }
                                                 }
@@ -356,7 +361,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                     }
                                 }
                                 let seen = u.seen_by.expect("every replay unit must carry seen_by");
-                                if matches!(u.team, Team::Radiant | Team::Dire) && !seen.by(u.team) {
+                                if matches!(u.team, Team::Radiant | Team::Dire) && !seen.by(u.team)
+                                {
                                     own_team_always_visible = false;
                                 }
                                 if u.kind == UnitKind::Hero
@@ -444,15 +450,11 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                 assert!(u.neutral.is_none_or(|slot| slot.cooldown_left.is_zero()
                                     && slot.mana_cost.is_none()
                                     && !slot.active));
-                                assert!(u.abilities.iter().all(
-                                    |ability| ability.level.is_none()
-                                        && ability.mana_cost.is_none()
-                                        && ability.range.is_none()
-                                        && (!ability.on
-                                            || dotaoss_core::is_public_ability_toggle(
-                                                ability.id
-                                            ))
-                                ));
+                                assert!(u.abilities.iter().all(|ability| ability.level.is_none()
+                                    && ability.mana_cost.is_none()
+                                    && ability.range.is_none()
+                                    && (!ability.on
+                                        || dotaoss_core::is_public_ability_toggle(ability.id))));
                                 assert!(u.items.iter().flatten().chain(&u.town_portal).all(
                                     |item| {
                                         item.rune.is_none_or(|rune| rune.ticks_left.is_none())
@@ -475,7 +477,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                         .iter()
                                         .flatten()
                                         .chain(&u.town_portal)
-                                        .all(|it| it.cooldown_left.is_zero() && it.mute_left.is_zero()),
+                                        .all(|it| it.cooldown_left.is_zero()
+                                            && it.mute_left.is_zero()),
                                     "enemy item cooldown or mute_left leaked at tick {:?} for {:?}",
                                     tv.tick,
                                     team
@@ -1375,7 +1378,9 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
                 EventKind::AttackLaunched {
                     attacker,
                     target: Some(target),
-                } if attacker.index() == 677 && target.index() == 673 && tick == 3410 => found[3] = true,
+                } if attacker.index() == 677 && target.index() == 673 && tick == 3410 => {
+                    found[3] = true
+                }
                 EventKind::Missed { target, .. } if target.index() == 1530 && tick == 4720 => {
                     found[4] = true
                 }
@@ -1903,7 +1908,10 @@ fn real_terminal_pause_keeps_the_ancient_destroyed_at_the_freeze_boundary() {
                     continue;
                 }
                 if paused && !resumed {
-                    panic!("snapshot {:?} advanced during the terminal freeze", full.tick);
+                    panic!(
+                        "snapshot {:?} advanced during the terminal freeze",
+                        full.tick
+                    );
                 }
                 for event in full.events {
                     if let EventKind::StructureDestroyed {

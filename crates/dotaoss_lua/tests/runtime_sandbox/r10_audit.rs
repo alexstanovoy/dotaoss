@@ -120,12 +120,17 @@ fn r10_1_dead_allied_hero_and_courier_can_be_seen_matches_dota_742a() {
     support::step_issued(&mut local, &mut sessions, 2, &[attack_lina]);
     for _ in 0..300 {
         support::advance_sessions(&mut local, &mut sessions, 1);
-        if sessions[0].own_player().is_some_and(|p| !p.respawn_left.is_zero()) {
+        if sessions[0]
+            .own_player()
+            .is_some_and(|p| !p.respawn_left.is_zero())
+        {
             break;
         }
     }
     assert!(
-        sessions[0].own_player().is_some_and(|p| !p.respawn_left.is_zero()),
+        sessions[0]
+            .own_player()
+            .is_some_and(|p| !p.respawn_left.is_zero()),
         "setup: radiant slot 0 hero must be dead"
     );
 

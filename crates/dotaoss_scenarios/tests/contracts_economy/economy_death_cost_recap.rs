@@ -64,7 +64,10 @@ fn death_cost_death_time_privacy_and_replay_parity() {
     assert_eq!(s.player(sf).death_time(), Some(12.s()));
     let foe_row = s.view_of(killer).seat_player(sf).expect("Radiant row");
     assert_eq!(
-        (dotaoss_core::player_death_cost(&foe_row), foe_row.death_time),
+        (
+            dotaoss_core::player_death_cost(&foe_row),
+            foe_row.death_time
+        ),
         (None, None)
     );
     assert_eq!(

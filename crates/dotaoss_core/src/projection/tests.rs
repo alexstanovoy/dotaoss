@@ -2005,7 +2005,8 @@ fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
         panic!("expected StructureDestroyed");
     };
     assert_eq!(
-        unit.generation(), 0,
+        unit.generation(),
+        0,
         "pre-snapshot project_events must still remap EntityIds to generation 0"
     );
     assert_ne!(unit, raw_tower);
@@ -2570,12 +2571,7 @@ fn order_targets_use_existing_handles_including_their_generation() {
 fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
     use dotaoss_proto::{Order, RuneKind, RuneView, Target};
     let mut projector = SideProjector::for_replay(Team::Radiant);
-    let player = test_player(
-        SlotId(0),
-        Team::Radiant,
-        HeroId::PUDGE,
-        EntityId::new(4, 1),
-    );
+    let player = test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, EntityId::new(4, 1));
     let mut frame = WorldView {
         tick: Tick::new(2),
         players: vec![player],
@@ -4193,10 +4189,7 @@ fn full_record_strips_settled_audiences_orders_and_side_facts() {
         },
         side_facts: SideFacts {
             tick: Tick::new(5),
-            images: vec![(
-                EntityId::new(9, 1),
-                unit_id,
-            )],
+            images: vec![(EntityId::new(9, 1), unit_id)],
             enemy_bars: vec![(unit_id, vec![AbilityId::BERSERKERS_CALL])],
         },
         events: vec![

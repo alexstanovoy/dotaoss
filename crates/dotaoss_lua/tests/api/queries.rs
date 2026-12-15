@@ -214,7 +214,10 @@ fn creep_crowd_session(count: usize) -> dotaoss_bot::BotSession {
     support::advance(&mut session, |view| {
         for index in 0..count {
             let mut creep = template.clone();
-            creep.id = dotaoss_proto::EntityId::new(100_000 + u32::try_from(index).expect("bounded crowd"), 0);
+            creep.id = dotaoss_proto::EntityId::new(
+                100_000 + u32::try_from(index).expect("bounded crowd"),
+                0,
+            );
             assert!(
                 !view.units.iter().any(|unit| unit.id == creep.id),
                 "fixture ids are distinct"

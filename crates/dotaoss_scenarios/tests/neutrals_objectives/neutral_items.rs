@@ -577,7 +577,13 @@ fn neutral_crafting_stays_stable_when_idle_and_private_from_enemies() {
     assert!(before.is_some());
     s.advance(2.s());
     assert_eq!(s.player(rad).neutral_offer, before);
-    assert!(s.view_of(dire).seat_player(rad).unwrap().neutral_offer.is_none());
+    assert!(
+        s.view_of(dire)
+            .seat_player(rad)
+            .unwrap()
+            .neutral_offer
+            .is_none()
+    );
 }
 
 // ── 4. Neutral Slot Use, Restrictions, Cooldown, Regalia & Sight/Fog ─────────

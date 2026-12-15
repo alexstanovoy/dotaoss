@@ -323,10 +323,14 @@ mod tests {
         conn.greet();
 
         // Coalesced upstream frames delivered in 3-byte chunks after greeting.
-        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))
-            .expect("queue ready");
-        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(false)))
-            .expect("queue unready");
+        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+            true,
+        )))
+        .expect("queue ready");
+        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+            false,
+        )))
+        .expect("queue unready");
         let mut after = Vec::new();
         while pipe.has_pending_up() {
             if let Some(ev) = pipe.pump_up(now) {
@@ -337,13 +341,19 @@ mod tests {
         let mut iter = after.into_iter();
         match iter.next() {
             Some(NetEvent::Msg(PlayerId(1), q)) => {
-                assert!(matches!(q.into_message(), ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))));
+                assert!(matches!(
+                    q.into_message(),
+                    ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true))
+                ));
             }
             _ => panic!("expected SetReady(true) message"),
         }
         match iter.next() {
             Some(NetEvent::Msg(PlayerId(1), q)) => {
-                assert!(matches!(q.into_message(), ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(false))));
+                assert!(matches!(
+                    q.into_message(),
+                    ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(false))
+                ));
             }
             _ => panic!("expected SetReady(false) message"),
         }
@@ -372,8 +382,10 @@ mod tests {
             FaultPipe::pair(PlayerId(2), None, &fx.terms(Some(idle)), t0, HELLO_DEADLINE)
                 .expect("pair");
         pipe.queue_preamble(TEST_BUILD);
-        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(true)))
-            .expect("queue ready");
+        pipe.queue_msg(&ClientMsg::Draft(dotaoss_proto::DraftAction::SetReady(
+            true,
+        )))
+        .expect("queue ready");
         pipe.stall_up_until(t0 + Duration::from_secs(10));
 
         assert!(pipe.pump_up(t0 + Duration::from_secs(4)).is_none());

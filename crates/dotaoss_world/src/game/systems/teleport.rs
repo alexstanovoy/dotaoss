@@ -725,7 +725,9 @@ impl World {
                 team: seat.team,
                 building: wire_id(teleport.building),
                 destination: teleport.landing,
-                ticks_left: dotaoss_proto::Ticks::new(teleport.lands.saturating_sub(self.tick).max(1)),
+                ticks_left: dotaoss_proto::Ticks::new(
+                    teleport.lands.saturating_sub(self.tick).max(1),
+                ),
                 ticks_total: dotaoss_proto::Ticks::new(teleport.lands - teleport.started),
             })
         })

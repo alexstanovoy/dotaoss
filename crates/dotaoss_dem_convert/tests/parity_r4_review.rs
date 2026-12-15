@@ -337,7 +337,9 @@ fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
         .events
         .iter()
         .flat_map(|(tick, events)| events.iter().map(move |event| (*tick, event)))
-        .filter(|(_, event)| matches!(event, EventKind::UnitSpawned { unit, .. } if unit.index() == 25))
+        .filter(
+            |(_, event)| matches!(event, EventKind::UnitSpawned { unit, .. } if unit.index() == 25),
+        )
         .collect();
     assert!(
         matches!(spawns.as_slice(), [(tick, EventKind::UnitSpawned { at, .. })]

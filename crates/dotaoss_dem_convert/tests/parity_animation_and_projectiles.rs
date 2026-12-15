@@ -60,7 +60,11 @@ fn attack_windup_uses_animation_beats_at_the_units_attack_speed() {
     let replay = convert_and_validate(demo.build());
 
     let view = &replay.snapshots[1];
-    let unit = view.units.iter().find(|unit| unit.id.index() == 10).unwrap();
+    let unit = view
+        .units
+        .iter()
+        .find(|unit| unit.id.index() == 10)
+        .unwrap();
     let phase = unit
         .action_phase
         .expect("second sample of the attack windup");

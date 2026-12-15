@@ -52,11 +52,7 @@ impl Seated<Privileged> {
                     .stack_size(16 << 20)
                     .spawn_scoped(scope, move || {
                         for mut job in jobs {
-                            let tick = job.sessions[0]
-                                .current()
-                                .expect("seated turn")
-                                .tick
-                                .index();
+                            let tick = job.sessions[0].current().expect("seated turn").tick.index();
                             let result =
                                 job.controller.think(job.bot.as_mut(), &job.sessions, tick);
                             if results.send((job, result)).is_err() {

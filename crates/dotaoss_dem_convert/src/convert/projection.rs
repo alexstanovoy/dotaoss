@@ -417,7 +417,11 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::Channel,
-                elapsed: Ticks::new(ch.elapsed.count().saturating_mul(dotaoss_core::BEATS_PER_TICK)),
+                elapsed: Ticks::new(
+                    ch.elapsed
+                        .count()
+                        .saturating_mul(dotaoss_core::BEATS_PER_TICK),
+                ),
             });
         }
         if let Some(elapsed) = item_channel_elapsed {
@@ -626,8 +630,16 @@ fn forced_arc_candidate(
             EffectId::BUNNY_HOP => (AbilityId::BUNNY_HOP, 0, 12),
             _ => return None,
         };
-        let total = held.ticks_total.map(Ticks::count).unwrap_or(default_ticks).max(1);
-        let left = held.ticks_left.map(Ticks::count).unwrap_or(1).clamp(1, total);
+        let total = held
+            .ticks_total
+            .map(Ticks::count)
+            .unwrap_or(default_ticks)
+            .max(1);
+        let left = held
+            .ticks_left
+            .map(Ticks::count)
+            .unwrap_or(1)
+            .clamp(1, total);
         Some(ForcedView {
             ability,
             phase: ForcedPhase::Airborne,
@@ -676,7 +688,11 @@ pub(super) fn derive_forced_view(
         .find(|e| dotaoss_core::lifts_as_cyclone(e.id))
     {
         let total = held.ticks_total.map(Ticks::count).unwrap_or(1).max(1);
-        let left = held.ticks_left.map(Ticks::count).unwrap_or(1).clamp(1, total);
+        let left = held
+            .ticks_left
+            .map(Ticks::count)
+            .unwrap_or(1)
+            .clamp(1, total);
         let elapsed = total.saturating_sub(left).max(1);
         let ramp = (total / 4).clamp(1, 9);
         let progress = elapsed.min(left).min(ramp);

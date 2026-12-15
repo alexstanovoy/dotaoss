@@ -517,7 +517,12 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let turn = lua.think(&sessions[observer]).expect("observed cast");
         support::assert_ran_clean(&turn);
         for _ in 0..90 {
-            if !sessions[caster].own_player().expect("player").respawn_left.is_zero() {
+            if !sessions[caster]
+                .own_player()
+                .expect("player")
+                .respawn_left
+                .is_zero()
+            {
                 break;
             }
             assert!(

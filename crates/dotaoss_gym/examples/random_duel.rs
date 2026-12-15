@@ -39,7 +39,10 @@ fn main() {
                 pick(0, Team::Radiant, HeroId::PUDGE),
                 pick(1, Team::Dire, HeroId::SHADOW_FIEND),
             ];
-            let five_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks.count() + 5 * 60 * 30;
+            let five_minutes = rules_for(DOTA_ID, RulePreset::SoloMid)
+                .pregame_ticks
+                .count()
+                + 5 * 60 * 30;
             let match_seed = game
                 .seed(seed, MATCH_DOMAIN)
                 .expect("a slot below MAX_SLOTS");

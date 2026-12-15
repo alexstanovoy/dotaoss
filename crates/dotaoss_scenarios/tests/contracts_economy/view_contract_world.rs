@@ -1589,7 +1589,12 @@ fn timed_clocks(s: &TestServer, seat: SeatHandle, ab: Ab) -> Vec<(u32, u32)> {
         .iter()
         .flat_map(|u| u.effects.iter())
         .filter(|e| e.id == Ef::TIMED_LIFE && e.inflictor == Some(Inflictor::Ability(ab)))
-        .map(|e| (e.ticks_left.unwrap().count(), e.ticks_total.unwrap().count()))
+        .map(|e| {
+            (
+                e.ticks_left.unwrap().count(),
+                e.ticks_total.unwrap().count(),
+            )
+        })
         .collect()
 }
 

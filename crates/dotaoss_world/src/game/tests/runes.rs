@@ -204,7 +204,10 @@ fn each_river_runes_advertised_expiry_is_its_first_absent_tick() {
         }
         for rune in runes {
             assert_eq!(
-                first_absent.get(&rune.id).copied().map(dotaoss_proto::Tick::new),
+                first_absent
+                    .get(&rune.id)
+                    .copied()
+                    .map(dotaoss_proto::Tick::new),
                 rune.expires_at,
                 "the advertised deadline equals the first absence, not a later observation"
             );

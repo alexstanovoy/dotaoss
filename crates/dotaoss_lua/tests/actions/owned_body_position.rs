@@ -84,14 +84,23 @@ fn kill_and_expire(
     commands[1 - index].push(attack);
     step(local, sessions, &[&commands[0], &commands[1]]);
     for _ in 0..90 {
-        if !sessions[index].own_player().expect("player").respawn_left.is_zero() {
+        if !sessions[index]
+            .own_player()
+            .expect("player")
+            .respawn_left
+            .is_zero()
+        {
             break;
         }
         step(local, sessions, &[&[], &[]]);
     }
     // A level 10 hero waits 34 seconds to respawn.
     assert_eq!(
-        sessions[index].own_player().expect("player").respawn_left.count(),
+        sessions[index]
+            .own_player()
+            .expect("player")
+            .respawn_left
+            .count(),
         34 * 30,
         "the real death leaves enough time for track expiry"
     );
@@ -109,7 +118,11 @@ fn kill_and_expire(
         step(local, sessions, &[&[], &[]]);
     }
     assert_eq!(
-        sessions[index].own_player().expect("player").respawn_left.count(),
+        sessions[index]
+            .own_player()
+            .expect("player")
+            .respawn_left
+            .count(),
         34 * 30 - 482,
         "the retreat order and the 481 ticks after it have passed"
     );

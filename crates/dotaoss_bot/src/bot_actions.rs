@@ -65,7 +65,8 @@ fn unit_item_in_slot(unit: &UnitView, slot: dotaoss_proto::ItemSlot) -> Option<(
     if slot == dotaoss_proto::ItemSlot::NEUTRAL {
         unit.neutral.map(|eq| (eq.artifact, 0))
     } else if slot == dotaoss_proto::ItemSlot::TOWN_PORTAL {
-        unit.town_portal.map(|item| (item.id, item.mute_left.count()))
+        unit.town_portal
+            .map(|item| (item.id, item.mute_left.count()))
     } else {
         unit.items
             .get(usize::from(slot.0))

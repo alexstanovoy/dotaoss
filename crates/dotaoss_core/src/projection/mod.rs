@@ -647,8 +647,10 @@ impl SideProjector {
         self.handle_clock = clock;
 
         for skipped in &raw.skipped_ticks {
-            self.ground_distillers
-                .observe_events(&skipped.events, skipped.tick.index(), |caster| {
+            self.ground_distillers.observe_events(
+                &skipped.events,
+                skipped.tick.index(),
+                |caster| {
                     raw.units
                         .iter()
                         .find(|u| u.id == caster)
@@ -660,7 +662,8 @@ impl SideProjector {
                                 .find(|pl| pl.unit == Some(caster))
                                 .map(|pl| pl.team)
                         })
-                });
+                },
+            );
         }
         self.ground_distillers.advance(raw, unit_is_illusion);
         let extra_sights = self.ground_distillers.extra_sights();

@@ -111,7 +111,10 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
     let check_bat = |s: &TestServer, bat_ms: i64| {
         let v = s.view(a);
         let speed = i64::from(dotaoss_core::exact_attack_speed(v.as_view()).raw);
-        assert_eq!(i64::from(v.attack_time.millis()), bat_ms * 100 * 65536 / speed);
+        assert_eq!(
+            i64::from(v.attack_time.millis()),
+            bat_ms * 100 * 65536 / speed
+        );
     };
     check_bat(&s, 1700);
     s.hero(a)

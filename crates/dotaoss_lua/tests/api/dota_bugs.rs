@@ -183,7 +183,9 @@ fn wsb_dota_bug_get_num_couriers_stable_across_respawn() {
         }
     }
     let mut respawn_view = view;
-    respawn_view.tick = respawn_view.tick.saturating_add(dotaoss_proto::Ticks::new(2));
+    respawn_view.tick = respawn_view
+        .tick
+        .saturating_add(dotaoss_proto::Ticks::new(2));
     respawn_view.units.retain(|u| u.id != dead_id);
     respawn_view.units.push(respawned);
     respawn_view.units.sort_unstable_by_key(|u| u.id);

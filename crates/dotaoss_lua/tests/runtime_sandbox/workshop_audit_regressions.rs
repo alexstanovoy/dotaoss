@@ -661,7 +661,9 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
         support::fold(session, stream);
     }
     let mut next_view = sessions[0].current().expect("view").clone();
-    next_view.tick = next_view.tick.saturating_add(dotaoss_proto::Ticks::new(481));
+    next_view.tick = next_view
+        .tick
+        .saturating_add(dotaoss_proto::Ticks::new(481));
     let dire_tower = next_view
         .units
         .iter()
@@ -727,9 +729,8 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
 
     // Advance past the horn (90s pregame = 2700 ticks).
     let mut post_horn = sessions[0].current().expect("view").clone();
-    post_horn.tick = dotaoss_proto::Tick::new(
-        sessions[0].statics().metadata().rules.pregame_ticks.count() + 30,
-    );
+    post_horn.tick =
+        dotaoss_proto::Tick::new(sessions[0].statics().metadata().rules.pregame_ticks.count() + 30);
     support::ingest_tick(&mut sessions[0], post_horn, Vec::new());
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("post-horn baseline"));
 
@@ -803,7 +804,9 @@ fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
         slots: lobby_slots,
         same_heroes: false,
         heroes: dotaoss_core::HEROES.iter().map(|hero| hero.id).collect(),
-        pick: dotaoss_proto::PickPhase::Selecting { left: dotaoss_proto::GameSpan::from_millis(75_000) },
+        pick: dotaoss_proto::PickPhase::Selecting {
+            left: dotaoss_proto::GameSpan::from_millis(75_000),
+        },
         catalogue: None,
     };
 

@@ -662,8 +662,8 @@ impl World {
         let engaged = carried_target.is_some_and(|on| self.engaged_on(entity, on));
         let told = carried_target.filter(|_| own || kind != UnitKind::Hero || engaged);
         let target = told.map(wire_id);
-        let held_for =
-            target.map(|_| Ticks::new(lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick))));
+        let held_for = target
+            .map(|_| Ticks::new(lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick))));
         let swing = own
             .then_some(swing)
             .flatten()

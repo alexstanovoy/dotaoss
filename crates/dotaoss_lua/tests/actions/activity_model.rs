@@ -551,7 +551,8 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         }
         let channel = channel.expect("real item channel");
         assert_eq!(
-            channel.elapsed.count(), 0,
+            channel.elapsed.count(),
+            0,
             "the first channel observation begins at zero elapsed beats"
         );
         let hero = sessions[actor].own_hero().expect("hero");
@@ -600,7 +601,10 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
                 .action_phase
                 .expect("channel not over early");
             assert_eq!(phase.phase, Kind::Channel);
-            assert_eq!(phase.elapsed.count(), elapsed * dotaoss_core::BEATS_PER_TICK);
+            assert_eq!(
+                phase.elapsed.count(),
+                elapsed * dotaoss_core::BEATS_PER_TICK
+            );
         }
         step(&mut local, &mut sessions, &[&[], &[]]);
         assert!(

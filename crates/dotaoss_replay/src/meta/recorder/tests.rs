@@ -416,86 +416,86 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
             tick: Tick::new(10),
             view,
             events: vec![
-            // PL illusion hits real enemy Axe -> counts as PL hero damage (400).
-            EventKind::Damaged {
-                source: Some(pl_illu),
-                target: axe,
-                amount: 400,
-                kind: dotaoss_proto::DamageKind::Physical,
-                inflictor: None,
-                removal: false,
-                critical: false,
-            },
-            // PL hits enemy Axe ILLUSION -> must NOT count as hero damage!
-            EventKind::Damaged {
-                source: Some(pl),
-                target: axe_illu,
-                amount: 999,
-                kind: dotaoss_proto::DamageKind::Physical,
-                inflictor: None,
-                removal: false,
-                critical: false,
-            },
-            // PL summon (treant) hits Dire tower -> counts as PL structure damage (250).
-            EventKind::Damaged {
-                source: Some(treant),
-                target: dire_tower,
-                amount: 250,
-                kind: dotaoss_proto::DamageKind::Physical,
-                inflictor: None,
-                removal: false,
-                critical: false,
-            },
-            // Jugg's Healing Ward heals allied PL (300) AND Jugg himself (500): the scoreboard
-            // counts a heal whose recipient is not the healer's own entity, so both count for
-            // Jugg's seat. PL's own lifesteal below does not count.
-            EventKind::Healed {
-                source: Some(healing_ward),
-                target: pl,
-                amount: 300,
-                mana: 0,
-                inflictor: None,
-            },
-            EventKind::Healed {
-                source: Some(healing_ward),
-                target: jugg,
-                amount: 500,
-                mana: 0,
-                inflictor: None,
-            },
-            // Direct self-heal/lifesteal on PL -> must NOT count!
-            EventKind::Healed {
-                source: Some(pl),
-                target: pl,
-                amount: 1200,
-                mana: 0,
-                inflictor: None,
-            },
-            // Enemy illusion dies -> must NOT emit MetaRecord::Kill!
-            EventKind::Died {
-                unit: axe_illu,
-                killer: Some(pl),
-                denied: false,
-                gold: 0,
-                bounty: None,
-                assists: 0,
-                awards: None,
-                credited_hero: None,
-                bounty_gross: None,
-            },
-            // Real Axe killed by PL's summon -> killer must be Hero(0), not Other!
-            EventKind::Died {
-                unit: axe,
-                killer: Some(treant),
-                denied: false,
-                gold: 0,
-                bounty: Some(220),
-                assists: 0,
-                awards: None,
-                credited_hero: None,
-                bounty_gross: None,
-            },
-        ],
+                // PL illusion hits real enemy Axe -> counts as PL hero damage (400).
+                EventKind::Damaged {
+                    source: Some(pl_illu),
+                    target: axe,
+                    amount: 400,
+                    kind: dotaoss_proto::DamageKind::Physical,
+                    inflictor: None,
+                    removal: false,
+                    critical: false,
+                },
+                // PL hits enemy Axe ILLUSION -> must NOT count as hero damage!
+                EventKind::Damaged {
+                    source: Some(pl),
+                    target: axe_illu,
+                    amount: 999,
+                    kind: dotaoss_proto::DamageKind::Physical,
+                    inflictor: None,
+                    removal: false,
+                    critical: false,
+                },
+                // PL summon (treant) hits Dire tower -> counts as PL structure damage (250).
+                EventKind::Damaged {
+                    source: Some(treant),
+                    target: dire_tower,
+                    amount: 250,
+                    kind: dotaoss_proto::DamageKind::Physical,
+                    inflictor: None,
+                    removal: false,
+                    critical: false,
+                },
+                // Jugg's Healing Ward heals allied PL (300) AND Jugg himself (500): the scoreboard
+                // counts a heal whose recipient is not the healer's own entity, so both count for
+                // Jugg's seat. PL's own lifesteal below does not count.
+                EventKind::Healed {
+                    source: Some(healing_ward),
+                    target: pl,
+                    amount: 300,
+                    mana: 0,
+                    inflictor: None,
+                },
+                EventKind::Healed {
+                    source: Some(healing_ward),
+                    target: jugg,
+                    amount: 500,
+                    mana: 0,
+                    inflictor: None,
+                },
+                // Direct self-heal/lifesteal on PL -> must NOT count!
+                EventKind::Healed {
+                    source: Some(pl),
+                    target: pl,
+                    amount: 1200,
+                    mana: 0,
+                    inflictor: None,
+                },
+                // Enemy illusion dies -> must NOT emit MetaRecord::Kill!
+                EventKind::Died {
+                    unit: axe_illu,
+                    killer: Some(pl),
+                    denied: false,
+                    gold: 0,
+                    bounty: None,
+                    assists: 0,
+                    awards: None,
+                    credited_hero: None,
+                    bounty_gross: None,
+                },
+                // Real Axe killed by PL's summon -> killer must be Hero(0), not Other!
+                EventKind::Died {
+                    unit: axe,
+                    killer: Some(treant),
+                    denied: false,
+                    gold: 0,
+                    bounty: Some(220),
+                    assists: 0,
+                    awards: None,
+                    credited_hero: None,
+                    bounty_gross: None,
+                },
+            ],
         },
     )));
 

@@ -1323,16 +1323,8 @@ mod tests {
         assert_eq!(names.get(Some(2)), Some("meepo_divided_we_stand"));
 
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_meepo" => Some((
-                SlotId(0),
-                EntityId::new(10, 1),
-                Team::Radiant,
-            )),
-            "npc_dota_hero_puck" => Some((
-                SlotId(5),
-                EntityId::new(20, 1),
-                Team::Dire,
-            )),
+            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(5), EntityId::new(20, 1), Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1396,16 +1388,8 @@ mod tests {
         let tables = test_tables_with_names(&["npc_dota_hero_meepo", "npc_dota_hero_puck"]);
         let names = CombatLogNames::new(&tables);
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_meepo" => Some((
-                SlotId(0),
-                EntityId::new(10, 1),
-                Team::Radiant,
-            )),
-            "npc_dota_hero_puck" => Some((
-                SlotId(5),
-                EntityId::new(20, 1),
-                Team::Dire,
-            )),
+            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(5), EntityId::new(20, 1), Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1574,11 +1558,7 @@ mod tests {
                 _ => return None,
             };
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
-            Some((
-                SlotId(seat),
-                EntityId::new(u32::from(seat) + 100, 1),
-                team,
-            ))
+            Some((SlotId(seat), EntityId::new(u32::from(seat) + 100, 1), team))
         };
         let ctx = EventContext {
             hero_slot_by_key: &lookup,
@@ -1782,11 +1762,7 @@ mod tests {
                 _ => return None,
             };
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
-            Some((
-                SlotId(seat),
-                EntityId::new(u32::from(seat) + 100, 1),
-                team,
-            ))
+            Some((SlotId(seat), EntityId::new(u32::from(seat) + 100, 1), team))
         };
         let ctx = EventContext {
             hero_slot_by_key: &lookup,

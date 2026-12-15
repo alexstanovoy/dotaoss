@@ -993,7 +993,9 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             slots: slots.to_vec(),
             heroes: all_heroes.clone(),
             same_heroes: false,
-            pick: dotaoss_proto::PickPhase::Selecting { left: dotaoss_proto::GameSpan::from_millis(75_000) },
+            pick: dotaoss_proto::PickPhase::Selecting {
+                left: dotaoss_proto::GameSpan::from_millis(75_000),
+            },
             ..Lobby::default()
         };
         let mut config = dotaoss_lua::native::NativeConfig::new(

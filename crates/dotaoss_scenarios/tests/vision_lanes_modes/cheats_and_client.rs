@@ -903,7 +903,8 @@ fn client_session_lair_snapshot_validation() {
         (|v| v.lairs[0].lair = 255, SessionError::LairOutOfRange(255)),
         (
             |v| {
-                v.lairs[0].fell_at = Some(v.game_tick().saturating_add(dotaoss_proto::Ticks::new(1)))
+                v.lairs[0].fell_at =
+                    Some(v.game_tick().saturating_add(dotaoss_proto::Ticks::new(1)))
             },
             SessionError::LairTimeOutOfRange(0),
         ),
@@ -950,7 +951,9 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
 
     for step in 1u32..=34 {
         let mut rad = base_rad.clone();
-        rad.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(step));
+        rad.tick = base_rad
+            .tick
+            .saturating_add(dotaoss_proto::Ticks::new(step));
         rad.viewer = Some(Team::Radiant);
         let events = if step == 34 {
             vec![EventKind::LevelUp {
@@ -960,9 +963,7 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
         } else {
             Vec::new()
         };
-        inbox
-            .push(ServerMsg::Tick(side_rec(rad, events)))
-            .unwrap();
+        inbox.push(ServerMsg::Tick(side_rec(rad, events))).unwrap();
     }
     let mut dire = base_dire;
     dire.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(35));

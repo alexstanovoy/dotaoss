@@ -322,7 +322,11 @@ fn cyclone_and_force_staff_populate_unit_forced_view() {
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
     let am = view.units.iter().find(|u| u.id.index() == 10).expect("AM");
-    let lina = view.units.iter().find(|u| u.id.index() == 11).expect("Lina");
+    let lina = view
+        .units
+        .iter()
+        .find(|u| u.id.index() == 11)
+        .expect("Lina");
 
     let am_forced = am.forced.expect("Cyclone must populate UnitView::forced");
     assert_eq!(am_forced.phase, ForcedPhase::Airborne);
@@ -404,7 +408,10 @@ fn dead_hero_kit_populates_validated_death_recap() {
     let dead_snap = replay
         .snapshots
         .iter()
-        .find(|v| v.player(SlotId(0)).is_some_and(|p| p.respawn_left.count() > 0))
+        .find(|v| {
+            v.player(SlotId(0))
+                .is_some_and(|p| p.respawn_left.count() > 0)
+        })
         .expect("dead snapshot");
     let recap = dead_snap
         .player(SlotId(0))
@@ -533,13 +540,21 @@ fn ability_cast_point_from_order_infest_control_host_and_summon_template() {
 
     let replay = convert_and_validate(m.build());
     let snap0 = &replay.snapshots[0];
-    let naix = snap0.units.iter().find(|u| u.id.index() == 10).expect("Naix");
+    let naix = snap0
+        .units
+        .iter()
+        .find(|u| u.id.index() == 10)
+        .expect("Naix");
     assert_eq!(
         naix.control_host.map(|id| id.index()),
         Some(20),
         "Infest must populate Lifestealer's UnitView::control_host"
     );
-    let ward_u = snap0.units.iter().find(|u| u.id.index() == 21).expect("ward");
+    let ward_u = snap0
+        .units
+        .iter()
+        .find(|u| u.id.index() == 21)
+        .expect("ward");
     assert_eq!(
         ward_u.template,
         UnitTemplateId::of_key("npc_dota_venomancer_plague_ward_1")

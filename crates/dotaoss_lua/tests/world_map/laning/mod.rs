@@ -75,7 +75,12 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
         );
         assert!(
             sessions[seat].current().expect("view").game_tick().index()
-                < sessions[seat].statics().metadata().rules.pregame_ticks.count()
+                < sessions[seat]
+                    .statics()
+                    .metadata()
+                    .rules
+                    .pregame_ticks
+                    .count()
         );
         let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
         assert_eq!(

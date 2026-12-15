@@ -393,9 +393,7 @@ fn a_settlement_releases_capacity_for_another_order() {
         }),
     });
     let next_seen = snapshot.tick;
-    player
-        .ingest_tick(side_record(snapshot), &mut ())
-        .unwrap();
+    player.ingest_tick(side_record(snapshot), &mut ()).unwrap();
     assert_eq!(
         player
             .seated()

@@ -691,7 +691,9 @@ fn courier_return_items_stashes_only_owners_items() {
         .unit_view(cour)
         .abilities
         .iter()
-        .find(|ab| dotaoss_core::courier_ability_role(ab.id) == Some(CourierAbilityRole::ReturnStash))
+        .find(|ab| {
+            dotaoss_core::courier_ability_role(ab.id) == Some(CourierAbilityRole::ReturnStash)
+        })
         .expect("ReturnStash")
         .id;
     s.unit(cour).cast(return_ab).until_cast();

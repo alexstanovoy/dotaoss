@@ -30,7 +30,10 @@ fn main() {
                 pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
                 pick(1, Team::Dire, HeroId::PUDGE),
             ];
-            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks.count() + 2 * 60 * 30;
+            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid)
+                .pregame_ticks
+                .count()
+                + 2 * 60 * 30;
             let seed = game
                 .seed(7, u64::from_le_bytes(*b"privread"))
                 .expect("a slot");

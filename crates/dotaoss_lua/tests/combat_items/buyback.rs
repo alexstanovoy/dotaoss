@@ -174,7 +174,10 @@ fn has_buyback_accepts_exactly_the_cost() {
         poor.act("function Think() GetBot():ActionImmediate_Buyback() end"),
         []
     );
-    assert!(!poor.me().respawn_left.is_zero(), "a coin short buys nothing");
+    assert!(
+        !poor.me().respawn_left.is_zero(),
+        "a coin short buys nothing"
+    );
 }
 
 #[test]

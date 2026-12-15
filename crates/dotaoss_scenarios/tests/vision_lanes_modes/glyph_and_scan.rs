@@ -4,9 +4,9 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_core::admission::{UnknownReason, Verdict, scan_legality};
 use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, order_on_map, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
-    RejectReason as Rj, ReplayRecord, RulePreset, RuneKind, ServerMsg, StatusFlags as Sf, Team,
-    UnitKind as Uk, Vec2, encode_frame_to_vec,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order, RejectReason as Rj,
+    ReplayRecord, RulePreset, RuneKind, ServerMsg, StatusFlags as Sf, Team, UnitKind as Uk, Vec2,
+    encode_frame_to_vec,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, GlyphState, ScanState, Seat, SeatHandle, TestServer,

@@ -515,7 +515,10 @@ fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
         .attack(axe)
         .until_effect(a, Ef::CURSE_OF_AVERNUS_BUFF);
     let d = base_as * 2 + 45;
-    assert_eq!(s.view(a).attack_time.millis(), (1500 * 200 * 2 + d) / (2 * d));
+    assert_eq!(
+        s.view(a).attack_time.millis(),
+        (1500 * 200 * 2 + d) / (2 * d)
+    );
 }
 
 #[test]
