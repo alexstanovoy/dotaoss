@@ -365,11 +365,12 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
     s.set_hp(omni, 400);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.observe(omni).hp.assert_in(Interval::data(
-        "Control: Purification R4 outside Heartstopper heals +300 (400 -> 700)",
-        696..=706,
+        "Control: R4 Purification +300 outside the aura (set_hp costs dotaoss one extra regen tick)",
+        700..=701,
     ));
 
     // Inside aura (300u) with L20L (`TalentSlot(4)`): burst heal is NOT reduced (400 -> ~695, not 636)!
+    // The same talent does cut regen on live Dota: `necrophos_heartstopper_l20l_reduces_enemy_hp_regen_by_20pct`.
     s.hero(necro).talent(TalentSlot(4));
     s.hero(omni)
         .at(arena_east(300))
@@ -379,7 +380,7 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
     s.set_hp(omni, 400);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.observe(omni).hp.assert_in(Interval::data(
-        "L20L Heartstopper Regen Reduction does NOT reduce Purification burst heal (~695, not 636)",
-        682..=702,
+        "Full +300 burst heal minus Heartstopper decay: 696 on live Dota 7029 (dotaoss: 636)",
+        696..=697,
     ));
 }
