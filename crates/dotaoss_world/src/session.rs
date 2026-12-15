@@ -771,9 +771,7 @@ impl Match {
     /// Pending team forfeit `(winner, first_leaver_slot)` if every seated-at-start slot on
     /// exactly one side has abandoned, even before the closing simulation tick finishes.
     pub fn pending_forfeit(&self) -> Option<(Team, SlotId)> {
-        if self.world.is_none() {
-            return None;
-        }
+        self.world.as_ref()?;
         let team_gone = |team: Team| {
             let mut held = self
                 .seats

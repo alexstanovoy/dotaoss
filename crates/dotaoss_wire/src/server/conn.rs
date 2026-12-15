@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_proto::{
     ClientMsg, EventKind, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError, ServerMsg,
@@ -16,11 +16,13 @@ use dotaoss_proto::{
 
 use super::inbound::{PeerBudget, Refused};
 use super::outbox::{Write, Writer};
+use crate::MonoTime;
 use crate::frame::{Decoder, FrameError, payload};
 use crate::server::{
     AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameSource, FrameStream, Linger,
     Outbox, Parting, ReadEnd, Split,
 };
+use crate::time::WallClock;
 
 /// Everything that reaches the server thread from the network.
 pub enum NetEvent {
@@ -40,7 +42,7 @@ pub struct Connection {
     /// Wire identity of the peer.
     pub id: PlayerId,
     /// When it was adopted, for the deadline of its Hello.
-    pub opened: Instant,
+    pub opened: MonoTime,
     /// The address it comes from, which the bounds per source count ([`groups`]); none when
     /// the transport cannot tell.
     pub peer: Option<IpAddr>,
@@ -53,7 +55,7 @@ pub struct Connection {
     /// Ticks queued for the peer; each adds to its allowance.
     ticks_sent: Arc<AtomicU32>,
     hello: Weak<HelloWindow>,
-    hello_deadline: Instant,
+    hello_deadline: MonoTime,
 }
 
 /// The global limit on connections that have not yet been welcomed.
@@ -187,7 +189,7 @@ impl Connection {
             sink,
             socket,
         } = stream.split(id, terms.idle_timeout)?;
-        let opened = Instant::now();
+        let opened = WallClock::now();
         let hello_deadline = opened.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
@@ -199,18 +201,17 @@ impl Connection {
         let blocked_reader = Arc::clone(&budget);
         // Normally the server sends a graceful close at the Hello deadline. A peer that will
         // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
-        let deadline = deadlines.arm(
-            hello_deadline
-                .checked_add(super::STRANGER_CLOSE_GRACE)
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
-                })?,
-            move || {
-                blocked_reader.close();
-                blocked_writer.abort();
-                close_unwelcomed(&hard_stop);
-            },
-        );
+        let hard_deadline = hello_deadline
+            .checked_add(super::STRANGER_CLOSE_GRACE)
+            .and_then(WallClock::to_instant)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
+            })?;
+        let deadline = deadlines.arm(hard_deadline, move || {
+            blocked_reader.close();
+            blocked_writer.abort();
+            close_unwelcomed(&hard_stop);
+        });
         let hello = Arc::new(HelloWindow {
             deadline: Some(deadline),
             hold,
@@ -250,8 +251,19 @@ impl Connection {
 
     /// Adopt an ordered byte link driven by the caller. No socket, worker
     /// or timer is created. Deliver each returned event before reading on.
-    pub fn in_memory(id: PlayerId, terms: &Terms<'_>, now: Instant) -> io::Result<(Self, Conn)> {
-        let hello_deadline = now.checked_add(super::HELLO_DEADLINE).ok_or_else(|| {
+    pub fn in_memory(id: PlayerId, terms: &Terms<'_>, now: MonoTime) -> io::Result<(Self, Conn)> {
+        Self::in_memory_with(id, None, terms, now, super::HELLO_DEADLINE)
+    }
+
+    /// Like [`Self::in_memory`], attaching a synthetic peer source address and custom Hello window.
+    pub fn in_memory_with(
+        id: PlayerId,
+        peer: Option<IpAddr>,
+        terms: &Terms<'_>,
+        now: MonoTime,
+        hello_window: Duration,
+    ) -> io::Result<(Self, Conn)> {
+        let hello_deadline = now.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
         let socket = Arc::new(Mutex::new(None));
@@ -267,7 +279,7 @@ impl Connection {
         let connection = Self {
             id,
             opened: now,
-            peer: None,
+            peer,
             socket,
             outbox,
             budget,
@@ -298,7 +310,7 @@ impl Connection {
     #[cfg(any(test, feature = "test-support"))]
     #[expect(clippy::expect_used, reason = "test-support helper")]
     pub fn without_writer(id: PlayerId, terms: &Terms<'_>) -> Self {
-        Self::in_memory(id, terms, Instant::now())
+        Self::in_memory(id, terms, MonoTime::ZERO)
             .expect("test connection")
             .0
     }
@@ -318,7 +330,7 @@ impl Connection {
     }
 
     /// The first successful grant cancels the greeting deadline.
-    pub fn hello_due(&self) -> Option<Instant> {
+    pub fn hello_due(&self) -> Option<MonoTime> {
         self.budget.awaiting_hello().then_some(self.hello_deadline)
     }
 
@@ -449,7 +461,7 @@ impl Drop for Connection {
 /// Only the native driver may wait for a shared queue reservation.
 struct Receiver {
     id: PlayerId,
-    opened: Instant,
+    opened: MonoTime,
     allowance: Allowance,
     budget: Arc<PeerBudget>,
     outbox: Arc<Outbox>,
@@ -460,7 +472,7 @@ impl Receiver {
     fn new(
         id: PlayerId,
         terms: &Terms<'_>,
-        opened: Instant,
+        opened: MonoTime,
         sent: &Arc<AtomicU32>,
         budget: &Arc<PeerBudget>,
         outbox: Arc<Outbox>,
@@ -480,7 +492,7 @@ impl Receiver {
     fn on_frame(
         &mut self,
         frame: &[u8],
-        now: impl Fn() -> Instant,
+        now: impl Fn() -> MonoTime,
         deliver: impl FnOnce(NetEvent) -> bool,
     ) -> Result<bool, ReadEnd> {
         if !self.allowance.take(now()) {
@@ -574,7 +586,7 @@ fn read_loop(
                         continue;
                     }
                     match receiver
-                        .on_frame(&frame, Instant::now, |event| events.send(event).is_ok())
+                        .on_frame(&frame, WallClock::now, |event| events.send(event).is_ok())
                     {
                         Ok(active) => listening = active,
                         Err(end) => break end,
@@ -602,10 +614,10 @@ pub struct Conn {
     preamble_len: usize,
     preamble_ok: bool,
     idle_timeout: Option<Duration>,
-    last_read: Instant,
-    now: Instant,
+    last_read: MonoTime,
+    now: MonoTime,
     hello: Option<Arc<HelloWindow>>,
-    hello_deadline: Instant,
+    hello_deadline: MonoTime,
     bytes: Vec<u8>,
     written: usize,
     closed: bool,
@@ -617,7 +629,7 @@ impl Conn {
     }
 
     /// Consume at most one frame. A control or fragment yields no event.
-    pub fn receive(&mut self, now: Instant, bytes: &mut &[u8]) -> Option<NetEvent> {
+    pub fn receive(&mut self, now: MonoTime, bytes: &mut &[u8]) -> Option<NetEvent> {
         if let Some(end) = self.on_timeout(now) {
             return Some(end);
         }
@@ -677,7 +689,7 @@ impl Conn {
         self.end(ReadEnd::Gone)
     }
 
-    fn expires(&self) -> Option<Instant> {
+    fn expires(&self) -> Option<MonoTime> {
         self.hello.as_ref()?;
         let admission = self
             .receiver
@@ -691,7 +703,7 @@ impl Conn {
     }
 
     /// Earliest pending ping, idle limit or absolute greeting deadline.
-    pub fn poll_timeout(&self) -> Option<Instant> {
+    pub fn poll_timeout(&self) -> Option<MonoTime> {
         if self.is_closed() {
             return None;
         }
@@ -701,7 +713,7 @@ impl Conn {
             .min()
     }
 
-    pub fn on_timeout(&mut self, now: Instant) -> Option<NetEvent> {
+    pub fn on_timeout(&mut self, now: MonoTime) -> Option<NetEvent> {
         if now < self.now || self.expires().is_some_and(|deadline| now >= deadline) {
             return self.disconnect();
         }
@@ -710,7 +722,7 @@ impl Conn {
     }
 
     /// A partial transmission remains stable until [`Self::written`].
-    pub fn poll_transmit(&mut self, now: Instant) -> io::Result<Option<&[u8]>> {
+    pub fn poll_transmit(&mut self, now: MonoTime) -> io::Result<Option<&[u8]>> {
         if now < self.now {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -815,9 +827,10 @@ mod tests {
         let conn =
             Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE).unwrap();
         let cutoff = conn.opened + HELLO_DEADLINE + super::super::STRANGER_CLOSE_GRACE;
-        deadlines.expire_at(cutoff - Duration::from_nanos(1));
+        let cutoff_instant = WallClock::to_instant(cutoff).unwrap();
+        deadlines.expire_at(cutoff_instant - Duration::from_nanos(1));
         assert!(conn.socket.lock().unwrap().is_some());
-        deadlines.expire_at(cutoff);
+        deadlines.expire_at(cutoff_instant);
         assert!(
             conn.socket.lock().unwrap().is_none(),
             "the shutdown releases the socket held by the simulation"

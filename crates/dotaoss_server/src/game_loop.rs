@@ -1,12 +1,13 @@
 //! The server: lobby phase, then the tick loop in either mode.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_core::{BUILD_ID, CaptainsModeConfig, CaptainsModeDraft, Catalogue, rules};
 use dotaoss_proto::{
@@ -14,6 +15,9 @@ use dotaoss_proto::{
     PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey, ServerMsg, SlotId, SlotOrder,
     Team, TickMode, WorldView, encode_frame_to_vec,
 };
+use dotaoss_wire::MonoTime;
+use dotaoss_wire::memory::FaultPipe;
+use dotaoss_wire::time::WallClock;
 use rand_chacha::rand_core::Rng as _;
 
 use self::chat::Rates;
@@ -57,7 +61,7 @@ fn duration_to_host_ticks(duration: Duration) -> u32 {
 
 /// Elapsed 30 Hz host ticks from `origin` to `now` (floor).
 #[inline]
-fn elapsed_host_ticks(origin: Instant, now: Instant) -> u64 {
+fn elapsed_host_ticks(origin: MonoTime, now: MonoTime) -> u64 {
     let nanos = now.saturating_duration_since(origin).as_nanos();
     let ticks = nanos.saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND))
         / 1_000_000_000;
@@ -396,25 +400,25 @@ pub(crate) struct TestHooks {
 pub(crate) enum Clock {
     #[default]
     Wall,
-    Driven(Instant),
+    Driven(MonoTime),
     #[cfg(test)]
-    Manual(std::sync::Arc<std::sync::Mutex<Instant>>),
+    Manual(std::sync::Arc<std::sync::Mutex<MonoTime>>),
 }
 
 impl Clock {
-    fn now(&self) -> Instant {
+    fn now(&self) -> MonoTime {
         match self {
-            Clock::Wall => Instant::now(),
+            Clock::Wall => WallClock::now(),
             Clock::Driven(now) => *now,
             #[cfg(test)]
             Clock::Manual(now) => *now.lock().expect("the test clock"),
         }
     }
 
-    fn live_now(&self) -> Instant {
+    fn live_now(&self) -> MonoTime {
         match self {
             Self::Driven(now) => *now,
-            _ => Instant::now(),
+            _ => WallClock::now(),
         }
     }
 
@@ -431,7 +435,7 @@ impl Clock {
     /// A clock standing still at the time it is made.
     #[cfg(test)]
     pub(crate) fn manual() -> Clock {
-        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(Instant::now())))
+        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(WallClock::now())))
     }
 
     /// Moves a manual clock on by `by`.
@@ -440,7 +444,8 @@ impl Clock {
         let Clock::Manual(now) = self else {
             panic!("only a manual clock is moved by hand");
         };
-        *now.lock().expect("the test clock") += by;
+        let mut guard = now.lock().expect("the test clock");
+        *guard = guard.saturating_add(by);
     }
 }
 
@@ -571,6 +576,8 @@ fn configured_server(
         #[cfg(test)]
         hold: hooks.hold,
         admission_deadlines,
+        #[cfg(not(test))]
+        hello_deadline: HELLO_DEADLINE,
         #[cfg(test)]
         hello_deadline: hooks
             .hello_deadline
@@ -586,18 +593,20 @@ fn configured_server(
 }
 
 /// An in-process match with the same admission, lobby and tick turns as
-/// the listening server. The caller supplies elapsed time and framed bytes.
+/// the listening server. The caller supplies elapsed time (`MonoTime(u64)`) and framed bytes.
 /// No listener, per-peer worker, file writer or timer thread is started.
 pub struct MemoryHost {
     server: Server,
-    peers: std::collections::BTreeMap<PlayerId, dotaoss_wire::memory::Link>,
+    peers: std::collections::BTreeMap<PlayerId, FaultPipe>,
     phase: MemoryPhase,
+    finished_replay: Option<dotaoss_replay::writer::ReplayBuffers>,
+    outside_clock: Option<crate::outside::ManualClock>,
 }
 
 enum MemoryPhase {
     Lobby {
-        start: Option<Instant>,
-        abandon: Option<Instant>,
+        start: Option<MonoTime>,
+        abandon: Option<MonoTime>,
     },
     Playing(Box<Running>),
     PendingEnd(MatchEnd),
@@ -614,10 +623,32 @@ struct Running {
 }
 
 impl MemoryHost {
-    /// A seeded host with no file output. The monotonic origin is local
+    /// A seeded host with no file output. Virtual time starts at [`MonoTime::ZERO`]
     /// and only durations passed to [`Self::advance`] move its clock.
     pub fn new(opts: ServerOpts) -> std::io::Result<Self> {
-        use crate::outside::{LimitClock, StopRequest};
+        Self::build(opts, false, None)
+    }
+
+    /// A seeded host that records a full `.drp` replay and `.meta` trailer in memory,
+    /// retrievable via [`Self::take_replay`] after the match finishes.
+    pub fn new_recorded(opts: ServerOpts) -> std::io::Result<Self> {
+        Self::build(opts, true, None)
+    }
+
+    /// A seeded Captains Mode host with an explicit [`CaptainsModeConfig`].
+    pub fn new_captains_mode(
+        opts: ServerOpts,
+        cm_config: CaptainsModeConfig,
+    ) -> std::io::Result<Self> {
+        Self::build(opts, false, Some(cm_config))
+    }
+
+    fn build(
+        opts: ServerOpts,
+        recorded: bool,
+        cm_config: Option<CaptainsModeConfig>,
+    ) -> std::io::Result<Self> {
+        use crate::outside::{LimitClock, ManualClock, StopRequest};
         let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
         check_opts(&opts).map_err(std::io::Error::other)?;
         if opts.seed.is_none() {
@@ -627,31 +658,64 @@ impl MemoryHost {
             return Err(invalid("in-memory matches have no replay files"));
         }
         let secrets = draw_secrets(opts.seed, opts.match_id)?;
+        let replay = if recorded {
+            ReplayWriter::buffered(opts.replay_max_bytes, true)?
+        } else {
+            ReplayWriter::disabled()
+        };
+        let manual_outside = ManualClock::new();
         let mut server = configured_server(
             opts,
             secrets,
-            ReplayWriter::disabled(),
+            replay,
             channel(),
             Outside::on_clock(
                 None,
                 StopRequest::NEVER,
-                LimitClock::Manual(Default::default()),
+                LimitClock::Manual(manual_outside.clone()),
             ),
             AdmissionDeadlines::default(),
             #[cfg(test)]
             TestHooks::default(),
         );
-        server.clock = Clock::Driven(server.started);
-        server.rates = Rates::new(server.started);
-        let (start, abandon) = server.lobby_deadlines(server.started);
+        server.started = MonoTime::ZERO;
+        server.clock = Clock::Driven(MonoTime::ZERO);
+        server.rates = Rates::new(MonoTime::ZERO);
+        server.cm_config_override = cm_config;
+        let (start, abandon) = server.lobby_deadlines(MonoTime::ZERO);
         Ok(Self {
             server,
             peers: Default::default(),
             phase: MemoryPhase::Lobby { start, abandon },
+            finished_replay: None,
+            outside_clock: Some(manual_outside),
         })
     }
 
+    /// Attach a custom [`Outside`] time limit / stop request (alongside its manual clock if any).
+    pub fn set_outside(&mut self, outside: Outside, clock: Option<crate::outside::ManualClock>) {
+        self.server.outside = outside;
+        self.outside_clock = clock;
+    }
+
+    /// Configure a custom per-connection Hello admission deadline for subsequent peers.
+    pub fn set_hello_deadline(&mut self, window: Duration) {
+        self.server.hello_deadline = window.clamp(Duration::from_nanos(1), HELLO_DEADLINE);
+    }
+
+    /// Current virtual timestamp of this host.
+    #[inline]
+    pub fn now(&self) -> MonoTime {
+        self.server.clock.now()
+    }
+
+    /// Open a deterministic in-memory peer connection with no source IP.
     pub fn connect(&mut self) -> std::io::Result<PlayerId> {
+        self.connect_from(None)
+    }
+
+    /// Open a deterministic in-memory peer connection with an optional synthetic peer IP.
+    pub fn connect_from(&mut self, peer: Option<IpAddr>) -> std::io::Result<PlayerId> {
         if matches!(
             self.phase,
             MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
@@ -663,22 +727,74 @@ impl MemoryHost {
         }
         let id = self
             .server
-            .reserve_peer(None)
+            .reserve_peer(peer)
             .ok_or(std::io::ErrorKind::WouldBlock)?;
-        let (conn, link) = dotaoss_wire::memory::Link::pair(
-            id,
-            &self.server.connection_terms(),
-            self.server.clock.now(),
-        )?;
+        let now = self.server.clock.now();
+        let hello_window = self.server.hello_deadline;
+        let (conn, pipe) =
+            FaultPipe::pair(id, peer, &self.server.connection_terms(), now, hello_window)?;
         self.server.conns.push(conn);
-        self.peers.insert(id, link);
+        self.peers.insert(id, pipe);
         Ok(id)
     }
 
-    /// Consume up to one frame, returning false when this peer can send
+    /// Mutably borrow `peer`'s deterministic [`FaultPipe`] to inject splits, stalls,
+    /// half-close, raw bytes, or downstream deflate bombs.
+    pub fn pipe_mut(&mut self, peer: PlayerId) -> Option<&mut FaultPipe> {
+        self.peers.get_mut(&peer)
+    }
+
+    /// Pump at most one queued upstream chunk/frame from `peer`'s [`FaultPipe`] into the server.
+    pub fn pump(&mut self, peer: PlayerId) -> bool {
+        if matches!(
+            self.phase,
+            MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
+        ) || self.server.conn(peer).is_none()
+        {
+            return false;
+        }
+        let now = self.server.clock.now();
+        let event = self
+            .peers
+            .get_mut(&peer)
+            .and_then(|pipe| pipe.pump_up(now));
+        if let Some(event) = event {
+            self.event(event);
+        }
+        !matches!(
+            self.phase,
+            MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
+        ) && self.server.conn(peer).is_some()
+    }
+
+    /// Pump all ready upstream bytes from `peer`'s [`FaultPipe`] into the server.
+    pub fn pump_all(&mut self, peer: PlayerId) -> bool {
+        let mut steps = 0usize;
+        while self
+            .peers
+            .get(&peer)
+            .is_some_and(FaultPipe::has_pending_up)
+            && steps < 65_536
+        {
+            if !self.pump(peer) {
+                return false;
+            }
+            steps += 1;
+            if self
+                .peers
+                .get(&peer)
+                .is_none_or(|p| p.link.server.is_closed())
+            {
+                return false;
+            }
+        }
+        self.is_connected(peer)
+    }
+
+    /// Consume up to one frame directly, returning false when this peer can send
     /// no more. A partial frame stays with its connection.
     pub fn input(&mut self, peer: PlayerId, input: &mut &[u8]) -> bool {
-        let Some(link) = self.peers.get_mut(&peer) else {
+        let Some(pipe) = self.peers.get_mut(&peer) else {
             return false;
         };
         if matches!(
@@ -688,7 +804,7 @@ impl MemoryHost {
         {
             return false;
         }
-        if let Some(event) = link.server.receive(self.server.clock.now(), input) {
+        if let Some(event) = pipe.link.server.receive(self.server.clock.now(), input) {
             self.event(event);
         }
         !matches!(
@@ -706,17 +822,65 @@ impl MemoryHost {
             .recv(self.server.clock.now())
     }
 
-    pub fn disconnect(&mut self, peer: PlayerId) {
-        let Some(mut link) = self.peers.remove(&peer) else {
+    /// Sudden TCP RST: tears down both directions and removes the peer immediately.
+    pub fn rst(&mut self, peer: PlayerId) {
+        let Some(mut pipe) = self.peers.remove(&peer) else {
             return;
         };
-        if let Some(event) = link.server.disconnect() {
+        if let Some(event) = pipe.rst() {
+            self.event(event);
+        } else {
+            self.server.parting.retain(|conn| conn.id != peer);
+        }
+    }
+
+    /// Half-close client->server writes while allowing downstream [`Self::recv`] to drain.
+    pub fn half_close_write(&mut self, peer: PlayerId) {
+        let event = self
+            .peers
+            .get_mut(&peer)
+            .and_then(FaultPipe::half_close_write);
+        if let Some(event) = event {
+            self.event(event);
+        }
+    }
+
+    pub fn disconnect(&mut self, peer: PlayerId) {
+        let Some(mut pipe) = self.peers.remove(&peer) else {
+            return;
+        };
+        if let Some(event) = pipe.link.server.disconnect() {
             self.event(event);
         } else {
             // A breach already delivered the terminal event. No separate
             // reader remains to release this peer's linger reservation.
             self.server.parting.retain(|conn| conn.id != peer);
         }
+    }
+
+    /// Whether the server still tracks `peer` as an active connection.
+    pub fn is_connected(&self, peer: PlayerId) -> bool {
+        self.server.conn(peer).is_some()
+    }
+
+    /// Number of active connections currently held by the host.
+    pub fn connection_count(&self) -> usize {
+        self.server.conns.len()
+    }
+
+    /// Number of parting (lingering stranger) connections currently tracked by the host.
+    pub fn parting_count(&self) -> usize {
+        self.server.parting.len()
+    }
+
+    /// Total live connections (active + parting) counted against admission caps.
+    pub fn live_count(&self) -> usize {
+        self.server.live.count()
+    }
+
+    /// Take the finished buffered replay (`.drp` + `.meta`) produced by [`Self::new_recorded`].
+    pub fn take_replay(&mut self) -> Option<dotaoss_replay::writer::ReplayBuffers> {
+        self.finished_replay.take()
     }
 
     fn event(&mut self, event: NetEvent) {
@@ -789,10 +953,14 @@ impl MemoryHost {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "host clock overflow")
             })?;
         self.server.clock = Clock::Driven(now);
+        if let Some(clock) = &self.outside_clock {
+            clock.set(now.saturating_duration_since(MonoTime::ZERO));
+        }
+        self.server.drop_strangers(now);
         let expired: Vec<_> = self
             .peers
             .values_mut()
-            .filter_map(|link| link.server.on_timeout(now))
+            .filter_map(|pipe| pipe.link.server.on_timeout(now))
             .collect();
         for event in expired {
             self.event(event);
@@ -807,15 +975,18 @@ impl MemoryHost {
                     return Ok(None);
                 };
                 if let Lobby::Match(mut cfg) = lobby {
-                    let mut replay = ReplayWriter::disabled();
+                    let mut replay =
+                        std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
                     let game = match self.server.create_match_guarded(&mut cfg) {
                         Ok(result) => result?,
                         Err(msg) => {
                             eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
                             let end = self.server.abort_panicked_match(&mut replay, false);
+                            let (stats, buffers) = replay.finish_buffered();
+                            self.finished_replay = buffers;
                             self.server.close_all();
                             self.phase = MemoryPhase::Finished;
-                            return Ok(Some(end));
+                            return Ok(Some(with_truncated(end, stats.truncated)));
                         }
                     };
                     let (pace, inbox) = self.server.begin_match(&cfg, &mut replay);
@@ -829,7 +1000,10 @@ impl MemoryHost {
                     }));
                     return Ok(None);
                 }
-                self.server.after_lobby(lobby)?
+                let replay = std::mem::replace(&mut self.server.replay, ReplayWriter::disabled());
+                let (stats, buffers) = replay.finish_buffered();
+                self.finished_replay = buffers;
+                with_truncated(self.server.after_lobby(lobby)?, stats.truncated)
             }
             MemoryPhase::Playing(running) => {
                 running.pace.now = Some(now);
@@ -843,8 +1017,11 @@ impl MemoryHost {
                 ) else {
                     return Ok(None);
                 };
+                let replay = std::mem::replace(&mut running.replay, ReplayWriter::disabled());
+                let (stats, buffers) = replay.finish_buffered();
+                self.finished_replay = buffers;
                 self.server.close_all();
-                end
+                with_truncated(end, stats.truncated)
             }
             MemoryPhase::PendingEnd(_) => {
                 let MemoryPhase::PendingEnd(end) =
@@ -1188,7 +1365,7 @@ struct Server {
     scenery: ServerMsg,
     secrets: MatchSecrets,
     /// When the lobby opened, by [`Server::clock`].
-    started: Instant,
+    started: MonoTime,
     /// The lobby's time.
     clock: Clock,
     /// What the service that runs the server asks of it: a time limit, a request to stop.
@@ -1197,7 +1374,6 @@ struct Server {
     #[cfg(test)]
     hold: Option<std::sync::Arc<Hold>>,
     admission_deadlines: AdmissionDeadlines,
-    #[cfg(test)]
     hello_deadline: Duration,
     #[cfg(test)]
     panic_at_tick: Option<u32>,
@@ -1233,7 +1409,7 @@ struct Server {
     /// Active Captains Mode draft state when `opts.rules == RulePreset::CaptainsMode`.
     cm_draft: Option<CaptainsModeDraft>,
     /// Clock origin when Captains Mode began, mapped onto 30 Hz host ticks.
-    cm_origin: Option<Instant>,
+    cm_origin: Option<MonoTime>,
     /// Host ticks already advanced into `cm_draft`.
     cm_ticks: u64,
     /// Optional explicit Captains Mode config (used by tests for custom timers/first-pick).
@@ -1250,7 +1426,7 @@ struct Server {
     /// Whether the lobby state changed while draining the current batch of lobby events.
     lobby_dirty: bool,
     /// When the last `LobbyState` broadcast was sent, for [`LOBBY_BROADCAST_INTERVAL`] throttling.
-    last_lobby_flush: Option<Instant>,
+    last_lobby_flush: Option<MonoTime>,
     /// Where the lobby's lines go; the match takes it over.
     replay: ReplayWriter,
 }
@@ -1310,7 +1486,7 @@ impl AckLedger {
 /// Host pacing bridge while [`WorldMatch`] holds an active pause.
 #[derive(Clone, Copy, Debug)]
 struct PauseClock {
-    started: Instant,
+    started: MonoTime,
     host_ticks_done: u64,
 }
 
@@ -1328,33 +1504,33 @@ struct Inbox {
 
 #[derive(Default)]
 struct TurnState {
-    empty_since: Option<Instant>,
-    waiting_since: Option<Instant>,
+    empty_since: Option<MonoTime>,
+    waiting_since: Option<MonoTime>,
     recorded_leaves: usize,
     applied_leaves: usize,
 }
 
-/// The wall-clock timing of the tick loop.
+/// The wall-clock or virtual timing of the tick loop.
 struct Pace {
     /// When the first tick began.
-    started: Instant,
+    started: MonoTime,
     /// One tick of wall-clock time.
     period: Duration,
     /// Lockstep: how long to wait for a straggler's acknowledgement.
     ack_timeout: Duration,
-    now: Option<Instant>,
+    now: Option<MonoTime>,
 }
 
 impl Pace {
-    fn realtime_due(&self, tick: u32) -> Instant {
-        self.started + self.period * tick
+    fn realtime_due(&self, tick: u32) -> MonoTime {
+        self.started.saturating_add(self.period * tick)
     }
 
-    fn now(&self) -> Instant {
+    fn now(&self) -> MonoTime {
         if let Some(now) = self.now {
             return now;
         }
-        Instant::now()
+        WallClock::now()
     }
 }
 
@@ -1388,11 +1564,11 @@ impl Server {
         self.force_flush_lobby_for(self.pick_clock);
     }
 
-    fn lobby_host_tick(&self, now: Instant) -> u64 {
+    fn lobby_host_tick(&self, now: MonoTime) -> u64 {
         elapsed_host_ticks(self.started, now)
     }
 
-    fn lobby_due_instant(&self, clock: LobbyClock) -> Option<Instant> {
+    fn lobby_due_instant(&self, clock: LobbyClock) -> Option<MonoTime> {
         let tick = clock.due_tick()?;
         self.started.checked_add(host_ticks_duration(tick))
     }
@@ -1408,7 +1584,7 @@ impl Server {
         }
     }
 
-    fn next_lobby_flush_due(&self) -> Option<Instant> {
+    fn next_lobby_flush_due(&self) -> Option<MonoTime> {
         self.lobby_dirty
             .then_some(self.last_lobby_flush)
             .flatten()
@@ -1549,15 +1725,12 @@ impl Server {
     }
 
     fn hello_deadline(&self) -> Duration {
-        #[cfg(test)]
-        return self.hello_deadline;
-        #[cfg(not(test))]
-        HELLO_DEADLINE
+        self.hello_deadline
     }
 
     /// Lets go of every connection that has not said Hello within
     /// [`HELLO_DEADLINE`].
-    fn drop_strangers(&mut self, now: Instant) {
+    fn drop_strangers(&mut self, now: MonoTime) {
         let late: Vec<_> = self
             .conns
             .iter()
@@ -1570,7 +1743,7 @@ impl Server {
     }
 
     /// When the next connection still without a Hello runs out of time.
-    fn next_stranger_deadline(&self) -> Option<Instant> {
+    fn next_stranger_deadline(&self) -> Option<MonoTime> {
         self.conns.iter().filter_map(Connection::hello_due).min()
     }
 
@@ -1655,7 +1828,7 @@ impl Server {
         // The strangers, lingering ones marked, and how many each source holds, in one pass.
         let mut held: HashMap<Option<crate::net::Group>, usize> = HashMap::new();
         let unheard = self.conns.iter().filter(|c| !self.greeted(c.id));
-        let strangers: Vec<(bool, Option<crate::net::Group>, Instant, PlayerId)> = unheard
+        let strangers: Vec<(bool, Option<crate::net::Group>, MonoTime, PlayerId)> = unheard
             .map(|c| (false, c))
             .chain(self.parting.iter().map(|c| (true, c)))
             .map(|(parting, c)| {
@@ -1994,7 +2167,7 @@ impl Server {
     /// When a lobby opened at `opened` starts the match whoever is ready, and
     /// when it gives up on a match nobody joined; none for a wait too long to
     /// reach.
-    fn lobby_deadlines(&self, opened: Instant) -> (Option<Instant>, Option<Instant>) {
+    fn lobby_deadlines(&self, opened: MonoTime) -> (Option<MonoTime>, Option<MonoTime>) {
         let start_by = self
             .opts
             .start_after
@@ -2063,9 +2236,9 @@ impl Server {
 
     fn expire_lobby(
         &mut self,
-        now: Instant,
-        start_by: Option<Instant>,
-        abandon_by: &mut Option<Instant>,
+        now: MonoTime,
+        start_by: Option<MonoTime>,
+        abandon_by: &mut Option<MonoTime>,
     ) -> Option<Lobby> {
         if abandon_by.is_some_and(|by| now >= by) {
             let absent = self.roster.absent(&self.opts.reserved);
@@ -2182,7 +2355,7 @@ impl Server {
     /// When the lobby has to look at what the service asks again, if it watches anything.
     /// The time given as `now` is the caller's own: the lobby's clock in the lobby, the wall
     /// clock for the match's waits.
-    fn outside_looks_again(&self, now: Instant) -> Option<Instant> {
+    fn outside_looks_again(&self, now: MonoTime) -> Option<MonoTime> {
         let after = self.outside.look_again_in(self.outside.elapsed())?;
         now.checked_add(after)
     }
@@ -2335,7 +2508,7 @@ impl Server {
     /// The next thing the network says in the lobby, or nothing once the
     /// lobby's time is up. Connections that never said Hello are let go
     /// meanwhile.
-    fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
+    fn lobby_event(&mut self, deadline: Option<MonoTime>) -> Option<NetEvent> {
         loop {
             self.drop_strangers(self.clock.live_now());
             let now = self.clock.now();
@@ -2377,7 +2550,7 @@ impl Server {
 
     /// Starts, advances and ends the host-tick clock before the match as time
     /// passes and the seats lock in; true once the match is to begin.
-    fn run_pick_clock(&mut self, now: Instant) -> bool {
+    fn run_pick_clock(&mut self, now: MonoTime) -> bool {
         let before = self.pick_clock;
         let now_tick = self.lobby_host_tick(now);
         let start = loop {
@@ -2451,7 +2624,7 @@ impl Server {
     }
 
     /// Initializes the Captains Mode draft once all 10 seats are held.
-    fn start_captains_mode(&mut self, now: Instant) {
+    fn start_captains_mode(&mut self, now: MonoTime) {
         let cm_seed = self.secrets.hero_stream().next_u64();
         let cfg = self
             .cm_config_override
@@ -2486,7 +2659,7 @@ impl Server {
 
     /// Advances the active Captains Mode draft clock onto 30 Hz host ticks up to `now`.
     /// Returns `true` if the lobby should broadcast updated CM state.
-    fn advance_cm_clock(&mut self, now: Instant) -> bool {
+    fn advance_cm_clock(&mut self, now: MonoTime) -> bool {
         if self.pick_clock != LobbyClock::CaptainsMode {
             return false;
         }
@@ -2526,7 +2699,7 @@ impl Server {
 
     /// Next instant at which the Captains Mode host-tick clock hits a phase/reserve boundary or
     /// periodic countdown broadcast.
-    fn next_cm_due(&self, now: Instant) -> Option<Instant> {
+    fn next_cm_due(&self, now: MonoTime) -> Option<MonoTime> {
         if self.pick_clock != LobbyClock::CaptainsMode {
             return None;
         }
@@ -2797,6 +2970,9 @@ impl Server {
             let _ = self.update_pause(game, inbox, pace, replay);
         }
         if matches!(self.clock, Clock::Driven(_)) {
+            if let Some(reason) = self.outside_ends() {
+                return Some(self.abort_match(reason, game, cfg, replay));
+            }
             let since = state.waiting_since.unwrap_or(pace.started);
             let due = self.gather_deadline(game, inbox, pace, since);
             if !self.turn_ready(game, inbox, pace.now(), due) {
@@ -2915,7 +3091,7 @@ impl Server {
     fn linger(&mut self, decided_at: Duration) {
         let until = decided_at.saturating_add(self.outside.linger());
         while self.watched(until) {
-            let now = Instant::now();
+            let now = WallClock::now();
             self.drop_strangers(now);
             let linger_due = now + until.saturating_sub(self.outside.elapsed());
             let wake = linger_due
@@ -3004,7 +3180,7 @@ impl Server {
     /// and none may be taken back, or every seat has been empty for longer
     /// than [`ServerOpts::empty_after`]. Otherwise a player who may come back
     /// keeps an empty match going to its end.
-    fn deserted(&self, empty_since: &mut Option<Instant>, now: Instant) -> bool {
+    fn deserted(&self, empty_since: &mut Option<MonoTime>, now: MonoTime) -> bool {
         if self.remaining_seats().any(|seat| seat.player.is_some()) {
             *empty_since = None;
             return false;
@@ -3015,7 +3191,7 @@ impl Server {
         let since = *empty_since.get_or_insert(now);
         self.opts
             .empty_after
-            .is_some_and(|after| now.duration_since(since) >= after)
+            .is_some_and(|after| now.saturating_duration_since(since) >= after)
     }
 
     /// Holds a tick back for the late spectators and shows them the ticks
@@ -3248,7 +3424,7 @@ impl Server {
                 .any(|watcher| watcher.id == id && !watcher.watch.late())
     }
 
-    fn advance_pause_ticks(&self, game: &mut WorldMatch, inbox: &mut Inbox, now: Instant) {
+    fn advance_pause_ticks(&self, game: &mut WorldMatch, inbox: &mut Inbox, now: MonoTime) {
         let Some(clock) = &mut inbox.pause_clock else {
             return;
         };
@@ -3305,7 +3481,9 @@ impl Server {
         let now = pace.now();
         if game.pause().is_none() {
             if let Some(clock) = inbox.pause_clock.take() {
-                pace.started += now.saturating_duration_since(clock.started);
+                pace.started = pace
+                    .started
+                    .saturating_add(now.saturating_duration_since(clock.started));
                 inbox.last_pause_notice = None;
             }
             return false;
@@ -3319,7 +3497,9 @@ impl Server {
         self.advance_pause_ticks(game, inbox, now);
         if game.pause().is_none() {
             if let Some(clock) = inbox.pause_clock.take() {
-                pace.started += now.saturating_duration_since(clock.started);
+                pace.started = pace
+                    .started
+                    .saturating_add(now.saturating_duration_since(clock.started));
             }
             inbox.last_pause_notice = None;
             return false;
@@ -3333,8 +3513,8 @@ impl Server {
         game: &WorldMatch,
         inbox: &Inbox,
         pace: &Pace,
-        now: Instant,
-    ) -> Instant {
+        now: MonoTime,
+    ) -> MonoTime {
         if game.pause().is_some() {
             let poll = now + Duration::from_millis(100);
             if let (Some(clock), Some(left)) = (inbox.pause_clock, game.pause_ticks_until_resume()) {
@@ -3356,8 +3536,8 @@ impl Server {
         &self,
         game: &WorldMatch,
         inbox: &Inbox,
-        now: Instant,
-        deadline: Instant,
+        now: MonoTime,
+        deadline: MonoTime,
     ) -> bool {
         now >= deadline
             || (game.pause().is_none()

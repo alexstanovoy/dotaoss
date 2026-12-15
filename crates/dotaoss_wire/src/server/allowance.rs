@@ -3,7 +3,9 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::MonoTime;
 
 /// Messages a connection may send by default every second, on top of
 /// [`MESSAGES_PER_TICK`].
@@ -29,7 +31,7 @@ pub const BURST: Duration = Duration::from_secs(2);
 pub struct Allowance {
     /// What one message costs of a second.
     spacing: Duration,
-    paid_until: Instant,
+    paid_until: MonoTime,
     /// Ticks the connection was sent, counted by the server thread.
     sent: Arc<AtomicU32>,
     /// `sent` as it stood at the last message.
@@ -39,7 +41,7 @@ pub struct Allowance {
 impl Allowance {
     /// A full allowance of `per_sec` a second, crediting the ticks counted in
     /// `sent`.
-    pub fn new(per_sec: NonZeroU32, sent: Arc<AtomicU32>, now: Instant) -> Allowance {
+    pub fn new(per_sec: NonZeroU32, sent: Arc<AtomicU32>, now: MonoTime) -> Allowance {
         let credited = sent.load(Ordering::Relaxed);
         Allowance {
             spacing: Duration::from_secs(1) / per_sec.get(),
@@ -50,7 +52,7 @@ impl Allowance {
     }
 
     /// Takes one message from the allowance; false once it is spent.
-    pub fn take(&mut self, now: Instant) -> bool {
+    pub fn take(&mut self, now: MonoTime) -> bool {
         let sent = self.sent.load(Ordering::Relaxed);
         let ticks = sent.wrapping_sub(self.credited);
         self.credited = sent;
@@ -58,8 +60,8 @@ impl Allowance {
             .spacing
             .saturating_mul(ticks.saturating_mul(MESSAGES_PER_TICK));
         let paid = self.paid_until.checked_sub(credit).unwrap_or(now).max(now);
-        let next = paid + self.spacing;
-        if next > now + BURST {
+        let next = paid.saturating_add(self.spacing);
+        if next > now.saturating_add(BURST) {
             self.paid_until = paid;
             return false;
         }
@@ -76,7 +78,7 @@ mod tests {
     /// refill by the clock and the credit for ticks.
     #[test]
     fn a_burst_is_spent_then_the_rate_and_the_ticks_refill_it() {
-        let start = Instant::now();
+        let start = MonoTime::ZERO;
         let sent = Arc::new(AtomicU32::new(0));
         let rate = NonZeroU32::new(10).expect("nonzero");
         let mut allowance = Allowance::new(rate, Arc::clone(&sent), start);

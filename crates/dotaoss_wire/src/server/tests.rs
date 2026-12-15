@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_proto::{
     ClientMsg, FrameReader, PREAMBLE_LEN, PlayerId, Role, SeatKey, ServerMsg, WIRE_PREAMBLE_MAGIC,
@@ -11,12 +11,13 @@ use dotaoss_proto::{
 };
 
 use super::*;
+use crate::MonoTime;
 
 fn test_preamble() -> [u8; PREAMBLE_LEN] {
     encode_preamble(WIRE_PREAMBLE_MAGIC, crate::test_config().build_id)
 }
 
-fn pair(now: Instant) -> (Connection, Conn) {
+fn pair(now: MonoTime) -> (Connection, Conn) {
     Connection::in_memory(
         PlayerId(3),
         &Terms {
@@ -34,7 +35,7 @@ fn pair(now: Instant) -> (Connection, Conn) {
     .unwrap()
 }
 
-fn drain_server_preamble(link: &mut Conn, now: Instant) {
+fn drain_server_preamble(link: &mut Conn, now: MonoTime) {
     let preamble = link.poll_transmit(now).unwrap().expect("server preamble");
     assert_eq!(preamble, test_preamble());
     let len = preamble.len();
@@ -43,7 +44,7 @@ fn drain_server_preamble(link: &mut Conn, now: Instant) {
 
 #[test]
 fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
-    let start = Instant::now();
+    let start = MonoTime::ZERO;
     let (host, mut link) = pair(start);
     drain_server_preamble(&mut link, start);
     let hello = ClientMsg::hello(Role::Referee, "observer", None);
@@ -85,7 +86,7 @@ fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
 
 #[test]
 fn an_oversized_prefix_ends_only_its_link_before_payload_arrives() {
-    let now = Instant::now();
+    let now = MonoTime::ZERO;
     let (_host, mut link) = pair(now);
     let preamble = test_preamble();
     assert!(link.receive(now, &mut preamble.as_slice()).is_none());
@@ -101,7 +102,7 @@ fn an_oversized_prefix_ends_only_its_link_before_payload_arrives() {
 
 #[test]
 fn preamble_mismatch_on_memory_link_reports_both_build_ids() {
-    let now = Instant::now();
+    let now = MonoTime::ZERO;
     let server_id = [0x11; 32];
     let client_id = [0x22; 32];
     let (_host, mut link) = Connection::in_memory(
@@ -161,7 +162,7 @@ struct Network {
     seed: u64,
     state: u64,
     budget: usize,
-    start: Instant,
+    start: MonoTime,
     elapsed: Duration,
     server: Connection,
     link: Conn,
@@ -173,7 +174,7 @@ struct Network {
 
 impl Network {
     fn new(seed: u64) -> Self {
-        let start = Instant::now();
+        let start = MonoTime::ZERO;
         let (server, link) = pair(start);
         let mut net = Self {
             seed,
@@ -346,7 +347,7 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
 
 #[test]
 fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
-    let start = Instant::now();
+    let start = MonoTime::ZERO;
     let (pending_host, mut pending) = pair(start);
     let (admitted_host, mut admitted) = pair(start);
     admitted_host.greet();
@@ -382,7 +383,7 @@ fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
 #[test]
 fn coalescing_keeps_castability_with_its_snapshot() {
     use dotaoss_proto::Team;
-    let now = Instant::now();
+    let now = MonoTime::ZERO;
     let (host, mut link) = pair(now);
     drain_server_preamble(&mut link, now);
     host.seat();
@@ -434,7 +435,7 @@ fn a_recorded_peer_preserves_frames_and_reports_a_bad_prefix_after_the_greeting(
     bytes.extend(encode_frame_to_vec(&ready).unwrap());
     let len = dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN + 1;
     bytes.extend((len as u32).to_le_bytes());
-    let start = Instant::now();
+    let start = MonoTime::ZERO;
     let (host, mut link) = pair(start);
     let mut remaining = bytes.as_slice();
     for expected in [hello, ready] {

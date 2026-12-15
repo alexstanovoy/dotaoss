@@ -4,12 +4,13 @@
 //! hears it once its own feed has reached that tick: a late spectator hears
 //! a seat's all-chat with the fight it is about, never before.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_core::chat_text_fault;
 use dotaoss_proto::{
     Audience, Body, Heard, Line, PlayerId, ReplayRecord, SayRefusal, ServerMsg, Speaker, Team,
 };
+use dotaoss_wire::MonoTime;
 
 use super::Server;
 use crate::chat::Talker;
@@ -251,11 +252,11 @@ const SPECTATOR_SPACING: Duration = Duration::from_millis(500);
 struct LineRate {
     spacing: Duration,
     burst: Duration,
-    paid_until: Instant,
+    paid_until: MonoTime,
 }
 
 impl LineRate {
-    pub fn new(burst: u32, spacing: Duration, now: Instant) -> LineRate {
+    pub fn new(burst: u32, spacing: Duration, now: MonoTime) -> LineRate {
         LineRate {
             spacing,
             burst: spacing.saturating_mul(burst.saturating_sub(1)),
@@ -264,14 +265,15 @@ impl LineRate {
     }
 
     /// Takes one line, or says when one would be taken.
-    pub fn take(&mut self, now: Instant) -> Result<(), SayRefusal> {
+    pub fn take(&mut self, now: MonoTime) -> Result<(), SayRefusal> {
         let paid = self.paid_until.max(now);
-        if paid > now + self.burst {
-            let wait = paid - (now + self.burst);
+        let limit = now.saturating_add(self.burst);
+        if paid > limit {
+            let wait = paid.saturating_duration_since(limit);
             let retry_in_ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1);
             return Err(SayRefusal::TooFast { retry_in_ms });
         }
-        self.paid_until = paid + self.spacing;
+        self.paid_until = paid.saturating_add(self.spacing);
         Ok(())
     }
 }
@@ -283,7 +285,7 @@ pub(super) struct Rates {
 }
 
 impl Rates {
-    pub(super) fn new(now: Instant) -> Rates {
+    pub(super) fn new(now: MonoTime) -> Rates {
         Rates {
             each: Vec::new(),
             spectators: LineRate::new(SPECTATOR_BURST, SPECTATOR_SPACING, now),
@@ -291,7 +293,7 @@ impl Rates {
     }
 
     /// Takes one line of `id`'s, and of the spectators' when it is one.
-    pub fn take(&mut self, id: PlayerId, talker: Talker, now: Instant) -> Result<(), SayRefusal> {
+    pub fn take(&mut self, id: PlayerId, talker: Talker, now: MonoTime) -> Result<(), SayRefusal> {
         let at = match self.each.iter().position(|(owner, _)| *owner == id) {
             Some(at) => at,
             None => {

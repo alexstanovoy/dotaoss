@@ -25,11 +25,13 @@ pub mod latency;
 pub mod limits;
 pub mod ping;
 pub mod receipts;
+pub mod time;
 pub mod transport;
 
 pub use handshake::*;
 pub use ping::*;
 pub use receipts::*;
+pub use time::MonoTime;
 pub use transport::*;
 
 pub mod inbox;

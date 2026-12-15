@@ -9,8 +9,10 @@ use dotaoss_proto::{
     encode_frame_to_vec,
 };
 
+use crate::MonoTime;
 use crate::server::FrameSink;
 use crate::server::deflate::Deflater;
+use crate::time::WallClock;
 
 /// How often the writer sends [`ServerMsg::Ping`], whatever else it sends.
 pub const PING_INTERVAL: Duration = Duration::from_secs(1);
@@ -355,7 +357,7 @@ impl Outbox {
 
     /// Wait only in the socket driver. The queue and its deadlines use the
     /// same transitions when the caller pumps a link by hand.
-    fn wait(&self, due: Instant) {
+    fn wait(&self, due: MonoTime) {
         let state = self.lock();
         if state.aborted
             || state.closed.is_some()
@@ -364,7 +366,7 @@ impl Outbox {
         {
             return;
         }
-        let left = due.saturating_duration_since(Instant::now());
+        let left = due.saturating_duration_since(WallClock::now());
         drop(
             self.wake
                 .wait_timeout(state, left)
@@ -419,9 +421,9 @@ impl Outbox {
             sink.shut_read();
             return;
         }
-        let mut writer = Writer::new(Instant::now());
+        let mut writer = Writer::new(WallClock::now());
         loop {
-            match writer.poll(self, Instant::now()) {
+            match writer.poll(self, WallClock::now()) {
                 Write::Bytes(bytes) => {
                     if sink.send_frames(bytes).is_err() {
                         self.abort();
@@ -455,19 +457,19 @@ pub(super) enum Write {
 /// Per-stream compressor and ping schedule. Take exactly one entry at a
 /// time so later ticks cannot replace any part of a write in progress.
 pub(super) struct Writer {
-    pub(super) ping_due: Instant,
+    pub(super) ping_due: MonoTime,
     deflater: Option<Deflater>,
 }
 
 impl Writer {
-    pub(super) fn new(now: Instant) -> Self {
+    pub(super) fn new(now: MonoTime) -> Self {
         Self {
-            ping_due: now + PING_INTERVAL,
+            ping_due: now.saturating_add(PING_INTERVAL),
             deflater: None,
         }
     }
 
-    pub(super) fn poll(&mut self, outbox: &Outbox, now: Instant) -> Write {
+    pub(super) fn poll(&mut self, outbox: &Outbox, now: MonoTime) -> Write {
         loop {
             let step = outbox.lock().next(now >= self.ping_due);
             let bytes = match step {
@@ -475,7 +477,7 @@ impl Writer {
                 Some(Step::Abort) => return Write::Abort,
                 Some(Step::HangUp(parting)) => return Write::HangUp(parting),
                 Some(Step::Ping) => {
-                    self.ping_due = now + PING_INTERVAL;
+                    self.ping_due = now.saturating_add(PING_INTERVAL);
                     encode_frame_to_vec(&ServerMsg::Ping).ok()
                 }
                 Some(Step::Send(Queued::Chat(bytes))) => return Write::Bytes(bytes),

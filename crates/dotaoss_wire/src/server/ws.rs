@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dotaoss_proto::{LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PlayerId};
 use futures_util::future::{Either, select};
@@ -44,6 +44,7 @@ use crate::server::{
     ACCEPT_RETRY, Allowance, Breach, FrameSink, FrameSource, FrameStream, Group, NetEvent, ReadEnd,
     SEND_BUFFER_BYTES, Split,
 };
+use crate::time::WallClock;
 
 /// How long a peer has to send its first byte (TLS ClientHello or HTTP upgrade request).
 const HANDSHAKE_FIRST_BYTE: Duration = Duration::from_secs(2);
@@ -738,7 +739,7 @@ async fn read_side<S>(
     let mut control_allowance = Allowance::new(
         MAX_CONTROL_FRAMES_PER_SEC,
         Arc::new(AtomicU32::new(0)),
-        Instant::now(),
+        WallClock::now(),
     );
     let mut preamble_seen = false;
     loop {
@@ -753,7 +754,7 @@ async fn read_side<S>(
             }
             Some(next) => match frame_of(next, &log, !preamble_seen) {
                 Ok(None) => {
-                    if control_allowance.take(Instant::now()) {
+                    if control_allowance.take(WallClock::now()) {
                         continue;
                     }
                     Err(ReadEnd::Breach(Breach::Flood))
