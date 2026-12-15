@@ -475,8 +475,5 @@ fn soul_assumption_lotus_reflection_inherits_charges() {
     // dotaoss: reflected bolt uses Sven's 0 charges -> 20 * 0.6673 = 13.
     s.observe_damage_since(m, vis)
         .by(Ab::SOUL_ASSUMPTION)
-        .assert_in(Interval::data(
-            "Lotus reflected 3-charge Soul Assumption on L18 Visage (153.5)",
-            151..=156,
-        ));
+        .assert_eq(154); // ceil(230 * 0.6673) on L18 Visage
 }
