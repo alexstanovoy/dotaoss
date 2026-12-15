@@ -130,6 +130,7 @@ dependencies = [
 name = "dotaoss_lua_fuzz"
 version = "0.0.0"
 dependencies = [
+ "dotaoss_bot",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_lua",

@@ -211,6 +211,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_bot"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_client",
+ "dotaoss_core",
+ "dotaoss_proto",
+ "rand_chacha",
+]
+
+[[package]]
 name = "dotaoss_client"
 version = "0.1.0"
 dependencies = [
@@ -244,6 +254,7 @@ dependencies = [
 name = "dotaoss_fuzz"
 version = "0.0.0"
 dependencies = [
+ "dotaoss_bot",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_proto",

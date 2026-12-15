@@ -4,11 +4,12 @@
 //! answers is read the way a front end and a bot read it.
 #![no_main]
 
-use dotaoss_client::{ClientSession, Seat, Seated, SessionOptions};
+use dotaoss_bot::BotSession;
+use dotaoss_client::{Seat, Seated, SessionOptions};
 use dotaoss_proto::{HeroId, ItemId, PlayerId, ServerMsg, SlotId, TickMode, decode_payload};
 use libfuzzer_sys::fuzz_target;
 
-fn read_back(session: &ClientSession) {
+fn read_back(session: &BotSession) {
     let _ = session.own_hero();
     let _ = session.own_courier();
     let _ = session.order_delay();
@@ -36,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
-    let mut seat = match mode {
+    let mut seat = Some(match mode {
         0..128 => Seat::watching(SessionOptions::default()),
         _ => Seat::new(
             Seated {
@@ -49,16 +50,29 @@ fuzz_target!(|data: &[u8]| {
             },
             SessionOptions::default(),
         ),
-    };
+    });
+    let mut bot: Option<BotSession> = None;
     for frame in dotaoss_fuzz::frames(rest) {
         let Ok(msg) = decode_payload::<ServerMsg>(frame) else {
             continue;
         };
-        if seat.ingest(msg, &mut ()).is_err() {
-            return;
-        }
-        if let Some(session) = seat.session() {
+        if let Some(session) = bot.as_mut() {
+            if session.ingest(msg, &mut ()).is_err() {
+                return;
+            }
             read_back(session);
+        } else if let Some(waiting) = seat.as_mut() {
+            if waiting.ingest(msg, &mut ()).is_err() {
+                return;
+            }
+            if waiting.session().is_some() {
+                let (_, client) = seat.take().expect("waiting seat").into_parts();
+                if let Some(client) = client {
+                    let session = BotSession::new(client);
+                    read_back(&session);
+                    bot = Some(session);
+                }
+            }
         }
     }
 });
