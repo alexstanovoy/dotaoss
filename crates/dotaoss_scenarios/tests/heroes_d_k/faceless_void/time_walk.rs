@@ -267,13 +267,11 @@ fn time_walk_does_not_disjoint_tracking_projectile() {
         .cast_on(Ab::TIME_WALK, arena_east(-300))
         .until_cast();
     s.advance(1.6.s());
-    // R4 Wraithfire Blast impact (160) + DoT (~180) * ~0.70 = ~120..260 Magical + stunned!
+    // R4 Wraithfire Blast impact 140 on L20 FV (live magic resistance 30.44%) = 97.4, rounded up
+    // per damage event to 98; the first 80/s DoT tick lands after this 1.6s window.
     s.observe_damage_since(m_tw, fv)
         .by_ability(Ab::WRAITHFIRE_BLAST)
-        .assert_in(Interval::data(
-            "Wraithfire Blast is NOT disjointed by Time Walk",
-            90..=320,
-        ));
+        .assert_eq(98);
     s.observe(fv).stunned.assert_true();
 }
 

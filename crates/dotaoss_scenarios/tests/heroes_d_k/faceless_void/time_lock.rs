@@ -87,10 +87,9 @@ fn time_lock_delayed_followup_attack_misses_through_windrun_evasion() {
         .cast_on(Ab::TIME_WALK, arena_east(350))
         .until_cast();
     s.advance(1.1.s());
-    s.observe_damage_since(m_wr, wr).assert_in(Interval::data(
-        "Under Windrun, delayed Time Lock attack misses: Magical bonus only (~49)",
-        44..=56,
-    ));
+    // Under Windrun only the Magical bonus lands: (30 + 35 L15R) * 1.06 Kaya * (1 - 0.25 - 37.2 INT * 0.1%)
+    // on L7 Windranger = 49.1.
+    s.observe_damage_since(m_wr, wr).assert_eq(49);
 }
 
 #[test]

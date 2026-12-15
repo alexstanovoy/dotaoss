@@ -64,16 +64,32 @@ fn faceless_void_base_stats_level_growth_and_distortion_field_innate() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.3 AGI/level under-truncates L11 attack damage to 93 instead of 94 (live Dota 7029: 94, dotaoss: 93)"]
-fn faceless_void_l11_exact_agility_growth_attack_damage() {
-    // Control at L1: 24 AGI + 37 avg base = 61 (passes in both engines).
-    // At L11: 24 + 10*3.3 = 57.0 exact AGI -> 37 + 57 = 94 avg attack damage in live Dota 7029;
-    // dotaoss Q16.16 under-truncates to 56 AGI -> 93.
+fn faceless_void_l11_float_agility_growth_floors_attack_damage_like_live_dota() {
+    // Live Dota 7029 accumulates AGI gain as float32 per level (x += f32(3.3) = 3.2999999):
+    // L11 AGI = 56.99999 floors to 56 -> 37 + 56 = 93 (captured 90..96), same as dotaoss's Q16.16.
     let (mut s, [fv, _sven]) = fv_passive_vs(1, &[], HeroId::SVEN, 1200);
+    // L1: 24 AGI + 37 avg base = 61.
     s.observe(fv).attack_damage.assert_eq(61);
     s.hero(fv).level(11);
     s.advance(100.ms());
-    s.observe(fv).attack_damage.assert_eq(94);
+    s.observe(fv).attack_damage.assert_eq(93);
+}
+
+#[test]
+#[ignore = "pv3 RED: Q16.16 AGI gain truncates below Dota's float32 accumulation (live Dota 7029 L21: 127, dotaoss: 126)"]
+fn faceless_void_l21_float_agility_accumulation_reaches_90_agi() {
+    // Live Dota 7029 adds f32(3.3) twenty times in float32 and lands on exactly 90.0 AGI at L21
+    // (captured damage 124..130 -> 127); dotaoss's truncated Q16.16 gain (3.29998779) gives
+    // 89.9998 -> 89 AGI -> 126. NOTE: the oracle reads `attack_damage` with +-1 slack, so only the
+    // logged `act` separates 127 from 126 on Dota.
+    let (mut s, [fv, _sven]) = fv_passive_vs(1, &[], HeroId::SVEN, 1200);
+    // Control: L20 AGI = 24 + 19 * 3.3 = 86.7 -> 86 -> 123 in both engines (captured 120..126).
+    s.hero(fv).level(20);
+    s.advance(100.ms());
+    s.observe(fv).attack_damage.assert_eq(123);
+    s.hero(fv).level(21);
+    s.advance(100.ms());
+    s.observe(fv).attack_damage.assert_eq(127);
 }
 
 #[test]
