@@ -9,6 +9,7 @@
 
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf,
+    Team,
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
@@ -483,7 +484,7 @@ fn brewmaster_drunken_brawler_stances_brewed_up_hangover_talents_silence_and_bre
 }
 
 #[test]
-#[ignore = "pv3 RED: Drunken Brawler Fire Stance crits still proc while Broken in Dota 7029 (~1900+ dmg), disabled in dotaoss (~1400 dmg)"]
+#[ignore = "pv3 RED: Drunken Brawler Fire Stance crits still proc while Broken in Dota 7029 (2094 dmg), disabled in dotaoss (1650 dmg)"]
 fn brewmaster_drunken_brawler_fire_stance_crits_persist_through_break() {
     let (mut s, [brew, foe]) = arena_passive([
         me().level(25).skills(&[(Ab::DRUNKEN_BRAWLER, 4)]),
@@ -860,4 +861,61 @@ fn brewmaster_brewling_dispel_magic_earth_element_and_return_priority() {
             fixed!(0)..=fixed!(120),
         ),
     );
+}
+
+// =============================================================================
+// 8. Meta-review probes: Primal Split death, Aegis and XP rules
+// =============================================================================
+
+/// Losing every Brewling kills a split Brewmaster, but an Aegis reincarnates him (5s).
+#[test]
+fn brewmaster_aegis_reincarnates_brewmaster_after_last_brewling_falls() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(10)
+            .skills(&[(Ab::PRIMAL_SPLIT, 1)])
+            .item("item_aegis"),
+        lina_at(800).level(1),
+    ]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_1", 0);
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_1", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_1", 0);
+    s.hero(foe).damage_on(earth, 1000, Dk::Pure);
+    s.hero(foe).damage_on(earth, 1000, Dk::Pure);
+    s.hero(foe).damage_on(storm, 1000, Dk::Pure);
+    s.hero(foe).damage_on(fire, 1000, Dk::Pure);
+    s.hero(foe).damage_on(fire, 1000, Dk::Pure);
+    s.advance(1.s());
+    s.observe(brew).alive.assert_false();
+    s.advance(4.5.s());
+    s.observe(brew).alive.assert_true();
+    s.observe(brew).item("item_aegis").has.assert_false();
+}
+
+/// A creep killed by a Storm Brewling pays the split Brewmaster its XP once (an L1 melee lane creep:
+/// `BountyXP = 57`), not once per Brewling standing beside it. (Live Dota reads 58: the oracle's
+/// post-horn game adds its 1 XP / 1.2s passive trickle, which the arena does not run.)
+#[test]
+fn brewmaster_split_earns_creep_xp_once_from_a_brewling_kill() {
+    let (mut s, [brew, foe]) = arena_passive([
+        me().level(6).skills(&[(Ab::PRIMAL_SPLIT, 1)]),
+        lina_at(1400).level(1),
+    ]);
+    s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned_by_template(brew, "npc_dota_brewmaster_earth_1", 0);
+    let storm = s.summoned_by_template(brew, "npc_dota_brewmaster_storm_1", 0);
+    let fire = s.summoned_by_template(brew, "npc_dota_brewmaster_fire_1", 0);
+    s.unit(earth).hold();
+    s.unit(fire).hold();
+    s.unit(storm).hold();
+    let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(250));
+    s.advance(100.ms());
+    s.unit(creep).hold();
+    s.hero(foe).damage_on(creep, 530, Dk::Pure);
+    let xp_before = s.observe(brew).xp;
+    s.unit(storm).attack(creep).until_death_of(creep);
+    s.unit(storm).hold();
+    s.advance(100.ms());
+    let xp_after = s.observe(brew).xp;
+    (xp_after - xp_before).assert_eq(57);
 }
