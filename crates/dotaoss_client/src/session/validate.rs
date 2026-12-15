@@ -1215,10 +1215,7 @@ fn own_courier(
 }
 
 /// Every position difference to a previously visible unit must fit the wire vector type.
-pub(crate) fn position_deltas(
-    previous: &[UnitView],
-    view: &WorldView,
-) -> Result<(), SessionError> {
+pub(crate) fn position_deltas(previous: &[UnitView], view: &WorldView) -> Result<(), SessionError> {
     let mut prev_idx = 0usize;
     for unit in &view.units {
         while prev_idx < previous.len() && previous[prev_idx].id < unit.id {

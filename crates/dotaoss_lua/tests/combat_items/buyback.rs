@@ -4,7 +4,7 @@
 use crate::support;
 
 use dotaoss_bot::BotSession;
-use dotaoss_client::{IssuedOrder};
+use dotaoss_client::IssuedOrder;
 use dotaoss_core::DEMO_ID;
 use dotaoss_lua::{Limits, ScriptKind, TeamTurn};
 use dotaoss_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Team};

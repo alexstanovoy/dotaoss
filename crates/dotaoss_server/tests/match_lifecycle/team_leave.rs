@@ -326,8 +326,7 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
                 // Ends when the link drops itself: the connection goes with it.
                 assert!(matches!(
                     play(&mut dropping, seated, &mut (), |_| Vec::new()),
-                    Ok(_)
-                        | Err(PlayError::Closed | PlayError::Io(_))
+                    Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
                 ));
             })
         })

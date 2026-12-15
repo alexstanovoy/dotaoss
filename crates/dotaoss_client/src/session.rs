@@ -1228,8 +1228,8 @@ pub(crate) mod tests {
     use super::*;
     use dotaoss_proto::{
         Angle, Attributes, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet, Order, Pick,
-        PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, UnitView,
-        Vec2, WorldView,
+        PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, UnitView, Vec2,
+        WorldView,
     };
 
     fn test_statics() -> Arc<MatchStatic> {

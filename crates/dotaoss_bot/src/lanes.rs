@@ -288,10 +288,7 @@ pub fn cached_front<E>(
         &other_lines,
     )
     .get(viewer, team, lane);
-    let line = other_lines
-        .pop()
-        .map(|(_, line)| line)
-        .unwrap_or_default();
+    let line = other_lines.pop().map(|(_, line)| line).unwrap_or_default();
 
     Ok(Front {
         amount: value,

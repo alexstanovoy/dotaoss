@@ -438,9 +438,9 @@ mod tests {
     #[test]
     fn planting_iron_branch_ahead_reserves_proportional_mana_loss_for_tp() {
         use super::{Reservations, order_mana_is_affordable};
-        use dotaoss_client::{ControlledUnit, IssuedOrder};
         use crate::pseudo_queue::PseudoQueue;
         use crate::pseudo_queue::tests::dummy_body;
+        use dotaoss_client::{ControlledUnit, IssuedOrder};
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
@@ -496,9 +496,9 @@ mod tests {
     #[test]
     fn sequential_stat_mana_loss_two_branches_order_sensitivity_and_mana_deficit() {
         use super::{Reservations, order_mana_is_affordable};
-        use dotaoss_client::{ControlledUnit, IssuedOrder};
         use crate::pseudo_queue::PseudoQueue;
         use crate::pseudo_queue::tests::dummy_body;
+        use dotaoss_client::{ControlledUnit, IssuedOrder};
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);

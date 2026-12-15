@@ -178,19 +178,20 @@ impl StreamSeat {
                 broken,
             } => {
                 if *broken {
-                    return Err(
-                        SessionError::Stream("server stream already broke the match rules").into(),
-                    );
+                    return Err(SessionError::Stream(
+                        "server stream already broke the match rules",
+                    )
+                    .into());
                 }
                 let result = match msg {
                     ServerMsg::Welcome {
                         player_id, slot, ..
                     } => {
                         if slot != session.slot() {
-                            Err(SessionError::Stream(
-                                "server welcomed a reconnect to another seat",
+                            Err(
+                                SessionError::Stream("server welcomed a reconnect to another seat")
+                                    .into(),
                             )
-                            .into())
                         } else {
                             if let Some(seat_info) = seated.as_mut() {
                                 seat_info.player = player_id;
@@ -200,19 +201,17 @@ impl StreamSeat {
                             Ok(Ingested::Passed(Box::new(msg)))
                         }
                     }
-                    ServerMsg::MatchStart { info } if *resuming => {
-                        match MatchStatic::new(&info) {
-                            Ok(statics) if *statics == **session.statics() => {
-                                *resuming = false;
-                                session
-                                    .resume()
-                                    .map(|resend| Ingested::Resumed { resend })
-                                    .map_err(Into::into)
-                            }
-                            Ok(_) => Err(SessionError::Stream("server resumed another match").into()),
-                            Err(err) => Err(err.into()),
+                    ServerMsg::MatchStart { info } if *resuming => match MatchStatic::new(&info) {
+                        Ok(statics) if *statics == **session.statics() => {
+                            *resuming = false;
+                            session
+                                .resume()
+                                .map(|resend| Ingested::Resumed { resend })
+                                .map_err(Into::into)
                         }
-                    }
+                        Ok(_) => Err(SessionError::Stream("server resumed another match").into()),
+                        Err(err) => Err(err.into()),
+                    },
                     other => {
                         if matches!(other, ServerMsg::Snapshot { .. }) {
                             *resuming = false;
@@ -412,7 +411,12 @@ pub fn play_link<I: IntoIterator<Item = IssuedOrder>>(
     hero: dotaoss_proto::HeroId,
     decide: impl FnMut(&BotSession) -> I,
 ) -> Result<Outcome, PlayError> {
-    play_at(dotaoss_client::Endpoint::parse(address)?, name, hero, decide)
+    play_at(
+        dotaoss_client::Endpoint::parse(address)?,
+        name,
+        hero,
+        decide,
+    )
 }
 
 /// Connects to `endpoint` and plays, as [`play_link`] does.

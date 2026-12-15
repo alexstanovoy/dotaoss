@@ -1,16 +1,16 @@
 //! Joined-seat driver for one team. Only this feature performs wire I/O.
 pub mod lobby;
 mod seat;
-pub use dotaoss_replay::writer::ReplayWriter;
-pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
-#[cfg(not(target_arch = "wasm32"))]
-pub use seat::{play_at, play_link};
 use crate::{
     Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };
 use dotaoss_client::{IssuedOrder, Seated, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target, Tick};
+pub use dotaoss_replay::writer::ReplayWriter;
+pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
+#[cfg(not(target_arch = "wasm32"))]
+pub use seat::{play_at, play_link};
 use std::io;
 
 #[derive(Debug, Default)]

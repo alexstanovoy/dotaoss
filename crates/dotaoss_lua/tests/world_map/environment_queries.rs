@@ -101,7 +101,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
 #[test]
 fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     use dotaoss_bot::BotSession;
-use dotaoss_client::{IssuedOrder};
+    use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{Cheat, Order};
     let (base, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut a = base.clone();

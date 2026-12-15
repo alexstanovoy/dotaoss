@@ -412,11 +412,7 @@ fn validate_capture(
     Ok(())
 }
 
-fn capture_player(
-    session: &BotSession,
-    tick: u32,
-    player: &dotaoss_proto::PlayerView,
-) -> Player {
+fn capture_player(session: &BotSession, tick: u32, player: &dotaoss_proto::PlayerView) -> Player {
     let own = player.team == session.team();
     let unit = session.body_of(player.slot);
     let known = unit.and_then(|id| session.known(id));
@@ -532,9 +528,7 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
         .checked_add(rows::<(u32, EntityId, EntityId)>(
             session.recent_events().len(),
         )?)?
-        .checked_add(rows::<BotActionImpact>(
-            session.recent_events().len(),
-        )?)?
+        .checked_add(rows::<BotActionImpact>(session.recent_events().len())?)?
         .checked_add(rows::<Observed>(session.recent_events().len() + 1)?)?
         .checked_add(rows::<dotaoss_proto::RuneView>(view.runes.len())?)?
         .checked_add(rows::<dotaoss_proto::LootView>(view.loot.len())?)?

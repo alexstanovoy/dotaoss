@@ -754,12 +754,7 @@ fn damaged_by_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
             .or_else(|| state.unit(attacker).and_then(|unit| unit.owner))
     });
     match slot {
-        Some(slot) => answer_since(
-            context,
-            vm,
-            id,
-            dotaoss_bot::DamageSource::Hero(Some(slot)),
-        ),
+        Some(slot) => answer_since(context, vm, id, dotaoss_bot::DamageSource::Hero(Some(slot))),
         None => vm.results(&[Value::Number(0.0)]),
     }
 }
@@ -778,12 +773,7 @@ fn damaged_by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
             .map(|row| row.slot)
     };
     match slot {
-        Some(slot) => answer_since(
-            context,
-            vm,
-            id,
-            dotaoss_bot::DamageSource::Hero(Some(slot)),
-        ),
+        Some(slot) => answer_since(context, vm, id, dotaoss_bot::DamageSource::Hero(Some(slot))),
         None => vm.results(&[Value::Number(0.0)]),
     }
 }

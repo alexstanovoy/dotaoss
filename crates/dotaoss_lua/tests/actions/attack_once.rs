@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot::BotSession;
-use dotaoss_client::{IssuedOrder};
+use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
 use dotaoss_world::local::LocalMatch;
@@ -134,12 +134,7 @@ fn issued(
         .collect()
 }
 
-fn an_attack_arrived(
-    session: &BotSession,
-    source: EntityId,
-    target: EntityId,
-    after: u32,
-) -> bool {
+fn an_attack_arrived(session: &BotSession, source: EntityId, target: EntityId, after: u32) -> bool {
     session.recent_events().iter().any(|event| {
         event.tick > after
             && match event.kind {

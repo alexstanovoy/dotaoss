@@ -16,11 +16,7 @@ fn team(fail: bool) -> LuaTeam {
     lua.load_pack().expect("pack");
     lua
 }
-fn command(
-    session: &BotSession,
-    order: &dotaoss_client::IssuedOrder,
-    ability: AbilityId,
-) -> bool {
+fn command(session: &BotSession, order: &dotaoss_client::IssuedOrder, ability: AbilityId) -> bool {
     let Some(courier) = session.own_courier() else {
         return false;
     };

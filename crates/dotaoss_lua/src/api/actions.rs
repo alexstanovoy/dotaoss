@@ -1,7 +1,7 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
-use dotaoss_client::IssuedOrder;
 use dotaoss_bot::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
+use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{EntityId, ItemId, ItemSlot, Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

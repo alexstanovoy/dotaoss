@@ -259,10 +259,7 @@ pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<BotSessi
         .collect()
 }
 
-pub fn fold(
-    session: &mut BotSession,
-    stream: impl IntoIterator<Item = ServerMsg>,
-) -> Option<Team> {
+pub fn fold(session: &mut BotSession, stream: impl IntoIterator<Item = ServerMsg>) -> Option<Team> {
     let mut won = None;
     for message in stream {
         if let Ingested::Over { winner, .. } = session.ingest(message, &mut ()).expect("stream") {
@@ -705,12 +702,7 @@ pub fn step_issued(
 
 /// Turns the hero of `seat` to face a spot at once via `Cheat::SetFacing`.
 #[allow(dead_code, reason = "shared among the tests that stage heroes")]
-pub fn face_toward(
-    local: &mut LocalMatch,
-    sessions: &mut [BotSession],
-    seat: usize,
-    toward: Vec2,
-) {
+pub fn face_toward(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, toward: Vec2) {
     apply_cheats(
         local,
         sessions,

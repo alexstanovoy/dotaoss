@@ -234,11 +234,7 @@ impl Error for BotError {
 
 impl<'a> Turn<'a> {
     /// Check a controller's entire input before the first session is used for shared team reads.
-    pub fn validate(
-        &self,
-        seats: &[SlotId],
-        out: &Commands,
-    ) -> Result<&'a BotSession, BotError> {
+    pub fn validate(&self, seats: &[SlotId], out: &Commands) -> Result<&'a BotSession, BotError> {
         let invalid = || BotError::new(CommandError::InvalidSeatSet);
         let first = self.sessions.first().copied().ok_or_else(invalid)?;
         if seats != out.seats()

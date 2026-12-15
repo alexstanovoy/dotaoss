@@ -354,9 +354,7 @@ impl Seat<'_> {
             self.bot.reset_body_continuations(body, true);
             let action = source
                 .and_then(|source| self.unit(source))
-                .and_then(|unit| {
-                    crate::bot_actions::BotAction::ordinary(order.order, unit)
-                });
+                .and_then(|unit| crate::bot_actions::BotAction::ordinary(order.order, unit));
             let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
             let controller = &mut self.bot.actions[body];
             controller.bind(source);

@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_bot::BotSession;
-use dotaoss_client::{IssuedOrder};
+use dotaoss_client::IssuedOrder;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{
     AbilitySlot, Aim, Cheat, EffectId, EffectView, Fixed, HeroId, ItemId, Order, RuneKind, SlotId,

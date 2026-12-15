@@ -77,12 +77,7 @@ fn query_turn(
     turn
 }
 /// The cycle the actor is at, read back from the move [`query_turn`] sends.
-fn query(
-    session: &dotaoss_bot::BotSession,
-    observer: usize,
-    actor: usize,
-    expected: i32,
-) -> i32 {
+fn query(session: &dotaoss_bot::BotSession, observer: usize, actor: usize, expected: i32) -> i32 {
     let turn = query_turn(session, observer, actor, expected);
     assert_eq!(turn.bots[0].orders.len(), 1);
     let Order::Move {

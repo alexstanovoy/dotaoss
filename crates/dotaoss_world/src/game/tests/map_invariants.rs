@@ -663,10 +663,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     use crate::game::{MapError, decode_map_blob};
 
     assert_eq!(decode_map_blob(&[], 0), Err(MapError::UnexpectedEof));
-    assert_eq!(
-        decode_map_blob(b"NOPE\x01\x00", 0),
-        Err(MapError::BadMagic)
-    );
+    assert_eq!(decode_map_blob(b"NOPE\x01\x00", 0), Err(MapError::BadMagic));
     assert_eq!(
         decode_map_blob(b"DMAP\x02\x00", 0),
         Err(MapError::UnsupportedVersion(2))
@@ -709,10 +706,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     zero_run.extend_from_slice(&1u32.to_le_bytes());
     zero_run.extend_from_slice(&0u16.to_le_bytes());
     zero_run.push(0x81);
-    assert_eq!(
-        decode_map_blob(&zero_run, 0),
-        Err(MapError::ZeroTerrainRun)
-    );
+    assert_eq!(decode_map_blob(&zero_run, 0), Err(MapError::ZeroTerrainRun));
 
     // Under-coverage and over-coverage of the 288 * 288 grid are rejected.
     let mut under = Vec::from(&b"DMAP\x01\x00"[..]);
@@ -756,10 +750,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     // Trailing bytes are rejected.
     let mut trailing = valid;
     trailing.push(0);
-    assert_eq!(
-        decode_map_blob(&trailing, 0),
-        Err(MapError::TrailingBytes)
-    );
+    assert_eq!(decode_map_blob(&trailing, 0), Err(MapError::TrailingBytes));
 }
 
 #[test]

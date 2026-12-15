@@ -3,9 +3,7 @@
 use std::time::{Duration, Instant};
 
 use dotaoss_bot::BotSession;
-use dotaoss_client::{
-    AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions,
-};
+use dotaoss_client::{AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions};
 use dotaoss_core::{ModifierKind, NeutralAbility, rules};
 use dotaoss_proto::{EntityId, HeroId, MatchInfo, ServerMsg, SlotId, Team, WorldView};
 

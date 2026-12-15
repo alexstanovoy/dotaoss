@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::Path;
 
+use dotaoss_bot::BotSession;
 #[cfg(feature = "native")]
 use dotaoss_client::Lobby;
-use dotaoss_bot::BotSession;
 use dotaoss_client::{MatchStatic, SessionOptions};
 use dotaoss_core::DOTA_ID;
 #[cfg(feature = "native")]
