@@ -1741,21 +1741,18 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                     s.ingest(msg.clone(), &mut ())
                         .expect("full ClientSession must validate");
                 }
-                match msg {
-                    ServerMsg::Spectate(record) => {
-                        let same_tick_pause = record.view.pause.is_some()
-                            && snapshots
-                                .last()
-                                .is_some_and(|prev| prev.tick == record.tick);
-                        if let Some(pause) = record.view.pause {
-                            pauses.push((record.tick.index(), pause));
-                        }
-                        if !same_tick_pause {
-                            snapshots.push(record.view);
-                            events.push((record.tick.index(), record.events));
-                        }
+                if let ServerMsg::Spectate(record) = msg {
+                    let same_tick_pause = record.view.pause.is_some()
+                        && snapshots
+                            .last()
+                            .is_some_and(|prev| prev.tick == record.tick);
+                    if let Some(pause) = record.view.pause {
+                        pauses.push((record.tick.index(), pause));
                     }
-                    _ => {}
+                    if !same_tick_pause {
+                        snapshots.push(record.view);
+                        events.push((record.tick.index(), record.events));
+                    }
                 }
             }
             _ => {}

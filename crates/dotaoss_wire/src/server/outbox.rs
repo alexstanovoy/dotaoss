@@ -262,10 +262,9 @@ impl Outbox {
                         queued,
                         Queued::Tick(older) if older.pause_update && older.tick == newer.tick
                     )
-                }) {
-                    if let Some(Queued::Tick(older)) = state.queue.remove(at) {
-                        newer.skipped = older.skipped;
-                    }
+                }) && let Some(Queued::Tick(older)) = state.queue.remove(at)
+                {
+                    newer.skipped = older.skipped;
                 }
             } else {
                 newer.first = !state.ticked;

@@ -2431,8 +2431,9 @@ impl Server {
                     && let Some(game) = self.draft_match.as_mut()
                 {
                     let before = game.draft_hash();
-                    let _ = game.submit(slot, 0, None, MatchCommand::Draft(action));
-                    game.draft_hash() != before
+                    game.submit(slot, 0, None, MatchCommand::Draft(action))
+                        .is_ok()
+                        && game.draft_hash() != before
                 } else {
                     false
                 };
@@ -2450,7 +2451,9 @@ impl Server {
                     if self.depart(slot, 0)
                         && let Some(game) = self.draft_match.as_mut()
                     {
-                        let _ = game.submit(slot, 0, None, MatchCommand::Match(MatchAction::Leave));
+                        let _cancelled = game
+                            .submit(slot, 0, None, MatchCommand::Match(MatchAction::Leave))
+                            .is_ok();
                     }
                 }
             }
