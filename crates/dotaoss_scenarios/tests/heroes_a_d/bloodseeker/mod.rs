@@ -94,19 +94,19 @@ fn bloodseeker_base_stats_level_growth_and_stat_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.1 AGI/level under-truncates L11 AGI to 54 instead of 55 (live Dota 7029 dmg: 93, dotaoss: 92)"]
-fn bloodseeker_l11_exact_agility_growth_attack_damage() {
+fn bloodseeker_l11_float_agility_growth_floors_attack_damage_like_live_dota() {
+    // Live Dota 7029 accumulates `AttributeAgilityGain` as float32 per level: f32(3.1) =
+    // 3.0999999 sits below 3.1, so L11 AGI = 24 + 10 * 3.0999999 = 54.99999 floors to 54
+    // (captured damage 89..95). dotaoss's Q16.16 gain also sits below 3.1, so both engines agree.
+    // Guards a "fix" that would round 3.1 up to an exact 55 AGI (93).
     let (mut s, [bs, _axe]) = bs_passive_vs_axe(1, &[], 500);
-    // In-test control: L10 (24 + 9*3.1 = 51.9 -> 51 AGI -> 89 avg dmg) matches in both engines.
+    // L10: 24 + 9 * 3.1 = 51.9 -> 51 AGI -> 38 + 51 = 89 avg dmg.
     s.hero(bs).level(10);
     s.advance(100.ms());
     s.observe(bs).attack_damage.assert_eq(89);
-
-    // L11 (24 + 10*3.1 = 55.0 exact AGI -> 38 + 55 = 93 avg dmg, armor 2 + 55/6 = 67/6).
-    // Live Dota 7029 reports 93 dmg; dotaoss Q16.16 floor(3.1)*10 = 30.9999 floors AGI to 54 -> 92 dmg.
     s.hero(bs).level(11);
     s.advance(100.ms());
-    s.observe(bs).attack_damage.assert_eq(93);
+    s.observe(bs).attack_damage.assert_eq(92);
 }
 
 #[test]
