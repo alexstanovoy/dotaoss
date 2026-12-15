@@ -130,9 +130,10 @@ fn kotl_solar_bind_mr_reduction_l20l_distance_slow_dispel_linkens_lotus_bkb_and_
         .assert_gt(0.ms());
     s.observe(kotl).ability(Ab::SOLAR_BIND).charges.assert_eq(1);
 
-    // 2. Drop Linken's at foe's feet; 2nd charge lands immediately (0s CD between charges!).
-    s.hero(foe)
-        .drop_item(ItemId::LINKENS_SPHERE, arena_east(450));
+    // 2. Move Linken's (and its stats) to the backpack; the 2nd charge lands immediately (0s CD between
+    //    charges!). A backpack swap resolves on its own tick, where a ground drop can leave the order
+    //    unconfirmed on the oracle (`raw_read_count = 1`).
+    s.hero(foe).backpack(ItemId::LINKENS_SPHERE, 0);
     s.advance(100.ms());
     s.hero(kotl)
         .cast_on(Ab::SOLAR_BIND, foe)

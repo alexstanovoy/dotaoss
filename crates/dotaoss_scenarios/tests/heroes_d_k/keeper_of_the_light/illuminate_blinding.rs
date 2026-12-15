@@ -143,16 +143,17 @@ fn kotl_illuminate_cooldown_visible_immediately_while_channeling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Illuminate 1.5s partial channel deals 50% (182) vs ~61% (224) in Dota 7029"]
+#[ignore = "pv3 RED: an early Illuminate release pays total * t/3 in dotaoss; live Dota 7029 pays about total * (t + 0.32s)/3 (102/~222/341 vs 61/183/304 at 0.5/1.5/2.5s)"]
 fn kotl_illuminate_partial_channel_early_release_matches_dota() {
-    // Live Dota 7029 PASS: releasing R4 Illuminate (500 max) after 1.5s via ILLUMINATE_END deals
-    // ~224 dmg (~307 raw, ~61% of max) on L1 Sven, while full 3.0s channel deals 365 (500 * 0.73).
-    // dotaoss FAIL: linear `elapsed / max_ticks` deals only 182 dmg (250 raw, 50% of max).
-    // In-test control (passes both): full 3.0s channel deals 364..=366.
+    // R4 Illuminate (500 total, 3.0s channel) on L1 Sven (0.73 magic multiplier), released via ILLUMINATE_END.
+    // Live Dota 7029 (four runs, target at 450u and at 1300u alike): 0.5s -> 102, 1.0s -> 159,
+    // 1.5s -> 219..224, 2.5s -> 341, full -> 365, i.e. about a 0.32s head start on a linear charge.
+    // dotaoss: 61 / 183 / 304. One 30 Hz frame of channel is 500 * 0.73 / 90 = 4.1 damage, and the
+    // release lands within a frame of the order, so each window is the Dota value +- 5.
     let (mut s, [kotl, foe]) = kotl_vs(HeroId::SVEN, 450, 10, &[(Ab::ILLUMINATE, 4)]);
-    s.hero(foe).item(ItemId::HEART);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
 
-    // Control: full 3.0s channel = 500 * 0.73 = 365.
+    // Control: full 3.0s channel = 500 * 0.73 = 365 in both engines.
     let m_full = s.checkpoint();
     s.hero(kotl)
         .cast_on(Ab::ILLUMINATE, arena_east(450))
@@ -161,25 +162,27 @@ fn kotl_illuminate_partial_channel_early_release_matches_dota() {
     s.observe_damage_since(m_full, foe)
         .by_ability(Ab::ILLUMINATE)
         .assert_in(Interval::data(
-            "Control full 3.0s Illuminate = 365",
+            "Control full 3.0s Illuminate = 500 * 0.73 = 365",
             364..=366,
         ));
 
-    // Partial 1.5s channel released via ILLUMINATE_END: live Dota 7029 deals ~224 (dotaoss deals 182).
-    s.hero(kotl).refresh_hero(true, true);
-    let m_half = s.checkpoint();
-    s.hero(kotl)
-        .cast_on(Ab::ILLUMINATE, arena_east(450))
-        .until_cast();
-    s.advance(1.5.s());
-    s.hero(kotl).cast(Ab::ILLUMINATE_END);
-    s.advance(1.s());
-    s.observe_damage_since(m_half, foe)
-        .by_ability(Ab::ILLUMINATE)
-        .assert_in(Interval::data(
-            "1.5s partial Illuminate in Dota 7029 (~224)",
-            215..=235,
-        ));
+    for (hold_ms, low, high, what) in [
+        (500u64, 97, 107, "0.5s release in Dota 7029 = 102"),
+        (1500, 217, 227, "1.5s release in Dota 7029 = 219..224"),
+        (2500, 336, 346, "2.5s release in Dota 7029 = 341"),
+    ] {
+        s.hero(kotl).refresh_hero(true, true);
+        let m = s.checkpoint();
+        s.hero(kotl)
+            .cast_on(Ab::ILLUMINATE, arena_east(450))
+            .until_cast();
+        s.advance(hold_ms.ms());
+        s.hero(kotl).cast(Ab::ILLUMINATE_END);
+        s.advance(1.5.s());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::ILLUMINATE)
+            .assert_in(Interval::data(what, low..=high));
+    }
 }
 
 #[test]
@@ -325,8 +328,8 @@ fn kotl_spirit_form_ghost_releases_immediately_on_owner_death() {
     s.observe_damage_since(m_dead, foe)
         .by_ability(Ab::ILLUMINATE)
         .assert_in(Interval::data(
-            "Ghost releases on KotL death at 1.5s (~284)",
-            270..=300,
+            "Ghost releases on KotL death at 1.5s = 284 (+- 1 frame of 464 / 90 = 5.2)",
+            279..=289,
         ));
 }
 
