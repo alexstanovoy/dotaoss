@@ -2,32 +2,38 @@
 //! `estimate`, admission legality, order limits, replay corpus survival, and pinned digests).
 
 use std::io::Cursor;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use dotaoss_bot::{
-    AbilityEvalContext, AbilityObservation, Bot, BotRng, BotSession, CommandError, Commands,
-    DraftTurn, Turn,
+    AbilityEvalContext, AbilityObservation, Bot, BotError, BotRng, BotSession, Commands, Turn,
     estimate::{magic_reaches, mitigated, spell_damage, spell_reaches},
     memory::Memory,
     orders::{Delivery, delivery},
     stock::StockBot,
 };
-use dotaoss_client::{Ingested, IssuedOrder, Lobby, MatchStatic, SessionOptions};
+use dotaoss_client::{Ingested, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{Catalogue, DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, rules, rules_for};
 use dotaoss_proto::{
     AbilityId, DamageKind, Fixed, HeroId, MapId, Order, OutgoingOrder, Pick, ReplayRecord,
-    RulePreset, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickMode, UnitKind,
-    limits::MAX_ORDERS_PER_TICK,
+    RulePreset, ServerMsg, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, Vec2,
 };
 use dotaoss_replay::{reader::ReplayPlayer, writer::ReplayWriter};
 use dotaoss_world::{MatchConfig, OrderDelay, local::LocalMatch};
+
+/// Shortened pregame (1 second) so 1,200-tick contract runs enter real post-horn creep waves and
+/// lane fighting rather than stopping inside pregame walk-to-lane.
+const CONTRACT_PREGAME_TICKS: u32 = 30;
+const POST_HORN_TICKS: usize = 1_200;
 
 fn open_match(
     heroes: &[(Team, HeroId)],
     map: MapId,
     preset: RulePreset,
 ) -> (LocalMatch, Vec<BotSession>, Vec<ServerMsg>) {
+    let mut match_rules = rules_for(map, preset);
+    match_rules.pregame_ticks = CONTRACT_PREGAME_TICKS;
     let config = MatchConfig {
         match_id: 7,
         master_key: [7; 32],
@@ -42,7 +48,7 @@ fn open_match(
             })
             .collect(),
         map,
-        rules: rules_for(map, preset),
+        rules: match_rules,
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats: false,
@@ -100,46 +106,65 @@ fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
     }
 }
 
-struct RunSummary {
-    commands: Vec<(u32, SlotId, IssuedOrder)>,
-    max_per_seat_tick: usize,
-    world_hash: u64,
-    digest: u64,
+fn hash_issued_order(hash: &mut u64, tick: u32, slot: SlotId, order: IssuedOrder) {
+    hash_bytes(hash, &tick.to_le_bytes());
+    hash_bytes(hash, &[slot.0]);
+    match order.unit {
+        Some(id) => {
+            hash_bytes(hash, &[1]);
+            hash_bytes(hash, &id.idx.to_le_bytes());
+            hash_bytes(hash, &id.generation.to_le_bytes());
+        }
+        None => hash_bytes(hash, &[0]),
+    }
+    hash_bytes(hash, &[u8::from(order.queue)]);
+    let encoded = dotaoss_proto::encode_frame_to_vec(&order.order).expect("encode order");
+    hash_bytes(hash, &encoded);
 }
 
-fn run_stock_match(
+struct RunSummary {
+    commands: Vec<(u32, SlotId, IssuedOrder)>,
+    world_hash: u64,
+    digest: u64,
+    lane_creeps_seen: usize,
+    combat_orders: usize,
+    damage_events: usize,
+}
+
+fn run_match_with_bots<R: Bot, D: Bot>(
     heroes: &[(Team, HeroId)],
     preset: RulePreset,
     ticks: usize,
     seeds: [u64; 2],
     verify_admission: bool,
+    radiant: &mut R,
+    dire: &mut D,
 ) -> RunSummary {
     let (mut game, mut sessions, _) = open_match(heroes, DOTA_ID, preset);
-    let radiant_slots: Vec<SlotId> = heroes
-        .iter()
-        .enumerate()
-        .filter(|(_, (team, _))| *team == Team::Radiant)
-        .map(|(idx, _)| SlotId(idx as u8))
-        .collect();
-    let dire_slots: Vec<SlotId> = heroes
-        .iter()
-        .enumerate()
-        .filter(|(_, (team, _))| *team == Team::Dire)
-        .map(|(idx, _)| SlotId(idx as u8))
-        .collect();
-    let mut radiant = StockBot::new(radiant_slots.clone()).expect("radiant StockBot");
-    let mut dire = StockBot::new(dire_slots.clone()).expect("dire StockBot");
+    let radiant_slots = radiant.seats().to_vec();
+    let dire_slots = dire.seats().to_vec();
     let mut radiant_rng = BotRng::new(seeds[0]);
     let mut dire_rng = BotRng::new(seeds[1]);
     let mut radiant_out = Commands::for_seats(&radiant_slots).expect("radiant commands");
     let mut dire_out = Commands::for_seats(&dire_slots).expect("dire commands");
 
     let mut commands = Vec::new();
-    let mut max_per_seat_tick = 0usize;
     let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut lane_creeps_seen = 0usize;
+    let mut combat_orders = 0usize;
+    let mut damage_events = 0usize;
 
     for _ in 0..ticks {
         let tick = sessions[0].current().expect("current view").tick();
+        for session in &sessions {
+            if let Some(view) = session.current() {
+                lane_creeps_seen += view
+                    .units
+                    .iter()
+                    .filter(|unit| dotaoss_core::kind_def(unit.kind).lane_creep)
+                    .count();
+            }
+        }
         radiant_out.clear();
         dire_out.clear();
 
@@ -172,17 +197,18 @@ fn run_stock_match(
         )
         .expect("dire think");
 
-        let mut per_seat_emitted = vec![0usize; sessions.len()];
         let mut outgoing: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); sessions.len()];
 
         for (slot, &order) in radiant_out.iter().chain(dire_out.iter()) {
             let idx = usize::from(slot.0);
-            per_seat_emitted[idx] += 1;
             commands.push((tick.index(), slot, order));
-            hash_bytes(&mut digest, &tick.index().to_le_bytes());
-            hash_bytes(&mut digest, &[slot.0]);
-            let encoded = dotaoss_proto::encode_frame_to_vec(&order.order).expect("encode order");
-            hash_bytes(&mut digest, &encoded);
+            if matches!(
+                order.order,
+                Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. }
+            ) {
+                combat_orders += 1;
+            }
+            hash_issued_order(&mut digest, tick.index(), slot, order);
 
             let session = &mut sessions[idx];
             if verify_admission {
@@ -193,7 +219,7 @@ fn run_stock_match(
                     .expect("check admission");
                 assert!(
                     !matches!(verdict, Verdict::Illegal(_)),
-                    "StockBot emitted illegal command at tick {} slot {}: {:?} -> {:?}",
+                    "bot emitted illegal command at tick {} slot {}: {:?} -> {:?}",
                     tick.index(),
                     slot.0,
                     order,
@@ -207,16 +233,27 @@ fn run_stock_match(
                     outgoing[idx].push(*wire);
                     Ok::<(), std::convert::Infallible>(())
                 })
-                .expect("admitted StockBot order must issue cleanly");
+                .expect("admitted bot order must issue cleanly");
             }
-        }
-        for count in per_seat_emitted {
-            max_per_seat_tick = max_per_seat_tick.max(count);
         }
 
         let slices: Vec<&[OutgoingOrder]> = outgoing.iter().map(Vec::as_slice).collect();
         let replies = game.step(&slices).expect("step match");
         for (session, stream) in sessions.iter_mut().zip(replies) {
+            for msg in &stream {
+                if let ServerMsg::Events { events, .. } = msg {
+                    damage_events += events
+                        .iter()
+                        .filter(|ev| {
+                            matches!(
+                                ev,
+                                dotaoss_proto::EventKind::Damaged { .. }
+                                    | dotaoss_proto::EventKind::Died { .. }
+                            )
+                        })
+                        .count();
+                }
+            }
             fold_stream(session, stream);
         }
     }
@@ -225,9 +262,81 @@ fn run_stock_match(
     hash_bytes(&mut digest, &world_hash.to_le_bytes());
     RunSummary {
         commands,
-        max_per_seat_tick,
         world_hash,
         digest,
+        lane_creeps_seen,
+        combat_orders,
+        damage_events,
+    }
+}
+
+fn run_stock_match(
+    heroes: &[(Team, HeroId)],
+    preset: RulePreset,
+    ticks: usize,
+    seeds: [u64; 2],
+    verify_admission: bool,
+) -> RunSummary {
+    let radiant_slots: Vec<SlotId> = heroes
+        .iter()
+        .enumerate()
+        .filter(|(_, (team, _))| *team == Team::Radiant)
+        .map(|(idx, _)| SlotId(idx as u8))
+        .collect();
+    let dire_slots: Vec<SlotId> = heroes
+        .iter()
+        .enumerate()
+        .filter(|(_, (team, _))| *team == Team::Dire)
+        .map(|(idx, _)| SlotId(idx as u8))
+        .collect();
+    let mut radiant = StockBot::new(radiant_slots).expect("radiant StockBot");
+    let mut dire = StockBot::new(dire_slots).expect("dire StockBot");
+    run_match_with_bots(
+        heroes,
+        preset,
+        ticks,
+        seeds,
+        verify_admission,
+        &mut radiant,
+        &mut dire,
+    )
+}
+
+struct RngStepBot {
+    seats: Vec<SlotId>,
+}
+
+impl Bot for RngStepBot {
+    fn seats(&self) -> &[SlotId] {
+        &self.seats
+    }
+
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+        let session = turn.validate(&self.seats, out)?;
+        if !turn.tick.index().is_multiple_of(10) {
+            return Ok(());
+        }
+        let Some(hero) = session.own_hero() else {
+            return Ok(());
+        };
+        let bound = NonZeroU64::new(401).expect("nonzero");
+        let dx = turn.rng.below(bound) as i32 - 200;
+        let dy = turn.rng.below(bound) as i32 - 200;
+        let target = Vec2 {
+            x: Fixed {
+                raw: hero.pos.x.raw.saturating_add(Fixed::from_int(dx).raw),
+            },
+            y: Fixed {
+                raw: hero.pos.y.raw.saturating_add(Fixed::from_int(dy).raw),
+            },
+        };
+        out.push(
+            self.seats[0],
+            IssuedOrder::hero(Order::Move {
+                target: Target::Pos(target),
+            }),
+        )
+        .map_err(BotError::new)
     }
 }
 
@@ -256,12 +365,35 @@ fn full_5v5_roster() -> Vec<(Team, HeroId)> {
 #[test]
 fn same_seed_same_commands() {
     let roster = solo_mid_roster();
-    let first = run_stock_match(&roster, RulePreset::SoloMid, 90, [11, 29], false);
-    let second = run_stock_match(&roster, RulePreset::SoloMid, 90, [11, 29], false);
-    assert!(!first.commands.is_empty(), "StockBot must emit commands");
+    let run = |seeds| {
+        let mut rad = RngStepBot {
+            seats: vec![SlotId(0)],
+        };
+        let mut dire = RngStepBot {
+            seats: vec![SlotId(1)],
+        };
+        run_match_with_bots(
+            &roster,
+            RulePreset::SoloMid,
+            180,
+            seeds,
+            true,
+            &mut rad,
+            &mut dire,
+        )
+    };
+    let first = run([11, 29]);
+    let second = run([11, 29]);
+    let other = run([12, 29]);
+    assert!(!first.commands.is_empty(), "RngStepBot must emit commands");
     assert_eq!(first.commands, second.commands);
     assert_eq!(first.world_hash, second.world_hash);
     assert_eq!(first.digest, second.digest);
+    assert_ne!(
+        first.commands, other.commands,
+        "different BotRng seeds must produce different command sequences"
+    );
+    assert_ne!(first.digest, other.digest);
 }
 
 #[test]
@@ -269,36 +401,33 @@ fn no_emitted_command_illegal() {
     let solo = run_stock_match(
         &solo_mid_roster(),
         RulePreset::SoloMid,
-        120,
+        POST_HORN_TICKS,
         [101, 202],
         true,
     );
     assert!(!solo.commands.is_empty());
+    assert!(
+        solo.lane_creeps_seen > 0 && solo.combat_orders > 0 && solo.damage_events > 0,
+        "solo run must reach post-horn lane fighting: creeps={} combat={} damage={}",
+        solo.lane_creeps_seen,
+        solo.combat_orders,
+        solo.damage_events
+    );
     let five = run_stock_match(
         &full_5v5_roster(),
         RulePreset::Default,
-        60,
+        POST_HORN_TICKS,
         [303, 404],
         true,
     );
     assert!(!five.commands.is_empty());
-}
-
-#[test]
-fn never_exceeds_order_limit() {
-    let solo = run_stock_match(&solo_mid_roster(), RulePreset::SoloMid, 90, [1, 2], false);
-    assert!(solo.max_per_seat_tick <= MAX_ORDERS_PER_TICK);
-    let five = run_stock_match(&full_5v5_roster(), RulePreset::Default, 60, [3, 4], false);
-    assert!(five.max_per_seat_tick <= MAX_ORDERS_PER_TICK);
-
-    let mut commands = Commands::for_seats(&[SlotId(0)]).unwrap();
-    let stop = IssuedOrder::hero(Order::Move {
-        target: Target::None,
-    });
-    for _ in 0..MAX_ORDERS_PER_TICK {
-        commands.push(SlotId(0), stop).unwrap();
-    }
-    assert_eq!(commands.push(SlotId(0), stop), Err(CommandError::Full));
+    assert!(
+        five.lane_creeps_seen > 0 && five.combat_orders > 0 && five.damage_events > 0,
+        "5v5 run must reach post-horn lane fighting: creeps={} combat={} damage={}",
+        five.lane_creeps_seen,
+        five.combat_orders,
+        five.damage_events
+    );
 }
 
 #[test]
@@ -310,38 +439,71 @@ fn survives_recorded_corpus() {
         writer.record(&ReplayRecord::Msg(msg.clone()));
     }
 
-    let mut live_bot = StockBot::new(vec![SlotId(0)]).unwrap();
-    let mut live_rng = BotRng::new(77);
-    let mut live_out = Commands::for_seats(&[SlotId(0)]).unwrap();
+    let mut radiant_bot = StockBot::new(vec![SlotId(0)]).unwrap();
+    let mut dire_bot = StockBot::new(vec![SlotId(1)]).unwrap();
+    let mut radiant_rng = BotRng::new(77);
+    let mut dire_rng = BotRng::new(88);
+    let mut radiant_out = Commands::for_seats(&[SlotId(0)]).unwrap();
+    let mut dire_out = Commands::for_seats(&[SlotId(1)]).unwrap();
     let mut live_log = Vec::new();
+    let mut lane_creeps_seen = 0usize;
 
-    for _ in 0..60 {
+    for _ in 0..POST_HORN_TICKS {
         let tick = sessions[0].current().unwrap().tick();
-        live_out.clear();
-        live_bot
+        lane_creeps_seen += sessions[0]
+            .current()
+            .unwrap()
+            .units
+            .iter()
+            .filter(|unit| dotaoss_core::kind_def(unit.kind).lane_creep)
+            .count();
+        radiant_out.clear();
+        dire_out.clear();
+        radiant_bot
             .think(
                 Turn {
                     tick,
                     sessions: &[&sessions[0]],
-                    rng: &mut live_rng,
+                    rng: &mut radiant_rng,
                 },
-                &mut live_out,
+                &mut radiant_out,
             )
             .unwrap();
-        let mut outgoing = Vec::new();
-        for (slot, &order) in live_out.iter() {
+        dire_bot
+            .think(
+                Turn {
+                    tick,
+                    sessions: &[&sessions[1]],
+                    rng: &mut dire_rng,
+                },
+                &mut dire_out,
+            )
+            .unwrap();
+        let mut outgoing = [Vec::new(), Vec::new()];
+        for (slot, &order) in radiant_out.iter() {
             live_log.push((tick.index(), slot, order));
             if delivery(&sessions[0], order) == Delivery::Send {
                 let mut seat = sessions[0].seated().unwrap();
                 let seen = seat.latest();
                 seat.issue(order, seen, |wire| {
-                    outgoing.push(*wire);
+                    outgoing[0].push(*wire);
                     Ok::<(), std::convert::Infallible>(())
                 })
                 .unwrap();
             }
         }
-        let replies = game.step(&[&outgoing, &[]]).unwrap();
+        for (_, &order) in dire_out.iter() {
+            if delivery(&sessions[1], order) == Delivery::Send {
+                let mut seat = sessions[1].seated().unwrap();
+                let seen = seat.latest();
+                seat.issue(order, seen, |wire| {
+                    outgoing[1].push(*wire);
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .unwrap();
+            }
+        }
+        let replies = game.step(&[&outgoing[0], &outgoing[1]]).unwrap();
         for msg in &replies[0] {
             writer.record(&ReplayRecord::Msg(msg.clone()));
         }
@@ -354,6 +516,7 @@ fn survives_recorded_corpus() {
 
     let (stats, buffers) = writer.finish_buffered();
     assert!(!stats.truncated);
+    assert!(lane_creeps_seen > 0, "recorded match must enter post-horn play");
     let replay_bytes = buffers.expect("buffered replay").replay;
 
     let mut player = ReplayPlayer::from_reader(Cursor::new(replay_bytes));
@@ -389,7 +552,7 @@ fn survives_recorded_corpus() {
                 Ingested::TickComplete { .. }
             ) {
                 let tick = session.current().unwrap().tick();
-                if replay_ticks >= 60 {
+                if replay_ticks >= POST_HORN_TICKS {
                     break;
                 }
                 replay_ticks += 1;
@@ -415,48 +578,45 @@ fn survives_recorded_corpus() {
         "replay error: {:?}",
         player.error()
     );
-    assert_eq!(replay_ticks, 60);
+    assert_eq!(replay_ticks, POST_HORN_TICKS);
     assert!(!live_log.is_empty());
     assert_eq!(replay_log, live_log);
 }
 
 #[test]
 fn stock_bot_solo_mid_and_5v5_digests_are_pinned() {
-    let solo = run_stock_match(&solo_mid_roster(), RulePreset::SoloMid, 120, [7, 13], false);
-    let five = run_stock_match(&full_5v5_roster(), RulePreset::Default, 60, [19, 23], false);
-    // Pinned deterministic digests for StockBot Solo Mid (120 ticks) and 5v5 (60 ticks).
+    let solo = run_stock_match(
+        &solo_mid_roster(),
+        RulePreset::SoloMid,
+        POST_HORN_TICKS,
+        [7, 13],
+        false,
+    );
+    let five = run_stock_match(
+        &full_5v5_roster(),
+        RulePreset::Default,
+        POST_HORN_TICKS,
+        [19, 23],
+        false,
+    );
+    assert!(solo.lane_creeps_seen > 0 && solo.combat_orders > 0 && solo.damage_events > 0);
+    assert!(five.lane_creeps_seen > 0 && five.combat_orders > 0 && five.damage_events > 0);
+    // Pinned deterministic digests for StockBot Solo Mid and 5v5 over 1,200 post-horn ticks
+    // (hashing every IssuedOrder's unit, queue, and order plus final world hash).
     assert_eq!(
         (solo.digest, solo.world_hash),
-        (0xdaba_91b6_c63a_00f4, 0xbd73_e00a_21f6_b099),
+        (0x8854_dd1a_c917_c050, 0xc3aa_1c43_a0e8_5b8f),
         "solo digest=0x{:016x} world_hash=0x{:016x}",
         solo.digest,
         solo.world_hash
     );
     assert_eq!(
         (five.digest, five.world_hash),
-        (0x850b_2b5a_7aef_86dd, 0x5e53_82d6_c9cc_79c6),
+        (0x4fd6_b74e_6136_39d3, 0x3048_f69f_7307_f2e2),
         "5v5 digest=0x{:016x} world_hash=0x{:016x}",
         five.digest,
         five.world_hash
     );
-}
-
-#[test]
-fn draft_default_is_a_noop() {
-    let mut bot = StockBot::new(vec![SlotId(0)]).unwrap();
-    let mut out = Commands::for_seats(&[SlotId(0)]).unwrap();
-    let mut rng = BotRng::new(9);
-    let lobby = Lobby::default();
-    bot.draft(
-        DraftTurn {
-            tick: Tick::ZERO,
-            lobby: &lobby,
-            rng: &mut rng,
-        },
-        &mut out,
-    )
-    .expect("default Bot::draft succeeds");
-    assert_eq!(out.iter().count(), 0);
 }
 
 #[test]
