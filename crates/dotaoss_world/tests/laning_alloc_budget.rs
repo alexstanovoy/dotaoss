@@ -84,6 +84,7 @@ fn five_vs_five_setup() -> MatchSetup {
         catalogue: Catalogue::FULL,
         sandbox: None,
         chat: SeatChat::Pings,
+        disconnect_grace_ticks: None,
     }
 }
 

@@ -9,15 +9,15 @@ use core::fmt;
 use std::sync::Arc;
 
 use dotaoss_proto::{
-    EventKind, Heard, Line, OutgoingOrder, PauseView, RejectReason, ReplayRecord, ServerMsg,
-    SlotId, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
+    EventKind, Heard, Line, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, SlotId, Speaker,
+    Team, Tick, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::SeatChat;
 use crate::game::{Command, Event, MatchConfig, OrderDelay, prepare_recycled_view};
 #[cfg(any(test, feature = "unstable"))]
 use crate::game::{Entity, World};
-use crate::session::{HostFact, Match, MatchCommand, Side, SubmitError};
+use crate::session::{Match, MatchCommand, Side, SubmitError};
 
 mod lobby;
 pub use lobby::LocalLobby;
@@ -237,7 +237,7 @@ impl LocalMatch {
         .map_err(|error| LocalError::Config {
             message: error.to_string(),
         })?;
-        let before = machine.tick().index();
+        let before = machine.sim_tick().map_or(0, Tick::index);
         let _ = machine.step();
         let start = ServerMsg::MatchStart {
             info: machine.info().clone(),
@@ -379,15 +379,8 @@ impl LocalMatch {
             });
         }
         self.give_orders(&mut streams, orders);
-        let before = self.machine.tick().index();
+        let before = self.tick();
         let _ = self.machine.step();
-        if let Some(slot) = self.machine.take_debug_pause_request() {
-            self.machine.host(HostFact::SetPause(Some(PauseView {
-                paused_by: Some(slot),
-                resume_countdown_ticks: 0,
-                unpause_locked_ticks: 0,
-            })));
-        }
         for refusal in self.machine.last_refused() {
             let seat = self
                 .seats
@@ -399,7 +392,7 @@ impl LocalMatch {
                 reason: refusal.reason,
             }));
         }
-        let workshop = if self.machine.tick().index() != before {
+        let workshop = if self.tick() != before {
             self.publish(&mut streams, true)
         } else {
             self.publish_over(&mut streams);
@@ -415,7 +408,7 @@ impl LocalMatch {
 
     /// Resumes an in-process simulation paused by a Workshop bot. Its next step advances again.
     pub fn resume_debug_pause(&mut self) {
-        self.machine.host(HostFact::SetPause(None));
+        self.machine.resume_debug_pause();
     }
 
     /// Consumes finished seat streams and makes unshared snapshot storage available
@@ -472,7 +465,7 @@ impl LocalMatch {
     }
 
     fn publish_lines(&mut self, streams: &mut [Vec<LocalMessage>], lines: &[&[Line]]) {
-        let tick = Some(self.machine.tick().index());
+        let tick = Some(self.tick());
         for (seat, batch) in lines.iter().enumerate() {
             let (slot, team) = (self.seats[seat], self.teams[seat]);
             for line in *batch {
@@ -523,7 +516,8 @@ impl LocalMatch {
     /// applying `ModifierKind::Disarmed`. Explicit attack orders, taunts, and duels still attack.
     pub fn set_seat_no_auto_attack(&mut self, seat: usize, disabled: bool) {
         if let Some(slot) = self.seats.get(seat).copied()
-            && let Some(held) = self.machine.world.seats.iter_mut().find(|s| s.slot == slot)
+            && let Some(world) = self.machine.world.as_deref_mut()
+            && let Some(held) = world.seats.iter_mut().find(|s| s.slot == slot)
         {
             held.no_auto_attack = disabled;
         }
@@ -531,7 +525,7 @@ impl LocalMatch {
 
     /// The tick the world stands on.
     pub fn tick(&self) -> u32 {
-        self.machine.tick().index()
+        self.machine.sim_tick().map_or(0, Tick::index)
     }
 
     /// Deterministic hash of the authoritative world state.
@@ -546,7 +540,11 @@ impl LocalMatch {
 
     /// Omniscient snapshot of the whole map.
     pub fn full_view(&self) -> WorldView {
-        self.machine.world.view_full()
+        self.machine
+            .world
+            .as_deref()
+            .expect("LocalMatch always has a spawned world")
+            .view_full()
     }
 
     /// Winner of the match once finished (`Team::Neutral` is a draw).
@@ -589,6 +587,7 @@ impl LocalMatch {
         let slot = *self.seats.get(seat)?;
         self.machine
             .world
+            .as_deref()?
             .seats
             .iter()
             .find(|held| held.slot == slot)
@@ -640,12 +639,18 @@ impl LocalMatch {
 
     #[cfg(all(test, not(feature = "unstable")))]
     pub(crate) fn world(&self) -> &World {
-        &self.machine.world
+        self.machine
+            .world
+            .as_deref()
+            .expect("LocalMatch always has a spawned world")
     }
 
     #[cfg(all(test, not(feature = "unstable")))]
     pub(crate) fn world_mut(&mut self) -> &mut World {
-        &mut self.machine.world
+        self.machine
+            .world
+            .as_deref_mut()
+            .expect("LocalMatch always has a spawned world")
     }
 
     #[cfg(all(test, not(feature = "unstable")))]
@@ -682,10 +687,10 @@ impl LocalMatch {
 
     /// Keeps the finished tick for the replay from [`Match::record`], matching the server's tape.
     fn record_tick(&mut self, before: u32, workshop: Vec<WorkshopCastabilityView>) {
+        let tick = self.tick();
         let Some(tape) = self.tape.as_mut() else {
             return;
         };
-        let tick = self.machine.tick().index();
         let orders = self.machine.last_taken_orders();
         if tick != before || !orders.is_empty() {
             tape.push(ReplayRecord::Orders {
@@ -733,7 +738,7 @@ impl LocalMatch {
                 *team = actual;
             }
         }
-        let tick = self.machine.tick().index();
+        let tick = self.tick();
         let mut told = [None, None, None];
         let mut recorded = Vec::new();
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {

@@ -1484,9 +1484,10 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
         let mut unknown_dynamic_ground = 0usize;
         let mut unknown_delegated_crafting = 0usize;
         let record = m.record().clone();
-        let rad_courier = m.world.seats[0].courier.map(wire_id);
-        let rad_ally_id = m.world.seats[1].unit.map(wire_id);
-        let dire_hero_id = m.world.seats[2].unit.map(wire_id);
+        let world = m.test_world();
+        let rad_courier = world.seats[0].courier.map(wire_id);
+        let rad_ally_id = world.seats[1].unit.map(wire_id);
+        let dire_hero_id = world.seats[2].unit.map(wire_id);
 
         for seat in [SlotId(0), SlotId(1), SlotId(2), SlotId(3)] {
             let player = record.view.player(seat).expect("player");
@@ -1805,7 +1806,10 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             // delegated shared-ally CraftNeutral whose private offer belongs to the ally seat).
             for (unit, order, queue) in orders {
                 let verdict = admit(&facts, unit, order, queue);
-                let expected: Verdict = m.world.check_order(seat, unit, &order, queue).into();
+                let expected: Verdict = m
+                    .test_world()
+                    .check_order(seat, unit, &order, queue)
+                    .into();
                 match verdict {
                     Verdict::Unknown(UnknownReason::PurchaseHistory) => {
                         assert!(
@@ -1958,54 +1962,56 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
 
     // Phase 2: post-horn (>= 7:00) with neutral crafting offer, active Scan radar (active_radars > 0),
     // shared control of abandoned ally Abaddon, stash item, ward dispenser, and visible + fogged foes.
-    let rad_hero = m.world.seats[0].unit.expect("lina");
-    let rad_ally = m.world.seats[1].unit.expect("abaddon");
-    let dire_hero = m.world.seats[2].unit.expect("lion");
-    let dire_pudge = m.world.seats[3].unit.expect("pudge");
-    m.world.cheats = true;
-    m.world.cheat(
+    let world = m.test_world_mut();
+    let rad_hero = world.seats[0].unit.expect("lina");
+    let rad_ally = world.seats[1].unit.expect("abaddon");
+    let dire_hero = world.seats[2].unit.expect("lion");
+    let dire_pudge = world.seats[3].unit.expect("pudge");
+    world.cheats = true;
+    world.cheat(
         SlotId(0),
         None,
         Cheat::SetGameTime { seconds: 500 },
         &mut Vec::new(),
     );
-    m.world.cheat(
+    world.cheat(
         SlotId(0),
         None,
         Cheat::Madstone { amount: 10 },
         &mut Vec::new(),
     );
-    m.world.transform.get_mut(rad_hero).unwrap().pos = Vec2::from_ints(7_000, 7_000);
-    m.world.transform.get_mut(rad_ally).unwrap().pos = Vec2::from_ints(7_120, 7_000);
-    m.world.transform.get_mut(dire_hero).unwrap().pos = Vec2::from_ints(7_250, 7_000);
+    world.transform.get_mut(rad_hero).unwrap().pos = Vec2::from_ints(7_000, 7_000);
+    world.transform.get_mut(rad_ally).unwrap().pos = Vec2::from_ints(7_120, 7_000);
+    world.transform.get_mut(dire_hero).unwrap().pos = Vec2::from_ints(7_250, 7_000);
     // Abandon Radiant Abaddon so Radiant Lina has genuine cheats-off shared control over him.
-    m.world.abandon_seat(SlotId(1));
+    world.abandon_seat(SlotId(1));
     // Keep Dire Pudge deep in Dire fountain (fogged to Radiant).
     for (idx, e) in [rad_hero, rad_ally, dire_hero, dire_pudge]
         .into_iter()
         .enumerate()
     {
-        m.world.seats[idx].gold = 5_000;
-        let bag = m.world.inventory.get_mut(e).unwrap();
-        bag.slots[0] = ItemStack::bought(ItemId::BLINK_DAGGER, SlotId(idx as u8), m.world.tick);
-        bag.slots[1] = ItemStack::bought(ItemId::MANGO, SlotId(idx as u8), m.world.tick);
-        bag.slots[2] = ItemStack::bought(ItemId::WARD_DISPENSER, SlotId(idx as u8), m.world.tick);
-        m.world.seats[idx].stash.slots[0] =
-            ItemStack::bought(ItemId::CIRCLET, SlotId(idx as u8), m.world.tick);
-        m.world.cheat(
+        let now_tick = world.tick;
+        world.seats[idx].gold = 5_000;
+        let bag = world.inventory.get_mut(e).unwrap();
+        bag.slots[0] = ItemStack::bought(ItemId::BLINK_DAGGER, SlotId(idx as u8), now_tick);
+        bag.slots[1] = ItemStack::bought(ItemId::MANGO, SlotId(idx as u8), now_tick);
+        bag.slots[2] = ItemStack::bought(ItemId::WARD_DISPENSER, SlotId(idx as u8), now_tick);
+        world.seats[idx].stash.slots[0] =
+            ItemStack::bought(ItemId::CIRCLET, SlotId(idx as u8), now_tick);
+        world.cheat(
             SlotId(idx as u8),
             Some(e),
             Cheat::Levels { count: 10 },
             &mut Vec::new(),
         );
-        if let Some(book) = m.world.abilities.get_mut(e) {
+        if let Some(book) = world.abilities.get_mut(e) {
             for ab in &mut book.slots {
                 ab.level = 1;
             }
         }
     }
-    m.world.cheats = false;
-    m.world.settle();
+    world.cheats = false;
+    world.settle();
     m.invalidate_projections();
     let _ = m.step();
     fold_crafting(&m.record().events, &mut tracked_crafting);
@@ -2120,8 +2126,9 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     );
 
     // Phase 3: kill Radiant Lina -> verify dead-hero buyback / buy / swap / craft_neutral / glyph / scan parity.
-    m.world.kill_by_hp_removal(dire_hero, rad_hero);
-    m.world.settle();
+    let world = m.test_world_mut();
+    world.kill_by_hp_removal(dire_hero, rad_hero);
+    world.settle();
     m.invalidate_projections();
     let _ = m.step();
     fold_crafting(&m.record().events, &mut tracked_crafting);

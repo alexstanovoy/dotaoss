@@ -24,19 +24,56 @@ use crate::net::{
     Terms,
 };
 use crate::outside::{Ask, Outside, wire_seconds};
-use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 use dotaoss_world::{
-    HostFact, Match as WorldMatch, MatchCommand, MatchConfig, MatchSecrets, OrderDelay,
-    RefusedOrder, Side, SubmitError, clamp_event_batch,
+    HostFact, LobbyClock, Match as WorldMatch, MatchAction, MatchCommand, MatchConfig,
+    MatchSecrets, OrderDelay, RefusedOrder, Side, SubmitError, clamp_event_batch, cm_tick_ms,
 };
 
 mod chat;
 mod participants;
-mod pause;
 #[cfg(test)]
 mod transport_tests;
+
+/// Simulation tick index of a spawned [`WorldMatch`] (frozen during pause).
+#[inline]
+fn sim_tick(game: &WorldMatch) -> u32 {
+    game.sim_tick().map_or(0, dotaoss_proto::Tick::index)
+}
+
+/// Converts a duration to 30 Hz host ticks, rounding any positive duration up.
+#[inline]
+fn duration_to_host_ticks(duration: Duration) -> u32 {
+    if duration.is_zero() {
+        return 0;
+    }
+    let ticks = duration
+        .as_nanos()
+        .saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND))
+        .div_ceil(1_000_000_000);
+    u32::try_from(ticks).unwrap_or(u32::MAX)
+}
+
+/// Elapsed 30 Hz host ticks from `origin` to `now` (floor).
+#[inline]
+fn elapsed_host_ticks(origin: Instant, now: Instant) -> u64 {
+    let nanos = now.saturating_duration_since(origin).as_nanos();
+    let ticks = nanos.saturating_mul(u128::from(dotaoss_world::draft::TICKS_PER_SECOND))
+        / 1_000_000_000;
+    u64::try_from(ticks).unwrap_or(u64::MAX)
+}
+
+/// Minimum duration past an origin needed to reach `ticks` 30 Hz host ticks (`elapsed_host_ticks >= ticks`).
+#[inline]
+fn host_ticks_duration(ticks: u64) -> Duration {
+    let nanos = u128::from(ticks)
+        .saturating_mul(1_000_000_000)
+        .div_ceil(u128::from(dotaoss_world::draft::TICKS_PER_SECOND));
+    let secs = u64::try_from(nanos / 1_000_000_000).unwrap_or(u64::MAX);
+    let subsec = (nanos % 1_000_000_000) as u32;
+    Duration::new(secs, subsec)
+}
 
 /// How long a connection may stay silent before it is dropped as dead.
 /// WebSocket control replies count as traffic even while the client app is busy.
@@ -523,9 +560,10 @@ fn configured_server(
         clock,
         outside,
         delayed,
-        pick_clock: PickClock::Waiting,
+        pick_clock: LobbyClock::Waiting,
         cm_draft: None,
-        cm_last_tick: None,
+        cm_origin: None,
+        cm_ticks: 0,
         cm_config_override: None,
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
@@ -718,7 +756,7 @@ impl MemoryHost {
     /// The last published tick, while a match is running.
     pub fn tick(&self) -> Option<u32> {
         match &self.phase {
-            MemoryPhase::Playing(running) => Some(running.game.tick().index()),
+            MemoryPhase::Playing(running) => running.game.sim_tick().map(dotaoss_proto::Tick::index),
             _ => None,
         }
     }
@@ -1190,12 +1228,14 @@ struct Server {
     /// The tick the world stands on, for the connections' network threads to date the orders
     /// they read. Written by the tick loop and never read by it.
     world_tick: Arc<AtomicU32>,
-    /// The hero selection clock; runs in the lobby phase only.
-    pick_clock: PickClock,
+    /// The hero selection clock; runs in the lobby phase only on 30 Hz host ticks.
+    pick_clock: LobbyClock,
     /// Active Captains Mode draft state when `opts.rules == RulePreset::CaptainsMode`.
     cm_draft: Option<CaptainsModeDraft>,
-    /// Last lobby clock instant folded into `cm_draft`.
-    cm_last_tick: Option<Instant>,
+    /// Clock origin when Captains Mode began, mapped onto 30 Hz host ticks.
+    cm_origin: Option<Instant>,
+    /// Host ticks already advanced into `cm_draft`.
+    cm_ticks: u64,
     /// Optional explicit Captains Mode config (used by tests for custom timers/first-pick).
     cm_config_override: Option<CaptainsModeConfig>,
     /// Whether this match runs in Dota 7.42 Ability Draft mode.
@@ -1267,14 +1307,21 @@ impl AckLedger {
     }
 }
 
+/// Host pacing bridge while [`WorldMatch`] holds an active pause.
+#[derive(Clone, Copy, Debug)]
+struct PauseClock {
+    started: Instant,
+    host_ticks_done: u64,
+}
+
 /// What the seats sent during the match.
 struct Inbox {
     /// The latest snapshot tick sent to and acknowledged by each seat.
     acks: AckLedger,
-    /// Seats held at match start: the cohort used to decide a team forfeit. A later
-    /// claimant may still depart; holding a greeted seat authorizes its LeaveGame.
-    seated: Vec<bool>,
-    pause: pause::MatchPause,
+    /// Last `PauseView` broadcast to clients (used to suppress redundant per-tick notices).
+    last_pause_notice: Option<dotaoss_proto::PauseView>,
+    /// Active host-tick pacing bridge while the match is paused.
+    pause_clock: Option<PauseClock>,
     /// The last camera recorded for each seat. Reports are independent of orders and visibility.
     cameras: [Option<(u32, dotaoss_proto::CameraTarget)>; dotaoss_proto::limits::MAX_SEATS],
 }
@@ -1341,7 +1388,16 @@ impl Server {
         self.force_flush_lobby_for(self.pick_clock);
     }
 
-    fn force_flush_lobby_for(&mut self, clock: PickClock) {
+    fn lobby_host_tick(&self, now: Instant) -> u64 {
+        elapsed_host_ticks(self.started, now)
+    }
+
+    fn lobby_due_instant(&self, clock: LobbyClock) -> Option<Instant> {
+        let tick = clock.due_tick()?;
+        self.started.checked_add(host_ticks_duration(tick))
+    }
+
+    fn force_flush_lobby_for(&mut self, clock: LobbyClock) {
         if !std::mem::take(&mut self.lobby_dirty) {
             return;
         }
@@ -1363,14 +1419,14 @@ impl Server {
         self.lobby_state_for(self.pick_clock)
     }
 
-    fn lobby_state_for(&self, clock: PickClock) -> ServerMsg {
+    fn lobby_state_for(&self, clock: LobbyClock) -> ServerMsg {
         let pick = match clock {
-            PickClock::CaptainsMode => self
+            LobbyClock::CaptainsMode => self
                 .cm_draft
                 .as_ref()
                 .and_then(CaptainsModeDraft::state)
                 .map_or(PickPhase::Tactical { left_ms: 0 }, PickPhase::CaptainsMode),
-            _ => clock.phase(self.clock.now()),
+            _ => clock.phase(self.lobby_host_tick(self.clock.now())),
         };
         ServerMsg::LobbyState {
             slots: self.roster.lobby_slots(),
@@ -1973,7 +2029,7 @@ impl Server {
             let deadline = start_by
                 .into_iter()
                 .chain(abandon_by)
-                .chain(self.pick_clock.due())
+                .chain(self.lobby_due_instant(self.pick_clock))
                 .chain(self.next_cm_due(now))
                 .chain(self.next_lobby_flush_due())
                 .chain(self.outside_looks_again(now))
@@ -2033,7 +2089,8 @@ impl Server {
                 self.sync_cm_roster();
             }
             let default = self.opts.resolved_rules().default_hero;
-            self.draw_missing_picks(self.pick_clock.late_secs(now), default);
+            let late_secs = self.pick_clock.late_secs(self.lobby_host_tick(now));
+            self.draw_missing_picks(late_secs, default);
             return Some(self.close_lobby());
         }
         None
@@ -2172,12 +2229,13 @@ impl Server {
                     // A pick of nobody, of a hero not allowed or after the pick
                     // was locked leaves whatever was picked before.
                     let clock = self.pick_clock;
+                    let late_secs = clock.late_secs(self.lobby_host_tick(self.clock.now()));
                     if self.allows(hero)
                         && self.roster.pick(
                             id,
                             hero,
                             self.opts.same_heroes,
-                            clock.late_secs(self.clock.now()),
+                            late_secs,
                             clock.is_past_selection(),
                         )
                     {
@@ -2317,23 +2375,27 @@ impl Server {
         self.clock.poll()
     }
 
-    /// Starts, advances and ends the clock before the match as the time
+    /// Starts, advances and ends the host-tick clock before the match as time
     /// passes and the seats lock in; true once the match is to begin.
     fn run_pick_clock(&mut self, now: Instant) -> bool {
         let before = self.pick_clock;
+        let now_tick = self.lobby_host_tick(now);
         let start = loop {
-            if self.pick_clock == PickClock::Waiting {
+            if self.pick_clock == LobbyClock::Waiting {
                 self.close_to_seated();
             }
             match self.pick_clock {
-                PickClock::Waiting if self.roster.all_held() => {
+                LobbyClock::Waiting if self.roster.all_held() => {
                     if self.opts.rules == RulePreset::CaptainsMode {
                         self.start_captains_mode(now);
                     } else {
-                        self.pick_clock = PickClock::start(now, self.opts.pick_time);
+                        self.pick_clock = LobbyClock::start(
+                            now_tick,
+                            duration_to_host_ticks(self.opts.pick_time),
+                        );
                     }
                 }
-                PickClock::CaptainsMode => {
+                LobbyClock::CaptainsMode => {
                     if self.advance_cm_clock(now) {
                         self.broadcast_lobby();
                     }
@@ -2343,34 +2405,37 @@ impl Server {
                         .is_some_and(CaptainsModeDraft::is_complete)
                     {
                         self.sync_cm_roster();
-                        self.begin_tactical(now);
+                        self.begin_tactical(now_tick);
                     } else {
                         break false;
                     }
                 }
-                PickClock::Selecting { .. } | PickClock::Late { .. }
+                LobbyClock::Selecting { .. } | LobbyClock::Late { .. }
                     if self.roster.all_locked_in() =>
                 {
-                    self.begin_tactical(now);
+                    self.begin_tactical(now_tick);
                 }
-                PickClock::Selecting { ends } if now >= ends => {
+                LobbyClock::Selecting { ends_tick } if now_tick >= ends_tick => {
                     for seat in &mut self.roster.seats {
                         seat.pick_locked |= seat.hero.is_some();
                     }
                     if self.roster.all_picked() {
-                        self.begin_tactical(now);
+                        self.begin_tactical(now_tick);
                     } else {
-                        self.pick_clock = PickClock::run_out(ends, self.opts.pick_penalty_time);
+                        self.pick_clock = LobbyClock::run_out(
+                            ends_tick,
+                            duration_to_host_ticks(self.opts.pick_penalty_time),
+                        );
                     }
                 }
-                PickClock::Late { ends, .. } if now >= ends => {
-                    let late = self
-                        .pick_clock
-                        .late_secs(self.pick_clock.due().unwrap_or(now));
+                LobbyClock::Late { ends_tick, .. } if now_tick >= ends_tick => {
+                    let late = self.pick_clock.late_secs(ends_tick);
                     self.draw_missing_picks(late, None);
-                    self.begin_tactical(now);
+                    self.begin_tactical(now_tick);
                 }
-                PickClock::Tactical { ends } if now >= ends || self.roster.only_bots() => {
+                LobbyClock::Tactical { ends_tick }
+                    if now_tick >= ends_tick || self.roster.only_bots() =>
+                {
                     break true;
                 }
                 _ => break false,
@@ -2414,26 +2479,26 @@ impl Server {
         )
         .expect("captains mode options were validated by check_opts");
         self.cm_draft = Some(draft);
-        self.cm_last_tick = Some(now);
-        self.pick_clock = PickClock::CaptainsMode;
+        self.cm_origin = Some(now);
+        self.cm_ticks = 0;
+        self.pick_clock = LobbyClock::CaptainsMode;
     }
 
-    /// Advances the active Captains Mode draft clock to `now`. Returns `true` if the lobby
-    /// should broadcast updated CM state (phase transition, auto-action, or periodic timer tick).
+    /// Advances the active Captains Mode draft clock onto 30 Hz host ticks up to `now`.
+    /// Returns `true` if the lobby should broadcast updated CM state.
     fn advance_cm_clock(&mut self, now: Instant) -> bool {
-        if self.pick_clock != PickClock::CaptainsMode {
+        if self.pick_clock != LobbyClock::CaptainsMode {
             return false;
         }
         let Some(draft) = self.cm_draft.as_mut() else {
             return false;
         };
-        let last = self.cm_last_tick.get_or_insert(now);
-        let elapsed_ms =
-            u32::try_from(now.saturating_duration_since(*last).as_millis()).unwrap_or(u32::MAX);
+        let origin = *self.cm_origin.get_or_insert(now);
+        let target_ticks = elapsed_host_ticks(origin, now);
         let mut changed = false;
-        if elapsed_ms > 0 {
-            *last += Duration::from_millis(u64::from(elapsed_ms));
-            changed = draft.advance(elapsed_ms);
+        while self.cm_ticks < target_ticks && !draft.is_complete() {
+            changed |= draft.advance(cm_tick_ms(self.cm_ticks));
+            self.cm_ticks = self.cm_ticks.saturating_add(1);
         }
         let complete = draft.is_complete();
         if changed || complete {
@@ -2459,16 +2524,17 @@ impl Server {
         }
     }
 
-    /// Next instant at which the Captains Mode clock hits a phase/reserve boundary or periodic
-    /// countdown broadcast.
+    /// Next instant at which the Captains Mode host-tick clock hits a phase/reserve boundary or
+    /// periodic countdown broadcast.
     fn next_cm_due(&self, now: Instant) -> Option<Instant> {
-        if self.pick_clock != PickClock::CaptainsMode {
+        if self.pick_clock != LobbyClock::CaptainsMode {
             return None;
         }
         let draft = self.cm_draft.as_ref()?;
-        let last = self.cm_last_tick?;
+        let origin = self.cm_origin?;
         let boundary_ms = draft.next_clock_boundary_ms()?;
-        let boundary_due = last + Duration::from_millis(u64::from(boundary_ms));
+        let extra_ticks = u64::from(dotaoss_world::ms_to_ticks_ceil(u64::from(boundary_ms)));
+        let boundary_due = origin + host_ticks_duration(self.cm_ticks.saturating_add(extra_ticks));
         let tick_due = self
             .last_lobby_flush
             .map_or(now, |flushed| flushed + CM_TICK_BROADCAST_INTERVAL);
@@ -2484,18 +2550,19 @@ impl Server {
     }
 
     /// Every pick is final: the tactical phase begins.
-    fn begin_tactical(&mut self, now: Instant) {
+    fn begin_tactical(&mut self, now_tick: u64) {
         for seat in &mut self.roster.seats {
             seat.pick_locked = true;
         }
-        self.pick_clock = PickClock::Tactical {
-            ends: now + self.opts.tactical_time,
-        };
+        self.pick_clock = LobbyClock::tactical(
+            now_tick,
+            duration_to_host_ticks(self.opts.tactical_time),
+        );
     }
 
-    fn flush_lobby_before_close(&mut self, clock_before: PickClock) {
+    fn flush_lobby_before_close(&mut self, clock_before: LobbyClock) {
         let clock =
-            if matches!(self.pick_clock, PickClock::Tactical { .. }) && self.roster.only_bots() {
+            if matches!(self.pick_clock, LobbyClock::Tactical { .. }) && self.roster.only_bots() {
                 clock_before
             } else {
                 self.pick_clock
@@ -2623,6 +2690,12 @@ impl Server {
             .map_err(|payload| panic_payload_message(&*payload).to_owned())
     }
 
+    fn sync_match_seats(&self, game: &mut WorldMatch) {
+        for seat in &self.roster.seats {
+            game.set_seat_flags(seat.slot, seat.player.is_some(), seat.dummy);
+        }
+    }
+
     fn create_match(&self, cfg: &mut MatchConfig) -> std::io::Result<WorldMatch> {
         #[cfg(test)]
         if self.panic_on_setup {
@@ -2633,8 +2706,11 @@ impl Server {
         } else {
             WorldMatch::from_config(cfg, &self.opts.order_delays, self.opts.chat.seats)
         };
-        result
-            .map_err(|error| std::io::Error::other(format!("the match setup was refused: {error}")))
+        let mut game = result.map_err(|error| {
+            std::io::Error::other(format!("the match setup was refused: {error}"))
+        })?;
+        self.sync_match_seats(&mut game);
+        Ok(game)
     }
 
     fn play_match(
@@ -2661,14 +2737,9 @@ impl Server {
         };
         let inbox = Inbox {
             acks: AckLedger::new(self.roster.seats.len()),
-            pause: Default::default(),
+            last_pause_notice: None,
+            pause_clock: None,
             cameras: [None; dotaoss_proto::limits::MAX_SEATS],
-            seated: self
-                .roster
-                .seats
-                .iter()
-                .map(|s| s.player.is_some())
-                .collect(),
         };
         (pace, inbox)
     }
@@ -2722,11 +2793,8 @@ impl Server {
         inbox: &mut Inbox,
         state: &mut TurnState,
     ) -> Option<MatchEnd> {
-        if let Some(slot) = game.take_debug_pause_request()
-            && let Some(team) = game.seat_team(slot)
-        {
-            inbox.pause.start_debug(slot, team, pace.now());
-            self.update_pause(game, &mut inbox.pause, pace, replay);
+        if game.pause().is_some() && inbox.pause_clock.is_none() {
+            let _ = self.update_pause(game, inbox, pace, replay);
         }
         if matches!(self.clock, Clock::Driven(_)) {
             let since = state.waiting_since.unwrap_or(pace.started);
@@ -2746,7 +2814,11 @@ impl Server {
             });
         }
         state.recorded_leaves = self.left.len();
-        let forfeit = self.forfeit(inbox);
+        for left in &self.left[state.applied_leaves..] {
+            game.host(HostFact::Abandoned(left.slot));
+        }
+        state.applied_leaves = self.left.len();
+        let forfeit = game.pending_forfeit();
         if game.victor().is_none()
             && forfeit.is_none()
             && self.deserted(&mut state.empty_since, pace.now())
@@ -2757,21 +2829,20 @@ impl Server {
                 absent: Vec::new(),
             });
         }
-        let was_paused = inbox.pause.active.is_some();
-        let paused = self.update_pause(game, &mut inbox.pause, pace, replay);
+        let was_paused = inbox.pause_clock.is_some() || game.pause().is_some();
+        let paused = self.update_pause(game, inbox, pace, replay);
         if (paused || was_paused) && forfeit.is_none() {
             return None;
         }
-        for left in &self.left[state.applied_leaves..] {
-            game.host(HostFact::Abandoned(left.slot));
-        }
-        state.applied_leaves = self.left.len();
         if !paused {
             self.advance_match_tick(game, inbox, replay);
+            if game.pause().is_some() {
+                let _ = self.update_pause(game, inbox, pace, replay);
+            }
         }
         let decided = game
             .victor()
-            .map(|winner| (winner, None))
+            .map(|winner| (winner, game.forfeit_leaver()))
             .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
         decided.map(|(winner, left)| self.finish_match(game, cfg, replay, winner, left))
     }
@@ -2782,13 +2853,13 @@ impl Server {
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
     ) {
-        let before = game.tick().index();
+        let before = sim_tick(game);
         #[cfg(test)]
         if self.panic_at_tick == Some(before + 1) {
             panic!("simulated match step panic at tick {}", before + 1);
         }
         let _ = game.step();
-        let after = game.tick().index();
+        let after = sim_tick(game);
         for seat in &mut self.roster.seats {
             if let Some((team, hero)) = game.seat_info(seat.slot) {
                 seat.team = team;
@@ -2922,35 +2993,6 @@ impl Server {
         }
     }
 
-    /// A team whose seats, all those held at the start, have left the match for good
-    /// ([`ClientMsg::LeaveGame`]) loses to the other: its opponent, and the first seat of it to
-    /// leave. None when no team, or both, are gone. A seat that is merely disconnected waits.
-    fn forfeit(&self, inbox: &Inbox) -> Option<(Team, SlotId)> {
-        let team_gone = |team: Team| {
-            let mut held = self
-                .roster
-                .seats
-                .iter()
-                .zip(&inbox.seated)
-                .filter(|(seat, held)| **held && seat.team == team)
-                .peekable();
-            held.peek().is_some()
-                && held.all(|(seat, _)| self.left.iter().any(|left| left.slot == seat.slot))
-        };
-        let (loser, winner) = match (team_gone(Team::Radiant), team_gone(Team::Dire)) {
-            (true, false) => (Team::Radiant, Team::Dire),
-            (false, true) => (Team::Dire, Team::Radiant),
-            _ => return None,
-        };
-        let leaver = self.left.iter().find(|left| {
-            self.roster
-                .seats
-                .iter()
-                .any(|s| s.slot == left.slot && s.team == loser)
-        })?;
-        Some((winner, leaver.slot))
-    }
-
     /// Ends every connection once what is queued for it has gone out.
     fn close_all(&self) {
         for conn in &self.conns {
@@ -3075,7 +3117,7 @@ impl Server {
         game.replay_events_into(&mut replay_events);
         if !replay_events.is_empty() {
             replay.record(&ReplayRecord::Msg(ServerMsg::Events {
-                tick: game.tick().index(),
+                tick: sim_tick(game),
                 events: replay_events,
             }));
         }
@@ -3094,7 +3136,7 @@ impl Server {
             self.roster.seat_of(id).is_some() || self.watcher(id).is_some_and(|w| !w.watch.late())
         };
         let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
-        let tick = game.tick().index();
+        let tick = sim_tick(game);
         let mut synced_peers = Vec::new();
         let mut seat_orders_buf = Vec::new();
         for conn in self.conns.iter().filter(|c| watching(c.id)) {
@@ -3194,16 +3236,6 @@ impl Server {
         Some((eyes, team))
     }
 
-    fn has_disconnected(&self, team: Team) -> bool {
-        self.roster.seats.iter().any(|seat| {
-            seat.team == team
-                && !seat.dummy
-                && seat.role.is_some()
-                && seat.player.is_none()
-                && !self.has_left(seat.slot)
-        })
-    }
-
     fn watches_pause(&self, id: PlayerId) -> bool {
         // Pause notices carry the live tick and lock state. Late spectators stay on the
         // delayed tick feed so a live notice cannot disclose what is happening ahead of it.
@@ -3216,59 +3248,83 @@ impl Server {
                 .any(|watcher| watcher.id == id && !watcher.watch.late())
     }
 
-    /// An active pause can wait indefinitely for an unpause request. The wall clock still
-    /// drives the resume countdown, disconnect lock, match time limit and empty-seat expiry.
-    /// `gather_input` checks `outside_ends` and the outer loop still checks `deserted`.
-    fn update_pause(
+    fn advance_pause_ticks(&self, game: &mut WorldMatch, inbox: &mut Inbox, now: Instant) {
+        let Some(clock) = &mut inbox.pause_clock else {
+            return;
+        };
+        let target = elapsed_host_ticks(clock.started, now);
+        while clock.host_ticks_done < target && game.pause().is_some() {
+            let _ = game.step();
+            clock.host_ticks_done = clock.host_ticks_done.saturating_add(1);
+        }
+    }
+
+    fn maybe_broadcast_pause(
         &self,
-        game: &mut WorldMatch,
-        pause: &mut pause::MatchPause,
-        pace: &mut Pace,
+        game: &WorldMatch,
+        inbox: &mut Inbox,
         replay: &mut ReplayWriter,
     ) -> bool {
-        for team in [Team::Radiant, Team::Dire] {
-            pause.sync_team_disconnect(team, self.has_disconnected(team));
-        }
-        let now = pace.now();
-        pause.auto_resume_if_expired(now);
-        if let Some(active) = &pause.active
-            && active.resume_at.is_some_and(|when| now >= when)
-        {
-            pace.started += now.saturating_duration_since(active.started);
-            game.host(HostFact::SetPause(None));
-            pause.active = None;
+        let Some(view) = game.pause() else {
             return false;
-        }
-        if pause.active.is_none() {
-            return false;
-        }
-        let team = pause.active.as_ref().expect("active").team;
-        let disconnected = self.has_disconnected(team);
-        if disconnected {
-            pause.observe_disconnect(now);
-        }
-        let view = pause
-            .active
-            .as_ref()
-            .expect("active")
-            .view(disconnected, now);
+        };
         let notice = |pause: dotaoss_proto::PauseView| {
             (
+                pause.paused_by,
                 pause.resume_countdown_ticks.div_ceil(30),
                 pause.unpause_locked_ticks.div_ceil(30),
             )
         };
-        if game.pause().is_none_or(|last| notice(last) != notice(view)) {
+        if inbox
+            .last_pause_notice
+            .is_none_or(|last| notice(last) != notice(view))
+        {
             let msg = ServerMsg::PauseChanged {
-                tick: game.tick().index(),
+                tick: sim_tick(game),
                 pause: view,
             };
             for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
                 conn.send(&msg);
             }
             replay.record(&ReplayRecord::Msg(msg));
+            inbox.last_pause_notice = Some(view);
+            return true;
         }
-        game.host(HostFact::SetPause(Some(view)));
+        false
+    }
+
+    /// Drives [`WorldMatch`]'s host-tick pause state machine from the host clock while paused,
+    /// broadcasting `PauseChanged` whenever the visible countdown or lock changes.
+    fn update_pause(
+        &self,
+        game: &mut WorldMatch,
+        inbox: &mut Inbox,
+        pace: &mut Pace,
+        replay: &mut ReplayWriter,
+    ) -> bool {
+        let now = pace.now();
+        if game.pause().is_none() {
+            if let Some(clock) = inbox.pause_clock.take() {
+                pace.started += now.saturating_duration_since(clock.started);
+                inbox.last_pause_notice = None;
+            }
+            return false;
+        }
+        if inbox.pause_clock.is_none() {
+            inbox.pause_clock = Some(PauseClock {
+                started: now,
+                host_ticks_done: 0,
+            });
+        }
+        self.advance_pause_ticks(game, inbox, now);
+        if game.pause().is_none() {
+            if let Some(clock) = inbox.pause_clock.take() {
+                pace.started += now.saturating_duration_since(clock.started);
+            }
+            inbox.last_pause_notice = None;
+            return false;
+        }
+        self.maybe_broadcast_pause(game, inbox, replay);
         true
     }
 
@@ -3279,12 +3335,18 @@ impl Server {
         pace: &Pace,
         now: Instant,
     ) -> Instant {
-        if let Some(active) = &inbox.pause.active {
+        if game.pause().is_some() {
             let poll = now + Duration::from_millis(100);
-            active.resume_at.map_or(poll, |resume| poll.min(resume))
+            if let (Some(clock), Some(left)) = (inbox.pause_clock, game.pause_ticks_until_resume()) {
+                let resume = clock.started
+                    + host_ticks_duration(clock.host_ticks_done.saturating_add(u64::from(left)));
+                poll.min(resume)
+            } else {
+                poll
+            }
         } else {
             match self.opts.mode {
-                TickMode::Realtime => pace.realtime_due(game.tick().index() + 1),
+                TickMode::Realtime => pace.realtime_due(sim_tick(game) + 1),
                 TickMode::Lockstep => now + pace.ack_timeout,
             }
         }
@@ -3298,9 +3360,9 @@ impl Server {
         deadline: Instant,
     ) -> bool {
         now >= deadline
-            || (inbox.pause.active.is_none()
+            || (game.pause().is_none()
                 && self.opts.mode == TickMode::Lockstep
-                && self.all_acked(game.tick().index(), &inbox.acks))
+                && self.all_acked(sim_tick(game), &inbox.acks))
     }
 
     /// Waits out the tick according to the mode, handling messages meanwhile. The wait is never
@@ -3317,11 +3379,11 @@ impl Server {
         replay: &mut ReplayWriter,
     ) -> Option<AbortReason> {
         let now = pace.now();
-        let mut was_paused = inbox.pause.active.is_some();
+        let mut was_paused = game.pause().is_some();
         let mut deadline = self.gather_deadline(game, inbox, pace, now);
         loop {
             let now = pace.now();
-            let is_paused = inbox.pause.active.is_some();
+            let is_paused = game.pause().is_some();
             if is_paused != was_paused {
                 was_paused = is_paused;
                 deadline = self.gather_deadline(game, inbox, pace, now);
@@ -3362,17 +3424,21 @@ impl Server {
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
     ) -> bool {
+        let disconnected_slot = match &event {
+            NetEvent::Disconnected(id) | NetEvent::Breached(id, _) => {
+                self.roster.seat_of(*id).map(|seat| seat.slot)
+            }
+            _ => None,
+        };
         if let Some((id, msg)) = self.hear(event, true) {
-            if self.pause_message(id, &msg, game, &mut inbox.pause) {
+            if self.pause_message(id, &msg, game, inbox) {
                 return true;
             }
             self.receive_in_match(id, msg, game, cfg, inbox, replay);
-        } else {
-            for team in [Team::Radiant, Team::Dire] {
-                inbox
-                    .pause
-                    .sync_team_disconnect(team, self.has_disconnected(team));
-            }
+        } else if let Some(slot) = disconnected_slot {
+            self.advance_pause_ticks(game, inbox, self.clock.live_now());
+            game.host(HostFact::Disconnected(slot));
+            self.maybe_broadcast_pause(game, inbox, replay);
         }
         false
     }
@@ -3381,12 +3447,14 @@ impl Server {
         &self,
         id: PlayerId,
         msg: &ClientMsg,
-        game: &WorldMatch,
-        pause: &mut pause::MatchPause,
+        game: &mut WorldMatch,
+        inbox: &mut Inbox,
     ) -> bool {
-        if !matches!(msg, ClientMsg::Pause | ClientMsg::Unpause) {
-            return false;
-        }
+        let action = match msg {
+            ClientMsg::Pause => MatchAction::Pause,
+            ClientMsg::Unpause => MatchAction::Unpause,
+            _ => return false,
+        };
         let Some(seat) = self
             .roster
             .seat_of(id)
@@ -3394,20 +3462,9 @@ impl Server {
         else {
             return false;
         };
-        let now = self.clock.live_now();
-        if matches!(msg, ClientMsg::Pause) {
-            let any_dc = self.has_disconnected(Team::Radiant) || self.has_disconnected(Team::Dire);
-            let early_banned = !any_dc
-                && game.clock()
-                    < game
-                        .horn_tick()
-                        .saturating_add(pause::EARLY_PAUSE_BAN_TICKS);
-            return pause.start(seat.slot, seat.team, game.tick().index(), early_banned, now);
-        }
-        let Some(team) = pause.active.as_ref().map(|active| active.team) else {
-            return false;
-        };
-        pause.request_resume(seat.team, self.has_disconnected(team), now)
+        self.advance_pause_ticks(game, inbox, self.clock.live_now());
+        game.submit(seat.slot, 0, None, MatchCommand::Match(action))
+            .is_ok()
     }
 
     fn has_left(&self, slot: SlotId) -> bool {
@@ -3453,7 +3510,7 @@ impl Server {
                 other
             }
         };
-        let tick = game.tick().index();
+        let tick = sim_tick(game);
         match msg {
             ClientMsg::Hello { .. } => unreachable!(),
             ClientMsg::Order {
@@ -3463,7 +3520,7 @@ impl Server {
                 seen,
                 queue,
             } => {
-                self.receive_order(id, (seq, unit, order, queue), seen, game, inbox);
+                self.receive_order(id, (seq, unit, order, queue), seen, game);
             }
             ClientMsg::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
@@ -3531,7 +3588,6 @@ impl Server {
         ),
         seen: Option<u32>,
         game: &mut WorldMatch,
-        inbox: &Inbox,
     ) {
         let Some(seat) = self.roster.seat_of(id) else {
             return;
@@ -3541,7 +3597,7 @@ impl Server {
             panic!("simulated receive_order panic");
         }
         let slot = seat.slot;
-        if inbox.pause.active.is_some()
+        if game.pause().is_some()
             || order == dotaoss_proto::Order::DebugPause && seat.role != Some(Role::Bot)
         {
             if let Some(conn) = self.conn(id) {
@@ -3567,9 +3623,10 @@ impl Server {
         {
             let reason = match err {
                 SubmitError::Order(reason) => reason,
-                SubmitError::MatchOver | SubmitError::NoSuchSeat(_) | SubmitError::Chat(_) => {
-                    RejectReason::NotReady
-                }
+                SubmitError::MatchOver
+                | SubmitError::NoSuchSeat(_)
+                | SubmitError::Draft(_)
+                | SubmitError::Chat(_) => RejectReason::NotReady,
             };
             conn.send(&ServerMsg::OrderRejected { seq, reason });
         }
@@ -3579,7 +3636,7 @@ impl Server {
         &mut self,
         id: PlayerId,
         hello: Greeting,
-        game: &WorldMatch,
+        game: &mut WorldMatch,
         cfg: &MatchConfig,
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
@@ -3587,27 +3644,24 @@ impl Server {
         if self.greeted(id) || !self.greet(id, hello, Some(cfg)) {
             return;
         }
-        let tick = game.tick().index();
+        let tick = sim_tick(game);
         if let Some(seat) = self.roster.seat_of_mut(id) {
             seat.needs_neutral_sync = true;
             let slot = seat.slot;
-            let team = seat.team;
             let identity = seat.identity();
             // The joining seat can acknowledge from the next simulation tick.
             inbox.acks.reset_on_reconnect(slot, tick);
-            inbox
-                .pause
-                .sync_team_disconnect(team, self.has_disconnected(team));
+            self.advance_pause_ticks(game, inbox, self.clock.live_now());
+            game.host(HostFact::Reconnected(slot));
             replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
         }
-        if let Some(active) = &inbox.pause.active
+        let broadcast = self.maybe_broadcast_pause(game, inbox, replay);
+        if !broadcast
+            && let Some(pause) = game.pause()
             && self.watches_pause(id)
             && let Some(conn) = self.conn(id)
         {
-            conn.send(&ServerMsg::PauseChanged {
-                tick,
-                pause: active.view(self.has_disconnected(active.team), self.clock.live_now()),
-            });
+            conn.send(&ServerMsg::PauseChanged { tick, pause });
         }
     }
 
@@ -3655,7 +3709,7 @@ fn build_held_tick(
         (_, _, dire_events, dire_open_frame),
     ] = sides;
     HeldTick {
-        tick: game.tick().index(),
+        tick: sim_tick(game),
         frames: [open_full_frame, radiant_open_frame, dire_open_frame],
         events: [full_events, radiant_events, dire_events],
         catchup: [
@@ -4279,9 +4333,7 @@ mod tests {
 
     #[test]
     fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
-        use dotaoss_proto::{
-            ClientMsg, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
-        };
+        use dotaoss_proto::{ClientMsg, Order, Role, SeatKey, SlotId, Target, TickMode, Vec2};
 
         let opts = super::ServerOpts {
             mode: TickMode::Lockstep,
@@ -4326,31 +4378,52 @@ mod tests {
         cfg.validate().expect("valid config");
         let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
             .expect("valid match");
+        server.sync_match_seats(&mut game);
         let mut replay =
             super::ReplayWriter::buffered(None, false).expect("buffered replay writer");
         let (mut pace, mut inbox) = server.begin_match(&cfg, &mut replay);
 
         // Advance to tick 1 with neither seat having acknowledged tick 1 yet.
         server.advance_match_tick(&mut game, &mut inbox, &mut replay);
-        assert_eq!(game.tick().index(), 1);
-        assert!(!server.all_acked(game.tick().index(), &inbox.acks));
+        assert_eq!(super::sim_tick(&game), 1);
+        assert!(!server.all_acked(super::sim_tick(&game), &inbox.acks));
 
         // Simulate a 10-second pause (5x longer than ack_timeout = 2s) whose resume countdown has
-        // just expired.
-        let now = Instant::now();
-        let pause_started = now - Duration::from_secs(10);
-        assert!(inbox.pause.start(
-            SlotId(0),
-            Team::Radiant,
-            game.tick().index(),
-            false,
-            pause_started
-        ));
-        assert!(inbox.pause.request_resume(
-            Team::Radiant,
-            false,
-            now - Duration::from_secs(3) - Duration::from_millis(1)
-        ));
+        // just expired via deterministic host ticks.
+        let now = pace.started + Duration::from_secs(10);
+        let pause_started = pace.started;
+        let start_pause = |g: &mut super::WorldMatch, ib: &mut super::Inbox| {
+            g.submit(
+                SlotId(0),
+                0,
+                None,
+                super::MatchCommand::Match(super::MatchAction::DebugPause),
+            )
+            .expect("start debug pause");
+            for _ in 0..dotaoss_world::PAUSE_MIN_TICKS {
+                let _ = g.step();
+            }
+            g.submit(
+                SlotId(0),
+                0,
+                None,
+                super::MatchCommand::Match(super::MatchAction::Unpause),
+            )
+            .expect("request unpause");
+            ib.pause_clock = Some(super::PauseClock {
+                started: pause_started,
+                host_ticks_done: u64::from(dotaoss_world::PAUSE_MIN_TICKS),
+            });
+        };
+        let mut check_game = game.clone();
+        let mut check_inbox = super::Inbox {
+            acks: super::AckLedger::new(2),
+            last_pause_notice: None,
+            pause_clock: None,
+            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
+        };
+        start_pause(&mut game, &mut inbox);
+        start_pause(&mut check_game, &mut check_inbox);
 
         // Queue seat 0's post-unpause order + ack and seat 1's ack for tick 1, then leave + ack
         // tick 2 so `run_ticks` exits cleanly without waiting out an ack timeout.
@@ -4377,47 +4450,32 @@ mod tests {
         send(ids[1], ClientMsg::Ack { tick: 2 });
 
         // Verify the refreshed unpaused deadline adds a full `ack_timeout` past unpause time.
-        let mut check_inbox_pause = super::pause::MatchPause::default();
         let mut check_pace = super::Pace {
             started: pause_started,
             period: pace.period,
             ack_timeout: pace.ack_timeout,
             now: Some(now),
         };
-        let mut check_game = game.clone();
         let mut check_replay = super::ReplayWriter::disabled();
-        assert!(check_inbox_pause.start(
-            SlotId(0),
-            Team::Radiant,
-            check_game.tick().index(),
-            false,
-            pause_started
-        ));
-        assert!(check_inbox_pause.request_resume(
-            Team::Radiant,
-            false,
-            now - Duration::from_secs(3) - Duration::from_millis(1)
-        ));
         assert!(!server.update_pause(
             &mut check_game,
-            &mut check_inbox_pause,
+            &mut check_inbox,
             &mut check_pace,
             &mut check_replay
         ));
-        let dummy_inbox = super::Inbox {
-            acks: super::AckLedger::new(2),
-            pause: check_inbox_pause,
-            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
-            seated: vec![true, true],
-        };
         assert_eq!(
-            server.gather_deadline(&check_game, &dummy_inbox, &check_pace, now),
+            server.gather_deadline(&check_game, &check_inbox, &check_pace, now),
             now + check_pace.ack_timeout,
             "lockstep deadline after unpause must be refreshed to unpause_time + ack_timeout"
         );
 
-        // Drive the actual tick loop: unpause must NOT immediately time out tick 1 and skip the
-        // queued order/acks; tick 2 must carry seat 0's order from tick 1.
+        // Drive the actual tick loop: advance pause past its resume countdown so `run_ticks`
+        // enters right as unpause completes, then refreshes the lockstep deadline and applies
+        // tick 1's queued order on tick 2.
+        for _ in 0..dotaoss_proto::PAUSE_RESUME_TICKS {
+            let _ = game.step();
+        }
+        assert!(game.pause().is_none(), "resume countdown completed");
         let _end = server.run_ticks(&cfg, &mut game, &mut replay, &mut pace, &mut inbox);
         assert_eq!(inbox.acks.acked(SlotId(0)), 1);
         assert_eq!(inbox.acks.acked(SlotId(1)), 2);
@@ -4757,6 +4815,7 @@ mod tests {
         };
         let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
             .expect("valid match");
+        server.sync_match_seats(&mut game);
         let mut replay =
             super::ReplayWriter::buffered(None, false).expect("buffered replay writer");
         let (mut pace, mut inbox) = server.begin_match(&cfg, &mut replay);

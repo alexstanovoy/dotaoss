@@ -122,8 +122,10 @@ impl Match {
             panic!("both seats are ready");
         };
         cfg.validate().unwrap();
-        let game = WorldMatch::from_config(&cfg, &server.opts.order_delays, server.opts.chat.seats)
-            .expect("valid match");
+        let mut game =
+            WorldMatch::from_config(&cfg, &server.opts.order_delays, server.opts.chat.seats)
+                .expect("valid match");
+        server.sync_match_seats(&mut game);
         let mut replay = ReplayWriter::disabled();
         let (pace, inbox) = server.begin_match(&cfg, &mut replay);
         Self {
@@ -162,11 +164,11 @@ impl Match {
     }
 
     fn elapsed(&self) -> Duration {
-        self.pace.period * self.game.tick().index()
+        self.pace.period * sim_tick(&self.game)
     }
 
     fn step(&mut self) {
-        let next = self.game.tick().index() + 1;
+        let next = sim_tick(&self.game) + 1;
         self.pace.now = Some(self.pace.started + self.pace.period * next);
         // A lockstep regression would try to wait out the ack timeout. A realtime regression
         // would try to wait beyond the next scheduled tick. Neither is allowed on this clock.
@@ -183,7 +185,7 @@ impl Match {
         );
         self.server
             .advance_match_tick(&mut self.game, &mut self.inbox, &mut self.replay);
-        assert_eq!(self.game.tick().index(), next);
+        assert_eq!(sim_tick(&self.game), next);
     }
 
     fn finish(&mut self) -> Team {
@@ -833,16 +835,16 @@ mod matches {
                 assert_eq!(ticks(output(&fast.server, id)), [tick]);
             }
         }
-        while slow.pace.realtime_due(slow.game.tick().index() + 1) - slow.pace.started <= fast_due {
+        while slow.pace.realtime_due(sim_tick(&slow.game) + 1) - slow.pace.started <= fast_due {
             slow.step();
             for id in slow_ids {
-                assert_eq!(ticks(output(&slow.server, id)), [slow.game.tick().index()]);
+                assert_eq!(ticks(output(&slow.server, id)), [sim_tick(&slow.game)]);
             }
         }
         assert!(
-            slow.game.tick().index() < TICK,
+            sim_tick(&slow.game) < TICK,
             "the slower server was at {}",
-            slow.game.tick().index()
+            sim_tick(&slow.game)
         );
     }
 }

@@ -46,7 +46,7 @@ impl Server {
         };
         let tick = match late {
             true => self.delayed.as_ref().and_then(|feed| feed.shown()),
-            false => live.map(|game| game.tick().index()),
+            false => live.and_then(|game| game.sim_tick().map(dotaoss_proto::Tick::index)),
         };
         let heard = Heard {
             tick,

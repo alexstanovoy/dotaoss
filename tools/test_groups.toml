@@ -240,7 +240,8 @@ paths = [
     "crates/dotaoss_server/src/net/**",
     "crates/dotaoss_world/src/lobby.rs",
     "crates/dotaoss_world/src/chat.rs",
-    "crates/dotaoss_server/src/pick_clock.rs",
+    "crates/dotaoss_world/src/draft.rs",
+    "crates/dotaoss_world/src/pause.rs",
     "crates/dotaoss_server/src/spectators.rs",
     "crates/dotaoss_server/src/replay.rs",
 ]
@@ -945,6 +946,8 @@ also_paths = ["crates/dotaoss_world/src/game/systems/forced.rs"]
 name = "game_match"
 about = "a match as a whole: its flow, the maps, gold and bounties, economic events, cheats, a side's view, local matches"
 paths = [
+    "crates/dotaoss_world/src/draft.rs",
+    "crates/dotaoss_world/src/pause.rs",
     "crates/dotaoss_world/src/game/systems/cheats.rs",
     "crates/dotaoss_world/src/game/systems/demo.rs",
     "crates/dotaoss_world/src/game/systems/control.rs",
@@ -971,6 +974,8 @@ paths = [
     "crates/dotaoss_scenarios/tests/contracts_economy/economy_death_cost_recap.rs",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
+    "draft::tests::",
+    "pause::tests::",
     "game::tests::match_flow::",
     "game::tests::buyback::",
     "game::tests::client::",
@@ -1002,7 +1007,7 @@ paths = [
     "crates/dotaoss_server/src/outside.rs",
 ]
 tests = [
-    { crate = "dotaoss_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "game_loop::pause::", "outside::", "replay::"], args = ["--include-ignored"] },
+    { crate = "dotaoss_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "outside::", "replay::"], args = ["--include-ignored"] },
     { crate = "dotaoss_world", target = "lib", filters = ["chat::spot_ping_grid"] },
 ]
 

@@ -13,6 +13,8 @@ const HERO_STREAM: u64 = 2;
 const SEED_STREAM: u64 = 3;
 /// The key's stream that derives the independent projection key.
 const PROJECTION_STREAM: u64 = 4;
+/// The key's stream for interactive draft RNG (Ability Draft pool and timeout auto-picks).
+const DRAFT_STREAM: u64 = 5;
 
 /// The secret key of a match's randomness and the public label it goes by.
 ///
@@ -74,6 +76,13 @@ impl MatchSecrets {
     /// The stream heroes are drawn from for seats nobody picked for.
     pub fn hero_stream(&self) -> ChaCha8Rng {
         key_stream(self.master_key, HERO_STREAM)
+    }
+
+    /// Independent match RNG stream for interactive draft (pool generation and timeout auto-picks),
+    /// isolated from gameplay randomness (`MATCH_STREAM`) so fixed and drafted matches with the
+    /// same picks produce identical worlds.
+    pub fn draft_rng(&self) -> crate::game::MatchRng {
+        crate::game::MatchRng::new(&self.master_key, DRAFT_STREAM ^ self.stream.rotate_left(23))
     }
 }
 

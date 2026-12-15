@@ -11,19 +11,32 @@
 #[doc(hidden)]
 pub mod bench_support;
 pub mod chat;
+pub mod draft;
 pub(crate) mod engine;
 pub(crate) mod game;
 pub mod lobby;
 pub mod local;
+pub mod pause;
 pub mod profile;
 mod session;
 
+pub use crate::draft::{
+    AD_EXTRA_HEROES, AD_PICK_TIMEOUT_TICKS, ALL_PICK_PENALTY_TICKS, ALL_PICK_SELECT_TICKS,
+    AdTimings, AllPickTimings, CmTimings, DraftAction, DraftPhase, DraftSeat, DraftSetupError,
+    DraftSubmitError, LobbyClock, MatchAction, STRATEGY_TICKS, cm_tick_ms, ms_to_ticks_ceil,
+    ticks_to_ms,
+};
 pub use crate::game::perspective::clamp_event_batch;
 pub use crate::game::{
-    Command, EconomyEvent, EconomyEventError, Event, EventVisibility, HeroVisionAudit,
+    AbilityDraftConfig, AbilityDraftError, Command, DraftError as AbilityDraftPickError,
+    EconomyEvent, EconomyEventError, Event, EventVisibility, HeroVisionAudit,
     MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets, ModifierDuration,
     OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
     SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
+};
+pub use crate::pause::{
+    DISCONNECT_ABANDON_TICKS, EARLY_PAUSE_BAN_TICKS, MatchPause, PAUSE_COOLDOWN_TICKS,
+    PAUSE_MAX_TICKS, PAUSE_MIN_TICKS, PAUSE_NORMAL_LOCK_TICKS,
 };
 pub use session::{
     DraftSetup, HostFact, Match, MatchCommand, MatchSetup, NoSuchSeat, Outcome, Phase,
@@ -43,13 +56,17 @@ pub mod unstable {
         /// Borrow the underlying authoritative ECS [`World`].
         #[inline]
         pub fn world(&self) -> &World {
-            &self.world
+            self.world
+                .as_deref()
+                .expect("Match world is not spawned until draft/strategy completes")
         }
 
         /// Mutably borrow the underlying authoritative ECS [`World`].
         #[inline]
         pub fn world_mut(&mut self) -> &mut World {
-            &mut self.world
+            self.world
+                .as_deref_mut()
+                .expect("Match world is not spawned until draft/strategy completes")
         }
     }
 }

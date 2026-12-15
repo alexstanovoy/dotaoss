@@ -13,8 +13,6 @@ pub mod net;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod outside;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-pub mod pick_clock;
-#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod replay;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod spectators;

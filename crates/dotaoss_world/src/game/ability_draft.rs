@@ -7,7 +7,6 @@ use dotaoss_core::{
     hero_talent_keys, is_hero_innate, is_linked_sub_ability, map_of, rules,
     scepter_granted_ability, shard_granted_ability,
 };
-#[cfg(test)]
 use dotaoss_proto::AbilityDraftSnapshot;
 use dotaoss_proto::{
     AD_BASIC_QUOTA, AD_DRAFT_ROUNDS, AbilityDraftPool, AbilityId, DraftAbilitySlot, DraftChoice,
@@ -334,7 +333,6 @@ impl AbilityDraftSession {
     }
 
     /// The shared hero and ability draft pool.
-    #[cfg(test)]
     #[must_use]
     pub fn pool(&self) -> &AbilityDraftPool {
         &self.pool
@@ -369,7 +367,6 @@ impl AbilityDraftSession {
     }
 
     /// Remaining ticks on the active turn before auto-pick triggers.
-    #[cfg(test)]
     #[must_use]
     pub fn ticks_remaining(&self) -> u32 {
         if self.is_complete() {
@@ -404,7 +401,6 @@ impl AbilityDraftSession {
     }
 
     /// Produces a serializable wire snapshot of the draft session.
-    #[cfg(test)]
     #[must_use]
     pub fn snapshot(&self) -> AbilityDraftSnapshot {
         AbilityDraftSnapshot {
@@ -419,7 +415,6 @@ impl AbilityDraftSession {
     }
 
     /// Submits an explicit pick for `slot` on its turn.
-    #[cfg(test)]
     pub fn submit_pick(
         &mut self,
         slot: SlotId,
@@ -646,7 +641,6 @@ impl AbilityDraftSession {
 
     /// Advances the turn timer by 1 tick; triggers [`Self::auto_pick_current`] when the clock
     /// reaches zero on an active turn.
-    #[cfg(test)]
     pub fn tick(&mut self, rng: &mut MatchRng) -> Option<DraftPickEvent> {
         if self.is_complete() {
             return None;
