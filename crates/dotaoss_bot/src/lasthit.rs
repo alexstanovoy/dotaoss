@@ -139,7 +139,7 @@ pub fn projected_hit(attacker: &UnitView, target: &UnitView, damage: i32) -> Opt
     let class = attack_class_pct(attacker.kind, target.kind);
     let amount =
         (i64::from(damage.max(0)) * i64::from(class) / 100).clamp(0, i64::from(i32::MAX)) as i32;
-    dotaoss_client::observed_physical_damage(amount, target.armor)
+    crate::observed_physical_damage(amount, target.armor)
 }
 
 /// Prefer a kill to a deny, then the lowest health, breaking ties by disclosed entity ID.

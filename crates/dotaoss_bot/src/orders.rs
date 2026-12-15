@@ -1,8 +1,11 @@
 //! Persistent Workshop action queues, bound to the bodies a seat controls.
 use crate::bot_actions::BotActions;
 use crate::memory::{KnownUnit, Snapshot};
-use dotaoss_client::{ClientSession, IssuedOrder};
-use dotaoss_proto::{EntityId, SlotId, UnitKind, limits::MAX_ORDERS_PER_TICK};
+use crate::session::BotSession;
+use dotaoss_client::{ClientSession, IssuedOrder, OrderLedger, body_alive};
+use dotaoss_proto::{
+    EntityId, Order, SlotId, Target, UnitKind, UnitView, limits::MAX_ORDERS_PER_TICK,
+};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
 /// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
@@ -204,5 +207,133 @@ pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
         Delivery::Repeat
     } else {
         Delivery::Send
+    }
+}
+
+/// The ledger as the bot session's view and entity tracks now hold it: orders of a dead or lost
+/// body dropped, and standing moves/attacks targeting a unit no longer in sight turned to the
+/// place it was last seen (or dropped when a death or visibility gap invalidated that position).
+pub fn reconcile_ledger(session: &BotSession) -> OrderLedger {
+    session
+        .ledger()
+        .map_standing(|order| reconcile_directive(session, order))
+}
+
+/// A standing order as the bot session's view and entity tracks now hold it: dropped when its
+/// body is dead, and when it follows or attacks a unit no longer in sight turned to the place
+/// the unit was last seen there, or dropped if that is not known to be its latest place.
+pub fn reconcile_directive(
+    session: &BotSession,
+    mut issued: IssuedOrder,
+) -> Option<IssuedOrder> {
+    if !body_alive(session, issued.unit) {
+        return None;
+    }
+    let (Order::Attack { target: aim } | Order::Move { target: aim }) = &mut issued.order else {
+        return Some(issued);
+    };
+    let Target::Unit(target) = *aim else {
+        return Some(issued);
+    };
+    let current = session.current()?;
+    if current.unit(target).is_some_and(unit_alive)
+        || current
+            .loot
+            .binary_search_by_key(&target, |loot| loot.id)
+            .is_ok()
+        || current
+            .runes
+            .binary_search_by_key(&target, |rune| rune.id)
+            .is_ok()
+    {
+        return Some(issued);
+    }
+    if current.unit(target).is_some() {
+        return None;
+    }
+    let observed = session.entity(target)?;
+    // Gaps and same-tick deaths can hide a newer server last-seen position.
+    if observed.last_seen_tick.checked_add(1) != Some(current.tick)
+        || observed
+            .last_death
+            .is_some_and(|death| death.tick >= observed.last_seen_tick)
+    {
+        return None;
+    }
+    *aim = Target::Pos(observed.unit.pos);
+    Some(issued)
+}
+
+fn unit_alive(unit: &UnitView) -> bool {
+    unit.hp > 0
+}
+
+#[cfg(test)]
+mod reconcile_tests {
+    use super::*;
+    use dotaoss_client::{MatchStatic, SessionOptions, test_fixtures};
+    use dotaoss_proto::{EventKind, Team, Vec2};
+
+    #[test]
+    fn reconcile_directive_turns_fogged_target_into_pos_and_drops_dead_target() {
+        let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
+        let mut session =
+            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        let hero = test_fixtures::unit_row(1, UnitKind::Hero, 600);
+        let mut enemy = test_fixtures::unit_row(2, UnitKind::CreepMelee, 400);
+        enemy.team = Team::Dire;
+        enemy.owner = None;
+        enemy.vision_radius = None;
+        enemy.true_sight_radius = None;
+        enemy.pos = Vec2::from_ints(900, 700);
+        let enemy_id = enemy.id;
+        let order = IssuedOrder::hero(Order::Attack {
+            target: Target::Unit(enemy_id),
+        });
+
+        session
+            .ingest_snapshot(test_fixtures::view_at(1, vec![hero.clone(), enemy.clone()]), &mut ())
+            .unwrap();
+        session.ingest_events(1, &[], &mut ()).unwrap();
+        assert_eq!(reconcile_directive(&session, order), Some(order));
+
+        // Enemy walks into fog on tick 2: standing attack turns into last-seen position.
+        session
+            .ingest_snapshot(test_fixtures::view_at(2, vec![hero.clone()]), &mut ())
+            .unwrap();
+        session.ingest_events(2, &[], &mut ()).unwrap();
+        assert_eq!(
+            reconcile_directive(&session, order),
+            Some(IssuedOrder::hero(Order::Attack {
+                target: Target::Pos(enemy.pos),
+            }))
+        );
+
+        // Enemy reappears on tick 3, dies on tick 3, disappears on tick 4: directive drops.
+        session
+            .ingest_snapshot(test_fixtures::view_at(3, vec![hero.clone(), enemy]), &mut ())
+            .unwrap();
+        session
+            .ingest_events(
+                3,
+                &[EventKind::Died {
+                    unit: enemy_id,
+                    killer: Some(hero.id),
+                    denied: false,
+                    gold: 0,
+                    bounty: None,
+                    assists: 0,
+                    awards: None,
+                    credited_hero: None,
+                    bounty_gross: None,
+                }],
+                &mut (),
+            )
+            .unwrap();
+        session
+            .ingest_snapshot(test_fixtures::view_at(4, vec![hero]), &mut ())
+            .unwrap();
+        session.ingest_events(4, &[], &mut ()).unwrap();
+        assert_eq!(reconcile_directive(&session, order), None);
     }
 }

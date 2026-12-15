@@ -24,6 +24,8 @@ replay = ["dep:dotaoss_replay", "dotaoss_replay/reader"]
 websocket = ["transport", "dotaoss_wire/websocket"]
 # The browser's WebSocket as a `LiveLink`; wasm32 only.
 web = ["dep:dotaoss_wire", "dotaoss_wire/web"]
+# Shared session/view test fixtures for downstream workspace crate tests only.
+test-support = []
 
 [lints]
 workspace = true

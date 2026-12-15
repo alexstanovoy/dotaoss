@@ -449,7 +449,7 @@ pub(super) fn path_actions(vm: &mut Vm, args: Args) -> Result<Vec<BotAction>, Lu
             points.push(point);
         }
     }
-    let orders = dotaoss_client::movement_path_orders(&points)
+    let orders = dotaoss_bot::movement_path_orders(&points)
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
     Ok(orders
         .into_iter()

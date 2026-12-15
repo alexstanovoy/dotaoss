@@ -3,7 +3,7 @@
 use dotaoss_core::rules;
 use dotaoss_proto::{
     EntityId, EventKind, HeroId, LobbySlot, ProjectileModel, SlotId, StatusFlags, StockView, Team,
-    UnitKind, UnitView, WorldView,
+    UnitKind, Vec2, WorldView,
 };
 
 use crate::limits::{
@@ -1214,19 +1214,24 @@ fn own_courier(
     Ok(courier)
 }
 
-/// Every position difference to a previously visible unit must fit the wire vector type.
-pub(crate) fn position_deltas(previous: &[UnitView], view: &WorldView) -> Result<(), SessionError> {
-    let mut prev_idx = 0usize;
+/// Every position difference to a previously visible unit (sorted by `EntityId`) must fit the wire
+/// vector type.
+pub fn position_deltas(
+    previous: impl IntoIterator<Item = (EntityId, Vec2)>,
+    view: &WorldView,
+) -> Result<(), SessionError> {
+    let mut prev = previous.into_iter().peekable();
     for unit in &view.units {
-        while prev_idx < previous.len() && previous[prev_idx].id < unit.id {
-            prev_idx += 1;
+        while prev.peek().is_some_and(|&(id, _)| id < unit.id) {
+            prev.next();
         }
-        if prev_idx < previous.len() && previous[prev_idx].id == unit.id {
-            let old = previous[prev_idx].pos;
+        if let Some(&(id, old)) = prev.peek()
+            && id == unit.id
+        {
             if unit.pos.x.checked_sub(old.x).is_none() || unit.pos.y.checked_sub(old.y).is_none() {
                 return Err(SessionError::PositionDeltaOverflow(unit.id));
             }
-            prev_idx += 1;
+            prev.next();
         }
     }
     Ok(())

@@ -1,7 +1,6 @@
 //! Unit getters, bot state, control/combat predicates, and nearby-unit queries.
 
-use dotaoss_bot::{AbilityEvalContext, carried_of};
-use dotaoss_client::NearbyCreeps;
+use dotaoss_bot::{AbilityEvalContext, NearbyCreeps, carried_of};
 use dotaoss_core::UnitDef;
 use dotaoss_proto::{EffectId, EntityId, ItemView, StatusFlags, UnitKind, UnitView};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -593,7 +592,7 @@ fn nearby_creeps(
         let table = vm.new_table()?;
         return vm.results(&[Value::Table(table)]);
     };
-    let ids = dotaoss_client::nearby_creeps(
+    let ids = dotaoss_bot::nearby_creeps(
         &actor.unit,
         snapshot
             .units
@@ -726,7 +725,7 @@ fn stash_value(state: &State, id: EntityId) -> Option<i32> {
         state.decline("GetStashValue_not_a_bot_teammate");
         return Some(-1);
     };
-    let value = dotaoss_client::stash_value(player.stash.as_deref());
+    let value = dotaoss_bot::stash_value(player.stash.as_deref());
     if value.is_none() {
         state.decline("GetStashValue_stash_not_received");
     }
@@ -882,7 +881,7 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     let body = state.known_unit(id).filter(|_| state.askable(id));
     let value = match body {
         Some(known) => match kind {
-            Some(kind) => dotaoss_client::observed_incoming_damage(&known.unit, amount, kind)
+            Some(kind) => dotaoss_bot::observed_incoming_damage(&known.unit, amount, kind)
                 .ok_or_else(|| vm.error("received damage statistics exceed projection range"))?,
             None if damage_type == 0 => 0,
             None => amount.max(0),

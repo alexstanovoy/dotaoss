@@ -5,8 +5,8 @@ use core::convert::Infallible;
 use core::fmt;
 
 use dotaoss_client::{
-    IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Seat, Seated,
-    SessionError, SessionOptions, SubmitError, Transport,
+    IngestError, Ingested, IssueError, IssuedOrder, Observer, Seat, Seated, SessionError,
+    SessionOptions, SubmitError, Transport,
 };
 use dotaoss_proto::{ClientMsg, ServerMsg, SlotId, Team};
 
@@ -119,117 +119,10 @@ pub enum PauseResponse {
     Resume,
 }
 
-enum StreamSeat {
-    Lobby(Box<Seat>),
-    Started {
-        seated: Option<Seated>,
-        session: Box<BotSession>,
-        resuming: bool,
-        broken: bool,
-    },
-}
-
-impl StreamSeat {
-    fn new(seated: Seated, options: SessionOptions) -> Self {
-        Self::Lobby(Box::new(Seat::new(seated, options)))
-    }
-
-    fn session(&self) -> Option<&BotSession> {
-        match self {
-            Self::Lobby(_) => None,
-            Self::Started { session, .. } => Some(session),
-        }
-    }
-
-    fn session_mut(&mut self) -> Option<&mut BotSession> {
-        match self {
-            Self::Lobby(_) => None,
-            Self::Started { session, .. } => Some(session),
-        }
-    }
-
-    fn ingest<O: Observer>(
-        &mut self,
-        msg: ServerMsg,
-        obs: &mut O,
-    ) -> Result<Ingested, IngestError<O::Error>> {
-        match self {
-            Self::Lobby(seat) => {
-                let ingested = seat.ingest(msg, obs)?;
-                if matches!(ingested, Ingested::Started { .. }) {
-                    let placeholder = Seat::watching(SessionOptions::default());
-                    let prev = std::mem::replace(seat.as_mut(), placeholder);
-                    let (seated, started_session) = prev.into_parts();
-                    if let Some(client_session) = started_session {
-                        *self = Self::Started {
-                            seated,
-                            session: Box::new(BotSession::new(client_session)),
-                            resuming: false,
-                            broken: false,
-                        };
-                    }
-                }
-                Ok(ingested)
-            }
-            Self::Started {
-                seated,
-                session,
-                resuming,
-                broken,
-            } => {
-                if *broken {
-                    return Err(SessionError::Stream(
-                        "server stream already broke the match rules",
-                    )
-                    .into());
-                }
-                let result = match msg {
-                    ServerMsg::Welcome {
-                        player_id, slot, ..
-                    } => {
-                        if slot != session.slot() {
-                            Err(
-                                SessionError::Stream("server welcomed a reconnect to another seat")
-                                    .into(),
-                            )
-                        } else {
-                            if let Some(seat_info) = seated.as_mut() {
-                                seat_info.player = player_id;
-                            }
-                            session.bind_connection(player_id);
-                            *resuming = true;
-                            Ok(Ingested::Passed(Box::new(msg)))
-                        }
-                    }
-                    ServerMsg::MatchStart { info } if *resuming => match MatchStatic::new(&info) {
-                        Ok(statics) if *statics == **session.statics() => {
-                            *resuming = false;
-                            session
-                                .resume()
-                                .map(|resend| Ingested::Resumed { resend })
-                                .map_err(Into::into)
-                        }
-                        Ok(_) => Err(SessionError::Stream("server resumed another match").into()),
-                        Err(err) => Err(err.into()),
-                    },
-                    other => {
-                        if matches!(other, ServerMsg::Snapshot { .. }) {
-                            *resuming = false;
-                        }
-                        session.ingest(other, obs)
-                    }
-                };
-                *broken = matches!(result, Err(IngestError::Session(_)));
-                result
-            }
-        }
-    }
-}
-
 /// The part of a joined connection that folds messages up to a complete turn.
 /// Both single-seat clients and coordinated teams use the same receive path.
 pub struct TurnStream {
-    seat: StreamSeat,
+    seat: Box<Seat<BotSession>>,
     match_id: Option<u64>,
     rejections: u32,
     unsent: u32,
@@ -238,7 +131,7 @@ pub struct TurnStream {
 impl TurnStream {
     pub fn new(seated: Seated) -> Self {
         Self {
-            seat: StreamSeat::new(seated, SessionOptions::default()),
+            seat: Box::new(Seat::for_session(seated, SessionOptions::default())),
             match_id: None,
             rejections: 0,
             unsent: 0,

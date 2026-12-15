@@ -55,16 +55,18 @@ pub struct ObservedEvent {
 
 /// The seat whose own bodies are replaced when they respawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Owner {
+pub struct Owner {
     pub slot: SlotId,
     pub team: Team,
 }
 
 impl Owner {
-    pub(crate) fn owns_courier(self, unit: &UnitView) -> bool {
+    pub fn owns_courier(self, unit: &UnitView) -> bool {
         unit.kind == UnitKind::Courier && unit.team == self.team && unit.owner == Some(self.slot)
     }
 }
+
+pub use validate::position_deltas as validate_position_deltas;
 
 /// When a session hands out the acknowledgement a lockstep server waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,7 +217,6 @@ pub struct ClientSession {
     hero: Option<HeroId>,
     current: Option<Arc<WorldView>>,
     previous: Option<Arc<WorldView>>,
-    recent_deaths: Vec<(u32, EntityId)>,
     recent_events: VecDeque<ObservedEvent>,
     recent_team_lines: VecDeque<Heard>,
     last_event_tick: Option<u32>,
@@ -264,7 +265,10 @@ impl ClientSession {
     ) -> Result<Self, SessionError> {
         check_match(seated, info)?;
         let mut session = Self::seat(MatchStatic::new(info)?, seated.slot, seated.hero, options)?;
-        session.bind_connection(seated.player);
+        assert!(
+            session.bind_connection(seated.player),
+            "fresh session has no prior connection"
+        );
         Ok(session)
     }
 
@@ -281,7 +285,6 @@ impl ClientSession {
             hero,
             current: None,
             previous: None,
-            recent_deaths: Vec::new(),
             recent_events: VecDeque::with_capacity(MAX_RECENT_EVENTS),
             recent_team_lines: VecDeque::new(),
             last_event_tick: None,
@@ -299,6 +302,7 @@ impl ClientSession {
 
     /// Rebinds this session to a reconnected peer's connection identity, clearing any in-flight
     /// state tied to the previous connection. Returns `true` when the connection changed.
+    #[must_use]
     pub fn bind_connection(&mut self, player: dotaoss_proto::PlayerId) -> bool {
         if self.pending.bind_connection(player) {
             self.pending_learning = None;
@@ -312,12 +316,6 @@ impl ClientSession {
     #[inline]
     pub const fn options(&self) -> SessionOptions {
         self.options
-    }
-
-    pub(crate) fn died_since(&self, id: EntityId, tick: u32) -> bool {
-        self.recent_deaths
-            .iter()
-            .any(|&(death_tick, unit)| unit == id && death_tick >= tick)
     }
 
     #[cfg(test)]
@@ -576,7 +574,6 @@ impl ClientSession {
 
     /// Clears team-scoped caches when the snapshot's viewer changes (spectator eyes or replay POV).
     fn reset_viewer_caches(&mut self, view: &WorldView) {
-        self.recent_deaths.clear();
         self.recent_events.clear();
         self.recent_team_lines.clear();
         self.scan = scan::ScanFacts::default();
@@ -609,8 +606,19 @@ impl ClientSession {
     /// Any error leaves the session unchanged. The observer owns any side effects of its hooks.
     pub fn ingest_shared_snapshot<O: Observer>(
         &mut self,
+        view: Arc<WorldView>,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        self.ingest_shared_snapshot_checked(view, obs, |_, _| Ok(()))
+    }
+
+    /// Like [`Self::ingest_shared_snapshot`], running `extra_check(&view, viewer_changed)` after
+    /// core snapshot validation and before mutating the session.
+    pub fn ingest_shared_snapshot_checked<O: Observer>(
+        &mut self,
         mut view: Arc<WorldView>,
         obs: &mut O,
+        extra_check: impl FnOnce(&WorldView, bool) -> Result<(), SessionError>,
     ) -> Result<Ingested, IngestError<O::Error>> {
         self.check_not_ended()?;
         self.check_snapshot_pending()?;
@@ -624,7 +632,7 @@ impl ClientSession {
             }
             validate::reshaped(&self.expectations(), &view)?;
         }
-        self.fold_validated_snapshot(view, obs)
+        self.fold_validated_snapshot_checked(view, obs, extra_check)
     }
 
     /// Folds an immutable in-process team projection. The seat's stream and own-state checks
@@ -635,13 +643,23 @@ impl ClientSession {
         &mut self,
         shared: &SharedTeamView,
     ) -> Result<Ingested, SessionError> {
+        self.ingest_shared_team_view_checked(shared, |_, _| Ok(()))
+    }
+
+    /// Like [`Self::ingest_shared_team_view`], running `extra_check(&view, viewer_changed)` after
+    /// core snapshot validation and before mutating the session.
+    pub fn ingest_shared_team_view_checked(
+        &mut self,
+        shared: &SharedTeamView,
+        extra_check: impl FnOnce(&WorldView, bool) -> Result<(), SessionError>,
+    ) -> Result<Ingested, SessionError> {
         self.check_not_ended()?;
         if !Arc::ptr_eq(&self.statics, &shared.statics) {
             return Err(SessionError::Stream("shared view belongs to another match"));
         }
         self.check_snapshot_pending()?;
         validate::shared_seat(&self.expectations(), &shared.view)?;
-        self.fold_validated_snapshot(Arc::clone(&shared.view), &mut ())
+        self.fold_validated_snapshot_checked(Arc::clone(&shared.view), &mut (), extra_check)
             .map_err(Into::into)
     }
 
@@ -663,18 +681,20 @@ impl ClientSession {
         Ok(())
     }
 
-    fn fold_validated_snapshot<O: Observer>(
+    fn fold_validated_snapshot_checked<O: Observer>(
         &mut self,
         view: Arc<WorldView>,
         obs: &mut O,
+        extra_check: impl FnOnce(&WorldView, bool) -> Result<(), SessionError>,
     ) -> Result<Ingested, IngestError<O::Error>> {
         let viewer_changed = self
             .current
             .as_ref()
             .is_some_and(|prev| prev.viewer != view.viewer);
         if !viewer_changed && let Some(prev) = self.current.as_deref() {
-            validate::position_deltas(&prev.units, &view)?;
+            validate::position_deltas(prev.units.iter().map(|u| (u.id, u.pos)), &view)?;
         }
+        extra_check(&view, viewer_changed)?;
         obs.before_snapshot(self, &view)
             .map_err(IngestError::Observer)?;
         if O::OBSERVES_SNAPSHOT_FOLD {
@@ -727,10 +747,6 @@ impl ClientSession {
             .skipped_ticks
             .saturating_add(u32::try_from(view.skipped_ticks.len()).unwrap_or(u32::MAX));
         self.previous = self.current.replace(view);
-        if let Some(prev) = self.previous.as_deref() {
-            let cutoff = prev.tick;
-            self.recent_deaths.retain(|&(t, _)| t >= cutoff);
-        }
         let hero_body = self.own_player().and_then(|player| player.unit);
         self.ledger.bind_hero(hero_body);
         self.pending.bind_hero(hero_body);
@@ -885,9 +901,6 @@ impl ClientSession {
         self.scan.take(events, game_tick);
         self.neutral.take(events, ctx_view, viewer);
         for event in events {
-            if let EventKind::Died { unit, .. } = event {
-                self.recent_deaths.push((tick, *unit));
-            }
             // What is restated every batch would crowd out what happened.
             if matches!(
                 event,
@@ -1223,20 +1236,16 @@ impl ClientSession {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_fixtures {
     use dotaoss_proto::{
-        Angle, Attributes, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet, Order, Pick,
-        PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind, UnitView, Vec2,
+        Angle, Attributes, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet, Pick,
+        PlayerView, RuneSet, SlotId, StatusFlags, Team, TickMode, UnitKind, UnitView, Vec2,
         WorldView,
     };
 
-    fn test_statics() -> Arc<MatchStatic> {
-        MatchStatic::new(&test_match_info()).expect("statics")
-    }
-
-    pub(crate) fn test_match_info() -> MatchInfo {
+    pub fn test_match_info() -> MatchInfo {
         MatchInfo {
             match_id: 1,
             map: MapId(0),
@@ -1268,20 +1277,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn test_shop_zone(x: i32, y: i32) -> dotaoss_proto::ShopZoneView {
-        dotaoss_proto::ShopZoneView {
-            pos: Vec2::from_ints(x, y),
-            corners: [
-                Vec2::from_ints(x - 50, y - 50),
-                Vec2::from_ints(x + 50, y - 50),
-                Vec2::from_ints(x + 50, y + 50),
-                Vec2::from_ints(x - 50, y + 50),
-            ]
-            .into(),
-        }
-    }
-
-    pub(crate) fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
+    pub fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
         UnitView {
             activity: Default::default(),
             objective_ready: None,
@@ -1350,7 +1346,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
+    pub fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
         let hero_id = EntityId {
             idx: 1,
             generation: 1,
@@ -1389,6 +1385,32 @@ pub(crate) mod tests {
                 death_time: None,
             }],
             ..Default::default()
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    pub(crate) use super::test_fixtures::{test_match_info, unit_row, view_at};
+    use super::*;
+    use dotaoss_proto::{
+        EntityId, Fixed, Order, SlotId, Target, Team, UnitKind, Vec2, WorldView,
+    };
+
+    fn test_statics() -> Arc<MatchStatic> {
+        MatchStatic::new(&test_match_info()).expect("statics")
+    }
+
+    pub(crate) fn test_shop_zone(x: i32, y: i32) -> dotaoss_proto::ShopZoneView {
+        dotaoss_proto::ShopZoneView {
+            pos: Vec2::from_ints(x, y),
+            corners: [
+                Vec2::from_ints(x - 50, y - 50),
+                Vec2::from_ints(x + 50, y - 50),
+                Vec2::from_ints(x + 50, y + 50),
+                Vec2::from_ints(x - 50, y + 50),
+            ]
+            .into(),
         }
     }
 

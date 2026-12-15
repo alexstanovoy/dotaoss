@@ -1,7 +1,8 @@
 //! One connection's way into a match: the lobby, the start, then the session.
 
 use dotaoss_proto::{
-    LobbySlot, MAX_SEATS, MapId, Role, RulePreset, SeatIdentity, ServerMsg, SlotId, Team, Vec2,
+    LobbySlot, MAX_SEATS, MapId, OutgoingOrder, PlayerId, Role, RulePreset, SeatIdentity,
+    ServerMsg, SlotId, Team, Vec2,
 };
 
 use crate::chat::{Hearer, heard_fits};
@@ -9,6 +10,58 @@ use crate::lobby::Seated;
 use crate::match_static::MatchStatic;
 use crate::observer::Observer;
 use crate::session::{ClientSession, IngestError, Ingested, SessionError, SessionOptions};
+
+/// A match session driven by [`Seat`] after `MatchStart`.
+///
+/// Implemented by [`ClientSession`] and by higher-level session wrappers (such as
+/// `dotaoss_bot::BotSession`) so all callers share one lobby and reconnect state machine.
+pub trait SessionDriver: Sized {
+    /// Wraps a freshly started [`ClientSession`] created from `MatchStart`.
+    fn from_client(session: ClientSession) -> Self;
+
+    /// Underlying core protocol session.
+    fn client(&self) -> &ClientSession;
+
+    /// Rebinds this session to a reconnected connection identity.
+    #[must_use]
+    fn bind_connection(&mut self, player: PlayerId) -> bool;
+
+    /// Picks the match up again on a fresh connection.
+    fn resume(&mut self) -> Result<Vec<OutgoingOrder>, SessionError>;
+
+    /// Folds one post-start server message into the session.
+    fn ingest<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>>;
+}
+
+impl SessionDriver for ClientSession {
+    fn from_client(session: ClientSession) -> Self {
+        session
+    }
+
+    fn client(&self) -> &ClientSession {
+        self
+    }
+
+    fn bind_connection(&mut self, player: PlayerId) -> bool {
+        ClientSession::bind_connection(self, player)
+    }
+
+    fn resume(&mut self) -> Result<Vec<OutgoingOrder>, SessionError> {
+        ClientSession::resume(self)
+    }
+
+    fn ingest<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        ClientSession::ingest(self, msg, obs)
+    }
+}
 
 /// The capacities to offer when configuring a local lobby, Radiant then Dire.
 /// A host may reserve fewer seats.
@@ -46,10 +99,10 @@ pub const MAX_MESSAGES_BEFORE_MATCH_START: usize = 4096;
 /// name the same seat, the next message must be the same match's start, and
 /// that start resumes the session ([`Ingested::Resumed`]).
 #[derive(Clone, Debug)]
-pub struct Seat {
+pub struct Seat<S = ClientSession> {
     seated: Option<Seated>,
     options: SessionOptions,
-    session: Option<ClientSession>,
+    session: Option<S>,
     /// Match-lifetime opening budget, deliberately retained across welcomes.
     before_start: usize,
     /// A fresh connection was welcomed and its match start is due.
@@ -66,9 +119,21 @@ pub struct Seat {
     broken: bool,
 }
 
-impl Seat {
+impl Seat<ClientSession> {
     /// The stream of the seat a welcome assigned.
-    pub const fn new(seated: Seated, options: SessionOptions) -> Seat {
+    pub const fn new(seated: Seated, options: SessionOptions) -> Seat<ClientSession> {
+        Seat::for_session(seated, options)
+    }
+
+    /// The stream of a connection with no seat: a spectator's, or a replay's.
+    pub const fn watching(options: SessionOptions) -> Seat<ClientSession> {
+        Seat::watching_for(options)
+    }
+}
+
+impl<S: SessionDriver> Seat<S> {
+    /// The stream of the seat a welcome assigned, wrapping `MatchStart` in `S`.
+    pub const fn for_session(seated: Seated, options: SessionOptions) -> Self {
         Seat {
             seated: Some(seated),
             options,
@@ -83,8 +148,8 @@ impl Seat {
         }
     }
 
-    /// The stream of a connection with no seat: a spectator's, or a replay's.
-    pub const fn watching(options: SessionOptions) -> Seat {
+    /// The stream of a connection with no seat (spectator or replay), wrapping `MatchStart` in `S`.
+    pub const fn watching_for(options: SessionOptions) -> Self {
         Seat {
             seated: None,
             options,
@@ -247,21 +312,22 @@ impl Seat {
             ServerMsg::Welcome {
                 player_id, slot, ..
             } => {
-                if slot != session.slot() {
+                if slot != session.client().slot() {
                     return Err(SessionError::Stream(
                         "server welcomed a reconnect to another seat",
                     )
                     .into());
                 }
-                if let Some(seated) = &mut self.seated {
+                if session.bind_connection(player_id)
+                    && let Some(seated) = &mut self.seated
+                {
                     seated.player = player_id;
                 }
-                session.bind_connection(player_id);
                 self.resuming = true;
                 Ok(Ingested::Passed(Box::new(msg)))
             }
             ServerMsg::MatchStart { info } if self.resuming => {
-                if *MatchStatic::new(&info)? != **session.statics() {
+                if *MatchStatic::new(&info)? != **session.client().statics() {
                     return Err(SessionError::Stream("server resumed another match").into());
                 }
                 self.resuming = false;
@@ -317,7 +383,7 @@ impl Seat {
             slot: session.slot(),
             team: session.team(),
         };
-        self.session = Some(session);
+        self.session = Some(S::from_client(session));
         Ok(started)
     }
 
@@ -373,7 +439,7 @@ impl Seat {
     /// Last announced public identity for `seat`, before or after `MatchStart`.
     pub fn seat_identity(&self, seat: SlotId) -> Option<&SeatIdentity> {
         if let Some(session) = &self.session {
-            session.seat_identity(seat)
+            session.client().seat_identity(seat)
         } else {
             self.seat_identities
                 .get(usize::from(seat.0))
@@ -382,18 +448,13 @@ impl Seat {
     }
 
     /// The session, once the match has started.
-    pub const fn session(&self) -> Option<&ClientSession> {
+    pub const fn session(&self) -> Option<&S> {
         self.session.as_ref()
     }
 
     /// The session, once the match has started, for issuing orders.
-    pub const fn session_mut(&mut self) -> Option<&mut ClientSession> {
+    pub const fn session_mut(&mut self) -> Option<&mut S> {
         self.session.as_mut()
-    }
-
-    /// Consumes the seat wrapper and returns the seated metadata and started session, if any.
-    pub fn into_parts(self) -> (Option<Seated>, Option<ClientSession>) {
-        (self.seated, self.session)
     }
 }
 

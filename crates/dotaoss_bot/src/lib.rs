@@ -51,6 +51,7 @@ mod session;
 pub mod shop;
 pub mod stock;
 pub mod tactics;
+mod unit_queries;
 
 pub use ability_read::*;
 pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
@@ -64,6 +65,7 @@ pub use reservations::{
     Reservations, order_mana_is_affordable, order_mana_is_affordable_with_neutral,
 };
 pub use session::*;
+pub use unit_queries::*;
 
 use dotaoss_client::{IssuedOrder, Lobby};
 use dotaoss_proto::{

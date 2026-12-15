@@ -2,11 +2,11 @@
 //! tell of them.
 
 use dotaoss_proto::{
-    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, SlotId, StatusFlags,
-    Talents, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, StatusFlags, Talents,
+    Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
-use dotaoss_client::MAX_TRACKED_ENTITIES;
+use dotaoss_client::{MAX_TRACKED_ENTITIES, Owner};
 
 /// Exact displacement observed between two visible snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -163,19 +163,6 @@ impl EntityTrack {
         }
         self.fight
             .and_then(|fight| fight.target.filter(|_| fight.engaged))
-    }
-}
-
-/// The seat whose own bodies are replaced when they respawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Owner {
-    pub slot: SlotId,
-    pub team: Team,
-}
-
-impl Owner {
-    pub(crate) fn owns_courier(self, unit: &UnitView) -> bool {
-        unit.kind == UnitKind::Courier && unit.team == self.team && unit.owner == Some(self.slot)
     }
 }
 
@@ -697,7 +684,9 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{Angle, Attributes, EffectId, EffectView, Fixed, HeroId, PlayerView, Vec2};
+    use dotaoss_proto::{
+        Angle, Attributes, EffectId, EffectView, Fixed, HeroId, PlayerView, SlotId, Vec2,
+    };
 
     fn illusion_effect() -> EffectView {
         EffectView {

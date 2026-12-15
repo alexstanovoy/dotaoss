@@ -22,6 +22,7 @@ dotaoss_replay = { workspace = true, optional = true }
 rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]
+dotaoss_client = { workspace = true, features = ["test-support"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
 dotaoss_world.workspace = true

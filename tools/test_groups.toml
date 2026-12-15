@@ -26,7 +26,7 @@ features = ["native"]
 
 [crate.dotaoss_client]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it).
-features = ["replay", "websocket"]
+features = ["replay", "websocket", "test-support"]
 wasm_only_features = ["web"]
 
 [crate.dotaoss_radovid]

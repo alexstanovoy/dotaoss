@@ -22,8 +22,9 @@ use dotaoss_proto::{
 };
 
 use dotaoss_client::{
-    ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer,
-    ReadySeat, Seated, SessionError, SessionOptions, SharedTeamView, SubmitError,
+    ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Owner,
+    ReadySeat, Seated, SessionDriver, SessionError, SessionOptions, SharedTeamView, SubmitError,
+    validate_position_deltas,
 };
 
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
@@ -40,7 +41,7 @@ pub use tracks::{
 use item_uses::ItemUses;
 use memory::BodyMemory;
 use missiles::Missiles;
-use tracks::{Owner, Tracks, pair_tracked};
+use tracks::Tracks;
 
 /// A [`ClientSession`] extended with bounded bot-tracking state.
 ///
@@ -117,8 +118,35 @@ impl ReadyBotSeat<'_> {
     }
 }
 
+impl SessionDriver for BotSession {
+    fn from_client(session: ClientSession) -> Self {
+        Self::new(session)
+    }
+
+    fn client(&self) -> &ClientSession {
+        self.session()
+    }
+
+    fn bind_connection(&mut self, player: PlayerId) -> bool {
+        BotSession::bind_connection(self, player)
+    }
+
+    fn resume(&mut self) -> Result<Vec<OutgoingOrder>, SessionError> {
+        BotSession::resume(self)
+    }
+
+    fn ingest<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        BotSession::ingest(self, msg, obs)
+    }
+}
+
 impl BotSession {
-    /// Wraps an existing [`ClientSession`], seeding tracking caches from its retained snapshots and recent events.
+    /// Wraps an existing [`ClientSession`], seeding tracking caches from its retained `previous`
+    /// and `current` snapshots together with each retained snapshot's own events in causal order.
     pub fn new(session: ClientSession) -> Self {
         let mut bot = Self {
             session,
@@ -127,8 +155,10 @@ impl BotSession {
             missiles: Missiles::default(),
             item_uses: ItemUses::default(),
         };
+        let mut folded_events = false;
         if let Some(prev) = bot.session.previous().cloned() {
             bot.fold_tracking(&prev, false);
+            folded_events |= bot.fold_retained_events_for(prev.tick);
         }
         if let Some(view) = bot.session.current_arc().cloned() {
             let viewer_changed = bot
@@ -136,29 +166,30 @@ impl BotSession {
                 .previous()
                 .is_some_and(|prev| prev.viewer != view.viewer);
             bot.fold_tracking(&view, viewer_changed);
+            folded_events |= bot.fold_retained_events_for(view.tick);
         }
-        let recent = bot.session.recent_events();
-        if !recent.is_empty() {
-            let mut cursor = 0;
-            while cursor < recent.len() {
-                let tick = recent[cursor].tick;
-                let mut end = cursor + 1;
-                while end < recent.len() && recent[end].tick == tick {
-                    end += 1;
-                }
-                let kinds: Vec<EventKind> = recent
-                    .range(cursor..end)
-                    .map(|event| event.kind.clone())
-                    .collect();
-                bot.tracks.fold_events(tick, &kinds);
-                cursor = end;
-            }
+        if folded_events {
             bot.tracks.refresh_activities(
                 map_of(bot.session.statics().metadata().map),
                 bot.session.statics().metadata().tick_rate,
             );
         }
         bot
+    }
+
+    fn fold_retained_events_for(&mut self, tick: u32) -> bool {
+        let kinds: Vec<EventKind> = self
+            .session
+            .recent_events()
+            .iter()
+            .filter(|event| event.tick == tick)
+            .map(|event| event.kind.clone())
+            .collect();
+        if kinds.is_empty() {
+            return false;
+        }
+        self.tracks.fold_events(tick, &kinds);
+        true
     }
 
     /// Creates a seated bot session for one stream.
@@ -193,22 +224,14 @@ impl BotSession {
         &self.session
     }
 
-    /// Mutable access to the underlying core protocol session.
-    #[inline]
-    pub const fn session_mut(&mut self) -> &mut ClientSession {
-        &mut self.session
-    }
-
-    /// Unwraps the underlying core protocol session.
-    #[inline]
-    pub fn into_session(self) -> ClientSession {
-        self.session
-    }
-
     /// Rebinds this session after a reconnect, clearing item-use correlation when the connection changed.
-    pub fn bind_connection(&mut self, player: PlayerId) {
+    #[must_use]
+    pub fn bind_connection(&mut self, player: PlayerId) -> bool {
         if self.session.bind_connection(player) {
             self.item_uses = ItemUses::default();
+            true
+        } else {
+            false
         }
     }
 
@@ -267,29 +290,22 @@ impl BotSession {
         view: Arc<WorldView>,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        let prev_viewer = self.session.current().map(|cur| cur.viewer);
-        let viewer_changed = prev_viewer.is_some_and(|pv| pv != view.viewer);
-        if !O::MODIFIES_VIEW {
-            if !viewer_changed {
-                check_position_deltas(self.tracks.all(), &view)?;
-            }
-            let ingested = self.session.ingest_shared_snapshot(view, obs)?;
-            if let Some(current) = self.session.current_arc().cloned() {
-                self.fold_tracking(&current, viewer_changed);
-            }
-            return Ok(ingested);
-        }
-        let mut staged = self.session.clone();
-        let ingested = staged.ingest_shared_snapshot(view, obs)?;
-        if let Some(current) = staged.current_arc().cloned() {
-            let changed = prev_viewer.is_some_and(|pv| pv != current.viewer);
-            if !changed {
-                check_position_deltas(self.tracks.all(), &current)?;
-            }
-            self.session = staged;
+        let tracks = &self.tracks;
+        let mut changed = false;
+        let ingested =
+            self.session
+                .ingest_shared_snapshot_checked(view, obs, |validated, viewer_changed| {
+                    changed = viewer_changed;
+                    if !viewer_changed {
+                        validate_position_deltas(
+                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                            validated,
+                        )?;
+                    }
+                    Ok(())
+                })?;
+        if let Some(current) = self.session.current_arc().cloned() {
             self.fold_tracking(&current, changed);
-        } else {
-            self.session = staged;
         }
         Ok(ingested)
     }
@@ -299,11 +315,22 @@ impl BotSession {
         &mut self,
         shared: &SharedTeamView,
     ) -> Result<Ingested, SessionError> {
-        let prev_viewer = self.session.current().map(|cur| cur.viewer);
-        let ingested = self.session.ingest_shared_team_view(shared)?;
+        let tracks = &self.tracks;
+        let mut changed = false;
+        let ingested =
+            self.session
+                .ingest_shared_team_view_checked(shared, |validated, viewer_changed| {
+                    changed = viewer_changed;
+                    if !viewer_changed {
+                        validate_position_deltas(
+                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
+                            validated,
+                        )?;
+                    }
+                    Ok(())
+                })?;
         if let Some(current) = self.session.current_arc().cloned() {
-            let viewer_changed = prev_viewer.is_some_and(|pv| pv != current.viewer);
-            self.fold_tracking(&current, viewer_changed);
+            self.fold_tracking(&current, changed);
         }
         Ok(ingested)
     }
@@ -442,173 +469,62 @@ impl BotSession {
     }
 }
 
-fn check_position_deltas(entities: &[EntityTrack], view: &WorldView) -> Result<(), SessionError> {
-    for (_, unit, tracked) in pair_tracked(entities, &view.units) {
-        if let Some(entity) = tracked {
-            let previous = entity.unit.pos;
-            if unit.pos.x.checked_sub(previous.x).is_none()
-                || unit.pos.y.checked_sub(previous.y).is_none()
-            {
-                return Err(SessionError::PositionDeltaOverflow(unit.id));
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
+    pub(crate) use dotaoss_client::test_fixtures::{test_match_info, unit_row, view_at};
     use super::*;
     use crate::lasthit::{HitRange, next_hit_raised};
     use crate::pseudo_queue::PseudoQueue;
     use dotaoss_core::admission::{UnknownReason, Verdict};
     use dotaoss_proto::{
-        Angle, Attributes, CastView, Fixed, GlyphView, ItemId, ItemSlot, ItemView, MapId,
-        ObjectiveSet, OrderDelayView, OrderSettlement, Pick, PlayerView, RuneSet, StatusFlags,
-        Target, TickMode, Vec2,
+        CastView, Fixed, GlyphView, ItemId, ItemSlot, ItemView, OrderDelayView, OrderSettlement,
+        StatusFlags, Target, Vec2,
     };
 
-    pub(crate) fn test_match_info() -> MatchInfo {
-        MatchInfo {
-            match_id: 1,
-            map: MapId(0),
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 128,
-            terrain_rle: vec![(16384, 0x80)],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: vec![Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::PUDGE,
-            }],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
-            neutral_items: false,
-            cheats: false,
-            catalogue: dotaoss_core::Catalogue::FULL.items(),
-            rules: dotaoss_proto::MatchRules {
-                pregame_ticks: 0,
-                shop_range: 0,
-                objectives: ObjectiveSet::NONE,
-                runes: RuneSet::NONE,
-                universal_shop: false,
-                ..dotaoss_core::rules_for(MapId(0), dotaoss_proto::RulePreset::SoloMid)
-            },
-        }
-    }
+    #[test]
+    fn bot_session_new_keeps_hero_visible_after_buyback_in_recent_event_window() {
+        let statics = MatchStatic::new(&test_match_info()).unwrap();
+        let mut client =
+            ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let hero_id = hero.id;
+        // Tick 1: hero alive then dies.
+        client
+            .ingest_snapshot(view_at(1, vec![hero.clone()]), &mut ())
+            .unwrap();
+        client
+            .ingest_events(
+                1,
+                &[EventKind::Died {
+                    unit: hero_id,
+                    killer: None,
+                    denied: false,
+                    gold: 0,
+                    bounty: None,
+                    assists: 0,
+                    awards: None,
+                    credited_hero: None,
+                    bounty_gross: None,
+                }],
+                &mut (),
+            )
+            .unwrap();
+        // Tick 2: hero dead (absent).
+        let mut dead_view = view_at(2, vec![]);
+        dead_view.players[0].unit = None;
+        dead_view.players[0].respawn_left = 10;
+        client.ingest_snapshot(dead_view, &mut ()).unwrap();
+        client.ingest_events(2, &[], &mut ()).unwrap();
+        // Tick 3: hero buys back and stands alive in current view.
+        client
+            .ingest_snapshot(view_at(3, vec![hero]), &mut ())
+            .unwrap();
+        client.ingest_events(3, &[], &mut ()).unwrap();
 
-    pub(crate) fn unit_row(idx: u32, kind: UnitKind, hp: i32) -> UnitView {
-        UnitView {
-            activity: Default::default(),
-            objective_ready: None,
-            deny: None,
-            barriers: Vec::new(),
-            id: EntityId { idx, generation: 1 },
-            kind,
-            team: Team::Radiant,
-            pos: Vec2::from_ints(500, 500),
-            facing: Angle::default(),
-            hp,
-            max_hp: 600,
-            mana: 300,
-            max_mana: 300,
-            move_speed: Fixed::from_int(300),
-            attack_damage: 50,
-            attack_damage_min: 50,
-            attack_damage_max: 50,
-            hp_regen: Fixed::ZERO,
-            mana_regen: Fixed::ZERO,
-            attack_range: Fixed::from_int(150),
-            attack_time: 1700,
-            attack_point: 300,
-            attack_speed: 100,
-            attack_speed_fraction: 0,
-            armor: Fixed::ZERO,
-            magic_resist: Fixed::ZERO,
-            status_resist: Fixed::ZERO,
-            evasion: Fixed::ZERO,
-            collision: Fixed::from_int(24),
-            bound: Fixed::from_int(24),
-            vision_radius: Some(Fixed::from_int(1800)),
-            true_sight_radius: Some(Fixed::ZERO),
-            statuses: StatusFlags::default(),
-            attributes: Attributes::ZERO,
-            primary: None,
-            hero: (kind == UnitKind::Hero).then_some(HeroId::PUDGE),
-            owner: Some(SlotId(0)),
-            level: 1,
-            abilities: Vec::new(),
-            items: Vec::new(),
-            effects: Vec::new(),
-            town_portal: None,
-            neutral_creep: None,
-            cast: None,
-            queue: Vec::new(),
-            seen_by: None,
-            hit_health: None,
-            vision_grant: None,
-            cast_rates: None,
-            gathering: None,
-            lit_for: None,
-            forced: None,
-            channel: None,
-            creep_tier: None,
-            action_phase: None,
-            ability_layout_epoch: 0,
-            active_item: None,
-            controllable_by: None,
-            is_illusion: false,
-            model_team_override: None,
-            neutral: None,
-            control_host: None,
-            template: None,
-            summoned_by: None,
-        }
-    }
-
-    pub(crate) fn view_at(tick: u32, units: Vec<UnitView>) -> WorldView {
-        let hero_id = EntityId {
-            idx: 1,
-            generation: 1,
-        };
-        WorldView {
-            tick,
-            viewer: Some(Team::Radiant),
-            units,
-            players: vec![PlayerView {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::PUDGE,
-                unit: Some(hero_id),
-                level: 1,
-                xp: 0,
-                gold: Some(600),
-                stash: Some(vec![None; 6]),
-                kit: None,
-                kills: 0,
-                deaths: 0,
-                assists: 0,
-                respawn_left: 0,
-                creep_score: None,
-                seen_at: Some(tick),
-                backpack: None,
-                bought_back_at: None,
-                buyback: None,
-                upgrades: None,
-                scepter_active: None,
-                current_net_worth: None,
-                courier_bag: None,
-                courier_respawn_left: None,
-                reliable_gold: None,
-                abandoned: false,
-                death_cost: None,
-                death_time: None,
-            }],
-            ..Default::default()
-        }
+        let bot = BotSession::new(client);
+        let track = bot.entity(hero_id).expect("tracked hero");
+        assert!(track.visible, "bought-back hero must stay visible");
+        assert!(track.last_death.is_none());
     }
 
     fn spectator() -> BotSession {
@@ -807,7 +723,7 @@ pub(crate) mod tests {
         let statics = MatchStatic::new(&test_match_info()).expect("statics");
         let mut session =
             BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
-        session.bind_connection(PlayerId(7));
+        assert!(session.bind_connection(PlayerId(7)));
         let mut hero = unit_row(1, UnitKind::Hero, 600);
         hero.pos = session.map().fountains[0];
         let mut view = view_at(1, vec![hero]);

@@ -43,7 +43,7 @@ OPTIONAL_NORMAL = {
     "testkit": {"client", "replay", "server", "wire"},
 }
 DEV = {
-    "bot": {"replay", "world"},
+    "bot": {"client", "replay", "world"},
     "dem_convert": {"client", "replay"},
     "gym": {"client", "lua"},
     "lua": {"client", "server", "testkit", "world"},

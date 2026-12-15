@@ -849,7 +849,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let statics = MatchStatic::new(&test_match_info()).expect("statics");
     let mut session =
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
-    session.bind_connection(PlayerId(7));
+    assert!(session.bind_connection(PlayerId(7)));
 
     let fountain = session.map().fountains[0];
     let make_view = |tick: u32, ready_after: u32, settled: Option<OrderSettlement>| {
@@ -998,7 +998,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         })
         .expect("issue glyph 3");
     assert_eq!(session.pending_orders().len(), 1);
-    session.bind_connection(PlayerId(8));
+    assert!(session.bind_connection(PlayerId(8)));
     assert!(
         session.pending_orders().is_empty(),
         "reconnect must clear stale pending_orders"

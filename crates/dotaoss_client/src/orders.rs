@@ -1,7 +1,7 @@
 //! The orders a client gives: what it asked for, what went out on the wire,
 //! and what stands after the server's answers.
 
-use dotaoss_proto::{EntityId, ItemSlot, Order, Target, UnitView};
+use dotaoss_proto::{EntityId, ItemSlot, Order, UnitView};
 
 use crate::session::{ClientSession, SessionError};
 
@@ -292,15 +292,13 @@ impl OrderLedger {
         self.last_seq
     }
 
-    /// The ledger as the session's view now holds it: the orders of a dead
-    /// or lost body dropped, those at a unit no longer in sight turned to
-    /// the place it was last seen.
-    pub fn reconciled(&self, session: &ClientSession) -> OrderLedger {
+    /// Returns a cloned ledger with each standing directive mapped or dropped through `f`.
+    pub fn map_standing(&self, mut f: impl FnMut(IssuedOrder) -> Option<IssuedOrder>) -> OrderLedger {
         let mut bodies = self.bodies.clone();
         for (_, body) in &mut bodies {
-            body.current = reconcile_standing(body.current, session);
+            body.current = map_standing_entry(body.current, &mut f);
             if let Some(rollback) = &mut body.rollback {
-                rollback.previous = reconcile_standing(rollback.previous, session);
+                rollback.previous = map_standing_entry(rollback.previous, &mut f);
             }
         }
         bodies.retain(|(key, body)| {
@@ -361,63 +359,15 @@ impl BodyOrders {
     }
 }
 
-fn reconcile_standing(
+fn map_standing_entry(
     standing: Option<SentBodyOrder>,
-    session: &ClientSession,
+    f: &mut impl FnMut(IssuedOrder) -> Option<IssuedOrder>,
 ) -> Option<SentBodyOrder> {
     let mut standing = standing?;
     assert!(is_standing(standing.issued.order));
-    standing.issued = reconcile_directive(session, standing.issued)?;
+    standing.issued = f(standing.issued)?;
     assert!(is_standing(standing.issued.order));
     Some(standing)
-}
-
-/// A standing order as the session's view now holds it: dropped when its
-/// body is dead, and when it follows or attacks a unit no longer in sight
-/// turned to the place the unit was last seen there, or dropped if that is
-/// not known to be its latest place.
-pub fn reconcile_directive(
-    session: &ClientSession,
-    mut issued: IssuedOrder,
-) -> Option<IssuedOrder> {
-    if !body_alive(session, issued.unit) {
-        return None;
-    }
-    let (Order::Attack { target: aim } | Order::Move { target: aim }) = &mut issued.order else {
-        return Some(issued);
-    };
-    let Target::Unit(target) = *aim else {
-        return Some(issued);
-    };
-    // A truncated view cannot prove a visibility loss: the session owns the
-    // complete validated snapshot, sorted by full-generation handle.
-    let current = session.current()?;
-    if current.unit(target).is_some_and(unit_alive)
-        || current
-            .loot
-            .binary_search_by_key(&target, |loot| loot.id)
-            .is_ok()
-        || current
-            .runes
-            .binary_search_by_key(&target, |rune| rune.id)
-            .is_ok()
-    {
-        return Some(issued);
-    }
-    if current.unit(target).is_some() {
-        return None;
-    }
-    let previous = session.previous()?;
-    // Gaps and same-tick deaths can hide a newer server last-seen position.
-    if previous.viewer != current.viewer
-        || previous.tick.checked_add(1) != Some(current.tick)
-        || session.died_since(target, previous.tick)
-    {
-        return None;
-    }
-    let observed = previous.unit(target)?;
-    *aim = Target::Pos(observed.pos);
-    Some(issued)
 }
 
 /// Whether the own body an order's selector names stands.
@@ -484,7 +434,7 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::Vec2;
+    use dotaoss_proto::{Target, Vec2};
 
     #[test]
     fn multi_unit_orders_never_clobber_courier_or_each_other() {
