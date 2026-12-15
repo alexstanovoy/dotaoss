@@ -320,7 +320,7 @@ mod tests {
     ];
 
     #[test]
-    fn order_legality_control_matrix_pins_every_action_for_every_control() {
+    fn admission_control_matrix_pins_every_action_for_every_control() {
         for (row, control, expected, teleport) in ROWS {
             assert_eq!(expected.len(), ACTS.len());
             for (act, cell) in ACTS.into_iter().zip(expected.bytes()) {

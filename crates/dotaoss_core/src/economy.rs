@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn order_legality_recipe_buffer_covers_all_rows_and_consumes_each_held_part_once() {
+    fn bounded_recipe_buffer_covers_all_rows_and_consumes_each_held_part_once() {
         use dotaoss_proto::ItemId;
         for def in &crate::ITEMS {
             if def.retired {

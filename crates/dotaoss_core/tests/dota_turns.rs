@@ -4,7 +4,7 @@
 //! told to walk or attack at a set bearing from a standstill, `(rate, total degrees, steps)`.
 //! Four logged turns where a frame was dropped or doubled by the probe are left out.
 
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "Dota's measurements are degrees read as floats; the turn under test is integer brads"
 )]

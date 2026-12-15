@@ -660,16 +660,16 @@ fn embedded_binary_maps_decode_completely_and_cover_every_cell() {
 
 #[test]
 fn malformed_map_blobs_are_rejected_without_panicking() {
-    use crate::game::{MapBlobError, decode_map_blob};
+    use crate::game::{MapError, decode_map_blob};
 
-    assert_eq!(decode_map_blob(&[], 0), Err(MapBlobError::UnexpectedEof));
+    assert_eq!(decode_map_blob(&[], 0), Err(MapError::UnexpectedEof));
     assert_eq!(
         decode_map_blob(b"NOPE\x01\x00", 0),
-        Err(MapBlobError::BadMagic)
+        Err(MapError::BadMagic)
     );
     assert_eq!(
         decode_map_blob(b"DMAP\x02\x00", 0),
-        Err(MapBlobError::UnsupportedVersion(2))
+        Err(MapError::UnsupportedVersion(2))
     );
 
     // Oversized count is rejected before any allocation.
@@ -677,7 +677,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     huge_count.extend_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(
         decode_map_blob(&huge_count, 0),
-        Err(MapBlobError::CountTooLarge)
+        Err(MapError::CountTooLarge)
     );
 
     // Truncated valid blob at every byte boundary is rejected cleanly.
@@ -699,7 +699,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     for cut in 0..valid.len() {
         assert_eq!(
             decode_map_blob(&valid[..cut], 0),
-            Err(MapBlobError::UnexpectedEof),
+            Err(MapError::UnexpectedEof),
             "truncated at byte {cut}"
         );
     }
@@ -711,7 +711,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     zero_run.push(0x81);
     assert_eq!(
         decode_map_blob(&zero_run, 0),
-        Err(MapBlobError::ZeroTerrainRun)
+        Err(MapError::ZeroTerrainRun)
     );
 
     // Under-coverage and over-coverage of the 288 * 288 grid are rejected.
@@ -721,7 +721,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     under.push(0x81);
     assert_eq!(
         decode_map_blob(&under, 0),
-        Err(MapBlobError::InvalidTerrainCoverage)
+        Err(MapError::InvalidTerrainCoverage)
     );
 
     let mut over = Vec::from(&b"DMAP\x01\x00"[..]);
@@ -732,7 +732,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     over.push(0x04);
     assert_eq!(
         decode_map_blob(&over, 0),
-        Err(MapBlobError::InvalidTerrainCoverage)
+        Err(MapError::InvalidTerrainCoverage)
     );
 
     // Cumulative wall-point budget across multiple walls is enforced.
@@ -750,7 +750,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     many_wall_pts.resize(many_wall_pts.len() + 6_385 * 4, 0);
     assert_eq!(
         decode_map_blob(&many_wall_pts, 0),
-        Err(MapBlobError::CountTooLarge)
+        Err(MapError::CountTooLarge)
     );
 
     // Trailing bytes are rejected.
@@ -758,7 +758,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     trailing.push(0);
     assert_eq!(
         decode_map_blob(&trailing, 0),
-        Err(MapBlobError::TrailingBytes)
+        Err(MapError::TrailingBytes)
     );
 }
 

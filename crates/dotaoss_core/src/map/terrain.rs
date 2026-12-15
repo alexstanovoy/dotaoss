@@ -132,9 +132,6 @@ pub enum MapError {
     TrailingBytes,
 }
 
-/// Alias for [`MapError`].
-pub type MapBlobError = MapError;
-
 impl fmt::Display for MapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {

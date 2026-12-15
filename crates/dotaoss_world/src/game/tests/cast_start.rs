@@ -8,7 +8,7 @@
 //! point opens); the held gaps are from a second probe that sets the caster's facing to `held`
 //! degrees short of the point every tick and bisects `held` to the one the cast still begins at
 //! (Dota 7.42a build 6997).
-#![allow(
+#![expect(
     clippy::float_arithmetic,
     reason = "the probe's angles are measured in degrees, to a hundredth"
 )]

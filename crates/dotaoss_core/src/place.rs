@@ -277,12 +277,12 @@ mod tests {
 }
 
 #[cfg(test)]
-mod order_legality_tests {
+mod admission_place_tests {
     use super::*;
     use dotaoss_proto::Fixed;
 
     #[test]
-    fn order_legality_fountain_distance_handles_the_boundary_and_full_wire_range() {
+    fn admission_fountain_distance_handles_the_boundary_and_full_wire_range() {
         let edge = Vec2::from_ints(rules::SCROLL_FOUNTAIN_MIN_DISTANCE, 0);
         assert!(!may_scroll_to_fountain(edge, Vec2::ZERO));
         let outside = Vec2 {
