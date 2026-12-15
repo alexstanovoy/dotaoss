@@ -240,43 +240,34 @@ fn pangolier_swashbuckle_rank_sweep_potency_talents_bkb_and_root() {
         .expect_any_rejected();
 }
 
-/// Swashbuckle dash-through strike (`pv3 RED`):
-/// - Live Dota 7029: enemies Pangolier dashes through during Swashbuckle take an extra strike on
-///   contact (`5` total strikes = `5 * 100 / 1.21 = ~413` physical dmg on L1 Lina), while enemies
-///   only in the slash line take `4` slashes (`~331`).
-/// - `dotaoss`: Swashbuckle's dash phase deals no contact strike, so both targets take `4` slashes (`~331`).
+/// Swashbuckle dash-through strike (`pv3 RED`): an enemy Pangolier dashes through takes a 100-raw
+/// contact strike during the dash itself, before any slash.
+/// - Live Dota 7029: 150ms into the 0.25s dash (Pangolier ~333u along, past Lina at 250u), the
+///   dashed-through Lina has already taken `100 / 1.21 = 83` physical damage.
+/// - `dotaoss`: the dash deals nothing; only the later slashes can hurt (0 at that read).
+///
+/// The read happens before the slashes start, so it does not depend on the slash direction: the
+/// exported vector order does not reproduce the drawn slash direction on live Dota (testkit gap).
 #[test]
 #[ignore = "pv3 RED: Swashbuckle dash-through does not deal an extra contact strike"]
 fn pangolier_swashbuckle_dash_through_deals_extra_strike() {
-    let (mut s, [pango, foe_dash, foe_slash]) = arena_passive([
+    let (mut s, [pango, foe_dash]) = arena_passive([
         me().level(10).skills(&[(Ab::SWASHBUCKLE, 4)]),
-        // foe_dash sits right along the dash path (0,0) -> (250,0) AND inside the NW slash start radius.
-        lina_at(235).items(["item_heart", "item_heart"]),
-        // foe_slash sits 290u NW of (250,0): NOT dashed through, hit only by the 4 NW slashes.
-        Seat::dire(Hero::LINA)
-            .offset(50, 210)
-            .items(["item_heart", "item_heart"]),
+        lina_at(250).items(["item_heart", "item_heart"]),
     ]);
 
     let mark = s.checkpoint();
     s.hero(pango)
-        .cast_vector(Ab::SWASHBUCKLE, arena_east(250), arena_offset(-250, 500))
+        .cast_vector(Ab::SWASHBUCKLE, arena_east(500), arena_offset(500, 600))
         .until_cast();
-    s.advance(850.ms());
-
-    // Control (PASS in both engines): foe_slash (not dashed through) takes 4 slashes (~331).
-    s.observe_damage_since(mark, foe_slash)
-        .assert_in(Interval::data(
-            "Non-dashed enemy takes 4 R4 Swashbuckle slashes (~331)",
-            320..=342,
-        ));
-
-    // RED: foe_dash (dashed through + slashed) takes 5 strikes (~413) in Dota 7029 vs 331 in dotaoss!
-    s.observe_damage_since(mark, foe_dash)
-        .assert_in(Interval::data(
-            "Dashed-through enemy takes 5 R4 Swashbuckle strikes (~413)",
-            400..=426,
-        ));
+    // Control (both engines): Pangolier has not left the cast spot yet.
+    s.observe(pango).pos.assert_eq(ARENA_WEST);
+    s.advance(150.ms());
+    // RED: the dashed-through Lina already took the contact strike mid-dash.
+    s.observe_damage_since(mark, foe_dash).assert_eq(83);
+    s.advance(900.ms());
+    // Control (both engines): the dash ends at the vector start.
+    s.observe(pango).pos.assert_eq(arena_east(500));
 }
 
 // =============================================================================
@@ -495,10 +486,15 @@ fn pangolier_lucky_shot_armor_reduction_l10r_dispel_bkb_and_break() {
 }
 
 /// Lucky Shot dormant application through BKB (`pv3 RED`):
-/// - Live Dota 7029: attacking a BKB target still applies `modifier_pangolier_luckyshot_disarm`
-///   dormantly (`has_effect == true`, armor suppressed at `3.5` while BKB holds).
-/// - `dotaoss`: `try_lucky_shot` early-returns when `is_debuff_immune(on)`, never applying the
-///   dormant modifier (`has_effect == false`).
+/// - Live Dota 7029: a Lucky Shot proc on a BKB (debuff immune) target still applies
+///   `modifier_pangolier_luckyshot_disarm`, dormant while BKB holds (armor stays 3.5), and the
+///   `-8` armor takes effect the moment BKB (9s) ends (`3.5 - 8 = -4.5`).
+/// - `dotaoss`: `try_lucky_shot` early-returns when `is_debuff_immune(on)`, so nothing is applied
+///   and the armor stays 3.5 after BKB.
+///
+/// Pangolier attacks only between 4.4s and 8.5s of the BKB: ~17 attacks at 700 AS make a 17% PRD
+/// proc all but certain (under 0.02% odds of none), and any proc is still inside the 5s R4
+/// duration at the 9.4s read.
 #[test]
 #[ignore = "pv3 RED: Lucky Shot refuses to apply dormantly on Debuff Immune targets"]
 fn pangolier_lucky_shot_applies_dormantly_through_bkb() {
@@ -516,19 +512,19 @@ fn pangolier_lucky_shot_applies_dormantly_through_bkb() {
             "item_black_king_bar",
         ]),
     );
-
-    // Control (PASS in both engines): BKB suppresses Lucky Shot's armor reduction (Lina stays at 3.5).
     s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(4.4.s());
     s.hero(pango).attack(foe);
-    s.advance(5.0.s()); // ~20 hits at 700 AS -> guaranteed 17% PRD proc well inside 9s BKB!
+    s.advance(4.1.s());
     s.hero(pango).hold();
-    s.observe(foe).armor.assert_in(Interval::data(
-        "BKB suppresses Lucky Shot armor reduction (3.5)",
-        Fixed::from_ratio(34, 10)..=Fixed::from_ratio(36, 10),
-    ));
-
-    // RED: Dormant Lucky Shot modifier IS present on the BKB target in Dota 7029 (`true`), missing in dotaoss (`false`)!
+    // Control (PASS in both engines): BKB still holds and suppresses the armor reduction at 8.5s.
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe(foe).armor.assert_eq(Fixed::from_ratio(7, 2));
+    // RED: the dormant modifier sits on the BKB target and bites once BKB ends.
     s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_true();
+    s.advance(0.9.s());
+    s.observe(foe).debuff_immune.assert_false();
+    s.observe(foe).armor.assert_eq(Fixed::from_ratio(-9, 2));
 }
 
 // =============================================================================
