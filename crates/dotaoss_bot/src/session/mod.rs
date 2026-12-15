@@ -348,16 +348,26 @@ impl BotSession {
     }
 
     fn fold_ingested_tick(&mut self, ingested: &Ingested, viewer_changed: bool) {
-        if matches!(ingested, Ingested::Tick { .. })
-            && let Some(current) = self.session.current_arc().cloned()
-        {
-            self.fold_tracking(&current.view, viewer_changed);
-            self.tracks
-                .fold_events(current.tick.index(), &current.events);
-            self.tracks.refresh_activities(
-                map_of(self.session.statics().metadata().map),
-                self.session.statics().metadata().tick_rate,
-            );
+        if let Some(current) = self.session.current_arc().cloned() {
+            match ingested {
+                Ingested::Tick { .. } => {
+                    self.fold_tracking(&current.view, viewer_changed);
+                    self.tracks
+                        .fold_events(current.tick.index(), &current.events);
+                    self.tracks.refresh_activities(
+                        map_of(self.session.statics().metadata().map),
+                        self.session.statics().metadata().tick_rate,
+                    );
+                }
+                Ingested::Paused { .. } if viewer_changed => {
+                    self.fold_tracking(&current.view, true);
+                    self.tracks.refresh_activities(
+                        map_of(self.session.statics().metadata().map),
+                        self.session.statics().metadata().tick_rate,
+                    );
+                }
+                _ => {}
+            }
         }
     }
 
@@ -798,5 +808,46 @@ pub(crate) mod tests {
         extreme.attack_damage_max = i32::MAX;
         let hit = next_hit_raised(&extreme, &creep, Fixed::ZERO, i32::MAX);
         assert!(hit.least <= hit.most);
+    }
+
+    #[test]
+    fn bot_spectator_view_as_during_pause_refolds_tracks_cleanly() {
+        let mut session = spectator();
+        let rad = unit_row(1, UnitKind::Hero, 600);
+        let mut dire = unit_row(2, UnitKind::CreepMelee, 600);
+        dire.team = Team::Dire;
+        dire.owner = None;
+        dire.hero = None;
+
+        let mut full_v1 = view_at(1, vec![rad.clone(), dire.clone()]);
+        full_v1.viewer = None;
+        session
+            .ingest(
+                ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+                    Tick::new(1),
+                    full_v1,
+                    Vec::new(),
+                )),
+                &mut (),
+            )
+            .expect("tick 1 whole map");
+        assert!(session.entity(dire.id).is_some(), "Dire tracked initially");
+
+        let pause = dotaoss_proto::PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::new(30),
+        };
+        let mut rad_paused = view_at(1, vec![rad.clone()]);
+        rad_paused.viewer = Some(Team::Radiant);
+        rad_paused.pause = Some(pause);
+        session
+            .ingest(ServerMsg::Tick(side_record(rad_paused)), &mut ())
+            .expect("ViewAs during pause must succeed for BotSession spectator");
+        assert!(
+            session.entity(dire.id).is_none(),
+            "Dire track from whole-map view must be cleared after ViewAs to Radiant during pause"
+        );
+        assert!(session.entity(rad.id).is_some(), "Radiant remains tracked");
     }
 }

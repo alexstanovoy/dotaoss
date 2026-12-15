@@ -412,6 +412,11 @@ impl ClientSession {
             return Err(SessionError::Stream("invalid Workshop castability rows"));
         }
         // Replay order: WorkshopCastability(T) arrives immediately after Tick(T) / Spectate(T).
+        // Whole-map spectators and full-map replay playback never consume per-side Workshop
+        // castability; ignore it before comparing ticks (including older replay keyframes).
+        if self.owner.is_none() && self.current().is_some_and(|view| view.viewer.is_none()) {
+            return Ok(());
+        }
         if let Some(view) = self.current()
             && view.tick == observation.tick
         {
@@ -807,7 +812,6 @@ impl ClientSession {
     fn is_same_tick_pause_update(&self, record: &SideRecord) -> bool {
         self.current.as_ref().is_some_and(|prev| {
             prev.tick == record.tick
-                && prev.view.viewer == record.view.viewer
                 && record.view.skipped_ticks.is_empty()
                 && record.events.is_empty()
                 && self.stream.pending_workshop.is_none()
@@ -820,10 +824,19 @@ impl ClientSession {
         record: Arc<SideRecord>,
         extra_check: impl FnOnce(&WorldView, bool) -> Result<(), SessionError>,
     ) -> Result<Ingested, IngestError<E>> {
-        if let Some(prev) = self.current() {
+        let viewer_changed = self
+            .current
+            .as_ref()
+            .is_some_and(|prev| prev.view.viewer != record.view.viewer);
+        if !viewer_changed && let Some(prev) = self.current() {
             validate::position_deltas(prev.units.iter().map(|u| (u.id, u.pos)), &record.view)?;
         }
-        extra_check(&record.view, false)?;
+        extra_check(&record.view, viewer_changed)?;
+        if viewer_changed {
+            self.reset_viewer_caches();
+            self.stream.workshop_castability.clear();
+            self.previous = None;
+        }
         self.stream.without_snapshot = 0;
         let tick = record.tick;
         let pause = record.view.pause;
@@ -1939,6 +1952,176 @@ pub(crate) mod tests {
         assert!(
             matches!(err, IngestError::Session(SessionError::Stream(_))),
             "post-MatchOver tick must be rejected, got {err:?}"
+        );
+    }
+
+    #[cfg(any(feature = "transport", feature = "web"))]
+    #[test]
+    fn inbox_pause_during_hidden_tab_feeds_cleanly_into_session() {
+        let mut inbox = crate::Inbox::default();
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        for tick in 1..=70u32 {
+            let mut rec = side_record(view_at(tick, vec![hero.clone()]));
+            rec.events.push(EventKind::ItemUsed {
+                caster: Some(hero.id),
+                item: dotaoss_proto::ItemId::PHASE_BOOTS,
+                at: None,
+                target: None,
+            });
+            inbox.push(ServerMsg::Tick(rec)).expect("tick");
+        }
+        let mut pause_view = view_at(70, vec![hero.clone()]);
+        pause_view.pause = Some(PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::new(30),
+        });
+        inbox
+            .push(ServerMsg::Tick(side_record(pause_view)))
+            .expect("pause update");
+        let mut resume_rec = side_record(view_at(71, vec![hero.clone()]));
+        resume_rec.events.push(EventKind::ItemUsed {
+            caster: Some(hero.id),
+            item: dotaoss_proto::ItemId::PHASE_BOOTS,
+            at: None,
+            target: None,
+        });
+        inbox.push(ServerMsg::Tick(resume_rec)).expect("tick 71");
+
+        let mut session =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        for msg in inbox.take_all() {
+            session
+                .ingest(msg, &mut ())
+                .expect("session must survive pause while tab hidden");
+        }
+        assert_eq!(session.tick(), Some(Tick::new(71)));
+    }
+
+    #[test]
+    fn open_spectator_view_as_during_pause_keeps_stream_alive_and_seated_refuses_wrong_side() {
+        let mut spec = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let rad = unit_row(1, UnitKind::Hero, 600);
+        let mut dire = unit_row(2, UnitKind::CreepMelee, 600);
+        dire.team = Team::Dire;
+        dire.owner = None;
+        dire.hero = None;
+
+        let mut full_v1 = view_at(1, vec![rad.clone(), dire.clone()]);
+        full_v1.viewer = None;
+        spec.ingest(
+            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+                Tick::new(1),
+                full_v1.clone(),
+                Vec::new(),
+            )),
+            &mut (),
+        )
+        .expect("tick 1 whole map");
+
+        let pause = PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown: Ticks::ZERO,
+            unpause_lock: Ticks::new(30),
+        };
+        let mut full_paused = full_v1.clone();
+        full_paused.pause = Some(pause);
+        spec.ingest(
+            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+                Tick::new(1),
+                full_paused,
+                Vec::new(),
+            )),
+            &mut (),
+        )
+        .expect("pause tick 1 whole map");
+
+        // Open spectator switches ViewAs to Radiant during the pause: receives same-tick pause
+        // frame with Radiant's viewer (Dire fogged).
+        let mut rad_paused = view_at(1, vec![rad.clone()]);
+        rad_paused.viewer = Some(Team::Radiant);
+        rad_paused.pause = Some(pause);
+        assert_eq!(
+            spec.ingest(ServerMsg::Tick(side_record(rad_paused)), &mut ())
+                .expect("ViewAs during pause must succeed for open spectator"),
+            Ingested::Paused {
+                tick: Tick::new(1),
+                pause: Some(pause),
+            }
+        );
+        assert_eq!(spec.current().expect("view").viewer, Some(Team::Radiant));
+
+        // Unpause and advance to tick 2 under Radiant's eyes.
+        let mut rad_unpaused = view_at(1, vec![rad.clone()]);
+        rad_unpaused.viewer = Some(Team::Radiant);
+        rad_unpaused.pause = None;
+        spec.ingest(ServerMsg::Tick(side_record(rad_unpaused)), &mut ())
+            .expect("unpause tick 1");
+        let mut rad_v2 = view_at(2, vec![rad.clone()]);
+        rad_v2.viewer = Some(Team::Radiant);
+        spec.ingest(ServerMsg::Tick(side_record(rad_v2)), &mut ())
+            .expect("tick 2 after ViewAs during pause");
+        assert_eq!(spec.tick(), Some(Tick::new(2)));
+
+        // Negative control: a seated Radiant client receiving a Dire pause frame is still refused.
+        let mut seated =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        seated
+            .ingest_tick(side_record(view_at(1, vec![rad.clone()])), &mut ())
+            .expect("seated tick 1");
+        let mut wrong_side_pause = view_at(1, vec![dire]);
+        wrong_side_pause.viewer = Some(Team::Dire);
+        wrong_side_pause.pause = Some(pause);
+        let mut wrong_rec = side_record(wrong_side_pause);
+        wrong_rec.team = Team::Dire;
+        let err = seated
+            .ingest(ServerMsg::Tick(wrong_rec), &mut ())
+            .unwrap_err();
+        assert!(
+            matches!(err, IngestError::Session(SessionError::WrongViewer { .. })),
+            "seated client must refuse wrong-side pause frame, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn whole_map_spectator_ignores_stale_castability_while_seated_client_refuses_it() {
+        let mut spec = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let mut full = view_at(900, vec![hero.clone()]);
+        full.viewer = None;
+        spec.ingest(
+            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+                Tick::new(900),
+                full,
+                Vec::new(),
+            )),
+            &mut (),
+        )
+        .expect("whole-map tick 900");
+
+        let stale = ServerMsg::WorkshopCastability(dotaoss_proto::WorkshopCastabilityView {
+            tick: Tick::new(10),
+            team: Team::Radiant,
+            units: Vec::new(),
+        });
+        spec.ingest(stale.clone(), &mut ())
+            .expect("whole-map spectator must ignore stale replay castability");
+
+        // Negative control: a seated client still refuses stale castability.
+        let mut seated =
+            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
+                .expect("seat");
+        seated
+            .ingest_tick(side_record(view_at(900, vec![hero])), &mut ())
+            .expect("seated tick 900");
+        assert!(
+            matches!(
+                seated.ingest(stale, &mut ()),
+                Err(IngestError::Session(SessionError::Stream(_)))
+            ),
+            "seated client must still refuse stale castability"
         );
     }
 }

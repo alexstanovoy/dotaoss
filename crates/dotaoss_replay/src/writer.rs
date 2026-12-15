@@ -1389,4 +1389,78 @@ mod tests {
             .collect();
         assert_eq!(ticks, vec![0, 30, 900, 930, 1800]);
     }
+
+    #[cfg(feature = "reader")]
+    #[test]
+    fn keyframe_omits_stale_castability_and_keeps_same_tick_castability() {
+        use dotaoss_proto::Team;
+        use std::io::Cursor;
+
+        let mut writer = ReplayWriter::buffered(None, false).expect("buffered with keyframes");
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        let spectate = |t: u32| {
+            let tick = Tick::new(t);
+            ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
+                tick,
+                view: WorldView {
+                    tick,
+                    ..WorldView::default()
+                },
+                events: Vec::new(),
+            }))
+        };
+        let castability = |t: u32, team: Team| {
+            ReplayRecord::Msg(ServerMsg::WorkshopCastability(
+                dotaoss_proto::WorkshopCastabilityView {
+                    tick: Tick::new(t),
+                    team,
+                    units: vec![(
+                        dotaoss_proto::EntityId::new(1, 0),
+                        dotaoss_proto::WorkshopCastability {
+                            abilities: 1,
+                            items: 0,
+                        },
+                    )],
+                },
+            ))
+        };
+
+        // Tick 0: Radiant saw an enemy and emitted castability; later loses sight before tick 900.
+        writer.record(&spectate(0));
+        writer.record(&castability(0, Team::Radiant));
+        // Tick 900 (keyframe tick): only Dire has same-tick castability.
+        writer.record(&spectate(900));
+        writer.record(&castability(900, Team::Dire));
+        // Tick 930 triggers writing the keyframe for tick 900.
+        writer.record(&spectate(930));
+
+        let (_stats, buffers) = writer.finish_buffered();
+        let bytes = buffers.expect("buffers").replay;
+        let keyframes =
+            crate::reader::scan_keyframes(&mut Cursor::new(&bytes)).expect("scan keyframes");
+        let &(_, offset) = keyframes
+            .iter()
+            .find(|&&(t, _)| t == 900)
+            .expect("keyframe at tick 900");
+        let mut player = crate::reader::ReplayPlayer::from_keyframe(Cursor::new(bytes), offset)
+            .expect("from_keyframe");
+        let records = player.read_through(900);
+        assert!(player.error().is_none(), "error: {:?}", player.error());
+        let seen: Vec<_> = records
+            .into_iter()
+            .filter_map(|rec| match rec {
+                ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => {
+                    Some((view.tick, view.team))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            vec![(Tick::new(900), Team::Dire)],
+            "keyframe at tick 900 must carry only tick-900 castability, not stale tick-0 castability"
+        );
+    }
 }

@@ -47,6 +47,10 @@ struct Entry {
     message: ServerMsg,
     own: usize,
     carried: usize,
+    /// True when this entry repeated a tick already received (for example, a pause update after
+    /// the tick's live frame); folding an advancing tick over it must not emit a duplicate
+    /// `SkippedTick`.
+    repeat: bool,
 }
 
 impl Entry {
@@ -87,6 +91,9 @@ pub struct Inbox {
     /// The first tick is the state the app starts from and is never folded away, as the server
     /// keeps the first tick it queues.
     first_tick: Option<Tick>,
+    /// Highest tick ever accepted, kept across `take_all` so a pause update for an already
+    /// delivered tick is still recognised as a repeat.
+    last_tick: Option<Tick>,
     /// Messages ever held, so that a caller can tell whether one came in.
     received: u64,
 }
@@ -104,11 +111,17 @@ impl Inbox {
             message,
             own,
             carried: 0,
+            repeat: false,
         };
+        let mut next_last_tick = self.last_tick;
         if let Some((view, events)) = tick_view_mut(&mut entry.message) {
             self.first_tick.get_or_insert(view.tick);
+            entry.repeat = self.last_tick == Some(view.tick);
+            if self.last_tick.is_none_or(|prev| view.tick > prev) {
+                next_last_tick = Some(view.tick);
+            }
             if self.is_filling() {
-                entry.carried = self.fold_previous_into(view, events, own);
+                entry.carried = self.fold_previous_into(view, events, own, &mut entry.repeat);
             }
         }
         let size = entry.size();
@@ -121,6 +134,7 @@ impl Inbox {
         if self.entries.len() >= MAX_INBOX || self.held + size > MAX_INBOX_BYTES {
             return Err(InboxOverflow);
         }
+        self.last_tick = next_last_tick;
         self.held += size;
         self.received += 1;
         self.entries.push_back(entry);
@@ -154,6 +168,7 @@ impl Inbox {
         newer: &mut WorldView,
         newer_events: &[EventKind],
         own: usize,
+        newer_repeat: &mut bool,
     ) -> usize {
         let Some(at) = self.entries.iter().rposition(|entry| {
             tick_view_ref(&entry.message)
@@ -184,14 +199,14 @@ impl Inbox {
             self.held
         );
         self.held = self.held.saturating_sub(released);
+        let older_repeat = older.repeat;
         let Some((older_view, older_events)) = into_tick_view(older.message) else {
             return 0;
         };
         let mut folded = older_view.skipped_ticks;
-        if !same_tick_pause
-            && !(older_events.is_empty()
-                && folded.last().is_some_and(|s| s.tick == older_view.tick))
-        {
+        if same_tick_pause {
+            *newer_repeat = older_repeat;
+        } else if !older_repeat {
             folded.push(SkippedTick {
                 tick: older_view.tick,
                 events: older_events,
@@ -584,6 +599,136 @@ mod tests {
         assert!(
             dire.skipped_ticks.is_empty(),
             "Radiant events must never fold into Dire's skipped_ticks across a viewer switch"
+        );
+    }
+
+    #[test]
+    fn pause_on_tick_with_events_never_emits_duplicate_skipped_tick() {
+        let mut inbox = Inbox::default();
+        for tick in 1..=70u32 {
+            let mut rec = dotaoss_proto::SideRecord::empty(Team::Radiant);
+            rec.tick = Tick::new(tick);
+            rec.view.tick = Tick::new(tick);
+            rec.view.viewer = Some(Team::Radiant);
+            rec.events.push(EventKind::ItemUsed {
+                caster: None,
+                item: ItemId::PHASE_BOOTS,
+                at: None,
+                target: None,
+            });
+            inbox.push(ServerMsg::Tick(rec)).expect("tick");
+        }
+        let pause = dotaoss_proto::PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown: dotaoss_proto::Ticks::ZERO,
+            unpause_lock: dotaoss_proto::Ticks::new(30),
+        };
+        let mut paused = dotaoss_proto::SideRecord::empty(Team::Radiant);
+        paused.tick = Tick::new(70);
+        paused.view.tick = Tick::new(70);
+        paused.view.viewer = Some(Team::Radiant);
+        paused.view.pause = Some(pause);
+        inbox.push(ServerMsg::Tick(paused)).expect("pause frame");
+
+        let mut next = dotaoss_proto::SideRecord::empty(Team::Radiant);
+        next.tick = Tick::new(71);
+        next.view.tick = Tick::new(71);
+        next.view.viewer = Some(Team::Radiant);
+        next.events.push(EventKind::ItemUsed {
+            caster: None,
+            item: ItemId::PHASE_BOOTS,
+            at: None,
+            target: None,
+        });
+        inbox.push(ServerMsg::Tick(next)).expect("tick 71");
+
+        let taken = inbox.take_all();
+        let views = snapshots(&taken);
+        let mut prev_tick = None;
+        for view in &views {
+            for skipped in &view.skipped_ticks {
+                if let Some(prev) = prev_tick {
+                    assert!(
+                        skipped.tick > prev,
+                        "skipped tick {:?} must follow previous delivered tick {:?}",
+                        skipped.tick,
+                        prev
+                    );
+                }
+                assert!(
+                    skipped.tick < view.tick,
+                    "skipped tick {:?} must precede view tick {:?}",
+                    skipped.tick,
+                    view.tick
+                );
+            }
+            prev_tick = Some(view.tick);
+        }
+        assert_eq!(views.last().expect("last").tick, Tick::new(71));
+    }
+
+    #[test]
+    fn pause_replacing_eventless_tick_and_post_drain_pause_keep_skipped_ticks_exact() {
+        // Case A: tick 70 has no events, is replaced by two pause updates, then tick 71 folds it.
+        let mut inbox = Inbox::default();
+        for tick in 1..=69u32 {
+            inbox.push(tick_msg(tick, 1)).expect("tick");
+        }
+        inbox.push(tick_msg(70, 0)).expect("eventless tick 70");
+        for lock in [30, 15] {
+            let paused = dotaoss_proto::FullRecord::new(
+                Tick::new(70),
+                WorldView {
+                    tick: Tick::new(70),
+                    pause: Some(dotaoss_proto::PauseView {
+                        paused_by: Some(SlotId(0)),
+                        resume_countdown: dotaoss_proto::Ticks::ZERO,
+                        unpause_lock: dotaoss_proto::Ticks::new(lock),
+                    }),
+                    ..WorldView::default()
+                },
+                Vec::new(),
+            );
+            inbox.push(ServerMsg::Spectate(paused)).expect("pause");
+        }
+        inbox.push(tick_msg(71, 1)).expect("tick 71");
+        let taken = inbox.take_all();
+        let views = snapshots(&taken);
+        let last = views.last().expect("tick 71");
+        assert_eq!(last.tick, Tick::new(71));
+        assert_eq!(
+            last.skipped_ticks.last().map(|s| s.tick),
+            Some(Tick::new(70)),
+            "replaced sole entry for tick 70 must stay in skipped_ticks when tick 71 folds it"
+        );
+
+        // Case B: after take_all() delivered tick 71, non-tick traffic fills the inbox, a pause
+        // update for tick 71 arrives, then tick 72 folds it without emitting SkippedTick(71).
+        for _ in 0..FOLD_FROM {
+            inbox.push(ServerMsg::Ping).expect("ping");
+        }
+        let paused = dotaoss_proto::FullRecord::new(
+            Tick::new(71),
+            WorldView {
+                tick: Tick::new(71),
+                pause: Some(dotaoss_proto::PauseView {
+                    paused_by: Some(SlotId(0)),
+                    resume_countdown: dotaoss_proto::Ticks::ZERO,
+                    unpause_lock: dotaoss_proto::Ticks::new(30),
+                }),
+                ..WorldView::default()
+            },
+            Vec::new(),
+        );
+        inbox.push(ServerMsg::Spectate(paused)).expect("pause 71");
+        inbox.push(tick_msg(72, 1)).expect("tick 72");
+        let taken2 = inbox.take_all();
+        let views2 = snapshots(&taken2);
+        let last2 = views2.last().expect("tick 72");
+        assert_eq!(last2.tick, Tick::new(72));
+        assert!(
+            last2.skipped_ticks.is_empty(),
+            "pause repeat of already-delivered tick 71 must not become a SkippedTick on tick 72"
         );
     }
 }

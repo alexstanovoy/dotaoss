@@ -212,9 +212,10 @@ fn virtual_gigabyte_replays_have_constant_startup_and_per_poll_cost() {
 }
 
 fn maximum_payload_record() -> ReplayRecord {
-    // Pad a valid ServerMsg::Spectate batch up to exact MAX_PAYLOAD_LEN bytes using legal events.
+    // Pad a valid ServerMsg::Spectate batch up to exact MAX_PAYLOAD_LEN bytes using legal events
+    // (9 bytes per event keeps the count well under MAX_EVENTS_PER_BATCH).
     let small = EventKind::LevelUp {
-        unit: EntityId::new(1, 1),
+        unit: EntityId::new(0x0020_0000, 0x0000_4000),
         level: 2,
     };
     let make = |events: Vec<EventKind>| {
@@ -233,19 +234,25 @@ fn maximum_payload_record() -> ReplayRecord {
             events.push(small.clone());
         } else {
             let rem = MAX_PAYLOAD_LEN - len;
-            if rem > 0 {
-                // Adjust last event's varint-encoded idx to land on exact MAX_PAYLOAD_LEN.
-                let mut padded = 0u32;
-                let mut left = rem;
-                for shift in 0..4 {
-                    if left == 0 {
-                        break;
-                    }
-                    padded |= 0x80u32 << (shift * 7);
-                    left -= 1;
+            let varint_of_len = |bytes: usize| -> u32 {
+                match bytes {
+                    1 => 0,
+                    2 => 1 << 7,
+                    3 => 1 << 14,
+                    4 => 1 << 21,
+                    _ => 1 << 28,
                 }
+            };
+            if rem >= 4 {
+                events.push(EventKind::LevelUp {
+                    unit: EntityId::new(varint_of_len(rem - 3), 0),
+                    level: 2,
+                });
+            } else if rem > 0 {
+                let extra_idx = usize::from(rem >= 3);
+                let extra_gen = rem - extra_idx;
                 if let Some(EventKind::LevelUp { unit, .. }) = events.last_mut() {
-                    *unit = EntityId::new(padded, unit.generation());
+                    *unit = EntityId::new(varint_of_len(4 + extra_idx), varint_of_len(3 + extra_gen));
                 }
             }
             break;

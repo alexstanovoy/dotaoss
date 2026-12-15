@@ -25,7 +25,6 @@ enum Latest {
     SeatName(u8),
     SeatIdentity(u8),
     TimeLimit,
-    Castability(u8),
     Camera(u8),
 }
 
@@ -44,6 +43,8 @@ pub(super) struct Join {
     chat: VecDeque<Vec<u8>>,
     /// The latest side facts and their tick: told only with the snapshot of that tick.
     side_facts: Option<(Tick, Vec<u8>)>,
+    /// The latest Workshop castability per side and its tick: told only with the snapshot of that tick.
+    castability: [Option<(Tick, Vec<u8>)>; 2],
     snapshot: Option<Vec<u8>>,
 }
 
@@ -65,7 +66,14 @@ impl Join {
             }
             ReplayRecord::Msg(ServerMsg::TimeLimitNear { .. }) => Latest::TimeLimit,
             ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => {
-                Latest::Castability(view.team as u8)
+                if let Some(side) = match view.team {
+                    dotaoss_proto::Team::Radiant => Some(0),
+                    dotaoss_proto::Team::Dire => Some(1),
+                    _ => None,
+                } {
+                    self.castability[side] = Some((view.tick, frame.to_vec()));
+                }
+                return;
             }
             ReplayRecord::Camera { slot, .. } => Latest::Camera(slot.0),
             ReplayRecord::SideFacts(facts) => {
@@ -113,6 +121,11 @@ impl Join {
         records.extend(self.leaves.iter().cloned());
         records.extend(self.chat.iter().cloned());
         records.extend(self.latest.values().cloned());
+        for entry in self.castability.iter().flatten() {
+            if entry.0 == tick {
+                records.push(entry.1.clone());
+            }
+        }
         Some(records)
     }
 }
