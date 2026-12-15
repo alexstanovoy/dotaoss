@@ -143,25 +143,20 @@ fn dark_pact_talents_kaya_bkb_gleipnir_death_cancel_and_mid_delay_amp_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Pact snapshots spell amp at cast instead of dynamically reading spell amp during pulses (live Dota 7029: ~232 with mid-delay Kaya, dotaoss: 220)"]
+#[ignore = "pv3 RED: Dark Pact snapshots spell amp at cast instead of reading it on each pulse (live Dota 7029: 240 with mid-delay Kaya, dotaoss: 220)"]
 fn dark_pact_mid_delay_kaya_spell_amp_is_dynamic() {
-    // Live Dota 7.42a build 7029: acquiring Kaya (+6% spell amp) during Dark Pact's 1.5s delay
-    // increases the subsequent 10 pulses dynamically from ~219 to ~232 Magical on L1 Sven.
-    // dotaoss snapshots spell amp at cast time and deals only 220.
+    // Live Dota 7.42a build 7029: Kaya picked up 0.3s into Dark Pact's 1.5s delay amplifies all
+    // 10 pulses exactly like Kaya held from the cast (240 on L1 Sven); dotaoss snapshots the cast-time
+    // amp and deals the unamplified 220.
     let (mut s, [slark, sven]) = slark_passive_vs(7, &[(Ab::DARK_PACT, 4)], HeroId::SVEN, 200);
-
-    // In-test control: base R4 Dark Pact without Kaya deals ~219 Magical (passes in both engines)!
+    // Control 1: R4 Dark Pact without Kaya: 10 pulses of 30 raw on L1 Sven = 220 in both engines.
     let m_ctrl = s.checkpoint();
     s.hero(slark).cast(Ab::DARK_PACT).until_cast();
     s.advance(2.7.s());
     s.observe_damage_since(m_ctrl, sven)
         .by_ability(Ab::DARK_PACT)
-        .assert_in(Interval::data(
-            "Control: base R4 Dark Pact without Kaya (~219)",
-            212..=226,
-        ));
-
-    // Cast R4 Dark Pact, acquire Kaya 0.3s into the 1.5s delay -> dynamic spell amp boosts pulses to ~232!
+        .assert_eq(220);
+    // Kaya picked up 0.3s into the 1.5s delay: live Dota 7029 amplifies every pulse (240).
     s.hero(slark).refresh_hero(true, true);
     s.hero(sven).refresh_hero(true, true);
     s.advance(100.ms());
@@ -172,8 +167,15 @@ fn dark_pact_mid_delay_kaya_spell_amp_is_dynamic() {
     s.advance(2.5.s());
     s.observe_damage_since(m_mid, sven)
         .by_ability(Ab::DARK_PACT)
-        .assert_in(Interval::data(
-            "Mid-delay Kaya pickup boosts Dark Pact pulses dynamically (~232)",
-            227..=245,
-        ));
+        .assert_eq(240);
+    // Control 2: with Kaya already held at the cast both engines deal the same 240.
+    s.hero(slark).refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_held = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(2.8.s());
+    s.observe_damage_since(m_held, sven)
+        .by_ability(Ab::DARK_PACT)
+        .assert_eq(240);
 }

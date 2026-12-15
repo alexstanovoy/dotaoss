@@ -211,7 +211,10 @@ fn pounce_scepter_starts_with_1_charge_and_recharges_second() {
     // Live Dota 7.42a build 7029: acquiring Aghanim's Scepter starts Pounce at 1 charge and recharges
     // the 2nd charge over 12s (matching Bloodseeker Rupture Scepter). dotaoss grants 2 charges immediately.
     let (mut s, [slark, _sven]) = slark_passive_vs(12, &[(Ab::POUNCE, 4)], HeroId::SVEN, 1400);
-    // In-test control: Scepter grants 2 max charges and after 12.3s Slark holds 2 charges in both engines!
+    // In-test control (before the failing read): R4 Pounce has no charges without Scepter in both engines.
+    s.observe(slark).ability(Ab::POUNCE).level.assert_eq(4);
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(0);
+    // After 12.3s Slark holds 2 charges in both engines.
     s.hero(slark).scepter();
     s.advance(100.ms());
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
