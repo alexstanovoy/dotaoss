@@ -122,13 +122,13 @@ fn multishot_movespeed_talents_and_bypass_block() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Multishot skips Frost Arrows bonus damage on BKB target (live Dota 7029: 385..465, dotaoss: 324)"]
+#[ignore = "pv3 RED: Multishot drops the Frost Arrows bonus on BKB targets (live Dota 7029: BKB Lina 441 = unprotected Lina 441, dotaoss: 324 vs 399)"]
 fn multishot_frost_arrows_bonus_damage_pierces_bkb() {
-    // Probe live Dota 7029 vs dotaoss on R4 Multishot + R4 Frost Arrows against BKB target!
-    // Pass 1 observed BKB Sven taking 453 dmg in live Dota 7029 vs ~342 in dotaoss!
-    // Check both normal target and BKB target (ranged L1 Lina, armor 23/6 = 3.833 -> keep 0.813).
-    // L12 Drow base dmg ~95.5; 3 arrows * 95.5 * 1.40 * 0.813 = 326 without Frost bonus;
-    // + 3 * 30 * 0.813 = +73 -> 399 (or if 140% scales Frost too -> 429)!
+    // Live Dota 7029: each R4 arrow deals 140% of (rolled base damage + 30 Frost Arrows bonus) to BKB
+    // and unprotected L1 Lina alike (both took 441: shared roll per wave), only the slow is blocked.
+    // L12 Drow base damage 93..100.86 -> 3 arrows * 1.4 * (93..100.86 + 30) * 100/123 = 420.0..446.8.
+    // dotaoss skips the Frost Arrows bonus on the BKB target (324) and, on the unprotected one, does
+    // not scale it by arrow_damage_pct either (399), so this also needs that fix to turn green.
     let (mut s, [drow, normal_lina, bkb_lina]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)
             .level(12)
@@ -147,35 +147,31 @@ fn multishot_frost_arrows_bonus_damage_pierces_bkb() {
         .use_item("item_black_king_bar")
         .until_cast();
     s.advance(100.ms());
-
     let m = s.checkpoint();
     s.hero(drow)
         .cast_on(Ab::MULTISHOT, arena_east(400))
         .until_cast();
     s.advance(2.3.s());
-    // Control: normal Lina takes Frost Arrows + Multishot (check exact range) and BKB Lina stays at 290 MS!
+    // Control: Frost Arrows slows the unprotected Lina, while BKB Lina stays at 290 MS (both engines).
+    s.observe(normal_lina)
+        .has_effect(Ef::FROST_ARROWS_SLOW)
+        .assert_true();
     s.observe(bkb_lina).move_speed.assert_eq(fx(290));
-    s.observe_damage_since(m, normal_lina)
-        .assert_in(Interval::data(
-            "Normal Lina R4 Multishot + R4 Frost Arrows",
-            385..=465,
-        ));
-    // Assert BKB Lina ALSO takes Frost Arrows bonus damage (> 385) to verify live Dota 7029 vs dotaoss!
     s.observe_damage_since(m, bkb_lina)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "BKB Lina R4 Multishot + R4 Frost Arrows (live Dota probe)",
-            385..=465,
+            "BKB Lina: 3 arrows * 140% * (93..100.86 base + 30 Frost) * 100/123",
+            420..=447,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Multishot 2nd inner fan arrow stops on already-hit front target instead of passing through (live Dota 7029: ~291 behind, dotaoss: 0)"]
+#[ignore = "pv3 RED: Multishot 2nd inner fan arrow stops on already-hit front target instead of passing through (live Dota 7029: 291 behind, dotaoss: 0)"]
 fn multishot_fan_arrow_bypasses_already_hit_front_target() {
-    // Pass 1 found: with front Sven at east(300) and behind Pudge at east(550),
-    // live Dota 7029 dealt 291 Multishot dmg to Pudge behind Sven (the 2nd inner fan arrow does NOT stop
-    // on Sven because Sven was already hit by the 1st arrow in the same wave's dedup set!),
-    // whereas dotaoss stopped all overlapping arrows on Sven (`behind` took 0).
+    // Live Dota 7029: with front Sven at east(300) and Pudge behind at east(550), every wave's 2nd
+    // inner fan arrow passes the already-hit Sven (wave dedup set) and hits Pudge (291);
+    // dotaoss stops all overlapping arrows on Sven (Pudge takes 0).
+    // L7 Drow base damage 74..81.74 (captured 74..80 + fractional Precision Aura AGI), R4 = 140%.
     let (mut s, [drow, front, behind]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)
             .level(7)
@@ -190,18 +186,20 @@ fn multishot_fan_arrow_bypasses_already_hit_front_target() {
         .cast_on(Ab::MULTISHOT, arena_east(550))
         .until_cast();
     s.advance(2.3.s());
-    // Control: front Sven takes 3 arrows (~267) in both engines.
+    // Control: front Sven (3 armor) takes one arrow per wave in both engines:
+    // 3 * 1.4 * (74..81.74) * 100/118 = 263.4..290.9.
     s.observe_damage_since(m, front)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "Front Sven takes 3 Multishot arrows",
-            240..=340,
+            "Front Sven: 3 arrows * 140% * (74..81.74) * 100/118",
+            263..=291,
         ));
-    // Live Dota 7029: 2nd inner fan arrow bypasses already-hit Sven and hits behind Pudge (~291); dotaoss: 0.
+    // Live Dota 7029: Pudge (13/6 armor) behind also takes one arrow per wave:
+    // 3 * 1.4 * (74..81.74) * 100/113 = 275.0..303.8.
     s.observe_damage_since(m, behind)
         .by_ability(Ab::MULTISHOT)
         .assert_in(Interval::data(
-            "Behind Pudge hit by 2nd inner fan arrow",
-            240..=340,
+            "Behind Pudge: 3 arrows * 140% * (74..81.74) * 100/113",
+            275..=304,
         ));
 }

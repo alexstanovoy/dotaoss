@@ -161,22 +161,64 @@ fn drow_ranger_precision_aura_innate_level_is_1() {
 #[test]
 #[ignore = "pv3 RED: Precision Aura radius (1200) is widened by Gleipnir in dotaoss but NOT in live Dota 7029 (live Dota 7029: 43 dmg, dotaoss: 52 dmg)"]
 fn drow_ranger_precision_aura_not_widened_by_gleipnir() {
-    // Control: ranged ally Sniper at 1235u east of L18 Drow without Gleipnir has base 43 dmg (outside 1200u).
-    // With Gleipnir (+60 AoE): despite KV `affected_by_aoe_increase = 1`, live Dota 7029 does NOT widen
-    // Precision Aura radius (Sniper stays 43 dmg); dotaoss widens via `allies_in_radius` (Sniper jumps to 52 dmg).
+    // Both engines reach ranged ally Sniper at 1215u (1200 + hull) and miss him at 1235u, which pins
+    // the base radius. With Gleipnir (+60 AoE) live Dota 7029 still misses at 1235u despite KV
+    // `affected_by_aoe_increase = 1`; dotaoss widens via `allies_in_radius` (52 dmg).
+    // L17 Drow: the ally share keeps Sniper's damage at 51..52 in both engines (see the control).
     let (mut s, [drow, ally_sniper, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)
-            .level(18)
+            .level(17)
             .at(arena_east(-350)),
-        Seat::rad(HeroId::SNIPER).at(arena_east(885)), // exact 1235u east!
+        Seat::rad(HeroId::SNIPER).at(arena_east(865)), // 1215u east of Drow
         Seat::dire(HeroId::PUDGE).at(arena_east(1400)),
     ])
     .passive()
     .build();
     s.advance(300.ms());
+    // Control: inside the aura at 1215u Sniper gets 50% of Drow's 26..27% share of 68.8 AGI
+    // (8.9..9.3 AGI: live Dota 51, dotaoss 52; the fractional share is pinned by
+    // `precision_aura_ally_share_uses_fractional_drow_agility`), outside at 1235u 43 in both.
+    s.observe(ally_sniper)
+        .attack_damage
+        .assert_in(Interval::data(
+            "Sniper in the L17 aura: 13..19 base + 27 + 8.9..9.3 AGI",
+            51..=52,
+        ));
+    s.hero(ally_sniper).at(arena_east(885));
+    s.advance(700.ms());
     s.observe(ally_sniper).attack_damage.assert_eq(43);
-
     s.hero(drow).item("item_gungir");
     s.advance(1.s());
     s.observe(ally_sniper).attack_damage.assert_eq(43);
+}
+
+#[test]
+#[ignore = "pv3 RED: Precision Aura ally share drops Drow's fractional AGI (live Dota 7029: Sniper +10.024 AGI, armor 37.024/6; dotaoss: +9)"]
+fn precision_aura_ally_share_uses_fractional_drow_agility() {
+    // L18 Drow AGI accumulates to 24 + 17 * 2.8 = 71.6; the ally share is 50% * (10 + 18)% * 71.6
+    // = 10.024 AGI on live Dota 7029 (captured Sniper armor 6.1707 = (27 + 10.024) / 6, damage 50..56).
+    // dotaoss hands Sniper only +9 AGI (52 dmg, armor 36/6).
+    let (mut s, [_drow, ally_sniper, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER).level(18),
+        Seat::rad(HeroId::SNIPER).east(500),
+        Seat::dire(HeroId::PUDGE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(300.ms());
+    // Control: away from Drow, L1 Sniper is 27 AGI -> armor 27/6 and 13..19 + 27 = 43 dmg in both engines.
+    s.hero(ally_sniper).at(arena_east(1300));
+    s.advance(700.ms());
+    s.observe(ally_sniper)
+        .armor
+        .assert_ratio(27, 6, "L1 Sniper armor 0 + 27/6");
+    s.observe(ally_sniper).attack_damage.assert_eq(43);
+    // Inside the aura: armor (27 + 10.024) / 6 = 37024 / 6000.
+    s.hero(ally_sniper).at(arena_east(500));
+    s.advance(700.ms());
+    s.observe(ally_sniper).armor.assert_ratio(
+        37_024,
+        6_000,
+        "Sniper (27 + 50% * 28% * 71.6) AGI / 6",
+    );
 }

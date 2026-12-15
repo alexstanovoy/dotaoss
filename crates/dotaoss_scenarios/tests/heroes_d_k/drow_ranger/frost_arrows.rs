@@ -219,17 +219,13 @@ fn frost_arrows_scepter_hypothermia_stacks_anti_heal_death_burst_and_lapse_no_bu
 
     // Kill victim with a 4th Frost Arrow while 3 Hypothermia stacks are active -> bursts 3..4 * 70 = 210..280 Magical
     // onto Sven at 200u (27% MR -> 153..204) and slows Sven by 40% (325 * 0.6 = 195 MS) for 2.0s!
-    let m_burst = s.checkpoint();
+    // The burst's stack count is pinned by
+    // `frost_arrows_hypothermia_death_burst_counts_the_killing_arrows_stack` (pv3 RED).
     s.hero(victim).set_vitals(Some(10), None);
     s.hero(drow).attack(victim);
     s.wait_death(victim);
     s.hero(drow).hold();
     s.advance(400.ms());
-    s.observe_damage_since(m_burst, bystander)
-        .assert_in(Interval::data(
-            "Hypothermia death burst (3-4 stacks * 70 * 0.73 = 153..204)",
-            145..=220,
-        ));
     s.observe(bystander)
         .has_effect(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW)
         .assert_true();
@@ -271,4 +267,53 @@ fn frost_arrows_scepter_hypothermia_stacks_anti_heal_death_burst_and_lapse_no_bu
         .has_effect(Ef::FROST_ARROWS_HYPOTHERMIA)
         .assert_false();
     s2.observe_damage_since(m_lapse, bystander2).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Hypothermia death burst ignores the killing arrow's stack (live Dota 7029: 4 stacks = 205 on Sven, dotaoss: 3 stacks = 154)"]
+fn frost_arrows_hypothermia_death_burst_counts_the_killing_arrows_stack() {
+    // Live Dota 7029: the Frost Arrow that kills a 3-stack victim adds its 4th stack before the
+    // death burst -> 4 * 70 Magical on Sven (L1 MR 26.6%) = 205.5 -> 205.
+    // dotaoss bursts with the 3 stacks present before the kill -> 3 * 70 * 0.734 = 154.
+    let (mut s, [drow, victim, bystander]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(18)
+            .learn(Ab::FROST_ARROWS, 4)
+            .scepter()
+            .item("item_moon_shard")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(600) // 200u east of Pudge (< 650u burst radius)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(drow).toggle_auto(Ab::FROST_ARROWS);
+    s.advance(100.ms());
+    for _ in 0..3 {
+        s.hero(drow).attack(victim).until_hit_on(victim);
+        s.hero(drow).hold();
+    }
+    s.advance(100.ms());
+    // Control: 3 Hypothermia stacks sit on Pudge and nothing has burst onto Sven yet (both engines).
+    s.observe(victim)
+        .has_effect(Ef::FROST_ARROWS_HYPOTHERMIA)
+        .assert_true();
+    let m_burst = s.checkpoint();
+    s.advance(100.ms());
+    s.observe_damage_since(m_burst, bystander).assert_eq(0);
+
+    s.hero(victim).set_vitals(Some(10), None);
+    s.hero(drow).attack(victim);
+    s.wait_death(victim);
+    s.hero(drow).hold();
+    s.advance(400.ms());
+    s.observe_damage_since(m_burst, bystander).assert_eq(205);
 }
