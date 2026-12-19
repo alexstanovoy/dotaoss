@@ -30,10 +30,11 @@ also use the client library.
 - `dotaoss_core`: hero, ability, item and unit tables, maps, and pure integer functions over them (mitigation,
   regeneration, prices, camps, waves). Hidden quantities enter only as parameters. No world, no randomness, no clock,
   no I/O.
-- `dotaoss_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `dotaoss_server`'s
+- `dotaoss_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `dotaoss_world`'s
   world fingerprint and coverage tests (`publish = false`).
-- `dotaoss_server`: the `World` and its systems, the random streams, the lobby, the network loop, replay recording, and
-  `LocalMatch`. The binary is `dotaoss_server`.
+- `dotaoss_world`: the `World` and its systems, the random streams, draft/pause/lobby state, and `LocalMatch`.
+- `dotaoss_server`: the network server loop, transport listeners, replay recording, spectators, and CLI binary
+  `dotaoss_server` (re-exporting `dotaoss_world::local` and lobby/config types).
 - `dotaoss_client`: the core match reducer (`ClientSession`, `Seat`, order admission, shop, frame interpolation) and
   optional TCP/WebSocket connections (`Link`, `Net`, `join`). Default build is pure and I/O-free (`dotaoss_core`,
   `dotaoss_proto` only); `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS, `web` adds
@@ -54,7 +55,7 @@ also use the client library.
   of the server does not compile the interpreter): build and test it with `-p dotaoss_lua`; its commands are in
   [its README](crates/dotaoss_lua/README.md).
 - `dotaoss_dem_convert`: deterministic converter from Valve Source 2 `.dem` / `.dem.zst` replays to `DotaOSS` `.drp` replays
-  with `.meta` trailers. Isolates the `dotadem` dependency outside the default members.
+  with embedded `.meta` trailers. Isolates the `dotadem` dependency outside the default members.
 - `dotaoss_testkit`: shared black-box causal test framework (`publish = false`). Drives `dotaoss_server::local::LocalMatch`
   strictly through the public wire/session interface (`dotaoss_proto::Order` and `dotaoss_proto::Cheat`), validates updates
   through real `ClientSession` and `TeamProjector` instances, and synchronizes via causal events and `Duration` rather
@@ -70,7 +71,7 @@ also use the client library.
 ## Running a server
 
 `dotaoss_server --help` is the reference for every option. Select a map with `--map dota|demo` and a rule preset with
-`--rules default|solo_mid|hero_demo|captains_mode`. It serves one lobby and one match, then exits. The defaults
+`--rules default|solo_mid|hero_demo|captains_mode` (or add `--ability-draft` for Ability Draft mode). It serves one lobby and one match, then exits. The defaults
 are the safe ones: loopback only, no cheats, no keyless spectators, every connection bounded. A `--bind` that other
 machines reach needs a certificate (`--tls-cert`, `--tls-key`; the WebSocket port then speaks TLS 1.3 and plain TCP
 stays on loopback) or an explicit `--insecure-plaintext`.
@@ -286,10 +287,10 @@ A gate run executes every selected test, so an ignored test is either classified
 
 What the main suites cover:
 
-- `dotaoss_server/src/game/tests/determinism.rs` pins whole-match fingerprints (world hash and encoded view and event
+- `dotaoss_world/src/game/tests/determinism.rs` pins whole-match fingerprints (world hash and encoded view and event
   streams every 1500 ticks) on every map, and replays them with all-seeing drivers to prove that what a side is shown
   never changes the simulation. A deliberate rule change re-records them with the ignored `print_pins` and
-  `print_blind_pins` tests; `cargo bench -p dotaoss_server --bench dummy -- --test` checks the bench digests.
+  `print_blind_pins` tests; `cargo bench -p dotaoss_world --features bench --bench dummy -- --test` checks the bench digests.
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash
   must not automatically approve changed output. A merge needs new pins only when its actual output changes;
   hashes of two changed matches cannot predict the output of their combined rules.

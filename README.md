@@ -1,15 +1,15 @@
 # DotaOSS
 
-Dota 2 (`7.42a` / build `6997`) rebuilt as a deterministic 30 Hz game server and simulator in Rust for players, bot authors, and match-analysis tools. Identical seeds and orders produce bit-identical matches on any platform (`Fixed` Q16.16 fixed-point math, `u16` brad angles, deterministic `ChaCha8Rng`, zero simulation floats), and the server enforces Fog of War, invisibility, True Sight, trees, and highground so bots and human clients receive the exact same `WorldView`.
+Dota 2 (`7.42a` / build `7029`) rebuilt as a deterministic 30 Hz game server and simulator in Rust for players, bot authors, and match-analysis tools. Identical seeds and orders produce bit-identical matches on any platform (`Fixed` Q16.16 fixed-point math, `u16` brad angles, deterministic `ChaCha8Rng`, zero simulation floats), and the server enforces Fog of War, invisibility, True Sight, trees, and highground so bots and human clients receive the exact same `WorldView`.
 
-Sibling projects: `gemdota` is the native/browser game client, `radovid` is the matchmaking and server-launching service, `luagee` provides the Lua sandbox used by `dotaoss_lua`, `heatel` reads local Source 2 files for the offline data importers, and `dotadem` parses Valve `.dem` replays.
+Ecosystem projects: `gemdota` is the native/browser game client, `radovid` is the matchmaking and server-launching service, `heatel` reads local Source 2 files for the offline data importers, and `dotadem` parses Valve `.dem` replays. `dotaoss_lua` uses `luagee` (from crates.io) for its deterministic Lua sandbox.
 
 ## What works today
 
-- **All 127 heroes (`7.42a`):** abilities, innates, facets, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
+- **All 128 heroes (`7.42a`):** abilities, innates, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
 - **Shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, Town Portal Scrolls, neutral tiers, and neutral crafting.
-- **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`, `captains_mode`), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
-- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`dotaoss_server`), in-process `LocalMatch` and parallel multi-match stepping (`dotaoss_gym`), compact Zstandard `.drp` replays + `.meta` sidecars (`dotaoss_replay`), live spectators, matchmaking integration (`dotaoss_radovid`), and sandboxed Lua bot hosting (`dotaoss_lua`).
+- **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`, `captains_mode`, plus `--ability-draft` for Ability Draft), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
+- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`dotaoss_server`), in-process `LocalMatch` and parallel multi-match stepping (`dotaoss_gym`), compact Zstandard `.drp` replays with embedded metadata trailers and optional `.meta` sidecars (`dotaoss_replay`), live spectators, matchmaking integration (`dotaoss_radovid`), and sandboxed Lua bot hosting (`dotaoss_lua`).
 
 ## What is missing
 
