@@ -1022,4 +1022,119 @@ mod tests {
         let proj = tracker.tracking_by_handle.get(&77).expect("inserted");
         assert_eq!(proj.inflictor, Some(Inflictor::Ability(liquid_courage)));
     }
+
+    #[test]
+    fn projectile_projection_and_expiry_events_emit_in_deterministic_handle_order() {
+        let make_linear = |id_idx: u32, expire_secs: f32| ActiveProjectile {
+            id: EntityId::new(PROJECTILE_IDX_BASE + id_idx, 1),
+            x: 0.0,
+            y: 0.0,
+            vx: 400.0,
+            vy: 0.0,
+            ax: 0.0,
+            ay: 0.0,
+            speed: 400.0,
+            linear: true,
+            is_attack: false,
+            remaining_dist: 1200.0,
+            launch_tick: None,
+            expire_secs: Some(expire_secs),
+            team: Team::Radiant,
+            source_handle: None,
+            target_handle: None,
+            target_pos: None,
+            inflictor: None,
+            model: None,
+            disjointable: false,
+        };
+
+        let make_tracking = |id_idx: u32, expire_secs: f32| ActiveProjectile {
+            id: EntityId::new(PROJECTILE_IDX_BASE + id_idx, 1),
+            x: 0.0,
+            y: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            ax: 0.0,
+            ay: 0.0,
+            speed: 900.0,
+            linear: false,
+            is_attack: false,
+            remaining_dist: 0.0,
+            launch_tick: None,
+            expire_secs: Some(expire_secs),
+            team: Team::Dire,
+            source_handle: None,
+            target_handle: None,
+            target_pos: Some((1500.0, 0.0)),
+            inflictor: None,
+            model: None,
+            disjointable: true,
+        };
+
+        let run = |tracking_order: &[(i32, u32, f32)], linear_order: &[(i32, u32, f32)]| {
+            let mut tracker = ProjectileTracker::new();
+            for &(handle, id_idx, expire_secs) in tracking_order {
+                tracker
+                    .tracking_by_handle
+                    .insert(handle, make_tracking(id_idx, expire_secs));
+            }
+            for &(handle, id_idx, expire_secs) in linear_order {
+                tracker
+                    .linear_by_handle
+                    .insert(handle, make_linear(id_idx, expire_secs));
+            }
+            let units = Vec::new();
+            let by_src = FxHashMap::default();
+            let scene = ProjectileScene {
+                units_by_src_idx: &by_src,
+                units: &units,
+                loot_by_src_idx: &FxHashMap::default(),
+                is_active: &|_| true,
+            };
+            let views = tracker.step_and_project(300, 10.0, 1.0 / 30.0, &scene, &|_| SeenBy {
+                radiant: true,
+                dire: true,
+            });
+            let mut events = Vec::new();
+            tracker.drain_events(
+                &scene,
+                &|_| SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+                &mut events,
+            );
+            (views, events)
+        };
+
+        let sorted_tracking = [(10, 1, 5.0), (20, 2, 20.0), (30, 3, 5.0)];
+        let scrambled_tracking = [(30, 3, 5.0), (10, 1, 5.0), (20, 2, 20.0)];
+        let sorted_linear = [(5, 11, 5.0), (15, 12, 20.0), (25, 13, 5.0), (35, 14, 20.0)];
+        let scrambled_linear = [(25, 13, 5.0), (35, 14, 20.0), (5, 11, 5.0), (15, 12, 20.0)];
+
+        let (views_sorted, events_sorted) = run(&sorted_tracking, &sorted_linear);
+        let (views_scrambled, events_scrambled) = run(&scrambled_tracking, &scrambled_linear);
+
+        assert_eq!(views_sorted, views_scrambled);
+        assert_eq!(events_sorted, events_scrambled);
+
+        let ended_ids: Vec<EntityId> = events_scrambled
+            .iter()
+            .filter_map(|event| match *event {
+                EventKind::ProjectileEnded { missile, .. } => Some(missile),
+                _ => None,
+            })
+            .collect();
+        // Expiring tracking handles (10 -> id 1, 30 -> id 3) precede expiring linear handles
+        // (5 -> id 11, 25 -> id 13), each in ascending handle order regardless of insertion order.
+        assert_eq!(
+            ended_ids,
+            vec![
+                EntityId::new(PROJECTILE_IDX_BASE + 1, 1),
+                EntityId::new(PROJECTILE_IDX_BASE + 3, 1),
+                EntityId::new(PROJECTILE_IDX_BASE + 11, 1),
+                EntityId::new(PROJECTILE_IDX_BASE + 13, 1),
+            ]
+        );
+    }
 }
