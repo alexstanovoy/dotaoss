@@ -56,7 +56,7 @@ also use the client library.
   [its README](crates/dotaoss_lua/README.md).
 - `dotaoss_dem_convert`: deterministic converter from Valve Source 2 `.dem` / `.dem.zst` replays to `DotaOSS` `.drp` replays
   with embedded `.meta` trailers. Isolates the `dotadem` dependency outside the default members.
-- `dotaoss_testkit`: shared black-box causal test framework (`publish = false`). Drives `dotaoss_server::local::LocalMatch`
+- `dotaoss_testkit`: shared black-box causal test framework (`publish = false`). Drives `dotaoss_world::local::LocalMatch`
   strictly through the public wire/session interface (`dotaoss_proto::Order` and `dotaoss_proto::Cheat`), validates updates
   through real `ClientSession` and `TeamProjector` instances, and synchronizes via causal events and `Duration` rather
   than raw server ticks or internal `World` access.
@@ -209,7 +209,7 @@ enter it. Match metadata keeps the frozen `rules_version: u32` header field (zer
 The build script reads bounded, regular, repository-contained inputs, follows no symlinks, performs no network
 requests and launches no processes. Dynamic includes are refused. It writes only in Cargo's output directory and
 only if output changes. Cargo watches each traced file individually and the build helper itself. Editing a test file
-under `dotaoss_server/src/**/tests` does not rerun the identity builder. Changes to an inline test in a traced
+under `dotaoss_world/src/**/tests` does not rerun the identity builder. Changes to an inline test in a traced
 production file can rerun it while preserving `BUILD_ID`. There are no directory watches: adding a production module
 changes its watched parent declaration; deleting a traced file invalidates its watch. A gate-only fence also keeps new
 manual view impls (such as `ClockShift` behavior) out of the wire view module; its existing client read helpers stay
@@ -246,7 +246,7 @@ types in `dotaoss_proto` cannot express it.
 A replay (`--replay FILE`) is one Zstandard stream of framed `ReplayRecord`s (some 4.5 MB for 20 minutes): a header
 with the wire fingerprint, then the fogless spectator messages, the accepted orders and the chat. It plays without a
 server. The `dotaoss_replay` crate's `reader` feature decodes in pure Rust, including in the browser, and caps playback
-memory. It plays the current wire and admitted wires. `TeamProjector` uses the recording's terrain and visibility
+memory. It plays replays matching this build's `BUILD_ID` (other builds are refused up front). `TeamProjector` uses the recording's terrain and visibility
 data to produce a team's view. The `dotaoss_client` feature `replay` enables this reader for client playback. The
 `dotaoss_replay` feature `writer` enables recording on native targets.
 

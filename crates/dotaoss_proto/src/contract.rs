@@ -587,11 +587,9 @@
 //! by default) at once per seat, one more is refused as
 //! [`NotAdmitted`](crate::RejectReason::NotAdmitted). Nobody else is told an
 //! order live. A spectator without a key is refused unless the server lets
-//! anyone watch: live (the whole map, or a side's fog through
-//! [`ViewAs`](crate::ClientMsg::ViewAs), never an order), or a set number of
-//! seconds of game time late, where the whole map comes with every seat's
-//! orders, as late. When the match is over a late spectator is shown its
-//! last tick at once, then the result.
+//! anyone watch live (the whole map, or a side's fog through
+//! [`ViewAs`](crate::ClientMsg::ViewAs), never an order). Spectator delay
+//! buffering, if needed, is handled by a service above the server.
 //!
 //! A view of the whole map (a replay, a fogless spectator) says of every
 //! unit, missile and ground item which sides' views hold it
@@ -811,9 +809,8 @@
 //! - A server may close seat chat, restrict it to team pings and calls, or
 //!   allow team or all-chat text. It may also close spectator chat. Lines
 //!   outside the policy are refused as [`NotAllowed`](crate::SayRefusal::NotAllowed).
-//! - A line is stamped with the tick its speaker was watching, and each hearer
-//!   hears it once its own feed has reached that tick: a late spectator hears
-//!   a seat's line with the tick it was said on, never before.
+//! - A line is stamped with the live game tick when it was spoken (absent
+//!   before the match).
 //! - Text is one line of Unicode: trimmed, at most
 //!   [`MAX_CHAT_BYTES`](crate::limits::MAX_CHAT_BYTES) bytes and
 //!   [`MAX_CHAT_GRAPHEMES`](crate::limits::MAX_CHAT_GRAPHEMES) characters as a reader counts

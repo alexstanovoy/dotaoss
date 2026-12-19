@@ -260,7 +260,8 @@ struct Args {
     /// Disable Dota 7.42 neutral item crafting and Madstone even on standard Dota.
     #[arg(long, conflicts_with = "neutral_items")]
     no_neutral_items: bool,
-    /// Enable Dota 7.42 Ability Draft mode (off by default).
+    /// Enable Dota 7.42 Ability Draft mode (off by default). Cannot be combined with
+    /// `--rules captains_mode`, `--seated-start`, `--heroes`, or `--same-heroes-allowed true`.
     #[arg(long)]
     ability_draft: bool,
     /// Which of the map's objectives stand: all, none, or names separated by commas (roshan,

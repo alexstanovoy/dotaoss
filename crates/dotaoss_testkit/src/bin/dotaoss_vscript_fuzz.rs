@@ -1,7 +1,7 @@
 //! Differential fuzzer and VScript oracle CLI for `dotaoss_testkit` <-> Dota 7.42a.
 //!
 //! Subcommands:
-//!   - `fuzz`: Generate calibrated scenarios across all 127 heroes, run in `DotaOSS` and live
+//!   - `fuzz`: Generate calibrated scenarios across all 128 heroes, run in `DotaOSS` and live
 //!     headless Dota 7.42a (via `tools/vscript_oracle.py`), shrink mismatches, and auto-emit
 //!     standalone compiling `dotaoss_testkit` Rust `#[test]` files. Supports `--count N` and
 //!     `--infinite` continuous fuzzing mode.

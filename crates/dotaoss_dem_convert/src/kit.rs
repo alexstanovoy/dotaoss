@@ -3947,7 +3947,7 @@ fn layout_hero_abilities_with_context(
         );
     }
     // Align visible abilities strictly to `dotaoss_core::hero_def(hero_id).abilities` order first
-    // so slot indices match `dotaoss_server` across all 127 heroes (putting Q/W/E/R, innates, and
+    // so slot indices match `dotaoss_server` across all 128 heroes (putting Q/W/E/R, innates, and
     // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
     let mut used = vec![false; raw_visible.len()];
     let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());

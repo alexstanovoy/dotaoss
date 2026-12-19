@@ -2004,7 +2004,7 @@ impl Server {
                 Some(info) => conn.send(&ServerMsg::MatchStart { info: info.clone() }),
                 None => conn.send(&self.scenery),
             }
-            // A connection that comes after the warning went out (a seat dialing again, a late
+            // A connection that comes after the warning went out (a seat dialing again, a mid-match
             // spectator) is told what is left, as the others were.
             if let Some(remaining) = late_warning {
                 conn.send(&ServerMsg::TimeLimitNear {

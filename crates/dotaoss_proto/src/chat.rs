@@ -156,9 +156,7 @@ pub enum Speaker {
 /// A line as its hearers are told it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Heard {
-    /// The game tick the speaker was watching when it spoke: the live tick
-    /// for a seat, the tick its feed stood on for a late spectator. Absent
-    /// before the match.
+    /// The live game tick when the speaker spoke. Absent before the match.
     pub tick: Option<Tick>,
     pub from: Speaker,
     pub line: Line,

@@ -1,7 +1,7 @@
 //! Exact bidirectional mapping between `dotaoss_core` / `dotaoss_proto` types and Dota 7.42a VScript
 //! names, coordinates, facings, status predicates, and modifiers.
 //!
-//! All 127 heroes, items, abilities, and neutral creeps are resolved directly from `dotaoss_core`
+//! All 128 heroes, items, abilities, and neutral creeps are resolved directly from `dotaoss_core`
 //! data tables — zero duplicated hero/item/ability lookup tables.
 
 use std::f64::consts::PI;

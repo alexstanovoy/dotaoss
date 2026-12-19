@@ -1,4 +1,4 @@
-//! Deterministic differential scenario generator & shrinker spanning all 127 heroes,
+//! Deterministic differential scenario generator & shrinker spanning all 128 heroes,
 //! active abilities, defensive/offensive items, BKB/immunity, barriers/damage pipeline,
 //! forced movement, Break vs passives, multi-hero auras, chained combos, statuses, and dispels.
 

@@ -762,9 +762,7 @@ pub enum ServerMsg {
     /// them.
     ///
     /// Sent live only to a spectator whose seat key fixed its eyes, carrying
-    /// that seat's orders alone; and late, with every seat's orders, to a
-    /// late spectator watching the whole map (see the
-    /// [`contract`](crate::contract)).
+    /// that seat's orders alone (see the [`contract`](crate::contract)).
     Orders {
         /// Which tick they were applied on.
         tick: Tick,
@@ -861,14 +859,14 @@ pub enum ServerMsg {
     },
     /// The match will be ended at its time limit unless it is over before: sent once to each
     /// connection, a few minutes ahead to those held then, and on admission, with the time that
-    /// is left, to one admitted after (a seat dialing again, a late spectator). It follows the
+    /// is left, to one admitted after (a seat dialing again, a mid-match spectator). It follows the
     /// server's wall clock, not the game's, and is no part of the simulation or of a replay.
     /// Appended.
     TimeLimitNear {
         /// Seconds left until the match is ended by [`AbortReason::TimeLimit`].
         remaining_secs: u32,
     },
-    /// The public identity of one seat, also sent to late spectators.
+    /// The public identity of one seat, also sent to spectators who join mid-match.
     SeatIdentity(crate::SeatIdentity),
     /// Sparse readiness for currently visible foreign units sent to a bot seat.
     WorkshopCastability(WorkshopCastabilityView),

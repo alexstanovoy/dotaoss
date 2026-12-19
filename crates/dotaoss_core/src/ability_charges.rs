@@ -42,7 +42,7 @@ use crate::heroes::{
     zeus::data::ZUUS_HEAVENLY_JUMP_V as HEAVENLY_JUMP,
 };
 
-/// Charge values imported from Build 6997. A missing restore value uses the
+/// Charge values imported from Dota 7.42a (build 7029). A missing restore value uses the
 /// ability's normal cooldown for the period.
 #[derive(Clone, Copy)]
 pub struct AbilityChargeSpec {
