@@ -604,9 +604,10 @@ impl Drop for TempOutputGuard {
             if let Err(err) = std::fs::remove_file(&path)
                 && err.kind() != std::io::ErrorKind::NotFound
             {
-                eprintln!(
-                    "dotaoss_dem_convert: failed to remove temporary file {}: {err}",
-                    path.display()
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %err,
+                    "failed to remove temporary file"
                 );
             }
         }

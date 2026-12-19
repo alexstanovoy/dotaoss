@@ -1,5 +1,6 @@
 # The simulation is a pure deterministic function of match setup, secrets, and
 # submitted orders: no hash iteration order, no wall clock.
+allow-unwrap-in-tests = true
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a BTreeMap, sorted Vec or array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a BTreeSet, sorted Vec or bit set" },

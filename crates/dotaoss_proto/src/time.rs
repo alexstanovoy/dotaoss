@@ -134,7 +134,7 @@ pub struct TickRate(NonZeroU16);
 impl TickRate {
     pub const MIN: u16 = 10;
     pub const MAX: u16 = 240;
-    pub const DOTA: Self = Self(NonZeroU16::new(30).unwrap());
+    pub const DOTA: Self = Self(NonZeroU16::new(30).expect("30 Hz is nonzero"));
 
     pub const fn new(per_second: u16) -> Result<Self, TickRateError> {
         if per_second < Self::MIN {
@@ -143,7 +143,10 @@ impl TickRate {
         if per_second > Self::MAX {
             return Err(TickRateError::TooHigh(per_second));
         }
-        Ok(Self(NonZeroU16::new(per_second).unwrap()))
+        match NonZeroU16::new(per_second) {
+            Some(rate) => Ok(Self(rate)),
+            None => Err(TickRateError::TooLow(per_second)),
+        }
     }
 
     pub const fn per_second(self) -> u16 {

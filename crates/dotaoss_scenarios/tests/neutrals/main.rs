@@ -1,5 +1,7 @@
 //! Jungle camps, neutral creep abilities/passives, Madstone crafting, and neutral artifacts.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod artifacts_t1_t2;
 mod artifacts_t3_t4;
 mod camps_and_stacking;

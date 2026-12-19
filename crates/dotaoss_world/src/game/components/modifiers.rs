@@ -1495,7 +1495,7 @@ impl<T> PayloadSlab<T> {
             NonZeroU32::new(
                 u32::try_from(self.slots.len()).expect("modifier payload capacity exceeded"),
             )
-            .unwrap()
+            .expect("pushed slot yields nonzero length")
         }
     }
 

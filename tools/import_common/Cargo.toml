@@ -13,3 +13,6 @@ description = "Shared Dota 2 install resolution, VPK reading, build metadata, an
 [dependencies]
 heatel = { path = "../../../heatel", default-features = false }
 heatel_dota = { path = "../../../heatel/crates/heatel_dota", default-features = false }
+
+[lints.clippy]
+unwrap_used = "deny"

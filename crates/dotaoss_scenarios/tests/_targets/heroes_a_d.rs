@@ -1,5 +1,7 @@
 //! Hero scenario shard A–D (`a`..=`d`).
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../heroes/abaddon.rs"]
 mod abaddon;
 #[path = "../heroes/abyssal_underlord.rs"]

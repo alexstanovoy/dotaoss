@@ -1,4 +1,7 @@
 //! Exercise the stock fallback through the same public turn interface as a native policy.
+
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod support;
 
 use dotaoss_bot::{Bot, BotRng, BotSession, Commands, Turn, stock::StockBot};

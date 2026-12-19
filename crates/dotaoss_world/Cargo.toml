@@ -23,6 +23,7 @@ dotaoss_core = { workspace = true }
 dotaoss_derive = { workspace = true }
 dotaoss_proto = { workspace = true }
 rand_chacha = { version = "=0.10.0", default-features = false }
+tracing = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

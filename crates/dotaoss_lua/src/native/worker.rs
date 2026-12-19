@@ -222,12 +222,14 @@ impl NativeTeam {
                     }
                     Ok(Err(error)) => {
                         if ready.send(Err(error)).is_err() {
-                            eprintln!("dotaoss_lua: startup listener closed before receiving worker setup error");
+                            tracing::warn!(
+                                "startup listener closed before receiving worker setup error"
+                            );
                         }
                     }
                     Err(_) => {
                         if ready.send(Err(NativeError::Panicked)).is_err() {
-                            eprintln!("dotaoss_lua: startup listener closed before receiving worker panic");
+                            tracing::warn!("startup listener closed before receiving worker panic");
                         }
                     }
                 }

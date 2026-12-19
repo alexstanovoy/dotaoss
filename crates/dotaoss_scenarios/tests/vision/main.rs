@@ -1,5 +1,7 @@
 //! Vision, Fog of War, wards, True Sight, and fog/disguise privacy.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod fog_and_sight;
 mod privacy_and_redaction;
 mod wards_and_true_sight;

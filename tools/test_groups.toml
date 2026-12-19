@@ -68,7 +68,7 @@ profile = "release"
 
 # Files outside the crates.
 [[route]]
-paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tools/*.sh", "tools/test_groups.py", "tools/test_groups.toml"]
+paths = ["Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "tools/*.sh", "tools/test_groups.py", "tools/test_groups.toml"]
 groups = ["*"]
 
 [[route]]

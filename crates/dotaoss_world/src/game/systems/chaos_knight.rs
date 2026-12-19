@@ -822,11 +822,12 @@ impl World {
             {
                 s
             } else if self.wave5a.armageddon_speeds.len() < MAX_ARMAGEDDON_UNITS {
+                let index = self.wave5a.armageddon_speeds.len();
                 self.wave5a.armageddon_speeds.push(ArmageddonSpeed {
                     unit,
                     bonus_steps: 0,
                 });
-                self.wave5a.armageddon_speeds.last_mut().unwrap()
+                &mut self.wave5a.armageddon_speeds[index]
             } else {
                 continue;
             };

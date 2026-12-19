@@ -1,4 +1,7 @@
 //! A locally seated team and an independently serialized stream must agree.
+
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use dotaoss_bot::BotSession;
 use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{Game, MatchSpec, Player, Seated};

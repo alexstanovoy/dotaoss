@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../rules_source.rs"]
 mod rules_source;
 

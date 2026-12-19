@@ -26,3 +26,6 @@ prettyplease = { version = "=0.2.37", default-features = false }
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+[lints.clippy]
+unwrap_used = "deny"

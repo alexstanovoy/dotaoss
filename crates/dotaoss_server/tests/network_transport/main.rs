@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../common/mod.rs"]
 mod common;
 #[macro_use]

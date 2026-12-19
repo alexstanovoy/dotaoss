@@ -1,5 +1,7 @@
 //! Passive item triggers disclosed by Source replay messages.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod parity_support;
 
 use dotadem::Handle;

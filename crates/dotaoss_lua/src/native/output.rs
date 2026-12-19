@@ -106,9 +106,10 @@ impl Drop for AtomicOutput {
         if let Err(err) = std::fs::remove_file(&self.temporary)
             && err.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!(
-                "dotaoss_lua: failed to remove temporary file {}: {err}",
-                self.temporary.display()
+            tracing::warn!(
+                path = %self.temporary.display(),
+                error = %err,
+                "failed to remove temporary output file"
             );
         }
     }

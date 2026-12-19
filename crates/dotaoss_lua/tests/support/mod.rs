@@ -544,13 +544,13 @@ pub fn stationary_creep_encounter(
     .into_iter()
     .map(|cheat| issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
     .collect();
-    let streams = local.step(&[&orders, &[]]).unwrap();
+    let streams = local.step(&[&orders, &[]]).expect("spawn creeps step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         fold(session, stream);
     }
     let ids: Vec<_> = sessions[0]
         .current()
-        .unwrap()
+        .expect("current view after creep spawn")
         .units
         .iter()
         .filter(|unit| unit.team == Team::Dire && dotaoss_core::kind_def(unit.kind).creep)
@@ -579,26 +579,26 @@ pub fn stationary_creep_encounter(
             ));
         }
     }
-    let streams = local.step(&[&orders, &[]]).unwrap();
+    let streams = local.step(&[&orders, &[]]).expect("buff creeps step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         fold(session, stream);
     }
-    let own = sessions[0].own_hero().unwrap().pos;
+    let own = sessions[0].own_hero().expect("own hero").pos;
     let target = sessions[0]
         .current()
-        .unwrap()
+        .expect("current view after buff")
         .units
         .iter()
         .filter(|unit| ids.contains(&unit.id))
         .min_by_key(|unit| (unit.pos.distance_squared(own), unit.id))
-        .unwrap()
+        .expect("spawned creep target")
         .id;
     assert!(
         sessions[0]
             .current()
-            .unwrap()
+            .expect("current view for range check")
             .unit(target)
-            .unwrap()
+            .expect("target unit in view")
             .pos
             .within(own, Fixed::from_int(800))
     );

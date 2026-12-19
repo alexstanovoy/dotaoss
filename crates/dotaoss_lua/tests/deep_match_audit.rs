@@ -1,3 +1,4 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 #![allow(
     clippy::float_arithmetic,
     dead_code,

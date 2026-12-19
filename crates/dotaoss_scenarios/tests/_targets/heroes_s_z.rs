@@ -1,5 +1,7 @@
 //! Hero scenario shard S–Z (`s`..=`z`).
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../heroes/sand_king.rs"]
 mod sand_king;
 #[path = "../heroes/shadow_demon.rs"]

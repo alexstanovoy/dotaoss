@@ -1,5 +1,7 @@
 //! Order admission against the observation preceding the recorded input.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod parity_support;
 
 use dotadem::Handle;

@@ -22,3 +22,6 @@ sha2 = { version = "0.11.1", default-features = false }
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+[lints.clippy]
+unwrap_used = "deny"

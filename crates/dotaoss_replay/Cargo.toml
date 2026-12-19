@@ -15,7 +15,7 @@ default = []
 # Streaming replay reading on native and wasm32 targets.
 reader = ["dep:ruzstd"]
 # Writing `.drp` replay files as one Zstandard stream (not available on wasm32).
-writer = ["dep:zstd"]
+writer = ["dep:zstd", "dep:tracing"]
 
 [dependencies]
 dotaoss_core = { workspace = true }
@@ -25,6 +25,7 @@ serde = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Replays are written as one Zstandard stream; players read them with a pure-Rust decoder.
+tracing = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
 [dev-dependencies]

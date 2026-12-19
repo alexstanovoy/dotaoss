@@ -1,6 +1,8 @@
 //! Integration, determinism, corruption, batch, and real-replay roundtrip validation tests
 //! verifying converted `.drp` files through `dotaoss_client` and `dotaoss_replay`.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read};

@@ -1,5 +1,7 @@
 //! Items, shop economy, courier, combining, backpack, and consumables E2E suite.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod attack_and_spell_procs;
 mod auras_and_support;
 mod blink_and_mobility;

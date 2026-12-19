@@ -1,5 +1,7 @@
 //! Several orders from one seat in one turn: what a client may send between two ticks.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod support;
 
 use dotaoss_bot::BotSession;

@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../support/mod.rs"]
 mod support;
 

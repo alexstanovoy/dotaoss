@@ -1,5 +1,7 @@
 //! dotaoss_radovid against the real radovid service and the real dotaoss_server.
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod common;
 
 use std::thread::{self, JoinHandle};

@@ -84,13 +84,14 @@ fn decide(
             result.script_failures = worker.failures().accepted - failures_before;
             for failure in &turn.failures {
                 if failure.report {
-                    eprintln!(
-                        "WARN pack=lua slot={} tick={} suppressed_team_errors={} suppressed_callback_errors={} error={:?}",
-                        failure.slot.0,
+                    tracing::warn!(
+                        pack = "lua",
+                        slot = failure.slot.0,
                         tick,
-                        turn.hook_activity.suppressed_team_errors,
-                        turn.hook_activity.suppressed_callback_errors,
-                        failure.error.to_string()
+                        suppressed_team_errors = turn.hook_activity.suppressed_team_errors,
+                        suppressed_callback_errors = turn.hook_activity.suppressed_callback_errors,
+                        error = %failure.error,
+                        "lua bot turn failure"
                     );
                 }
             }
@@ -98,7 +99,7 @@ fn decide(
         }
         Err(error) => {
             if !*warned {
-                eprintln!("WARN pack=lua tick={tick} error={error:?}");
+                tracing::warn!(pack = "lua", tick, ?error, "lua team think failed");
                 *warned = true;
             }
             None

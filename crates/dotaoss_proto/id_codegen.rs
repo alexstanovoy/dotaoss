@@ -195,7 +195,7 @@ pub fn declarations(ty: &str, ids: &[Id]) -> String {
             code,
             "    /// `{key}`.\n    pub const {symbol}: {ty} = {ty}({number});"
         )
-        .unwrap();
+        .expect("writing to String is infallible");
     }
     code.push_str("}\n");
     code

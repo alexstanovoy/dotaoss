@@ -205,7 +205,7 @@ impl<'scope, E: Episode + 'scope> Workers<'scope, E> {
                     if let Some(cpus) = cpus
                         && let Err(error) = crate::topology::pin_current_thread(&cpus)
                     {
-                        eprintln!("level=WARN event=pin_failed worker={index} {error}");
+                        tracing::warn!(worker = index, %error, "failed to pin worker thread");
                     }
                     work(&receiver, shared, &state);
                 })

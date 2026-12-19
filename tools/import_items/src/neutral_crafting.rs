@@ -73,7 +73,7 @@ fn emit_tier(
          recraft_increment: {recraft_increment:?}, xp_bonus: {xp_bonus}, \
          artifact_options: {artifact_options}, enchantment_options: {enchantment_options},"
     )
-    .unwrap();
+    .expect("writing to String is infallible");
     out.push_str("artifact_pools: &[\n");
     let mut offered = 0u32;
     let mut artifacts = BTreeSet::new();
@@ -109,7 +109,8 @@ fn emit_pool(
     if draws == 0 || usize::from(draws) > items.len() {
         return Err(format!("{key} draws {draws} from {} items", items.len()));
     }
-    writeln!(out, "NeutralArtifactPool {{ draws: {draws}, artifacts: &[").unwrap();
+    writeln!(out, "NeutralArtifactPool {{ draws: {draws}, artifacts: &[")
+        .expect("writing to String is infallible");
     for (item, weight) in items {
         check_item(source, item, "ItemIsNeutralActiveDrop")?;
         let weight = scalar::<u32>(item, weight)?;
@@ -117,7 +118,7 @@ fn emit_pool(
             return Err(format!("{item} is a repeated or zero-weight artifact"));
         }
         let id = item_id_of(registered, item)?;
-        writeln!(out, "A::of(ItemId({id}), {weight}),").unwrap();
+        writeln!(out, "A::of(ItemId({id}), {weight}),").expect("writing to String is infallible");
     }
     out.push_str("] },\n");
     Ok(draws)
@@ -138,7 +139,7 @@ fn emit_enchantments(
         if group != "global" && choices.len() + global != usize::from(options) {
             return Err(format!("enchantment option count disagrees for {group}"));
         }
-        writeln!(out, "{group}: &[").unwrap();
+        writeln!(out, "{group}: &[").expect("writing to String is infallible");
         let mut seen = BTreeSet::new();
         for (item, level) in choices {
             check_item(source, item, "ItemIsNeutralPassiveDrop")?;
@@ -147,7 +148,8 @@ fn emit_enchantments(
                 return Err(format!("{item} is a repeated or zero-level enchantment"));
             }
             let id = item_id_of(registered, item)?;
-            writeln!(out, "E::of(ItemId({id}), {level}),").unwrap();
+            writeln!(out, "E::of(ItemId({id}), {level}),")
+                .expect("writing to String is infallible");
         }
         out.push_str("],\n");
     }
@@ -163,16 +165,17 @@ fn emit_bundle(out: &mut String, source: &Source) -> Result<(), String> {
         out,
         "bundle: MadstoneBundle {{ lifetime_seconds: {lifetime},"
     )
-    .unwrap();
+    .expect("writing to String is infallible");
     for (mode, prefix) in [("normal", ""), ("turbo", "turbo_")] {
         let primary = award_vector(values, &format!("{prefix}madstone_primary"))?;
         let secondary = award_vector(values, &format!("{prefix}madstone_secondary"))?;
         if primary.len() != secondary.len() {
             return Err(format!("{mode} bundle award vectors disagree in length"));
         }
-        writeln!(out, "{mode}: &[").unwrap();
+        writeln!(out, "{mode}: &[").expect("writing to String is infallible");
         for (primary, secondary) in primary.into_iter().zip(secondary) {
-            writeln!(out, "M::of({primary}, {secondary}),").unwrap();
+            writeln!(out, "M::of({primary}, {secondary}),")
+                .expect("writing to String is infallible");
         }
         out.push_str("],\n");
     }

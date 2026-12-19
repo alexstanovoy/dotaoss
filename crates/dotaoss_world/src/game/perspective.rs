@@ -269,7 +269,7 @@ fn clamp_events_with_runs_to(
         return;
     }
     let dropped = events.len() - cap;
-    eprintln!("dotaoss_server: WARN event batch clamped, dropped {dropped} events above {cap}");
+    tracing::warn!(dropped, cap, "event batch clamped");
     if cap == 0 {
         events.clear();
         runs.clear();

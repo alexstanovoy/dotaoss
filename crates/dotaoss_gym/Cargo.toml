@@ -29,6 +29,7 @@ dotaoss_core = { workspace = true, optional = true }
 dotaoss_proto = { workspace = true }
 dotaoss_replay = { workspace = true, optional = true }
 dotaoss_world = { workspace = true, optional = true }
+tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pins worker threads to a cache domain without unsafe code.

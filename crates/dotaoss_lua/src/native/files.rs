@@ -208,7 +208,8 @@ impl Reader {
         let name = match module.parse::<ModuleName>() {
             Ok(name) => name,
             Err(luagee::ModuleNameError::Device) => {
-                eprintln!("WARN {} (skipped)", self.error(path, "invalid module name"));
+                let error = self.error(path, "invalid module name");
+                tracing::warn!(%error, "skipping module with reserved device name");
                 return Ok(());
             }
             Err(_) => return Err(self.error(path, "invalid module name")),

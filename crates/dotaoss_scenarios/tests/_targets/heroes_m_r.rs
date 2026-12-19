@@ -1,5 +1,7 @@
 //! Hero scenario shard M–R (`m`..=`r`).
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../heroes/magnataur.rs"]
 mod magnataur;
 #[path = "../heroes/marci.rs"]

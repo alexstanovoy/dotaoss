@@ -1,5 +1,7 @@
 //! Hero scenario shard E–L (`e`..=`l`).
 
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 #[path = "../heroes/earth_spirit.rs"]
 mod earth_spirit;
 #[path = "../heroes/earthshaker.rs"]

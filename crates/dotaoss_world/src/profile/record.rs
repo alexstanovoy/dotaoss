@@ -1,12 +1,16 @@
 //! Sampled native phase timings and entity counts, emitted once per thread.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "phase-profile measures wall-clock tick timings"
+)]
+
 use crate::profile::Phase;
 
 use std::cell::RefCell;
 use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::rc::Rc;
-#[allow(clippy::disallowed_types)]
 use std::time::Instant;
 
 const PHASE_NAMES: [&str; 20] = [
@@ -111,7 +115,7 @@ impl Drop for Recorder {
             && let Err(err) = self.emit()
             && err.kind() != io::ErrorKind::BrokenPipe
         {
-            eprintln!("dotaoss-phase-profile: failed to emit profile: {err}");
+            tracing::warn!(error = %err, "failed to emit phase profile");
         }
     }
 }
