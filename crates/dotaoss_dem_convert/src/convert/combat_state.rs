@@ -270,7 +270,7 @@ impl MeleeAttackTracker {
             }
         }
 
-        let mut new_events = Vec::new();
+        let mut new_events: Vec<(EntityId, Option<EntityId>)> = Vec::new();
         for (&eid, &lat) in current_last_attack {
             let prev = self.prev_last_attack.insert(eid, lat);
             let advanced = match prev {
@@ -289,14 +289,16 @@ impl MeleeAttackTracker {
                 .filter(|&id| view.unit(id).is_some())
                 .or_else(|| aggro.target_of(eid).filter(|&id| view.unit(id).is_some()))
                 .or_else(|| nearest_melee_target(view, unit));
-            new_events.push(EventKind::AttackLaunched {
-                attacker: eid,
-                target,
-            });
+            new_events.push((eid, target));
         }
         self.prev_last_attack
             .retain(|eid, _| current_last_attack.contains_key(eid));
-        events.extend(new_events);
+        new_events.sort_unstable_by_key(|&(attacker, _)| attacker);
+        events.extend(
+            new_events
+                .into_iter()
+                .map(|(attacker, target)| EventKind::AttackLaunched { attacker, target }),
+        );
     }
 }
 
@@ -485,6 +487,7 @@ mod viewer_trackers {
                     _ => None,
                 })
                 .collect();
+            let mut death_poses = Vec::new();
             for (&eid, &prev) in &self.prev_units {
                 if next_units.contains_key(&eid) {
                     continue;
@@ -499,16 +502,20 @@ mod viewer_trackers {
                         },
                     );
                 } else if prev.present && (reported_dead || prev.kind != UnitKind::Hero) {
-                    emitted.push(EventKind::UnitDeathPose {
-                        unit: eid,
-                        at: prev.pos,
-                        facing: prev.facing,
-                        audience: Some(SceneAudience {
-                            event: prev.seen_by,
-                            ..SceneAudience::default()
-                        }),
-                    });
+                    death_poses.push((eid, prev));
                 }
+            }
+            death_poses.sort_unstable_by_key(|&(unit, _)| unit);
+            for (unit, prev) in death_poses {
+                emitted.push(EventKind::UnitDeathPose {
+                    unit,
+                    at: prev.pos,
+                    facing: prev.facing,
+                    audience: Some(SceneAudience {
+                        event: prev.seen_by,
+                        ..SceneAudience::default()
+                    }),
+                });
             }
 
             self.dead_heroes.extend(currently_dead_heroes);
@@ -1306,4 +1313,159 @@ fn hook_range(owner: &UnitView) -> i32 {
         .and_then(|ability| ability.range)
         .filter(|&range| range > 0)
         .map_or(rules::HOOK_RANGE, i32::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn minimal_unit(id: EntityId) -> UnitView {
+        UnitView {
+            activity: Default::default(),
+            objective_ready: None,
+            deny: None,
+            barriers: Vec::new(),
+            id,
+            kind: UnitKind::CreepMelee,
+            team: Team::Radiant,
+            pos: Vec2::from_ints(5000, 5000),
+            facing: dotaoss_proto::Angle::default(),
+            hp: 500,
+            max_hp: 500,
+            mana: 0,
+            max_mana: 0,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: dotaoss_proto::GameSpan::from_millis(1700),
+            attack_point: dotaoss_proto::GameSpan::from_millis(300),
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Some(Fixed::from_int(800)),
+            true_sight_radius: Some(Fixed::ZERO),
+            statuses: dotaoss_proto::StatusFlags::default(),
+            attributes: dotaoss_proto::Attributes::ZERO,
+            primary: None,
+            hero: None,
+            owner: None,
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            town_portal: None,
+            neutral_creep: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: Some(SeenBy {
+                radiant: true,
+                dire: true,
+            }),
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+            controllable_by: None,
+            is_illusion: false,
+            model_team_override: None,
+            neutral: None,
+            control_host: None,
+            template: None,
+            summoned_by: None,
+        }
+    }
+
+    #[test]
+    fn melee_attack_tracker_emits_attack_launched_in_entity_id_order() {
+        let ids = [
+            EntityId::new(30, 0),
+            EntityId::new(5, 0),
+            EntityId::new(100, 0),
+            EntityId::new(12, 0),
+            EntityId::new(1, 0),
+        ];
+        let mut view = WorldView::default();
+        let mut sorted_units: Vec<UnitView> = ids.iter().copied().map(minimal_unit).collect();
+        sorted_units.sort_unstable_by_key(|u| u.id);
+        view.units = sorted_units;
+
+        let aggro = AggroTracker::default();
+        let mut tracker = MeleeAttackTracker::default();
+
+        let mut initial = FxHashMap::default();
+        for &id in &ids {
+            initial.insert(id, 1.0_f32);
+        }
+        let mut events = Vec::new();
+        tracker.detect(&view, &initial, &aggro, &mut events);
+        assert!(events.is_empty());
+
+        let mut advanced = FxHashMap::default();
+        for &id in &ids {
+            advanced.insert(id, 2.0_f32);
+        }
+        tracker.detect(&view, &advanced, &aggro, &mut events);
+
+        let attackers: Vec<EntityId> = events
+            .iter()
+            .filter_map(|ev| match *ev {
+                EventKind::AttackLaunched { attacker, .. } => Some(attacker),
+                _ => None,
+            })
+            .collect();
+        let mut expected = ids.to_vec();
+        expected.sort_unstable();
+        assert_eq!(attackers, expected);
+    }
+
+    #[cfg(feature = "viewer")]
+    #[test]
+    fn lifecycle_tracker_emits_unit_death_pose_in_entity_id_order() {
+        let ids = [
+            EntityId::new(30, 0),
+            EntityId::new(5, 0),
+            EntityId::new(100, 0),
+            EntityId::new(12, 0),
+            EntityId::new(1, 0),
+        ];
+        let mut first = WorldView::default();
+        let mut units: Vec<UnitView> = ids.iter().copied().map(minimal_unit).collect();
+        units.sort_unstable_by_key(|u| u.id);
+        first.units = units;
+
+        let mut tracker = LifecycleAndJumpTracker::default();
+        let mut events = Vec::new();
+        tracker.step(&first, 1.0 / 30.0, |_| false, &mut events);
+        assert!(events.is_empty());
+
+        let empty = WorldView::default();
+        tracker.step(&empty, 1.0 / 30.0, |_| false, &mut events);
+
+        let died: Vec<EntityId> = events
+            .iter()
+            .filter_map(|ev| match *ev {
+                EventKind::UnitDeathPose { unit, .. } => Some(unit),
+                _ => None,
+            })
+            .collect();
+        let mut expected = ids.to_vec();
+        expected.sort_unstable();
+        assert_eq!(died, expected);
+    }
 }
