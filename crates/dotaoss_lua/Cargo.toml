@@ -27,6 +27,7 @@ getrandom = { workspace = true, optional = true }
 heatel = { workspace = true, optional = true }
 heatel_dota = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
@@ -37,7 +38,7 @@ dotaoss_testkit = { workspace = true, features = ["parity"] }
 
 [features]
 default = []
-native = ["dotaoss_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dotaoss_client/transport"]
+native = ["dotaoss_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dep:tracing-subscriber", "dotaoss_client/transport"]
 
 [lints]
 workspace = true

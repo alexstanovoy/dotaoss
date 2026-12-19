@@ -815,11 +815,11 @@ impl ReplayWriter {
         self.truncated
     }
 
-    /// Ends the stream and flushes everything to disk, returning the first truncation or I/O
-    /// error cause when any records were omitted.
+    /// Ends the stream and flushes everything to disk, returning the first truncation, stream
+    /// write, or metadata sidecar write error.
     pub fn finish_checked(mut self) -> Result<(), String> {
         self.end();
-        if self.truncated {
+        if self.truncated || self.last_error.is_some() {
             Err(self
                 .last_error
                 .take()
@@ -879,8 +879,13 @@ impl ReplayWriter {
         self.close_stream(meta.as_ref().map(|(bytes, _)| bytes.as_slice()));
         match meta {
             Some((bytes, Some(MetaTarget::File(path)))) => {
-                if let Err(error) = std::fs::write(path, bytes) {
-                    tracing::warn!(%error, "failed to write replay metadata file");
+                if let Err(error) = std::fs::write(&path, bytes) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        %error,
+                        "failed to write replay metadata file"
+                    );
+                    self.record_error(format!("failed to write meta: {error}"));
                 }
             }
             Some((bytes, Some(MetaTarget::Memory(target)))) => {
@@ -1462,6 +1467,36 @@ mod tests {
             seen,
             vec![(Tick::new(900), Team::Dire)],
             "keyframe at tick 900 must carry only tick-900 castability, not stale tick-0 castability"
+        );
+    }
+
+    #[test]
+    fn finish_checked_reports_failed_meta_sidecar_write() {
+        let dir = std::env::temp_dir().join(format!(
+            "dotaoss-replay-meta-err-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let meta_path = dir.join("match.meta");
+        let mut writer =
+            ReplayWriter::open(None, None, Some(&meta_path), false).expect("open writer");
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        // Replace the pre-created file with a directory so writing the sidecar at finish fails.
+        std::fs::remove_file(&meta_path).expect("remove placeholder");
+        std::fs::create_dir(&meta_path).expect("replace meta path with directory");
+        let err = writer
+            .finish_checked()
+            .expect_err("failed .meta write must be reported by finish_checked");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            err.contains("failed to write meta:"),
+            "unexpected finish_checked error: {err}"
         );
     }
 }

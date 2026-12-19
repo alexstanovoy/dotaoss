@@ -90,7 +90,7 @@ fn decide(
                         tick,
                         suppressed_team_errors = turn.hook_activity.suppressed_team_errors,
                         suppressed_callback_errors = turn.hook_activity.suppressed_callback_errors,
-                        error = %failure.error,
+                        error = ?failure.error.to_string(),
                         "lua bot turn failure"
                     );
                 }

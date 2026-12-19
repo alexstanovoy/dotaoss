@@ -138,7 +138,7 @@ def declarations(package: dict) -> list[str]:
 def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
     banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
-    if root not in {"server", "testkit"}:
+    if root not in {"server", "testkit", "lua", "dem_convert"}:
         banned.add("tracing-subscriber")
     if root != "testkit":
         banned.add(PREFIX + "testkit")
@@ -171,7 +171,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     if root == "bot" and "play" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
     if root == "lua" and "native" not in features:
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd"})
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd", "tracing-subscriber"})
     if root == "gym":
         # `gym` uses `dotaoss_replay::meta` only; never pull replay stream codecs or networking.
         banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
@@ -191,9 +191,9 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom", "tracing-subscriber"})
     if root == "dem_convert":
         if "cli" not in features:
-            banned.add("clap")
+            banned.update({"clap", "tracing-subscriber"})
         if "viewer" not in features:
-            banned.update({"serde_json", "sha2", "clap"})
+            banned.update({"serde_json", "sha2", "clap", "tracing-subscriber"})
     bad = packages & banned
     if root == "client" and "transport" not in features:
         bad.update(f"{f} requires transport" for f in features & {"tokio", "websocket"})

@@ -13,7 +13,7 @@ categories.workspace = true
 [features]
 default = ["viewer", "cli"]
 viewer = ["dep:serde_json", "dep:sha2"]
-cli = ["viewer", "dep:clap"]
+cli = ["viewer", "dep:clap", "dep:tracing-subscriber"]
 
 [[bin]]
 name = "dotaoss_dem_convert"
@@ -37,6 +37,7 @@ serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true }
 zstd = { workspace = true }
 
 [dev-dependencies]

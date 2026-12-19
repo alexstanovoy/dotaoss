@@ -66,6 +66,29 @@ fn main() -> ExitCode {
     }
 }
 
+fn init_tracing() {
+    use tracing_subscriber::EnvFilter;
+
+    let mut invalid_env = None;
+    let filter = match std::env::var_os(EnvFilter::DEFAULT_ENV) {
+        Some(_) => match EnvFilter::try_from_default_env() {
+            Ok(filter) => filter,
+            Err(err) => {
+                invalid_env = Some(err.to_string());
+                EnvFilter::new("warn")
+            }
+        },
+        None => EnvFilter::new("warn"),
+    };
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+    if let Some(error) = invalid_env {
+        tracing::warn!(error = %error, "invalid RUST_LOG filter; falling back to warn");
+    }
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).take(33).collect();
     match args.as_slice() {
@@ -81,6 +104,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {}
     }
+    init_tracing();
     let options = options_from(args)?;
     let keys = match (options.hash_keys, options.rng_seed) {
         (Some(hash), Some(random)) => dotaoss_lua::Keys { hash, random },
