@@ -13,7 +13,7 @@ use crate::game::{
 };
 use dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 
-use super::delay::AbilityOrderStamp;
+use super::delay::{AbilityOrderStamp, ReleasedOrder};
 
 impl World {
     /// A world at tick zero for a match, validating `cfg` without panicking.
@@ -128,7 +128,11 @@ impl World {
     /// left in [`World::refused`].
     pub fn advance_trusted(&mut self, cmds: &[Command]) -> Vec<Event> {
         self.advance_commands(
-            cmds.iter().copied().map(|cmd| (cmd, None)),
+            cmds.iter().copied().map(|cmd| ReleasedOrder {
+                cmd,
+                recorded: cmd.order,
+                ability: None,
+            }),
             false,
             true,
             None,
@@ -140,7 +144,11 @@ impl World {
     #[cfg(test)]
     pub(super) fn advance_checked(&mut self, cmds: &[Command]) -> Vec<Event> {
         self.advance_commands(
-            cmds.iter().copied().map(|cmd| (cmd, None)),
+            cmds.iter().copied().map(|cmd| ReleasedOrder {
+                cmd,
+                recorded: cmd.order,
+                ability: None,
+            }),
             true,
             true,
             None,
@@ -149,7 +157,7 @@ impl World {
 
     pub(super) fn advance_admitted_into(
         &mut self,
-        cmds: &[(Command, Option<AbilityOrderStamp>)],
+        cmds: &[ReleasedOrder],
         recorded: &mut Vec<Command>,
         events: &mut Vec<Event>,
     ) {
@@ -158,7 +166,7 @@ impl World {
 
     fn advance_commands(
         &mut self,
-        cmds: impl Iterator<Item = (Command, Option<AbilityOrderStamp>)>,
+        cmds: impl Iterator<Item = ReleasedOrder>,
         check: bool,
         from_view: bool,
         recorded: Option<&mut Vec<Command>>,
@@ -170,7 +178,7 @@ impl World {
 
     fn advance_commands_into(
         &mut self,
-        cmds: impl Iterator<Item = (Command, Option<AbilityOrderStamp>)>,
+        cmds: impl Iterator<Item = ReleasedOrder>,
         check: bool,
         from_view: bool,
         mut recorded: Option<&mut Vec<Command>>,
@@ -181,7 +189,12 @@ impl World {
             return;
         }
         self.economy_events_due(events);
-        for (given, stamp) in cmds {
+        for ReleasedOrder {
+            cmd: given,
+            recorded: recorded_order,
+            ability: stamp,
+        } in cmds
+        {
             if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
                 self.refused.push(crate::game::RefusedOrder {
                     slot: given.slot,
@@ -191,7 +204,10 @@ impl World {
                 continue;
             }
             if let Some(recorded) = &mut recorded {
-                recorded.push(given);
+                recorded.push(Command {
+                    order: recorded_order,
+                    ..given
+                });
             }
             // A player's order to a hero it controls is carried out as that hero's seat's;
             // a refusal still answers the player.

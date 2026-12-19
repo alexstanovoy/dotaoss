@@ -85,6 +85,16 @@ pub(crate) struct AbilityOrderStamp {
     pub epoch: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ReleasedOrder {
+    /// Validated, book-resolved command executed by the world.
+    pub cmd: Command,
+    /// Clamped pre-book HUD/view order recorded into `ReplayRecord::Orders`
+    /// and live order mirrors so recorded slots match projected HUD bars.
+    pub recorded: Order,
+    pub ability: Option<AbilityOrderStamp>,
+}
+
 /// An accepted order on its way.
 #[derive(Clone, Copy, Debug)]
 struct HeldOrder {
@@ -93,7 +103,10 @@ struct HeldOrder {
     /// The unit it is for, as the world named it when it was given; nothing
     /// for an order that needs no body.
     key: Option<EntityId>,
+    /// Validated, book-resolved command executed by the world.
     cmd: Command,
+    /// Clamped pre-book HUD/view order preserved for replay recording.
+    recorded: Order,
     ability: Option<AbilityOrderStamp>,
     admitted_at: u32,
     /// The tick of the view it was given on, as its sender said.
@@ -191,8 +204,8 @@ impl DelayLine {
         }
         world.check_craft_view(cmd, seen.unwrap_or(world.tick))?;
         let ability = world.stamp_ability_order(cmd, seen)?;
-        cmd.order =
-            world.resolve_order_slots(cmd.slot, cmd.unit, dotaoss_core::order_on_map(cmd.order))?;
+        let recorded = dotaoss_core::order_on_map(cmd.order);
+        cmd.order = world.resolve_order_slots(cmd.slot, cmd.unit, recorded)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
@@ -224,6 +237,7 @@ impl DelayLine {
             due,
             key,
             cmd,
+            recorded,
             ability,
             admitted_at: world.tick,
             seen,
@@ -266,7 +280,7 @@ impl DelayLine {
         &mut self,
         world: &mut World,
         refused: &mut Vec<RefusedOrder>,
-        released: &mut Vec<(Command, Option<AbilityOrderStamp>)>,
+        released: &mut Vec<ReleasedOrder>,
         commands: &mut Vec<Command>,
         events: &mut Vec<Event>,
     ) {
@@ -289,7 +303,7 @@ impl DelayLine {
         &mut self,
         world: &World,
         refused: &mut Vec<RefusedOrder>,
-        commands: &mut Vec<(Command, Option<AbilityOrderStamp>)>,
+        commands: &mut Vec<ReleasedOrder>,
     ) {
         let next = world.tick + 1;
         for line in &mut self.seats {
@@ -316,7 +330,11 @@ impl DelayLine {
                     });
                 match valid {
                     Ok(()) => {
-                        commands.push((cmd, held.ability));
+                        commands.push(ReleasedOrder {
+                            cmd,
+                            recorded: held.recorded,
+                            ability: held.ability,
+                        });
                         if let Some(seen) = held.seen.filter(|&seen| seen < next) {
                             line.measured = Some(next - 1 - seen);
                         }

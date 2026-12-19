@@ -1969,3 +1969,145 @@ fn client_session_chat_and_passive_slot_admission() {
         dotaoss_core::admission::Verdict::Illegal(Rj::NotCastable)
     );
 }
+
+#[test]
+fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
+    use dotaoss_client::MatchStatic;
+
+    for (hero, ability) in [
+        (HeroId::RATTLETRAP, Ab::HOOKSHOT),
+        (HeroId::SNAPFIRE, Ab::MORTIMER_KISSES),
+    ] {
+        let (mut s, [caster, target]) =
+            replay_arena([Seat::rad(hero).level(6), Seat::dire(HeroId::AXE).east(500)])
+                .order_delay(0, 100.ms())
+                .build();
+
+        let hud_slot = s.view(caster).ability_slot(ability);
+        assert!(
+            usize::from(hud_slot.0) < s.view(caster).abilities.len(),
+            "{hero:?}: {ability:?} must appear on the projected HUD bar"
+        );
+        // Both Clockwerk and Snapfire hide Scepter/Shard slots ahead of their ultimate,
+        // so the projected HUD index (3) differs from the internal book index (5).
+        assert_eq!(
+            hud_slot,
+            AbilitySlot(3),
+            "{hero:?}: expected shifted HUD slot 3 for {ability:?}"
+        );
+        assert!(
+            s.view(caster).abilities.len() <= 5,
+            "{hero:?}: hidden slots must remain absent so internal book slot 5 is out of HUD bounds (len={})",
+            s.view(caster).abilities.len()
+        );
+
+        s.hero(caster).order(Order::Learn { slot: hud_slot });
+        s.wait_until(1.s(), "ultimate learned", |s| {
+            s.view(caster).ability(ability).level == Some(1)
+        });
+        let aim = s.view(target).pos;
+        s.hero(caster).cast_on(ability, aim).until_cast();
+        s.advance(200.ms());
+
+        let records = s.replay_records();
+        let start_info = records
+            .iter()
+            .find_map(|r| match r {
+                ReplayRecord::Msg(ServerMsg::MatchStart { info }) => Some(info.clone()),
+                _ => None,
+            })
+            .expect("MatchStart");
+
+        // 1. Raw ReplayRecord::Orders must preserve the HUD/view slot (3), never book slot (5).
+        let raw_ability_orders: Vec<Order> = records
+            .iter()
+            .filter_map(|r| match r {
+                ReplayRecord::Orders { orders, .. } => Some(orders.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .map(|o| o.order)
+            .filter(|o| matches!(o, Order::Learn { .. } | Order::Cast { .. }))
+            .collect();
+        assert_eq!(
+            raw_ability_orders.len(),
+            2,
+            "{hero:?}: expected recorded Learn + Cast in ReplayRecord::Orders, got {raw_ability_orders:?}"
+        );
+        for ord in &raw_ability_orders {
+            match *ord {
+                Order::Learn { slot } | Order::Cast { slot, .. } => {
+                    assert_eq!(
+                        slot, hud_slot,
+                        "{hero:?}: ReplayRecord::Orders must record HUD slot {hud_slot:?}, got {slot:?}"
+                    );
+                }
+                other => unreachable!("unexpected filtered order {other:?}"),
+            }
+        }
+
+        // 2. Replaying through SideProjector + ClientSession admission audit must report Legal
+        //    with zero false Illegal(EmptySlot) rejections.
+        let mut projector = SideProjector::for_replay(Team::Radiant);
+        let mut session = ClientSession::seat(
+            MatchStatic::new(&start_info).expect("match static"),
+            SlotId(0),
+            Some(hero),
+            SessionOptions::default(),
+        )
+        .expect("replay session");
+        let mut prev_session: Option<ClientSession> = None;
+        let mut projected = Vec::new();
+        let mut audited_learn = 0usize;
+        let mut audited_cast = 0usize;
+
+        for rec in &records {
+            projected.clear();
+            projector.project_record_into(rec, &mut projected);
+            for msg in projected.drain(..) {
+                match msg {
+                    ServerMsg::Tick(_) => {
+                        prev_session = session.current().is_some().then(|| session.clone());
+                        session.ingest(msg, &mut ()).expect("ingest projected tick");
+                    }
+                    ServerMsg::Orders { orders, .. } => {
+                        for ord in orders {
+                            match ord.order {
+                                Order::Learn { slot } => {
+                                    let audit = prev_session
+                                        .as_ref()
+                                        .expect("Learn tick has preceding projected view");
+                                    let facts = audit.admission_facts().expect("admission facts");
+                                    assert_eq!(slot, hud_slot);
+                                    assert_eq!(
+                                        facts.admit(ord.unit, ord.order, ord.queue),
+                                        Verdict::Legal,
+                                        "{hero:?}: recorded Learn must audit Legal against projected view"
+                                    );
+                                    audited_learn += 1;
+                                }
+                                Order::Cast { slot, .. } => {
+                                    let audit = prev_session
+                                        .as_ref()
+                                        .expect("Cast tick has preceding projected view");
+                                    let facts = audit.admission_facts().expect("admission facts");
+                                    assert_eq!(slot, hud_slot);
+                                    assert_eq!(
+                                        facts.admit(ord.unit, ord.order, ord.queue),
+                                        Verdict::Legal,
+                                        "{hero:?}: recorded Cast must audit Legal against projected view"
+                                    );
+                                    audited_cast += 1;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(audited_learn, 1, "{hero:?}: must audit recorded Learn");
+        assert_eq!(audited_cast, 1, "{hero:?}: must audit recorded Cast");
+    }
+}

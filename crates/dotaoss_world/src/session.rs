@@ -25,7 +25,7 @@ use crate::draft::{
     ActiveDraft, AdTimings, AllPickTimings, CmTimings, DraftAction, DraftComplete, DraftPhase,
     DraftSetupError, DraftSubmitError, MatchAction,
 };
-use crate::game::delay::AbilityOrderStamp;
+use crate::game::delay::ReleasedOrder;
 use crate::game::perspective::{
     SideEventsScratch, seat_orders_into, side_events_into, side_orders_into, visible_events_into,
     write_side_view_into,
@@ -364,7 +364,7 @@ pub struct Match {
     seats: Vec<SeatState>,
 
     // Reusable per-tick step scratch & output buffers (zero steady-state allocations).
-    released: Vec<(Command, Option<AbilityOrderStamp>)>,
+    released: Vec<ReleasedOrder>,
     recorded_cmds: Vec<Command>,
     recorded_slot_orders: Vec<SlotOrder>,
     events: Vec<Event>,
