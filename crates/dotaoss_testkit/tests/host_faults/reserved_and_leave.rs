@@ -11,8 +11,7 @@ use dotaoss_proto::{
     Team, Tick, Vec2,
 };
 use dotaoss_testkit::host::{
-    MatchEnd, MemoryHost, OrderDelay, Spectators, check_opts, drain_replies, extract_welcome,
-    send_msg,
+    MatchEnd, MemoryHost, OrderDelay, check_opts, drain_replies, extract_welcome, send_msg,
 };
 
 use crate::{
@@ -664,17 +663,6 @@ fn check_opts_rejects_invalid_configurations() {
     let mut o3 = opts(214);
     o3.reserved = vec![reserved_seat(KEYS[0], "bad", Team::Neutral)];
     assert!(check_opts(&o3).is_err());
-
-    for secs in [0, 601, u32::MAX] {
-        let mut o4 = opts(215);
-        o4.spectators = Spectators::Delayed { secs };
-        assert_eq!(
-            check_opts(&o4),
-            Err(format!(
-                "spectators delayed={secs}: a delay is 1 to 600 seconds of game time"
-            ))
-        );
-    }
 
     // More than 10 seats (either open `players` or `reserved`) are refused with options.
     let mut o5 = opts(216);

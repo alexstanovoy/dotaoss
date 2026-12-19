@@ -371,3 +371,26 @@ fn the_ability_draft_flag_refuses_incompatible_options() {
         );
     }
 }
+
+#[test]
+fn spectators_cli_accepts_off_and_open_and_rejects_delayed() {
+    use dotaoss_server::spectators::Spectators;
+
+    for (flag, expected) in [("off", Spectators::Off), ("open", Spectators::Open)] {
+        let args = Args::try_parse_from(["dotaoss_server", "--spectators", flag])
+            .expect("supported spectator mode");
+        assert_eq!(args.spectators, expected);
+        assert_eq!(expected.to_string(), flag);
+    }
+    for bad in ["delayed=30", "delayed=0", "delayed=600", "late"] {
+        let error = Args::try_parse_from(["dotaoss_server", "--spectators", bad])
+            .expect_err("delayed or unknown spectator mode must be rejected");
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("'{bad}' is none of off, open")),
+            "{error}"
+        );
+    }
+}

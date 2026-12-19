@@ -1,8 +1,4 @@
-//! Chat in the lobby and the match: who hears a line, and when.
-//!
-//! A line is stamped with the tick its speaker was watching, and each hearer
-//! hears it once its own feed has reached that tick: a late spectator hears
-//! a seat's all-chat with the fight it is about, never before.
+//! Chat in the lobby and the match: who hears a line.
 
 use std::time::Duration;
 
@@ -15,15 +11,6 @@ use dotaoss_wire::MonoTime;
 use super::Server;
 use crate::chat::Talker;
 use dotaoss_world::Match as WorldMatch;
-
-/// When a connection hears a line.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Hearing {
-    Now,
-    /// With the delayed feed's tick the line was said on.
-    Late,
-    Never,
-}
 
 impl Server {
     /// A line `id` said, with the match's world and names (none in the
@@ -42,23 +29,16 @@ impl Server {
                 return;
             }
         };
-        let Some((from, late)) = self.speaker(id) else {
+        let Some(from) = self.speaker(id) else {
             return;
         };
-        let tick = match late {
-            true => self
-                .delayed
-                .as_ref()
-                .and_then(|feed| feed.shown())
-                .map(dotaoss_proto::Tick::new),
-            false => live.and_then(|game| game.sim_tick()),
-        };
+        let tick = live.and_then(|game| game.sim_tick());
         let heard = Heard {
             tick,
             from: from.clone(),
             line,
         };
-        self.tell(&heard, late);
+        self.tell(&heard);
         self.keep_for_replay(Heard {
             tick,
             from,
@@ -104,75 +84,44 @@ impl Server {
         }
     }
 
-    /// Who a line of `id`'s is from, and whether `id` watches late.
-    fn speaker(&self, id: PlayerId) -> Option<(Speaker, bool)> {
+    /// Who a line of `id`'s is from.
+    fn speaker(&self, id: PlayerId) -> Option<Speaker> {
         if let Some(seat) = self.roster.seat_of(id) {
-            return Some((Speaker::Seat(seat.slot), false));
+            return Some(Speaker::Seat(seat.slot));
         }
         let watcher = self.spectators.iter().find(|w| w.id == id)?;
-        Some((
-            Speaker::Spectator(watcher.name.clone()),
-            watcher.watch.late(),
-        ))
+        Some(Speaker::Spectator(watcher.name.clone()))
     }
 
-    /// Sends a line to everyone who hears it now, and holds it back with the
-    /// delayed feed's newest tick for the late spectators who hear it; with
-    /// no tick held, they hear it now.
-    fn tell(&mut self, heard: &Heard, speaker_late: bool) {
+    /// Sends a line to everyone who hears it.
+    fn tell(&mut self, heard: &Heard) {
         let msg = ServerMsg::Heard(heard.clone());
-        let mut held = false;
         for conn in &self.conns {
-            match self.hearing(conn.id, heard, speaker_late) {
-                Hearing::Now => conn.send_chat(&msg),
-                Hearing::Late => held = true,
-                Hearing::Never => {}
-            }
-        }
-        let holds = held && self.delayed.as_mut().is_some_and(|feed| feed.hold(heard));
-        if held && !holds {
-            for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
-                if self.hearing(watcher.id, heard, speaker_late) == Hearing::Late
-                    && let Some(conn) = self.conn(watcher.id)
-                {
-                    conn.send_chat(&msg);
-                }
+            if self.hears(conn.id, heard) {
+                conn.send_chat(&msg);
             }
         }
     }
 
-    pub(super) fn hears_late(&self, id: PlayerId, heard: &Heard) -> bool {
-        self.hearing(id, heard, false) == Hearing::Late
-    }
-
-    /// Whether and when connection `id` hears a line.
-    fn hearing(&self, id: PlayerId, heard: &Heard, speaker_late: bool) -> Hearing {
+    /// Whether connection `id` hears a line.
+    fn hears(&self, id: PlayerId, heard: &Heard) -> bool {
         let to = heard.line.to;
         if let Some(seat) = self.roster.seat_of(id) {
             return match (&heard.from, to) {
-                (Speaker::Seat(_), Audience::All) => Hearing::Now,
-                (Speaker::Seat(from), Audience::Team) if self.team_of(*from) == Some(seat.team) => {
-                    Hearing::Now
-                }
-                _ => Hearing::Never,
+                (Speaker::Seat(_), Audience::All) => true,
+                (Speaker::Seat(from), Audience::Team) => self.team_of(*from) == Some(seat.team),
+                _ => false,
             };
         }
         let Some(watcher) = self.spectators.iter().find(|w| w.id == id) else {
-            return Hearing::Never;
+            return false;
         };
         let watcher_team = watcher.watch.eyes().and_then(|eyes| self.team_of(eyes));
         let from_team = match &heard.from {
             Speaker::Seat(from) => self.team_of(*from),
             Speaker::Spectator(_) => None,
         };
-        watcher_hearing(
-            watcher.watch.locked(),
-            watcher.watch.late(),
-            watcher_team,
-            heard,
-            from_team,
-            speaker_late,
-        )
+        watcher_hearing(watcher.watch.locked(), watcher_team, heard, from_team)
     }
 
     fn team_of(&self, slot: dotaoss_proto::SlotId) -> Option<Team> {
@@ -209,26 +158,16 @@ impl Server {
 
 fn watcher_hearing(
     locked: bool,
-    late: bool,
     watcher_team: Option<Team>,
     heard: &Heard,
     from_team: Option<Team>,
-    speaker_late: bool,
-) -> Hearing {
-    let in_step = match late && !speaker_late {
-        true => Hearing::Late,
-        false => Hearing::Now,
-    };
+) -> bool {
     match (&heard.from, heard.line.to) {
-        (Speaker::Seat(_), Audience::All) | (Speaker::Spectator(_), Audience::Spectators) => {
-            in_step
+        (Speaker::Seat(_), Audience::All) | (Speaker::Spectator(_), Audience::Spectators) => true,
+        (Speaker::Seat(_), Audience::Team) => {
+            locked && from_team.is_some() && watcher_team == from_team
         }
-        (Speaker::Seat(_), Audience::Team)
-            if locked && from_team.is_some() && watcher_team == from_team =>
-        {
-            in_step
-        }
-        _ => Hearing::Never,
+        _ => false,
     }
 }
 
@@ -430,10 +369,9 @@ mod tests {
         );
     }
 
-    /// Defense in depth for a future admission path that combines delay and a seat key.
     #[test]
-    fn defensive_delayed_hearing_respects_team_lock() {
-        use super::{Hearing, watcher_hearing};
+    fn watcher_hearing_respects_team_lock() {
+        use super::watcher_hearing;
         use dotaoss_proto::{
             Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Team, Vec2,
         };
@@ -450,26 +388,16 @@ mod tests {
             },
         };
         assert!(
-            watcher_hearing(
-                true,
-                true,
-                Some(Team::Radiant),
-                &team_ping,
-                Some(Team::Radiant),
-                false
-            ) == Hearing::Late,
-            "delayed locked spectator must hear team pings Late, never Now"
+            watcher_hearing(true, Some(Team::Radiant), &team_ping, Some(Team::Radiant)),
+            "key-locked spectator must hear its own team's pings"
         );
         assert!(
-            watcher_hearing(
-                false,
-                true,
-                Some(Team::Radiant),
-                &team_ping,
-                Some(Team::Radiant),
-                false
-            ) == Hearing::Never,
-            "open delayed spectator must never hear team pings"
+            !watcher_hearing(true, Some(Team::Dire), &team_ping, Some(Team::Radiant)),
+            "key-locked spectator must never hear the opposing team's pings"
+        );
+        assert!(
+            !watcher_hearing(false, Some(Team::Radiant), &team_ping, Some(Team::Radiant)),
+            "open spectator must never hear team pings"
         );
     }
 

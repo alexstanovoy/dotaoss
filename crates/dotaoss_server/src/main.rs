@@ -189,9 +189,8 @@ struct Args {
     /// without it an empty match whose seats may be taken back plays on to its end.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     empty_after_secs: Option<u64>,
-    /// Who may watch without a seat's key: off; delayed=SECS, everything that many seconds of
-    /// game time late (as Dota's tv_delay); open, everything live (local tools only). A seat's
-    /// key always watches its seat live, and only it is told that seat's orders live.
+    /// Who may watch without a seat's key: off, or open (everything live, for local tools only).
+    /// A seat's key always watches its seat live, and only it is told that seat's orders live.
     #[arg(long, default_value_t = Spectators::Off)]
     spectators: Spectators,
     /// The heroes a seat may pick, by id, comma separated; a seat without a pick is given one of

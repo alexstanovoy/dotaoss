@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dotaoss_core::{DOTA_ID, rules};
+use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{
     Audience, Body, ClientMsg, DraftAction, EntityId, GameSpan, Heard, HeroId, Line, MatchAction,
     Order, Ping, PingAt, PingKind, RejectReason, ReplayRecord, Role, RulePreset, SayRefusal,
@@ -49,7 +49,7 @@ fn texts_of(lines: &[Heard]) -> Vec<&str> {
 }
 
 #[test]
-fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
+fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     // 1. Keyless spectator refused when Spectators::Off; Open borrows fog without orders or settlements.
     let mut off = MemoryHost::new(opts(301)).expect("off");
     for key in [None, Some(SeatKey([5; 32]))] {
@@ -156,23 +156,22 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
             .any(|m| matches!(m, ServerMsg::ParticipantLeft { .. }))
     );
 
-    // 2. Delayed spectator (1s = 30 ticks): mid-match join + neutral rehydration without future leak.
-    let delay = rules::TICKS_PER_SECOND;
-    let mut d_opts = make_lockstep(opts(303));
-    d_opts.neutral_items = true;
-    d_opts.cheats = true;
-    d_opts.spectators = Spectators::Delayed { secs: 1 };
-    let mut dh = MemoryHost::new(d_opts).expect("dh");
-    let (r, _, _) = join_bot(&mut dh, "r", None, HeroId::SHADOW_FIEND, true);
-    let (d, _, _) = join_bot(&mut dh, "d", None, HeroId::SHADOW_FIEND, true);
-    let _ = start_lockstep_match(&mut dh, &[r, d]);
+    // 2. Mid-match open spectator join: neutral rehydration without private neutral offer leak.
+    let mut o_opts = make_lockstep(opts(303));
+    o_opts.neutral_items = true;
+    o_opts.cheats = true;
+    o_opts.spectators = Spectators::Open;
+    let mut oh = MemoryHost::new(o_opts).expect("oh");
+    let (r, _, _) = join_bot(&mut oh, "r", None, HeroId::SHADOW_FIEND, true);
+    let (d, _, _) = join_bot(&mut oh, "d", None, HeroId::SHADOW_FIEND, true);
+    let _ = start_lockstep_match(&mut oh, &[r, d]);
 
     for (seq, cheat) in [
         (1, dotaoss_proto::Cheat::StartGame),
         (2, dotaoss_proto::Cheat::Madstone { amount: 6 }),
     ] {
         send_msg(
-            &mut dh,
+            &mut oh,
             r,
             &ClientMsg::Order {
                 seq,
@@ -184,10 +183,10 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
         );
     }
     for tick in 1..5u32 {
-        step_lockstep(&mut dh, &[r, d], tick);
+        step_lockstep(&mut oh, &[r, d], tick);
     }
     send_msg(
-        &mut dh,
+        &mut oh,
         r,
         &ClientMsg::Order {
             seq: 3,
@@ -200,12 +199,9 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
             queue: false,
         },
     );
-    for tick in 5..(delay + 7) {
-        step_lockstep(&mut dh, &[r, d], tick);
-    }
-    // Live future Dire Madstone at delay + 8 MUST NOT leak to delayed spectator!
+    // Give Dire enough Madstone to hold a private neutral offer while open spectator joins.
     send_msg(
-        &mut dh,
+        &mut oh,
         d,
         &ClientMsg::Order {
             seq: 1,
@@ -217,20 +213,22 @@ fn spectators_open_keyed_delayed_privacy_and_mid_match_neutral_rehydration() {
             queue: false,
         },
     );
-    step_lockstep(&mut dh, &[r, d], delay + 7);
+    for tick in 5..8u32 {
+        step_lockstep(&mut oh, &[r, d], tick);
+    }
 
-    let late = connect_and_hello(&mut dh, Role::Spectator, "late", None);
-    let _ = drain_replies(&mut dh, late);
-    step_lockstep(&mut dh, &[r, d], delay + 8);
-    step_lockstep(&mut dh, &[r, d], delay + 9);
-    let late_msgs = drain_replies(&mut dh, late);
-    let snap = last_snapshot(&late_msgs).expect("delayed snap");
+    let joiner = connect_and_hello(&mut oh, Role::Spectator, "joiner", None);
+    let _ = drain_replies(&mut oh, joiner);
+    step_lockstep(&mut oh, &[r, d], 8);
+    step_lockstep(&mut oh, &[r, d], 9);
+    let joiner_msgs = drain_replies(&mut oh, joiner);
+    let snap = last_snapshot(&joiner_msgs).expect("open mid-match snap");
     assert_eq!(snap.viewer, None);
     let rad_hero = snap.player(SlotId(0)).and_then(|p| p.unit).expect("hero");
     assert!(snap.unit(rad_hero).expect("u").neutral.is_some());
     assert!(
         snap.players.iter().all(|p| p.neutral_offer.is_none()),
-        "open delayed spectator never sees private neutral offers"
+        "open spectator never sees private neutral offers"
     );
 }
 
@@ -490,39 +488,28 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
     };
     assert_eq!(run_ticks(false), run_ticks(true));
 
-    // 5. Delayed open spectator never leaks team chat even after ViewAs and delay expiry.
-    let delay = rules::TICKS_PER_SECOND;
-    let mut do_opts = make_lockstep(reserved_opts(308));
-    do_opts.spectators = Spectators::Delayed { secs: 1 };
-    let mut dh = MemoryHost::new(do_opts).expect("dh");
-    let (r, _, _) = join_bot(&mut dh, "r", Some(KEYS[0]), HeroId::SHADOW_FIEND, true);
-    let (d, _, _) = join_bot(&mut dh, "d", Some(KEYS[1]), HeroId::SHADOW_FIEND, true);
-    let open = connect_and_hello(&mut dh, Role::Spectator, "open", None);
-    let _ = drain_replies(&mut dh, open);
-    let _ = start_lockstep_match(&mut dh, &[r, d]);
+    // 5. Open spectator never leaks team chat even after ViewAs onto the speaker's own seat.
+    let mut open_opts = make_lockstep(reserved_opts(308));
+    open_opts.spectators = Spectators::Open;
+    let mut oh = MemoryHost::new(open_opts).expect("oh");
+    let (r, _, _) = join_bot(&mut oh, "r", Some(KEYS[0]), HeroId::SHADOW_FIEND, true);
+    let (d, _, _) = join_bot(&mut oh, "d", Some(KEYS[1]), HeroId::SHADOW_FIEND, true);
+    let open = connect_and_hello(&mut oh, Role::Spectator, "open", None);
+    let _ = drain_replies(&mut oh, open);
+    let _ = start_lockstep_match(&mut oh, &[r, d]);
     send_msg(
-        &mut dh,
+        &mut oh,
         open,
         &ClientMsg::ViewAs {
             seat: Some(SlotId(0)),
         },
     );
-    send_msg(&mut dh, r, &say(Audience::Team, TEAM_TEXT));
-    send_msg(&mut dh, r, &say(Audience::All, ALL_TEXT));
-    let _ = drain_replies(&mut dh, r);
-    // Early: neither all-chat nor team-chat reached delayed spectator.
-    let early_texts = texts_of(&heard_in(&drain_replies(&mut dh, open)))
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    assert!(early_texts.is_empty());
-
-    for tick in 1..=(delay + 2) {
-        step_lockstep(&mut dh, &[r, d], tick);
-    }
-    let late = heard_in(&drain_replies(&mut dh, open));
-    assert!(texts_of(&late).contains(&ALL_TEXT));
-    assert!(!texts_of(&late).contains(&TEAM_TEXT));
+    send_msg(&mut oh, r, &say(Audience::Team, TEAM_TEXT));
+    send_msg(&mut oh, r, &say(Audience::All, ALL_TEXT));
+    let _ = drain_replies(&mut oh, r);
+    let heard = heard_in(&drain_replies(&mut oh, open));
+    assert!(texts_of(&heard).contains(&ALL_TEXT));
+    assert!(!texts_of(&heard).contains(&TEAM_TEXT));
 }
 
 #[test]

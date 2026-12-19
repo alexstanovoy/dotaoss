@@ -14,7 +14,7 @@ use dotaoss_core::{BUILD_ID, CaptainsModeConfig, Catalogue, rules};
 use dotaoss_proto::{
     AbortReason, ClientMsg, EventKind, GameSpan, Heard, HeroId, MAX_SEATS, MapId, MatchInfo,
     MatchLeave, MatchReport, PickPhase, PlayerId, RejectReason, ReplayRecord, Role, RulePreset,
-    SeatKey, ServerMsg, SideRecord, SlotId, SlotOrder, Team, Tick, TickMode, TickRate, WorldView,
+    SeatKey, ServerMsg, SideRecord, SlotId, Team, Tick, TickMode, TickRate, WorldView,
     encode_frame_to_vec,
 };
 use dotaoss_wire::MonoTime;
@@ -33,7 +33,7 @@ use crate::net::{
 };
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::replay::ReplayWriter;
-use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
+use crate::spectators::Spectators;
 use dotaoss_world::{
     AbilityDraftConfig, AdTimings, AllPickTimings, CmTimings, DraftPhase, DraftSeat, DraftSetup,
     HostFact, Match as WorldMatch, MatchAction, MatchCommand, MatchSecrets, MatchSetup, OrderDelay,
@@ -544,7 +544,6 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
     let clock = Clock::Wall;
     let roster = match_roster(&opts);
     let draft_match = build_draft_match(&opts, &roster, &secrets, cm_config, ad_config)?;
-    let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
     if opts.spectators == Spectators::Open {
         tracing::warn!(
             "--spectators open: anyone may watch the whole map live; for local use only"
@@ -573,7 +572,6 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
         started: clock.now(),
         clock,
         outside,
-        delayed,
         draft_match: Some(draft_match),
         draft_origin: None,
         draft_ticks: 0,
@@ -1203,14 +1201,7 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
     }
     dotaoss_world::check_order_delays(&opts.order_delays, seats)
         .map_err(|error| error.to_string())?;
-    check_heroes(opts, seats)?;
-    match opts.spectators {
-        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
-            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
-            opts.spectators
-        )),
-        _ => Ok(()),
-    }
+    check_heroes(opts, seats)
 }
 
 /// The heroes a match offers: each one that exists, once, enough for every seat to pick its own
@@ -1378,8 +1369,6 @@ enum Watch {
     Seat(SlotId),
     /// Live, without orders ([`Spectators::Open`]).
     Live { eyes: Option<SlotId> },
-    /// From the delayed feed ([`Spectators::Delayed`]).
-    Late { eyes: Option<SlotId> },
 }
 
 impl Watch {
@@ -1387,18 +1376,13 @@ impl Watch {
     fn eyes(self) -> Option<SlotId> {
         match self {
             Watch::Seat(slot) => Some(slot),
-            Watch::Live { eyes } | Watch::Late { eyes } => eyes,
+            Watch::Live { eyes } => eyes,
         }
     }
 
     /// Whether a seat's key fixed its eyes.
     fn locked(self) -> bool {
         matches!(self, Watch::Seat(_))
-    }
-
-    /// Whether it watches from the delayed feed.
-    fn late(self) -> bool {
-        matches!(self, Watch::Late { .. })
     }
 }
 
@@ -1449,8 +1433,6 @@ struct Server {
     next_player: u32,
     /// What each greeted connection is called on the wire.
     told: participants::Told,
-    /// The ticks held back for late spectators, when they may watch.
-    delayed: Option<DelayedFeed>,
     /// The tick the world stands on, for the connections' async reader tasks to date the orders
     /// they read. Written by the tick loop and never read by it.
     world_tick: Arc<AtomicU32>,
@@ -1952,7 +1934,6 @@ impl Server {
         match self.opts.spectators {
             Spectators::Off => None,
             Spectators::Open => Some(Watch::Live { eyes: None }),
-            Spectators::Delayed { .. } => Some(Watch::Late { eyes: None }),
         }
     }
 
@@ -2832,13 +2813,11 @@ impl Server {
         if after != before || !taken.is_empty() {
             replay.record(&ReplayRecord::Orders {
                 tick: Tick::new(after),
-                orders: taken.clone(),
+                orders: taken,
             });
         }
-        if after != before
-            && let Some(held) = self.publish_tick(game, &mut inbox.acks, &taken, replay)
-        {
-            self.feed_late(held);
+        if after != before {
+            self.publish_tick(game, &mut inbox.acks, replay);
         }
     }
 
@@ -2856,7 +2835,6 @@ impl Server {
             stats: stats.clone(),
         };
         replay.record(&ReplayRecord::Msg(over.clone()));
-        self.show_late_the_end();
         self.broadcast(&over);
         let picks = game.info().picks.clone();
         MatchEnd::Over {
@@ -2916,7 +2894,6 @@ impl Server {
             stats: Some(stats.clone()),
         };
         replay.record(&ReplayRecord::Msg(aborted.clone()));
-        self.show_late_the_end();
         self.broadcast(&aborted);
         MatchEnd::Aborted {
             reason,
@@ -2942,7 +2919,6 @@ impl Server {
         if match_started {
             replay.record(&ReplayRecord::Msg(aborted.clone()));
         }
-        self.show_late_the_end();
         self.broadcast(&aborted);
         MatchEnd::Aborted {
             reason,
@@ -2976,60 +2952,6 @@ impl Server {
             .is_some_and(|after| now.saturating_duration_since(since) >= after)
     }
 
-    /// Holds a tick back for the late spectators and shows them the ticks
-    /// now due.
-    fn feed_late(&mut self, held: HeldTick) {
-        let Some(feed) = &mut self.delayed else {
-            return;
-        };
-        for due in feed.push(held) {
-            self.show_late(&due);
-        }
-    }
-
-    /// Shows the late spectators the last tick at once: the match is over and
-    /// nothing is secret any more.
-    fn show_late_the_end(&mut self) {
-        if let Some(last) = self.delayed.as_mut().and_then(DelayedFeed::take_last) {
-            self.show_late(&last);
-        }
-    }
-
-    /// Shows one held tick to every late spectator through the eyes it
-    /// chose; one watching the whole map is told both seats' orders too.
-    fn show_late(&mut self, held: &HeldTick) {
-        let tick = Tick::new(held.tick);
-        for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
-            let Some(conn) = self.conn(watcher.id) else {
-                continue;
-            };
-            let Some((_, viewing)) = self.sight_of(watcher.id) else {
-                continue;
-            };
-            let at = sight(viewing);
-            if let Some(frame) = &held.frames[at] {
-                conn.send_tick(
-                    frame.clone(),
-                    tick,
-                    Arc::clone(&held.events[at]),
-                    None,
-                    false,
-                );
-            }
-            if at == 0 && !held.orders.is_empty() {
-                conn.send(&ServerMsg::Orders {
-                    tick,
-                    orders: held.orders.clone(),
-                });
-            }
-            for heard in &held.heard {
-                if self.hears_late(watcher.id, heard) {
-                    conn.send_chat(&ServerMsg::Heard(heard.clone()));
-                }
-            }
-        }
-    }
-
     /// Seats whose holders have not left for good, whether connected or not.
     fn remaining_seats(&self) -> impl Iterator<Item = &RosterSeat> {
         self.roster
@@ -3045,18 +2967,14 @@ impl Server {
     }
 
     /// Sends a finished tick to every connection watching live, each through
-    /// its own eyes and in its side's names, and records it. Returns the tick
-    /// for the late spectators when they may watch.
+    /// its own eyes and in its side's names, and records it.
     fn publish_tick(
         &mut self,
         game: &mut WorldMatch,
         acks: &mut AckLedger,
-        taken: &[SlotOrder],
         replay: &mut ReplayWriter,
-    ) -> Option<HeldTick> {
-        let open_eyes = |team| {
-            self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
-        };
+    ) {
+        let open_eyes = |team| has_open_eyes(&self.spectators, team, |id| self.sight_of(id));
         let bots = [Team::Radiant, Team::Dire].map(|team| {
             self.roster.seats.iter().any(|seat| {
                 seat.team == team && seat.role == Some(Role::Bot) && seat.player.is_some()
@@ -3064,20 +2982,11 @@ impl Server {
         });
         let told = tell_tick(game, open_eyes, bots, replay);
         self.send_live_ticks(game, &told, acks);
-        self.delayed.as_ref()?;
-        Some(build_held_tick(
-            sim_tick(game),
-            told.open_full_frame,
-            told.full_events,
-            told.sides,
-            taken,
-        ))
     }
 
     fn send_live_ticks(&mut self, game: &mut WorldMatch, told: &ToldTick, acks: &mut AckLedger) {
-        let watching = |id: PlayerId| {
-            self.roster.seat_of(id).is_some() || self.watcher(id).is_some_and(|w| !w.watch.late())
-        };
+        let watching =
+            |id: PlayerId| self.roster.seat_of(id).is_some() || self.watcher(id).is_some();
         let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
         let tick = sim_tick(game);
         let wire_tick = Tick::new(tick);
@@ -3158,15 +3067,10 @@ impl Server {
     }
 
     fn watches_pause(&self, id: PlayerId) -> bool {
-        // Pause notices carry the live tick and lock state. Late spectators stay on the
-        // delayed tick feed so a live notice cannot disclose what is happening ahead of it.
         self.roster
             .seat_of(id)
             .is_some_and(|seat| !self.has_left(seat.slot))
-            || self
-                .spectators
-                .iter()
-                .any(|watcher| watcher.id == id && !watcher.watch.late())
+            || self.spectators.iter().any(|watcher| watcher.id == id)
     }
 
     fn advance_pause_ticks(&self, game: &mut WorldMatch, inbox: &mut Inbox, now: MonoTime) {
@@ -3548,8 +3452,7 @@ impl Server {
                 // one that departed. Its key-locked access is revoked separately.
                 let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
                 if let Some(spectator) = self.spectators.iter_mut().find(|w| w.id == id)
-                    && let Watch::Live { eyes: chosen } | Watch::Late { eyes: chosen } =
-                        &mut spectator.watch
+                    && let Watch::Live { eyes: chosen } = &mut spectator.watch
                     && *chosen != eyes
                 {
                     *chosen = eyes;
@@ -3686,27 +3589,6 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> &str {
         .copied()
         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
         .unwrap_or("unknown panic")
-}
-
-/// Builds a delayed-spectator tick record with open-spectator atomic frames.
-fn build_held_tick(
-    tick: u32,
-    open_full_frame: Option<Vec<u8>>,
-    full_events: Arc<[EventKind]>,
-    sides: [SideProjection; 2],
-    taken: &[SlotOrder],
-) -> HeldTick {
-    let [
-        (_, _, radiant_open_frame, radiant_events),
-        (_, _, dire_open_frame, dire_events),
-    ] = sides;
-    HeldTick {
-        tick,
-        frames: [open_full_frame, radiant_open_frame, dire_open_frame],
-        events: [full_events, radiant_events, dire_events],
-        orders: taken.to_vec(),
-        heard: Vec::new(),
-    }
 }
 
 /// The end, with whether its replay was cut short.
