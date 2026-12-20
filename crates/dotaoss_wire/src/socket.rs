@@ -118,6 +118,7 @@ impl Link {
         );
         self.rejoin.spent = spent;
         self.stream = dialed?;
+        self.broken = None;
         Ok(())
     }
 }
@@ -126,18 +127,30 @@ impl Transport for Link {
     fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
         self.receive_wait = Duration::ZERO;
         loop {
-            let cause = match self.broken.take() {
-                Some(cause) => cause,
-                None => match self.read_message() {
+            let cause = if let Some(cause) = self.broken.take_if(|err| !is_peer_closed(err)) {
+                cause
+            } else {
+                let drain = self.broken.is_some();
+                match self.read_message() {
                     Ok(Some(ServerMsg::Ping)) => {
-                        self.broken = send_message(&mut *self.stream, &ClientMsg::Pong).err();
+                        if !drain {
+                            self.broken = send_message(&mut *self.stream, &ClientMsg::Pong).err();
+                        }
                         continue;
                     }
                     Ok(Some(message)) if self.rejoin.heard(&message) => self.rejoin.again(),
-                    Ok(Some(message)) => return Ok(Some(message)),
-                    Ok(None) => return Ok(None),
-                    Err(cause) => cause,
-                },
+                    Ok(Some(message)) => {
+                        if self.rejoin.finished() {
+                            self.broken = None;
+                        }
+                        return Ok(Some(message));
+                    }
+                    Ok(None) => match self.broken.take() {
+                        Some(cause) if !self.rejoin.finished() => cause,
+                        _ => return Ok(None),
+                    },
+                    Err(read_err) => self.broken.take().unwrap_or(read_err),
+                }
             };
             self.reconnect(cause)?;
         }
@@ -174,6 +187,15 @@ fn outgoing(policy: Redial, rejoin: &mut Rejoin, message: &ClientMsg) -> ClientM
 /// it, the match has not ended, and the server's stream was not corrupt.
 fn may_redial(policy: Redial, rejoin: &Rejoin, cause: &std::io::Error) -> bool {
     policy.attempts > 0 && rejoin.wanted() && cause.kind() != ErrorKind::InvalidData
+}
+
+/// Whether `error` indicates the peer has already closed or reset its side, so buffered
+/// inbound messages (such as `MatchOver` or `MatchAborted`) should be drained before redialing.
+fn is_peer_closed(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+    )
 }
 
 /// A socket with a reader thread behind it.
@@ -259,7 +281,13 @@ impl Outgoing {
         match send_message(&mut *self.sink, &message) {
             Err(error) if may_redial(self.redial, &self.rejoin, &error) => {
                 self.rejoin.unsent(message);
-                self.break_off();
+                if is_peer_closed(&error) {
+                    // Peer already closed/reset: let the reader drain any buffered MatchOver
+                    // or MatchAborted instead of discarding the receive queue via shutdown(Both).
+                    self.broken = true;
+                } else {
+                    self.break_off();
+                }
                 Ok(())
             }
             sent => sent,
@@ -398,6 +426,17 @@ impl Shared {
             // cost the seat: the server lets go of a client it has not heard from, and this thread
             // answers its pings only while it reads.
             if now().duration_since(last_word) >= KEEP_ALIVE {
+                let skip_keep_alive = {
+                    let out = self.lock();
+                    out.broken || out.rejoin.finished()
+                };
+                if skip_keep_alive {
+                    // The write half is already broken (for example, a peer-closed send while
+                    // draining `MatchOver`) or the match is finished; avoid aborting the socket
+                    // or discarding the message being handed over.
+                    last_word = now();
+                    continue;
+                }
                 if !self.answer_ping() {
                     // The connection is broken and is dialed again: what it was to hand over
                     // belongs to it and goes with it, and the next read tells the reader so.
@@ -488,6 +527,9 @@ impl Shared {
     /// Sends a `Pong`; false, with the connection marked broken, when it cannot.
     fn answer_ping(&self) -> bool {
         let mut out = self.lock();
+        if out.broken {
+            return false;
+        }
         if send_message(&mut *out.sink, &ClientMsg::Pong).is_err() {
             out.break_off();
             return false;
@@ -718,12 +760,15 @@ fn read_on(
             gone = !held && !shared.hand_over(tx, stream, msg);
             !gone && !held
         });
-        let broken = shared.lock().broken;
+        let (broken, finished) = {
+            let guard = shared.lock();
+            (guard.broken, guard.rejoin.finished())
+        };
         let cause = match read {
             _ if gone || caller_gone(&shared) => break,
             _ if held => shared.lock().rejoin.again(),
             Err(cause) => cause,
-            Ok(()) if broken => {
+            Ok(()) if broken && !finished => {
                 std::io::Error::new(ErrorKind::BrokenPipe, "failed to send client message")
             }
             Ok(()) => {

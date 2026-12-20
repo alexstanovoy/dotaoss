@@ -173,6 +173,11 @@ impl Rejoin {
         self.hello.is_some() && !self.finished
     }
 
+    /// Whether the match is over or the server refused the client for good.
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+
     /// Says everything again on a fresh connection.
     pub fn greeting(&mut self) -> std::io::Result<Vec<Vec<u8>>> {
         let greeting = [
