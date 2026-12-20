@@ -3882,7 +3882,11 @@ impl World {
 /// forget that; tests assert it never has to.
 fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) {
     debug_assert!(
-        held.ticks_left.is_none() || held.ticks_left <= held.ticks_total,
+        held.ticks_left.is_none()
+            || matches!(
+                (held.ticks_left.get(), held.ticks_total.get()),
+                (Some(left), Some(total)) if left <= total
+            ),
         "{:?} has more time left than its full length: {held:?}",
         held.effect_id(),
     );

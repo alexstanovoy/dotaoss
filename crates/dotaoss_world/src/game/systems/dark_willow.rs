@@ -690,7 +690,6 @@ impl World {
         for caster in phased {
             if let Some(mods) = self.modifiers.get_mut(caster)
                 && let Some(held) = mods
-                    .0
                     .iter_mut()
                     .find(|held| held.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
                 && let ModifierKind::StatMod { flags, .. } = &mut held.kind

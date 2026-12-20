@@ -440,7 +440,7 @@ impl World {
             |active| *active == held,
             |active, _extra, delta| {
                 if !updated {
-                    active.kind = kind.kind;
+                    active.set_kind(kind.kind);
                     *delta = kind.delta;
                     updated = true;
                 }
@@ -742,13 +742,12 @@ impl World {
             let mut changed = false;
             if let Some(mods) = self.modifiers.get_mut(cog.unit)
                 && let Some(held) = mods
-                    .0
                     .iter_mut()
                     .find(|h| h.kind.effect_id() == Ef::POWER_COG)
             {
                 let next_kind = Mk::state(Ef::POWER_COG, desired);
                 if held.kind != next_kind {
-                    held.kind = next_kind;
+                    held.set_kind(next_kind);
                     changed = true;
                 }
             }

@@ -571,7 +571,7 @@ impl World {
             return taken;
         };
         let Some(buff) = modifiers.and_then(|mods| {
-            mods.0.iter_mut().find(|held| {
+            mods.iter_mut().find(|held| {
                 held.kind.effect_id() == Ef::LIVING_ARMOR && held.ticks_left != Some(0)
             })
         }) else {

@@ -929,7 +929,7 @@ impl World {
             return;
         }
         if let Some(mods) = self.modifiers.get_mut(caster) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if h.ticks_left != Some(0)
                     && let ModifierKind::Barrier {
                         effect: EffectId::RESONANT_PULSE_BARRIER,

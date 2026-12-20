@@ -251,10 +251,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
         let mut ordinary = world.clone();
         ordinary
             .modifiers
-            .get_mut(taker)
-            .unwrap()
-            .0
-            .retain(|held| held.kind != ModifierKind::RuneDisguise);
+            .retain_with_extra(taker, |held, _| held.kind != ModifierKind::RuneDisguise);
         ordinary.ensure_stats(taker);
         refresh(&mut ordinary);
         assert!(

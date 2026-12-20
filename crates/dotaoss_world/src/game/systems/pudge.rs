@@ -17,7 +17,6 @@ impl World {
             return false;
         };
         let running = on_it
-            .0
             .iter()
             .any(|held| matches!(held.kind, ModifierKind::Rot { .. }));
         if running {
@@ -256,7 +255,7 @@ impl World {
     fn set_dismember_pulling(&mut self, caster: Entity, on: Entity, pulling: bool) {
         let mut changed = false;
         if let Some(mods) = self.modifiers.get_mut_untracked(on) {
-            for held in &mut mods.0 {
+            for held in mods.iter_mut() {
                 if held.source == Some(caster)
                     && let ModifierKind::Dismembered { pulling: flag, .. } = &mut held.kind
                     && *flag != pulling
@@ -435,7 +434,7 @@ impl World {
                 continue;
             }
             let debuffed = self.modifiers.get(fallen).is_some_and(|modifiers| {
-                modifiers.0.iter().any(|held| {
+                modifiers.iter().any(|held| {
                     held.source == Some(hero)
                         && dotaoss_core::effect_def(held.kind.effect_id())
                             .is_some_and(|def| def.harmful)

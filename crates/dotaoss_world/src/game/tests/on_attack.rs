@@ -96,7 +96,6 @@ fn attack_potency_changes_the_world_hash() {
         .modifiers
         .get_mut(target)
         .expect("modifiers")
-        .0
         .iter_mut()
         .find_map(|held| match &mut held.kind {
             ModifierKind::Laid {

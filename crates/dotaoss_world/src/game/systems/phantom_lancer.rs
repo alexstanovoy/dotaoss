@@ -428,7 +428,7 @@ impl World {
         let Some(modifiers) = self.modifiers.get_mut(unit) else {
             return;
         };
-        if let Some(held) = modifiers.0.iter_mut().find(|held| {
+        if let Some(held) = modifiers.iter_mut().find(|held| {
             matches!(held.kind, Mk::Illusion | Mk::TimedLife)
                 && held.ticks_left.is_some_and(|left| left > 0)
         }) {

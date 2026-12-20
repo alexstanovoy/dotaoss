@@ -822,7 +822,7 @@ impl World {
         self.razor.storm_surge_cds.retain(|c| c.owner != unit);
         self.gyrocopter.side_gunners.retain(|c| c.owner != unit);
         if let Some(on_it) = self.modifiers.get_mut(unit) {
-            for held in &mut on_it.0 {
+            for held in on_it.iter_mut() {
                 if let dotaoss_core::ModifierKind::CounterHelix { ready_tick, .. } = &mut held.kind
                 {
                     *ready_tick = 0;

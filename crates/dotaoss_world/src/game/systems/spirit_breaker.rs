@@ -70,7 +70,7 @@ impl World {
         // Pre-bump active Empowering Haste (`BULL_RUSH`) durations by +1 tick so `tick_modifiers`
         // (which runs before `tick_spirit_breaker`) never expires a 1-tick buff during Charge.
         if let Some(mods) = self.modifiers.get_mut(caster) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
                     && h.ticks_left.is_some_and(|left| left > 0)
                 {
@@ -129,7 +129,7 @@ impl World {
         });
         if removed > 0 {
             if let Some(mods) = self.modifiers.get_mut(caster) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if h.kind.effect_id() == EffectId::BULL_RUSH
                         && let Some(left) = h.ticks_left.get()
                         && left > 1
@@ -196,7 +196,6 @@ impl World {
             if let Some(new_t) = next_target {
                 if let Some(mods) = self.modifiers.get_mut(sb)
                     && let Some(h) = mods
-                        .0
                         .iter_mut()
                         .find(|h| h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS)
                 {
@@ -806,7 +805,7 @@ impl World {
     fn update_charge_speed(&mut self, caster: Entity, start_tick: u32) -> usize {
         // Pause Empowering Haste (`BULL_RUSH`) durations during Charge of Darkness.
         if let Some(mods) = self.modifiers.get_mut(caster) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if h.kind.effect_id() == EffectId::BULL_RUSH
                     && h.ticks_left.is_some_and(|left| left > 0)
                 {
@@ -1056,8 +1055,7 @@ impl World {
         self.record_cascading_bash_cd(victim, caster, cascade_cd);
         self.record_cascading_bash_cd(other, caster, cascade_cd);
         let at = self.modifiers.get(victim).and_then(|row| {
-            row.0
-                .iter()
+            row.iter()
                 .position(|held| held.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
         });
         if let Some(at) = at {

@@ -542,7 +542,7 @@ impl World {
                             )
                         },
                         |m, _extra, delta| {
-                            m.kind = wind_walk.kind;
+                            m.set_kind(wind_walk.kind);
                             *delta = wind_walk.delta;
                         },
                     );

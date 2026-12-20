@@ -1224,7 +1224,7 @@ impl World {
                     .is_some_and(|mods| mods.active().any(cast_by))
                     && let Some(modifiers) = self.modifiers.get_mut(target)
                 {
-                    for held in modifiers.0.iter_mut().filter(|held| cast_by(held)) {
+                    for held in modifiers.iter_mut().filter(|held| cast_by(held)) {
                         held.flags.set_caster_team(team);
                     }
                 }
@@ -2713,6 +2713,8 @@ impl World {
         self.note_ability_bars();
         #[cfg(test)]
         self.assert_carrier_index();
+        #[cfg(test)]
+        self.modifiers.assert_payload_accounting();
         self.debug_assert_inherited_upgrades();
         #[cfg(test)]
         self.assert_view_stats_settled();

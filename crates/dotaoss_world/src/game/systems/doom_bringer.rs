@@ -811,7 +811,6 @@ impl World {
                         );
                     } else if let Some(mods) = self.modifiers.get_mut(enemy)
                         && let Some(h) = mods
-                            .0
                             .iter_mut()
                             .find(|h| h.kind.effect_id() == EffectId::DOOM)
                     {

@@ -361,7 +361,7 @@ impl World {
         at: u32,
     ) {
         if let Some(mods) = self.modifiers.get_mut(v) {
-            for h in mods.0.iter_mut() {
+            for h in mods.iter_mut() {
                 if let Mk::RavageStun {
                     damage: ref mut d,
                     land_at,

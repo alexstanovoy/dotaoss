@@ -658,13 +658,7 @@ fn assert_countdown_changes_stats(kind: dotaoss_core::DeltaModifier, duration: u
     let modifier = Modifier::from_delta(kind, None, None, Some(duration));
     assert!(modifier.modifier.clock_affects_stats(), "{kind:?}");
     world.modifiers.put_raw(creep, modifier);
-    let pushed = world
-        .modifiers
-        .get_mut(creep)
-        .unwrap()
-        .0
-        .last_mut()
-        .unwrap();
+    let pushed = world.modifiers.get_mut(creep).unwrap().last_mut().unwrap();
     if kind.kind == ModifierKind::RuneInvisibility {
         // Begin one tick before the fade threshold.
         pushed.ticks_left = crate::game::OptTicks::some(7);

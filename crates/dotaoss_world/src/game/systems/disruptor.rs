@@ -882,7 +882,7 @@ impl World {
             let Some(mods) = self.modifiers.get_mut_untracked(u) else {
                 continue;
             };
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if h.ticks_left == Some(0) {
                     continue;
                 }

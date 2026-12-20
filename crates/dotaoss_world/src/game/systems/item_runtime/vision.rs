@@ -87,8 +87,7 @@ impl World {
         // Reveal prior invisibility before putting the new one so self-cast items do not strip themselves.
         let encore_repeat = on != user
             && self.modifiers.get(user).is_some_and(|mods| {
-                mods.0
-                    .iter()
+                mods.iter()
                     .any(|h| h.ticks_left == h.ticks_total && h.kind.effect_id() == spec.effect)
             });
         if !encore_repeat {
@@ -165,7 +164,7 @@ impl World {
     ) -> Option<(i32, u32, Option<ItemId>)> {
         let mut fading = false;
         if let Some(mods) = self.modifiers.get_mut(unit) {
-            for held in &mut mods.0 {
+            for held in mods.iter_mut() {
                 if let ModifierKind::ItemInvis {
                     effect: EffectId::GLIMMER_CAPE_FADE,
                     fade_left,
@@ -590,6 +589,7 @@ impl World {
             .active()
             .find(|held| is_smoke(held))?
             .ticks_left
+            .get()
             .filter(|&left| left > 0)
     }
 

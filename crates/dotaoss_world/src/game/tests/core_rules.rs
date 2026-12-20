@@ -351,10 +351,10 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
     world.bury(vec![(t1, None)], &mut ev);
     super::support::run(&mut world, 3);
     assert!(
-        world.modifiers.get(t2).is_some_and(|m| m
-            .0
-            .iter()
-            .any(|x| x.kind == ModifierKind::BackdoorProtection)),
+        world
+            .modifiers
+            .get(t2)
+            .is_some_and(|m| m.iter().any(|x| x.kind == ModifierKind::BackdoorProtection)),
         "Dire T2 has active Backdoor Protection"
     );
 

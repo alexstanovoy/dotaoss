@@ -248,7 +248,7 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
     );
     assert!(!world.unit_states(unit).contains(State::INVISIBLE));
     if let Some(mods) = world.modifiers.get_mut(unit)
-        && let ModifierKind::StatMod { flags, .. } = &mut mods.0[0].kind
+        && let ModifierKind::StatMod { flags, .. } = &mut mods[0].kind
     {
         *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
     }
@@ -259,7 +259,7 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
             .contains(State::INVISIBLE | State::PHASED)
     );
     if let Some(mods) = world.modifiers.get_mut_untracked(unit) {
-        mods.0[0].ticks_left = OptTicks::some(0);
+        mods[0].ticks_left = OptTicks::some(0);
     }
     assert_synced(&world);
     assert_eq!(world.unit_states(unit), State::NONE);

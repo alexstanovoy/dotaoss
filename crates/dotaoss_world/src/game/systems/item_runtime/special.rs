@@ -303,7 +303,7 @@ impl World {
                 let delta_hp =
                     unholy_borrowed_hp(item, next_ramp) - unholy_borrowed_hp(item, ramp_ticks);
                 if let Some(on_it) = self.modifiers.get_mut(entity) {
-                    for held in &mut on_it.0 {
+                    for held in on_it.iter_mut() {
                         if let ModifierKind::UnholyStrength {
                             ramp_ticks: ref mut r,
                             ..
@@ -878,7 +878,7 @@ impl World {
                 if self.roll_static_charge(blow.target) < chance {
                     let cd = def.value_ticks("static_cooldown").max(1);
                     if let Some(on_it) = self.modifiers.get_mut(blow.target) {
-                        for h in &mut on_it.0 {
+                        for h in on_it.iter_mut() {
                             if let ModifierKind::StaticCharge {
                                 ref mut next_proc_tick,
                             } = h.kind

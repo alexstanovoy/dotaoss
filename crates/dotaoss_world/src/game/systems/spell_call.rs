@@ -175,7 +175,6 @@ impl World {
         if let Some(mods) = self.modifiers.get_mut(tornado) {
             let spell = Some(Inflictor::Ability(ability.id()));
             for held in mods
-                .0
                 .iter_mut()
                 .filter(|held| held.source == Some(caster) && held.inflictor == spell)
             {

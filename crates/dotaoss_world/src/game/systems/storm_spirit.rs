@@ -440,7 +440,6 @@ impl World {
             proc_source = Some(attacker);
         } else if let Some(mods) = self.modifiers.get_mut(attacker)
             && let Some(h) = mods
-                .0
                 .iter_mut()
                 .find(|h| h.kind.effect_id() == EffectId::ELECTRIC_RAVE)
             && let ModifierKind::Stacks { ref mut stacks, .. } = h.kind

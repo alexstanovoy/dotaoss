@@ -320,7 +320,7 @@ impl World {
         }
         let next_tick = self.tick + self.jugg_attack_interval_ticks(jugg, rate_milli);
         if let Some(mods) = self.modifiers.get_mut(jugg) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if let Mk::Omnislash {
                     next_slash_tick, ..
                 } = &mut h.kind
@@ -528,7 +528,7 @@ impl World {
                 .max(1000) as u32;
             let next_tick = self.tick + self.jugg_attack_interval_ticks(unit, rate_milli);
             if let Some(mods) = self.modifiers.get_mut(unit) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if let Mk::Omnislash {
                         next_slash_tick: ref mut next,
                         ..

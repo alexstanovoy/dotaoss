@@ -115,7 +115,7 @@ impl World {
         land_at: u32,
     ) {
         if let Some(on_it) = self.modifiers.get_mut(victim) {
-            for held in &mut on_it.0 {
+            for held in on_it.iter_mut() {
                 if let ModifierKind::EarthSpikeStun {
                     damage: ref mut p,
                     land_at: l,

@@ -449,7 +449,7 @@ fn credit(
         return;
     }
     if let Some(on_it) = modifiers.get_mut(source)
-        && let Some(collector) = on_it.0.iter_mut().find(|held| held.ticks_left != Some(0)
+        && let Some(collector) = on_it.iter_mut().find(|held| held.ticks_left != Some(0)
             && matches!(held.kind, ModifierKind::ItemBuff { item: held_item, index: held_index, .. }
                 if held_item == item && held_index == index))
         && let ModifierKind::ItemBuff { amount: pending, .. } = &mut collector.kind {

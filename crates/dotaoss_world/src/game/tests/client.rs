@@ -230,7 +230,7 @@ fn crowded_hero(sources: usize) -> (Result<(), SessionError>, usize, usize) {
             .map(drop)
             .map_err(SessionError::from)
     });
-    let held = local.world().modifiers.get(hero).expect("worn").0.len();
+    let held = local.world().modifiers.get(hero).expect("worn").len();
     let told = session.own_hero().map_or(0, |hero| hero.effects.len());
     (folded, held, told)
 }

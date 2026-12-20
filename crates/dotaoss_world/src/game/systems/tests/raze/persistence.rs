@@ -32,7 +32,7 @@ fn mechanics_hash_distinguishes_stack_sources_but_public_effects_do_not() {
     land(&mut world, caster, target, 0);
     let before = world.hash();
     let public = effects(&world, target);
-    let held = &mut world.modifiers.get_mut(target).unwrap().0[0];
+    let held = &mut world.modifiers.get_mut(target).unwrap()[0];
     held.kind = ModifierKind::Shadowraze {
         stacks: 1,
         slow_pct: 0,
@@ -51,7 +51,7 @@ fn mechanics_hash_includes_caster_generation_stack_count_and_ticks() {
     assert_eq!(returned.index(), caster.index());
     let mut before = world.hash();
     for (from, stacks, ticks) in [(returned, 1, 180), (returned, 2, 180), (returned, 2, 179)] {
-        let held = &mut world.modifiers.get_mut(target).unwrap().0[0];
+        let held = &mut world.modifiers.get_mut(target).unwrap()[0];
         held.kind = ModifierKind::Shadowraze {
             stacks,
             slow_pct: 0,

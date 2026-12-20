@@ -656,7 +656,7 @@ impl World {
             return;
         };
         let mut changed = false;
-        for held in mods.0.iter_mut().filter(|h| h.ticks_left != Some(0)) {
+        for held in mods.iter_mut().filter(|h| h.ticks_left != Some(0)) {
             if held.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF
                 && held.source != Some(spender)
                 && let Some(left) = held.ticks_left.get()

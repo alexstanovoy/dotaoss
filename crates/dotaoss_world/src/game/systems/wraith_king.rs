@@ -518,7 +518,7 @@ impl World {
                     && h.kind.effect_id() != Ef::WRAITHFIRE_BLAST_SKELETON_BUFF
             });
             if let Some(mods) = self.modifiers.get_mut(entity) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if let Mk::BoneGuardSummon {
                         can_respawn,
                         respawn_ticks,
@@ -713,7 +713,7 @@ impl World {
             let mut finished_respawn = false;
             let mut active = false;
             if let Some(mods) = self.modifiers.get_mut(skel) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if let Mk::BoneGuardSummon { respawn_ticks, .. } = &mut h.kind {
                         if *respawn_ticks > 0 {
                             *respawn_ticks -= 1;

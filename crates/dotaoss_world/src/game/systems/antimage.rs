@@ -94,7 +94,7 @@ impl World {
                     && self
                         .modifiers
                         .get(e)
-                        .is_some_and(|m| m.0.iter().any(|h| h.inflictor == cs_inf))
+                        .is_some_and(|m| m.iter().any(|h| h.inflictor == cs_inf))
             })
             .collect();
         if active_cs_illusions.len() >= MAX_COUNTERSPELL_ILLUSIONS {

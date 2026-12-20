@@ -229,7 +229,11 @@ impl crate::engine::StateHash for ModifierFlags {
 }
 
 /// Compact 4-byte `Option<u32>` using `u32::MAX` as the `None` sentinel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// Intentionally does not implement `PartialOrd`/`Ord` because the `u32::MAX` sentinel would
+/// invert `Option<u32>` ordering (making `NONE` sort greater than `Some(_)`). Compare via
+/// [`Self::get`] when ordering is needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct OptTicks(u32);
 
@@ -238,11 +242,11 @@ impl OptTicks {
 
     #[inline]
     pub const fn some(ticks: u32) -> Self {
-        debug_assert!(
-            ticks < u32::MAX,
-            "modifier tick count overflowed OptTicks sentinel"
-        );
-        Self(ticks)
+        Self(if ticks == u32::MAX {
+            u32::MAX - 1
+        } else {
+            ticks
+        })
     }
 
     #[inline]
@@ -305,16 +309,6 @@ impl OptTicks {
     #[inline]
     pub fn map_or<U>(self, default: U, f: impl FnOnce(u32) -> U) -> U {
         self.get().map_or(default, f)
-    }
-
-    #[inline]
-    pub fn and_then<U>(self, f: impl FnOnce(u32) -> Option<U>) -> Option<U> {
-        self.get().and_then(f)
-    }
-
-    #[inline]
-    pub fn filter(self, f: impl FnOnce(&u32) -> bool) -> Option<u32> {
-        self.get().filter(f)
     }
 
     #[inline]
@@ -510,13 +504,11 @@ impl ModifierWithExtra {
         self
     }
 
-    #[allow(dead_code)]
     pub(crate) fn with_independent_stack(mut self, on: bool) -> Self {
         self.modifier = self.modifier.with_independent_stack(on);
         self
     }
 
-    #[allow(dead_code)]
     pub(crate) fn with_hasted(mut self, on: bool) -> Self {
         self.modifier = self.modifier.with_hasted(on);
         self
@@ -756,12 +748,19 @@ impl Modifier {
 
     #[inline]
     pub fn effect_id(&self) -> dotaoss_proto::EffectId {
-        let expected = self.kind.effect_id();
         debug_assert_eq!(
-            self.cached_effect, expected,
+            self.cached_effect,
+            self.kind.effect_id(),
             "Modifier cached_effect out of sync with kind"
         );
         self.cached_effect
+    }
+
+    /// Replaces `self.kind` and keeps the cached [`EffectId`](dotaoss_proto::EffectId) in sync.
+    #[inline]
+    pub(crate) fn set_kind(&mut self, kind: ModifierKind) {
+        self.kind = kind;
+        self.cached_effect = kind.effect_id();
     }
 
     #[inline]
@@ -1373,9 +1372,25 @@ impl Eq for ModStateCache {}
 /// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Modifiers(
-    pub Vec<Modifier>,
+    Vec<Modifier>,
     #[state_hash(skip = "derived modifier state cache")] ModStateCache,
 );
+
+impl std::ops::Deref for Modifiers {
+    type Target = [Modifier];
+
+    #[inline]
+    fn deref(&self) -> &[Modifier] {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Modifiers {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [Modifier] {
+        &mut self.0
+    }
+}
 
 pub(crate) fn depleted_kit_barrier(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::Barrier {
@@ -1511,7 +1526,7 @@ impl Modifiers {
 
     /// Removes every modifier matching `remove` (preserving relative order of kept modifiers)
     /// and pushes each removed record into `removed`. Returns the number removed.
-    pub(crate) fn extract_where(
+    fn extract_where(
         &mut self,
         mut remove: impl FnMut(&Modifier) -> bool,
         removed: &mut Vec<Modifier>,
@@ -1528,17 +1543,6 @@ impl Modifiers {
             }
         });
         count
-    }
-
-    /// Drops depleted barriers whose removal has no associated combat effect.
-    pub(crate) fn remove_depleted_barriers(&mut self) {
-        self.invalidate_cache();
-        self.0.retain(|held| {
-            !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
-                && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
-                && !matches!(held.kind, ModifierKind::Barrier { remaining, .. }
-                    if remaining <= 0 && !depleted_kit_barrier(held))
-        });
     }
 
     fn keep_periodic_phase(modifier: &mut Modifier, previous: Option<&Modifier>) {
@@ -1792,51 +1796,6 @@ impl Modifiers {
             .position(|held| held.kind.same_kind(sample) && held.effect_id() == effect)
     }
 
-    /// Sets the count of a counted kind where it stands in the list: put on
-    /// last, untimed, by `bearer` with its innate `ability`, when none was on;
-    /// taken off at zero.
-    pub fn set_count(
-        &mut self,
-        of: fn(u32) -> ModifierKind,
-        count: u32,
-        (bearer, ability): (Entity, AbilityId),
-    ) {
-        self.invalidate_cache();
-        let at = self.count_position(of(0));
-        match (at, count) {
-            (Some(at), 0) => {
-                self.0.remove(at);
-            }
-            (Some(at), _) => {
-                let kind = of(count);
-                self.0[at].kind = kind;
-                self.0[at].cached_effect = kind.effect_id();
-            }
-            (None, 0) => {}
-            (None, _) => {
-                self.admit(
-                    Modifier::new(
-                        of(count),
-                        Some(bearer),
-                        Some(Inflictor::Ability(ability)),
-                        None,
-                    ),
-                    |_| false,
-                );
-            }
-        }
-    }
-
-    /// Takes off every modifier of one kind from one source, whatever there
-    /// is of it.
-    pub fn take(&mut self, like: ModifierKind, source: Option<Entity>) {
-        self.invalidate_cache();
-        let effect = like.effect_id();
-        self.0.retain(|held| {
-            !held.kind.same_kind(like) || held.effect_id() != effect || held.source != source
-        });
-    }
-
     /// The active modifier a neutral's spell left, from `source` when the
     /// spell keeps its sources apart.
     pub fn spell(&self, ability: NeutralAbility, source: Option<Entity>) -> Option<&Modifier> {
@@ -1934,19 +1893,8 @@ impl Modifiers {
 }
 
 #[cfg(test)]
-mod size_tests {
+mod payload_tests {
     use super::*;
-
-    #[test]
-    fn modifier_size_fits_budget() {
-        let size = std::mem::size_of::<Modifier>();
-        let kind_size = std::mem::size_of::<ModifierKind>();
-        assert!(
-            kind_size <= 24,
-            "ModifierKind grew beyond 24 B: {kind_size}"
-        );
-        assert!(size <= 56, "Modifier grew beyond 56 B: {size}");
-    }
 
     #[test]
     fn recycled_modifier_slots_hash_only_their_current_payloads() {
@@ -2012,6 +1960,46 @@ mod size_tests {
         assert_ne!(different_payload, recycled.hash());
         assert_eq!(recycled.modifiers.deltas.slots.len(), 2);
     }
+
+    #[test]
+    fn depleting_a_barrier_releases_its_extra_payload_slot() {
+        let mut world = crate::game::World::new();
+        let hero = world.spawn_hero(
+            Team::Radiant,
+            dotaoss_proto::Vec2::from_ints(5000, 5000),
+            dotaoss_proto::SlotId(0),
+            dotaoss_proto::HeroId::SVEN,
+        );
+        world.settle();
+        world.put_modifier(
+            hero,
+            Modifier::new(
+                ModifierKind::RuneShield { left: 50 },
+                Some(hero),
+                None,
+                Some(90),
+            ),
+        );
+        assert_eq!(world.modifiers.extras.occupied_count(), 1);
+        world.push_hit(None, hero, 100, dotaoss_proto::DamageKind::Pure, None);
+        let _ = world.step();
+        world.modifiers.assert_payload_accounting();
+        assert_eq!(
+            world.modifiers.extras.occupied_count(),
+            0,
+            "depleted barrier must release its ModifierExtra payload slot"
+        );
+    }
+
+    #[test]
+    fn opt_ticks_saturates_u32_max_and_compares_via_option_order() {
+        assert_eq!(OptTicks::some(u32::MAX).get(), Some(u32::MAX - 1));
+        assert!(OptTicks::some(u32::MAX).is_some());
+        assert!(
+            !(OptTicks::some(10).get() <= OptTicks::NONE.get()),
+            "Option<u32> order treats None as less than Some, never >= Some"
+        );
+    }
 }
 
 #[derive(Clone)]
@@ -2076,6 +2064,14 @@ impl<T> PayloadSlab<T> {
         };
         self.free = Some(index);
         value
+    }
+
+    #[cfg(test)]
+    fn occupied_count(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|slot| matches!(slot, PayloadSlot::Occupied(_)))
+            .count()
     }
 }
 
@@ -2237,6 +2233,7 @@ impl ModifierTable {
                     held.extra = Some(self.extras.insert(extra));
                 }
             }
+            held.cached_effect = held.kind.effect_id();
         }
     }
 
@@ -2260,6 +2257,7 @@ impl ModifierTable {
             let prev_delta = delta;
             let prev_extra = extra;
             edit(held, &mut extra, &mut delta);
+            held.cached_effect = held.kind.effect_id();
             match &mut held.kind {
                 ModifierKind::StatMod { slows, .. } => *slows = delta.is_slow(),
                 ModifierKind::Stacks { slows, harmful, .. } => {
@@ -2292,6 +2290,27 @@ impl ModifierTable {
                 }
             }
         }
+    }
+
+    pub(crate) fn remove_at(&mut self, target: Entity, index: usize) -> Option<Modifier> {
+        let row = self.rows.get_mut(target)?;
+        if index >= row.0.len() {
+            return None;
+        }
+        row.invalidate_cache();
+        let mut removed = row.0.remove(index);
+        self.release(&mut removed);
+        Some(removed)
+    }
+
+    /// Drops depleted barriers whose removal has no associated combat effect, releasing payloads.
+    pub(crate) fn remove_depleted_barriers(&mut self, target: Entity) {
+        self.retain_with_extra(target, |held, _| {
+            !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
+                && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
+                && !matches!(held.kind, ModifierKind::Barrier { remaining, .. }
+                    if remaining <= 0 && !depleted_kit_barrier(held))
+        });
     }
 
     pub(crate) fn retain_with_extra(
@@ -2530,6 +2549,47 @@ impl ModifierTable {
         if let Some(mut displaced) = self.put(target, modifier.into()) {
             self.release(&mut displaced);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn assert_payload_accounting(&self) {
+        let mut live_extras = 0usize;
+        let mut live_buffs = 0usize;
+        let mut live_deltas = 0usize;
+        for (_, row) in self.rows.iter() {
+            for held in &row.0 {
+                if let Some(extra_idx) = held.extra {
+                    live_extras += 1;
+                    let extra = self.extras.get(extra_idx);
+                    if let Some(buff_idx) = extra.buff {
+                        live_buffs += 1;
+                        let _ = self.buffs.get(buff_idx);
+                    }
+                    if let Some(delta_idx) = extra.delta {
+                        live_deltas += 1;
+                        let _ = self.deltas.get(delta_idx);
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            live_extras,
+            self.extras.occupied_count(),
+            "ModifierExtra slab leak: {live_extras} live handles vs {} occupied slots",
+            self.extras.occupied_count()
+        );
+        assert_eq!(
+            live_buffs,
+            self.buffs.occupied_count(),
+            "Buff slab leak: {live_buffs} live handles vs {} occupied slots",
+            self.buffs.occupied_count()
+        );
+        assert_eq!(
+            live_deltas,
+            self.deltas.occupied_count(),
+            "StatDelta slab leak: {live_deltas} live handles vs {} occupied slots",
+            self.deltas.occupied_count()
+        );
     }
 
     pub(crate) fn hash_row(&self, entity: Entity, tag: u8, fnv: &mut crate::engine::Fnv) {

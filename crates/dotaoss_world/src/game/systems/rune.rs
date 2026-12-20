@@ -683,7 +683,7 @@ impl World {
                     hp.hp >= stats.max_hp && mana.mana >= stats.max_mana
                 });
             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                for held in &mut on_it.0 {
+                for held in on_it.iter_mut() {
                     if let ModifierKind::RuneRegeneration { damped } = &mut held.kind {
                         *damped = damped.saturating_sub(1);
                     }
@@ -714,7 +714,7 @@ impl World {
                 continue;
             }
             if let Some(on_it) = self.modifiers.get_mut(blow.target) {
-                for held in on_it.0.iter_mut() {
+                for held in on_it.iter_mut() {
                     if let ModifierKind::RuneRegeneration { damped } = &mut held.kind {
                         *damped = dotaoss_core::REGENERATION_DAMP_TICKS as u16;
                     }

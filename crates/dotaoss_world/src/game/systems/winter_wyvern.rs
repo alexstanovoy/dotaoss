@@ -656,8 +656,7 @@ impl World {
             return;
         }
         let Some(curse) = self.modifiers.get_mut(cursed).and_then(|mods| {
-            mods.0
-                .iter_mut()
+            mods.iter_mut()
                 .find(|m| m.kind.effect_id() == EffectId::WINTERS_CURSE_AURA)
         }) else {
             return;

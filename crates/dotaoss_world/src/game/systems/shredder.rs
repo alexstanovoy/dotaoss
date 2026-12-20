@@ -717,17 +717,14 @@ impl World {
                 .saturating_add(bomb.shield_per_sec_per_enemy.saturating_mul(nearby_heroes));
             if let Some(modifiers) = self.modifiers.get_mut(bomb.caster)
                 && let Some((remaining, fraction)) =
-                    modifiers
-                        .0
-                        .iter_mut()
-                        .find_map(|held| match &mut held.kind {
-                            ModifierKind::Barrier {
-                                effect: EffectId::REACTIVE_ARMOR_BOMB,
-                                remaining,
-                                ..
-                            } => Some((remaining, &mut held.damage_fraction)),
-                            _ => None,
-                        })
+                    modifiers.iter_mut().find_map(|held| match &mut held.kind {
+                        ModifierKind::Barrier {
+                            effect: EffectId::REACTIVE_ARMOR_BOMB,
+                            remaining,
+                            ..
+                        } => Some((remaining, &mut held.damage_fraction)),
+                        _ => None,
+                    })
             {
                 let capacity = Modifier::damage_amount(*remaining, *fraction);
                 let restored = capacity.saturating_add(dotaoss_core::Damage::whole(gain));
@@ -872,20 +869,19 @@ impl World {
 
     fn apply_flamethrower_burn(&mut self, cone: &FlamethrowerCone, enemy: Entity) {
         let burning = self.modifiers.get(enemy).and_then(|mods| {
-            mods.0
-                .iter()
+            mods.iter()
                 .position(|held| {
                     held.ticks_left != Some(0)
                         && held.kind.effect_id() == EffectId::FLAMETHROWER_DAMAGE
                 })
-                .map(|at| (at, mods.0[at]))
+                .map(|at| (at, mods[at]))
         });
         if let Some((at, mut burn)) = burning {
             // A refresh lasts what a fresh burn would: the linger time, shortened by status
             // resistance as when the burn was put on, and that is its full length from here.
             burn.ticks_left = crate::game::OptTicks::some(cone.linger_ticks);
             self.adjust_modifier_duration(enemy, &mut burn);
-            let held = &mut self.modifiers.get_mut(enemy).expect("a burning unit").0[at];
+            let held = &mut self.modifiers.get_mut(enemy).expect("a burning unit")[at];
             held.ticks_left = burn.ticks_left;
             held.ticks_total = burn.ticks_left;
             return;

@@ -667,7 +667,7 @@ impl World {
         }
         let bearer = fall.root;
         if let Some(modifiers) = self.modifiers.get_mut(bearer) {
-            for held in &mut modifiers.0 {
+            for held in modifiers.iter_mut() {
                 if let Mk::Stacks {
                     effect: Ef::SUPERNATURAL_STACKS,
                     ref mut stacks,

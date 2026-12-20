@@ -1474,7 +1474,7 @@ impl World {
             let mods = &mut self.modifiers;
             self.neutral_items_rt.cheese_barriers.retain(|&(e, at)| {
                 let Some((remaining, fraction)) = mods.get_mut(e).and_then(|m| {
-                    m.0.iter_mut().find_map(|h| match &mut h.kind {
+                    m.iter_mut().find_map(|h| match &mut h.kind {
                         ModifierKind::Barrier {
                             effect, remaining, ..
                         } if *effect == EffectId::ROYALE_WITH_CHEESE_SHIELD => {

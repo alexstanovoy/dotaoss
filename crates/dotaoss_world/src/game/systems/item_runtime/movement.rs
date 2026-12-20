@@ -465,7 +465,7 @@ impl World {
         let target_id = wire_id(target);
         let mut changed = false;
         if let Some(mods) = self.modifiers.get_mut(attacker) {
-            for m in &mut mods.0 {
+            for m in mods.iter_mut() {
                 if let ModifierKind::HurricanePikeRange {
                     target: id,
                     attacks_left,

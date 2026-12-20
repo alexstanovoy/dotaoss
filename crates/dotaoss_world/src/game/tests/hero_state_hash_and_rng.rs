@@ -269,14 +269,12 @@ mod pudge {
     #[test]
     fn flesh_heap_802_stacks_saturates_without_fixed_overflow() {
         let (mut world, pudge, _) = pudge_and_a_mark(400);
-        world
-            .modifiers
-            .get_or_insert_with(pudge, Default::default)
-            .set_count(
-                ModifierKind::flesh_heap,
-                802,
-                (pudge, AbilityId::FLESH_HEAP),
-            );
+        world.modifiers.get_or_insert_with(pudge, Default::default);
+        world.modifiers.set_count(
+            ModifierKind::flesh_heap,
+            802,
+            (pudge, AbilityId::FLESH_HEAP),
+        );
         world.refresh_stats();
         let max_hp = world.stats.get(pudge).expect("Pudge stats").max_hp;
         assert!(max_hp > Fixed::from_int(32_000));
@@ -402,7 +400,6 @@ mod terrorblade {
             .modifiers
             .get_mut_untracked(ill)
             .expect("illusion modifiers")
-            .0
             .iter_mut()
             .filter(|on| on.kind.effect_id() == EffectId::DARK_UNITY)
             .for_each(|on| on.ticks_left = crate::game::OptTicks::some(1));

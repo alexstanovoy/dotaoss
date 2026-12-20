@@ -459,7 +459,7 @@ impl World {
             let Some(on_it) = self.modifiers.get_mut_untracked(entity) else {
                 continue;
             };
-            for held in on_it.0.iter_mut() {
+            for held in on_it.iter_mut() {
                 if let ModifierKind::EyeOfTheStorm {
                     level,
                     interval_ticks,

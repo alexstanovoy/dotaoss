@@ -365,10 +365,7 @@ impl World {
                 self.clear_mod(c, |k| matches!(k, ModifierKind::DarkPact { .. }));
                 continue;
             }
-            let Some((edmg, sdmg, rad, amp)) = self
-                .modifiers
-                .get_mut(c)
-                .and_then(SlarkState::step_dark_pact)
+            let Some((edmg, sdmg, rad, amp)) = SlarkState::step_dark_pact(&mut self.modifiers, c)
             else {
                 continue;
             };

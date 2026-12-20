@@ -50,7 +50,7 @@ impl World {
                     return None;
                 }
                 let is_ck = self.modifiers.get(e).is_some_and(|m| {
-                    m.0.iter()
+                    m.iter()
                         .any(|h| h.inflictor == ph_inf || h.inflictor == bolt_inf)
                 });
                 is_ck.then_some((ill.made, e))

@@ -831,7 +831,7 @@ impl World {
         let Some(host) = self.modifiers.get_mut_untracked(link.host) else {
             return;
         };
-        for held in &mut host.0 {
+        for held in host.iter_mut() {
             if held.source == Some(link.caster)
                 && let Mk::InfestHost {
                     controller_speed, ..

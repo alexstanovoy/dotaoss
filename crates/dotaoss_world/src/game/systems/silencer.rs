@@ -335,7 +335,7 @@ impl World {
         if previous.is_none()
             && [victim, caster]
                 .iter()
-                .any(|mods| mods.0.len() >= rules::MAX_MODIFIERS_PER_UNIT)
+                .any(|mods| mods.len() >= rules::MAX_MODIFIERS_PER_UNIT)
         {
             return;
         }
@@ -526,7 +526,7 @@ impl World {
             let lvl = usize::from(self.carried_level(src, AbilityId::ARCANE_CURSE).max(1) - 1);
             let penalty = self.lv_ticks(src, &SILENCER_CURSE_OF_THE_SILENT_V.penalty_duration, lvl);
             if let Some(mods) = self.modifiers.get_mut(caster) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if is_direct_curse(h) {
                         h.prolong(penalty);
                     }
@@ -583,7 +583,7 @@ impl World {
         self.recycle_entity_snapshot(cursed);
         for e in paused {
             if let Some(mods) = self.modifiers.get_mut(e) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if is_direct_curse(h) {
                         h.prolong(1);
                     }

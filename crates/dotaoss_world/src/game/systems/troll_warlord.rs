@@ -708,7 +708,7 @@ impl World {
 
     fn set_trance_attack_states(&mut self, unit: Entity, attacking: bool) {
         if let Some(mods) = self.modifiers.get_mut(unit) {
-            for held in &mut mods.0 {
+            for held in mods.iter_mut() {
                 if let ModifierKind::StatMod {
                     effect: EffectId::BATTLE_TRANCE,
                     flags,

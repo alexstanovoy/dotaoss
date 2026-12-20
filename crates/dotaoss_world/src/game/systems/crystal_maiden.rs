@@ -174,7 +174,6 @@ impl World {
         }
         if let Some(mods) = self.modifiers.get_mut(on)
             && let Some(h) = mods
-                .0
                 .iter_mut()
                 .find(|h| h.kind == m.kind && h.source == m.source)
             && let Mk::Frostbite { beats_done, .. } = &mut h.kind
@@ -335,7 +334,6 @@ impl World {
         }
         if let Some(mods) = self.modifiers.get_mut(cm)
             && let Some(h) = mods
-                .0
                 .iter_mut()
                 .find(|h| matches!(h.kind, Mk::FreezingField { .. }))
             && let Mk::FreezingField {

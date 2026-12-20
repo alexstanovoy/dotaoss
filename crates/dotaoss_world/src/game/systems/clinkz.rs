@@ -737,7 +737,6 @@ impl World {
         for (unit, _) in fades {
             if let Some(mods) = self.modifiers.get_mut(unit)
                 && let Some(held) = mods
-                    .0
                     .iter_mut()
                     .find(|held| held.kind.effect_id() == Ef::CLINKZ_WIND_WALK)
                 && let Mk::StatMod { flags, .. } = &mut held.kind

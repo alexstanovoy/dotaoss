@@ -258,7 +258,7 @@ impl World {
         }
         for (e, base_cap) in to_trim {
             if let Some(mods) = self.modifiers.get_mut(e) {
-                for h in mods.0.iter_mut() {
+                for h in mods.iter_mut() {
                     if let ModifierKind::Stacks {
                         effect: EffectId::LINA_FIERY_SOUL,
                         ref mut stacks,
@@ -383,20 +383,20 @@ impl World {
                     .ratio(i64::from(burn_pct), i64::from(burn_secs) * 100)
                     .max(dotaoss_core::Damage::whole(1));
                 let (per_tick, fraction) = crate::game::Modifier::split_damage_amount(per_tick);
-                if let Some(mods) = self.modifiers.get_mut(blow.target) {
+                let evict = self.modifiers.get(blow.target).and_then(|mods| {
                     let existing = mods
-                        .0
                         .iter()
                         .filter(|h| h.kind.effect_id() == EffectId::LINA_SLOW_BURN)
                         .count();
-                    if existing >= MAX_SLOW_BURN_PER_TARGET
-                        && let Some(pos) = mods
-                            .0
-                            .iter()
-                            .position(|h| h.kind.effect_id() == EffectId::LINA_SLOW_BURN)
-                    {
-                        mods.0.remove(pos);
-                    }
+                    (existing >= MAX_SLOW_BURN_PER_TARGET)
+                        .then(|| {
+                            mods.iter()
+                                .position(|h| h.kind.effect_id() == EffectId::LINA_SLOW_BURN)
+                        })
+                        .flatten()
+                });
+                if let Some(pos) = evict {
+                    self.modifiers.remove_at(blow.target, pos);
                 }
                 self.put_modifier(
                     blow.target,

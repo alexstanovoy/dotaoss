@@ -70,7 +70,7 @@ impl World {
         let Some(on_it) = self.modifiers.get_mut(entity) else {
             return;
         };
-        for held in on_it.0.iter_mut() {
+        for held in on_it.iter_mut() {
             match &mut held.kind {
                 ModifierKind::Feasting { souls: shown, .. }
                 | ModifierKind::FeastLinger { souls: shown } => *shown = souls,

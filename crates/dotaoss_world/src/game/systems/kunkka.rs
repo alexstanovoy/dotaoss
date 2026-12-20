@@ -650,7 +650,7 @@ impl World {
         });
         if let Some(prev_absorb) = prev_absorb
             && let Some(rum) = self.modifiers.get_mut(target).and_then(|mods| {
-                mods.0.iter_mut().find(|held| {
+                mods.iter_mut().find(|held| {
                     held.ticks_left != Some(0)
                         && held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB
                 })

@@ -702,7 +702,7 @@ impl World {
         }
         if elapsed == 0
             && let Some(held) = self.modifiers.get_mut_untracked(entity).and_then(|on_it| {
-                on_it.0.iter_mut().rfind(|held| {
+                on_it.iter_mut().rfind(|held| {
                     held.kind == modifier.kind
                         && held.source == modifier.source
                         && held.inflictor == modifier.inflictor
@@ -1677,7 +1677,7 @@ impl World {
         let granted = self
             .modifiers
             .get(entity)
-            .is_some_and(|on_it| on_it.0.iter().any(granting));
+            .is_some_and(|on_it| on_it.iter().any(granting));
         if !granted || spent <= 0 {
             return granted;
         }
@@ -1685,7 +1685,7 @@ impl World {
             return false;
         };
         let mut left = false;
-        for held in on_it.0.iter_mut().filter(|held| granting(held)) {
+        for held in on_it.iter_mut().filter(|held| granting(held)) {
             if let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind {
                 let used = spent.clamp(0, *amount);
                 *amount -= used;
@@ -1739,7 +1739,7 @@ impl World {
             && amount > 0
         {
             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                for held in &mut on_it.0 {
+                for held in on_it.iter_mut() {
                     if let ModifierKind::ItemBuff {
                         item: held_item,
                         index: held_index,
@@ -1792,7 +1792,7 @@ impl World {
         template: dotaoss_core::ItemModifier,
     ) {
         if let Some(on_it) = self.modifiers.get_mut(entity) {
-            for held in &mut on_it.0 {
+            for held in on_it.iter_mut() {
                 if let ModifierKind::ItemBuff {
                     item: held_item,
                     index: held_index,
@@ -2038,7 +2038,7 @@ impl World {
                                 beat += 1;
                             }
                             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                                for held_mod in on_it.0.iter_mut() {
+                                for held_mod in on_it.iter_mut() {
                                     if held_mod.kind == modifier.kind
                                         && held_mod.source == modifier.source
                                         && held_mod.ticks_left == modifier.ticks_left
@@ -2083,7 +2083,7 @@ impl World {
                                 s += 1;
                             }
                             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                                for held_mod in on_it.0.iter_mut() {
+                                for held_mod in on_it.iter_mut() {
                                     if held_mod.kind == modifier.kind
                                         && held_mod.source == modifier.source
                                         && held_mod.ticks_left == modifier.ticks_left
@@ -2172,7 +2172,7 @@ impl World {
                             continue;
                         };
                         if let Some(on_it) = self.modifiers.get_mut(entity) {
-                            for held in on_it.0.iter_mut() {
+                            for held in on_it.iter_mut() {
                                 if let ModifierKind::Swallowed { lock_ticks } = &mut held.kind {
                                     *lock_ticks = lock_ticks.saturating_sub(1);
                                 }

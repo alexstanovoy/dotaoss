@@ -463,7 +463,7 @@ impl World {
                 continue;
             };
             let mut changed = false;
-            for held in on_it.0.iter_mut() {
+            for held in on_it.iter_mut() {
                 let (
                     ModifierKind::Spell {
                         ability, amount, ..

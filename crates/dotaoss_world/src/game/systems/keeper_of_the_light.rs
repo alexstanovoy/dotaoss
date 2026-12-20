@@ -939,7 +939,7 @@ impl World {
             return false;
         };
         let Some(at_index) = self.modifiers.get_mut(track.victim).and_then(|mods| {
-            mods.0.iter().position(|held| {
+            mods.iter().position(|held| {
                 held.ticks_left != Some(0)
                     && held.source == Some(track.caster)
                     && held.kind.effect_id() == EffectId::SOLAR_BIND

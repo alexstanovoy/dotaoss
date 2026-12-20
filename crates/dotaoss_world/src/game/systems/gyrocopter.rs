@@ -227,7 +227,7 @@ impl World {
         }
         let mut fired = false;
         if let Some(mods) = self.modifiers.get_mut(atk) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if let Mk::FlakCannon { attacks_left: n } = &mut h.kind
                     && *n > 0
                 {

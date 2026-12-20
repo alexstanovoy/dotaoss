@@ -578,7 +578,7 @@ impl World {
         let Some(mods) = self.modifiers.get_mut(unit) else {
             return;
         };
-        for held in &mut mods.0 {
+        for held in mods.iter_mut() {
             if held.ticks_left == Some(0) {
                 continue;
             }

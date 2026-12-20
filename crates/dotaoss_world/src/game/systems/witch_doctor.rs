@@ -760,7 +760,6 @@ impl World {
             }
             if let Some(on_it) = self.modifiers.get_mut(entity)
                 && let Some(held) = on_it
-                    .0
                     .iter_mut()
                     .find(|h| h.kind == modifier.kind && h.source == modifier.source)
                 && let ModifierKind::Maledict {
@@ -1104,7 +1103,7 @@ impl World {
         let captured = (loss * rules::GRISGRIS_DEATH_GOLD_PCT / 100).max(0) as u32;
         if let Some(on_it) = self.modifiers.get_mut(hero)
             && let Some(ModifierKind::GrisGrisCounter { gold, .. }) =
-                on_it.0.iter_mut().find_map(|h| match &mut h.kind {
+                on_it.iter_mut().find_map(|h| match &mut h.kind {
                     k @ ModifierKind::GrisGrisCounter { .. } => Some(k),
                     _ => None,
                 })
@@ -1261,7 +1260,7 @@ impl World {
                 continue;
             }
             if let Some(on_it) = self.modifiers.get_mut(hero) {
-                for held in &mut on_it.0 {
+                for held in on_it.iter_mut() {
                     if let ModifierKind::GrisGrisCounter { gold, since } = &mut held.kind {
                         let elapsed = self.tick.saturating_sub(*since);
                         if elapsed > 0 && elapsed.is_multiple_of(interval) {

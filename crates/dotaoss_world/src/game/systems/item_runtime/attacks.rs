@@ -735,7 +735,7 @@ impl World {
                 continue;
             };
             let mut stats_changed = false;
-            for m in &mut mods.0 {
+            for m in mods.iter_mut() {
                 let hit = |dmg, amp| (m.source, m.inflictor, entity, dmg, amp);
                 match &mut m.kind {
                     ModifierKind::ItemInvis { fade_left, .. } if *fade_left > 0 => {

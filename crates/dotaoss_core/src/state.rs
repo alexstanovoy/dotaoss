@@ -13,6 +13,20 @@ macro_rules! states {
     ($($name:ident = $bit:literal),+ $(,)?) => {
         impl State {
             $(pub const $name: Self = Self(1 << $bit);)+
+
+            /// Number of state bits currently defined (bits `0..BIT_COUNT`).
+            pub const BIT_COUNT: u32 = {
+                let bits: &[u32] = &[$($bit),+];
+                let mut max = 0u32;
+                let mut i = 0;
+                while i < bits.len() {
+                    if bits[i] >= max {
+                        max = bits[i] + 1;
+                    }
+                    i += 1;
+                }
+                max
+            };
         }
 
         const _: () = crate::assert_distinct_bits_u64(&[$(State::$name.0),+]);
@@ -158,10 +172,7 @@ impl State {
         self.0
     }
 
-    /// Number of state bits currently defined (bits `0..BIT_COUNT`).
-    pub const BIT_COUNT: u32 = 23;
-
-    /// The raw bits packed into a `u32` (all defined states fit in 23 bits).
+    /// The raw bits packed into a `u32` (all defined states fit in [`Self::BIT_COUNT`] bits).
     #[must_use]
     pub const fn bits_u32(self) -> u32 {
         self.0 as u32

@@ -98,7 +98,6 @@ pub fn accumulate_kraken_damage(
     tick: u32,
 ) -> bool {
     let Some(held) = mods
-        .0
         .iter_mut()
         .find(|m| matches!(m.kind, dotaoss_core::ModifierKind::KrakenShell { .. }))
     else {
@@ -130,7 +129,7 @@ pub fn accumulate_kraken_damage(
 
 /// Updates the `dragging` flag on all active `DeadInTheWater` modifiers on a victim.
 pub fn set_anchor_dragging(mods: &mut crate::game::Modifiers, drag: bool) {
-    for h in mods.0.iter_mut() {
+    for h in mods.iter_mut() {
         if let dotaoss_core::ModifierKind::DeadInTheWater { dragging, .. } = &mut h.kind {
             *dragging = drag;
         }

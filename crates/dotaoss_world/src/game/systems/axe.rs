@@ -175,7 +175,6 @@ impl World {
             .collect();
         let had = self.modifiers.get(killer).is_some_and(|on_it| {
             on_it
-                .0
                 .iter()
                 .any(|held| matches!(held.kind, ModifierKind::BattleHunger { .. }))
         });
@@ -489,7 +488,7 @@ impl World {
                     non_illusion_heroes.any_ally_within(entity, side, at, radius)
                 });
             if let Some(on_it) = self.modifiers.get_mut(entity) {
-                for held in on_it.0.iter_mut() {
+                for held in on_it.iter_mut() {
                     if let ModifierKind::OneManArmy { linger_ticks } = &mut held.kind {
                         *linger_ticks = if ally_near {
                             0
@@ -534,7 +533,7 @@ impl World {
                     .zip(self.team.get(entity).copied())
                     .is_some_and(|(at, side)| heroes.any_ally_within(entity, side, at, radius));
                 if let Some(on_it) = self.modifiers.get_mut(entity) {
-                    for held in on_it.0.iter_mut() {
+                    for held in on_it.iter_mut() {
                         if let ModifierKind::OneManArmy { linger_ticks } = &mut held.kind {
                             *linger_ticks = if ally_near {
                                 linger_ticks.saturating_sub(1)
@@ -557,7 +556,7 @@ impl World {
                 .modifiers
                 .get(entity)
                 .into_iter()
-                .flat_map(|m| m.0.iter().enumerate())
+                .flat_map(|m| m.iter().enumerate())
                 .filter_map(|(idx, held)| {
                     let ModifierKind::BattleHunger { facing_away, .. } = held.kind else {
                         return None;
@@ -573,7 +572,7 @@ impl World {
             {
                 for (idx, away) in updates {
                     if let Some(ModifierKind::BattleHunger { facing_away, .. }) =
-                        on_it.0.get_mut(idx).map(|h| &mut h.kind)
+                        on_it.get_mut(idx).map(|h| &mut h.kind)
                     {
                         *facing_away = away;
                     }

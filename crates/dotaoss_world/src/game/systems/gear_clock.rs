@@ -498,7 +498,7 @@ impl World {
         let disrupted = self.has_effect(entity, EffectId::SHADOW_DEMON_DISRUPTION);
         let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
-            for held in &mut on_it.0 {
+            for held in on_it.iter_mut() {
                 if paid_by_regeneration(held.kind)
                     || (pause_dilation
                         && matches!(
@@ -524,7 +524,7 @@ impl World {
                         effect_def(held.kind.effect_id()).is_some_and(|def| def.ends_its_wearer);
                 }
             }
-            has_expired = on_it.0.iter().any(|held| held.ticks_left == Some(0));
+            has_expired = on_it.iter().any(|held| held.ticks_left == Some(0));
         }
         if stats_changed || has_expired {
             self.modifiers.mark_changed(entity);
@@ -547,7 +547,7 @@ impl World {
                 continue;
             };
             let mut expired = false;
-            for held in &mut on_it.0 {
+            for held in on_it.iter_mut() {
                 if paid_by_regeneration(held.kind)
                     && let Some(left) = held.ticks_left.get()
                 {

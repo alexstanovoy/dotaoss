@@ -170,7 +170,7 @@ impl World {
 
     /// Lengthens `brewer`'s douse on `unit` by `ticks`, answering what it holds then.
     fn prolong_cinder_brew(&mut self, unit: Entity, brewer: Entity, ticks: u32) -> Option<u32> {
-        let douse = self.modifiers.get_mut(unit)?.0.iter_mut().find(|held| {
+        let douse = self.modifiers.get_mut(unit)?.iter_mut().find(|held| {
             held.ticks_left != Some(0)
                 && held.kind.effect_id() == EffectId::CINDER_BREW
                 && held.source == Some(brewer)
@@ -529,7 +529,7 @@ impl World {
             && let Some(held) = self
                 .modifiers
                 .get_mut(on)
-                .and_then(|held| held.0.iter_mut().find(|held| is_window(held)))
+                .and_then(|held| held.iter_mut().find(|held| is_window(held)))
         {
             held.ticks_total = crate::game::OptTicks::from_option(
                 held.ticks_left.map(|left| left.saturating_add(elapsed)),

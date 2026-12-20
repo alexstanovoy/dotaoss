@@ -280,7 +280,7 @@ impl World {
         };
         let frac = self.tormentor.shield_frac;
         if let Some(mods) = self.modifiers.get_mut(unit)
-            && let Some(remaining) = mods.0.iter_mut().find_map(|held| {
+            && let Some(remaining) = mods.iter_mut().find_map(|held| {
                 if held.ticks_left != Some(0)
                     && let ModifierKind::Barrier {
                         effect: EffectId::MINIBOSS_UNYIELDING_SHIELD,

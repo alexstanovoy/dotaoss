@@ -874,7 +874,7 @@ impl World {
         // Decrement Tree Grab charge; remove when depleted.
         let mut depleted = false;
         if let Some(mods) = self.modifiers.get_mut(attacker) {
-            for m in &mut mods.0 {
+            for m in mods.iter_mut() {
                 if let Mk::Stacks {
                     effect: Ef::TINY_TREE_GRAB,
                     stacks,

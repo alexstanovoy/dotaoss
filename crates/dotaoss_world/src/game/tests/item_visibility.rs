@@ -50,7 +50,7 @@ fn apply_faded_invis(world: &mut World, unit: crate::game::Entity) {
         unit,
         crate::game::Modifier::new(ModifierKind::RuneInvisibility, Some(unit), None, Some(300)),
     );
-    for held in &mut world.modifiers.get_mut(unit).expect("mods").0 {
+    for held in world.modifiers.get_mut(unit).expect("mods").iter_mut() {
         if held.kind == ModifierKind::RuneInvisibility {
             held.ticks_left =
                 crate::game::OptTicks::some(300 - dotaoss_core::INVISIBILITY_FADE_TICKS);

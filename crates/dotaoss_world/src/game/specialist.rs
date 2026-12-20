@@ -2086,8 +2086,7 @@ impl World {
         };
         for &body in &active.group.alternatives {
             if let Some(held) = self.modifiers.get_mut(body).and_then(|mods| {
-                mods.0
-                    .iter_mut()
+                mods.iter_mut()
                     .find(|held| held.kind == dotaoss_core::ModifierKind::TimedLife)
             }) {
                 held.ticks_left = crate::game::OptTicks::some(1);

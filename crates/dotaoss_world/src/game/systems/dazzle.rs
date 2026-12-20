@@ -840,7 +840,7 @@ impl World {
             (body, EffectId::NOTHL_PROJECTION_BODY),
         ] {
             if let Some(mods) = self.modifiers.get_mut(u) {
-                for h in &mut mods.0 {
+                for h in mods.iter_mut() {
                     if h.kind.effect_id() == ef {
                         h.prolong_to(min_ticks);
                     }

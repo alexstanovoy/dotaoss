@@ -343,7 +343,7 @@ fn migration_contact_cooldown_survives_a_victim_at_the_modifier_capacity() {
         );
     }
     assert_eq!(
-        world.modifiers.get(victim).expect("effects").0.len(),
+        world.modifiers.get(victim).expect("effects").len(),
         rules::MAX_MODIFIERS_PER_UNIT
     );
     world.settle();
@@ -493,7 +493,7 @@ fn migration_begins_with_its_full_controller_when_the_boss_modifier_store_is_ful
         );
     }
     assert_eq!(
-        world.modifiers.get(boss).expect("full").0.len(),
+        world.modifiers.get(boss).expect("full").len(),
         rules::MAX_MODIFIERS_PER_UNIT
     );
     world.clock_shift.game = dotaoss_proto::Ticks::new(

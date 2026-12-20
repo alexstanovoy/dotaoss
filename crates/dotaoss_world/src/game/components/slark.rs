@@ -99,10 +99,14 @@ impl SlarkState {
         }
     }
 
-    /// Advances any active Dark Pact modifier on `on_it`, returning `(enemy_dmg, self_dmg, radius, amp_bp)` when a pulse fires.
-    pub fn step_dark_pact(on_it: &mut crate::game::Modifiers) -> Option<(u16, u16, u16, i32)> {
+    /// Advances any active Dark Pact modifier on `target`, returning `(enemy_dmg, self_dmg, radius, amp_bp)` when a pulse fires.
+    pub fn step_dark_pact(
+        modifiers: &mut crate::game::ModifierTable,
+        target: Entity,
+    ) -> Option<(u16, u16, u16, i32)> {
+        let on_it = modifiers.get_mut(target)?;
         let (mut fire, mut remove) = (None, false);
-        for held in &mut on_it.0 {
+        for held in on_it.iter_mut() {
             let dotaoss_core::ModifierKind::DarkPact {
                 delay_left,
                 pulses_left,
@@ -131,9 +135,9 @@ impl SlarkState {
             }
         }
         if remove {
-            on_it
-                .0
-                .retain(|h| !matches!(h.kind, dotaoss_core::ModifierKind::DarkPact { .. }));
+            modifiers.retain_with_extra(target, |h, _| {
+                !matches!(h.kind, dotaoss_core::ModifierKind::DarkPact { .. })
+            });
         }
         fire
     }

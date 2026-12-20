@@ -235,26 +235,28 @@ impl World {
         // Cap active independent Quill Spray modifiers per victim by evicting the oldest
         // Quill Spray stack when at cap so repeated casts/-wtf can never crowd out other
         // modifiers on the victim.
-        if let Some(mods) = self.modifiers.get_mut(victim) {
+        let evict = self.modifiers.get(victim).and_then(|mods| {
             let active_count = mods
-                .0
                 .iter()
                 .filter(|h| {
                     h.ticks_left != Some(0) && h.kind.effect_id() == Ef::BRISTLEBACK_QUILL_SPRAY
                 })
                 .count();
-            if active_count >= MAX_QUILL_STACKS_PER_VICTIM
-                && let Some((oldest_idx, _)) = mods
-                    .0
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, h)| {
-                        h.ticks_left != Some(0) && h.kind.effect_id() == Ef::BRISTLEBACK_QUILL_SPRAY
-                    })
-                    .min_by_key(|(_, h)| h.ticks_left.unwrap_or(u32::MAX))
-            {
-                mods.0.remove(oldest_idx);
-            }
+            (active_count >= MAX_QUILL_STACKS_PER_VICTIM)
+                .then(|| {
+                    mods.iter()
+                        .enumerate()
+                        .filter(|(_, h)| {
+                            h.ticks_left != Some(0)
+                                && h.kind.effect_id() == Ef::BRISTLEBACK_QUILL_SPRAY
+                        })
+                        .min_by_key(|(_, h)| h.ticks_left.unwrap_or(u32::MAX))
+                        .map(|(idx, _)| idx)
+                })
+                .flatten()
+        });
+        if let Some(oldest_idx) = evict {
+            self.modifiers.remove_at(victim, oldest_idx);
         }
 
         self.apply_ability_mod(

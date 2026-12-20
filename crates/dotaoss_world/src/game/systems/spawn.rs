@@ -740,7 +740,7 @@ impl World {
             }
         }
         if let Some(mods) = self.modifiers.get_mut(entity) {
-            for held in &mut mods.0 {
+            for held in mods.iter_mut() {
                 if held.source == Some(entity)
                     && let ModifierKind::Spell {
                         ability,

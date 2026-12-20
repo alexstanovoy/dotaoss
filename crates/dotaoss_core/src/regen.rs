@@ -156,26 +156,6 @@ pub fn attribute_regen_at(attributes: Attributes, rate: TickRate) -> Regen {
     }
 }
 
-/// Everything a unit regenerates: its kind's own base, what its items carry
-/// (`carried`), its strength and intelligence at their final worth, and the
-/// active modifiers on it (consumables, the fountain, auras). `max` holds
-/// its maximum health and mana, which the fountain mends a share of.
-pub fn regen(
-    base: Regen,
-    carried: Regen,
-    attributes: Attributes,
-    max: Regen,
-    modifiers: impl Iterator<Item = ModifierKind>,
-) -> Regen {
-    regen_with_buffs(
-        base,
-        carried,
-        attributes,
-        max,
-        modifiers.map(|kind| (kind, kind.stat_buff(), crate::StatDelta::ZERO)),
-    )
-}
-
 /// Regeneration from modifier kinds and their resolved buff and stat-delta payloads.
 pub fn regen_with_buffs(
     base: Regen,

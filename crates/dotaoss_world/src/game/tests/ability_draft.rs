@@ -949,7 +949,7 @@ fn carrier_index_follows_book_replacement_expiry_and_slot_reuse() {
 
     let mut cloned = world.clone();
     cloned.abilities.get_mut(first).unwrap().slots[0].id = AbilityId::BATTLE_HUNGER;
-    cloned.modifiers.get_mut(second).unwrap().0[0].ticks_left = crate::game::OptTicks::some(0);
+    cloned.modifiers.get_mut(second).unwrap()[0].ticks_left = crate::game::OptTicks::some(0);
     cloned.assert_carrier_index();
     assert!(!cloned.has_carriers(&[Carrier::Effect(EffectId::STUNNED)]));
 

@@ -726,7 +726,7 @@ impl World {
             return;
         }
         if let Some(mods) = self.modifiers.get_mut(killer) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::MARCI_UNLEASH | Ef::MARCI_UNLEASH_FLURRY

@@ -1156,7 +1156,7 @@ impl World {
             }
         }
         if let Some(mods) = self.modifiers.get_mut(c) {
-            for h in &mut mods.0 {
+            for h in mods.iter_mut() {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::BEX_HOWLING_MASS | Ef::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER
@@ -2292,7 +2292,7 @@ impl World {
                         vt.step_to(t.pos);
                     }
                     if let Some(mods) = self.modifiers.get_mut(v) {
-                        for h in &mut mods.0 {
+                        for h in mods.iter_mut() {
                             if h.kind.effect_id() == Ef::BEX_MADNESS_DEBUFF
                                 && let Some(left) = h.ticks_left.get()
                             {

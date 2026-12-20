@@ -383,7 +383,7 @@ impl World {
         self.fill_pools(attacker);
         let mut new_remaining = info.life_extension_ticks.max(1);
         if let Some(mods) = self.modifiers.get_mut(attacker) {
-            for m in &mut mods.0 {
+            for m in mods.iter_mut() {
                 if m.kind == Mk::TimedLife
                     && let Some(rem) = m.ticks_left.get()
                 {

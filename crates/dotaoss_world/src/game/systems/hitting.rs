@@ -1059,7 +1059,6 @@ impl HitCx<'_> {
             }
             // A spent transferred block lapses with the expiries, as one at its end does.
             if let Some(block) = on_it
-                .0
                 .iter_mut()
                 .find(|held| held.kind == ModifierKind::SpellBlock && held.ticks_left != Some(0))
             {
@@ -1943,7 +1942,7 @@ impl HitCx<'_> {
         let defended = damage_taken::<AMPLIFIED>(
             *blow,
             stat,
-            self.modifiers.get_mut(blow.target),
+            &mut self.modifiers,
             Defense {
                 shred_source,
                 guard,
@@ -2596,7 +2595,7 @@ impl HitCx<'_> {
             && !blow.removal
             && let Some(on_it) = modifiers.get_mut(blow.target)
         {
-            for held in on_it.0.iter_mut() {
+            for held in on_it.iter_mut() {
                 let burns = crate::game::checked_item_modifier(held.kind)
                     .is_some_and(|template| template.damage_burn_end_pct > 0);
                 // The burst a silence's end lets out is not itself recorded, or it would burst
@@ -3135,20 +3134,23 @@ fn push_incoming(
 fn push_attack_shields(
     effects: &mut Effects,
     blow: Hit,
-    on_it: Option<&mut Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
     defense: &Defense<'_>,
 ) -> Option<Entity> {
     if !blow.attack {
         return None;
     }
-    let mods = on_it?;
+    if modifiers.get(blow.target).is_none() {
+        return None;
+    }
     for &incoming_pct in &defense.frost_shields[..defense.frost_shield_count] {
         effects.push(Stage::IncomingPct, Step::percent(100 + incoming_pct));
     }
     if !defense.hero_attacker || blow.removal || blow.category == Category::DamageBonus {
         return None;
     }
-    let idx = mods.0.iter().position(|h| {
+    let mods = modifiers.get_mut(blow.target)?;
+    let idx = mods.iter().position(|h| {
         matches!(
             h.kind,
             ModifierKind::Stacks {
@@ -3160,12 +3162,14 @@ fn push_attack_shields(
     })?;
     let absorb_pct = SHIELD_V.damage_absorb_pct.at(0).int();
     effects.push(Stage::IncomingPct, Step::percent(100 - absorb_pct));
-    let caster = mods.0[idx].source.unwrap_or(blow.target);
-    if let ModifierKind::Stacks { ref mut stacks, .. } = mods.0[idx].kind {
+    let caster = mods[idx].source.unwrap_or(blow.target);
+    let mut depleted = false;
+    if let ModifierKind::Stacks { ref mut stacks, .. } = mods[idx].kind {
         *stacks = stacks.saturating_sub(1);
-        if *stacks == 0 {
-            mods.0.remove(idx);
-        }
+        depleted = *stacks == 0;
+    }
+    if depleted {
+        modifiers.remove_at(blow.target, idx);
     }
     Some(caster)
 }
@@ -3176,7 +3180,7 @@ fn push_attack_shields(
 fn damage_taken<const AMPLIFIED: bool>(
     blow: Hit,
     stat: &Stats,
-    mut on_it: Option<&mut Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
     mut defense: Defense<'_>,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
     bex_howling_masses: &mut [super::bex::HowlingMassState],
@@ -3196,8 +3200,9 @@ fn damage_taken<const AMPLIFIED: bool>(
         };
     }
     let mut effects = Effects::new();
-    let packet = packet_of::<AMPLIFIED>(blow, on_it.as_deref(), &defense, &mut effects);
-    let defender = defender_of(blow, stat, defense.shred_source, on_it.as_deref());
+    let on_it = modifiers.get(blow.target);
+    let packet = packet_of::<AMPLIFIED>(blow, on_it, &defense, &mut effects);
+    let defender = defender_of(blow, stat, defense.shred_source, on_it);
     if blow.kind == DamageKind::Magical && !blow.removal {
         let dealt = packet.before(Stage::Resist, defender, &effects);
         if let Some((item, block)) = defense.guard.block(dealt, stat.cooldown_rate_bp) {
@@ -3209,8 +3214,8 @@ fn damage_taken<const AMPLIFIED: bool>(
             });
         }
     }
-    push_incoming(&mut effects, blow, stat, on_it.as_deref(), &defense);
-    let fire_shield = push_attack_shields(&mut effects, blow, on_it.as_deref_mut(), &defense);
+    push_incoming(&mut effects, blow, stat, on_it, &defense);
+    let fire_shield = push_attack_shields(&mut effects, blow, modifiers, &defense);
     if defense.wild_axes_amp_tenths != 0 {
         effects.push(
             Stage::IncomingPct,
@@ -3224,7 +3229,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     if !blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP) {
         effects.push(Stage::IncomingPct, Step::basis_points(stat.damage_taken_bp));
     }
-    let meat_shield = meat_shield_block(on_it.as_deref());
+    let meat_shield = meat_shield_block(modifiers.get(blow.target));
     if meat_shield > Damage::ZERO {
         effects.push(Stage::FlatBlockPost, Step::Block(meat_shield));
     }
@@ -3239,9 +3244,9 @@ fn damage_taken<const AMPLIFIED: bool>(
     let ignore_barriers = blow
         .flags()
         .intersects(DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS));
-    if let Some(on_it) = on_it.filter(|_| !ignore_barriers && !defense.skip_barriers) {
+    if !ignore_barriers && !defense.skip_barriers && modifiers.get(blow.target).is_some() {
         let left = absorb_barriers(
-            on_it,
+            modifiers,
             outcome.mitigated,
             blow,
             bodyguard_barriers,
@@ -3490,16 +3495,18 @@ impl BarrierSpend {
 impl World {
     pub(super) fn drain_barriers(&mut self, target: Entity, damage: Damage) {
         let mut triggers = Vec::new();
-        let left = self.modifiers.get_mut(target).map_or(damage, |mods| {
+        let left = if self.modifiers.get(target).is_some() {
             spend_barriers(
-                mods,
+                &mut self.modifiers,
                 damage,
                 BarrierSpend::Shatter(target),
                 &mut self.marci.barriers,
                 &mut self.bex.howling_masses,
                 &mut triggers,
             )
-        });
+        } else {
+            damage
+        };
         self.apply_hit_triggers(triggers);
         self.consume_depleted_kit_barriers(target);
         self.neutral_items_rt.drain_safety_bubble(target, left);
@@ -3507,7 +3514,7 @@ impl World {
 }
 
 fn absorb_barriers(
-    on_it: &mut Modifiers,
+    modifiers: &mut crate::game::ModifierTable,
     taken: Damage,
     blow: Hit,
     bodyguard: &mut [super::marci::BodyguardBarrier],
@@ -3520,36 +3527,40 @@ fn absorb_barriers(
         attack: blow.attack,
         reflected: blow.flags().intersects(DamageFlags::REFLECTION),
     };
-    spend_barriers(on_it, taken, spending, bodyguard, bex_masses, triggers)
+    spend_barriers(modifiers, taken, spending, bodyguard, bex_masses, triggers)
 }
 
 /// Within each barrier tier, keep application order.
 fn spend_barriers(
-    on_it: &mut Modifiers,
+    modifiers: &mut crate::game::ModifierTable,
     mut taken: Damage,
     spending: BarrierSpend,
     bodyguard: &mut [super::marci::BodyguardBarrier],
     bex_masses: &mut [super::bex::HowlingMassState],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
-    for tier in [
-        BarrierTier::Magical,
-        BarrierTier::Physical,
-        BarrierTier::All,
-    ] {
-        if spending.accepts_tier(tier) {
-            for held in &mut on_it.0 {
-                if taken == Damage::ZERO {
-                    break;
-                }
-                if held.ticks_left != Some(0) {
-                    taken =
-                        spend_barrier(held, taken, tier, spending, bodyguard, bex_masses, triggers);
+    let target = spending.target();
+    if let Some(on_it) = modifiers.get_mut(target) {
+        for tier in [
+            BarrierTier::Magical,
+            BarrierTier::Physical,
+            BarrierTier::All,
+        ] {
+            if spending.accepts_tier(tier) {
+                for held in on_it.iter_mut() {
+                    if taken == Damage::ZERO {
+                        break;
+                    }
+                    if held.ticks_left != Some(0) {
+                        taken = spend_barrier(
+                            held, taken, tier, spending, bodyguard, bex_masses, triggers,
+                        );
+                    }
                 }
             }
         }
     }
-    on_it.remove_depleted_barriers();
+    modifiers.remove_depleted_barriers(target);
     taken
 }
 
@@ -4351,36 +4362,40 @@ mod tests {
 
     #[test]
     fn typed_barriers_spend_before_universal_barriers_in_either_insertion_order() {
-        let target = World::new().spawn();
         for (kind, typed) in [
             (DamageKind::Physical, BarrierKind::Physical),
             (DamageKind::Magical, BarrierKind::Magical),
         ] {
             for order in [[BarrierKind::All, typed], [typed, BarrierKind::All]] {
-                let mut modifiers = Modifiers::default();
+                let mut world = World::new();
+                let target = world.spawn();
+                world.modifiers.insert(target, Modifiers::default());
                 for tier in order {
                     let effect = if tier == typed {
                         EffectId(1)
                     } else {
                         EffectId(2)
                     };
-                    modifiers.0.push(Modifier::new(
-                        ModifierKind::Barrier {
-                            effect,
-                            kind: tier,
-                            remaining: 100,
-                            dispel: dotaoss_core::Dispel::No,
-                        },
-                        None,
-                        None,
-                        Some(100),
-                    ));
+                    world.modifiers.put_raw(
+                        target,
+                        Modifier::new(
+                            ModifierKind::Barrier {
+                                effect,
+                                kind: tier,
+                                remaining: 100,
+                                dispel: dotaoss_core::Dispel::No,
+                            },
+                            None,
+                            None,
+                            Some(100),
+                        ),
+                    );
                 }
                 let blow = Hit::spell(None, None, target, 125, kind, rules::NOMINAL_BP);
                 let mut triggers = Vec::new();
                 assert_eq!(
                     absorb_barriers(
-                        &mut modifiers,
+                        &mut world.modifiers,
                         Damage::whole(125),
                         blow,
                         &mut [],
@@ -4389,7 +4404,11 @@ mod tests {
                     ),
                     Damage::ZERO
                 );
-                let capacities: Vec<_> = modifiers
+                world.modifiers.assert_payload_accounting();
+                let capacities: Vec<_> = world
+                    .modifiers
+                    .get(target)
+                    .expect("barrier row")
                     .active()
                     .filter_map(|held| match held.kind {
                         ModifierKind::Barrier {
@@ -4405,7 +4424,9 @@ mod tests {
 
     #[test]
     fn physical_attack_barrier_absorbs_attacks_lets_physical_spells_through_and_keeps_fifo() {
-        let target = World::new().spawn();
+        let mut world = World::new();
+        let target = world.spawn();
+        world.modifiers.insert(target, Modifiers::default());
         let make_barrier = |effect, kind, remaining| {
             Modifier::new(
                 ModifierKind::Barrier {
@@ -4419,13 +4440,13 @@ mod tests {
                 Some(100),
             )
         };
-        let mut modifiers = Modifiers::default();
-        modifiers
-            .0
-            .push(make_barrier(EffectId(1), BarrierKind::PhysicalAttack, 100));
-        modifiers
-            .0
-            .push(make_barrier(EffectId(2), BarrierKind::All, 100));
+        world.modifiers.put_raw(
+            target,
+            make_barrier(EffectId(1), BarrierKind::PhysicalAttack, 100),
+        );
+        world
+            .modifiers
+            .put_raw(target, make_barrier(EffectId(2), BarrierKind::All, 100));
 
         // Physical spell bypasses PhysicalAttack and spends the universal barrier instead.
         let spell = Hit::spell(
@@ -4439,7 +4460,7 @@ mod tests {
         let mut triggers = Vec::new();
         assert_eq!(
             absorb_barriers(
-                &mut modifiers,
+                &mut world.modifiers,
                 Damage::whole(60),
                 spell,
                 &mut [],
@@ -4448,7 +4469,11 @@ mod tests {
             ),
             Damage::ZERO
         );
-        let after_spell: Vec<_> = modifiers
+        world.modifiers.assert_payload_accounting();
+        let after_spell: Vec<_> = world
+            .modifiers
+            .get(target)
+            .expect("barrier row")
             .active()
             .filter_map(|held| match held.kind {
                 ModifierKind::Barrier {
@@ -4468,7 +4493,7 @@ mod tests {
         attack.spell = false;
         assert_eq!(
             absorb_barriers(
-                &mut modifiers,
+                &mut world.modifiers,
                 Damage::whole(120),
                 attack,
                 &mut [],
@@ -4477,7 +4502,11 @@ mod tests {
             ),
             Damage::ZERO
         );
-        let after_attack: Vec<_> = modifiers
+        world.modifiers.assert_payload_accounting();
+        let after_attack: Vec<_> = world
+            .modifiers
+            .get(target)
+            .expect("barrier row")
             .active()
             .filter_map(|held| match held.kind {
                 ModifierKind::Barrier {

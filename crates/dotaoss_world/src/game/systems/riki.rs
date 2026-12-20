@@ -370,7 +370,7 @@ impl World {
         }
         let fade = Self::cloak_fade(lvl);
         if let Some(m) = self.modifiers.get_mut(unit) {
-            for h in &mut m.0 {
+            for h in m.iter_mut() {
                 if let Mk::CloakAndDagger {
                     faded, fade_left, ..
                 } = &mut h.kind
@@ -434,7 +434,7 @@ impl World {
             let broken = self.broken(hero);
             let mut changed = false;
             let found = self.modifiers.get_mut(hero).is_some_and(|m| {
-                m.0.iter_mut().any(|h| {
+                m.iter_mut().any(|h| {
                     let Mk::CloakAndDagger {
                         faded,
                         fade_left,

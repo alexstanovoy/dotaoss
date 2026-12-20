@@ -463,20 +463,20 @@ impl World {
             let near = self.enemy_breaks_blur(side, at, radius);
             let mut changed = false;
             if let Some(mods) = self.modifiers.get_mut(hero)
-                && let Some(b) = mods
-                    .0
-                    .iter_mut()
-                    .find(|h| h.kind.effect_id() == Ef::BLURRED)
+                && let Some(b) = mods.iter_mut().find(|h| h.kind.effect_id() == Ef::BLURRED)
             {
                 if near && b.ticks_left.is_none() {
                     b.ticks_left = crate::game::OptTicks::some(fade);
                     b.ticks_total = crate::game::OptTicks::some(fade);
-                    b.kind = Mk::state(Ef::BLURRED, Fl::UNTARGETABLE);
+                    b.set_kind(Mk::state(Ef::BLURRED, Fl::UNTARGETABLE));
                     changed = true;
                 } else if !near && b.ticks_left.is_some() {
                     b.ticks_left = crate::game::OptTicks::NONE;
                     b.ticks_total = crate::game::OptTicks::NONE;
-                    b.kind = Mk::state(Ef::BLURRED, Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE));
+                    b.set_kind(Mk::state(
+                        Ef::BLURRED,
+                        Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
+                    ));
                     changed = true;
                 }
             }
