@@ -18,7 +18,7 @@ mod mirana;
 mod monkey_king;
 #[path = "../heroes/morphling/mod.rs"]
 mod morphling;
-#[path = "../heroes/muerta.rs"]
+#[path = "../heroes/muerta/mod.rs"]
 mod muerta;
 #[path = "../heroes/naga_siren/mod.rs"]
 mod naga_siren;

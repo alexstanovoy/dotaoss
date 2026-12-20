@@ -38,9 +38,9 @@ mod broodmother;
 mod centaur;
 #[path = "../heroes/chaos_knight/mod.rs"]
 mod chaos_knight;
-#[path = "../heroes/chen.rs"]
+#[path = "../heroes/chen/mod.rs"]
 mod chen;
-#[path = "../heroes/clinkz.rs"]
+#[path = "../heroes/clinkz/mod.rs"]
 mod clinkz;
 #[path = "../heroes/crystal_maiden.rs"]
 mod crystal_maiden;

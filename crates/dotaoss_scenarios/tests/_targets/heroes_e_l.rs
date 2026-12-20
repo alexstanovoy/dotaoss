@@ -22,7 +22,7 @@ mod furion;
 mod grimstroke;
 #[path = "../heroes/gyrocopter.rs"]
 mod gyrocopter;
-#[path = "../heroes/hoodwink.rs"]
+#[path = "../heroes/hoodwink/mod.rs"]
 mod hoodwink;
 #[path = "../heroes/huskar.rs"]
 mod huskar;
@@ -44,7 +44,7 @@ mod largo;
 mod legion_commander;
 #[path = "../heroes/leshrac.rs"]
 mod leshrac;
-#[path = "../heroes/lich.rs"]
+#[path = "../heroes/lich/mod.rs"]
 mod lich;
 #[path = "../heroes/life_stealer.rs"]
 mod life_stealer;

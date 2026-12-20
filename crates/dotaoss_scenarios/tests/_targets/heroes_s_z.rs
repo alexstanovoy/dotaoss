@@ -10,17 +10,17 @@ mod shadow_demon;
 mod shadow_fiend;
 #[path = "../heroes/shadow_shaman.rs"]
 mod shadow_shaman;
-#[path = "../heroes/shredder.rs"]
+#[path = "../heroes/shredder/mod.rs"]
 mod shredder;
 #[path = "../heroes/silencer.rs"]
 mod silencer;
 #[path = "../heroes/skywrath_mage.rs"]
 mod skywrath_mage;
-#[path = "../heroes/slardar.rs"]
+#[path = "../heroes/slardar/mod.rs"]
 mod slardar;
 #[path = "../heroes/slark/mod.rs"]
 mod slark;
-#[path = "../heroes/snapfire.rs"]
+#[path = "../heroes/snapfire/mod.rs"]
 mod snapfire;
 #[path = "../heroes/sniper.rs"]
 mod sniper;
@@ -32,7 +32,7 @@ mod spirit_breaker;
 mod storm_spirit;
 #[path = "../heroes/sven.rs"]
 mod sven;
-#[path = "../heroes/techies.rs"]
+#[path = "../heroes/techies/mod.rs"]
 mod techies;
 #[path = "../heroes/templar_assassin.rs"]
 mod templar_assassin;
@@ -68,7 +68,7 @@ mod void_spirit;
 mod warlock;
 #[path = "../heroes/weaver.rs"]
 mod weaver;
-#[path = "../heroes/windrunner.rs"]
+#[path = "../heroes/windrunner/mod.rs"]
 mod windrunner;
 #[path = "../heroes/winter_wyvern.rs"]
 mod winter_wyvern;
