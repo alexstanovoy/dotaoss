@@ -1942,7 +1942,7 @@ impl HitCx<'_> {
         let defended = damage_taken::<AMPLIFIED>(
             *blow,
             stat,
-            &mut self.modifiers,
+            self.modifiers,
             Defense {
                 shred_source,
                 guard,
@@ -3140,9 +3140,7 @@ fn push_attack_shields(
     if !blow.attack {
         return None;
     }
-    if modifiers.get(blow.target).is_none() {
-        return None;
-    }
+    modifiers.get(blow.target)?;
     for &incoming_pct in &defense.frost_shields[..defense.frost_shield_count] {
         effects.push(Stage::IncomingPct, Step::percent(100 + incoming_pct));
     }

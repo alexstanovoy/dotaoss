@@ -545,7 +545,7 @@ impl PrdBank {
     pub fn insert_prd(&mut self, key: PrdBankKey, prd: PseudoRandom) {
         self.bump_len(key);
         match self.prds.binary_search_by_key(&key, |(k, _)| *k) {
-            Ok(idx) => self.prds[idx].1 = Box::new(prd),
+            Ok(idx) => *self.prds[idx].1 = prd,
             Err(idx) => self.prds.insert(idx, (key, Box::new(prd))),
         }
     }
