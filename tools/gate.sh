@@ -109,6 +109,8 @@ run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin:
 step ignored-audit tools/ignored_audit.sh
 step scenarios-layout python3 tools/scenarios_layout.py
 step debug-assert-audit python3 tools/debug_assert_audit.py
+step no-hand-unitdefs python3 tools/no_hand_unitdefs.py
+step no-systems-gameplay-consts python3 tools/no_systems_gameplay_consts.py
 step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
 # shellcheck disable=SC2086

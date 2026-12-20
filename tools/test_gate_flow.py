@@ -67,6 +67,8 @@ class GateFlow(unittest.TestCase):
         self.write("tools/test_groups.py", GROUPS)
         self.write("tools/scenarios_layout.py", 'import os, sys\nsys.exit(int("FLOW_LAYOUT_FAILS" in os.environ))\n')
         self.write("tools/debug_assert_audit.py", 'import os, sys\nsys.exit(int("FLOW_DEBUG_ASSERT_FAILS" in os.environ))\n')
+        self.write("tools/no_hand_unitdefs.py", 'import os, sys\nsys.exit(int("FLOW_HAND_UNITDEFS_FAILS" in os.environ))\n')
+        self.write("tools/no_systems_gameplay_consts.py", 'import os, sys\nsys.exit(int("FLOW_SYSTEMS_CONSTS_FAILS" in os.environ))\n')
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
