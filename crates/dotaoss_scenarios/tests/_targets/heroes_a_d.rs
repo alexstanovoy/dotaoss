@@ -6,11 +6,11 @@
 mod abaddon;
 #[path = "../heroes/abyssal_underlord/mod.rs"]
 mod abyssal_underlord;
-#[path = "../heroes/alchemist.rs"]
+#[path = "../heroes/alchemist/mod.rs"]
 mod alchemist;
 #[path = "../heroes/ancient_apparition/mod.rs"]
 mod ancient_apparition;
-#[path = "../heroes/antimage.rs"]
+#[path = "../heroes/antimage/mod.rs"]
 mod antimage;
 #[path = "../heroes/arc_warden.rs"]
 mod arc_warden;
@@ -26,7 +26,7 @@ mod beastmaster;
 mod bex;
 #[path = "../heroes/bloodseeker/mod.rs"]
 mod bloodseeker;
-#[path = "../heroes/bounty_hunter.rs"]
+#[path = "../heroes/bounty_hunter/mod.rs"]
 mod bounty_hunter;
 #[path = "../heroes/brewmaster.rs"]
 mod brewmaster;
@@ -48,7 +48,7 @@ mod crystal_maiden;
 mod dark_seer;
 #[path = "../heroes/dark_willow/mod.rs"]
 mod dark_willow;
-#[path = "../heroes/dawnbreaker.rs"]
+#[path = "../heroes/dawnbreaker/mod.rs"]
 mod dawnbreaker;
 #[path = "../heroes/dazzle.rs"]
 mod dazzle;

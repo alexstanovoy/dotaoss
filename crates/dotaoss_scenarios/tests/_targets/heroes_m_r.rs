@@ -48,7 +48,7 @@ mod phoenix;
 mod primal_beast;
 #[path = "../heroes/puck.rs"]
 mod puck;
-#[path = "../heroes/pudge.rs"]
+#[path = "../heroes/pudge/mod.rs"]
 mod pudge;
 #[path = "../heroes/pugna/mod.rs"]
 mod pugna;
@@ -62,5 +62,5 @@ mod razor;
 mod riki;
 #[path = "../heroes/ringmaster.rs"]
 mod ringmaster;
-#[path = "../heroes/rubick.rs"]
+#[path = "../heroes/rubick/mod.rs"]
 mod rubick;

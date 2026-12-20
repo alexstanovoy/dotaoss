@@ -1,0 +1,248 @@
+//! Disruption (`shadow_demon_disruption`) and Disseminate (`shadow_demon_disseminate`) tests
+//! for Shadow Demon (`npc_dota_hero_shadow_demon`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+
+use super::fx;
+
+#[test]
+fn disruption_ranks_banish_flags_tp_cancel_linkens_lotus_and_l25l_charges() {
+    // Disruption: 2.75s banish (stunned=true, invulnerable=true, phased=false, undispellable),
+    // mana 120, CD 26/24/22/20s (L25L TalentSlot(6): 2 charges via Refresher / restore),
+    // cancels TP Scroll, blocked by Linken's, reflected by Lotus Orb!
+    let (mut s, [sd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON).level(25).items([
+            "item_energy_booster",
+            "item_energy_booster",
+            "item_refresher",
+        ]),
+        Seat::dire(HeroId::LINA).level(1).east(300).items([
+            "item_sphere",
+            "item_lotus_orb",
+            "item_tpscroll",
+            "item_vitality_booster",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Linken's blocks R1 Disruption.
+    s.hero(sd).learn(Ab::DISRUPTION, 1);
+    s.advance(100.ms());
+    s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).invulnerable.assert_false();
+
+    // 2. Ranks 1..4 CD (26/24/22/20s) + banish flags + Strong dispel does NOT end Disruption!
+    s.hero(foe).backpack("item_sphere", 0);
+    for (idx, exp_cd_ms) in [26_000u64, 24_000, 22_000, 20_000].into_iter().enumerate() {
+        if idx > 0 {
+            s.hero(sd).learn(Ab::DISRUPTION, 1);
+        }
+        s.hero(sd).refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
+        s.advance(150.ms());
+        s.observe(sd)
+            .ability(Ab::DISRUPTION)
+            .cooldown
+            .assert_in(Interval::data(
+                "Disruption rank CD",
+                Duration::from_millis(exp_cd_ms - 500)..=Duration::from_millis(exp_cd_ms + 100),
+            ));
+        s.observe(foe).stunned.assert_true();
+        s.observe(foe).invulnerable.assert_true();
+        s.observe(foe).phased.assert_false();
+        if idx == 3 {
+            s.dispel(foe, true, false);
+            s.advance(100.ms());
+            s.observe(foe).invulnerable.assert_true();
+        }
+        s.advance(2.9.s());
+        s.observe(foe).invulnerable.assert_false();
+    }
+
+    // 3. Cancels enemy TP Scroll!
+    s.hero(sd).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item_on("item_tpscroll", arena_east(1200));
+    s.advance(0.4.s());
+    s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
+    s.advance(3.2.s());
+    s.observe(foe).pos.assert_within(
+        arena_east(300),
+        Interval::data("Disruption cancelled TP Scroll", fx(0)..=fx(50)),
+    );
+
+    // 4. Lotus Orb reflects Disruption onto Shadow Demon (banishing SD)!
+    s.hero(sd).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(sd).invulnerable.assert_true();
+    s.advance(2.9.s());
+    s.observe(sd).invulnerable.assert_false();
+
+    // 5. L25L (TalentSlot(6)) + Refresher Orb grants 2 charges of Disruption!
+    s.hero(sd)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(4))
+        .talent(TalentSlot(6))
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sd).use_item("item_refresher").until_cast();
+    s.advance(100.ms());
+    s.observe(sd).ability(Ab::DISRUPTION).charges.assert_eq(2);
+    s.hero(sd).cast_on(Ab::DISRUPTION, sd).until_cast();
+    s.observe(sd).ability(Ab::DISRUPTION).charges.assert_eq(1);
+}
+
+#[test]
+fn disruption_can_target_spirit_bear_creep_hero() {
+    // Live Dota 7029 & dotaoss: Disruption can target Lone Druid's Spirit Bear (despite KV
+    // NOT_CREEP_HERO), banishing it (invulnerable=true) just like hero targets.
+    let (mut s, [sd, ld]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(10)
+            .learn(Ab::DISRUPTION, 4)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LONE_DRUID).level(1).east(300),
+    ])
+    .passive()
+    .build();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_offset(200, 180)).hold();
+    s.advance(100.ms());
+
+    s.hero(sd).cast_on(Ab::DISRUPTION, bear).until_cast();
+    s.advance(200.ms());
+    s.observe(bear).invulnerable.assert_true();
+
+    s.hero(sd).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sd).cast_on(Ab::DISRUPTION, ld).until_cast();
+    s.advance(150.ms());
+    s.observe(ld).invulnerable.assert_true();
+}
+
+#[test]
+fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_disruption_pause() {
+    // Disseminate: 16/24/32/40% (+15% L20R TalentSlot(5) -> 55%) pre-mitigation damage shared as
+    // HPLOSS to enemies in 675u radius (including the disseminated enemy itself!), 6s duration
+    // (pauses while target is Disrupted!), mana 100, CD 26/22/18/14s, Basic dispellable, blocked
+    // by BKB on secondary targets!
+    // Note: Because Disseminate uses HPLOSS (HP Removal), Dota does not count it in `damage_taken`,
+    // so we observe exact remaining HP on full-HP targets (foe1 max_hp 1370, foe2 max_hp 1320).
+    let (mut s, [sd, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(20)
+            .skills(&[(Ab::DISRUPTION, 1)])
+            .items(["item_dagon", "item_energy_booster", "item_energy_booster"]),
+        Seat::dire(HeroId::LINA).level(1).east(300).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+        Seat::dire(HeroId::LINA).level(1).east(600).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_black_king_bar",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Ranks 1..4 CD (26/22/18/14s) + Basic dispel!
+    for exp_cd_ms in [26_000u64, 22_000, 18_000, 14_000] {
+        s.hero(sd)
+            .learn(Ab::DISSEMINATE, 1)
+            .refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(sd).cast_on(Ab::DISSEMINATE, foe1).until_cast();
+        s.observe(sd)
+            .ability(Ab::DISSEMINATE)
+            .cooldown
+            .assert_in(Interval::data(
+                "Disseminate rank CD",
+                Duration::from_millis(exp_cd_ms - 400)..=Duration::from_millis(exp_cd_ms + 100),
+            ));
+        s.observe(foe1)
+            .has_effect(Ef::SHADOW_DEMON_DISSEMINATE)
+            .assert_true();
+    }
+    s.dispel(foe1, false, false);
+    s.advance(100.ms());
+    s.observe(foe1)
+        .has_effect(Ef::SHADOW_DEMON_DISSEMINATE)
+        .assert_false();
+
+    // 2. R4 Disseminate (40%) on foe1 + Dagon 1 (400 Magical):
+    //    foe2 (1320 HP) loses 40%*400*0.715 = 114 HP -> 1206 HP!
+    //    foe1 (1370 HP) loses 286 Dagon + 114 Disseminate = 400 HP -> 970 HP!
+    s.hero(sd).refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
+    s.hero(foe2).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sd).cast_on(Ab::DISSEMINATE, foe1).until_cast();
+    s.hero(sd).use_item_on("item_dagon", foe1).until_hit();
+    s.advance(100.ms());
+    s.observe(foe2).hp.assert_in(Interval::data(
+        "R4 Disseminate 40% HPLOSS on foe2 (1320 - 114 = ~1206 HP)",
+        1196..=1216,
+    ));
+    s.observe(foe1).hp.assert_in(Interval::data(
+        "R4 Disseminate + Dagon 1 on foe1 (1370 - 400 = ~970 HP)",
+        958..=982,
+    ));
+
+    // 3. L20R (+15% -> 55%): foe2 loses 55%*400*0.715 = 157 HP -> 1163 HP!
+    //    And BKB on foe2 blocks Disseminate HPLOSS (stays at 1320 HP)!
+    s.hero(sd)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(5))
+        .refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
+    s.hero(foe2).refresh_hero(true, true);
+    s.dispel(foe1, false, false);
+    s.advance(100.ms());
+    s.hero(sd).cast_on(Ab::DISSEMINATE, foe1).until_cast();
+    s.hero(sd).use_item_on("item_dagon", foe1).until_hit();
+    s.advance(100.ms());
+    s.observe(foe2).hp.assert_in(Interval::data(
+        "R4 + L20R Disseminate 55% HPLOSS on foe2 (1320 - 157 = ~1163 HP)",
+        1152..=1174,
+    ));
+
+    s.hero(sd).refresh_hero(true, true);
+    s.hero(foe2).refresh_hero(true, true);
+    s.hero(foe2).use_item("item_black_king_bar").until_cast();
+    s.hero(sd).use_item_on("item_dagon", foe1).until_hit();
+    s.advance(100.ms());
+    s.observe(foe2).hp.assert_in(Interval::data(
+        "BKB blocks Disseminate HPLOSS on foe2 (stays ~1320 HP)",
+        1315..=1320,
+    ));
+
+    // 4. Disseminate 6s duration PAUSES during Disruption (still active at t=6.8s)!
+    s.dispel(foe1, false, false);
+    s.hero(sd).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(sd).cast_on(Ab::DISSEMINATE, foe1).until_cast();
+    s.hero(sd).cast_on(Ab::DISRUPTION, foe1).until_cast();
+    s.advance(6.8.s());
+    s.observe(foe1)
+        .has_effect(Ef::SHADOW_DEMON_DISSEMINATE)
+        .assert_true();
+}

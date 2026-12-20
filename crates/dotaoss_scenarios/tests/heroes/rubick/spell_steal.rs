@@ -1,0 +1,166 @@
+//! Spell Steal (`rubick_spell_steal`) tests for Rubick (`npc_dota_hero_rubick`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+
+#[test]
+fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_death() {
+    // Spell Steal: mana 25, CD 16/10/4s, stolen CDR 10/20/30% (Sven R4 Warcry 24s -> 16.8s at R3),
+    // pierces BKB, blocked by Linken's Sphere, IGNORES Lotus Orb, Scepter holds 2 spells,
+    // death clears stolen spells!
+    let (mut s, [r, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(25)
+            .items(["item_energy_booster", "item_energy_booster"]),
+        Seat::dire(HeroId::SVEN)
+            .level(6)
+            .east(350)
+            .skills(&[(Ab::WARCRY, 4), (Ab::STORM_BOLT, 4)])
+            .items([
+                "item_sphere",
+                "item_lotus_orb",
+                "item_black_king_bar",
+                "item_energy_booster",
+                "item_vitality_booster",
+            ]),
+        Seat::dire(HeroId::LINA)
+            .level(6)
+            .offset(350, 200)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Linken's blocks Spell Steal -> Rubick does NOT gain Warcry!
+    s.hero(sven).cast(Ab::WARCRY).until_cast();
+    s.hero(r).learn(Ab::SPELL_STEAL, 1);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+    s.advance(0.6.s());
+    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
+
+    // 2. Ranks 1..3 CD (16/10/4s), pierces BKB & ignores Lotus Orb!
+    s.hero(sven).backpack("item_sphere", 0);
+    s.hero(sven).use_item("item_black_king_bar").until_cast();
+    s.hero(sven)
+        .use_item_on("item_lotus_orb", sven)
+        .until_cast();
+    for (idx, exp_cd_ms) in [16_000u64, 10_000, 4_000].into_iter().enumerate() {
+        if idx > 0 {
+            s.hero(r).learn(Ab::SPELL_STEAL, 1);
+        }
+        s.hero(r).refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(r).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+        s.observe(r)
+            .ability(Ab::SPELL_STEAL)
+            .cooldown
+            .assert_in(Interval::data(
+                "Spell Steal rank CD",
+                Duration::from_millis(exp_cd_ms - 400)..=Duration::from_millis(exp_cd_ms + 100),
+            ));
+        s.advance(0.5.s());
+        s.observe(r).ability(Ab::WARCRY).level.assert_eq(4);
+    }
+
+    // 3. Stolen CDR at R3 Spell Steal = 30% (Sven R4 Warcry 24s -> 16.8s)!
+    s.hero(r).cast(Ab::WARCRY).until_cast();
+    s.observe(r)
+        .ability(Ab::WARCRY)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Spell Steal 30% CDR on R4 Warcry (24s -> 16.8s)",
+            16_200.ms()..=17_000.ms(),
+        ));
+
+    // 4. Without Scepter, stealing Dragon Slave replaces Warcry (0);
+    //    WITH Scepter, stealing Warcry back keeps BOTH Warcry AND Dragon Slave!
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
+        .until_cast();
+    s.hero(r).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::SPELL_STEAL, lina).until_cast();
+    s.advance(0.6.s());
+    s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(4);
+    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
+
+    s.hero(r)
+        .item("item_ultimate_scepter")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::SPELL_STEAL, sven).until_cast();
+    s.advance(0.6.s());
+    s.observe(r).ability(Ab::WARCRY).level.assert_eq(4);
+    s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(4);
+
+    // 5. Death clears stolen spells!
+    s.hero(r).suicide();
+    s.advance(200.ms());
+    s.observe(r).alive.assert_false();
+    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
+    s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: L25L (+30% stolen spell amp) amplifies stolen R4 Dragon Slave in live Dota 7029 (170 -> 220), whereas dotaoss deals 170 unchanged"]
+fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
+    // Live Dota 7029: learning L25L (`special_bonus_unique_rubick_5`, +30% stolen spell amp)
+    // increases stolen R4 Dragon Slave damage on L6 Lina from 170 -> 220 (+30%).
+    // dotaoss does not apply `stolen_spell_amp_bp` to Dragon Slave -> stays 170!
+    let (mut s, [r, lina]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(25)
+            .learn(Ab::SPELL_STEAL, 3)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(6)
+            .east(350)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .items(["item_vitality_booster", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
+        .until_cast();
+    s.hero(r).cast_on(Ab::SPELL_STEAL, lina).until_cast();
+    s.advance(0.6.s());
+    s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(4);
+
+    // In-test control passing in both engines: baseline stolen R4 Dragon Slave deals ~170!
+    let mk0 = s.checkpoint();
+    s.hero(r)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
+        .until_cast();
+    s.advance(0.6.s());
+    s.observe_damage_since(mk0, lina).assert_in(Interval::data(
+        "Control: baseline stolen R4 Dragon Slave (170)",
+        170..=170,
+    ));
+
+    // Learn L25L (+30% stolen spell amp): live Dota 7029 deals 220; dotaoss stays 170!
+    s.hero(r)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(4))
+        .talent(TalentSlot(6))
+        .refresh_hero(true, true);
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mk1 = s.checkpoint();
+    s.hero(r)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
+        .until_cast();
+    s.advance(0.6.s());
+    s.observe_damage_since(mk1, lina).assert_in(Interval::data(
+        "L25L (+30%) stolen R4 Dragon Slave deals 220 (vs dotaoss 170)",
+        220..=220,
+    ));
+}

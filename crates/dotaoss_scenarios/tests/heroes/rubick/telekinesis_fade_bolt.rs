@@ -1,0 +1,459 @@
+//! Telekinesis (`rubick_telekinesis`) and Fade Bolt (`rubick_fade_bolt`) tests for Rubick.
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+
+use super::fx;
+
+#[test]
+fn telekinesis_ranks_lift_land_aoe_stun_l10r_l20l_strong_dispel_tp_cancel_linkens_and_lotus() {
+    // Telekinesis: mana 110, CD 22/19/16/13s (-2s L10R TalentSlot(1) -> 11s),
+    // lift_duration 0.95/1.2/1.45/1.7s, stun_duration 0.9/1.1/1.3/1.5s,
+    // max_land_distance 375, L20L (TalentSlot(4)): +300 Magical landing damage!
+    // Strong dispellable (Basic dispel does NOT end lift), cancels TP Scroll, blocked by Linken's,
+    // reflected by Lotus Orb!
+    let (mut s, [r, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(300).items([
+            "item_sphere",
+            "item_lotus_orb",
+            "item_vitality_booster",
+            "item_tpscroll",
+        ]),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(600)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Linken's Sphere blocks R1 Telekinesis (0 lift).
+    s.hero(r).learn(Ab::TELEKINESIS, 1);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::TELEKINESIS, foe1).until_cast();
+    s.advance(150.ms());
+    s.observe(foe1).stunned.assert_false();
+
+    // 2. Ranks 1..4 CD (22/19/16/13s checked after Strong dispel restores slot 0) & mana (1453-110).
+    s.hero(foe1).backpack("item_sphere", 0);
+    for (idx, exp_cd_ms) in [22_000u64, 19_000, 16_000, 13_000].into_iter().enumerate() {
+        if idx > 0 {
+            s.hero(r).learn(Ab::TELEKINESIS, 1);
+        }
+        s.hero(r).refresh_hero(true, true);
+        s.hero(foe1)
+            .at(arena_east(300))
+            .hold()
+            .refresh_hero(true, true);
+        s.advance(100.ms());
+        s.hero(r).cast_on(Ab::TELEKINESIS, foe1).until_cast();
+        s.advance(100.ms());
+        s.observe(r).mana.assert_in(Interval::data(
+            "Telekinesis remaining mana (1453-110)",
+            1338..=1348,
+        ));
+        s.observe(foe1).stunned.assert_true();
+        s.observe(foe1).phased.assert_true();
+        // Basic dispel does NOT free foe1; Strong dispel DOES!
+        s.dispel(foe1, false, false);
+        s.advance(100.ms());
+        s.observe(foe1).stunned.assert_true();
+        s.dispel(foe1, true, false);
+        s.advance(150.ms());
+        s.observe(foe1).stunned.assert_false();
+        s.observe(r)
+            .ability(Ab::TELEKINESIS)
+            .cooldown
+            .assert_in(Interval::data(
+                "Telekinesis rank CD after landing",
+                Duration::from_millis(exp_cd_ms - 800)..=Duration::from_millis(exp_cd_ms + 100),
+            ));
+    }
+
+    // 3. TP cancel + Telekinesis Land throws foe1 onto foe2 (300u <= 375u) + L10R (-2s -> 11s)
+    //    + L20L (+300 Magical landing damage -> 215 on foe2)!
+    s.hero(r)
+        .talent(TalentSlot(1))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(4))
+        .refresh_hero(true, true);
+    s.hero(foe1)
+        .at(arena_east(300))
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(foe2)
+        .at(arena_east(600))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe1).use_item_on("item_tpscroll", arena_east(1200));
+    s.advance(0.4.s());
+    let mk_foe2 = s.checkpoint();
+    s.hero(r).cast_on(Ab::TELEKINESIS, foe1).until_cast();
+    s.advance(150.ms());
+    s.hero(r).cast_on(Ab::TELEKINESIS_LAND, arena_east(600));
+    s.advance(2.4.s());
+    s.observe(foe1).pos.assert_within(
+        arena_east(600),
+        Interval::data("Telekinesis Land threw foe1 onto east(600)", fx(0)..=fx(80)),
+    );
+    s.observe(foe2).stunned.assert_true();
+    s.observe_damage_since(mk_foe2, foe2)
+        .assert_in(Interval::data(
+            "L20L +300 Telekinesis landing damage on nearby foe2 (~215)",
+            208..=222,
+        ));
+    s.observe(r)
+        .ability(Ab::TELEKINESIS)
+        .cooldown
+        .assert_in(Interval::data(
+            "L10R Telekinesis CD remaining (~8.5s)",
+            7500.ms()..=9200.ms(),
+        ));
+
+    // 4. Lotus Orb reflects Telekinesis back onto Rubick (stunning Rubick)!
+    s.advance(2.5.s());
+    s.hero(r).refresh_hero(true, true);
+    s.hero(foe1)
+        .at(arena_east(300))
+        .hold()
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe1)
+        .use_item_on("item_lotus_orb", foe1)
+        .until_cast();
+    s.hero(r).cast_on(Ab::TELEKINESIS, foe1).until_cast();
+    s.advance(200.ms());
+    s.observe(r).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Telekinesis L20L (+300 landing damage) also damages the thrown enemy in live Dota 7029 (215 dmg), whereas dotaoss excludes lift.target from landing damage (0 dmg)"]
+fn telekinesis_l20l_landing_damage_hits_thrown_target_itself() {
+    // Live Dota 7029: L20L (+300 Telekinesis Landing Damage) damages BOTH nearby enemies (215 dmg)
+    // AND the thrown enemy itself (215 dmg, while NOT re-stunning the thrown enemy).
+    // dotaoss (`rubick.rs:164`) strips `lift.target` before applying damage -> 0 dmg on foe1!
+    let (mut s, [r, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .learn(Ab::TELEKINESIS, 1)
+            .talent(TalentSlot(0))
+            .talent(TalentSlot(2))
+            .talent(TalentSlot(4)),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(300)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(550)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk_thrown = s.checkpoint();
+    let mk_nearby = s.checkpoint();
+    s.hero(r).cast_on(Ab::TELEKINESIS, foe1).until_cast();
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::TELEKINESIS_LAND, arena_east(550));
+    s.advance(1.5.s());
+
+    // In-test control passing in both engines: nearby foe2 is stunned and takes 215 L20L dmg!
+    s.observe(foe2).stunned.assert_true();
+    s.observe_damage_since(mk_nearby, foe2)
+        .assert_in(Interval::data(
+            "Control: L20L hits nearby foe2 (215)",
+            215..=215,
+        ));
+    // Live Dota 7029 also deals 215 L20L dmg to thrown foe1 (without re-stunning); dotaoss deals 0!
+    s.observe(foe1).stunned.assert_false();
+    s.observe_damage_since(mk_thrown, foe1)
+        .assert_in(Interval::data(
+            "L20L landing damage also hits thrown target (215 vs dotaoss 0)",
+            215..=215,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shard Telekinesis self-throw travels 800u in live Dota 7029, whereas dotaoss caps it at 600u (omits shard_max_land_distance_bonus_pct)"]
+fn telekinesis_shard_self_throw_distance_is_800u_not_600u() {
+    // Live Dota 7029: Aghanim's Shard Telekinesis self-throw aimed at east(1000) lands Rubick at
+    // east(800) (`x = 14048`). dotaoss omits `shard_max_land_distance_bonus_pct` and caps at 600u!
+    let (mut s, [r, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(10)
+            .learn(Ab::TELEKINESIS, 4)
+            .shard()
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(650)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(r).cast_on(Ab::TELEKINESIS, r).until_cast();
+    s.advance(100.ms());
+    s.hero(r)
+        .cast_on(Ab::TELEKINESIS_LAND_SELF, arena_east(1000));
+    s.advance(1.2.s());
+
+    // In-test control passing in both engines: landing stuns foe at east(650) (within 375u of both 600 & 800).
+    s.observe(foe).stunned.assert_true();
+    // Live Dota 7029 lands Rubick at east(800); dotaoss stops at east(600) (200u short)!
+    s.observe(r).pos.assert_within(
+        arena_east(800),
+        Interval::data(
+            "Shard self-throw lands at east(800) (vs dotaoss 600)",
+            fx(0)..=fx(60),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Shard Telekinesis ally lift applies Stunned while aloft in live Dota 7029 (stunned=true), whereas dotaoss only applies Rooted+Disarmed (stunned=false)"]
+fn telekinesis_shard_ally_lift_stuns_ally() {
+    // Live Dota 7029: Shard Telekinesis lifting an ally sets `stunned=true, phased=true` during the
+    // 0.5s throw delay, then lands them at the target position. dotaoss sets `stunned=false`!
+    let (mut s, [r, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(10)
+            .learn(Ab::TELEKINESIS, 4)
+            .shard()
+            .item("item_energy_booster"),
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .offset(0, 180)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(800),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(r).cast_on(Ab::TELEKINESIS, ally).until_cast();
+    s.advance(100.ms());
+    // In-test control passing in both engines: ally is phased while lifted!
+    s.observe(ally).phased.assert_true();
+    // Live Dota 7029: ally is stunned while aloft; dotaoss reports stunned=false!
+    s.observe(ally).stunned.assert_true();
+    s.hero(r)
+        .cast_on(Ab::TELEKINESIS_LAND, arena_offset(500, 180));
+    s.advance(1.2.s());
+    // In-test control: ally lands near offset(500, 180) and is unstunned.
+    s.observe(ally).stunned.assert_false();
+    s.observe(ally).pos.assert_within(
+        arena_offset(500, 180),
+        Interval::data("Shard ally-throw lands at offset(500, 180)", fx(0)..=fx(60)),
+    );
+}
+
+#[test]
+fn fade_bolt_ranks_bounce_decay_delay_dispel_l15l_and_lotus() {
+    // Fade Bolt: 85/165/245/325 Magical, 6% bounce decay per jump, 0.25s jump_delay, 440 radius,
+    // mana 110/125/140/155, CD 16/14/12/10s (-4s L15L TalentSlot(2) -> 6s), Basic dispellable,
+    // Lotus Orb reflects!
+    // L1 Lina (0.285 MR -> 0.715 mult): R1 61, R2 118, R3 175, R4 232; 2nd bounce (94%) = 218.
+    let (mut s, [r, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .item("item_energy_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(350).items([
+            "item_lotus_orb",
+            "item_vitality_booster",
+            "item_energy_booster",
+        ]),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(650)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Ranks 1..4 damage, mana (1453 - 110/125/140/155), CD (16/14/12/10s), bounce decay & delay!
+    for (idx, (exp_dmg, exp_mana_left, exp_cd_ms)) in [
+        (61, 1453 - 110, 16_000u64),
+        (118, 1453 - 125, 14_000),
+        (175, 1453 - 140, 12_000),
+        (232, 1453 - 155, 10_000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.hero(r).learn(Ab::FADE_BOLT, 1).refresh_hero(true, true);
+        s.hero(foe1).refresh_hero(true, true);
+        s.hero(foe2).refresh_hero(true, true);
+        s.advance(100.ms());
+        let mk1 = s.checkpoint();
+        let mk2 = s.checkpoint();
+        s.hero(r).cast_on(Ab::FADE_BOLT, foe1).until_cast();
+        s.observe_damage_since(mk1, foe1).assert_in(Interval::data(
+            "Fade Bolt primary rank damage",
+            (exp_dmg - 3)..=(exp_dmg + 3),
+        ));
+        s.observe(r).mana.assert_in(Interval::data(
+            "Fade Bolt rank remaining mana",
+            (exp_mana_left - 4)..=(exp_mana_left + 4),
+        ));
+        s.observe(r)
+            .ability(Ab::FADE_BOLT)
+            .cooldown
+            .assert_in(Interval::data(
+                "Fade Bolt rank CD",
+                Duration::from_millis(exp_cd_ms - 400)..=Duration::from_millis(exp_cd_ms + 100),
+            ));
+        if idx == 3 {
+            s.advance(100.ms());
+            s.observe_damage_since(mk2, foe2).assert_eq(0);
+            s.advance(300.ms());
+            s.observe_damage_since(mk2, foe2).assert_in(Interval::data(
+                "R4 Fade Bolt 2nd bounce (94% = ~218)",
+                213..=224,
+            ));
+        } else {
+            s.advance(400.ms());
+        }
+    }
+
+    // 2. Basic dispel removes Fade Bolt debuff!
+    s.observe(foe1)
+        .has_effect(Ef::FADE_BOLT_DEBUFF)
+        .assert_true();
+    s.dispel(foe1, false, false);
+    s.advance(100.ms());
+    s.observe(foe1)
+        .has_effect(Ef::FADE_BOLT_DEBUFF)
+        .assert_false();
+
+    // 3. L15L (-4s CD -> 6s) + Lotus Orb reflects Fade Bolt back onto Rubick!
+    s.hero(r)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe1)
+        .use_item_on("item_lotus_orb", foe1)
+        .until_cast();
+    let mk_ref = s.checkpoint();
+    s.hero(r).cast_on(Ab::FADE_BOLT, foe1).until_cast();
+    s.advance(150.ms());
+    s.observe(r)
+        .ability(Ab::FADE_BOLT)
+        .cooldown
+        .assert_in(Interval::data(
+            "L15L Fade Bolt CD = 6s",
+            5400.ms()..=6100.ms(),
+        ));
+    s.observe_damage_since(mk_ref, r).assert_in(Interval::data(
+        "Reflected R4 Fade Bolt dmg on Rubick (~206)",
+        196..=224,
+    ));
+    s.observe(r).has_effect(Ef::FADE_BOLT_DEBUFF).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Fade Bolt blocked by Linken's Sphere still bounces to secondary enemies in live Dota 7029 (57 dmg at R1), whereas dotaoss stops the chain on Linken's block (0 dmg)"]
+fn fade_bolt_blocked_by_linkens_still_bounces_to_secondary_enemies() {
+    // Live Dota 7029: Linken's Sphere blocks R1 Fade Bolt's primary damage on foe1 (0 dmg),
+    // yet Fade Bolt STILL bounces after 0.25s to secondary foe2 (300u away <= 440u) for 57 dmg!
+    // dotaoss (`rubick.rs:193`) returns early on Linken's block -> 0 dmg on foe2!
+    let (mut s, [r, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK).level(10).learn(Ab::FADE_BOLT, 1),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(350)
+            .items(["item_sphere", "item_vitality_booster"]),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(650)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk1 = s.checkpoint();
+    let mk2 = s.checkpoint();
+    s.hero(r).cast_on(Ab::FADE_BOLT, foe1).until_cast();
+    s.advance(0.45.s());
+
+    // In-test control passing in both engines: Linken's blocks primary damage on foe1 (0 dmg).
+    s.observe_damage_since(mk1, foe1).assert_eq(0);
+    // Live Dota 7029 bounces Fade Bolt to foe2 for 57 dmg (85 * 0.94 * 0.715 = 57); dotaoss deals 0!
+    s.observe_damage_since(mk2, foe2).assert_in(Interval::data(
+        "Linken's-blocked R1 Fade Bolt still bounces to foe2 (57 vs dotaoss 0)",
+        57..=57,
+    ));
+}
+
+#[test]
+fn fade_bolt_debuff_attack_and_spell_damage_reduction_with_l20r() {
+    // Fade Bolt debuff reduces BOTH attack damage and spell damage by 24% at R4 (+12% L20R -> 36%).
+    // Verified on L1 Lina Dagon 1 (400 Magical) against L20 Rubick (0.368 MR):
+    //   Baseline Dagon 1: ~253; under R4 Fade Bolt (-24%): ~193; under R4+L20R (-36%): ~162!
+    let (mut s, [r, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .learn(Ab::FADE_BOLT, 4)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA).level(1).east(400).items([
+            "item_dagon",
+            "item_energy_booster",
+            "item_vitality_booster",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mk_base = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", r).until_hit();
+    s.observe_damage_since(mk_base, r).assert_in(Interval::data(
+        "Control: Dagon 1 baseline on L20 Rubick (~253)",
+        246..=265,
+    ));
+
+    // R4 Fade Bolt (-24% spell & attack reduction): Dagon 1 drops ~253 -> ~193!
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(r).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::FADE_BOLT, foe).until_cast();
+    s.advance(100.ms());
+    let mk_fb = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", r).until_hit();
+    s.observe_damage_since(mk_fb, r).assert_in(Interval::data(
+        "R4 Fade Bolt (-24%) reduces Dagon 1 (~193)",
+        186..=205,
+    ));
+
+    // L20R (+12% -> -36% spell & attack reduction): dispel previous debuff first so fresh cast applies L20R!
+    s.dispel(foe, false, false);
+    s.hero(r)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(5))
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(r).cast_on(Ab::FADE_BOLT, foe).until_cast();
+    s.advance(100.ms());
+    let mk_l20r = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", r).until_hit();
+    s.observe_damage_since(mk_l20r, r).assert_in(Interval::data(
+        "R4 + L20R Fade Bolt (-36%) reduces Dagon 1 (~162)",
+        154..=174,
+    ));
+}

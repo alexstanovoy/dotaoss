@@ -1,4 +1,6 @@
-//! Protocol-only causal E2E tests for Winter Wyvern (`npc_dota_hero_winter_wyvern`).
+//! Non-VScript legacy coverage for Winter Wyvern (Eldwurm's Edda consume/neutral-slot/fog/
+//! known Dota 7.42a bug test, Ability Draft Firefly tree-felling, Manta banish tree-felling,
+//! Astral Imprisonment transferred Linken's, exact 16-pulse Cold Embrace heal log).
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{
@@ -83,38 +85,11 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
 }
 
 #[test]
-fn arctic_burn_flight_range_dot_refresh_dispel_and_scepter_toggle() {
-    let (mut s, [ww, foe]) = arena_facing([
-        me().level(7).learn(Ab::ARCTIC_BURN, 4),
+fn arctic_burn_scepter_toggle_off_and_mana_drain_legacy() {
+    let (mut s, [ww, _foe]) = arena_facing([
+        me().level(7).learn(Ab::ARCTIC_BURN, 4).scepter(),
         pudge_at(400).passive(),
     ]);
-    let base_range = s.view(ww).attack_range.to_int();
-
-    s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
-    s.expect_effect(ww, Ef::ARCTIC_BURN_FLIGHT);
-    assert_eq!(s.view(ww).attack_range.to_int(), base_range + 325);
-
-    // Attack applies ARCTIC_BURN_SLOW + DoT; repeat attack refreshes duration; basic dispel removes it.
-    let dot_dmg = s
-        .measure(ww, |s| {
-            s.hero(ww).attack(foe).until_hit().stop();
-            s.expect_effect(foe, Ef::ARCTIC_BURN_SLOW);
-            s.advance(1.s());
-            let left0 = s.view(foe).effect_remaining(Ef::ARCTIC_BURN_SLOW).unwrap();
-            s.hero(ww).attack(foe).until_hit().stop();
-            let left1 = s.view(foe).effect_remaining(Ef::ARCTIC_BURN_SLOW).unwrap();
-            assert!(left1 > left0 + 0.3.s(), "{left0:?} -> {left1:?}");
-        })
-        .damaged(foe)
-        .by(Ab::ARCTIC_BURN)
-        .total();
-    assert!(dot_dmg > 0);
-    s.dispel(foe, false, false);
-    s.expect_no_effect(foe, Ef::ARCTIC_BURN_SLOW);
-
-    // Scepter: toggle spends 115 activation mana, +25% MS, drains mana/s, toggles off at 0 mana/CD.
-    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, 9.s());
-    s.hero(ww).scepter().refresh_hero(true, true);
     let (ms0, mp0) = (s.view(ww).move_speed.to_int(), s.view(ww).mana);
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
     assert_eq!(s.view(ww).mana, mp0 - 115);
@@ -205,26 +180,6 @@ fn arctic_burn_manta_banish_defers_landing_tree_felling() {
 }
 
 #[test]
-fn splinter_blast_spares_primary_and_stuns_secondary_with_l25() {
-    let (mut s, [ww, foe]) = duel(
-        me().level(25)
-            .learn(Ab::SPLINTER_BLAST, 4)
-            .talent(TalentSlot(6)), // L25L +1s stun
-        pudge_at(450),
-    );
-    let sec = s.spawn_demo_melee_creep(ww, Team::Dire, east(s.view(foe).pos, 150));
-    let log = s.measure(ww, |s| {
-        s.hero(ww).cast_on(Ab::SPLINTER_BLAST, foe).until_cast();
-        s.wait_for_no_projectiles(ww, 2.s());
-    });
-    log.damaged(foe).by(Ab::SPLINTER_BLAST).assert_none();
-    assert!(log.damaged(sec).by(Ab::SPLINTER_BLAST).total() > 150);
-    s.expect_no_effect(foe, Ef::SPLINTER_BLAST_SLOW);
-    s.expect_effect(sec, Ef::SPLINTER_BLAST_SLOW);
-    assert!(s.unit_view(sec).is_stunned());
-}
-
-#[test]
 fn splinter_blast_survives_blink_disjoint_and_lotus_keeps_rank() {
     let (mut s, [ww, foe]) = duel(
         me().level(7).learn(Ab::SPLINTER_BLAST, 4),
@@ -291,89 +246,7 @@ fn splinter_blast_transferred_linkens_blocks_while_astral_imprisoned() {
 }
 
 #[test]
-fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
-    let (mut s, [ww, foe]) =
-        arena_facing([me().level(7).learn(Ab::COLD_EMBRACE, 4), pudge_at(400)]);
-
-    s.hero(ww)
-        .try_cast_on(Ab::COLD_EMBRACE, foe)
-        .expect_any_rejected();
-
-    // Base CD 15s, Shard cuts to 11s.
-    s.hero(ww).cast_on(Ab::COLD_EMBRACE, ww).until_cast();
-    assert_eq!(
-        s.view(ww).ability_cooldown_remaining(Ab::COLD_EMBRACE),
-        15.0.s()
-    );
-    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 5.s());
-
-    s.hero(ww)
-        .shard()
-        .refresh_hero(true, true)
-        .set_pools(45, 100);
-    let dmg0 = s.view(ww).attack_damage_min;
-    s.hero(ww).cast_on(Ab::COLD_EMBRACE, ww).until_cast();
-    assert_eq!(
-        s.view(ww).ability_cooldown_remaining(Ab::COLD_EMBRACE),
-        11.0.s()
-    );
-    s.expect_effect(ww, Ef::COLD_EMBRACE);
-    assert!(s.view(ww).is_stunned());
-
-    // 100% Physical immunity while Cold Embraced.
-    let hp_pre = s.view(ww).hp;
-    s.hero(foe).damage_on(ww, 250, Dk::Physical);
-    assert!(s.view(ww).hp >= hp_pre);
-
-    // Heals and grants Shard +60% damage buff upon expiry.
-    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 5.s());
-    assert!(s.view(ww).hp > hp_pre);
-    s.expect_effect(ww, Ef::COLD_EMBRACE_DAMAGE_BUFF);
-    assert!(s.view(ww).attack_damage_min > dmg0);
-}
-
-#[test]
-fn winters_curse_bkb_primary_taunt_protection_entrant_extension_and_kill_credit() {
-    let (mut s, [ww, foe, immune_ally, other_rad]) = arena_facing([
-        me().level(18).learn(Ab::WINTERS_CURSE, 3).passive(),
-        pudge_at(450).passive(),
-        Seat::dire(Hero::SVEN).at(ARENA_WEST + Vec2::from_ints(450, 150)),
-        Seat::rad(Hero::SVEN)
-            .at(ARENA_WEST + Vec2::from_ints(0, 300))
-            .item("item_dagon_5")
-            .passive(),
-    ]);
-    s.activate_bkb(foe);
-    s.activate_bkb(immune_ally);
-    let foe_ally = s.spawn_demo_melee_creep(ww, Team::Dire, east(s.view(foe).pos, 100));
-
-    s.hero(ww).cast_on(Ab::WINTERS_CURSE, foe).until_cast();
-    s.expect_effect(foe, Ef::WINTERS_CURSE_AURA);
-    assert!(s.view(foe).is_stunned());
-    s.expect_effect(foe_ally, Ef::WINTERS_CURSE_TAUNT);
-    s.expect_no_effect(immune_ally, Ef::WINTERS_CURSE_TAUNT);
-
-    // Other Radiant hero cannot damage primary or taunted units; Winter Wyvern CAN damage primary.
-    let prot_log = s.measure(ww, |s| {
-        s.hero(other_rad)
-            .use_item_on("item_dagon_5", foe)
-            .until_cast()
-            .refresh_hero(true, true)
-            .use_item_on("item_dagon_5", foe_ally)
-            .until_cast();
-    });
-    prot_log.damaged(foe).assert_none();
-    prot_log.damaged(foe_ally).assert_none();
-
-    let ww_dmg = s
-        .measure(ww, |s| {
-            s.hit_with_dagon(ww, foe);
-        })
-        .damaged(foe)
-        .total();
-    assert!(ww_dmg > 0);
-
-    // Arriving Dire ally extends Winter's Curse and is taunted without restarting resistant ally's taunt.
+fn winters_curse_entrant_extension_with_status_resistant_ally() {
     let (mut se, [wwe, foee, allye, entrante]) = arena_facing([
         me().level(6).learn(Ab::WINTERS_CURSE, 1),
         pudge_at(430),
@@ -419,24 +292,6 @@ fn winter_wyvern_eldwurms_edda_includes_attribute_bonus_in_base_int() {
         (s.view(ww).attributes.intelligence - before_edda).to_int(),
         before_edda.to_int() / 4
     );
-}
-
-#[test]
-fn winter_wyvern_winters_curse_dispels_ghost_scepter() {
-    let (mut s, [ww, axe]) = arena_of([
-        me().level(19).max_abilities(),
-        axe_at(250).item("item_ghost"),
-    ]);
-    let ghost = dotaoss_core::EFFECTS
-        .iter()
-        .find(|d| d.key == "modifier_ghost_state")
-        .expect("modifier_ghost_state")
-        .id;
-    s.hero(axe).use_item("item_ghost").until_effect(axe, ghost);
-    s.hero(ww)
-        .cast_on(Ab::WINTERS_CURSE, axe)
-        .until_effect(axe, Ef::WINTERS_CURSE_AURA);
-    s.expect_no_effect(axe, ghost);
 }
 
 #[test]
@@ -511,7 +366,6 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
     assert_eq!(int_staffs, int_naked);
 }
 
-/// M7 / heroes-04 WW-12, WD-12 & items-02 #36: Eldwurm's Edda & Gris-Gris belong in neutral slot.
 #[test]
 fn winter_wyvern_edda_and_witch_doctor_grisgris_do_not_occupy_main_inventory_slot() {
     let (s, [ww, wd, _axe]) =

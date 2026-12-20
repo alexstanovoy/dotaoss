@@ -4,7 +4,7 @@
 
 #[path = "../heroes/sand_king.rs"]
 mod sand_king;
-#[path = "../heroes/shadow_demon.rs"]
+#[path = "../heroes/shadow_demon/mod.rs"]
 mod shadow_demon;
 #[path = "../heroes/shadow_fiend.rs"]
 mod shadow_fiend;
@@ -42,7 +42,7 @@ mod terrorblade;
 mod tidehunter;
 #[path = "../heroes/tinker/mod.rs"]
 mod tinker;
-#[path = "../heroes/tiny.rs"]
+#[path = "../heroes/tiny/mod.rs"]
 mod tiny;
 #[path = "../heroes/treant.rs"]
 mod treant;
@@ -70,7 +70,7 @@ mod warlock;
 mod weaver;
 #[path = "../heroes/windrunner/mod.rs"]
 mod windrunner;
-#[path = "../heroes/winter_wyvern.rs"]
+#[path = "../heroes/winter_wyvern/mod.rs"]
 mod winter_wyvern;
 #[path = "../heroes/wisp.rs"]
 mod wisp;
