@@ -36,7 +36,7 @@ mod sven;
 mod techies;
 #[path = "../heroes/templar_assassin/mod.rs"]
 mod templar_assassin;
-#[path = "../heroes/terrorblade.rs"]
+#[path = "../heroes/terrorblade/mod.rs"]
 mod terrorblade;
 #[path = "../heroes/tidehunter/mod.rs"]
 mod tidehunter;
@@ -72,7 +72,7 @@ mod weaver;
 mod windrunner;
 #[path = "../heroes/winter_wyvern/mod.rs"]
 mod winter_wyvern;
-#[path = "../heroes/wisp.rs"]
+#[path = "../heroes/wisp/mod.rs"]
 mod wisp;
 #[path = "../heroes/witch_doctor/mod.rs"]
 mod witch_doctor;

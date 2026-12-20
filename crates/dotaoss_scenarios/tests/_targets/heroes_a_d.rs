@@ -20,7 +20,7 @@ mod axe;
 mod bane;
 #[path = "../heroes/batrider/mod.rs"]
 mod batrider;
-#[path = "../heroes/beastmaster.rs"]
+#[path = "../heroes/beastmaster/mod.rs"]
 mod beastmaster;
 #[path = "../heroes/bex/mod.rs"]
 mod bex;
@@ -34,7 +34,7 @@ mod brewmaster;
 mod bristleback;
 #[path = "../heroes/broodmother/mod.rs"]
 mod broodmother;
-#[path = "../heroes/centaur.rs"]
+#[path = "../heroes/centaur/mod.rs"]
 mod centaur;
 #[path = "../heroes/chaos_knight/mod.rs"]
 mod chaos_knight;

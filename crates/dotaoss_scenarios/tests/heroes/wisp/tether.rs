@@ -1,0 +1,352 @@
+//! Tether (`wisp_tether`) & Break Tether (`wisp_tether_break`):
+//! ranks 1–4 MS (+6/8/10/12% + L15L +5%), 320 base speed floor with CM, 1000u break radius
+//! and Gleipnir probe, 700u latch pull stopped by Stun & rooted Tether behavior, 55..115% HP/mana
+//! transfer at full Io pools, beam slow & outside-beam boundary, Shard +120 DPS & 50% damage-to-heal
+//! incl. BKB, 1.0s break lockout CD, active Tether CD, and L25R 50% ally-attack instant attack.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+
+use super::fx;
+
+#[test]
+fn tether_ranks_ms_l15l_hp_mana_transfer_shard_beam_bkb_and_break() {
+    // KV 7029 `wisp_tether`:
+    //   mana: 40, CD: 12s, cast range: 1600, break radius: 1000 (+75 Gleipnir)
+    //   movespeed: 6 / 8 / 10 / 12% (+5% L15L `special_bonus_unique_wisp_3` -> 17%)
+    //   tether_heal_amp / tether_mana_amp: 55 / 75 / 95 / 115%
+    //   beam slow: 15 / 30 / 45 / 60% (0.2s), Shard: +120 DPS (0.5s beat = 60 Magical) & 50% dmg-to-heal!
+    let (mut s, [io, ally, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(15)
+            .learn(Ab::WISP_TETHER, 1)
+            .item("item_mekansm")
+            .item("item_arcane_boots"),
+        Seat::rad(HeroId::SVEN).east(240),
+        Seat::dire(HeroId::PUDGE)
+            .east(1200)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // R1: +6% MS on Sven (325 * 1.06 = 344.5), Io matches ally speed (344.5)!
+    s.observe(ally).move_speed.assert_eq(fx(325));
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+    s.observe(ally)
+        .has_effect(Ef::WISP_TETHER_HASTE)
+        .assert_true();
+    s.observe(ally)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3445, 10));
+    s.observe(io)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3445, 10));
+
+    // Break Tether cleanly after the 1.0s `wisp_tether_break` lockout CD expires!
+    s.advance(1.0.s());
+    s.hero(io).cast(Ab::WISP_TETHER_BREAK);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_false();
+    s.observe(ally)
+        .has_effect(Ef::WISP_TETHER_HASTE)
+        .assert_false();
+    s.observe(ally).move_speed.assert_eq(fx(325));
+
+    // R2 (+8% -> 351.0), R3 (+10% -> 357.5), R4 (+12% -> 364.0), and R4+L15L (+17% -> 380.25)!
+    for (expected_ms, label) in [
+        (Fixed::from_ratio(351, 1), "R2 Tether +8% -> 351.0"),
+        (Fixed::from_ratio(3575, 10), "R3 Tether +10% -> 357.5"),
+        (Fixed::from_ratio(364, 1), "R4 Tether +12% -> 364.0"),
+    ] {
+        s.hero(io)
+            .learn(Ab::WISP_TETHER, 1)
+            .refresh_hero(true, true);
+        s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+        s.advance(1.15.s());
+        s.observe(ally)
+            .move_speed
+            .assert_in(Interval::data(label, expected_ms..=expected_ms));
+        s.hero(io).cast(Ab::WISP_TETHER_BREAK);
+        s.advance(150.ms());
+    }
+
+    // R4 + L15L (+5% -> +17% MS: 325 * 1.17 = 380.25) + 115% HP & mana transfer at FULL Io pools!
+    s.hero(io)
+        .talent("special_bonus_unique_wisp_3")
+        .refresh_hero(true, true);
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+    s.advance(150.ms());
+    s.observe(ally)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(38025, 100));
+    s.observe(io)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(38025, 100));
+
+    // Heal & restore mana on FULL-HP/FULL-mana Io -> transfers 115% to wounded/OOM Sven!
+    s.hero(ally).set_pools(20, 10);
+    s.hero(io).refresh_hero(false, true);
+    s.advance(50.ms());
+    let ally_hp0 = s.observe(ally).hp;
+    s.hero(io).use_item("item_mekansm").until_cast();
+    s.hero(io).use_item("item_arcane_boots").until_cast();
+    s.advance(200.ms());
+    // Sven gets Mekansm's direct heal (~275) + 115% Tether transfer (~300+) -> total ~500 HP!
+    // And Arcane Boots direct mana + 115% Tether transfer fills Sven's max_mana (267)!
+    (s.observe(ally).hp - ally_hp0).assert_in(Interval::data(
+        "Mekansm + 115% Tether heal transfer (~480..540 capped at max_hp 660)",
+        450..=560,
+    ));
+    s.observe(ally).mana.assert_in(Interval::data(
+        "Arcane Boots + 115% Tether mana transfer fills Sven max_mana (267)",
+        260..=267,
+    ));
+
+    // Shard beam: place Pudge on tether midpoint (east(120)):
+    //   - Slows Pudge by -60% (280 * 0.40 = 112 MS) + deals Magical beam damage (`by_ability(WISP_TETHER)`)!
+    //   - Against BKB Pudge: STILL deals 40% Magical beam damage & heals Io, WITHOUT slowing BKB (MS = 280)!
+    s.hero(io).shard().set_pools(50, 100);
+    s.hero(pudge).at(arena_east(120)).hold();
+    let m_beam = s.checkpoint();
+    s.advance(0.65.s());
+    s.observe(pudge)
+        .has_effect(Ef::WISP_TETHER_SLOW)
+        .assert_true();
+    s.observe(pudge).move_speed.assert_eq(fx(112));
+    s.observe_damage_since(m_beam, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_in(Interval::data(
+            "Shard Tether beam 1-2 beats (~47..95)",
+            42..=105,
+        ));
+
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(50.ms());
+    let io_hp_before = s.observe(io).hp;
+    let m_bkb = s.checkpoint();
+    s.advance(0.65.s());
+    s.observe_damage_since(m_bkb, pudge)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_in(Interval::data(
+            "Shard Tether beam damages BKB'd Pudge (40% Magical)",
+            14..=45,
+        ));
+    s.observe(pudge).move_speed.assert_eq(fx(280));
+    (s.observe(io).hp - io_hp_before).assert_in(Interval::data(
+        "Shard Tether beam heals Io even against BKB'd target",
+        8..=50,
+    ));
+}
+
+#[test]
+fn tether_320_base_speed_floor_outside_beam_boundary_and_break_distance_gleipnir() {
+    // 1. 320 base speed floor: Io with Boots (365 MS) tethered to L1 Crystal Maiden (280 * 1.06 = 296.8):
+    //    Io keeps 320 base floor, CM gets 296.8!
+    // 2. Enemy standing beside the beam (not intersecting segment) is NOT slowed!
+    // 3. Tether breaks beyond 1000u (1040u bare -> breaks; probe Gleipnir 1075u!).
+    let (mut s, [io, cm, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .learn(Ab::WISP_TETHER, 1)
+            .item("item_boots"),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN).at(offset(ARENA_WEST, 130, 100)),
+        Seat::dire(HeroId::SVEN).east(130),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.observe(io).move_speed.assert_eq(fx(365));
+    s.hero(io).cast_on(Ab::WISP_TETHER, cm).until_cast();
+    s.advance(300.ms());
+    // CM = 280 * 1.06 = 296.8; Io floors at 320 (NOT 296.8 and NOT 365)!
+    s.observe(cm).move_speed.assert_in(Interval::data(
+        "CM with R1 Tether (+6% = 296.8)",
+        Fixed::from_ratio(296, 1)..=Fixed::from_ratio(2975, 10),
+    ));
+    s.observe(io).move_speed.assert_eq(fx(320));
+    // Enemy Sven at (130, 0) beside segment (0,0)->(130,100) is NOT slowed (stays 325)!
+    s.observe(sven).move_speed.assert_eq(fx(325));
+
+    // Break distance: move CM to east(1040) (> 1000u bare) -> Tether breaks!
+    s.hero(cm).at(arena_east(1040)).hold();
+    s.advance(200.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_false();
+
+    // Gleipnir widens Tether break radius 1000 -> 1075: equip Gleipnir, tether CM at east(1040) -> stays linked!
+    s.hero(cm).at(arena_east(650)).hold();
+    s.hero(io).item("item_gungir").refresh_hero(true, true);
+    s.hero(io).cast_on(Ab::WISP_TETHER, cm).until_cast();
+    s.advance(100.ms());
+    s.hero(cm).at(arena_east(1040)).hold();
+    s.advance(300.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+}
+
+#[test]
+fn tether_latch_pull_stops_on_stun_and_rooted_tether_does_not_latch() {
+    // 1. Rooted Io (Rod of Atos) casting Tether on ally at 950u (> 700u latch_distance):
+    //    Tether links Io to ally WITHOUT pulling Io while rooted!
+    // 2. Unrooted Io casting Tether on ally at 950u pulls Io east; stunning Io stops the latch pull!
+    let (mut s, [io, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(7).learn(Ab::WISP_TETHER, 4),
+        Seat::rad(HeroId::SVEN).east(950),
+        Seat::dire(HeroId::AXE)
+            .at(offset(ARENA_WEST, 200, 180))
+            .item("item_rod_of_atos"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Rooted Io links Tether without latch-pulling:
+    s.hero(axe).use_item_on("item_rod_of_atos", io).until_cast();
+    s.advance(350.ms());
+    s.observe(io).rooted.assert_true();
+    s.hero(io)
+        .try_cast_on(Ab::WISP_TETHER, sven)
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+    s.observe(io).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Rooted Io does not latch-pull on Tether cast",
+            fx(0)..=fx(5),
+        ),
+    );
+
+    // Wait out Root (2.0s) & 1.0s Tether Break lockout, break Tether cleanly, refresh, then latch-pull & stun!
+    s.advance(2.2.s());
+    s.observe(io).rooted.assert_false();
+    s.hero(io).cast(Ab::WISP_TETHER_BREAK);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_false();
+    s.hero(io).refresh_hero(true, true);
+    s.hero(io).cast_on(Ab::WISP_TETHER, sven);
+    s.advance(100.ms());
+    s.observe(io).pos.assert_outside(ARENA_WEST, fx(40));
+    s.hero(axe)
+        .control(io, dotaoss_proto::ControlKind::Stun, 2.0.s());
+    s.advance(350.ms());
+    s.observe(io).stunned.assert_true();
+    // Stun stopped latch before reaching Sven (950u -> Io is still > 350u west of Sven)!
+    s.observe(io).pos.assert_outside(arena_east(950), fx(350));
+}
+
+#[test]
+#[ignore = "pv3 RED: wisp_tether_break lacks 1.0s lockout CD after Tether cast (dotaoss breaks at +150ms -> false vs live Dota 7029 keeps Tether -> true)"]
+fn tether_break_has_one_second_lockout_cooldown_after_tether_cast() {
+    // KV 7029 `wisp_tether_break` has `AbilityCooldown = 1.0`.
+    // Control: after waiting 1.15s, `wisp_tether_break` cleanly breaks Tether in BOTH engines.
+    // At +150ms after casting Tether: live Dota 7029 rejects `wisp_tether_break` (still on 1.0s lockout
+    // cooldown -> `has_effect(WISP_TETHER) == true`), whereas dotaoss breaks Tether immediately (`false`)!
+    let (mut s, [io, ally]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(7).learn(Ab::WISP_TETHER, 1),
+        Seat::rad(HeroId::SVEN).east(240),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control FIRST: after 1.0s lockout expires (+1.15s), `wisp_tether_break` breaks Tether in BOTH engines!
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+    s.advance(1.15.s());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+    s.hero(io).cast(Ab::WISP_TETHER_BREAK);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_false();
+
+    // Early break attempt at +150ms -> blocked on live Dota 7029 (1.0s lockout CD), succeeds in dotaoss!
+    s.hero(io).refresh_hero(true, true);
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+    s.hero(io).try_cast(Ab::WISP_TETHER_BREAK).allow_rejected();
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: wisp_tether reports cooldown=0ns while active in dotaoss vs 11.8s (12s CD) on live Dota 7029"]
+fn tether_cooldown_is_reported_while_tether_is_active() {
+    // Control: Tether links Io to Sven (`has_effect(WISP_TETHER) == true`, Sven MS 344.5) in BOTH.
+    // Live Dota 7029 reports `wisp_tether`'s 12s cooldown immediately while Tethered (`11.8..12.0s`),
+    // whereas dotaoss reports `0ns` while `wisp_tether_break` occupies the Tether slot!
+    let (mut s, [io, ally]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(7).learn(Ab::WISP_TETHER, 1),
+        Seat::rad(HeroId::SVEN).east(240),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally);
+    s.advance(150.ms());
+    s.observe(io).has_effect(Ef::WISP_TETHER).assert_true();
+    s.observe(ally)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3445, 10));
+    s.observe(io)
+        .ability(Ab::WISP_TETHER)
+        .cooldown
+        .assert_in(Interval::data(
+            "Tether 12s CD active while tethered",
+            11.4.s()..=12.0.s(),
+        ));
+}
+
+#[test]
+fn tether_l25r_ally_attack_triggers_io_50pct_instant_attack() {
+    // KV 7029 `special_bonus_unique_wisp_4` (`tether_attack_damage_pct = 50`):
+    // When tethered ally lands an attack, Io launches a 50% damage instant attack at the same target!
+    // Control: BEFORE L25R, ally attacking Lion deals 0 damage from Io; WITH L25R, Io adds ~50% damage!
+    let (mut s, [io, ally, lion]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(25)
+            .learn(Ab::WISP_TETHER, 4)
+            .item("item_rapier"), // +350 dmg so Io's 50% instant attack (~185+ dmg) is unmistakable!
+        Seat::rad(HeroId::SVEN).east(180),
+        Seat::dire(HeroId::LION)
+            .east(320)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(100.ms());
+
+    // Control BEFORE L25R: Sven (avg ~56 -> ~49 on L1 Lion) attacks Lion once -> ONLY Sven's ~49 dmg!
+    let m_ctrl = s.checkpoint();
+    s.hero(ally).attack(lion).until_hit_on(lion);
+    s.hero(ally).stop();
+    s.advance(350.ms());
+    s.observe_damage_since(m_ctrl, lion)
+        .total()
+        .assert_in(Interval::data(
+            "control: Sven alone deals ~49 on L1 Lion",
+            42..=58,
+        ));
+
+    // Learn L25R (`special_bonus_unique_wisp_4`): Sven attacks Lion -> Io adds 50% of ~466 (~202 after armor) -> total ~250!
+    s.hero(io).talent("special_bonus_unique_wisp_4");
+    s.advance(100.ms());
+    let m_l25 = s.checkpoint();
+    s.hero(ally).attack(lion).until_hit_on(lion);
+    s.hero(ally).stop();
+    s.advance(450.ms());
+    s.observe_damage_since(m_l25, lion)
+        .total()
+        .assert_in(Interval::data(
+            "L25R: Sven hit (~49) + Io 50% Rapier instant attack (~202) = ~250",
+            220..=285,
+        ));
+}
