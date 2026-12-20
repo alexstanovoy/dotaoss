@@ -18,17 +18,21 @@
 # a fuzz workspace of its own.
 #
 # Each target keeps its corpus in fuzz/corpus/<target> and writes what it
-# finds to fuzz/artifacts/<target>.
+# finds to fuzz/artifacts/<target> (override via FUZZ_CORPUS_DIR / FUZZ_ARTIFACTS_DIR).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sancov_flags="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 \
 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table \
 -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cdebug-assertions -Coverflow-checks"
 export RUSTFLAGS="$sancov_flags"
-# An explicit target keeps the flags off build scripts and proc macros.
-triple=$(rustc -vV | sed -n 's/^host: //p')
 target_root=${CARGO_TARGET_DIR:-$here/target}
+# An explicit target keeps the flags off build scripts and proc macros.
+host_triple() {
+    rustc -vV | sed -n 's/^host: //p'
+}
 build() {
+    local triple
+    triple=$(host_triple)
     cargo build --manifest-path "$here/Cargo.toml" --release --bins --target "$triple"
 }
 case "${1:-}" in
@@ -37,10 +41,17 @@ check) RUSTFLAGS="--cfg fuzzing" cargo check --manifest-path "$here/Cargo.toml" 
 run)
     target=${2:?which target}
     shift 2
+    triple=$(host_triple)
     build
-    mkdir -p "$here/corpus/$target" "$here/artifacts/$target"
-    exec "$target_root/$triple/release/$target" -artifact_prefix="$here/artifacts/$target/" \
-        "$here/corpus/$target" "$@"
+    corpus_dir=${FUZZ_CORPUS_DIR:-$here/corpus/$target}
+    artifacts_dir=${FUZZ_ARTIFACTS_DIR:-$here/artifacts/$target}
+    mkdir -p "$corpus_dir" "$artifacts_dir"
+    seed_args=()
+    if [ -d "$here/seeds/$target" ]; then
+        seed_args+=("$here/seeds/$target")
+    fi
+    exec "$target_root/$triple/release/$target" -artifact_prefix="$artifacts_dir/" \
+        "$corpus_dir" "${seed_args[@]}" "$@"
     ;;
 asan)
     target=${2:?which target}
@@ -52,27 +63,40 @@ asan)
     fi
     asan_triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
     asan_target_dir="$target_root/asan"
+    # Instrument Rust via -Zsanitizer=address and C dependencies (zstd-sys, ring) via CFLAGS.
+    # Never export UBSan in CXXFLAGS: libfuzzer-sys compiles libFuzzer's own C++ and C++ vptr
+    # UBSan checks require libubsan's C++ runtime which rustc's ASan runtime does not ship.
     RUSTFLAGS="$sancov_flags -Zsanitizer=address" \
     CFLAGS="${CFLAGS:+$CFLAGS }-fsanitize=address,undefined" \
-    CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-fsanitize=address,undefined" \
         cargo +"$toolchain" build --manifest-path "$here/Cargo.toml" --release \
             --bin "$target" --target "$asan_triple" --target-dir "$asan_target_dir"
-    mkdir -p "$here/corpus/$target" "$here/artifacts/$target"
+    corpus_dir=${FUZZ_CORPUS_DIR:-$here/corpus/$target}
+    artifacts_dir=${FUZZ_ARTIFACTS_DIR:-$here/artifacts/$target}
+    mkdir -p "$corpus_dir" "$artifacts_dir"
+    seed_args=()
+    if [ -d "$here/seeds/$target" ]; then
+        seed_args+=("$here/seeds/$target")
+    fi
     exec "$asan_target_dir/$asan_triple/release/$target" \
-        -artifact_prefix="$here/artifacts/$target/" \
-        "$here/corpus/$target" "$@"
+        -artifact_prefix="$artifacts_dir/" \
+        "$corpus_dir" "${seed_args[@]}" "$@"
     ;;
 campaign)
     seconds=${2:?how long}
     jobs=${3:-1}
+    triple=$(host_triple)
     build
     for bin in "$here"/fuzz_targets/*.rs; do
         target=$(basename "$bin" .rs)
         mkdir -p "$here/corpus/$target" "$here/artifacts/$target"
+        seed_args=()
+        if [ -d "$here/seeds/$target" ]; then
+            seed_args+=("$here/seeds/$target")
+        fi
         "$target_root/$triple/release/$target" -artifact_prefix="$here/artifacts/$target/" \
             -fork="$jobs" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 \
             -max_total_time="$seconds" -timeout="${FUZZ_TIMEOUT:-30}" -rss_limit_mb=2048 -malloc_limit_mb=2048 \
-            "$here/corpus/$target" >"$here/artifacts/$target.log" 2>&1 &
+            "$here/corpus/$target" "${seed_args[@]}" >"$here/artifacts/$target.log" 2>&1 &
     done
     wait
     find "$here/artifacts" -mindepth 2 -type f | sort

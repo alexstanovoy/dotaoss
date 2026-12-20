@@ -1,6 +1,10 @@
 """Tests for the instrumented `tools/fuzz_smoke.py` runner and `fuzz/fuzz.sh asan`."""
 
+from __future__ import annotations
+
+import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -9,6 +13,50 @@ import unittest
 import fuzz_smoke
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def parse_fuzz_sh_sancov_flags(script_path: Path) -> list[str]:
+    """Extract `sancov_flags` tokens directly from `fuzz/fuzz.sh` so drift is caught."""
+    text = script_path.read_text(encoding="utf-8")
+    match = re.search(r'^sancov_flags="((?:[^"\\]|\\[\s\S])*)"', text, re.MULTILINE)
+    if match is None:
+        raise AssertionError(f"could not locate sancov_flags assignment in {script_path}")
+    joined = match.group(1).replace("\\\n", " ")
+    return joined.split()
+
+
+def resolve_asan_nightly_toolchain() -> str | None:
+    """Resolve an installed nightly toolchain for `fuzz/fuzz.sh asan` testing."""
+    explicit = os.environ.get("NIGHTLY_TOOLCHAIN")
+    candidates: list[str] = []
+    if explicit:
+        candidates.append(explicit)
+    else:
+        candidates.append("nightly")
+        rustup = subprocess.run(
+            ["rustup", "toolchain", "list"],
+            capture_output=True,
+            text=True,
+        )
+        if rustup.returncode == 0:
+            nightlies = sorted(
+                (
+                    line.split()[0]
+                    for line in rustup.stdout.splitlines()
+                    if line.startswith("nightly-")
+                ),
+                reverse=True,
+            )
+            candidates.extend(nightlies)
+    for toolchain in candidates:
+        probe = subprocess.run(
+            ["rustc", f"+{toolchain}", "-vV"],
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode == 0:
+            return toolchain
+    return None
 
 
 class FuzzSmoke(unittest.TestCase):
@@ -70,29 +118,45 @@ class FuzzSmoke(unittest.TestCase):
             with self.assertRaises(fuzz_smoke.CoverageError):
                 fuzz_smoke.exercise(target, root)
 
-    def test_sancov_flags_and_committed_seeds_cover_every_fuzz_target(self):
-        for flag in (
-            "-Cpasses=sancov-module",
-            "-Cllvm-args=-sanitizer-coverage-level=4",
-            "-Cllvm-args=-sanitizer-coverage-inline-8bit-counters",
-            "-Cllvm-args=-sanitizer-coverage-pc-table",
-            "-Cllvm-args=-sanitizer-coverage-trace-compares",
-            "--cfg fuzzing",
-            "-Cdebug-assertions",
-            "-Coverflow-checks",
-        ):
-            self.assertIn(flag, fuzz_smoke.SANCOV_FLAGS)
+    def test_timeout_exits_cleanly_and_cancels_queued_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            slow = root / "a_slow"
+            queued = root / "b_queued"
+            marker = root / "b_ran"
+            slow.write_text("#!/bin/sh\nsleep 5\n")
+            slow.chmod(0o755)
+            queued.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+            queued.chmod(0o755)
+            with self.assertRaises(SystemExit) as raised:
+                fuzz_smoke.run_targets(
+                    [("a_slow", slow), ("b_queued", queued)],
+                    root,
+                    jobs=1,
+                    timeout=1,
+                )
+            self.assertIn("a_slow timed out after 1s", str(raised.exception))
+            self.assertFalse(marker.exists(), "queued target should be cancelled after timeout")
+
+    def test_sancov_flags_match_fuzz_sh_and_committed_seeds_cover_every_fuzz_target(self):
+        sh_flags = parse_fuzz_sh_sancov_flags(REPO_ROOT / "fuzz/fuzz.sh")
+        self.assertEqual(fuzz_smoke.SANCOV_FLAGS.split(), sh_flags)
 
         manifest = REPO_ROOT / "fuzz/Cargo.toml"
-        targets = sorted(entry["name"] for entry in tomllib.loads(manifest.read_text())["bin"])
-        self.assertEqual(len(targets), 8)
-        for name in targets:
+        declared = sorted(entry["name"] for entry in tomllib.loads(manifest.read_text())["bin"])
+        sources = sorted(path.stem for path in (REPO_ROOT / "fuzz/fuzz_targets").glob("*.rs"))
+        self.assertEqual(declared, sources)
+        self.assertGreater(len(sources), 0)
+
+        for name in sources:
             seed_dir = REPO_ROOT / "fuzz/seeds" / name
             seeds = sorted(p for p in seed_dir.glob("*") if p.is_file())
             self.assertTrue(
                 1 <= len(seeds) <= 64,
                 f"fuzz/seeds/{name} must hold 1..=64 seeds, found {len(seeds)}",
             )
+            # Pre-existing `session_ingest` regression seeds (2 x 10697 B) capture full
+            # match-start snapshots and are intentionally exempt from the 4 KiB cap for new seeds.
             if name != "session_ingest":
                 for seed in seeds:
                     self.assertLessEqual(
@@ -102,15 +166,53 @@ class FuzzSmoke(unittest.TestCase):
                     )
 
     def test_fuzz_sh_asan_reports_missing_nightly_toolchain_cleanly(self):
+        env = os.environ.copy()
+        env["NIGHTLY_TOOLCHAIN"] = "nonexistent-nightly-test"
         result = subprocess.run(
             ["bash", str(REPO_ROOT / "fuzz/fuzz.sh"), "asan", "proto_decode"],
-            env={"PATH": "/usr/bin:/bin", "NIGHTLY_TOOLCHAIN": "nonexistent-nightly-test"},
+            env=env,
             capture_output=True,
             text=True,
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("not installed", result.stderr)
         self.assertIn("NIGHTLY_TOOLCHAIN", result.stderr)
+
+    def test_fuzz_sh_asan_runs_preamble_decode_when_nightly_toolchain_resolves(self):
+        toolchain = resolve_asan_nightly_toolchain()
+        if toolchain is None:
+            requested = os.environ.get("NIGHTLY_TOOLCHAIN", "nightly")
+            self.skipTest(
+                f"nightly toolchain {requested!r} is not installed (set NIGHTLY_TOOLCHAIN)"
+            )
+        with tempfile.TemporaryDirectory(prefix="asan-smoke-") as tmp:
+            tmp_dir = Path(tmp)
+            env = os.environ.copy()
+            env["NIGHTLY_TOOLCHAIN"] = toolchain
+            env["FUZZ_CORPUS_DIR"] = str(tmp_dir / "corpus")
+            env["FUZZ_ARTIFACTS_DIR"] = str(tmp_dir / "artifacts")
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(REPO_ROOT / "fuzz/fuzz.sh"),
+                    "asan",
+                    "preamble_decode",
+                    "-runs=1",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            combined = f"{result.stdout}\n{result.stderr}"
+            self.assertEqual(
+                result.returncode,
+                0,
+                f"fuzz.sh asan preamble_decode failed (toolchain={toolchain}):\n{combined[-4000:]}",
+            )
+            counters, cov = fuzz_smoke.parse_coverage(combined, "preamble_decode")
+            self.assertGreater(counters, 0)
+            self.assertGreater(cov, 0)
 
 
 if __name__ == "__main__":

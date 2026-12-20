@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Replay checked-in regressions and run deterministic, instrumented libFuzzer smoke jobs."""
+"""Replay checked-in seeds and run bounded, sancov-instrumented libFuzzer smoke jobs.
+
+Seed replay (`-runs=0` semantics) is deterministic for every target. Mutated smoke
+campaigns pass `-seed=1` to fix libFuzzer's PRNG seed, though targets with ASLR-sensitive
+`trace-compares` TORC feedback or OS RNG (e.g. rejoin-key minting) can still vary in
+explored edge counts across processes; crash artifacts always reproduce.
+"""
 
 from __future__ import annotations
 
@@ -12,10 +18,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 
-# Must match `fuzz/fuzz.sh` so smoke runs exercise real coverage-guided feedback.
+# Must match `sancov_flags` in `fuzz/fuzz.sh` (verified by `tools/test_fuzz_smoke.py`).
 SANCOV_FLAGS = (
     "-Cpasses=sancov-module"
     " -Cllvm-args=-sanitizer-coverage-level=4"
@@ -70,7 +77,7 @@ def parse_coverage(output: str, target_name: str) -> tuple[int, int]:
 
 
 def runs_for(target_name: str) -> int:
-    """Return the deterministic bounded run count for `target_name`."""
+    """Return the bounded smoke run count for `target_name`."""
     override = os.environ.get("FUZZ_SMOKE_RUNS")
     if override is not None:
         parsed = int(override)
@@ -80,8 +87,13 @@ def runs_for(target_name: str) -> int:
     return DEFAULT_RUNS
 
 
-def exercise(target: Path, root: Path, runs: int | None = None) -> tuple[int, int]:
-    """Replay committed seeds and run a deterministic, instrumented bounded smoke campaign."""
+def exercise(
+    target: Path,
+    root: Path,
+    runs: int | None = None,
+    timeout: int = 120,
+) -> tuple[int, int]:
+    """Replay committed seeds and run a bounded, sancov-instrumented smoke campaign."""
     budget = runs_for(target.name) if runs is None else runs
     artifacts = root / "artifacts" / target.name
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -97,7 +109,7 @@ def exercise(target: Path, root: Path, runs: int | None = None) -> tuple[int, in
         subprocess.run(
             [*command, *(str(seed) for seed in seeds)],
             cwd=root,
-            timeout=120,
+            timeout=timeout,
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -112,7 +124,7 @@ def exercise(target: Path, root: Path, runs: int | None = None) -> tuple[int, in
         completed = subprocess.run(
             [*command, f"-runs={budget}", str(scratch_dir)],
             cwd=root,
-            timeout=120,
+            timeout=timeout,
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -162,6 +174,58 @@ def worker_count(target_count: int) -> int:
     return max(1, min(target_count, os.cpu_count() or 1, MAX_WORKERS))
 
 
+def run_targets(
+    ordered: list[tuple[str, Path]],
+    root: Path,
+    jobs: int,
+    timeout: int = 120,
+) -> list[tuple[str, int, int, float]]:
+    """Run all smoke targets in parallel, cancelling queued futures on first failure."""
+    stop = threading.Event()
+
+    def run_one(name: str, executable: Path) -> tuple[str, int, int, float] | None:
+        if stop.is_set():
+            return None
+        t0 = time.monotonic()
+        try:
+            counters, cov = exercise(executable, root, timeout=timeout)
+        except Exception:
+            stop.set()
+            raise
+        return name, counters, cov, time.monotonic() - t0
+
+    results: list[tuple[str, int, int, float]] = []
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    failure: str | None = None
+    try:
+        futures = {pool.submit(run_one, name, exe): name for name, exe in ordered}
+        for future in as_completed(futures):
+            name = futures[future]
+            try:
+                outcome = future.result()
+                if outcome is not None:
+                    results.append(outcome)
+            except subprocess.CalledProcessError as error:
+                stop.set()
+                tail = (error.stdout or "")[-4000:]
+                failure = f"fuzz_smoke: {name} failed (exit {error.returncode}):\n{tail}"
+                break
+            except subprocess.TimeoutExpired as error:
+                stop.set()
+                failure = f"fuzz_smoke: {name} timed out after {error.timeout}s"
+                break
+            except CoverageError as error:
+                stop.set()
+                failure = f"fuzz_smoke: {error}"
+                break
+    finally:
+        pool.shutdown(wait=True, cancel_futures=failure is not None)
+
+    if failure is not None:
+        sys.exit(failure)
+    return results
+
+
 def smoke(manifest: Path) -> None:
     root = manifest.parent
     targets = {entry["name"] for entry in tomllib.loads(manifest.read_text())["bin"]}
@@ -186,24 +250,7 @@ def smoke(manifest: Path) -> None:
     ordered = sorted(executables.items())
     jobs = worker_count(len(ordered))
     started = time.monotonic()
-
-    def run_one(name: str, executable: Path) -> tuple[str, int, int, float]:
-        t0 = time.monotonic()
-        counters, cov = exercise(executable, root)
-        return name, counters, cov, time.monotonic() - t0
-
-    results: list[tuple[str, int, int, float]] = []
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(run_one, name, exe): name for name, exe in ordered}
-        for future in as_completed(futures):
-            name = futures[future]
-            try:
-                results.append(future.result())
-            except subprocess.CalledProcessError as error:
-                tail = (error.stdout or "")[-4000:]
-                sys.exit(f"fuzz_smoke: {name} failed (exit {error.returncode}):\n{tail}")
-            except CoverageError as error:
-                sys.exit(f"fuzz_smoke: {error}")
+    results = run_targets(ordered, root, jobs)
 
     for name, counters, cov, elapsed in sorted(results):
         print(
