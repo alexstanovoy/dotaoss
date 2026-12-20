@@ -30,7 +30,7 @@ mod bloodseeker;
 mod bounty_hunter;
 #[path = "../heroes/brewmaster.rs"]
 mod brewmaster;
-#[path = "../heroes/bristleback.rs"]
+#[path = "../heroes/bristleback/mod.rs"]
 mod bristleback;
 #[path = "../heroes/broodmother/mod.rs"]
 mod broodmother;
@@ -46,7 +46,7 @@ mod clinkz;
 mod crystal_maiden;
 #[path = "../heroes/dark_seer.rs"]
 mod dark_seer;
-#[path = "../heroes/dark_willow.rs"]
+#[path = "../heroes/dark_willow/mod.rs"]
 mod dark_willow;
 #[path = "../heroes/dawnbreaker.rs"]
 mod dawnbreaker;
@@ -58,7 +58,7 @@ mod death_prophet;
 mod disruptor;
 #[path = "../heroes/doom_bringer.rs"]
 mod doom_bringer;
-#[path = "../heroes/dragon_knight.rs"]
+#[path = "../heroes/dragon_knight/mod.rs"]
 mod dragon_knight;
 #[path = "../heroes/drow_ranger/mod.rs"]
 mod drow_ranger;

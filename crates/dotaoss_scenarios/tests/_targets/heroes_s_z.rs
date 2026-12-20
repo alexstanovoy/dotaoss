@@ -14,7 +14,7 @@ mod shadow_shaman;
 mod shredder;
 #[path = "../heroes/silencer.rs"]
 mod silencer;
-#[path = "../heroes/skywrath_mage.rs"]
+#[path = "../heroes/skywrath_mage/mod.rs"]
 mod skywrath_mage;
 #[path = "../heroes/slardar/mod.rs"]
 mod slardar;
@@ -52,7 +52,7 @@ mod troll_warlord;
 mod tusk;
 #[path = "../heroes/undying.rs"]
 mod undying;
-#[path = "../heroes/ursa.rs"]
+#[path = "../heroes/ursa/mod.rs"]
 mod ursa;
 #[path = "../heroes/vengefulspirit.rs"]
 mod vengefulspirit;

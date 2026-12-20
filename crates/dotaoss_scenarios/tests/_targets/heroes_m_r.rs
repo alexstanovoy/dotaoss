@@ -52,13 +52,13 @@ mod puck;
 mod pudge;
 #[path = "../heroes/pugna/mod.rs"]
 mod pugna;
-#[path = "../heroes/queen_of_pain.rs"]
+#[path = "../heroes/queen_of_pain/mod.rs"]
 mod queen_of_pain;
 #[path = "../heroes/rattletrap.rs"]
 mod rattletrap;
 #[path = "../heroes/razor.rs"]
 mod razor;
-#[path = "../heroes/riki.rs"]
+#[path = "../heroes/riki/mod.rs"]
 mod riki;
 #[path = "../heroes/ringmaster.rs"]
 mod ringmaster;

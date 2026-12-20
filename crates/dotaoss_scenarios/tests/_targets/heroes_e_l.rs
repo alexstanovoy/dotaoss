@@ -24,17 +24,17 @@ mod grimstroke;
 mod gyrocopter;
 #[path = "../heroes/hoodwink/mod.rs"]
 mod hoodwink;
-#[path = "../heroes/huskar.rs"]
+#[path = "../heroes/huskar/mod.rs"]
 mod huskar;
 #[path = "../heroes/invoker/mod.rs"]
 mod invoker;
 #[path = "../heroes/jakiro.rs"]
 mod jakiro;
-#[path = "../heroes/juggernaut.rs"]
+#[path = "../heroes/juggernaut/mod.rs"]
 mod juggernaut;
 #[path = "../heroes/keeper_of_the_light/mod.rs"]
 mod keeper_of_the_light;
-#[path = "../heroes/kez.rs"]
+#[path = "../heroes/kez/mod.rs"]
 mod kez;
 #[path = "../heroes/kunkka.rs"]
 mod kunkka;
