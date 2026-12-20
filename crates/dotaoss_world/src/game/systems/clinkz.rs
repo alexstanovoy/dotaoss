@@ -118,7 +118,7 @@ impl World {
     pub(crate) fn is_skeleton_archer(&self, entity: Entity) -> bool {
         self.def
             .get(entity)
-            .is_some_and(|Def(d)| core::ptr::eq(*d, &SKELETON_ARCHER_UNIT))
+            .is_some_and(|Def(d, _)| core::ptr::eq(*d, &SKELETON_ARCHER_UNIT))
     }
 
     pub(super) fn skeleton_archer_owner(&self, archer: Entity) -> Option<Entity> {
@@ -292,7 +292,7 @@ impl World {
             return self.is_skeleton_archer(target);
         }
         let cap = self.lv_int(caster, &CLINKZ_DEATH_PACT_V.creep_level, level);
-        self.def.get(target).is_some_and(|Def(unit)| {
+        self.def.get(target).is_some_and(|Def(unit, _)| {
             dotaoss_core::kind_def(unit.kind).creep
                 && !self.is_ancient_or_creep_hero(target)
                 && !matches!(unit.kind, UnitKind::Roshan | UnitKind::Tormentor)
@@ -376,7 +376,7 @@ impl World {
             .stats
             .get(c)
             .zip(self.def.get(c))
-            .map_or(0, |(stats, Def(unit))| {
+            .map_or(0, |(stats, Def(unit, _))| {
                 (stats.attack_range.to_int() - unit.attack_range).max(0)
             });
         let range = self.lv_int(c, &values.range, 0) + bonus_range;

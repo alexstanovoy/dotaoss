@@ -278,7 +278,7 @@ pub fn derive_stats(mut cx: StatsCx<'_>) {
         .flatten();
     let mut bex_horrors = Vec::new();
     for entity in cx.only.into_iter().flatten().copied().chain(all) {
-        if let Some(Def(kind)) = cx.def.get(entity)
+        if let Some(Def(kind, _)) = cx.def.get(entity)
             && derive_one(&mut cx, entity, kind)
         {
             bex_horrors.push(entity);

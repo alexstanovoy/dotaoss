@@ -273,7 +273,9 @@ fn dirty_stats_match_a_full_recompute_for_illusions_neutrals_and_tormentor() {
     let mut fixture = HeroTestFixture::new(HeroId::SVEN, 400);
     let world = &mut fixture.world;
     let tormentor = plain_creep(world);
-    world.def.insert(tormentor, Def(&dotaoss_core::TORMENTOR));
+    world
+        .def
+        .insert(tormentor, Def::new(&dotaoss_core::TORMENTOR));
     let bag = world.inventory.get_mut(fixture.hero).unwrap();
     let mana_draught = dotaoss_core::item_by_key("item_mana_draught").unwrap();
     bag.neutral = Some(NeutralSlot {
@@ -904,7 +906,7 @@ fn plain_creep(world: &mut crate::game::World) -> crate::game::Entity {
     let creep = world.spawn();
     world
         .def
-        .insert(creep, crate::game::Def(&dotaoss_core::MELEE_CREEP));
+        .insert(creep, crate::game::Def::new(&dotaoss_core::MELEE_CREEP));
     world
         .health
         .insert(creep, crate::game::Health { hp: Fixed::ZERO });

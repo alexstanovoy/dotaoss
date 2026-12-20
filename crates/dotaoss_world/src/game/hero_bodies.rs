@@ -138,7 +138,7 @@ impl World {
     /// Whether `entity` carries the `IsAncient` unit flag (Ancient neutrals, Roshan, Couriers).
     #[inline]
     pub fn is_ancient(&self, entity: Entity) -> bool {
-        self.def.get(entity).is_some_and(|Def(def)| def.ancient)
+        self.def.get(entity).is_some_and(|Def(def, _)| def.ancient)
     }
 
     pub fn is_ancient_or_creep_hero(&self, entity: Entity) -> bool {

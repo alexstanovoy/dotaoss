@@ -29,7 +29,9 @@ impl World {
     /// Where an entity's protection looks for enemy lane creeps, if it has
     /// any.
     fn backdoor_of(&self, entity: Entity) -> Option<BackdoorWatch> {
-        self.def.get(entity).and_then(|Def(def)| def.backdoor)
+        self.def
+            .get(entity)
+            .and_then(|Def(def, _)| def.backdoor)
     }
 
     /// How far a structure looks for enemy lane creeps, if it looks at all:

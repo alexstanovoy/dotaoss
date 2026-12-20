@@ -912,7 +912,7 @@ impl World {
                 if let Some(at) = self.pos(entity) {
                     let (base_day, base_night) = self.def.get(entity).map_or(
                         (rules::HERO_DAY_VISION, rules::HERO_NIGHT_VISION),
-                        |crate::game::Def(def)| (def.day_vision, def.night_vision),
+                        |crate::game::Def(def, _)| (def.day_vision, def.night_vision),
                     );
                     let was_night = self.time_of_day().night;
                     let live = self.stats.get(entity).map(|stats| stats.vision.to_int());

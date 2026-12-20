@@ -974,7 +974,7 @@ impl World {
 
     /// Whether `entity` is an Observer Ward (hidden ward with vision and no True Sight).
     fn is_observer_ward(&self, entity: Entity) -> bool {
-        self.def.get(entity).is_some_and(|Def(def)| {
+        self.def.get(entity).is_some_and(|Def(def, _)| {
             def.kind == UnitKind::Ward && def.hides && def.day_vision > 0 && def.true_sight == 0
         })
     }

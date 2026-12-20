@@ -563,7 +563,8 @@ impl World {
             return false;
         };
         let barrel = self.techies.mad_barrels.remove(index);
-        self.def.insert(unit, crate::game::Def(&MAD_BARREL_UNIT));
+        self.def
+            .insert(unit, crate::game::Def::new(&MAD_BARREL_UNIT));
         self.ensure_stats(unit);
         self.arm_mad_barrel(barrel);
         true

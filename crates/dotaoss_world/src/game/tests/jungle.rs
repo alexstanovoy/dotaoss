@@ -216,12 +216,12 @@ fn waiting_by_the_camp_of(
             0,
         );
         if let (Some(range), NeutralKind::ForestTrollBerserker) = (berserker_range, *kind) {
-            let Def(def) = world.def.get(beast).copied().expect("a def");
+            let Def(def, _) = world.def.get(beast).copied().expect("a def");
             let copy: &'static UnitDef = Box::leak(Box::new(UnitDef {
                 attack_range: range,
                 ..*def
             }));
-            world.def.insert(beast, Def(copy));
+            world.def.insert(beast, Def::new(copy));
         }
     }
     world.settle();
@@ -357,7 +357,7 @@ impl Paced {
         world.step();
         let entities: Vec<Entity> = world.entities.iter().collect();
         for entity in entities {
-            let Some(Def(def)) = world.def.get(entity).copied() else {
+            let Some(Def(def, _)) = world.def.get(entity).copied() else {
                 continue;
             };
             let wanted = match (world.kind.get(entity), world.neutral.get(entity)) {
@@ -368,7 +368,7 @@ impl Paced {
             };
             if let Some(ms) = wanted.filter(|ms| *ms != def.attack_backswing) {
                 let copy = self.copy(def, ms);
-                world.def.insert(entity, Def(copy));
+                world.def.insert(entity, Def::new(copy));
             }
         }
     }

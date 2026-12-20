@@ -111,7 +111,7 @@ impl World {
     pub(crate) fn is_power_cog(&self, entity: Entity) -> bool {
         self.def
             .get(entity)
-            .is_some_and(|Def(d)| core::ptr::eq(*d, &POWER_COG_UNIT))
+            .is_some_and(|Def(d, _)| core::ptr::eq(*d, &POWER_COG_UNIT))
     }
 
     pub(crate) fn has_overclocking(&self, unit: Entity) -> bool {

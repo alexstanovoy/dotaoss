@@ -198,7 +198,10 @@ impl World {
         if !self.can_emit_aura(carrier) {
             return;
         }
-        let own: &'static [Aura] = self.def.get(carrier).map_or(&[], |Def(def)| def.auras);
+        let own: &'static [Aura] = self
+            .def
+            .get(carrier)
+            .map_or(&[], |Def(def, _)| def.auras);
         for aura in own {
             into.push(Source {
                 carrier,
@@ -267,7 +270,7 @@ impl World {
     }
 
     fn gather_item_auras(&self, carrier: Entity, source: Entity, into: &mut Vec<Source>) {
-        if self.def.get(carrier).is_some_and(|Def(def)| def.porter) {
+        if self.def.get(carrier).is_some_and(|Def(def, _)| def.porter) {
             return;
         }
         let holder = self.owner.get(source).copied();

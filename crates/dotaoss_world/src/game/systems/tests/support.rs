@@ -23,7 +23,7 @@ pub(super) fn swing_at(world: &mut World, entity: Entity, speed: i32) {
         attack_speed: speed,
         ..*plain
     }));
-    world.def.insert(entity, Def(quick));
+    world.def.insert(entity, Def::new(quick));
 }
 
 pub(super) fn spec(change: impl FnOnce(&mut ModifierSpec)) -> ModifierSpec {

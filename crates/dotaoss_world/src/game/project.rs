@@ -1247,11 +1247,10 @@ impl World {
                 .map(wire_id);
         }
         view.summoned_by = self.summoned_by.get(entity).copied();
+        let def = self.def.get(entity);
         // A body of the Demo team still wears the model of the side it was made on.
         let model_side = self.model_team.get(entity).copied().unwrap_or(view.team);
-        view.template = self.def.get(entity).and_then(|def| {
-            dotaoss_core::unit_template(self.map, def.0, model_side, transform.pos)
-        });
+        view.template = def.and_then(|def| def.template(self.map, model_side, transform.pos));
         view.vision_radius = Some(world_transform.map_or(Fixed::ZERO, |_| {
             dotaoss_core::pit_vision(
                 stats.vision,
@@ -1268,11 +1267,7 @@ impl World {
             .get(entity)
             .copied()
             .filter(|_| !self.is_reflection(entity));
-        if self
-            .def
-            .get(entity)
-            .is_some_and(|def| def.0.hit_count.is_some())
-        {
+        if def.is_some_and(|def| def.0.hit_count.is_some()) {
             view.hit_health = Some(
                 self.health
                     .get(entity)

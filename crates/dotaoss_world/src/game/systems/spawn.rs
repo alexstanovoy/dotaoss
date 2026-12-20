@@ -81,7 +81,7 @@ impl World {
             pos
         };
         let entity = self.spawn();
-        self.def.insert(entity, Def(def));
+        self.def.insert(entity, Def::placed(self.map, def, team, pos));
         self.kind.insert(entity, def.kind);
         if let Some(tier @ (CreepTier::Super | CreepTier::Mega)) = def.tier {
             assert!(dotaoss_core::kind_def(def.kind).lane_creep);
@@ -135,7 +135,7 @@ impl World {
             "a match may carry at most {} spawn modifiers",
             MAX_SPAWN_MODIFIERS
         );
-        let Some(Def(def)) = self.def.get(entity).copied() else {
+        let Some(Def(def, _)) = self.def.get(entity).copied() else {
             return;
         };
         let team = self.team.get(entity).copied();
@@ -869,7 +869,7 @@ impl World {
     /// seat and the abilities the level opens among them.
     pub(crate) fn set_level(&mut self, entity: Entity, level: u8) {
         self.level.insert(entity, Level(level));
-        if let (Some(Def(def)), Some(bounty)) =
+        if let (Some(Def(def, _)), Some(bounty)) =
             (self.def.get(entity).copied(), self.bounty.get_mut(entity))
         {
             bounty.team = def.bounty_team + def.per_level.team_gold * (i32::from(level.max(1)) - 1);

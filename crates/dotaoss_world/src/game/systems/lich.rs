@@ -68,7 +68,7 @@ impl World {
                             .targets
                             .takes(k, true)
                     })
-                    && !self.def.get(on).is_some_and(|Def(d)| d.ancient)
+                    && !self.def.get(on).is_some_and(|Def(d, _)| d.ancient)
             }
             _ => true,
         }

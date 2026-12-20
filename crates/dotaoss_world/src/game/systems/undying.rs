@@ -45,14 +45,14 @@ impl World {
     pub(crate) fn is_tombstone_unit(&self, entity: Entity) -> bool {
         self.def
             .get(entity)
-            .is_some_and(|Def(def)| TOMBSTONE_UNITS.iter().any(|row| core::ptr::eq(*def, row)))
+            .is_some_and(|Def(def, _)| TOMBSTONE_UNITS.iter().any(|row| core::ptr::eq(*def, row)))
     }
 
     /// Whether `entity` is an Undying Tombstone Zombie summon.
     pub(crate) fn is_tombstone_zombie(&self, entity: Entity) -> bool {
         self.def
             .get(entity)
-            .is_some_and(|Def(d)| core::ptr::eq(*d, &TOMBSTONE_ZOMBIE_UNIT))
+            .is_some_and(|Def(d, _)| core::ptr::eq(*d, &TOMBSTONE_ZOMBIE_UNIT))
     }
 
     /// Q — Decay: AoE Magical damage (2x vs creeps) and temporary Strength steal from enemy heroes.
