@@ -492,6 +492,7 @@ impl World {
     }
 
     /// Per-tick Crystal Maiden update: Arcane Aura and Crystal Clone slide steps.
+    #[inline(never)]
     pub(crate) fn tick_crystal_maiden(&mut self) {
         self.tick_brilliance_aura();
         if self.crystal_maiden.clone_hops.is_empty() {

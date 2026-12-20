@@ -436,6 +436,7 @@ impl World {
     }
 
     /// Passive Uproar stack accumulation when taking hero damage >= `damage_limit`.
+    #[inline(never)]
     pub(crate) fn on_damage_primal_beast(&mut self, felt: &[crate::game::Landed]) {
         for hit in felt {
             if hit.amount <= 0 || hit.removal {
@@ -706,6 +707,7 @@ impl World {
 
     /// Per-tick Primal Beast update: Onslaught, Trample, Uproar Scepter waves, Rock Throw, and
     /// Colossal innate.
+    #[inline(never)]
     pub(crate) fn tick_primal_beast(&mut self) {
         self.tick_onslaughts();
         self.tick_tramples();
@@ -1158,6 +1160,7 @@ impl World {
     }
 
     /// Clean teardown of all Primal Beast state on death, reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_primal_beast(&mut self, entity: Entity, full: bool) {
         self.primal_beast.onslaughts.retain(|o| o.caster != entity);
         self.primal_beast.tramples.retain(|t| t.caster != entity);

@@ -10,10 +10,11 @@ use crate::game::{World, carriers::Carrier};
 
 macro_rules! tick {
     ($world:ident, $run:ident, $($pool:expr),* $(; $($key:ident $(($id:expr))?),+)? ) => {
-        if false $(|| $pool)* $(|| $world.has_carriers(&[$(Carrier::$key $(($id))?),+]))? {
+        if false $(|| $pool)* $(|| $world.has_synced_carriers(&[$(Carrier::$key $(($id))?),+]))? {
             #[cfg(test)]
             $world.flush_kit_gate_batch();
             $world.$run();
+            $world.sync_carriers();
         } else {
             #[cfg(test)]
             $world.record_skipped_kit_tick(stringify!($run), World::$run);
@@ -191,9 +192,14 @@ impl World {
         }
     }
 
+    #[inline]
+    pub(super) fn has_synced_carriers(&self, keys: &[Carrier]) -> bool {
+        keys.iter().any(|&key| self.carriers.any(key))
+    }
+
     pub(super) fn has_carriers(&mut self, keys: &[Carrier]) -> bool {
         self.sync_carriers();
-        keys.iter().any(|&key| self.carriers.any(key))
+        self.has_synced_carriers(keys)
     }
 
     pub(super) fn step_ability_clocks(&mut self) {
@@ -220,6 +226,7 @@ impl World {
     }
 
     fn step_kit_effects_inner(&mut self) {
+        self.sync_carriers();
         self.step_axe_to_mars();
         self.step_legion_to_ogre();
         self.step_venomancer_to_centaur();
@@ -231,14 +238,19 @@ impl World {
         self.step_specialists();
     }
 
+    #[inline(never)]
     fn step_axe_to_mars(&mut self) {
         tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
         tick!(self, tick_earthshaker, !self.fissures.is_idle());
         tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(), !self.death_ward_attack.is_empty(); Effect(Ef::GRISGRIS_COUNTER));
         #[cfg(test)]
         self.flush_kit_gate_batch();
-        self.tick_ground_distillers();
+        if !self.item_wave_d.ground_distillers.is_empty() {
+            self.tick_ground_distillers();
+            self.sync_carriers();
+        }
         self.tick_special_items();
+        self.sync_carriers();
         tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
         tick!(self, tick_sniper, !self.sniper.is_idle(), !self.owned_effects.records.shrapnel_zones.is_empty(); Effect(Ef::ASSASSINATE_TARGET));
         tick!(self, tick_tidehunter, !self.tidehunter.is_idle(); Ability(Ab::LEVIATHANS_CATCH), Effect(Ef::TIDEHUNTER_LEVIATHANS_CATCH));
@@ -267,6 +279,7 @@ impl World {
         tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
     }
 
+    #[inline(never)]
     fn step_legion_to_ogre(&mut self) {
         tick!(self, tick_legion_commander, ; Effect(Ef::DUEL));
         tick!(self, tick_ursa, ; Effect(Ef::EARTHSHOCK_MOVE));
@@ -290,6 +303,7 @@ impl World {
         tick!(self, tick_ogre_magi, !self.wave5a.is_idle());
     }
 
+    #[inline(never)]
     fn step_venomancer_to_centaur(&mut self) {
         tick!(self, tick_venomous_gales, !self.venomancer.gales.is_empty());
         tick!(self, tick_bounty_hunter, !self.bounty_hunter.is_idle());
@@ -314,6 +328,7 @@ impl World {
         tick!(self, tick_centaur, !self.centaur.is_idle());
     }
 
+    #[inline(never)]
     fn step_bloodseeker_to_disruptor(&mut self) {
         tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(), !self.owned_effects.records.blood_rites.is_empty(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
         tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL));
@@ -335,6 +350,7 @@ impl World {
         tick!(self, tick_disruptor, !self.disruptor.is_idle(); Ability(Ab::GLIMPSE), Effect(Ef::THUNDER_STRIKE));
     }
 
+    #[inline(never)]
     fn step_tiny_to_enigma(&mut self) {
         tick!(self, tick_tiny, !self.tiny.is_idle());
         tick!(self, tick_hoodwink, !self.hoodwink.is_idle());
@@ -352,6 +368,7 @@ impl World {
         tick!(self, tick_enigma, !self.enigma.is_idle(); Ability(Ab::EVENT_HORIZON));
     }
 
+    #[inline(never)]
     fn step_shredder_to_underlord(&mut self) {
         tick!(self, tick_shredder, !self.shredder.is_idle());
         tick!(
@@ -375,6 +392,7 @@ impl World {
         tick!(self, tick_underlord, !self.underlord.is_idle(); Ability(Ab::ATROPHY_AURA));
     }
 
+    #[inline(never)]
     fn step_ember_to_naga(&mut self) {
         tick!(self, tick_ember_spirit, !self.ember_spirit.is_idle(); Ability(Ab::IMMOLATION));
         tick!(self, tick_void_spirit, !self.void_spirit.is_idle());
@@ -389,6 +407,7 @@ impl World {
         tick!(self, tick_naga_siren, !self.naga_siren.is_idle(); Ability(Ab::EELSKIN));
     }
 
+    #[inline(never)]
     fn step_lycan_to_wisp(&mut self) {
         tick!(self, tick_lycan, self.has_timed_summon(Ab::SUMMON_WOLVES); Ability(Ab::FERAL_IMPULSE), Effect(Ef::SHAPESHIFT));
         tick!(self, tick_beastmaster, !self.beastmaster.is_idle(), self.has_timed_summon(Ab::SUMMON_RAZORBACK); Ability(Ab::INNER_BEAST));
@@ -407,6 +426,7 @@ impl World {
         tick!(self, tick_meepo, !self.meepo.is_idle(); Ability(Ab::DIVIDED_WE_STAND), Ability(Ab::GEOMANCY));
     }
 
+    #[inline(never)]
     fn step_specialists(&mut self) {
         tick!(self, tick_rubick, !self.rubick.is_idle(); Ability(Ab::SPELL_STEAL), Ability(Ab::ARCANE_SUPREMACY), Ability(Ab::CURIOSITY), Effect(Ef::ARCANE_SUPREMACY), Effect(Ef::CURIOSITY));
         tick!(self, tick_arc_warden, !self.arc_warden.is_idle());

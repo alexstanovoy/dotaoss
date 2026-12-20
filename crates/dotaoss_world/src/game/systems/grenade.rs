@@ -202,6 +202,7 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    #[inline(never)]
     pub(in crate::game) fn teardown_grenades(&mut self, owner: Entity) {
         let flights = self.snapshot_component(|world| &world.grenade);
         for &entity in &flights {

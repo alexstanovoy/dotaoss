@@ -217,6 +217,7 @@ impl World {
         true
     }
 
+    #[inline(never)]
     pub fn teardown_owned_effects(&mut self, entity: Entity, reason: TeardownReason) {
         if matches!(reason, TeardownReason::Reset | TeardownReason::Despawn) {
             let arrows = self

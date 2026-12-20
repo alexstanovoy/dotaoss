@@ -632,6 +632,7 @@ impl World {
 
     /// Per-tick Mirana update: advances Sacred Arrows, Leap flights, Moonlight Shadow fade/re-fade,
     /// and Leap/Celestial Quiver charge restoration.
+    #[inline(never)]
     pub(crate) fn tick_mirana(&mut self) {
         self.tick_mirana_arrows();
         self.tick_mirana_leaps();
@@ -900,6 +901,7 @@ impl World {
     }
 
     /// Cleans all Mirana runtime state owned by or targeting `entity`.
+    #[inline(never)]
     pub(crate) fn teardown_mirana(&mut self, entity: Entity, full: bool) {
         self.mirana.leaps.retain(|l| l.unit != entity);
         self.mirana.moonlight.retain(|m| m.unit != entity);

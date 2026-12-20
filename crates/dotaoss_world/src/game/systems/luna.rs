@@ -506,6 +506,7 @@ impl World {
 
     /// Per-tick pass for Luna: Lunar Blessing aura, active Lunar Orbit revolving glaives,
     /// and active Eclipse beam pulses.
+    #[inline(never)]
     pub(crate) fn tick_luna(&mut self) {
         let mut lunas: Vec<(Entity, Team, Vec2)> = Vec::new();
         let mut orbits: Vec<(Entity, usize)> = Vec::new();

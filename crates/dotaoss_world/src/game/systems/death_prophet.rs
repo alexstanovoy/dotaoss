@@ -165,6 +165,7 @@ impl World {
     }
 
     /// Clears Death Prophet's Exorcism, spirits, and Spirit Siphon links immediately on death.
+    #[inline(never)]
     pub(crate) fn on_death_death_prophet(&mut self, fallen: Entity) {
         let (victims, casters) = self.death_prophet.clear_on_death(fallen);
         self.dp_clear(fallen, |k| {
@@ -245,6 +246,7 @@ impl World {
     }
 
     /// Advances all Death Prophet state each tick.
+    #[inline(never)]
     pub(crate) fn tick_death_prophet(&mut self) {
         self.tick_dp_siphons();
         self.tick_dp_exorcisms();

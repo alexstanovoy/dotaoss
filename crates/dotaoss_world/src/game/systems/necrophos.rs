@@ -185,6 +185,7 @@ impl World {
             })
     }
 
+    #[inline(never)]
     pub(crate) fn on_death_necrophos(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -301,6 +302,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_necrophos(&mut self) {
         for unit in self.entities.iter().collect::<Vec<_>>() {
             if !self.can_emit_aura(unit) || self.is_death_seeker_hidden(unit) {

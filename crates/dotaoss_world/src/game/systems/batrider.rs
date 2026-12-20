@@ -816,12 +816,14 @@ impl World {
     }
 
     /// Per-tick update for Flamebreak projectiles, Firefly trails, and Flaming Lasso drags.
+    #[inline(never)]
     pub(crate) fn tick_batrider(&mut self) {
         self.tick_firefly_trails();
         self.tick_lassos();
     }
 
     /// Cleans up Batrider runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_batrider(&mut self, entity: Entity, full: bool) {
         for trail in &mut self.batrider.firefly_trails {
             if trail.owner == entity {

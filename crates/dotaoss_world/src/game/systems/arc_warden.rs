@@ -804,6 +804,7 @@ impl World {
         )
     }
 
+    #[inline(never)]
     pub(crate) fn tick_arc_warden(&mut self) {
         self.tick_fluxes();
         self.tick_fields();

@@ -331,6 +331,7 @@ impl World {
 
     /// Innate Shield of the Scion: whenever Skywrath Mage deals spell damage to an enemy hero,
     /// grants a stacking magical damage barrier and a stacking intelligence bonus.
+    #[inline(never)]
     pub(crate) fn on_damage_skywrath_mage(&mut self, felt: &[Landed]) {
         for blow in felt {
             if !blow.is_ability_damage() || blow.removal || blow.reflected || blow.amount <= 0 {

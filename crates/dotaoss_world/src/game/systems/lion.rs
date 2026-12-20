@@ -583,6 +583,7 @@ impl World {
     }
 
     /// Updates Lion's Finger of Death kill stacks and To Hell and Back innate on hero death.
+    #[inline(never)]
     pub(crate) fn on_hero_death_lion(
         &mut self,
         fall: &crate::game::FallenBody,

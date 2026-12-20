@@ -343,6 +343,7 @@ impl World {
     }
 
     /// Hooks into `step_damage`: retaliates with Corrosive Skin against enemies damaging Viper.
+    #[inline(never)]
     pub(crate) fn on_damage_corrosive_skin(&mut self, felt: &[Landed]) {
         let ab = AbilityId::CORROSIVE_SKIN;
         for blow in felt.iter().filter(|b| !b.removal && b.amount > 0) {

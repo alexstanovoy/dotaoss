@@ -566,6 +566,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn tick_furion(&mut self) {
         if self.furion.wrath_chains.is_empty() {
             return;
@@ -632,6 +633,7 @@ impl World {
     }
 
     /// Cleans up Nature's Prophet state on ResetHero or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_furion(&mut self, entity: Entity, full: bool) {
         if full {
             self.furion.wrath_chains.retain(|c| c.caster != entity);

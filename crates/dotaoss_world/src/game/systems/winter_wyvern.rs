@@ -686,6 +686,7 @@ impl World {
 
     /// Per-tick maintenance: Winter's Curse taunt aura
     /// and starting grant / 10:00 unlock tracking for Eldwurm's Edda.
+    #[inline(never)]
     pub(crate) fn tick_winter_wyvern(&mut self) {
         self.tick_winters_curse();
         self.tick_edda_delivery();
@@ -889,6 +890,7 @@ impl World {
     }
 
     /// Cleans Winter Wyvern runtime state on Death, Reincarnation, Reset, or Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_winter_wyvern(&mut self, entity: Entity, full: bool) {
         self.winter_wyvern
             .arctic_burn_hits

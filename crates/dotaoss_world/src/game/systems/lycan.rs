@@ -133,6 +133,7 @@ impl World {
         units
     }
 
+    #[inline(never)]
     pub(crate) fn clear_lycan_state(&mut self, caster: Entity, full: bool) {
         self.despawn_lycan_wolves(caster);
         if !full
@@ -601,6 +602,7 @@ impl World {
 
     /// Per-tick pass for Lycan: pulses Feral Impulse aura (owner + all owned units, respects Break)
     /// and Shapeshift speed/crit aura to owned units (zero full-entity scans when inactive).
+    #[inline(never)]
     pub(crate) fn tick_lycan(&mut self) {
         self.restore_faded_lycan_wolves();
         self.sync_wolf_hightail();

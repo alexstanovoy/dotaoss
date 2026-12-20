@@ -612,6 +612,7 @@ impl World {
 
     /// What answers to the fall before its bounty is paid, on the body that took the blow with
     /// its place, modifiers and bag intact; a linked root lies down beside it.
+    #[inline(never)]
     fn feel_fall_before_pay(
         &mut self,
         fallen: &FallenBody,
@@ -714,6 +715,7 @@ impl World {
     /// feeds on a seat's hero's death once paid. Answers the bounty, its awards and the assists.
     /// Book of the Dead Demonic Warrior Last Will (build 6997 rank 3: deals 800 magical damage
     /// to the enemy unit that kills the Warrior; respects Break).
+    #[inline(never)]
     fn on_death_demonicon_warrior(
         &mut self,
         body: Entity,
@@ -788,6 +790,7 @@ impl World {
 
     /// The root lies down for its seat (or leaves, when it holds none), and the kill is counted
     /// once.
+    #[inline(never)]
     fn lay_fallen_down(&mut self, fallen: &FallenBody, credit: &FallCredit, counts_kill: bool) {
         let entity = fallen.root;
         let death_transform = self.transform.get(fallen.body).copied();

@@ -60,3 +60,9 @@ pub struct VenomancerState {
     pub gales: Vec<VenomousGaleWave>,
     pub plagues: Vec<PlagueSpread>,
 }
+
+impl VenomancerState {
+    pub fn is_idle(&self) -> bool {
+        self.gales.is_empty() && self.plagues.is_empty()
+    }
+}

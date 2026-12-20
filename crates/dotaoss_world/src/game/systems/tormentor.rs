@@ -55,6 +55,12 @@ pub struct TormentorState {
     pub alleviations: [AlleviationZone; 2],
 }
 
+impl TormentorState {
+    pub fn is_idle(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl StateHash for TormentorState {
     fn state_hash(&self, fnv: &mut Fnv) {
         if *self != Self::default() {
@@ -435,6 +441,7 @@ impl World {
     }
 
     /// Activates The Shining and reflects incoming non-removal, non-reflected damage.
+    #[inline(never)]
     pub(crate) fn on_damage_tormentor(&mut self, felt: &[Landed]) {
         let Some(tormentor) = self.tormentor.unit else {
             return;
@@ -671,6 +678,7 @@ impl World {
     }
 
     /// Cleans up `TormentorState::unit` if despawned directly outside `bury_tormentor`.
+    #[inline(never)]
     pub(crate) fn teardown_tormentor(&mut self, entity: Entity, reason: TeardownReason) {
         if matches!(reason, TeardownReason::Despawn | TeardownReason::Reset)
             && self.tormentor.unit == Some(entity)

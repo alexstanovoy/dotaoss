@@ -455,6 +455,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn on_unit_death_broodmother(&mut self, fallen: Entity, killer: Option<Entity>) {
         let Some(pos) = self.pos(fallen) else { return };
         if self.structure(fallen) || self.kind.get(fallen) == Some(&UnitKind::Ward) {
@@ -647,6 +648,7 @@ impl World {
 
     /// Per-tick pass for Broodmother: charge restoration, Spin Web buff updates,
     /// Insatiable Hunger Shard ramp & spider aura, and Spinner's Snare tripwires.
+    #[inline(never)]
     pub(crate) fn tick_broodmother(&mut self) {
         self.tick_spin_webs();
         self.expire_spiderling_marks();
@@ -928,6 +930,7 @@ impl World {
     }
 
     /// Cleans Broodmother runtime state on `ResetHero` / despawn.
+    #[inline(never)]
     pub(crate) fn clear_broodmother_state(&mut self, entity: Entity, full: bool) {
         self.broodmother
             .active_hungers

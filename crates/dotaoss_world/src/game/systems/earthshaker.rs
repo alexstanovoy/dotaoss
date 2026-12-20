@@ -332,6 +332,7 @@ impl World {
 
     /// Innate Slugger: launches slain enemy unit's body away from Earthshaker as a linear
     /// `GroundWave` dealing `(27+3*lvl)` / `(135+15*lvl)` + `7%` slain max HP Magical damage.
+    #[inline(never)]
     pub(crate) fn on_kill_slugger(&mut self, killer: Entity, victim: Entity) {
         let has_slugger = self
             .modifiers
@@ -384,6 +385,7 @@ impl World {
     }
 
     /// Expires finished Fissures.
+    #[inline(never)]
     pub(crate) fn tick_earthshaker(&mut self) {
         let now = self.tick;
         self.fissures.retain(|f| now < f.expires_at);

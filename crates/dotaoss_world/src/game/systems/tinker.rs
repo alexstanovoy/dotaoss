@@ -696,6 +696,7 @@ impl World {
     }
 
     /// Cleans up Tinker runtime state for `entity` on teardown boundaries.
+    #[inline(never)]
     pub(crate) fn teardown_tinker(&mut self, entity: Entity, full: bool) {
         self.tinker.keen_teleports.retain(|ch| ch.caster != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
@@ -724,6 +725,7 @@ impl World {
 
     /// Per-tick pass for Tinker: March of the Machines, Deploy Turrets drops, Turret firing,
     /// and Turret missiles.
+    #[inline(never)]
     pub(crate) fn tick_tinker(&mut self) {
         self.tick_march_zones();
         self.tick_march_bots();

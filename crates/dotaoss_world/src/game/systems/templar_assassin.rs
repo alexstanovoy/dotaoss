@@ -707,6 +707,7 @@ impl World {
         victims.into_iter().map(|(_, victim)| victim).collect()
     }
 
+    #[inline(never)]
     pub(crate) fn tick_templar_assassin(&mut self) {
         self.tick_psionic_traps();
         let moved: Vec<_> = self
@@ -841,6 +842,7 @@ impl World {
     }
 
     /// Lifecycle teardown for Templar Assassin state on Death, Reincarnation, Reset, and Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_templar_assassin(&mut self, entity: Entity, full: bool) {
         self.break_meld(entity);
         self.templar_assassin

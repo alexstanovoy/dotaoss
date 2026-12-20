@@ -492,6 +492,7 @@ impl World {
     }
 
     /// Per-tick Weaver runtime system.
+    #[inline(never)]
     pub(crate) fn tick_weaver(&mut self) {
         self.tick_time_lapse_history();
         self.tick_swarm_beetles();
@@ -776,6 +777,7 @@ impl World {
         });
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_weaver(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0
@@ -937,6 +939,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_weaver(&mut self, entity: Entity, full: bool) {
         if let Some(at) = self.weaver.shukuchi.iter().position(|s| s.caster == entity) {
             let cast = self.weaver.shukuchi.remove(at);

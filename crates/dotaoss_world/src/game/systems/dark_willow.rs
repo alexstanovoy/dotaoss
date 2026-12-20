@@ -827,6 +827,7 @@ impl World {
     }
 
     /// Cleans up Dark Willow runtime state on Death, Reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_dark_willow(&mut self, entity: Entity, full: bool) {
         self.dark_willow
             .shadow_realms

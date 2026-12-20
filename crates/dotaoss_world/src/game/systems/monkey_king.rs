@@ -347,6 +347,7 @@ impl World {
         });
     }
 
+    #[inline(never)]
     pub(crate) fn cleanup_monkey_king(&mut self, entity: Entity, full: bool) {
         if full && self.has_ability_slot(entity, AbilityId::JINGU_MASTERY) {
             let victims = self.take_entity_snapshot();
@@ -1050,6 +1051,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_monkey_king(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0 {
@@ -1476,6 +1478,7 @@ impl World {
     }
 
     /// Per-tick pass for Monkey King (O(1) fast-path when no MK state or Scepter owner exists).
+    #[inline(never)]
     pub(crate) fn tick_monkey_king(&mut self) {
         let has_scepter_wukong = self.seats.iter().any(|s| {
             s.unit.is_some_and(|e| {

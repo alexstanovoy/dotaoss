@@ -782,6 +782,7 @@ impl World {
     }
 
     /// A direct attack on a Decoy triggers its counter.
+    #[inline(never)]
     pub(crate) fn on_damage_hoodwink(&mut self, felt: &[Landed]) {
         if !self.hoodwink.decoys.is_empty() {
             for blow in felt {
@@ -1387,6 +1388,7 @@ impl World {
     }
 
     /// Per-tick Hoodwink state update.
+    #[inline(never)]
     pub(crate) fn tick_hoodwink(&mut self) {
         if self.hoodwink.acorns.is_empty()
             && self.hoodwink.nets.is_empty()
@@ -1414,6 +1416,7 @@ impl World {
     }
 
     /// Cleans Hoodwink per-unit state on death, reincarnation, or hero reset.
+    #[inline(never)]
     pub(crate) fn teardown_hoodwink(&mut self, entity: Entity, full: bool) {
         self.hoodwink.traps.retain(|t| t.victim != entity);
         self.hoodwink.sharpshooters.retain(|s| s.caster != entity);

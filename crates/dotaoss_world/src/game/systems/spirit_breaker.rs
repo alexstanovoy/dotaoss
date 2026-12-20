@@ -228,6 +228,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_spirit_breaker(&mut self, entity: Entity, full: bool) {
         self.end_charge_of_darkness(entity);
         let live: Vec<Entity> = self.entities.iter().collect();
@@ -726,6 +727,7 @@ impl World {
 
     /// Ticks Charge of Darkness movement, pass-through/arrival Greater Bashes, Planar Pocket
     /// tether break distance, and Greater Bash knockback + Scepter cascading bashes.
+    #[inline(never)]
     pub(crate) fn tick_spirit_breaker(&mut self) {
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {

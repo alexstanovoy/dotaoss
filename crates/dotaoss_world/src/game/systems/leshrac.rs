@@ -320,6 +320,7 @@ impl World {
 
     /// Per-tick Leshrac update: Split Earth detonations, Diabolic Edict explosions,
     /// Lightning Storm chain jumps, Nihilism aura, and Pulse Nova drain/waves.
+    #[inline(never)]
     pub(crate) fn tick_leshrac(&mut self) {
         self.tick_split_earths();
         self.tick_diabolic_edicts();
@@ -671,6 +672,7 @@ impl World {
     /// Cleans up Leshrac state on death, reincarnation, or `ResetHero`.
     /// Active ground Split Earth pulses, in-flight Lightning Storm chains, and Diabolic Edict
     /// persist through death/reincarnation and are cleared only on `full` (`Reset | Despawn`).
+    #[inline(never)]
     pub(crate) fn teardown_leshrac(&mut self, entity: Entity, full: bool) {
         self.leshrac.pulse_novas.retain(|p| p.owner != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {

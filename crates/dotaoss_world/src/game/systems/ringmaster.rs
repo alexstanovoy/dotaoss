@@ -832,6 +832,7 @@ impl World {
     // Innate — Dark Carnival Barker (Souvenirs)
     // -------------------------------------------------------------------------
 
+    #[inline(never)]
     pub(crate) fn on_hero_death_ringmaster(&mut self, fall: &crate::game::FallenBody) {
         if !self.is_primary_hero(fall.root) {
             return;
@@ -1245,6 +1246,7 @@ impl World {
         true
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_ringmaster(
         &mut self,
         victim: Entity,
@@ -1290,6 +1292,7 @@ impl World {
     // Per-tick (split cleanly <= 70 LOC each) & Teardown
     // -------------------------------------------------------------------------
 
+    #[inline(never)]
     pub(crate) fn tick_ringmaster(&mut self) {
         if self.ringmaster.is_idle() {
             return;
@@ -1710,6 +1713,7 @@ impl World {
         self.ringmaster.tonics = tonics;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_ringmaster(&mut self, entity: Entity, full: bool) {
         self.ringmaster.channels.retain(|c| c.caster != entity);
         self.teardown_ringmaster_recipients(entity, full);

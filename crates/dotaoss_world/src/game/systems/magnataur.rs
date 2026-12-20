@@ -590,6 +590,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn tick_magnataur(&mut self) {
         if self.magnataur.is_idle() {
             return;
@@ -1010,6 +1011,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_magnataur(&mut self, entity: Entity, full: bool) {
         self.magnataur.pulls.retain(|p| p.target != entity);
         self.magnataur.horn_tosses.retain(|ht| ht.target != entity);

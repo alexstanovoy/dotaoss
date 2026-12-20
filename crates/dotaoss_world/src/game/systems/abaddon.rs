@@ -504,6 +504,7 @@ impl World {
     /// Innate — Withering Mist (`abaddon_withering_mist`): dealing damage to an enemy applies
     /// health restoration reduction scaling linearly between `min_heal_reduction_pct` and
     /// `max_heal_reduction_pct` based on missing HP (respects Break).
+    #[inline(never)]
     pub(crate) fn on_damage_abaddon(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.removal
@@ -603,6 +604,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_abaddon(&mut self, entity: Entity, full: bool) {
         if full {
             self.abaddon

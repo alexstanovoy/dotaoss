@@ -55,6 +55,7 @@ impl World {
         self.despawn(body);
         self.reset_seat_progress(giver, slot, team, hero);
         self.seats[giver].hero = hero;
+        self.active_heroes.invalidate();
         self.seats[giver].keep_purse(&old);
         let unit = self.spawn_hero(team, at, slot, hero);
         self.transform.insert(unit, place);

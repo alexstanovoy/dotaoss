@@ -275,6 +275,7 @@ impl World {
 
     /// Per-tick Ursa update: advances Earthshock forward hops (interrupted by stun/cyclone/banish,
     /// slamming on landing) and restores L25R Earthshock ability charges.
+    #[inline(never)]
     pub(crate) fn tick_ursa(&mut self) {
         // 2. Advance active Earthshock forward hops.
         let mut landed: Vec<(Entity, usize)> = Vec::new();

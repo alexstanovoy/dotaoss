@@ -296,6 +296,7 @@ impl World {
     }
 
     /// Advances all active Gyrocopter world state each tick.
+    #[inline(never)]
     pub(crate) fn tick_gyrocopter(&mut self) {
         self.tick_homing_missiles();
         self.tick_call_downs();
@@ -398,6 +399,7 @@ impl World {
         self.gyrocopter.missiles = kept;
     }
 
+    #[inline(never)]
     pub(crate) fn clear_homing_marker(&mut self, target: Entity, owner: Entity) {
         self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::HOMING_MISSILE && h.source == Some(owner)
@@ -430,6 +432,7 @@ impl World {
     }
 
     /// Grants Afterburner stacks when Gyrocopter deals attack or ability damage to an enemy.
+    #[inline(never)]
     pub(crate) fn on_damage_gyrocopter(&mut self, felt: &[Landed]) {
         let mut skips = std::mem::take(&mut self.gyrocopter.shard_rocket_skips);
         let mut touched = Vec::new();

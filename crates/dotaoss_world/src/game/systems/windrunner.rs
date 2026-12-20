@@ -624,6 +624,7 @@ impl World {
 
     /// Hook from `fight.rs` when a unit dies: clears Focus Fire targeting `fallen` and applies
     /// L25L Focus Fire cooldown reduction on kill.
+    #[inline(never)]
     pub(crate) fn on_unit_death_windrunner(&mut self, fallen: Entity) {
         if self.windrunner.focus_fires.is_empty() {
             return;
@@ -658,6 +659,7 @@ impl World {
     }
 
     /// Teardown hook for Windranger state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_windrunner(&mut self, entity: Entity, full: bool) {
         self.windrunner
             .powershot_channels

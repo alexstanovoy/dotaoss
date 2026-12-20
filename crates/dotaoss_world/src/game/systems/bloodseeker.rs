@@ -172,6 +172,7 @@ impl World {
 
     /// Unit-death hook for Sanguivore innate (kill + nearby hero death half-heal) and Thirst
     /// post-kill movement speed linger.
+    #[inline(never)]
     pub(crate) fn on_unit_death_bloodseeker(&mut self, fallen: Entity, killer: Option<Entity>) {
         if self.kind.get(fallen).is_some_and(|&k| {
             kind_def(k).structure || k == UnitKind::Ward || k == UnitKind::Courier
@@ -271,6 +272,7 @@ impl World {
 
     /// Per-tick Bloodseeker update: drains Bloodrage HP removal, detonates Blood Rites,
     /// tracks Rupture movement damage, ticks Rupture Scepter charges, and updates Thirst.
+    #[inline(never)]
     pub(crate) fn tick_bloodseeker(&mut self) {
         self.tick_bloodrage_drain();
         self.tick_blood_rites();
@@ -508,6 +510,7 @@ impl World {
     }
 
     /// Cleans up Bloodseeker runtime state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_bloodseeker(&mut self, entity: Entity, full: bool) {
         self.bloodseeker.ruptures.retain(|r| r.target != entity);
         self.bloodseeker

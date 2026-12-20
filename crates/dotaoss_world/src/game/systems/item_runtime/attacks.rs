@@ -367,6 +367,7 @@ impl World {
 
     /// Grants Desolator Soul Stealer stacks on the Corruption caster's `ItemStack::charges`
     /// when an enemy hero dies while wearing Corruption (never to a non-attacking killer).
+    #[inline(never)]
     pub(in crate::game::systems) fn on_death_soul_stealer(
         &mut self,
         fall: &crate::game::FallenBody,

@@ -432,6 +432,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_undying_bite(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.inflictor == Some(Inflictor::Ability(Ab::UNDYING_BITE))
@@ -606,6 +607,7 @@ impl World {
     }
 
     /// Handles L25 "Tombstone on Death" talent.
+    #[inline(never)]
     pub(crate) fn on_death_undying(&mut self, entity: Entity) {
         if self.is_non_illusion_hero(entity)
             && self.carried_level(entity, Ab::TOMBSTONE) > 0

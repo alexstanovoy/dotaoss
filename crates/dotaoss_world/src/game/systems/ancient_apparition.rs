@@ -557,6 +557,7 @@ impl World {
 
     /// Per-tick Ancient Apparition update: tracers, hail projectiles, Ice Vortices, Cold Feet,
     /// and Ice Blast Frostbitten DoT/shatter.
+    #[inline(never)]
     pub(crate) fn tick_ancient_apparition(&mut self) {
         self.tick_ice_blast_tracers();
         self.tick_ice_blast_hails();
@@ -914,6 +915,7 @@ impl World {
 
     /// Applies Bone Chill innate stacks on Magical non-removal ability damage
     /// (Dota 7.42a build 6997: Pure HP-removal Ice Blast shatter never stacks Bone Chill).
+    #[inline(never)]
     pub(crate) fn on_damage_ancient_apparition(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.dealt <= 0 || blow.removal || blow.kind != Dk::Magical {
@@ -979,6 +981,7 @@ impl World {
     }
 
     /// Cleans up Ancient Apparition runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_ancient_apparition(&mut self, entity: Entity, full: bool) {
         for hail in &mut self.ancient_apparition.hails {
             hail.path_hit.retain(|&u| u != entity);

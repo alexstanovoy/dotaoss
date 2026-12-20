@@ -732,6 +732,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_phoenix(&mut self) {
         if self.phoenix.supernova_day_until != 0 && self.tick >= self.phoenix.supernova_day_until {
             self.phoenix.supernova_day_until = 0;
@@ -1323,6 +1324,7 @@ impl World {
     }
 
     /// Cleans up all Phoenix runtime state for `entity` on death, reincarnation, or `ResetHero`.
+    #[inline(never)]
     pub(crate) fn teardown_phoenix(&mut self, entity: Entity, full: bool) {
         if let Some(d) = self.phoenix.dives.iter().find(|d| d.caster == entity) {
             let cd = d.cd_end_tick;

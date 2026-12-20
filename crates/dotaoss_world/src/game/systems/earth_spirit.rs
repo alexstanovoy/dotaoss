@@ -1019,6 +1019,7 @@ impl World {
         self.land_earth_spirit_unit(Some(caster));
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_earth_spirit(&mut self, entity: Entity, full: bool) {
         self.cancel_earth_spirit_roll(entity);
         let victims: Vec<_> = self
@@ -1072,6 +1073,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_earth_spirit(&mut self) {
         self.tick_earth_spirit_petrifies();
         self.tick_earth_spirit_rolls();

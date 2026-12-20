@@ -689,6 +689,7 @@ impl World {
     }
 
     /// Damage hook for Oracle: resets Diviner's Deck (The Tower) barrier restore timer.
+    #[inline(never)]
     pub(crate) fn on_damage_oracle(&mut self, felt: &[Landed]) {
         if self.oracle.decks.is_empty() {
             return;
@@ -714,6 +715,7 @@ impl World {
     }
 
     /// Per-tick pass for Oracle.
+    #[inline(never)]
     pub(crate) fn tick_oracle(&mut self) {
         self.tick_oracle_constant_purge();
         self.tick_oracle_rain_zones();
@@ -901,6 +903,7 @@ impl World {
     }
 
     /// Exhaustive teardown of Oracle runtime state on Death, Reincarnation, Reset, or Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_oracle(&mut self, entity: Entity, full: bool) {
         self.oracle.channels.retain(|c| c.caster != entity);
         self.oracle.false_promises.retain(|fp| fp.target != entity);

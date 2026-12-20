@@ -424,6 +424,7 @@ impl World {
     }
 
     /// Drops any `drops_on_death` item (Gem of True Sight) carried by a real hero upon death.
+    #[inline(never)]
     pub(crate) fn on_death_drop_gem(&mut self, entity: Entity) {
         if !self.drops_owned_items(entity) {
             return;

@@ -1,8 +1,8 @@
 //! Every hero that may be picked, and what each one carries.
 
-use dotaoss_proto::{AbilityId, Attribute, Attributes, Fixed, HeroId};
+use dotaoss_proto::{AbilityId, Attribute, Attributes, EffectId, Fixed, HeroId};
 
-use crate::heroes::REGISTERED_HEROES;
+use crate::heroes::{HeroEntry, REGISTERED_HEROES};
 use crate::{HeroData, TalentTree, UnitDef, rules};
 
 /// One hero: what it is made of and what it can do.
@@ -165,4 +165,134 @@ pub fn agility_armor(has: Attributes) -> Fixed {
 /// multiplies the unfloored attribute).
 pub fn agility_attack_speed(has: Attributes) -> Fixed {
     has.agility * Fixed::from_int(rules::ATTACK_SPEED_PER_AGILITY)
+}
+
+/// 128-bit bitmask over registered hero kits (`[u64; 2]`), indexed by each kit's wire slot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KitMask(pub [u64; 2]);
+
+const _: () = assert!(HERO_COUNT <= 128);
+
+impl KitMask {
+    pub const EMPTY: Self = Self([0, 0]);
+
+    #[inline]
+    pub const fn of_hero_id(id: HeroId) -> Self {
+        let idx = id.0 as usize;
+        if idx < 64 {
+            Self([1u64 << idx, 0])
+        } else if idx < 128 {
+            Self([0, 1u64 << (idx - 64)])
+        } else {
+            Self::EMPTY
+        }
+    }
+
+    #[inline]
+    pub const fn of(entry: &HeroEntry) -> Self {
+        Self::of_hero_id(entry.def.id)
+    }
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        Self([self.0[0] | other.0[0], self.0[1] | other.0[1]])
+    }
+
+    #[inline]
+    pub const fn of_all(entries: &[&HeroEntry]) -> Self {
+        let mut mask = Self::EMPTY;
+        let mut i = 0;
+        while i < entries.len() {
+            mask = mask.union(Self::of(entries[i]));
+            i += 1;
+        }
+        mask
+    }
+
+    #[inline]
+    pub const fn intersects(self, other: Self) -> bool {
+        ((self.0[0] & other.0[0]) | (self.0[1] & other.0[1])) != 0
+    }
+
+    #[inline]
+    pub fn insert(&mut self, other: Self) {
+        self.0[0] |= other.0[0];
+        self.0[1] |= other.0[1];
+    }
+}
+
+/// Compile-time lookup from wire [`AbilityId`] to the registered hero kit(s) owning it.
+pub const ABILITY_KIT_MASKS: [KitMask; crate::ABILITY_COUNT] = {
+    let mut table = [KitMask::EMPTY; crate::ABILITY_COUNT];
+    let mut h = 0;
+    while h < REGISTERED_HEROES.len() {
+        let entry = &REGISTERED_HEROES[h];
+        let bit = KitMask::of(entry);
+        let mut a = 0;
+        while a < entry.def.abilities.len() {
+            let idx = entry.def.abilities[a].0 as usize;
+            if idx < table.len() {
+                table[idx] = table[idx].union(bit);
+            }
+            a += 1;
+        }
+        if let Some(innate) = entry.def.innate {
+            let idx = innate.0 as usize;
+            if idx < table.len() {
+                table[idx] = table[idx].union(bit);
+            }
+        }
+        let mut d = 0;
+        while d < entry.abilities.len() {
+            let idx = entry.abilities[d].id.0 as usize;
+            if idx < table.len() {
+                table[idx] = table[idx].union(bit);
+            }
+            d += 1;
+        }
+        h += 1;
+    }
+    table
+};
+
+/// Compile-time lookup from wire [`EffectId`] to the registered hero kit(s) owning it.
+pub const EFFECT_KIT_MASKS: [KitMask; crate::EFFECT_COUNT] = {
+    let mut table = [KitMask::EMPTY; crate::EFFECT_COUNT];
+    let mut h = 0;
+    while h < REGISTERED_HEROES.len() {
+        let entry = &REGISTERED_HEROES[h];
+        let bit = KitMask::of(entry);
+        let mut e = 0;
+        while e < entry.effects.len() {
+            let idx = entry.effects[e].id.0 as usize;
+            if idx < table.len() {
+                table[idx] = table[idx].union(bit);
+            }
+            e += 1;
+        }
+        h += 1;
+    }
+    table
+};
+
+/// Returns the registered hero kit bitmask owning `ability` (empty for neutral/shared abilities).
+#[inline]
+pub const fn ability_kit_mask(ability: AbilityId) -> KitMask {
+    let idx = ability.0 as usize;
+    if idx < ABILITY_KIT_MASKS.len() {
+        ABILITY_KIT_MASKS[idx]
+    } else {
+        KitMask::EMPTY
+    }
+}
+
+/// Returns the registered hero kit bitmask owning `effect` (empty for generic/item effects).
+#[inline]
+pub const fn effect_kit_mask(effect: EffectId) -> KitMask {
+    let idx = effect.0 as usize;
+    if idx < EFFECT_KIT_MASKS.len() {
+        EFFECT_KIT_MASKS[idx]
+    } else {
+        KitMask::EMPTY
+    }
 }

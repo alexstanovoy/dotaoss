@@ -148,6 +148,7 @@ impl World {
         self.has_effect(unit, EffectId::SPIRIT_FORM)
     }
 
+    #[inline(never)]
     pub(crate) fn cleanup_kotl_entity(&mut self, entity: Entity, full: bool) {
         self.on_unit_death_kotl(entity);
         self.kotl.bright_tracks.retain(|b| b.unit != entity);
@@ -189,6 +190,7 @@ impl World {
         self.kotl.wisps = wisps;
     }
 
+    #[inline(never)]
     pub(crate) fn on_unit_death_kotl(&mut self, entity: Entity) {
         if let Some(pos) = self.kotl.wisps.iter().position(|w| w.beacon == entity) {
             let mut wisp = self.kotl.wisps.remove(pos);
@@ -736,6 +738,7 @@ impl World {
     /// Per-tick pass for Keeper of the Light: Spirit Ghosts, Illuminate waves, Blinding Light
     /// knockbacks, Solar Bind distance-scaled slow, Will-O-Wisp pulses, Solar Bind charges,
     /// and Bright Speed movement vision.
+    #[inline(never)]
     pub(crate) fn tick_kotl(&mut self) {
         self.tick_kotl_ghost_charges();
         self.tick_kotl_waves();

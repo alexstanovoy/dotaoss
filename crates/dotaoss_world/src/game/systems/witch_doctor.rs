@@ -834,6 +834,7 @@ impl World {
         self.clear_death_wards(caster, false);
     }
 
+    #[inline(never)]
     pub(crate) fn clear_death_wards(&mut self, caster: Entity, include_switcheroo: bool) {
         let wards: Vec<_> = self
             .timed_summons
@@ -1121,6 +1122,7 @@ impl World {
     }
 
     /// Per-tick Witch Doctor maintenance: delayed Cask bounces, Death Ward attacks, and Gris-Gris.
+    #[inline(never)]
     pub(crate) fn tick_witch_doctor(&mut self) {
         self.tick_cask_bounces();
         self.tick_death_wards();

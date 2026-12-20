@@ -898,6 +898,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_dazzle(&mut self, entity: Entity, _full: bool) {
         let mut to_remove = Vec::new();
         self.dazzle.projections.retain(|l| {
@@ -925,6 +926,7 @@ impl World {
     /// Mirrors damage felt by any active Nothl Projection physical body onto Dazzle (`soul`),
     /// and transfers fatal blows onto `soul` so killing the physical body kills Dazzle with full
     /// kill credit.
+    #[inline(never)]
     pub(crate) fn on_damage_dazzle(&mut self, felt: &mut [Landed]) {
         if self.dazzle.projections.is_empty() {
             return;
@@ -976,6 +978,7 @@ impl World {
 
     /// Ticks Shallow Grave dynamic missing-HP heal amplification and Nothl Projection tether
     /// leash pull, soul glide return, and Through the Realm body pull.
+    #[inline(never)]
     pub(crate) fn tick_dazzle(&mut self) {
         let entities =
             self.snapshot_carrier(Carrier::Effect(EffectId::SHALLOW_GRAVE), self.backwards);

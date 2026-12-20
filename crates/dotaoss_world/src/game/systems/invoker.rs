@@ -236,6 +236,7 @@ impl World {
     /// Re-lays the orb modifiers of every orb carrier whose orb bonuses moved without an orb
     /// pressed or learned: a Scepter bought, sold or consumed, an upgrade option chosen, or a
     /// talent learned. An orb's bonuses are never a snapshot of what held when it was pressed.
+    #[inline(never)]
     pub(crate) fn tick_orb_bonuses(&mut self) {
         for orb in ORBS {
             let carriers = self.snapshot_carrier(Carrier::Ability(orb), false);
@@ -434,6 +435,7 @@ impl World {
         u32::try_from(ms).map_or(0, |ms| dotaoss_core::Ms(ms).ticks())
     }
 
+    #[inline(never)]
     pub(crate) fn tick_invoker(&mut self) {
         self.tick_invoker_blasts();
         self.tick_invoker_fronts();

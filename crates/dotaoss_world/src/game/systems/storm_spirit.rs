@@ -596,6 +596,7 @@ impl World {
 
     /// Galvanized gains mana regeneration on enemy hero deaths and loses temporary charges
     /// on its owner's death.
+    #[inline(never)]
     pub(crate) fn on_hero_death_storm_spirit(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -719,6 +720,7 @@ impl World {
     }
 
     /// Per-tick update for Storm Spirit's Static Remnants, Electric Vortex pulls, and Ball Lightning zips.
+    #[inline(never)]
     pub(crate) fn tick_storm_spirit(&mut self) {
         self.tick_static_remnants();
         self.tick_electric_vortex();
@@ -953,6 +955,7 @@ impl World {
     }
 
     /// Cleans up Storm Spirit state on death, reincarnation, or `ResetHero` (`full = true`).
+    #[inline(never)]
     pub(crate) fn teardown_storm_spirit(&mut self, entity: Entity, full: bool) {
         if self.is_ball_lightning_active(entity) {
             self.end_ball_lightning(entity);

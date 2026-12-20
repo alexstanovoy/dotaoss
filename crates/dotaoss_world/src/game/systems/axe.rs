@@ -459,6 +459,7 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_axe(&mut self) {
         let entities = self.take_entity_snapshot();
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);

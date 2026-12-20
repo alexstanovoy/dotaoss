@@ -600,6 +600,7 @@ impl World {
         ctrl.interrupts_ability_channel()
     }
 
+    #[inline(never)]
     pub(crate) fn tick_bane(&mut self) {
         let mut grips = std::mem::take(&mut self.bane.grips);
         grips.retain_mut(|grip| self.tick_fiends_grip(grip));
@@ -721,6 +722,7 @@ impl World {
             && !self.blocks_instant_effect(attacker, false)
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_bane(&mut self, felt: &[Landed]) {
         let primaries = std::mem::take(&mut self.bane.brain_sap_primaries);
         for blow in felt {
@@ -739,6 +741,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_bane(&mut self, entity: Entity, full: bool) {
         self.remove_nightmare(entity);
         self.teardown_grips(|grip| grip.caster == entity || grip.victim == entity);

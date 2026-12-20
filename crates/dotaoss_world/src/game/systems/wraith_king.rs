@@ -245,6 +245,7 @@ impl World {
 
     /// Accumulates Bone Guard charges when Wraith King (or a summon owned by him) kills a unit:
     /// 1 charge per 2 creep kills, 2 charges per enemy hero kill. Suspended while Broken.
+    #[inline(never)]
     pub(super) fn on_unit_death_wraith_king(
         &mut self,
         fallen: Entity,
@@ -384,6 +385,7 @@ impl World {
 
     /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage,
     /// and stages Wraithfire Blast's 2.0s DoT so it runs after the stun duration ends.
+    #[inline(never)]
     pub(crate) fn on_damage_wraith_king(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.inflictor == Some(Inflictor::Ability(Ab::WRAITHFIRE_BLAST))

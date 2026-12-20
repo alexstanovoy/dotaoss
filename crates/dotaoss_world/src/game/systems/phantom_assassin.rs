@@ -315,6 +315,7 @@ impl World {
         self.phantom_assassin.rings = active;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_phantom_assassin(&mut self, entity: Entity, full: bool) {
         if full {
             self.phantom_assassin
@@ -367,6 +368,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_hero_death_phantom_assassin(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -427,6 +429,7 @@ impl World {
         })
     }
 
+    #[inline(never)]
     pub(crate) fn tick_phantom_assassin(&mut self) {
         self.tick_fan_of_knives();
         for hero in self.kit_carrying_heroes() {

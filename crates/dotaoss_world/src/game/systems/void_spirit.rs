@@ -480,6 +480,7 @@ impl World {
     }
 
     /// Cleans up Void Spirit runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_void_spirit(&mut self, entity: Entity, full: bool) {
         self.void_spirit.dissimilates.retain(|d| d.caster != entity);
         self.void_spirit.pulls.retain(|p| p.victim != entity);
@@ -528,6 +529,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_void_spirit(&mut self) {
         self.tick_aether_remnants();
         self.tick_aether_pulls();

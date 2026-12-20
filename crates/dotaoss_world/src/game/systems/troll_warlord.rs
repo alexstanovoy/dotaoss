@@ -124,6 +124,7 @@ pub(super) fn battle_stance_armor(
 }
 
 impl World {
+    #[inline(never)]
     pub(crate) fn cleanup_troll_warlord(&mut self, entity: Entity, full: bool) {
         if full && self.has_ability_slot(entity, AbilityId::BATTLE_TRANCE) {
             for ally in self.kit_carrying_heroes() {
@@ -712,6 +713,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_troll_warlord(&mut self) {
         if self.troll_warlord.axes.is_empty() && self.troll_warlord.trance_units.is_empty() {
             return;

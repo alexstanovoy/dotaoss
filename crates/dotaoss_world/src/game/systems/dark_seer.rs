@@ -475,6 +475,7 @@ impl World {
 
     /// Per-tick Dark Seer update: Vacuum pulls, Shard Surge trails, Normal Punch travel tracking
     /// & delayed illusions, and Wall of Replica crossings.
+    #[inline(never)]
     pub(crate) fn tick_dark_seer(&mut self) {
         self.tick_vacuum_pulls();
         self.tick_surge_trails();
@@ -825,6 +826,7 @@ impl World {
     }
 
     /// Cleans up Dark Seer runtime state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_dark_seer(&mut self, entity: Entity, full: bool) {
         let mut dropped_victims = Vec::new();
         self.dark_seer.pulls.retain(|p| {

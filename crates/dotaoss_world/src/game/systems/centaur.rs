@@ -583,6 +583,7 @@ impl World {
     }
 
     /// Per-tick Centaur update: advances Hoof Stomp wind-ups, Stampede tramples, and carts.
+    #[inline(never)]
     pub(crate) fn tick_centaur(&mut self) {
         self.tick_hoof_stomps();
         self.tick_stampedes();
@@ -755,6 +756,7 @@ impl World {
         self.centaur.carts = kept;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_centaur(&mut self, entity: Entity, full: bool) {
         self.release_cart_for(entity);
         self.centaur.stomps.retain(|s| s.owner != entity);

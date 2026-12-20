@@ -580,6 +580,7 @@ impl World {
     }
 
     /// M.A.D. drops an exploding barrel on death.
+    #[inline(never)]
     pub(crate) fn on_death_techies(&mut self, fallen: Entity) {
         if self.carried_level(fallen, Ab::MUTUALLY_ASSURED_DESTRUCTION) == 0
             || self.wears_illusion(fallen)
@@ -673,6 +674,7 @@ impl World {
     }
 
     /// Cleans up Techies runtime state for `entity` on teardown boundaries.
+    #[inline(never)]
     pub(crate) fn teardown_techies(&mut self, entity: Entity, full: bool) {
         self.techies.blast_offs.retain(|l| l.caster != entity);
         let trackers: Vec<_> = self
@@ -717,6 +719,7 @@ impl World {
 
     /// Per-tick pass for Techies: Sticky Bombs, Reactive Tazer expiries, Blast Off! leaps,
     /// Proximity Mines + charges, Minefield Signs, and M.A.D. barrels.
+    #[inline(never)]
     pub(crate) fn tick_techies(&mut self) {
         self.tick_sticky_bombs();
         self.tick_blast_offs();

@@ -533,6 +533,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_ogre_magi(&mut self, _felt: &[Landed]) {}
 
     /// L25 talent (`special_bonus_unique_ogre_magi_3`): 17% chance on attack to cast Fireblast on
@@ -593,6 +594,7 @@ impl World {
     }
 
     /// Advances queued Ogre Magi Multicast waves by one tick.
+    #[inline(never)]
     pub(crate) fn tick_ogre_magi(&mut self) {
         let mut pending = std::mem::take(&mut self.wave5a.multicasts);
         let mut next_pending = Vec::with_capacity(pending.len());

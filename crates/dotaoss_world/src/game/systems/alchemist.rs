@@ -224,6 +224,7 @@ impl World {
     }
 
     /// Advances active Unstable Concoction brews, Acid Spray zones, and Chemical Rage transforms.
+    #[inline(never)]
     pub(crate) fn tick_alchemist(&mut self) {
         self.tick_chemical_rage_transforms();
         self.tick_acid_sprays();
@@ -629,6 +630,7 @@ impl World {
 
     /// Innate — Greevil's Greed: awards stacking bonus unreliable gold on unit kills.
     /// Respects Break and illusions.
+    #[inline(never)]
     pub(crate) fn on_kill_goblins_greed(&mut self, killer: Entity, fallen: Entity) {
         if !self.greevils_greed_pays_for(killer, fallen) {
             return;
@@ -806,6 +808,7 @@ impl World {
     }
 
     /// Cleans up Alchemist runtime state on death, reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_alchemist(&mut self, entity: Entity, reset: bool) {
         self.alchemist.brews.retain(|b| b.caster != entity);
         self.alchemist.transforms.retain(|t| t.caster != entity);

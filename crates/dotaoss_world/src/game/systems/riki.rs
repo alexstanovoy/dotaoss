@@ -228,6 +228,7 @@ impl World {
         true
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_tricks(&mut self, unit: Entity) {
         self.tricks_ends(unit, Target::None);
         while let Some(caster) = self
@@ -411,6 +412,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_riki(&mut self) {
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {

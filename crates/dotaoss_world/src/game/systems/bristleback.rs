@@ -397,6 +397,7 @@ impl World {
     /// Passive Bristleback rear-damage accumulator: tracks post-mitigation rear damage from
     /// all enemy sources (including towers, excluding HP removal and reflected damage) and
     /// triggers a free reflected Quill Spray at `quill_release_threshold`.
+    #[inline(never)]
     pub(crate) fn on_damage_bristleback(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.removal || blow.reflected || blow.amount <= 0 {
@@ -493,6 +494,7 @@ impl World {
 
     /// Per-tick Bristleback update: queued passive Quill Spray releases, Quill Spray autocast,
     /// Scepter directional Quill Spray barrages, and Shard Hairball projectiles.
+    #[inline(never)]
     pub(crate) fn tick_bristleback(&mut self) {
         self.tick_bristleback_counters();
         self.tick_quill_spray_autocast();
@@ -644,6 +646,7 @@ impl World {
     }
 
     /// Cleans up all Bristleback state on death, reincarnation, or `ResetHero`.
+    #[inline(never)]
     pub(crate) fn teardown_bristleback(&mut self, entity: Entity, full: bool) {
         self.bristleback.counters.retain(|c| c.owner != entity);
         self.bristleback.barrages.retain(|b| b.owner != entity);

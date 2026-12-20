@@ -460,6 +460,7 @@ impl World {
         self.venomancer.plagues.push(spread);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_venomous_gales(&mut self) {
         if self.venomancer.gales.is_empty() {
             return;

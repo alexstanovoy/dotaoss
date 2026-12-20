@@ -731,6 +731,7 @@ impl World {
 
     /// Per-tick Dawnbreaker update: advances Starbreaker combos, Celestial Hammer flights,
     /// Solar Guardian airborne flights, and Break of Dawn daytime passive.
+    #[inline(never)]
     pub(crate) fn tick_dawnbreaker(&mut self) {
         let now = self.tick;
         self.dawnbreaker.solar_days.retain(|day| day.until > now);
@@ -1219,6 +1220,7 @@ impl World {
     }
 
     /// Clean teardown of all Dawnbreaker state on death, reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_dawnbreaker(&mut self, entity: Entity, full: bool) {
         self.dawnbreaker.starbreakers.retain(|s| s.caster != entity);
         self.dawnbreaker.hammers.retain(|h| h.owner != entity);

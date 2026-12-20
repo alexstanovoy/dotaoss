@@ -107,6 +107,7 @@ impl World {
     /// Fatal Bonds damage sharing: when any bonded unit takes non-removal, non-reflected damage,
     /// shares `share_pct`% of pre-mitigation `original_damage` with the SAME `DamageKind` (not HP
     /// Removal) to all other alive bonded enemies from the same caster with zero recursion.
+    #[inline(never)]
     pub(crate) fn on_damage_warlock(&mut self, felt: &[Landed]) {
         let mut shared_hits: Vec<Hit> = Vec::new();
         let bond_flags = DamageFlags::REFLECTION
@@ -590,6 +591,7 @@ impl World {
     /// 2. A Minor Imp that detonates on contact explodes. An enemy kill defuses it.
     /// 3. Innate Eldritch Summoning: enemies dying under Fatal Bonds, Shadow Word, or Upheaval
     ///    spawn a Minor Imp for the caster.
+    #[inline(never)]
     pub(super) fn on_unit_death_warlock(
         &mut self,
         fallen: Entity,
@@ -652,6 +654,7 @@ impl World {
     /// 1. Active Upheaval channels (ramping slow, ally AS talent, ramping Magical DoT, Shard Imps).
     /// 2. Warlock Golem Permanent Immolation periodic Magical aura.
     /// 3. Minor Imp chase AI (orders idle imps to attack nearest enemy).
+    #[inline(never)]
     pub(crate) fn tick_warlock(&mut self) {
         self.tick_upheavals();
         self.tick_golem_immolation();

@@ -365,6 +365,7 @@ impl World {
         state.fade_bolts.retain(|chain| chain.caster != unit);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_rubick(&mut self) {
         self.forget_vanished_rubick_units();
         self.tick_fade_bolts();

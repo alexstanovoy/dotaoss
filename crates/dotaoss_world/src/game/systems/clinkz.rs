@@ -716,6 +716,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn tick_clinkz(&mut self) {
         self.tick_skeleton_walk_fades();
         let mut waves = std::mem::take(&mut self.clinkz.waves);
@@ -763,6 +764,7 @@ impl World {
     }
 
     /// Cleans up Clinkz runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_clinkz(&mut self, entity: Entity, full: bool) {
         self.clinkz.barrages.retain(|b| b.caster != entity);
         self.clinkz.walk_fades.retain(|&(unit, _)| unit != entity);

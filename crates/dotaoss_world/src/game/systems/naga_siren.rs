@@ -65,6 +65,7 @@ impl NagaSirenState {
     }
 }
 impl World {
+    #[inline(never)]
     pub(crate) fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {
         self.naga_siren.splits.retain(|s| s.caster != entity);
         self.naga_siren.rip_tide_hits.retain(|&(e, _)| e != entity);
@@ -725,6 +726,7 @@ impl World {
     }
 
     /// Resolves due Mirror Image splits and refreshes Eelskin evasion.
+    #[inline(never)]
     pub(crate) fn tick_naga_siren(&mut self) {
         if !self.naga_siren.splits.is_empty() {
             let mut due = Vec::new();

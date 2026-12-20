@@ -567,6 +567,7 @@ impl World {
 
     /// E — Atrophy Aura death trigger: grants temporary bonus attack damage when an affected
     /// enemy unit dies inside the aura.
+    #[inline(never)]
     pub(crate) fn on_death_underlord(&mut self, fallen: Entity) {
         let Some(fallen_kind) = self.kind.get(fallen).copied() else {
             return;
@@ -682,6 +683,7 @@ impl World {
     }
 
     /// Advances Underlord's active Firestorms, Pits of Malice, Atrophy Aura, and Fiend's Gate portals.
+    #[inline(never)]
     pub(crate) fn tick_underlord(&mut self) {
         self.tick_atrophy_aura_emission();
         if self.underlord.is_idle() {
@@ -837,6 +839,7 @@ impl World {
         portal.dps_tick = r::TICKS_PER_SECOND as u16;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_underlord(&mut self, entity: Entity, full: bool) {
         self.underlord.atrophy_stacks.retain(|s| s.owner != entity);
         self.underlord
@@ -848,6 +851,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn clear_wave_hero_modifiers(&mut self, entity: Entity, full: bool) {
         if self.kind.get(entity) != Some(&UnitKind::Hero) {
             return;

@@ -159,6 +159,7 @@ impl World {
     }
 
     /// Tracks damage from player units toward Kraken Shell's Strong Dispel.
+    #[inline(never)]
     pub(crate) fn on_damage_kraken_shell(&mut self, felt: &[Landed]) {
         for b in felt {
             let t = b.target;
@@ -471,6 +472,7 @@ impl World {
     }
 
     /// Spawns a Leviathan's Catch fish when an enemy real hero dies to Tidehunter or under his debuffs.
+    #[inline(never)]
     pub(crate) fn on_hero_death_tidehunter(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -528,6 +530,7 @@ impl World {
     }
 
     /// Per-tick maintenance: anchor leash dragging/cleanup, even-level Catch stacks, and fish pickup.
+    #[inline(never)]
     pub(crate) fn tick_tidehunter(&mut self) {
         for l in std::mem::take(&mut self.tidehunter.anchors) {
             let has_mod = self.modifiers.get(l.victim).is_some_and(|m| {

@@ -564,6 +564,7 @@ impl World {
 
     /// Per-tick Tusk update: advances Ice Shards projectiles, Snowball windups/rolls, Tag Team
     /// auras, and Bitter Chill innate attack-speed slow aura.
+    #[inline(never)]
     pub(crate) fn tick_tusk(&mut self) {
         self.tick_tusk_ice_shards();
         self.tick_tusk_snowballs();
@@ -991,6 +992,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_tusk(&mut self, entity: Entity, full: bool) {
         let mut to_release = Vec::new();
         let mut was_passenger = false;

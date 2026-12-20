@@ -92,3 +92,13 @@ pub struct ItemWaveEState {
     #[state_hash(ext = 0xc4)]
     pub static_charge_draws: Vec<StaticChargeDraws>,
 }
+
+impl ItemWaveEState {
+    pub fn is_idle(&self) -> bool {
+        self.manta_splits.is_empty()
+            && self.manta_illusions.is_empty()
+            && self.channeling_meteors.is_empty()
+            && self.aeon_procs.is_empty()
+            && self.static_charge_draws.is_empty()
+    }
+}

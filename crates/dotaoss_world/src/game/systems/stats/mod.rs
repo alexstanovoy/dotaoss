@@ -189,6 +189,8 @@ pub struct StatsCx<'a> {
     pub seats: &'a [crate::game::Seat],
     /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
     pub hero_body_role: &'a Table<crate::game::HeroBodyRole>,
+    /// 128-bit active-hero presence bitset for O(1) absent-hero passive skips.
+    pub(crate) active_heroes: crate::game::carriers::HeroBitset,
     pub def: &'a Table<Def>,
     pub level: &'a Table<Level>,
     /// Upgrade intervals a creep spawned after.
@@ -1136,6 +1138,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_insurmountable(&mut self) {
+        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::tiny::HERO.kit_mask()) {
+            return;
+        }
         if !self.broken
             && !self.illusion
             && self.ranks.learned(AbilityId::TINY_INSURMOUNTABLE).is_some()
@@ -1202,6 +1207,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_defense_and_lifesteal_passives(&mut self) {
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::viper::HERO, &dotaoss_core::heroes::tinker::HERO, &dotaoss_core::heroes::wraith_king::HERO, &dotaoss_core::heroes::marci::HERO, &dotaoss_core::heroes::antimage::HERO, &dotaoss_core::heroes::dark_seer::HERO, &dotaoss_core::heroes::phantom_assassin::HERO, &dotaoss_core::heroes::leshrac::HERO, &dotaoss_core::heroes::dragon_knight::HERO]);
+        apply_shrink_ray_to_pool(&mut self.now, &self.working);
+        if !self.cx.active_heroes.may_have(HERO_MASK) {
+            return;
+        }
         let wearer = self.intermediate.wearer;
         // Viper's Corrosive Skin passive MR (+10/15/20/25%, ramped up to +50% in Nethertoxin).
         if !wearer.broken
@@ -1226,7 +1236,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.magic_resist_bp =
                 dotaoss_core::resist_both(self.now.magic_resist_bp, resist_bp);
         }
-        apply_shrink_ray_to_pool(&mut self.now, &self.working);
         if self.working.has(EffectId::TINKER_WARP_GRENADE) {
             apply_warp_flare_range_cut(&mut self.now);
         }
@@ -1357,6 +1366,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_berserkers_blood(&mut self) {
+        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::huskar::HERO.kit_mask()) {
+            self.intermediate.berserkers_hp_regen_per_tick = Fixed::ZERO;
+            return;
+        }
         let wearer = self.intermediate.wearer;
         let mut berserkers_hp_regen_per_tick = Fixed::ZERO;
         if !wearer.broken
@@ -1412,6 +1425,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_golem_neutrals_and_summons(&mut self) {
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::beastmaster::HERO, &dotaoss_core::heroes::broodmother::HERO, &dotaoss_core::heroes::visage::HERO, &dotaoss_core::heroes::earth_spirit::HERO]);
+        if !self.cx.active_heroes.may_have(HERO_MASK) {
+            return;
+        }
         let wearer = self.intermediate.wearer;
         if self.kind.kind == dotaoss_proto::UnitKind::Hero
             || dotaoss_core::kind_def(self.kind.kind).creep
@@ -1450,6 +1467,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_hunter_and_fiery_soul(&mut self) {
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::night_stalker::HERO, &dotaoss_core::heroes::drow_ranger::HERO, &dotaoss_core::heroes::lina::HERO, &dotaoss_core::heroes::clinkz::HERO]);
+        if !self.cx.active_heroes.may_have(HERO_MASK) {
+            return;
+        }
         let wearer = self.intermediate.wearer;
         if self.cx.night
             && !wearer.broken
@@ -1516,6 +1537,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_clockwerk_stats(&mut self) {
+        if !self
+            .cx
+            .active_heroes
+            .may_have(dotaoss_core::heroes::rattletrap::HERO.kit_mask())
+        {
+            return;
+        }
         let wearer = self.intermediate.wearer;
         let overclocking = &RATTLETRAP_OVERCLOCKING_V;
         let cog_proximity = self.cx.rattletrap.cog_rings.iter().any(|ring| {
@@ -1576,6 +1604,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_combat_passives(&mut self) {
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::templar_assassin::HERO, &dotaoss_core::heroes::enchantress::HERO, &dotaoss_core::heroes::troll_warlord::HERO]);
+        if !self.cx.active_heroes.may_have(HERO_MASK) {
+            return;
+        }
         let wearer = self.intermediate.wearer;
         // Templar Assassin's Psi Blades & Refraction.
         if wearer.ranged
@@ -1633,6 +1665,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_equilibrium(&mut self) {
+        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::wisp::HERO.kit_mask()) {
+            self.intermediate.equilibrium_heal_amp_bp = 0;
+            return;
+        }
         let wearer = self.intermediate.wearer;
         let mut equilibrium_heal_amp_bp = 0;
         if !wearer.broken
@@ -1696,7 +1732,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo.
-        if !wearer.broken && !wearer.illusion {
+        if !wearer.broken
+            && !wearer.illusion
+            && self.cx.active_heroes.may_have(dotaoss_core::heroes::axe::HERO.kit_mask())
+        {
             let bonus_str = self
                 .working
                 .iter()
@@ -1732,28 +1771,30 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         // Tiny's Grow passive: armor, damage, move speed, and percentage attack speed reduction (-35%).
         // Grow is not breakable in Dota 7.42a (no IsBreakable flag in KV).
-        if let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW) {
-            let idx = usize::from(slot.level - 1).min(2);
-            let grow = &TINY_GROW_V;
-            self.now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
-            self.sums.bonus_damage +=
-                kept(wearer.illusion, grow.bonus_damage.value.levels[idx].int());
-            self.sums.attack_speed_pct += grow.attack_speed_reduction.value.levels[0].int();
-            self.now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
-        }
-        // Tiny's Tree Grab held-tree bonus damage and melee attack range.
-        if self.working.has(EffectId::TINY_TREE_GRAB)
-            && let Some(book) = self.book
-            && let Some(slot) = self.ranks.learned(AbilityId::TINY_TREE_GRAB)
-        {
-            let idx = usize::from(slot.level - 1).min(3);
-            let tg = &TINY_TREE_GRAB_V;
-            self.sums.bonus_damage += book.lv_talented(&tg.bonus_damage, idx).int();
-            if self.kind.projectile_speed.is_none() {
-                self.now.attack_range = self
-                    .now
-                    .attack_range
-                    .max(Fixed::from_int(tg.attack_range.value.levels[0].int()));
+        if self.cx.active_heroes.may_have(dotaoss_core::heroes::tiny::HERO.kit_mask()) {
+            if let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW) {
+                let idx = usize::from(slot.level - 1).min(2);
+                let grow = &TINY_GROW_V;
+                self.now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
+                self.sums.bonus_damage +=
+                    kept(wearer.illusion, grow.bonus_damage.value.levels[idx].int());
+                self.sums.attack_speed_pct += grow.attack_speed_reduction.value.levels[0].int();
+                self.now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
+            }
+            // Tiny's Tree Grab held-tree bonus damage and melee attack range.
+            if self.working.has(EffectId::TINY_TREE_GRAB)
+                && let Some(book) = self.book
+                && let Some(slot) = self.ranks.learned(AbilityId::TINY_TREE_GRAB)
+            {
+                let idx = usize::from(slot.level - 1).min(3);
+                let tg = &TINY_TREE_GRAB_V;
+                self.sums.bonus_damage += book.lv_talented(&tg.bonus_damage, idx).int();
+                if self.kind.projectile_speed.is_none() {
+                    self.now.attack_range = self
+                        .now
+                        .attack_range
+                        .max(Fixed::from_int(tg.attack_range.value.levels[0].int()));
+                }
             }
         }
         self.now.armor -= effective_blight_armor_cut(self.working.iter());

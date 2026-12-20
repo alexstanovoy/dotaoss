@@ -757,6 +757,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_meepo(&mut self) {
         self.prune_meepo_earners(None);
         self.land_earthbind_nets();

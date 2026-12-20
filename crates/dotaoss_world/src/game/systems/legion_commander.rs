@@ -561,6 +561,7 @@ impl World {
     }
 
     /// A linked death can end a Duel on the main or on any of its dying clones.
+    #[inline(never)]
     pub(crate) fn on_unit_death_legion_commander(&mut self, fall: &FallenBody) {
         let primary = self.is_primary_hero(fall.root);
         for fallen in fall.bodies() {
@@ -685,6 +686,7 @@ impl World {
 
     /// Per-tick Duel check: ends Duel early if the two duelists separate beyond 2000u, either
     /// leaves play, or one duelist's Duel modifier expires early (e.g. via Status Resistance).
+    #[inline(never)]
     pub(crate) fn tick_legion_commander(&mut self) {
         let mut to_end: Vec<Entity> = Vec::new();
         for unit in self.entities.iter() {

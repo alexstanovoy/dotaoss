@@ -427,6 +427,7 @@ impl World {
         self.ensure_stats(u);
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_pangolier(&mut self, felt: &[Landed]) {
         for blow in felt {
             let Some(source) = blow.source else { continue };
@@ -634,6 +635,7 @@ impl World {
         self.ensure_stats(u);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_pangolier(&mut self) {
         self.tick_pangolier_fortune_aura();
         self.tick_pangolier_swashbuckles();
@@ -1094,6 +1096,7 @@ impl World {
     }
 
     /// Cleans up all Pangolier runtime state for `entity` on death, reincarnation, or `ResetHero`.
+    #[inline(never)]
     pub(crate) fn teardown_pangolier(&mut self, entity: Entity, _full: bool) {
         if let Some(r) = self.pangolier.rolls.iter().find(|r| r.caster == entity) {
             let cd = r.cd_end_tick;

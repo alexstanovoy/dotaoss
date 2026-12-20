@@ -59,6 +59,7 @@ pub(super) fn glaives_transfer_active(
 
 impl World {
     /// Removes both sides of temporary transfers when either unit leaves play.
+    #[inline(never)]
     pub(crate) fn teardown_silencer(&mut self, entity: Entity, full: bool) {
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |held| {
             matches!(held.kind, ModifierKind::GlaivesTransfer { .. })
@@ -594,6 +595,7 @@ impl World {
     /// Innate Brain Drain (`silencer_brain_drain`): permanently steals Intelligence when an enemy
     /// real hero dies within aura range, killed by Silencer, or debuffed by Silencer.
     /// Must be called BEFORE `teardown_unit_combat_state` strips the victim's debuffs.
+    #[inline(never)]
     pub(crate) fn on_hero_death_silencer(
         &mut self,
         fall: &crate::game::FallenBody,

@@ -852,6 +852,7 @@ impl World {
     }
 
     /// Rolls Static Charge once for each qualifying hit on its wearer.
+    #[inline(never)]
     pub(crate) fn on_damage_static_charge(&mut self, felt: &[Landed]) {
         let static_def = item_def(ItemId::MJOLLNIR);
         for blow in felt {

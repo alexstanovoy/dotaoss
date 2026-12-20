@@ -131,6 +131,7 @@ impl World {
     }
 
     /// Cleans up all Timbersaw runtime state owned by `entity` on death, reincarnation, or reset.
+    #[inline(never)]
     pub(crate) fn teardown_shredder(&mut self, entity: Entity, _full: bool) {
         self.shredder.chains.retain(|c| c.caster != entity);
         self.shredder.bombs.retain(|b| b.caster != entity);
@@ -527,6 +528,7 @@ impl World {
     }
 
     /// Advances all active Timbersaw abilities by one tick.
+    #[inline(never)]
     pub(crate) fn tick_shredder(&mut self) {
         if self.shredder.chains.is_empty()
             && self.shredder.bombs.is_empty()

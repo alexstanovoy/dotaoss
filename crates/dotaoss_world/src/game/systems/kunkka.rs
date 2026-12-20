@@ -706,6 +706,7 @@ impl World {
 
     /// On-damage hook: tracks absorbed damage for units wearing `GHOSTSHIP_RUM_ABSORB` and
     /// triggers Admiral's Rum innate when a hero drops below `damage_threshold`% HP.
+    #[inline(never)]
     pub(crate) fn on_damage_kunkka(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.removal || blow.amount <= 0 {
@@ -828,6 +829,7 @@ impl World {
 
     /// Per-tick Kunkka update: advances Torrents, Tidal Waves, Ghostships, Cannonballs, and
     /// delayed Rum damage pools.
+    #[inline(never)]
     pub(crate) fn tick_kunkka(&mut self) {
         self.tick_kunkka_torrents();
         self.tick_kunkka_tidal_waves();
@@ -1289,6 +1291,7 @@ impl World {
         self.kunkka.rum_pools = kept;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_kunkka(&mut self, entity: Entity, full: bool) {
         self.kunkka.rum_pools.retain(|p| p.target != entity);
         self.kunkka

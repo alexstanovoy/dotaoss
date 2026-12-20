@@ -1,9 +1,68 @@
 //! Derived membership of allocated entities in runtime ability and effect systems.
 
-use dotaoss_proto::{AbilityId, EffectId};
+use dotaoss_core::{KitMask, ability_kit_mask};
+use dotaoss_proto::{AbilityId, EffectId, HeroId};
 
 use crate::engine::{INITIAL_SLOT_CAPACITY, Index, SlotBits, Table};
 use crate::game::{Entity, World};
+
+/// Kits capable of acquiring arbitrary foreign hero abilities or modifiers at runtime.
+const FOREIGN_KIT_MASK: KitMask = KitMask::of_all(&[
+    &dotaoss_core::heroes::rubick::HERO,
+    &dotaoss_core::heroes::morphling::HERO,
+]);
+
+/// 128-bit active-kit presence bitset (`[u64; 2]`) maintained on [`World`].
+///
+/// Tracks every hero kit present in the match (via `World::hero`, `World::seats`, and carried
+/// abilities) so hero step dispatchers, teardown paths, and passive stat derivation skip the
+/// ~118 absent kits in O(1). Falls back conservatively (`foreign_kits = true`) when Rubick,
+/// Morphling, Ability Draft, or synthetic hero-less worlds are active.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeroBitset {
+    bits: KitMask,
+    foreign_kits: bool,
+    seats_len: usize,
+    drafted: bool,
+    initialized: bool,
+}
+
+impl HeroBitset {
+    #[inline]
+    pub fn invalidate(&mut self) {
+        self.initialized = false;
+    }
+
+    #[inline]
+    pub fn record_hero(&mut self, hero: HeroId) {
+        let mask = KitMask::of_hero_id(hero);
+        self.bits.insert(mask);
+        if mask.intersects(FOREIGN_KIT_MASK) {
+            self.foreign_kits = true;
+        }
+    }
+
+    #[inline]
+    pub fn record_mask(&mut self, mask: KitMask) {
+        self.bits.insert(mask);
+        if mask.intersects(FOREIGN_KIT_MASK) {
+            self.foreign_kits = true;
+        }
+    }
+
+    /// True if any kit in `mask` is present in the match or cross-hero kits may be active.
+    #[inline]
+    pub const fn may_have(self, mask: KitMask) -> bool {
+        !self.initialized || self.foreign_kits || self.bits.intersects(mask)
+    }
+
+    /// Raw `[u64; 2]` presence bits (ignoring `foreign_kits`).
+    #[cfg(test)]
+    #[inline]
+    pub const fn raw_bits(self) -> [u64; 2] {
+        self.bits.0
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Carrier {
@@ -91,8 +150,55 @@ impl World {
             .filter_map(|slot| self.entities.at_slot(slot))
     }
 
+    /// Refreshes the 128-bit active-kit presence bitset whenever hero or ability membership changed.
+    #[inline]
+    pub(crate) fn sync_active_heroes(&mut self) {
+        if self.active_heroes.initialized
+            && !self.hero.has_changes()
+            && !self.hero.has_stat_changes()
+            && !self.abilities.has_changes()
+            && self.entities.freed_slots().next().is_none()
+            && self.active_heroes.seats_len == self.seats.len()
+            && self.active_heroes.drafted == self.drafted_kits.enabled
+        {
+            return;
+        }
+        self.rebuild_active_heroes();
+    }
+
+    #[inline(never)]
+    fn rebuild_active_heroes(&mut self) {
+        let mut next = HeroBitset {
+            bits: KitMask::EMPTY,
+            foreign_kits: self.drafted_kits.enabled,
+            seats_len: self.seats.len(),
+            drafted: self.drafted_kits.enabled,
+            initialized: true,
+        };
+        for seat in &self.seats {
+            next.record_hero(seat.hero);
+        }
+        for (entity, &hero) in self.hero.iter() {
+            if self.entities.contains(entity) {
+                next.record_hero(hero);
+            }
+        }
+        for (entity, book) in self.abilities.iter() {
+            if self.entities.contains(entity) {
+                for slot in &book.slots {
+                    next.record_mask(ability_kit_mask(slot.id));
+                }
+            }
+        }
+        if next.bits == KitMask::EMPTY {
+            next.foreign_kits = true;
+        }
+        self.active_heroes = next;
+    }
+
     /// Fold writes made through the component tables before a consumer reads the index.
     pub(super) fn sync_carriers(&mut self) {
+        self.sync_active_heroes();
         let index = &mut self.carriers;
         for slot in self
             .abilities
@@ -217,6 +323,27 @@ impl World {
             self.carriers.battle_hunger_talent.len(),
             talent_count,
             "talent carriers"
+        );
+        let mut expected_heroes = HeroBitset::default();
+        for seat in &self.seats {
+            expected_heroes.record_hero(seat.hero);
+        }
+        for (entity, &hero) in self.hero.iter() {
+            if self.entities.contains(entity) {
+                expected_heroes.record_hero(hero);
+            }
+        }
+        for (entity, book) in self.abilities.iter() {
+            if self.entities.contains(entity) {
+                for slot in &book.slots {
+                    expected_heroes.record_mask(ability_kit_mask(slot.id));
+                }
+            }
+        }
+        assert_eq!(
+            self.active_heroes.raw_bits(),
+            expected_heroes.raw_bits(),
+            "active hero bitset"
         );
     }
 }

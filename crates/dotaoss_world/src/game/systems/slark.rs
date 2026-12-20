@@ -176,6 +176,7 @@ impl World {
         self.apply_saltwater_shiv(by, on, usize::from(lvl - 1));
     }
 
+    #[inline(never)]
     pub(crate) fn on_hero_death_slark(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -341,6 +342,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_slark(&mut self) {
         self.tick_dark_pacts();
         self.tick_pounces();

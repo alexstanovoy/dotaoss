@@ -18,6 +18,7 @@ fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
 }
 
 impl World {
+    #[inline(never)]
     pub(crate) fn tick_kez(&mut self) {
         self.tick_shodo_sai_parries();
         self.tick_echo_slashes();
@@ -289,6 +290,7 @@ impl World {
 
 impl World {
     /// What Kez's attacks and the attacks on a parrying Kez set off.
+    #[inline(never)]
     pub(crate) fn on_damage_kez(&mut self, felt: &[Landed]) {
         let carried = [
             Carrier::Ability(Ab::SWITCH_DISCIPLINE),

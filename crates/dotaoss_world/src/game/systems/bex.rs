@@ -593,6 +593,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_bex(&mut self, felt: &[Landed]) {
         if !self.drafted_kits.enabled {
             return;
@@ -831,6 +832,7 @@ impl World {
         self.fill_pools(u);
     }
 
+    #[inline(never)]
     pub(crate) fn on_death_bex(&mut self, fallen: Entity) {
         let Some(h) = self
             .bex
@@ -1384,6 +1386,7 @@ impl World {
     // Per-tick master driver
     // -------------------------------------------------------------------------
 
+    #[inline(never)]
     pub(crate) fn tick_bex(&mut self) {
         if self.bex.is_idle() {
             return;
@@ -2351,6 +2354,7 @@ impl World {
             .and_then(|(_, _, _, u)| self.pos(u))
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_bex(&mut self, entity: Entity, full: bool) {
         self.end_bex_shriek(entity);
         self.end_bex_howling_mass(entity);

@@ -505,6 +505,7 @@ impl World {
     }
 
     /// Per-tick Bounty Hunter update for Shadow Walk fade.
+    #[inline(never)]
     pub(crate) fn tick_bounty_hunter(&mut self) {
         self.tick_wind_walks();
     }
@@ -652,6 +653,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_bounty_hunter(&mut self, entity: Entity, full: bool, reset: bool) {
         self.bounty_hunter.wind_walks.retain(|w| w.unit != entity);
         if full {

@@ -228,6 +228,22 @@ pub struct NeutralItemsState {
 }
 
 impl NeutralItemsState {
+    pub fn is_idle(&self) -> bool {
+        self.safety_bubbles.is_empty()
+            && self.cheese_barriers.is_empty()
+            && self.spellslingers.is_empty()
+            && self.pendulums.is_empty()
+            && self.rattlecages.is_empty()
+            && self.catalysts.is_empty()
+            && self.foraging.is_empty()
+            && self.fallen_skies.is_empty()
+            && self.broken_regalia.is_empty()
+            && self.curio_boost.is_empty()
+            && self.red_ledger_marks.is_empty()
+            && self.trample_next.is_empty()
+            && self.flicker_struck.is_empty()
+    }
+
     pub(in crate::game::systems) fn curio_bonus(&self, slot: SlotId) -> i32 {
         self.curio_boost
             .iter()
@@ -464,6 +480,7 @@ impl World {
     /// When `keep_persistent` is true (normal hero death), preserves `broken_regalia`,
     /// `curio_boost`, and `red_ledger_marks` while purging active combat
     /// transients so immediate buyback cannot inherit stale DoTs, pendulums, or drops.
+    #[inline(never)]
     pub(crate) fn clear_neutral_items_rt_for(
         &mut self,
         entity: Entity,
@@ -2023,6 +2040,7 @@ impl World {
         self.tell_item_proc(MIND_BREAKER, attacker, Some(victim));
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
         for blow in felt {
             let lost_health = blow.health_lost > Fixed::ZERO;
@@ -2276,6 +2294,7 @@ impl World {
 
     /// Clears combat transients so buyback starts clean. Preserves persistent artifact state
     /// while settling Divine Regalia's break and the Red Ledger reward.
+    #[inline(never)]
     pub(crate) fn on_hero_death_neutral(
         &mut self,
         fall: &crate::game::FallenBody,

@@ -225,6 +225,7 @@ impl World {
     }
 
     /// Hooks into `bury_entity`: detonates Hypothermia stacks on death before teardown removes them.
+    #[inline(never)]
     pub(crate) fn on_unit_death_drow_ranger(&mut self, fallen: Entity) {
         let hypo = self.modifiers.get(fallen).and_then(|m| {
             m.active().find_map(|h| match h.kind {
@@ -678,6 +679,7 @@ impl World {
     }
 
     /// Updates Multishot waves, Glacier hills, Precision Aura, and the Marksmanship indicator.
+    #[inline(never)]
     pub(crate) fn tick_drow_ranger(&mut self) {
         self.tick_multishots();
         self.tick_drow_glaciers();
@@ -937,6 +939,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_drow_ranger(&mut self, entity: Entity, full: bool) {
         self.multishot_ends(entity, Target::None);
         if full {

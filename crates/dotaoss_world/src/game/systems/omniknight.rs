@@ -415,6 +415,7 @@ impl World {
 
     /// Runs every tick: fires due Shard Purification recasts, pulses Degen Aura, and pulses
     /// active Guardian Angel auras.
+    #[inline(never)]
     pub(crate) fn tick_omniknight(&mut self) {
         self.tick_purifications();
         let mut degen_carriers = Vec::new();
@@ -487,6 +488,7 @@ impl World {
     }
 
     /// Cleans up pending Omniknight state on death, despawn, or `ResetHero`.
+    #[inline(never)]
     pub(crate) fn teardown_omniknight(&mut self, entity: Entity, full: bool) {
         if full {
             self.omniknight

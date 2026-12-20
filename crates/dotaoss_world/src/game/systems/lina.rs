@@ -226,6 +226,7 @@ impl World {
 
     /// Runs every tick: fires due Light Strike Array and Laguna Blade impacts, and trims Fiery
     /// Soul stacks back down to base cap once Supercharged expires.
+    #[inline(never)]
     pub(crate) fn tick_lina(&mut self) {
         self.trim_fiery_soul();
         self.tick_light_strike_arrays();
@@ -350,6 +351,7 @@ impl World {
     /// Damage reaction for Fiery Soul and Slow Burn (keyed on carried abilities for AD).
     /// Uses pre-barrier `blow.dealt > 0` so barrier-absorbed spells still trigger both.
     /// Slow Burn is non-breakable per VPK 6989 (`breakable: None`) and stacks independently.
+    #[inline(never)]
     pub(crate) fn on_damage_lina(&mut self, felt: &[Landed]) {
         for blow in felt {
             if !blow.spell
@@ -421,6 +423,7 @@ impl World {
     }
 
     /// Cleans up pending Lina state on death, despawn, or `ResetHero`.
+    #[inline(never)]
     pub(crate) fn teardown_lina(&mut self, entity: Entity, full: bool) {
         if full {
             self.lina.pending_lsa.retain(|p| p.caster != entity);

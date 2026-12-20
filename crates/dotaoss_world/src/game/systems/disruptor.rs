@@ -484,6 +484,7 @@ impl World {
 
     /// Per-tick Disruptor update: 4s hero position history, Glimpse charges & arrivals,
     /// Kinetic Field/Fence timers, Static Storm pulses & silence/mute, and Thunder Strike pulses.
+    #[inline(never)]
     pub(crate) fn tick_disruptor(&mut self) {
         self.record_glimpse_positions();
         self.tick_glimpses();
@@ -996,6 +997,7 @@ impl World {
 
     /// Damage hook for Disruptor's Electromagnetic Repulsion innate: accumulating >= 250 enemy
     /// damage within 7s triggers a cooldown-gated AoE Magical blast and knockback around Disruptor.
+    #[inline(never)]
     pub(crate) fn on_damage_disruptor(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0 || blow.removal {
@@ -1105,6 +1107,7 @@ impl World {
     }
 
     /// Cleans up Disruptor runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_disruptor(&mut self, entity: Entity, full: bool) {
         self.disruptor
             .glimpses

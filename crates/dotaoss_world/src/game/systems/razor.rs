@@ -228,6 +228,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_razor(&mut self) {
         self.tick_plasma_fields();
         self.tick_static_links();
@@ -373,6 +374,7 @@ impl World {
     /// Breaks any active Static Link involving `entity`. On `full_reset` (Hero Demo Reset /
     /// Despawn), strips Static Link modifiers from both endpoints; on death/reincarnation,
     /// preserves earned stolen damage on whichever endpoint remains alive.
+    #[inline(never)]
     pub(crate) fn teardown_static_links(&mut self, entity: Entity, full_reset: bool) {
         if self.razor.links.is_empty() {
             return;

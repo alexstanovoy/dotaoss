@@ -658,6 +658,7 @@ impl World {
     /// Hook from `fight.rs` when any unit dies:
     /// - Feast permanent max HP gain on creep/hero kills
     /// - Releases any Lifestealer infesting the dying host.
+    #[inline(never)]
     pub(crate) fn on_unit_death_life_stealer(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -720,6 +721,7 @@ impl World {
     }
 
     /// Teardown hook on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_life_stealer(&mut self, entity: Entity, reset: bool) {
         if self.life_stealer.infests.iter().any(|l| l.caster == entity) {
             self.exit_infest(entity, false);
@@ -742,6 +744,7 @@ impl World {
     }
 
     /// Per-tick Lifestealer update: decays Open Wounds slow and advances active Infest links.
+    #[inline(never)]
     pub(crate) fn tick_life_stealer(&mut self) {
         self.tick_open_wounds_decay();
         self.tick_infests();

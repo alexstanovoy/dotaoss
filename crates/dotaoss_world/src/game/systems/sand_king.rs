@@ -457,6 +457,7 @@ impl World {
     }
 
     /// Called before `teardown_unit_combat_state` on unit death: explodes Caustic Finale venom!
+    #[inline(never)]
     pub(crate) fn on_death_sand_king(&mut self, fallen: Entity) {
         let Some(pos) = self.pos(fallen) else {
             return;
@@ -594,6 +595,7 @@ impl World {
     }
 
     /// Per-tick Sand King update: advances Sand Storms, Epicenters, and Shard passive pulses.
+    #[inline(never)]
     pub(crate) fn tick_sand_king(&mut self) {
         self.tick_sand_storms();
         self.tick_epicenters();
@@ -775,6 +777,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_sand_king(&mut self, entity: Entity, full: bool) {
         if full {
             self.sand_king.trails.retain(|trail| trail.caster != entity);

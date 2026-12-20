@@ -916,6 +916,7 @@ impl World {
 
     /// Per-tick Snapfire update: advances Firesnap Cookie hops, Gobble Up belly timers, and
     /// in-flight Mortimer Kisses / Spit Out magma globs.
+    #[inline(never)]
     pub(crate) fn tick_snapfire(&mut self) {
         self.retarget_mortimer_channels();
         self.tick_snapfire_hops();
@@ -1221,6 +1222,7 @@ impl World {
         });
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_snapfire(&mut self, entity: Entity, full: bool) {
         self.mortimer_kisses_ends(entity, Target::None);
         let mut dropped_hops = Vec::new();

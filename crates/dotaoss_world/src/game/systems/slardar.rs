@@ -327,6 +327,7 @@ impl World {
     }
 
     /// Lays pools along Corrosive Haze trails and maintains Seaborn Sentinel.
+    #[inline(never)]
     pub(crate) fn tick_slardar(&mut self) {
         if !self.slardar.haze_trails.is_empty() {
             let trails = std::mem::take(&mut self.slardar.haze_trails);
@@ -397,6 +398,7 @@ impl World {
     }
 
     /// Cleans up Slardar runtime state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_slardar(&mut self, entity: Entity, full: bool) {
         self.slardar.haze_trails.retain(|t| t.target != entity);
         if full {

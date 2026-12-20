@@ -701,6 +701,7 @@ impl World {
 
     /// Per-tick pass for Beastmaster: Wild Axes flights, Inner Beast aura, Raptor orbits/dives,
     /// and Thunderhide Slams.
+    #[inline(never)]
     pub(crate) fn tick_beastmaster(&mut self) {
         self.retire_ungranted_beasts();
         self.tick_wild_axes();
@@ -1072,6 +1073,7 @@ impl World {
     }
 
     /// Cleans Beastmaster runtime state on `ResetHero` / despawn.
+    #[inline(never)]
     pub(crate) fn clear_beastmaster_state(&mut self, entity: Entity, full: bool) {
         if full {
             self.beastmaster.eggs.retain(|egg| egg.owner != entity);

@@ -35,6 +35,12 @@ pub struct JuggernautState {
     pub bladeform: Vec<BladeformClock>,
 }
 
+impl JuggernautState {
+    pub fn is_idle(&self) -> bool {
+        self.bladeform.is_empty()
+    }
+}
+
 /// Whether `effect` carries Bladeform's percent-of-base-agility bonus (live or lingering).
 pub(super) const fn is_bladeform_effect(effect: Ef) -> bool {
     matches!(effect, Ef::BLADEFORM | Ef::BLADEFORM_LINGER)
@@ -172,6 +178,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_juggernaut(&mut self, entity: Entity) {
         self.reset_bladeform_clock(entity);
     }
@@ -198,6 +205,7 @@ impl World {
 
     /// Hostile non-HP-removal damage resets the Bladeform stack clock and moves any held stacks
     /// into a non-refreshing 2.0s linger preserving fractional agility.
+    #[inline(never)]
     pub(crate) fn on_damage_juggernaut(&mut self, felt: &[Landed]) {
         for blow in felt {
             let u = blow.target;
@@ -383,6 +391,7 @@ impl World {
 
     /// Per-tick Juggernaut update: Blade Fury damage & Scepter attacks,
     /// Bladeform stack accumulation, and Omnislash jumps.
+    #[inline(never)]
     pub(crate) fn tick_juggernaut(&mut self) {
         let entities = self.take_entity_snapshot();
         for unit in entities.iter().copied() {

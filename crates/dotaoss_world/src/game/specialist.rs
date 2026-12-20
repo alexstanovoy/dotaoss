@@ -1916,6 +1916,7 @@ impl World {
         Some((role << 40) | (u64::from(seat.0) << 32) | u64::from(instance))
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_specialist(&mut self, unit: Entity, reason: TeardownReason) -> bool {
         if !matches!(reason, TeardownReason::Despawn | TeardownReason::Reset) {
             return false;
@@ -2095,6 +2096,7 @@ impl World {
     }
 
     /// The specialist kits' reactions to the blows of one damage step.
+    #[inline(never)]
     pub(crate) fn on_damage_specialists(&mut self, felt: &[crate::game::Landed]) {
         self.on_damage_brewmaster(felt);
     }

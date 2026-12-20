@@ -298,6 +298,7 @@ impl World {
 
     /// Per-tick Vengeance Aura distribution for any carrier with `VENGEANCE_AURA` learned
     /// (AD-ready: keyed on `carried_level`, respects Break).
+    #[inline(never)]
     pub(crate) fn tick_vengefulspirit(&mut self) {
         let carriers: Vec<(Entity, u8, Vec2, Team)> = self
             .entities
@@ -349,6 +350,7 @@ impl World {
 
     /// Handles Vengeful Spirit's Retribution innate and Aghanim's Scepter Strong Illusion on death.
     /// Invoked AFTER `bury_seat` so `seats[idx].respawn_left` holds the real full respawn duration.
+    #[inline(never)]
     pub(crate) fn on_hero_death_vengefulspirit(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -502,6 +504,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_vengefulspirit(&mut self, entity: Entity, full: bool) {
         if full {
             self.despawn_vengeance_illusions(entity);

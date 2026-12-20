@@ -186,6 +186,7 @@ impl World {
     }
 
     /// Cold Snap freezes on damage; Melting Strike strips armor on a Forged Spirit's attack.
+    #[inline(never)]
     pub(crate) fn on_damage_invoker(&mut self, felt: &[Landed]) {
         if self.invoker.cold_snaps.is_empty()
             && !self

@@ -339,6 +339,7 @@ impl World {
             })
     }
 
+    #[inline(never)]
     pub(crate) fn clear_assassinate_mark(&mut self, c: Entity, target: Entity) {
         if self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
             m.source == Some(c) && m.kind.effect_id() == E::ASSASSINATE_TARGET
@@ -453,6 +454,7 @@ impl World {
     }
 
     /// Per-tick Shrapnel charge restoration, non-stacking Shrapnel zones, and Assassinate mark pruning.
+    #[inline(never)]
     pub(crate) fn tick_sniper(&mut self) {
         let now = self.tick;
         let stale: Vec<(Entity, Entity)> = self

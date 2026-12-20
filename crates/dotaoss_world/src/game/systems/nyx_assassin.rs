@@ -444,6 +444,7 @@ impl World {
     }
 
     /// Records enemy damage for Scarab Metabolism's out-of-combat timer.
+    #[inline(never)]
     pub(crate) fn on_damage_nyx_assassin(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0 || blow.removal {
@@ -546,6 +547,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_nyx_assassin(&mut self) {
         self.tick_scarab_metabolism();
         // Unburrow cleanly if Scepter is lost.
@@ -623,6 +625,7 @@ impl World {
         self.nyx.impales = kept;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_nyx_assassin(&mut self, entity: Entity, full: bool) {
         self.nyx.carapace.retain(|t| t.wearer != entity);
         self.nyx.scarab_hurt.retain(|s| s.unit != entity);

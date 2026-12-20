@@ -445,6 +445,7 @@ impl World {
 
     /// Per-tick Mars update: advances Spear of Mars projectiles, ticks Arena of Blood timers &
     /// L25 regen aura, and updates Dauntless innate HP regen.
+    #[inline(never)]
     pub(crate) fn tick_mars(&mut self) {
         self.tick_mars_spears();
         self.tick_mars_arenas();
@@ -920,6 +921,7 @@ impl World {
     /// Aghanim's Scepter Arena of Blood: when an enemy hero dies inside an active formed Arena,
     /// restores 35% max HP and max Mana to Mars and allied heroes inside and grants them a
     /// stacking 20s +45% attack damage buff.
+    #[inline(never)]
     pub(crate) fn on_unit_death_mars(&mut self, fall: &crate::game::FallenBody) {
         if !self.is_primary_hero(fall.root) {
             return;
@@ -1052,6 +1054,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_mars(&mut self, entity: Entity, full: bool) {
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE

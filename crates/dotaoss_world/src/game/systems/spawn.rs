@@ -284,6 +284,7 @@ impl World {
         self.give_orders(entity);
         self.owner.insert(entity, slot);
         self.hero.insert(entity, hero);
+        self.active_heroes.invalidate();
         self.level.insert(entity, Level(1));
         let book = self.fresh_hero_book_for(slot, hero);
         self.abilities.insert(entity, book);

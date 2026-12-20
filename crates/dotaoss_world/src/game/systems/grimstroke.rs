@@ -677,6 +677,7 @@ impl World {
 
     /// Advances Stroke of Fate waves, Phantom's Embrace phantoms, Ink Swell buffs, and Soulbind
     /// tethers each tick.
+    #[inline(never)]
     pub(crate) fn tick_grimstroke(&mut self) {
         self.tick_strokes();
         self.tick_phantoms();
@@ -1099,6 +1100,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_grimstroke(&mut self, blow: &Landed) {
         self.heal_ink_swell_ally(blow);
         if (blow.attack || blow.spell)
@@ -1111,6 +1113,7 @@ impl World {
     }
 
     /// Cleans up Grimstroke runtime state across Death, Reincarnation, Reset, and Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_grimstroke(&mut self, entity: Entity, full: bool) {
         if full {
             self.grimstroke.strokes.retain(|w| w.owner != entity);

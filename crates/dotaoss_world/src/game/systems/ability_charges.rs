@@ -291,6 +291,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn clear_ability_charges(&mut self, unit: Entity) {
         self.clear_matching_ability_charges(unit, |_| true);
     }

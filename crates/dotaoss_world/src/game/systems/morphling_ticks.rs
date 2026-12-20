@@ -10,6 +10,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{MAX_WAVEFORM_HITS, World};
 
 impl World {
+    #[inline(never)]
     pub(crate) fn tick_morphling(&mut self) {
         self.tick_waveforms();
         self.tick_adaptive_strikes();

@@ -1518,6 +1518,7 @@ impl World {
 
     /// Per-tick pass: expires stacks and marks, follows the druid's levels and Spirit Link,
     /// and runs True Form.
+    #[inline(never)]
     pub(crate) fn tick_lone_druid(&mut self) {
         let now = self.tick;
         self.prune_lone_druid_state(now);

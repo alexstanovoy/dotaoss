@@ -662,6 +662,7 @@ impl World {
     }
 
     /// Per-tick update for Doppelganger banishes and Phantom Rush triggers/tracking.
+    #[inline(never)]
     pub(crate) fn tick_phantom_lancer(&mut self) {
         let has_rush_seat = self.seats.iter().any(|s| {
             s.unit
@@ -911,6 +912,7 @@ impl World {
         });
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_phantom_lancer(&mut self, entity: Entity) {
         self.phantom_lancer
             .rush_disabled

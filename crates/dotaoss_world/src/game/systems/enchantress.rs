@@ -819,6 +819,7 @@ impl World {
     }
 
     /// Advances Enchantress's active state each tick.
+    #[inline(never)]
     pub(crate) fn tick_enchantress(&mut self) {
         if self.enchantress.is_idle() {
             return;
@@ -914,6 +915,7 @@ impl World {
         self.enchantress.little_friends = orders;
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_enchantress(&mut self, entity: Entity, full: bool) {
         self.enchantress.attendants.retain(|a| a.owner != entity);
         let mut orders = std::mem::take(&mut self.enchantress.little_friends);

@@ -199,6 +199,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(in crate::game) fn teardown_ground_waves(&mut self, owner: Entity) {
         let waves = self.snapshot_component(|world| &world.ground_wave);
         for &entity in &waves {

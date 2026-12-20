@@ -903,6 +903,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_jakiro(&mut self, entity: Entity, full: bool) {
         self.jakiro
             .double_troubles

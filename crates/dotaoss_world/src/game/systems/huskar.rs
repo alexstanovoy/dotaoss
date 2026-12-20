@@ -405,6 +405,7 @@ impl World {
 
     /// Per-tick Huskar update: ticks Burning Spear stacks, Shard delayed cleanses, and Life Break
     /// leaps.
+    #[inline(never)]
     pub(crate) fn tick_huskar(&mut self) {
         self.tick_burning_spears();
         self.tick_berserkers_shard();
@@ -665,6 +666,7 @@ impl World {
     }
 
     /// Cleans up Huskar runtime state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_huskar(&mut self, entity: Entity, full: bool) {
         self.huskar.shard_cleanses.retain(|p| p.unit != entity);
         let mut ended_casters = Vec::new();

@@ -410,6 +410,7 @@ impl World {
     }
 
     /// Per-tick Medusa update: advances Mystic Snakes, Gorgon's Grasp rings, and Stone Gaze.
+    #[inline(never)]
     pub(crate) fn tick_medusa(&mut self) {
         self.tick_mystic_snakes();
         self.tick_gorgon_grasps();
@@ -749,6 +750,7 @@ impl World {
         self.ensure_stats(target);
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_medusa(&mut self, entity: Entity, full: bool) {
         self.medusa.stone_gazes.retain(|g| g.owner != entity);
         for g in &mut self.medusa.stone_gazes {

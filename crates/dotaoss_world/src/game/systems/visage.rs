@@ -613,6 +613,7 @@ impl World {
     }
 
     /// Damage hook for Visage: Soul Assumption charge accumulation & Gravekeeper's Cloak shedding.
+    #[inline(never)]
     pub(crate) fn on_damage_visage(&mut self, felt: &[Landed]) {
         if felt.is_empty() {
             return;
@@ -808,6 +809,7 @@ impl World {
     }
 
     /// Cleans all Visage state belonging to `entity` on `ResetHero`, death, or reincarnation.
+    #[inline(never)]
     pub(crate) fn teardown_visage(&mut self, entity: Entity, full: bool) {
         self.visage
             .pending_stone_forms
@@ -833,6 +835,7 @@ impl World {
 
     /// Per-tick pass for Visage: expires Soul Assumption damage & Cloak recoveries, syncs Cloak
     /// layers/aura for hero seats carrying Gravekeeper's Cloak, and resolves delayed Stone Forms.
+    #[inline(never)]
     pub(crate) fn tick_visage(&mut self) {
         if !self.visage.soul_damage.is_empty() {
             self.visage.soul_damage.retain_mut(|e| {

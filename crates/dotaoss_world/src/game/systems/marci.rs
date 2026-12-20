@@ -485,6 +485,7 @@ impl World {
         cd_until
     }
 
+    #[inline(never)]
     pub(crate) fn tick_marci(&mut self) {
         self.tick_marci_unleashes();
         for index in (0..self.marci.barriers.len()).rev() {
@@ -705,6 +706,7 @@ impl World {
     }
 
     /// L25R Talent: extends active Unleash duration by `extend_duration` (6s) on hero kill.
+    #[inline(never)]
     pub(crate) fn on_kill_marci(&mut self, killer: Entity, victim: Entity) {
         if !self.is_non_illusion_hero(victim) {
             return;
@@ -743,6 +745,7 @@ impl World {
     }
 
     /// Cleans up Marci runtime state across Death, Reincarnation, Reset, and Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_marci(&mut self, entity: Entity, full: bool) {
         self.interrupt_marci_motion(entity);
         if !self.push.is_empty() {

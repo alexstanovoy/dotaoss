@@ -670,6 +670,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_largo(&mut self, felt: &[crate::game::Landed]) {
         for hit in felt {
             let Some(source) = hit.source else { continue };
@@ -1056,6 +1057,7 @@ impl World {
     // Per-tick (split cleanly <= 70 LOC each) & Teardown
     // -------------------------------------------------------------------------
 
+    #[inline(never)]
     pub(crate) fn tick_largo(&mut self) {
         if self.largo.is_idle() {
             return;
@@ -1170,6 +1172,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_largo(&mut self, entity: Entity, full: bool) {
         self.end_amphibian_rhapsody(entity);
         self.largo

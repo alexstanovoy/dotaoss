@@ -576,6 +576,7 @@ impl World {
     }
 
     /// Per-tick update for Terrorblade: auras, Reflection cleanup, and Terror Wave rings.
+    #[inline(never)]
     pub(crate) fn tick_terrorblade(&mut self) {
         self.tick_metamorphosis_transitions();
         self.tick_tb_auras();
@@ -772,6 +773,7 @@ impl World {
     }
 
     /// Cleans up Terrorblade runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_terrorblade(&mut self, entity: Entity, full: bool) {
         self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
             matches!(

@@ -377,6 +377,7 @@ impl World {
     }
 
     /// Shackles 100% self-heal on actual Shackles damage dealt.
+    #[inline(never)]
     pub(crate) fn on_damage_shadow_shaman(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0 || blow.inflictor != Some(Inflictor::Ability(Ab::SHACKLES)) {
@@ -676,6 +677,7 @@ impl World {
 
     /// Per-tick Shadow Shaman update: advances in-flight Urnaconda projectiles and cleans stale
     /// Shackles links.
+    #[inline(never)]
     pub(crate) fn tick_shadow_shaman(&mut self) {
         if !self.shadow_shaman.urnacondas.is_empty() {
             let flights = std::mem::take(&mut self.shadow_shaman.urnacondas);
@@ -726,6 +728,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_shadow_shaman(&mut self, entity: Entity, full: bool) {
         self.shackles_ends(entity, Target::None);
         self.shadow_shaman

@@ -696,6 +696,7 @@ impl World {
     }
 
     /// Per-tick Enigma update: Event Horizon aura and dead Eidolon pruning.
+    #[inline(never)]
     pub(crate) fn tick_enigma(&mut self) {
         self.tick_enigma_event_horizon();
         if !self.enigma.eidolons.is_empty() {
@@ -764,6 +765,7 @@ impl World {
     }
 
     /// Cleans all Enigma runtime state owned by or targeting `entity`.
+    #[inline(never)]
     pub(crate) fn teardown_enigma(&mut self, entity: Entity, full: bool) {
         self.black_hole_ends(entity, Target::None);
         self.enigma.eidolons.retain(|e| e.entity != entity);

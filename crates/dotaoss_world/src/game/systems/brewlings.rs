@@ -371,6 +371,7 @@ impl World {
         enabled && self.expire_substitution(hero)
     }
 
+    #[inline(never)]
     pub(crate) fn tick_brewmaster(&mut self) {
         self.roll_cinder_barrels();
         self.tick_pending_splits();

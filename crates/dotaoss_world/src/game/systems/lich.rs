@@ -735,6 +735,7 @@ impl World {
     }
 
     /// The L20 talent's Chain Frost on Lich's death.
+    #[inline(never)]
     pub(crate) fn on_death_lich(&mut self, fallen: Entity, killer: Option<Entity>) {
         self.cast_chain_frost_on_death(fallen, killer);
     }

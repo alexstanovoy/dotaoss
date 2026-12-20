@@ -520,6 +520,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_chen_recall(&mut self, felt: &[crate::game::Landed]) {
         if self.chen.recalls.is_empty() {
             return;
@@ -1088,6 +1089,7 @@ impl World {
             .retain(|channel| channel.caster != caster);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_chen(&mut self) {
         self.tick_penitence();
         self.tick_divine_favor_auras();

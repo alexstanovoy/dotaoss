@@ -564,6 +564,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_rattletrap(&mut self) {
         self.tick_battery_assault();
         self.tick_power_cogs();
@@ -1054,6 +1055,7 @@ impl World {
     }
 
     /// Cleans up Clockwerk runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_rattletrap(&mut self, entity: Entity, full: bool) {
         self.rattletrap.battery.retain(|b| b.unit != entity);
         self.rattletrap.jetpacks.retain(|&u| u != entity);

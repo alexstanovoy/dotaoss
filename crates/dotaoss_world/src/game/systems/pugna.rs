@@ -693,6 +693,7 @@ impl World {
     }
 
     /// Heals Pugna for actual Life Drain damage dealt (`health_to_mana_rate = 0` in 7.42a).
+    #[inline(never)]
     pub(crate) fn on_damage_pugna(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0
@@ -709,6 +710,7 @@ impl World {
     }
 
     /// Advances pending Nether Blasts, Nether Ward aura, and Scepter Oblivion Savant charges.
+    #[inline(never)]
     pub(crate) fn tick_pugna(&mut self) {
         self.tick_nether_blasts();
         self.tick_nether_wards();
@@ -775,6 +777,7 @@ impl World {
     }
 
     /// Cleans up Pugna runtime state on Death, Reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_pugna(&mut self, entity: Entity, full: bool) {
         self.retain_drain_links(|_, link| link.caster != entity && link.target != entity);
         self.pugna.wards.retain(|w| w.ward != entity);

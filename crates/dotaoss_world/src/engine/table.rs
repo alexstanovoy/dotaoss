@@ -75,6 +75,16 @@ impl<T> Table<T> {
             .flat_map(SlotBits::ones)
     }
 
+    #[inline]
+    pub(crate) fn has_stat_changes(&self) -> bool {
+        self.stat_changes.as_ref().is_some_and(|bits| !bits.is_empty())
+    }
+
+    #[inline]
+    pub(crate) fn has_changes(&self) -> bool {
+        self.changes.as_ref().is_some_and(|bits| !bits.is_empty())
+    }
+
     pub(crate) fn stat_changed(&self, slot: Index) -> bool {
         self.stat_changes
             .as_ref()

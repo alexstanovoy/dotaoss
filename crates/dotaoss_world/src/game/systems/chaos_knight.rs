@@ -693,6 +693,7 @@ impl World {
 
     /// Per-tick update for Chaos Knight's Phantasm split timers, Scepter Phantasm bonus
     /// illusion passive, passive Armageddon speed build-up, and active Armageddon charges.
+    #[inline(never)]
     pub(crate) fn tick_chaos_knight(&mut self) {
         self.tick_phantasm_splits();
         self.tick_scepter_phantasm_passive();

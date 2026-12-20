@@ -652,6 +652,7 @@ impl World {
 
     /// Innate — Supernatural: awards permanent spell amp stacks when an enemy hero falls
     /// within `stack_collection_range` (or is killed by the bearer).
+    #[inline(never)]
     pub(crate) fn on_hero_death_muerta(
         &mut self,
         fall: &crate::game::FallenBody,
@@ -740,6 +741,7 @@ impl World {
     }
 
     /// Advances Dead Shot ricochets, The Calling zones, and Pierce the Veil lifesteal conversion.
+    #[inline(never)]
     pub(crate) fn tick_muerta(&mut self) {
         self.tick_dead_shot_ricochets();
         self.tick_calling_zones();
@@ -1097,6 +1099,7 @@ impl World {
         }
     }
     /// Cleans up Muerta runtime state on death, reincarnation, or ResetHero.
+    #[inline(never)]
     pub(crate) fn teardown_muerta(&mut self, entity: Entity, full: bool, reset: bool) {
         self.muerta
             .veil_casters

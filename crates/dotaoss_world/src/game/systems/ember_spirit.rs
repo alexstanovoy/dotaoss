@@ -535,6 +535,7 @@ impl World {
 
     /// Aghanim's Shard: restores 1 Fire Remnant charge when an enemy hero dies near Ember Spirit
     /// (or is killed by Ember Spirit).
+    #[inline(never)]
     pub(crate) fn on_death_ember_spirit(&mut self, victim: Entity, killer: Option<Entity>) {
         if !self.is_non_illusion_hero(victim) {
             return;
@@ -574,6 +575,7 @@ impl World {
     }
 
     /// Cleans up Ember Spirit runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_ember_spirit(&mut self, entity: Entity, full: bool) {
         self.ember_spirit.sleights.retain(|s| s.caster != entity);
         self.ember_spirit.dashes.retain(|d| d.caster != entity);
@@ -601,6 +603,7 @@ impl World {
 
     /// Per-tick update for Ember Spirit: charges, Fire Remnants, Activate dashes, Sleight of Fist,
     /// Flame Guard AoE burn, and Immolation innate aura.
+    #[inline(never)]
     pub(crate) fn tick_ember_spirit(&mut self) {
         self.tick_fire_remnants();
         self.tick_fire_remnant_dashes();

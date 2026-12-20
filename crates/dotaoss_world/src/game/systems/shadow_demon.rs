@@ -295,6 +295,7 @@ impl World {
         true
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_shadow_demon(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.raw_amount == dotaoss_core::Damage::ZERO || blow.reflected || blow.removal {
@@ -584,6 +585,7 @@ impl World {
         self.shadow_demon.purges.push(purge);
     }
 
+    #[inline(never)]
     pub(crate) fn tick_shadow_demon(&mut self) {
         self.tick_disruptions();
         self.tick_poison_tracks();
@@ -811,6 +813,7 @@ impl World {
         });
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_shadow_demon(&mut self, entity: Entity, full: bool) {
         let removed = |caster, target| target == entity || (full && caster == entity);
         let mut disruptions = std::mem::take(&mut self.shadow_demon.disruptions);

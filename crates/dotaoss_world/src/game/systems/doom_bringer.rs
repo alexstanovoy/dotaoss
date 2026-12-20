@@ -689,6 +689,7 @@ impl World {
     }
 
     /// Per-tick update for Devour charges/payouts, Scorched Earth pulses, and Scepter Doom auras.
+    #[inline(never)]
     pub(crate) fn tick_doom_bringer(&mut self) {
         self.pay_devour_payouts();
         self.sync_devour_neutral_levels();
@@ -829,6 +830,7 @@ impl World {
     }
 
     /// Cleans up Doom state on death, reincarnation, or `ResetHero` (`full = true`).
+    #[inline(never)]
     pub(crate) fn teardown_doom_bringer(&mut self, entity: Entity, full: bool) {
         self.doom_bringer
             .doom_auras

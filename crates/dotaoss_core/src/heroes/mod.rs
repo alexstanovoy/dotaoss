@@ -177,6 +177,14 @@ pub struct HeroEntry {
     pub ability_data: &'static [&'static AbilityData],
 }
 
+impl HeroEntry {
+    /// Returns this hero kit's single-bit [`KitMask`](crate::KitMask).
+    #[inline]
+    pub const fn kit_mask(&self) -> crate::KitMask {
+        crate::KitMask::of(self)
+    }
+}
+
 include!(concat!(env!("OUT_DIR"), "/registered_heroes.rs"));
 
 pub use antimage::ANTIMAGE;

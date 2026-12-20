@@ -86,6 +86,7 @@ impl World {
     }
 
     /// Clears Night Stalker's artificial Dark Ascension night when the caster resets.
+    #[inline(never)]
     pub(crate) fn clear_dark_ascension_on_reset(&mut self, entity: Entity) {
         if self.has_ability_slot(entity, AbilityId::DARK_ASCENSION)
             || self.wears_effect(entity, EffectId::DARK_ASCENSION)
@@ -255,6 +256,7 @@ impl World {
     }
 
     /// Per-tick pass for Night Stalker: ticks active Crippling Fear auras (silence + Magical DPS).
+    #[inline(never)]
     pub(crate) fn tick_night_stalker(&mut self) {
         let mut active: Vec<(Entity, usize, u32)> = Vec::new();
         for e in self.entities.iter() {

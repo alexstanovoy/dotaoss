@@ -111,6 +111,16 @@ pub struct SpectreState {
     pub(crate) reality_flights: Vec<RealityFlight>,
 }
 
+impl SpectreState {
+    pub fn is_idle(&self) -> bool {
+        self.daggers.is_empty()
+            && self.tracked.is_empty()
+            && self.paths.is_empty()
+            && self.illusions.is_empty()
+            && self.reality_flights.is_empty()
+    }
+}
+
 /// Computes Spectre's active Dispersion reflection/reduction percentage (`0` when unlearned,
 /// broken, or on an illusion). Shared by `hitting.rs` (pre-mitigation reduction) and
 /// `on_damage_spectre` (AoE reflection).
@@ -937,6 +947,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_spectre(&mut self, felt: &[Landed]) {
         for blow in felt
             .iter()
@@ -989,6 +1000,7 @@ impl World {
     }
 
     /// Cleans up Spectre runtime state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_spectre(&mut self, entity: Entity, full: bool) {
         self.spectre.reality_flights.retain(|f| f.caster != entity);
         if full {

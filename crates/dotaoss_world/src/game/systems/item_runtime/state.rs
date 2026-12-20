@@ -135,6 +135,27 @@ pub struct ItemWaveCState {
     pub reflect_debuff_amp_pct: i16,
 }
 
+impl ItemWaveCState {
+    pub fn is_idle(&self) -> bool {
+        self.dust_zones.is_empty()
+            && self.gem_scans.is_empty()
+            && self.attack_proc_waits.is_empty()
+            && self.smoke_spreads.is_empty()
+            && self.echo_cooldowns.is_empty()
+            && self.spell_proc_cooldowns.is_empty()
+            && self.hidden_entities.is_empty()
+            && self.pathing_caps.is_empty()
+            && self.grapple_pulls.is_empty()
+            && self.cast_last_seen.is_empty()
+            && self.temp_mana_fractions.is_empty()
+            && self.cast_instances.is_empty()
+            && self.executing.is_empty()
+            && !self.reflecting
+            && !self.echo_cast
+            && self.reflect_debuff_amp_pct == 0
+    }
+}
+
 impl StateHash for ItemWaveCState {
     fn state_hash(&self, fnv: &mut Fnv) {
         // The running casts and their mirrors live on the call stack only: none is left at a

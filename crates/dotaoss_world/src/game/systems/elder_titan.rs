@@ -150,6 +150,7 @@ impl World {
             .any(|spirit| spirit.caster == caster && !spirit.returning)
     }
 
+    #[inline(never)]
     pub(crate) fn cleanup_elder_titan_entity(&mut self, entity: Entity, full: bool) {
         self.on_unit_death_elder_titan(entity);
         if full {
@@ -159,6 +160,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_unit_death_elder_titan(&mut self, entity: Entity) {
         if let Some(index) = self
             .elder_titan
@@ -307,6 +309,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_elder_titan(&mut self, felt: &[Landed]) {
         for hit in felt {
             let Some(source) = hit.source.filter(|source| {
@@ -646,6 +649,7 @@ impl World {
         true
     }
 
+    #[inline(never)]
     pub(crate) fn tick_elder_titan(&mut self) {
         self.tick_elder_titan_spirits();
         self.tick_elder_titan_natural_order();

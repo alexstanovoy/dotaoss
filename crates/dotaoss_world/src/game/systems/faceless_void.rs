@@ -579,6 +579,7 @@ impl World {
     }
 
     /// Records non-removal damage taken by any hero carrying Time Walk for backtracking.
+    #[inline(never)]
     pub(crate) fn on_damage_faceless_void(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.removal || blow.amount <= 0 || blow.fatal {
@@ -637,6 +638,7 @@ impl World {
 
     /// Per-tick update for Time Walk dashes, Reverse anchors, Time Dilation trackers,
     /// delayed Time Lock follow-up attacks, and Chronosphere domes.
+    #[inline(never)]
     pub(crate) fn tick_faceless_void(&mut self) {
         if self.faceless_void.is_idle() {
             return;
@@ -757,6 +759,7 @@ impl World {
     }
 
     /// Cleans up Faceless Void state on death, reincarnation, ResetHero, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_faceless_void(&mut self, entity: Entity) {
         self.faceless_void
             .damage_history

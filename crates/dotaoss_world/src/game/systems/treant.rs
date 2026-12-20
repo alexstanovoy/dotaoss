@@ -803,6 +803,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_treant(&mut self, felt: &[Landed]) {
         for blow in felt {
             let unit = blow.target;
@@ -1069,6 +1070,7 @@ impl World {
 
     /// Per-tick update for Nature's Grasp vines, Eyes in the Forest, Leech Seed pulses,
     /// Living Armor housekeeping, and Nature's Guise innate tree-walking/invisibility.
+    #[inline(never)]
     pub(crate) fn tick_treant(&mut self) {
         self.tick_vine_casts();
         self.tick_eyes();
@@ -1085,6 +1087,7 @@ impl World {
     }
 
     /// Cleans up Treant Protector runtime state on death, reincarnation, reset, or despawn.
+    #[inline(never)]
     pub(crate) fn teardown_treant(&mut self, entity: Entity, full: bool) {
         let mut blocks = std::mem::take(&mut self.treant.living_armor_blocks);
         blocks.retain(|&block| {

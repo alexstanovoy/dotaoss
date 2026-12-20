@@ -578,6 +578,7 @@ impl World {
     }
 
     /// Cleans Outworld Destroyer runtime state on Death, Reincarnation, Reset, or Despawn.
+    #[inline(never)]
     pub(crate) fn teardown_obsidian_destroyer(&mut self, entity: Entity, full: bool) {
         self.obsidian_destroyer
             .prisons

@@ -678,6 +678,7 @@ impl World {
         self.wisp.tether_attacking = false;
     }
 
+    #[inline(never)]
     pub(crate) fn tick_wisp(&mut self) {
         self.ensure_scepter_spirits();
         if !self.wisp.tethers.is_empty() || !self.wisp.spirits.is_empty() {
@@ -825,6 +826,7 @@ impl World {
         );
     }
 
+    #[inline(never)]
     pub(crate) fn on_damage_wisp(&mut self, blows: &[Landed]) {
         for blow in blows {
             if blow.amount <= 0
@@ -1160,6 +1162,7 @@ impl World {
             })
     }
 
+    #[inline(never)]
     pub(crate) fn teardown_wisp(&mut self, entity: Entity, full: bool) {
         self.break_wisp_tether(entity);
         let linked_casters: Vec<Entity> = self

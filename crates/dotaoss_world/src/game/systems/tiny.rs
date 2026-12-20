@@ -931,6 +931,7 @@ impl World {
     }
 
     /// Per-tick Tiny state update.
+    #[inline(never)]
     pub(crate) fn tick_tiny(&mut self) {
         if self.tiny.avalanches.is_empty()
             && self.tiny.tosses.is_empty()
@@ -946,6 +947,7 @@ impl World {
     }
 
     /// Cleans Tiny per-unit state on death, reincarnation, or hero reset.
+    #[inline(never)]
     pub(crate) fn teardown_tiny(&mut self, entity: Entity, full: bool) {
         self.tiny.channels.retain(|c| c.caster != entity);
         self.tiny.tosses.retain(|t| t.grabbed != entity);

@@ -471,6 +471,7 @@ impl World {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn tick_puck(&mut self) {
         let mut coils = std::mem::take(&mut self.puck.coils);
         coils.retain_mut(|coil| self.advance_dream_coil(coil));
@@ -545,6 +546,7 @@ impl World {
     }
 
     /// Lifecycle teardown for Puck state on death, reset, and despawn.
+    #[inline(never)]
     pub(crate) fn teardown_puck(&mut self, entity: Entity, full: bool) {
         self.phase_shift_ends(entity, Target::None);
         let mut removed = Vec::new();

@@ -667,6 +667,7 @@ impl World {
     }
 
     fn stat_context<'a>(&'a mut self, only: Option<&'a [Entity]>) -> StatsCx<'a> {
+        self.sync_active_heroes();
         let night = self.time_of_day().night;
         let natural = dotaoss_core::time_of_day(
             self.clock().saturating_add(self.clock_shift.day.count()),
@@ -678,6 +679,7 @@ impl World {
             lairs: &self.lairs,
             seats: &self.seats,
             hero_body_role: &self.hero_body_role,
+            active_heroes: self.active_heroes,
             entities: &self.entities,
             def: &self.def,
             level: &self.level,
