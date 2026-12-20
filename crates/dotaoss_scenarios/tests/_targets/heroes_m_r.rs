@@ -4,7 +4,7 @@
 
 #[path = "../heroes/magnataur.rs"]
 mod magnataur;
-#[path = "../heroes/marci.rs"]
+#[path = "../heroes/marci/mod.rs"]
 mod marci;
 #[path = "../heroes/mars.rs"]
 mod mars;
@@ -14,7 +14,7 @@ mod medusa;
 mod meepo;
 #[path = "../heroes/mirana.rs"]
 mod mirana;
-#[path = "../heroes/monkey_king.rs"]
+#[path = "../heroes/monkey_king/mod.rs"]
 mod monkey_king;
 #[path = "../heroes/morphling/mod.rs"]
 mod morphling;
@@ -38,15 +38,15 @@ mod omniknight;
 mod oracle;
 #[path = "../heroes/pangolier.rs"]
 mod pangolier;
-#[path = "../heroes/phantom_assassin.rs"]
+#[path = "../heroes/phantom_assassin/mod.rs"]
 mod phantom_assassin;
 #[path = "../heroes/phantom_lancer.rs"]
 mod phantom_lancer;
 #[path = "../heroes/phoenix.rs"]
 mod phoenix;
-#[path = "../heroes/primal_beast.rs"]
+#[path = "../heroes/primal_beast/mod.rs"]
 mod primal_beast;
-#[path = "../heroes/puck.rs"]
+#[path = "../heroes/puck/mod.rs"]
 mod puck;
 #[path = "../heroes/pudge/mod.rs"]
 mod pudge;

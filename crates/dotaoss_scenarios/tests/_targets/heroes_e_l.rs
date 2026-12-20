@@ -6,7 +6,7 @@
 mod earth_spirit;
 #[path = "../heroes/earthshaker.rs"]
 mod earthshaker;
-#[path = "../heroes/elder_titan.rs"]
+#[path = "../heroes/elder_titan/mod.rs"]
 mod elder_titan;
 #[path = "../heroes/ember_spirit/mod.rs"]
 mod ember_spirit;
@@ -56,5 +56,5 @@ mod lion;
 mod lone_druid;
 #[path = "../heroes/luna.rs"]
 mod luna;
-#[path = "../heroes/lycan.rs"]
+#[path = "../heroes/lycan/mod.rs"]
 mod lycan;

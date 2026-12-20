@@ -24,7 +24,7 @@ mod slark;
 mod snapfire;
 #[path = "../heroes/sniper.rs"]
 mod sniper;
-#[path = "../heroes/spectre.rs"]
+#[path = "../heroes/spectre/mod.rs"]
 mod spectre;
 #[path = "../heroes/spirit_breaker.rs"]
 mod spirit_breaker;
@@ -38,7 +38,7 @@ mod techies;
 mod templar_assassin;
 #[path = "../heroes/terrorblade.rs"]
 mod terrorblade;
-#[path = "../heroes/tidehunter.rs"]
+#[path = "../heroes/tidehunter/mod.rs"]
 mod tidehunter;
 #[path = "../heroes/tinker/mod.rs"]
 mod tinker;
@@ -62,7 +62,7 @@ mod venomancer;
 mod viper;
 #[path = "../heroes/visage/mod.rs"]
 mod visage;
-#[path = "../heroes/void_spirit.rs"]
+#[path = "../heroes/void_spirit/mod.rs"]
 mod void_spirit;
 #[path = "../heroes/warlock/mod.rs"]
 mod warlock;

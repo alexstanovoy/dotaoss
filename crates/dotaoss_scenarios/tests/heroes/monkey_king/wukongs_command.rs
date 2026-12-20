@@ -1,0 +1,391 @@
+//! Monkey King Wukong's Command (R), Scepter soldiers, L25L 3rd ring, Aegis,
+//! and Transfiguration scenarios (build 7029).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn monkey_king_wukongs_command_ranks_armor_soldier_delay_duration_leave_ring_and_aegis() {
+    // Build 7029 Wukong's Command:
+    //   mana = 100, cast point = 1.0s, CD = 100 / 90 / 80s, duration = 14.0s.
+    //   bonus_armor = +15 / +20 / +25 while inside outer radius (750u).
+    //   L18 MK base armor: 1 + (23 + 17*3.7)/6 = 1 + 85.9/6 = 15.31667 (919/60).
+    //   Soldiers travel to ring first (0 dmg at 500ms after cast), then attack enemy heroes.
+    //   Leaving the 750u ring or dying with Aegis ends Wukong's Command immediately.
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(240)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    for (bonus_armor, expected_cd) in [(15, 100.0), (20, 90.0), (25, 80.0)] {
+        s.hero(mk)
+            .learn(Ab::WUKONGS_COMMAND, 1)
+            .at(ARENA_WEST)
+            .stop()
+            .refresh_hero(true, true);
+        let m = s.checkpoint();
+        s.hero(mk)
+            .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+            .until_cast();
+        s.observe(mk)
+            .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+            .assert_true();
+        s.observe(mk).armor.assert_in(Interval::data(
+            "L18 MK armor (15.317) + Wukong bonus armor",
+            dotaoss_proto::Fixed::from_ratio(918 + 60 * bonus_armor, 60)
+                ..=dotaoss_proto::Fixed::from_ratio(920 + 60 * bonus_armor, 60),
+        ));
+        // Soldiers travel to the ring before attacking (0 damage within 500ms).
+        s.advance(500.ms());
+        s.observe_damage_since(m, lion).assert_eq(0);
+        // Soldiers attack Lion after arriving (~1.5s more).
+        s.advance(1.5.s());
+        s.observe_damage_since(m, lion).assert_in(Interval::data(
+            "Wukong soldiers deal physical hits after reaching ring",
+            80..=900,
+        ));
+        // Leaving the 750u ring ends the arena and armor buff immediately.
+        s.hero(mk).at(arena_east(1050)).stop();
+        s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
+        s.observe(mk)
+            .ability(Ab::WUKONGS_COMMAND)
+            .cooldown
+            .assert_in(Interval::data(
+                "Wukong's Command rank CD after leaving ring",
+                ((expected_cd - 3.0).s())..=(expected_cd.s()),
+            ));
+    }
+
+    // Full 14.0s duration timeline (active at 13.0s, expired at 14.5s).
+    s.hero(mk).at(ARENA_WEST).stop().refresh_hero(true, true);
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(13.0.s());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+    s.advance(1.5.s());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_false();
+
+    // Aegis death inside ring immediately ends Wukong's Command.
+    s.hero(mk)
+        .item(ItemId::AEGIS)
+        .refresh_hero(true, true)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.hero(mk).set_vitals(Some(10), None);
+    s.hero(lion)
+        .item(ItemId::DAGON)
+        .use_item_on(ItemId::DAGON, mk)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Wukong's Command soldiers land 3 hits per 1.1s on a hero 240u from the ring centre in dotaoss (291 dmg by 1.0s, 1164 by 4.5s), while live Dota 7029 lands 2 (0 by 1.0s, 200 by 2.0s, 597 by 4.5s)"]
+fn monkey_king_wukongs_command_soldier_hit_cadence_matches_live() {
+    // R1 Wukong's Command from L18 MK (116 avg damage -> ~99 per soldier hit on 3.0-armor Lion),
+    // Lion standing 240u east of the ring centre. Live Dota 7029 damage since cast:
+    //   0 by 1.0s, 200 by 1.5-2.0s, 400 by 3.0-3.5s, 597 by 4.0-4.5s, 794 by 5.0-5.5s.
+    // dotaoss reaches 291 by 1.0s and adds 291 every 1.0-1.5s (1164 by 4.5s).
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(240)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    let m = s.checkpoint();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    // Control: soldiers are still travelling to the ring 0.5s after the cast in both engines.
+    s.advance(500.ms());
+    s.observe_damage_since(m, lion).assert_eq(0);
+    s.advance(1.5.s());
+    s.observe_damage_since(m, lion).assert_in(Interval::data(
+        "Live Dota 7029: two soldier hits by 2.0s after the cast",
+        150..=250,
+    ));
+    s.advance(2.5.s());
+    s.observe_damage_since(m, lion).assert_in(Interval::data(
+        "Live Dota 7029: six soldier hits by 4.5s after the cast",
+        500..=700,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: project.rs swaps WUKONGS_COMMAND->TRANSFIGURATION on wire, reporting 0ns CD while arena active"]
+fn monkey_king_wukongs_command_cooldown_observable_while_arena_active() {
+    // Live Dota 7029: Wukong's Command cooldown (80s at R3) is immediately active and observable
+    // while the arena is up (Transfiguration does not zero out R's cooldown).
+    let (mut s, [mk, _]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(900).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.observe(mk)
+        .ability(Ab::WUKONGS_COMMAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Wukong's Command 80s CD while active",
+            79.0.s()..=80.0.s(),
+        ));
+    // Positive control: after leaving ring, cooldown is also ~79s.
+    s.hero(mk).at(arena_east(1050)).stop();
+    s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
+    s.observe(mk)
+        .ability(Ab::WUKONGS_COMMAND)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Wukong's Command 80s CD after ending",
+            78.0.s()..=80.0.s(),
+        ));
+}
+
+#[test]
+fn monkey_king_wukongs_command_soldiers_preserve_jingu_and_l25l_third_ring() {
+    // - Arena soldiers do NOT spend MK's 4 Jingu Mastery charges and do NOT inherit MK's Jingu bonus.
+    // - L25L (+1 ring: third_radius = 1100, +350 cast range) reaches enemy at 900u and extends leave radius.
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(25)
+            .learn(Ab::JINGU_MASTERY, 4)
+            .learn(Ab::WUKONGS_COMMAND, 3)
+            .item("item_hyperstone")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(260)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Build 4 Jingu charges on Lion, then disarm MK and cast Wukong's Command.
+    s.hero(mk).attack(lion);
+    s.wait_effect(mk, Ef::JINGU_MASTERY_BUFF);
+    s.hero(mk).stop().disarm_self(5.s());
+
+    let m = s.checkpoint();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m, lion).assert_in(Interval::data(
+        "Soldiers hit Lion without spending Jingu",
+        80..=1500,
+    ));
+    s.observe(mk)
+        .has_effect(Ef::JINGU_MASTERY_BUFF)
+        .assert_true();
+
+    // Leave ring, wait for disarm to end, confirm all 4 Jingu charges are still intact!
+    s.hero(mk).at(arena_east(1050)).stop();
+    s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
+    s.hero(mk).at(ARENA_WEST).stop();
+    s.advance(3.s());
+    for rem in (0..4).rev() {
+        s.hero(mk).attack(lion).until_hit_on(lion);
+        s.hero(mk).stop();
+        s.observe(mk)
+            .has_effect(Ef::JINGU_MASTERY_BUFF)
+            .assert_eq(rem > 0);
+    }
+
+    // L25L third ring reaches Lion at 900u and keeps arena active while MK stands at 1050u.
+    s.hero(mk)
+        .talent(TalentSlot(6))
+        .at(ARENA_WEST)
+        .stop()
+        .refresh_hero(true, true);
+    s.hero(lion)
+        .at(arena_east(900))
+        .stop()
+        .refresh_hero(true, true);
+    let m25 = s.checkpoint();
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.hero(mk).at(arena_east(1050)).stop();
+    s.advance(2.5.s());
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_BUFF)
+        .assert_true();
+    s.observe_damage_since(m25, lion).assert_in(Interval::data(
+        "L25L 3rd ring soldiers damage Lion at 900u",
+        80..=1500,
+    ));
+}
+
+#[test]
+fn monkey_king_wukongs_command_scepter_periodic_soldier_rank0_guard_and_backpack() {
+    // Build 7029 Scepter:
+    //   - With Wukong's Command rank 0: NO periodic soldier spawns (0 dmg over 5.5s).
+    //   - With Wukong's Command learned: spawns a soldier every 4s (lasts 15s) that attacks nearby foe.
+    //   - Backpacking Scepter after a soldier spawns: existing soldier KEEPS attacking!
+    let (mut s, [mk, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(18)
+            .item("item_ultimate_scepter")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .level(1)
+            .items([ItemId::HEART, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // Rank 0 guard: 5.5s with Scepter and R=0 deals 0 damage.
+    let m0 = s.checkpoint();
+    s.advance(5.5.s());
+    s.observe_damage_since(m0, lion).assert_eq(0);
+
+    // Learn R3: soldier spawns within 4.5s and attacks Lion even while MK is held/passive.
+    s.hero(mk).learn(Ab::WUKONGS_COMMAND, 3);
+    let m1 = s.checkpoint();
+    s.advance(5.5.s());
+    s.observe_damage_since(m1, lion).assert_in(Interval::data(
+        "Scepter periodic soldier attacks Lion at 200u",
+        80..=800,
+    ));
+
+    // Backpack Scepter: already-spawned soldier KEEPS attacking for remaining duration!
+    s.hero(mk).backpack("item_ultimate_scepter", 0);
+    let m_bp = s.checkpoint();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_bp, lion).assert_in(Interval::data(
+        "Existing Scepter soldier continues attacking after Scepter is backpacked",
+        80..=900,
+    ));
+}
+
+#[test]
+fn monkey_king_transfiguration_disjoints_invuln_timeline_and_root_disables() {
+    // Build 7029 Transfiguration:
+    //   - 1.0s initial CD after casting Wukong's Command; 5.0s CD after cast.
+    //   - Disjoints incoming Magic Missile, grants 1.5s invulnerability.
+    //   - ROOT_DISABLES: rooted MK cannot cast Transfiguration.
+    let (mut s, [mk, vs, cm]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(10)
+            .learn(Ab::WUKONGS_COMMAND, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .east(850)
+            .learn(Ab::MAGIC_MISSILE, 1)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .offset(220, 220)
+            .learn(Ab::FROSTBITE, 2)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(1.2.s());
+
+    // Disjoint incoming Magic Missile + 1.5s invulnerability timeline (0.3s cast point).
+    let m = s.checkpoint();
+    s.hero(vs).cast_on(Ab::MAGIC_MISSILE, mk).until_cast();
+    s.hero(mk)
+        .cast_on(Ab::TRANSFIGURATION, arena_east(300))
+        .until_cast();
+    s.observe(mk).invulnerable.assert_true();
+    s.advance(1.1.s());
+    s.observe(mk).invulnerable.assert_true();
+    s.advance(0.6.s());
+    s.observe(mk).invulnerable.assert_false();
+    s.observe_damage_since(m, mk)
+        .by_ability(Ab::MAGIC_MISSILE)
+        .assert_eq(0);
+    s.observe(mk).stunned.assert_false();
+
+    // Root disables Transfiguration (5.0s CD after prior cast -> wait 4.0s more).
+    s.advance(4.0.s());
+    s.hero(cm).cast_on(Ab::FROSTBITE, mk).until_cast();
+    s.observe(mk).rooted.assert_true();
+    s.hero(mk)
+        .try_cast_on(Ab::TRANSFIGURATION, ARENA_WEST)
+        .allow_rejected();
+    s.advance(450.ms());
+    s.observe(mk).invulnerable.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: ids.txt maps WUKONGS_COMMAND_SOLDIER to fur_army_soldier instead of transfiguration_hidden"]
+fn monkey_king_transfiguration_modifier_is_not_fur_army_soldier() {
+    // Live Dota 7029: Transfiguration applies modifier_monkey_king_transfiguration_hidden (1.5s,
+    // invulnerable), NOT modifier_monkey_king_fur_army_soldier (which belongs to soldier units).
+    let (mut s, [mk, _]) = TestServer::arena([
+        Seat::rad(HeroId::MONKEY_KING)
+            .level(10)
+            .learn(Ab::WUKONGS_COMMAND, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(900).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(mk)
+        .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
+        .until_cast();
+    s.advance(1.2.s());
+    s.hero(mk)
+        .cast_on(Ab::TRANSFIGURATION, arena_east(300))
+        .until_cast();
+    // Positive control: Transfiguration succeeded and made MK invulnerable.
+    s.observe(mk).invulnerable.assert_true();
+    // Live Dota 7029 does NOT put modifier_monkey_king_fur_army_soldier on MK.
+    s.observe(mk)
+        .has_effect(Ef::WUKONGS_COMMAND_SOLDIER)
+        .assert_false();
+    s.observe(mk).pos.assert_within(
+        arena_east(300),
+        Interval::data("MK inside ring during Transfiguration", fx(0)..=fx(350)),
+    );
+}

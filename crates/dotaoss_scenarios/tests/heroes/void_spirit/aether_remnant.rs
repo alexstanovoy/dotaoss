@@ -1,0 +1,181 @@
+//! Void Spirit Aether Remnant (Q) rank sweep (mana/CD/damage), L15L bonus damage,
+//! BKB block, Silence block, and pull-not-stunned RED scenarios (build 7029).
+
+use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
+
+#[test]
+fn void_spirit_aether_remnant_rank_sweep_l15l_bkb_and_silence() {
+    // Build 7029 Aether Remnant:
+    //   mana = 75 / 80 / 85 / 90, CD = 17 / 15 / 13 / 11s,
+    //   damage = 90 / 140 / 190 / 240 (+65 L15L -> 305) Magical,
+    //   reduced Magic damage through BKB (~89), cast blocked while silenced.
+    //   Vector gaze aligns along the NW ray toward map origin `(0, 0)` from
+    //   `arena_offset(400, -200)` (Dota `(4432, -4416)`) through `arena_offset(200, 0)` so
+    //   the VScript exporter's vector fallback matches `dotaoss` within <1u.
+    //   (Pull movement, Basic dispel, and TP cancel are covered in `legacy_non_vscript.rs`
+    //    because playerless VScript `ExecuteOrderFromTable` does not attach
+    //    `modifier_void_spirit_aether_remnant_pull` in `vscript_oracle`.)
+    let (mut s, [vs, foe, silencer]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .level(15)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(200, 0)
+            .level(1)
+            .items(["item_black_king_bar", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .offset(-250, -200)
+            .level(1)
+            .item("item_orchid")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // 1. Rank sweep R1..R4: mana 75/80/85/90, CD 17/15/13/11s, Magical damage 90/140/190/240.
+    //    L1 Lion MR = 27.38% (25% base + 20*0.1% INT -> 0.7262x -> ~65 / 102 / 138 / 174).
+    let max_mana = 879; // L15 Void Spirit: 75 + (24 + 14*3.1)*12 = 75 + 67*12 = 879
+    let ranks: [(i32, u64, i32, i32); 4] = [
+        (75, 17, 62, 70),
+        (80, 15, 98, 108),
+        (85, 13, 134, 145),
+        (90, 11, 170, 181),
+    ];
+    for (i, (mana_cost, cd_s, dmg_lo, dmg_hi)) in ranks.into_iter().enumerate() {
+        let rank = i + 1;
+        s.hero(vs)
+            .learn(Ab::AETHER_REMNANT, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.hero(vs)
+            .cast_vector(
+                Ab::AETHER_REMNANT,
+                arena_offset(400, -200),
+                arena_offset(100, 100),
+            )
+            .until_cast();
+        s.observe(vs).mana.assert_in(Interval::data(
+            &format!("Aether Remnant R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 4),
+        ));
+        s.observe(vs)
+            .ability(Ab::AETHER_REMNANT)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Aether Remnant R{rank} {cd_s}s CD"),
+                (cd_s.s() - 0.8.s())..=cd_s.s(),
+            ));
+        s.wait_for_damage_on(vs, foe, 3.s());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::AETHER_REMNANT)
+            .assert_in(Interval::data(
+                &format!("Aether Remnant R{rank} Magical damage"),
+                dmg_lo..=dmg_hi,
+            ));
+        // Clear any pull before next rank.
+        s.hero(foe).dispel(false, false);
+        s.hero(foe).at(arena_offset(200, 0));
+    }
+
+    // 2. L15L +65 impact damage -> 305 Magical (~222 on L1 Lion).
+    s.hero(vs).talent(TalentSlot(2)).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_l15 = s.checkpoint();
+    s.hero(vs)
+        .cast_vector(
+            Ab::AETHER_REMNANT,
+            arena_offset(400, -200),
+            arena_offset(100, 100),
+        )
+        .until_cast();
+    s.wait_for_damage_on(vs, foe, 3.s());
+    s.observe_damage_since(m_l15, foe)
+        .by_ability(Ab::AETHER_REMNANT)
+        .assert_in(Interval::data(
+            "R4 + L15L Aether Remnant 305 Magical (~222)",
+            216..=230,
+        ));
+    s.hero(foe).dispel(false, false);
+    s.hero(foe).at(arena_offset(200, 0));
+
+    // 3. Through BKB (Debuff Immunity +60% MR): Aether Remnant still deals reduced Magical
+    //    impact damage (305 * (1 - 0.2738) * 0.4 = 88.6 -> 89 in both engines!).
+    s.hero(vs).refresh_hero(true, true);
+    s.hero(foe)
+        .refresh_hero(true, true)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(vs)
+        .cast_vector(
+            Ab::AETHER_REMNANT,
+            arena_offset(400, -200),
+            arena_offset(100, 100),
+        )
+        .until_cast();
+    s.advance(1.6.s());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::AETHER_REMNANT)
+        .assert_in(Interval::data(
+            "R4 + L15L Aether Remnant reduced Magic through BKB (~89)",
+            85..=93,
+        ));
+
+    // 4. Silence blocks casting Aether Remnant (cooldown stays 0).
+    s.hero(vs).refresh_hero(true, true);
+    s.hero(silencer).use_item_on("item_orchid", vs).until_cast();
+    s.observe(vs).silenced.assert_true();
+    s.hero(vs)
+        .try_cast_vector(
+            Ab::AETHER_REMNANT,
+            arena_offset(400, -200),
+            arena_offset(100, 100),
+        )
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(vs)
+        .ability(Ab::AETHER_REMNANT)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+/// Void Spirit Aether Remnant pull must NOT set `stunned`.
+///
+/// - Dota `7.42a`: Aether Remnant deals impact damage (~167 dmg) and pulls the victim with
+///   `stunned=false`.
+/// - `DotaOSS`: `trigger_aether_remnant` applies `ModFlags::STUNNED` (`stunned=true`) for the pull.
+/// - Root cause: `crates/dotaoss_core/src/heroes/void_spirit/definition.rs:28`.
+#[test]
+#[ignore = "pv3 RED: dotaoss flags the Aether Remnant pull as STUNNED on the wire (W24 G-ARCH-4 pull motion); weak live check: the oracle's playerless ExecuteOrderFromTable never attaches modifier_void_spirit_aether_remnant_pull, so the live pass is vacuous"]
+fn dotaoss_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
+    let (mut s, [vs, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VOID_SPIRIT)
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(Ab::AETHER_REMNANT, 4)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .offset(360, 160)
+            .level(18)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let _ = s.hero(vs).cast_vector(
+        Ab::AETHER_REMNANT,
+        arena_offset(400, -200),
+        arena_offset(100, 100),
+    );
+    let _ = s.hero(axe).move_to(arena_offset(40, -160));
+    s.wait_for_damage_on(vs, axe, 4.s());
+    s.observe(axe).stunned.assert_false();
+}
