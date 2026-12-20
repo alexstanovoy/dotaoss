@@ -395,7 +395,7 @@ pub struct Modifier {
     pub(crate) damage_fraction: u16,
     /// Pre-resolved wire [`EffectId`] of `kind`, avoiding repeated 132-arm dispatch.
     pub(crate) cached_effect: dotaoss_proto::EffectId,
-    pub(crate) extra: Option<NonZeroU32>,
+    extra: Option<NonZeroU32>,
 }
 
 #[cfg(test)]

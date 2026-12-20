@@ -1,6 +1,6 @@
 //! Legacy non-VScript Nothl Projection coverage preserved intact.
 //!
-//! These 4 tests rely on `dotaoss`'s inverted Nothl Projection entity architecture (`rad_0` as
+//! These 5 tests rely on `dotaoss`'s inverted Nothl Projection entity architecture (`rad_0` as
 //! invulnerable soul + separate unnamed body unit looked up via `find_body`) and cannot replay on
 //! live Dota 7029 until the `dotaoss_bug_dazzle_nothl_projection_body_flags` entity-inversion bug
 //! is fixed and `dotaoss_testkit` exposes a handle for Dazzle's spawned soul clone.
@@ -161,6 +161,48 @@ fn dazzle_nothl_projection_end_preserves_body_stun() {
     s.hero(d).cast(Ab::NOTHL_PROJECTION_END).until_cast();
     s.wait_effect_end(d, Ef::NOTHL_PROJECTION_SOUL);
     assert!(s.view(d).is_stunned());
+}
+
+#[test]
+fn dazzle_nothl_projection_end_preserves_body_stat_delta_debuff() {
+    let (mut s, [d, slardar]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(6)
+            .learn(Ab::NOTHL_PROJECTION, 1),
+        Seat::dire(HeroId::SLARDAR)
+            .east(300)
+            .level(25)
+            .learn(Ab::CORROSIVE_HAZE, 3),
+    ])
+    .passive()
+    .build();
+    let armor_base = s.view(d).armor;
+    s.hero(d)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(-450))
+        .until_effect(d, Ef::NOTHL_PROJECTION_SOUL);
+    s.advance(1.1.s());
+    let body = find_body(&s, slardar);
+    let body_armor_before = s.unit_view(body).armor;
+    s.hero(slardar)
+        .cast_on(Ab::CORROSIVE_HAZE, body)
+        .until_effect(body, Ef::SLARDAR_AMPLIFY_DAMAGE);
+    assert_eq!(
+        s.unit_view(body).armor - body_armor_before,
+        Fixed::from_int(-20),
+        "Corrosive Haze level 3 reduces physical body armor by 20"
+    );
+
+    s.hero(d).cast(Ab::NOTHL_PROJECTION_END).until_cast();
+    s.wait_effect_end(d, Ef::NOTHL_PROJECTION_SOUL);
+    assert!(
+        s.view(d).has_effect(Ef::SLARDAR_AMPLIFY_DAMAGE),
+        "Corrosive Haze must transfer from body to Dazzle"
+    );
+    assert_eq!(
+        s.view(d).armor - armor_base,
+        Fixed::from_int(-20),
+        "transferred Corrosive Haze must keep its -20 armor StatDelta"
+    );
 }
 
 #[test]

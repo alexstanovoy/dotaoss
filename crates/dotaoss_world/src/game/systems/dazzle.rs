@@ -856,7 +856,7 @@ impl World {
             .iter()
             .position(|l| l.soul == caster)
             .map(|idx| self.dazzle.projections.remove(idx).body);
-        let carried_debuffs: Vec<Modifier> = body
+        let carried_debuffs: Vec<crate::game::ModifierWithExtra> = body
             .and_then(|b| self.modifiers.get(b))
             .map(|mods| {
                 mods.active()
@@ -867,9 +867,12 @@ impl World {
                         ) && h.is_hostile()
                     })
                     .copied()
-                    .collect()
+                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .map(|held| self.modifiers.input_from(held))
+            .collect();
         if return_to_body
             && let Some(b) = body
             && let Some(pos) = self.pos(b)
@@ -890,8 +893,7 @@ impl World {
         });
         if !carried_debuffs.is_empty() && self.alive(caster) {
             self.ensure_stats(caster);
-            for mut debuff in carried_debuffs {
-                debuff.extra = None;
+            for debuff in carried_debuffs {
                 self.apply_modifier(super::modifiers::ApplyCtx::fixed(caster), debuff);
             }
             self.ensure_stats(caster);
