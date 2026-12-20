@@ -541,7 +541,7 @@ fn a_movement_path_with_a_hole_is_an_error_and_publishes_nothing() {
     );
     assert_eq!(
         rig.state.borrow().bots[0].actions[0].queued_type(0),
-        Some(dotaoss_bot::bot_actions::BotActionType::MoveTo)
+        Some(dotaoss_bot_sdk::bot_actions::BotActionType::MoveTo)
     );
 }
 

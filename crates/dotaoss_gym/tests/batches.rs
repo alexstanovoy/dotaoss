@@ -4,7 +4,7 @@
 
 mod support;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{
     Episode, EpisodeConfig, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, Privileged,

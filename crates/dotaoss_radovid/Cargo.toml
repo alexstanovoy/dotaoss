@@ -36,7 +36,7 @@ name = "matchmaking"
 required-features = ["e2e"]
 
 [dev-dependencies]
-dotaoss_bot = { workspace = true, features = ["play"] }
+dotaoss_bot_sdk = { workspace = true, features = ["play"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader"] }
 radovid_proto = { workspace = true }

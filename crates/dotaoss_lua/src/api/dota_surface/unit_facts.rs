@@ -577,7 +577,7 @@ fn eval_disable(
     spec: DisableSpec,
 ) -> f64 {
     let val = |key: &str| {
-        dotaoss_bot::ability_value(id, level, key)
+        dotaoss_bot_sdk::ability_value(id, level, key)
             .filter(|duration| duration.0 > 0)
             .map_or(0.0, |duration| f64::from(duration.0) / 1000.0)
     };
@@ -716,9 +716,9 @@ fn since_damage(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let source = match from {
-        Damaged::AnyHero => dotaoss_bot::DamageSource::Hero(None),
-        Damaged::Creep => dotaoss_bot::DamageSource::Creep,
-        Damaged::Tower => dotaoss_bot::DamageSource::Tower,
+        Damaged::AnyHero => dotaoss_bot_sdk::DamageSource::Hero(None),
+        Damaged::Creep => dotaoss_bot_sdk::DamageSource::Creep,
+        Damaged::Tower => dotaoss_bot_sdk::DamageSource::Tower,
     };
     answer_since(context, vm, id, source)
 }
@@ -727,7 +727,7 @@ fn answer_since(
     context: &ApiContext,
     vm: &mut Vm,
     id: EntityId,
-    source: dotaoss_bot::DamageSource,
+    source: dotaoss_bot_sdk::DamageSource,
 ) -> Result<usize, LuaError> {
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
@@ -754,7 +754,12 @@ fn damaged_by_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
             .or_else(|| state.unit(attacker).and_then(|unit| unit.owner))
     });
     match slot {
-        Some(slot) => answer_since(context, vm, id, dotaoss_bot::DamageSource::Hero(Some(slot))),
+        Some(slot) => answer_since(
+            context,
+            vm,
+            id,
+            dotaoss_bot_sdk::DamageSource::Hero(Some(slot)),
+        ),
         None => vm.results(&[Value::Number(0.0)]),
     }
 }
@@ -773,7 +778,12 @@ fn damaged_by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
             .map(|row| row.slot)
     };
     match slot {
-        Some(slot) => answer_since(context, vm, id, dotaoss_bot::DamageSource::Hero(Some(slot))),
+        Some(slot) => answer_since(
+            context,
+            vm,
+            id,
+            dotaoss_bot_sdk::DamageSource::Hero(Some(slot)),
+        ),
         None => vm.results(&[Value::Number(0.0)]),
     }
 }

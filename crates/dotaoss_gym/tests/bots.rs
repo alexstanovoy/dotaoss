@@ -1,4 +1,4 @@
-use dotaoss_bot::{Bot, BotError, Commands, Turn, stock::StockBot};
+use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn, stock::StockBot};
 use dotaoss_gym::{GymError, MatchSpec, Player, Privileged, Seated, play_match};
 use dotaoss_proto::{HeroId, Pick, SlotId, Team};
 

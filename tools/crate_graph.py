@@ -12,8 +12,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "core", "world", "wire", "replay", "client", "bot", "lua", "testkit"}
+BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot_sdk", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "core", "world", "wire", "replay", "client", "bot_sdk", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
     "wire": {"proto"},
@@ -23,11 +23,11 @@ NORMAL = {
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
     "client": {"core", "proto", "wire", "replay"},
-    "bot": {"client", "core", "proto", "replay"},
-    "lua": {"bot", "client", "core", "proto"},
+    "bot_sdk": {"client", "core", "proto", "replay"},
+    "lua": {"bot_sdk", "client", "core", "proto"},
     # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
     # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
-    "gym": {"bot", "client", "core", "world", "proto", "replay"},
+    "gym": {"bot_sdk", "client", "core", "world", "proto", "replay"},
     "dem_convert": {"core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
     "testkit": {"world", "core", "proto", "client", "replay", "server", "wire"},
@@ -35,32 +35,32 @@ NORMAL = {
     "dev_features": set(),
 }
 OPTIONAL_NORMAL = {
-    "bot": {"replay"},
+    "bot_sdk": {"replay"},
     "client": {"replay", "wire"},
-    "gym": {"bot", "client", "core", "replay", "world"},
+    "gym": {"bot_sdk", "client", "core", "replay", "world"},
     "radovid": {"client", "core", "proto"},
     "server": {"replay", "wire"},
     "testkit": {"client", "replay", "server", "wire"},
 }
 DEV = {
-    "bot": {"client", "replay", "world"},
+    "bot_sdk": {"client", "replay", "world"},
     "dem_convert": {"client", "replay"},
     "gym": {"client", "lua"},
     "lua": {"client", "server", "testkit", "world"},
-    "radovid": {"bot", "replay"},
-    "scenarios": {"bot", "client", "replay"},
-    "server": {"bot", "client", "replay", "wire"},
-    "world": {"bot", "client"},
+    "radovid": {"bot_sdk", "replay"},
+    "scenarios": {"bot_sdk", "client", "replay"},
+    "server": {"bot_sdk", "client", "replay", "wire"},
+    "world": {"bot_sdk", "client"},
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
     "wire": {"core", "world", "client", "replay", "server"},
     "replay": {"world", "wire", "client", "server"},
-    "core": {"world", "wire", "server", "client", "bot", "gym", "lua", "replay", "testkit"},
-    "world": {"wire", "server", "client", "bot", "replay", "testkit"},
+    "core": {"world", "wire", "server", "client", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "world": {"wire", "server", "client", "bot_sdk", "replay", "testkit"},
     "client": {"world", "server"},
     "gym": {"wire", "server", "lua"},
-    "testkit": {"bot", "gym"},
+    "testkit": {"bot_sdk", "gym"},
 }
 
 
@@ -168,7 +168,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
                 banned.add("getrandom")
         if "replay" not in features:
             banned.update({PREFIX + "replay", "ruzstd"})
-    if root == "bot" and "play" not in features:
+    if root == "bot_sdk" and "play" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
     if root == "lua" and "native" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd", "tracing-subscriber"})
@@ -176,7 +176,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         # `gym` uses `dotaoss_replay::meta` only; never pull replay stream codecs or networking.
         banned.update({"socket2", "getrandom", "tokio", "ruzstd", "zstd"})
         if "world" not in features:
-            banned.update({PREFIX + "world", PREFIX + "client", PREFIX + "bot", PREFIX + "core", PREFIX + "replay"})
+            banned.update({PREFIX + "world", PREFIX + "client", PREFIX + "bot_sdk", PREFIX + "core", PREFIX + "replay"})
     if root == "radovid":
         if "radovid" not in features:
             banned.update({PREFIX + "core", PREFIX + "proto", PREFIX + "client", PREFIX + "wire", "socket2", "tokio", "web-sys"})

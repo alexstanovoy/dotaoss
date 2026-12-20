@@ -5,7 +5,7 @@
 //! The clocks a script reads: `DotaTime()` is the match clock less the horn, `GameTime()` and `RealTime()` count ticks.
 
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{Cheat, Order, SlotId, Team};

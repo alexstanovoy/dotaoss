@@ -4,7 +4,7 @@
 use std::net::TcpListener;
 use std::thread;
 
-use dotaoss_bot::play_seat as play;
+use dotaoss_bot_sdk::play_seat as play;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target};

@@ -1,6 +1,6 @@
 //! Catalogue metadata, bitmasks, toggle/phase observations, autocast, and named item slot lookup.
 
-use dotaoss_bot::AbilityEvalContext;
+use dotaoss_bot_sdk::AbilityEvalContext;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::{Behavior, TargetFlags, TargetTeam, UnitTargets};
 use dotaoss_proto::{Attribute, ItemId, ItemSlot, Order};
@@ -148,9 +148,9 @@ fn phase(state: &State, identity: Identity) -> Value {
     }
     let phase = state.visible_unit(identity.owner()).and_then(|known| {
         if let Some(id) = identity.ability_id() {
-            Some(dotaoss_bot::spell_in_cast_point(&known.unit, id))
+            Some(dotaoss_bot_sdk::spell_in_cast_point(&known.unit, id))
         } else if matches!(identity, Identity::Item { .. }) {
-            dotaoss_bot::item_in_cast_point(&known.unit)
+            dotaoss_bot_sdk::item_in_cast_point(&known.unit)
         } else {
             Some(false)
         }
@@ -805,7 +805,7 @@ fn wyrms_wrath_bonus_aoe(
     }) else {
         return 0;
     };
-    dotaoss_bot::ability_exact_value_with(id, level, "bonus_aoe", context)
+    dotaoss_bot_sdk::ability_exact_value_with(id, level, "bonus_aoe", context)
         .map_or(0, |dec| dec.0 / 1000)
 }
 
@@ -1046,7 +1046,7 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
             let mult = sp(b"arrow_range_multiplier", raw_level).max(1);
             attack_range * mult + sp(b"arrow_range_base", raw_level) + sp(b"arrow_width", raw_level)
         }
-        "earthshaker_enchant_totem" => dotaoss_bot::ability_exact_value_with(
+        "earthshaker_enchant_totem" => dotaoss_bot_sdk::ability_exact_value_with(
             dotaoss_proto::AbilityId::AFTERSHOCK,
             1,
             "aftershock_range",
@@ -1074,7 +1074,7 @@ fn workshop_aoe_radius(state: &State, identity: Identity, raw_level: u8) -> i32 
         "storm_spirit_static_remnant" => sp(b"static_remnant_radius", raw_level),
         "techies_land_mines" => sp(b"placement_radius", raw_level),
         "void_spirit_astral_step" => sp(b"max_travel_distance", raw_level),
-        _ => dotaoss_bot::ability_area_radius(id, raw_level, &context),
+        _ => dotaoss_bot_sdk::ability_area_radius(id, raw_level, &context),
     }
 }
 
@@ -1104,7 +1104,7 @@ fn workshop_cooldown_seconds(state: &State, identity: Identity, raw_level: u8) -
     }
     let context = super::owner_context(state, identity.owner());
     let mut base_ms =
-        dotaoss_bot::ability_exact_value_with(id, raw_level, "AbilityCooldown", &context)
+        dotaoss_bot_sdk::ability_exact_value_with(id, raw_level, "AbilityCooldown", &context)
             .filter(|dec| dec.0 > 0)
             .map(|dec| dec.0);
     if def.key == "invoker_invoke" {
@@ -1134,7 +1134,7 @@ fn workshop_cooldown_seconds(state: &State, identity: Identity, raw_level: u8) -
 fn workshop_duration_seconds(state: &State, identity: Identity, level: u8) -> f64 {
     let context = super::owner_context(state, identity.owner());
     if let Some(id) = identity.ability_id() {
-        return dotaoss_bot::ability_exact_value_with(id, level, "AbilityDuration", &context)
+        return dotaoss_bot_sdk::ability_exact_value_with(id, level, "AbilityDuration", &context)
             .filter(|dec| dec.0 > 0)
             .map_or(0.0, |dec| millis_f64(dec.0));
     }
@@ -1144,7 +1144,7 @@ fn workshop_duration_seconds(state: &State, identity: Identity, level: u8) -> f6
 fn aoe_radius(state: &State, identity: Identity, level: u8) -> i32 {
     let context = super::owner_context(state, identity.owner());
     if let Some(id) = identity.ability_id() {
-        return dotaoss_bot::ability_area_radius(id, level, &context);
+        return dotaoss_bot_sdk::ability_area_radius(id, level, &context);
     }
     for key in [&b"radius"[..], b"area_of_effect", b"aoe_radius"] {
         let value = super::special(identity, level, key, &context) / 1000;

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{HeroId, MapId, SlotId, Team};
 use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
@@ -20,15 +20,15 @@ const MAX_DIAGNOSTICS: usize = 64;
 const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
 #[cfg(test)]
-use dotaoss_bot::stock::MODE_INTERVAL;
-use dotaoss_bot::stock::{BOT_MODES, arbitration_wait};
+use dotaoss_bot_sdk::stock::MODE_INTERVAL;
+use dotaoss_bot_sdk::stock::{BOT_MODES, arbitration_wait};
 const WARNING_INTERVAL: u32 = 30;
 /// The longest wait before a source whose load failed is loaded again: 30 seconds.
 const MAX_LOAD_RETRY_TICKS: u32 = 900;
 /// Maximum configurable fuel budget for one-time script chunk initialization.
 pub const MAX_INITIALIZATION_FUEL: u64 = 10_000_000;
 
-pub use dotaoss_bot::draft::BotSeat;
+pub use dotaoss_bot_sdk::draft::BotSeat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptKind {
@@ -281,23 +281,23 @@ const _: () = {
     assert_send::<LuaTeam>();
 };
 
-impl dotaoss_bot::Bot for LuaTeam {
+impl dotaoss_bot_sdk::Bot for LuaTeam {
     fn seats(&self) -> &[SlotId] {
         &self.slots
     }
 
     fn think(
         &mut self,
-        turn: dotaoss_bot::Turn<'_>,
-        out: &mut dotaoss_bot::Commands,
-    ) -> Result<(), dotaoss_bot::BotError> {
-        use dotaoss_bot::BotError;
+        turn: dotaoss_bot_sdk::Turn<'_>,
+        out: &mut dotaoss_bot_sdk::Commands,
+    ) -> Result<(), dotaoss_bot_sdk::BotError> {
+        use dotaoss_bot_sdk::BotError;
         let session = turn.validate(&self.slots, out)?;
         if self
             .last_tick
             .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick.index()))
         {
-            return Err(BotError::new(dotaoss_bot::memory::MemoryError(
+            return Err(BotError::new(dotaoss_bot_sdk::memory::MemoryError(
                 "repeated or missing bot turn",
             )));
         }

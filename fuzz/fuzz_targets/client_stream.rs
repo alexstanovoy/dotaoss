@@ -4,7 +4,7 @@
 //! answers is read the way a front end and a bot read it.
 #![no_main]
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{Seat, Seated, SessionOptions};
 use dotaoss_proto::{HeroId, ItemId, PlayerId, ServerMsg, SlotId, TickMode, decode_payload};
 use libfuzzer_sys::fuzz_target;

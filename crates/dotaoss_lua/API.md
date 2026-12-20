@@ -741,7 +741,7 @@ zero-damage/missed attack notifications, and completion of identified spell cast
 never start or end instantly without a damage impact are deferred. Item identity during
 a cast is not exposed separately; terminal item facts and the stated failure bound apply.
 A body walking into cast range is not declared inactive because no cast phase is visible.
-Controller substance lives in `dotaoss_bot::bot_actions`; bindings map names, validate
+Controller substance lives in `dotaoss_bot_sdk::bot_actions`; bindings map names, validate
 handles/arguments and charge bounded work.
 
 ### Movement direction stability
@@ -761,7 +761,7 @@ The result is `1-clamp(10*sum/pairs,0,1)`: straight movement and standing still 
 reversals and frequent corners lower the score. Inputs are received fixed-point positions
 converted to centered single-precision coordinates, so sub-quantum jitter is not recovered.
 
-History and the query live in `dotaoss_bot::DirectionHistory`, fed by the shared
+History and the query live in `dotaoss_bot_sdk::DirectionHistory`, fed by the shared
 entity tracker. Storage is fixed, updates O(1), query O(window). Lua charges the receiver,
 8 plus the observation lookup and 32 per window position before either answering or
 reporting unavailable. No server state, view field, model input or wire id is added.

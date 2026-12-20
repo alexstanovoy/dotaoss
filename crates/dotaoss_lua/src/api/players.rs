@@ -238,7 +238,7 @@ pub(crate) fn complete_selection(state: &mut State) -> Result<(), BindingError> 
 }
 
 pub(crate) fn validate_team_size(count: usize) -> Result<(), BindingError> {
-    dotaoss_bot::memory::validate_team_size(count).map_err(BindingError::from)
+    dotaoss_bot_sdk::memory::validate_team_size(count).map_err(BindingError::from)
 }
 
 pub(crate) fn bot_declarations(slots: &[SlotId]) -> Result<[bool; 10], BindingError> {

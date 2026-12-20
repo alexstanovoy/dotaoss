@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{AckPolicy, MAX_TRACKED_ENTITIES, MatchStatic, SessionError, SessionOptions};
 use dotaoss_core::{ModifierKind, NeutralAbility, rules};
 use dotaoss_proto::{EntityId, HeroId, MatchInfo, ServerMsg, SlotId, Team, WorldView};
@@ -248,7 +248,7 @@ fn a_unit_wears_no_more_effects_than_the_contract_bounds_and_the_client_folds_th
 #[test]
 fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence() {
     use crate::game::World;
-    use dotaoss_bot::LairState;
+    use dotaoss_bot_sdk::LairState;
     use dotaoss_proto::{DamageKind, MapId, ObjectiveKind, ObjectiveSet};
     let ticks = |seconds| seconds * rules::TICKS_PER_SECOND;
     for (falls, seconds, expected) in [

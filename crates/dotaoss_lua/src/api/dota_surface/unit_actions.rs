@@ -1,7 +1,7 @@
 //! Orders the base action surface lacked: the Push forms of the attack and movement actions, the Queue forms of
 //! the movement actions, the item combine lock and the delay.
 
-use dotaoss_bot::bot_actions::{BotAction, BotActionMode, BotActionType};
+use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType};
 use dotaoss_proto::{Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

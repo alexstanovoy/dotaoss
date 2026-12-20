@@ -10,14 +10,14 @@ dotaoss_world        deterministic 30 Hz ECS simulation           deps: dotaoss_
 dotaoss_wire         framing, sockets, WebSocket/TLS, redial      deps: dotaoss_proto
 dotaoss_server       server loop, network, lobby, CLI             deps: dotaoss_proto, dotaoss_core, dotaoss_world, dotaoss_wire, dotaoss_replay
 dotaoss_client       logic every client shares                    deps: dotaoss_proto, dotaoss_core (+ optional dotaoss_wire, dotaoss_replay)
-dotaoss_bot          bot SDK, tracking session, stock policy      deps: dotaoss_client, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
+dotaoss_bot_sdk      bot SDK, tracking session, stock policy      deps: dotaoss_client, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
 dotaoss_replay       replay I/O, metadata and team sight          deps: dotaoss_proto, dotaoss_core
 dotaoss_radovid      optional matchmaking helper                  deps: optional dotaoss_client, dotaoss_core, dotaoss_proto, radovid_client
-dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot, dotaoss_client, dotaoss_core, dotaoss_replay)
-dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
+dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_replay)
+dotaoss_lua          bot-script host                              deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
 dotaoss_dem_convert  Source 2 .dem to .drp replay converter       deps: dotaoss_core, dotaoss_proto, dotaoss_replay, dotadem
 dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_world, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire)
-dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot, dotaoss_client, dotaoss_replay)
+dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_replay)
 dotaoss_dev_features dev-only unified third-party feature set     dev-dep of every workspace crate
 ```
 
@@ -39,7 +39,7 @@ also use the client library.
   optional TCP/WebSocket connections (`Link`, `Net`, `join`). Default build is pure and I/O-free (`dotaoss_core`,
   `dotaoss_proto` only); `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS, `web` adds
   the browser's `WebSocketLink`, and `replay` adds file and in-memory playback.
-- `dotaoss_bot`: the unified bot SDK (`Bot`, `Turn`, `Commands`, `BotRng`, `BotSession`, `StockBot`), entity/missile
+- `dotaoss_bot_sdk`: the unified bot SDK (`Bot`, `Turn`, `Commands`, `BotRng`, `BotSession`, `StockBot`), entity/missile
   tracking, tactical/lane/lasthit queries, and under feature `play` the joined-seat driver (`play`, `play_seat`,
   `play_link`, `play_at`, `TurnStream`) and `.drp` recording via `dotaoss_replay::writer::ReplayWriter`.
 - `dotaoss_replay`: reads and writes replay streams and metadata and provides timed playback and team sight.
@@ -117,7 +117,7 @@ For a service that starts one server per match:
 
 ## The client & bot libraries
 
-`dotaoss_bot::play_link` (feature `play`) hands your closure the `BotSession` every tick: the current and previous
+`dotaoss_bot_sdk::play_link` (feature `play`) hands your closure the `BotSession` every tick: the current and previous
 view, tracks of units seen, missiles, recent events, and the orders standing after the server's answers. It returns an
 `Option` or a `Vec` of orders; an order that repeats the standing one is not sent again. While the hero is dead, orders
 that need its body are held back and counted (shopping still goes out, into the stash); `IssuedOrder::courier` drives
@@ -130,8 +130,8 @@ once the old connection is gone, and standing move or attack orders are sent aga
 not beaten.
 
 For more control, the parts compose: `dotaoss_client::join(transport, name, hero, key)` takes a seat over any
-`Transport`; `dotaoss_bot::play_seat(transport, seated, observer, decide)` drives it with an `Observer` on every
-snapshot and event batch (or `dotaoss_bot::play` drives a `Bot` across one team); `dotaoss_client::Seat` turns the
+`Transport`; `dotaoss_bot_sdk::play_seat(transport, seated, observer, decide)` drives it with an `Observer` on every
+snapshot and event batch (or `dotaoss_bot_sdk::play` drives a `Bot` across one team); `dotaoss_client::Seat` turns the
 lobby and `MatchStart` into a session for a loop of your own.
 
 `dotaoss_server::local::LocalMatch` runs a lockstep match inside your process with no sockets: `step` takes each seat's

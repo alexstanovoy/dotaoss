@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
@@ -207,7 +207,7 @@ fn reader(observer: usize) -> LuaTeam {
     modules
         .set_activity_profile(
             "npc_dota_hero_nevermore",
-            dotaoss_bot::ActivityProfile {
+            dotaoss_bot_sdk::ActivityProfile {
                 idle_ms: Some(1000),
                 ..Default::default()
             },

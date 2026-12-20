@@ -22,7 +22,7 @@ mod summary;
 #[cfg(test)]
 mod tests;
 
-use dotaoss_bot::{Bot, BotError, Commands, Turn};
+use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
 use options::Options;
 use summary::{Measurements, Summary};
 

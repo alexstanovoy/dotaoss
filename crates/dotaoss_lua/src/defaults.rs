@@ -1,6 +1,6 @@
 //! Metered bindings for the SDK's stock modes and fallback callbacks.
 use crate::{BindingError, api::Shared};
-use dotaoss_bot::stock::{self, BOT_MODES};
+use dotaoss_bot_sdk::stock::{self, BOT_MODES};
 use luagee::{Lua, LuaError, Value, Vm};
 
 #[cfg(test)]
@@ -89,7 +89,7 @@ fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
 mod tests {
     use super::*;
     use crate::test_support as support;
-    use dotaoss_bot::stock::economy::components;
+    use dotaoss_bot_sdk::stock::economy::components;
     use dotaoss_proto::{ItemId, Order};
     use luagee::{Error, Limit, Limits, Lua};
     use std::sync::Arc;

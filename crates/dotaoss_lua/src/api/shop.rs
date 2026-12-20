@@ -8,7 +8,7 @@ use super::{
     *,
 };
 
-use dotaoss_bot::shop::{Buyer, Purchase};
+use dotaoss_bot_sdk::shop::{Buyer, Purchase};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_units(
@@ -91,7 +91,7 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
 #[cfg(test)]
 mod tests {
     use crate::test_support as support;
-    use dotaoss_bot::shop::carrier;
+    use dotaoss_bot_sdk::shop::carrier;
     use dotaoss_proto::{Fixed, Team, UnitKind, Vec2};
 
     #[test]

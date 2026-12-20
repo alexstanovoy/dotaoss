@@ -27,7 +27,7 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.declarations(pinned), [])
 
     def test_library_crates_must_keep_empty_default_features(self):
-        for root in ("proto", "core", "world", "wire", "replay", "client", "bot", "lua", "testkit"):
+        for root in ("proto", "core", "world", "wire", "replay", "client", "bot_sdk", "lua", "testkit"):
             package = dict(name=graph.PREFIX + root, features={"default": ["extra"]}, dependencies=[])
             self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
 
@@ -89,7 +89,7 @@ class CrateGraph(unittest.TestCase):
                     "dotaoss_wire",
                     "dotaoss_server",
                     "dotaoss_client",
-                    "dotaoss_bot",
+                    "dotaoss_bot_sdk",
                     "dotaoss_replay",
                     "dotaoss_testkit",
                     "tokio",
@@ -101,7 +101,7 @@ class CrateGraph(unittest.TestCase):
                 "dotaoss_wire",
                 "dotaoss_server",
                 "dotaoss_client",
-                "dotaoss_bot",
+                "dotaoss_bot_sdk",
                 "dotaoss_replay",
                 "dotaoss_testkit",
                 "tokio",
@@ -204,7 +204,7 @@ class CrateGraph(unittest.TestCase):
                 {
                     "dotaoss_world",
                     "dotaoss_client",
-                    "dotaoss_bot",
+                    "dotaoss_bot_sdk",
                     "dotaoss_core",
                     "dotaoss_replay",
                     "dotaoss_wire",
@@ -217,7 +217,7 @@ class CrateGraph(unittest.TestCase):
             {
                 "dotaoss_world",
                 "dotaoss_client",
-                "dotaoss_bot",
+                "dotaoss_bot_sdk",
                 "dotaoss_core",
                 "dotaoss_replay",
                 "dotaoss_wire",
@@ -251,11 +251,11 @@ class CrateGraph(unittest.TestCase):
             self.assertIn(f"dotaoss_testkit normal -> {dep} must be optional", graph.declarations(self.package("testkit", dep, optional=False)))
             self.assertEqual(graph.declarations(self.package("testkit", dep, optional=True)), [])
         self.assertEqual(
-            graph.violations("bot", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"}),
+            graph.violations("bot_sdk", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"}),
             {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"},
         )
-        self.assertIn("dotaoss_bot normal -> dotaoss_replay must be optional", graph.declarations(self.package("bot", "dotaoss_replay", optional=False)))
-        self.assertEqual(graph.declarations(self.package("bot", "dotaoss_replay", optional=True)), [])
+        self.assertIn("dotaoss_bot_sdk normal -> dotaoss_replay must be optional", graph.declarations(self.package("bot_sdk", "dotaoss_replay", optional=False)))
+        self.assertEqual(graph.declarations(self.package("bot_sdk", "dotaoss_replay", optional=True)), [])
         self.assertIn("dotaoss_radovid normal -> dotaoss_client must be optional", graph.declarations(self.package("radovid", "dotaoss_client", optional=False)))
         self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client", optional=True)), [])
         self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client", "dotaoss_wire"}), {"dotaoss_client", "dotaoss_wire"})

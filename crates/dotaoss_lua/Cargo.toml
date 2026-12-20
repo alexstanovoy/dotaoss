@@ -11,7 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-dotaoss_bot.workspace = true
+dotaoss_bot_sdk.workspace = true
 dotaoss_client = { workspace = true, features = ["replay"] }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
@@ -39,7 +39,7 @@ sha2.workspace = true
 
 [features]
 default = []
-native = ["dotaoss_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dep:tracing-subscriber", "dotaoss_client/transport"]
+native = ["dotaoss_bot_sdk/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "dep:tracing", "dep:tracing-subscriber", "dotaoss_client/transport"]
 
 [lints]
 workspace = true

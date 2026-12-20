@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_bot::{Outcome, play_seat};
+use dotaoss_bot_sdk::{Outcome, play_seat};
 use dotaoss_client::{ClientSession, IssuedOrder, Link};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{

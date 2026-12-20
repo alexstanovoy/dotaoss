@@ -4,7 +4,7 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 
-use dotaoss_bot::{
+use dotaoss_bot_sdk::{
     geometry::point,
     lanes::{along_point, cached_front, lane_length, lane_position, offset_position},
 };

@@ -51,7 +51,7 @@ tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
-dotaoss_bot = { workspace = true, features = ["play"] }
+dotaoss_bot_sdk = { workspace = true, features = ["play"] }
 dotaoss_wire = { workspace = true, features = ["test-support"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader"] }

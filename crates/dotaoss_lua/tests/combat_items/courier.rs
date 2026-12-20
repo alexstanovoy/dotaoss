@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_lua::{Limits, LuaTeam};
 use dotaoss_proto::{AbilityId, HeroId, ItemId, Order, SlotId, Team};
 

@@ -42,7 +42,7 @@ fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
     }
 }
 
-fn a_session_with_a_visible_moving_opponent() -> dotaoss_bot::BotSession {
+fn a_session_with_a_visible_moving_opponent() -> dotaoss_bot_sdk::BotSession {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for _ in 0..2000 {
         let order = dotaoss_client::IssuedOrder::hero(Order::Move {
@@ -207,7 +207,7 @@ fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
     support::assert_ran_clean(&turn);
 }
 
-fn creep_crowd_session(count: usize) -> dotaoss_bot::BotSession {
+fn creep_crowd_session(count: usize) -> dotaoss_bot_sdk::BotSession {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut session = sessions.remove(0);
     let template = session.own_hero().expect("hero").clone();

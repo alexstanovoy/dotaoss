@@ -14,7 +14,7 @@ use crate::session::{ClientSession, IngestError, Ingested, SessionError, Session
 /// A match session driven by [`Seat`] after `MatchStart`.
 ///
 /// Implemented by [`ClientSession`] and by higher-level session wrappers (such as
-/// `dotaoss_bot::BotSession`) so all callers share one lobby and reconnect state machine.
+/// `dotaoss_bot_sdk::BotSession`) so all callers share one lobby and reconnect state machine.
 pub trait SessionDriver: Sized {
     /// Wraps a freshly started [`ClientSession`] created from `MatchStart`.
     fn from_client(session: ClientSession) -> Self;

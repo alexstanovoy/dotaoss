@@ -1,6 +1,6 @@
 use super::NativeTeam;
 use crate::{HookActivity, TeamTurn};
-use dotaoss_bot::{BotSession, Outcome};
+use dotaoss_bot_sdk::{BotSession, Outcome};
 use dotaoss_client::{Seated, Transport};
 use dotaoss_proto::AbortReason;
 use std::io;
@@ -27,7 +27,7 @@ pub fn play_team<T: Transport>(
 pub fn play_team_recorded<T: Transport>(
     connections: Vec<(T, Seated)>,
     worker: &mut NativeTeam,
-    recording: Option<&mut dotaoss_bot::play::ReplayWriter>,
+    recording: Option<&mut dotaoss_bot_sdk::play::ReplayWriter>,
 ) -> io::Result<TeamOutcome> {
     super::validate_seat_slots(
         &connections,
@@ -39,7 +39,7 @@ pub fn play_team_recorded<T: Transport>(
     let failures_before = worker.failures().accepted;
     let mut warned = false;
     let frames = worker.draft_frames();
-    let played = dotaoss_bot::play::drive(
+    let played = dotaoss_bot_sdk::play::drive(
         connections,
         frames.as_deref().unwrap_or_default(),
         recording,

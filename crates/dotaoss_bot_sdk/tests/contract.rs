@@ -1,11 +1,11 @@
-//! Contract tests for the unified `dotaoss_bot` SDK (`StockBot`, `BotSession`, `Memory`,
+//! Contract tests for the unified `dotaoss_bot_sdk` SDK (`StockBot`, `BotSession`, `Memory`,
 //! `estimate`, admission legality, order limits, replay corpus survival, and pinned digests).
 
 use std::io::Cursor;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use dotaoss_bot::{
+use dotaoss_bot_sdk::{
     AbilityEvalContext, AbilityObservation, Bot, BotError, BotRng, BotSession, Commands, Turn,
     estimate::{magic_reaches, mitigated, spell_damage, spell_reaches},
     memory::Memory,

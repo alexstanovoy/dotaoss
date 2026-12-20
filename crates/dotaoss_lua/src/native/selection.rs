@@ -2,7 +2,7 @@
 use super::worker::{WorkerPermit, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
 use crate::{BotSeat, LuaTeam, ModuleBank};
-use dotaoss_bot::play::lobby::{DraftConfig, LiveDraft, Proposals, Selection};
+use dotaoss_bot_sdk::play::lobby::{DraftConfig, LiveDraft, Proposals, Selection};
 use dotaoss_client::{Lobby, LobbyTiming, Net, Seated, monotonic_clock};
 use dotaoss_proto::{MapId, MatchInfo};
 use std::io;

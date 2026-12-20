@@ -26,7 +26,7 @@ pub(crate) struct Callbacks {
     seats: [Option<SlotId>; ROSHAN_DEATH + 1],
 }
 
-use dotaoss_bot::memory::Event;
+use dotaoss_bot_sdk::memory::Event;
 
 fn event_key(event: Event, state: &State) -> Option<usize> {
     match event {

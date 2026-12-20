@@ -3,7 +3,7 @@
 
 use crate::support;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::DEMO_ID;
 use dotaoss_lua::{Limits, ScriptKind, TeamTurn};

@@ -16,7 +16,7 @@ use crate::{
     vector,
 };
 
-pub(crate) use dotaoss_bot::draft::SELECTION_TICKS;
+pub(crate) use dotaoss_bot_sdk::draft::SELECTION_TICKS;
 
 /// Points of a circle's rim tested besides its centre in `IsRadiusVisible`.
 const RIM_POINTS: usize = 8;

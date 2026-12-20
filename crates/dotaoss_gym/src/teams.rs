@@ -1,6 +1,6 @@
 //! Two-team scheduling. A parallel match keeps one worker for the opposing team.
 use crate::{GymError, Privileged, Seated, seated::Controller};
-use dotaoss_bot::{Bot, BotSession};
+use dotaoss_bot_sdk::{Bot, BotSession};
 use dotaoss_proto::{EventKind, ServerMsg, Team, UnitKind};
 use std::sync::mpsc::sync_channel;
 

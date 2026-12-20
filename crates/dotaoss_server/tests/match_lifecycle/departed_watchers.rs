@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_bot_sdk::{PlayError, play_seat as play};
 use dotaoss_client::{Link, Transport, greet, join};
 use dotaoss_proto::{ClientMsg, HeroId, Role, SeatKey, ServerMsg, SlotId, Team};
 use dotaoss_server::OrderDelay;
@@ -181,7 +181,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
     use std::thread;
     use std::time::Duration;
 
-    use dotaoss_bot::play_seat;
+    use dotaoss_bot_sdk::play_seat;
     use dotaoss_client::{IssuedOrder, Link, Redial, Transport, greet};
     use dotaoss_proto::{
         Cheat, ClientMsg, FrameReader, HeroId, Order, PREAMBLE_LEN, Role, ServerMsg, Target, Team,

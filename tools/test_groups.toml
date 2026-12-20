@@ -34,7 +34,7 @@ features = ["e2e"]
 wasm_only_features = ["web"]
 
 [crate.dotaoss_gym]
-[crate.dotaoss_bot]
+[crate.dotaoss_bot_sdk]
 features = ["play"]
 
 [crate.dotaoss_dem_convert]
@@ -118,9 +118,9 @@ about = "what clients share: sessions, sockets, playback adapters, and 7.42a cli
 tests = [{ crate = "dotaoss_client" }]
 
 [[group]]
-name = "bot"
+name = "bot_sdk"
 about = "bot SDK contracts: BotSession tracking, deterministic StockBot turns, admission legality, and replay corpus"
-tests = [{ crate = "dotaoss_bot" }]
+tests = [{ crate = "dotaoss_bot_sdk" }]
 
 [[group]]
 name = "gym"

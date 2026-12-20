@@ -1,4 +1,4 @@
-use dotaoss_bot::{BotRng, CommandError, Commands};
+use dotaoss_bot_sdk::{BotRng, CommandError, Commands};
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{Order, SlotId, Target, limits::MAX_ORDERS_PER_TICK};
 

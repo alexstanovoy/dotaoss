@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{SlotId, Team};
 use dotaoss_world::local::LocalMatch;

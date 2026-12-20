@@ -5,9 +5,9 @@
     reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]
 
-use dotaoss_bot::geometry::{AoeQuery, Point, extrapolated, point};
+use dotaoss_bot_sdk::geometry::{AoeQuery, Point, extrapolated, point};
 
-use dotaoss_bot::VelocityEstimate;
+use dotaoss_bot_sdk::VelocityEstimate;
 use dotaoss_proto::Vec2;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

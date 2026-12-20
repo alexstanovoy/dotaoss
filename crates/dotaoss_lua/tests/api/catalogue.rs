@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{AbilityId, EntityId, HeroId, SlotId, Team};
 use std::sync::LazyLock;

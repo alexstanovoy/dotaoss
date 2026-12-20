@@ -1,6 +1,6 @@
 //! Unit getters, bot state, control/combat predicates, and nearby-unit queries.
 
-use dotaoss_bot::{AbilityEvalContext, NearbyCreeps, carried_of};
+use dotaoss_bot_sdk::{AbilityEvalContext, NearbyCreeps, carried_of};
 use dotaoss_core::UnitDef;
 use dotaoss_proto::{EffectId, EntityId, ItemView, StatusFlags, UnitKind, UnitView};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -480,8 +480,8 @@ fn direction_stability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let rate = snapshot.statics.metadata().tick_rate;
-    let window = dotaoss_bot::DirectionHistory::window_positions(rate)
-        .unwrap_or(dotaoss_bot::DIRECTION_HISTORY_CAPACITY);
+    let window = dotaoss_bot_sdk::DirectionHistory::window_positions(rate)
+        .unwrap_or(dotaoss_bot_sdk::DIRECTION_HISTORY_CAPACITY);
     vm.charge_fuel(8 + snapshot.units.len() as u64 + window as u64 * 32)?;
     let value = state
         .visible_unit(id)
@@ -592,7 +592,7 @@ fn nearby_creeps(
         let table = vm.new_table()?;
         return vm.results(&[Value::Table(table)]);
     };
-    let ids = dotaoss_bot::nearby_creeps(
+    let ids = dotaoss_bot_sdk::nearby_creeps(
         &actor.unit,
         snapshot
             .units
@@ -725,7 +725,7 @@ fn stash_value(state: &State, id: EntityId) -> Option<i32> {
         state.decline("GetStashValue_not_a_bot_teammate");
         return Some(-1);
     };
-    let value = dotaoss_bot::stash_value(player.stash.as_deref());
+    let value = dotaoss_bot_sdk::stash_value(player.stash.as_deref());
     if value.is_none() {
         state.decline("GetStashValue_stash_not_received");
     }
@@ -881,7 +881,7 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     let body = state.known_unit(id).filter(|_| state.askable(id));
     let value = match body {
         Some(known) => match kind {
-            Some(kind) => dotaoss_bot::observed_incoming_damage(&known.unit, amount, kind)
+            Some(kind) => dotaoss_bot_sdk::observed_incoming_damage(&known.unit, amount, kind)
                 .ok_or_else(|| vm.error("received damage statistics exceed projection range"))?,
             None if damage_type == 0 => 0,
             None => amount.max(0),
@@ -1154,7 +1154,7 @@ fn offensive_power(unit: &UnitView) -> f64 {
                     && ab.mana_cost.is_some_and(|cost| cost <= unit.mana)
             })
             .map(|ab| {
-                f64::from(dotaoss_bot::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
+                f64::from(dotaoss_bot_sdk::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
             })
             .sum()
     };

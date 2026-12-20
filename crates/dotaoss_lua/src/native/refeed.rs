@@ -1,6 +1,6 @@
 //! Re-executes recorded seat views without sockets, deadlines or a game simulation.
 use crate::{BotSeat, Keys, LuaTeam, ModuleBank, TeamTurn};
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{Ingested, MatchStatic, ReplayPlayer, SessionOptions};
 use dotaoss_proto::{AbortReason, MatchInfo, ServerMsg, SlotId, Team};
 use std::io;
@@ -212,7 +212,7 @@ impl Refeed {
         orders: &mut impl FnMut(u32, &TeamTurn),
     ) -> io::Result<()> {
         if self.session.is_none() && matches!(message, ServerMsg::LobbyState { .. }) {
-            if self.draft_frames.len() >= dotaoss_bot::draft::MAX_FRAMES as usize {
+            if self.draft_frames.len() >= dotaoss_bot_sdk::draft::MAX_FRAMES as usize {
                 return Err(io::Error::other(
                     "recording exceeds the Lua draft frame limit",
                 ));

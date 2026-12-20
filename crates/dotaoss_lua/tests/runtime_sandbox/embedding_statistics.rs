@@ -39,7 +39,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
             let dotaoss_proto::ServerMsg::MatchStart { info } = &stream[0] else {
                 panic!("start")
             };
-            let mut session = dotaoss_bot::BotSession::seat(
+            let mut session = dotaoss_bot_sdk::BotSession::seat(
                 dotaoss_client::MatchStatic::new(info).unwrap(),
                 SlotId(index as u8),
                 Some(HeroId::SHADOW_FIEND),
@@ -310,7 +310,7 @@ fn native_fallback_work_is_measured_as_host_work_without_changing_orders() {
 
 #[test]
 fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
-    use dotaoss_bot::BotSession;
+    use dotaoss_bot_sdk::BotSession;
     use dotaoss_client::MatchStatic;
     use dotaoss_proto::{Order, RejectReason, ServerMsg};
     let source=br#"local frame=0 function Think() frame=frame+1;local bot=GetBot();if frame==1 then bot:ActionImmediate_PurchaseItem('item_magic_stick') elseif frame==2 then bot:Action_UseAbility(bot:GetItemInSlot(0));bot:ActionQueue_MoveToLocation(bot:GetLocation()+Vector(256,0,0)) elseif frame==3 then assert(bot:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO,'refusal must advance the item queue') end end"#;

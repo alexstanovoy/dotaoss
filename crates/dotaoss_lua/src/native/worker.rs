@@ -2,7 +2,7 @@ use crate::{
     BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, modules::Sources,
     state::Snapshot,
 };
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;

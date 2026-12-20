@@ -1,5 +1,5 @@
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{IssuedOrder, MatchStatic, Seated, SessionOptions, Transport};
 use dotaoss_lua::native::{NativeConfig, NativeTeam, play_team};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
@@ -260,7 +260,7 @@ fn a_mixed_match_team_is_rejected_before_any_controller_or_orders() {
             (Opening(stream.into()), seat)
         })
         .collect();
-    let err = dotaoss_bot::play::drive(connections, &[], None, |_, _| panic!("mixed matches"))
+    let err = dotaoss_bot_sdk::play::drive(connections, &[], None, |_, _| panic!("mixed matches"))
         .unwrap_err();
     assert_eq!(
         err.to_string(),

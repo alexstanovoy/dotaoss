@@ -1,6 +1,6 @@
 //! Lua source and filtered game-state variations through the public binding API.
 #![no_main]
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{EventKind, HeroId, ItemId, Order, ServerMsg, SlotId, Team};

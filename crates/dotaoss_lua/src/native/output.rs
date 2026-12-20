@@ -56,7 +56,7 @@ impl AtomicOutput {
     }
 }
 
-/// An atomic replay destination paired with its [`dotaoss_bot::play::ReplayWriter`].
+/// An atomic replay destination paired with its [`dotaoss_bot_sdk::play::ReplayWriter`].
 ///
 /// The destination can only be published through [`Self::commit`], which consumes and finishes the
 /// writer first so an unfinished or truncated stream can never replace the target file.
@@ -68,18 +68,22 @@ impl ReplayOutput {
         max_bytes: Option<u64>,
         trailer: bool,
         keyframes: bool,
-    ) -> io::Result<(Self, dotaoss_bot::play::ReplayWriter)> {
+    ) -> io::Result<(Self, dotaoss_bot_sdk::play::ReplayWriter)> {
         let mut output = AtomicOutput::create(destination)?;
         let file = output.take_file()?;
         let writer =
-            dotaoss_bot::play::ReplayWriter::from_file(file, max_bytes, trailer, keyframes)?;
+            dotaoss_bot_sdk::play::ReplayWriter::from_file(file, max_bytes, trailer, keyframes)?;
         Ok((Self(output), writer))
     }
 
     /// Finishes `writer` and atomically publishes the file when `publish` is true and no records
     /// were truncated. On failure or when `publish` is false, the temporary file is removed and
     /// any existing destination file is left untouched.
-    pub fn commit(self, writer: dotaoss_bot::play::ReplayWriter, publish: bool) -> io::Result<()> {
+    pub fn commit(
+        self,
+        writer: dotaoss_bot_sdk::play::ReplayWriter,
+        publish: bool,
+    ) -> io::Result<()> {
         let finished = writer.finish_checked();
         if !publish {
             return Ok(());

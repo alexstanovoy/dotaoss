@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_bot::{PlayError, play_seat as play};
+use dotaoss_bot_sdk::{PlayError, play_seat as play};
 use dotaoss_client::{IssuedOrder, Link, Transport, join};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{

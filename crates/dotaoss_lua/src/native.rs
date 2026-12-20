@@ -45,7 +45,7 @@ fn validate_seat_slots<T>(
     Ok(())
 }
 
-use dotaoss_bot::orders::{Delivery, delivery};
+use dotaoss_bot_sdk::orders::{Delivery, delivery};
 
 #[cfg(target_os = "linux")]
 mod files;

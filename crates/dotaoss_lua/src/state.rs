@@ -6,13 +6,13 @@ use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
 #[cfg(test)]
-pub(crate) use dotaoss_bot::memory::AttackFact;
-pub(crate) use dotaoss_bot::memory::{
+pub(crate) use dotaoss_bot_sdk::memory::AttackFact;
+pub(crate) use dotaoss_bot_sdk::memory::{
     KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics,
 };
 
-impl From<dotaoss_bot::memory::MemoryError> for BindingError {
-    fn from(error: dotaoss_bot::memory::MemoryError) -> Self {
+impl From<dotaoss_bot_sdk::memory::MemoryError> for BindingError {
+    fn from(error: dotaoss_bot_sdk::memory::MemoryError) -> Self {
         Self::Configuration(error.0)
     }
 }
@@ -28,18 +28,18 @@ const BASE_THINKER_FIRST: u32 = 1 << 31;
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-pub(crate) use dotaoss_bot::stock::HostCheckpoint;
-pub(crate) use dotaoss_bot::stock::{
+pub(crate) use dotaoss_bot_sdk::stock::HostCheckpoint;
+pub(crate) use dotaoss_bot_sdk::stock::{
     BotState, Lane, LaneDesires, NEUTRAL_ENCHANTMENT_SLOT, TeamDesires,
 };
 
-pub use dotaoss_bot::draft::CmAction;
+pub use dotaoss_bot_sdk::draft::CmAction;
 
 pub(crate) const MAX_CM_ACTIONS_PER_FRAME: usize = 8;
 
 pub(crate) struct State {
     pub activity_profiles:
-        std::sync::Arc<std::collections::BTreeMap<String, dotaoss_bot::ActivityProfile>>,
+        std::sync::Arc<std::collections::BTreeMap<String, dotaoss_bot_sdk::ActivityProfile>>,
     pub planted_tree_ids: std::collections::BTreeMap<u32, dotaoss_proto::Vec2>,
     pub next_planted_tree_id: u32,
     pub workshop_layout: bool,
@@ -81,7 +81,7 @@ pub(crate) struct State {
     pub assigned_lanes: [u8; 5],
     pub picks: Vec<Option<HeroId>>,
     pub cm_actions: Vec<CmAction>,
-    pub purchases: Option<dotaoss_bot::shop::Plan>,
+    pub purchases: Option<dotaoss_bot_sdk::shop::Plan>,
 }
 
 impl State {
@@ -510,8 +510,8 @@ impl State {
         Ok(())
     }
 
-    pub fn policy(&mut self, index: usize) -> dotaoss_bot::stock::Seat<'_> {
-        dotaoss_bot::stock::Seat {
+    pub fn policy(&mut self, index: usize) -> dotaoss_bot_sdk::stock::Seat<'_> {
+        dotaoss_bot_sdk::stock::Seat {
             snapshot: self.snapshot.as_ref(),
             bot: &mut self.bots[index],
             current_slot: self.current_slot,
@@ -556,7 +556,7 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        action: dotaoss_bot::bot_actions::BotAction,
+        action: dotaoss_bot_sdk::bot_actions::BotAction,
     ) -> Result<(), LuaError> {
         let body = self.controller_body_or_err(vm, id)?;
         let index = self.bot_index();
@@ -570,8 +570,8 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        action: dotaoss_bot::bot_actions::BotAction,
-        mode: dotaoss_bot::bot_actions::BotActionMode,
+        action: dotaoss_bot_sdk::bot_actions::BotAction,
+        mode: dotaoss_bot_sdk::bot_actions::BotActionMode,
     ) -> Result<(), LuaError> {
         self.request_actions(vm, id, &[action], mode)
     }
@@ -579,10 +579,10 @@ impl State {
         &mut self,
         vm: &mut Vm,
         id: EntityId,
-        actions: &[dotaoss_bot::bot_actions::BotAction],
-        mode: dotaoss_bot::bot_actions::BotActionMode,
+        actions: &[dotaoss_bot_sdk::bot_actions::BotAction],
+        mode: dotaoss_bot_sdk::bot_actions::BotActionMode,
     ) -> Result<(), LuaError> {
-        use dotaoss_bot::bot_actions::{BOT_ACTION_CAPACITY, BotActionMode};
+        use dotaoss_bot_sdk::bot_actions::{BOT_ACTION_CAPACITY, BotActionMode};
         let units = self
             .snapshot
             .as_ref()
@@ -625,7 +625,7 @@ impl State {
         stop: bool,
     ) -> Result<(), LuaError> {
         vm.charge_fuel(
-            16 + dotaoss_bot::bot_actions::BOT_ACTION_CAPACITY as u64
+            16 + dotaoss_bot_sdk::bot_actions::BOT_ACTION_CAPACITY as u64
                 + self
                     .snapshot
                     .as_ref()

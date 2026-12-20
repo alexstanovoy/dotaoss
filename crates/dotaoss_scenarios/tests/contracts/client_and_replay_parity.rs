@@ -12,10 +12,10 @@ use std::collections::VecDeque;
 use std::io::Cursor;
 use std::time::Duration;
 
-use dotaoss_bot::bot_actions::{
+use dotaoss_bot_sdk::bot_actions::{
     BotAction, BotActionEffect, BotActionMode, BotActionType, BotActions,
 };
-use dotaoss_bot::{BotSession, play_seat};
+use dotaoss_bot_sdk::{BotSession, play_seat};
 use dotaoss_client::courier::CourierCommand;
 use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
 use dotaoss_client::{IssuedOrder, Seated, Transport};
@@ -1554,8 +1554,8 @@ fn client_session_ledger_standing_orders_and_tp_events() {
 
 #[test]
 fn client_session_attack_launch_bursts_do_not_evict_recent_events() {
-    use dotaoss_bot::AttackLaunchObservation;
-    use dotaoss_bot::BotSession;
+    use dotaoss_bot_sdk::AttackLaunchObservation;
+    use dotaoss_bot_sdk::BotSession;
     use dotaoss_client::AckPolicy;
     use dotaoss_client::MAX_RECENT_EVENTS;
     use dotaoss_proto::AbilityId as Ab;

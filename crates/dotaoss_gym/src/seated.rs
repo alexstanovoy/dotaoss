@@ -3,7 +3,7 @@ use crate::{
     Access, Advance, Game, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, MatchSpec, Player, Privileged,
     Truth, seat_seed,
 };
-use dotaoss_bot::{
+use dotaoss_bot_sdk::{
     Bot, BotRng, BotSession, Commands, Turn,
     orders::{Delivery, delivery},
 };

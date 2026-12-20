@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};

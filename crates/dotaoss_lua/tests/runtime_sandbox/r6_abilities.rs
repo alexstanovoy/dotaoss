@@ -520,7 +520,7 @@ fn puck_ethereal_jaunt_flips_is_activated_while_illusory_orb_is_in_flight() {
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
-    let check = |sessions: &[dotaoss_bot::BotSession], want_act: bool, label: &str| {
+    let check = |sessions: &[dotaoss_bot_sdk::BotSession], want_act: bool, label: &str| {
         let mut lua = workshop_team(
             Team::Radiant,
             SlotId(0),

@@ -13,7 +13,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
-dotaoss_bot = { path = "../crates/dotaoss_bot" }
+dotaoss_bot_sdk = { path = "../crates/dotaoss_bot_sdk" }
 dotaoss_client = { path = "../crates/dotaoss_client" }
 dotaoss_core = { path = "../crates/dotaoss_core" }
 dotaoss_proto = { path = "../crates/dotaoss_proto" }

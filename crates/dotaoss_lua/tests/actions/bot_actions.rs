@@ -3,7 +3,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{Cheat, EventKind, Fixed, HeroId, Order, SlotId, Team, Vec2};
 
-fn seen_unit(session: &dotaoss_bot::BotSession, slot: u8) -> dotaoss_proto::EntityId {
+fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: u8) -> dotaoss_proto::EntityId {
     session
         .current()
         .unwrap()
@@ -27,7 +27,7 @@ fn host(source: &[u8]) -> LuaTeam {
 }
 fn step(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [dotaoss_bot::BotSession],
+    sessions: &mut [dotaoss_bot_sdk::BotSession],
     orders: &[IssuedOrder],
 ) -> Vec<Vec<dotaoss_proto::ServerMsg>> {
     let outgoing: Vec<_> = orders
@@ -475,7 +475,7 @@ fn arriving_at_an_attack_move_releases_the_waiting_move() {
 }
 #[test]
 fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
-    use dotaoss_bot::bot_actions::{BotAction, BotActionMode, BotActionType, BotActions};
+    use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType, BotActions};
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap();
     let goal = hero.pos + Vec2::from_ints(128, 0);
@@ -943,7 +943,7 @@ fn item_controller_two_queued_uses_require_two_applications() {
             >= 2
     );
     let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
-    use dotaoss_bot::bot_actions::{BotAction, BotActionMode, BotActions};
+    use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActions};
     let own = sessions[0].own_hero().unwrap();
     let mut controller = BotActions::default();
     controller.bind(Some(own.id));
@@ -1122,7 +1122,7 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
             target: Target::Pos(at),
         })],
     );
-    let damage = |session: &dotaoss_bot::BotSession, after: dotaoss_proto::Tick| {
+    let damage = |session: &dotaoss_bot_sdk::BotSession, after: dotaoss_proto::Tick| {
         session.recent_events().iter().any(|event| {
             event.tick > after
                 && matches!(event.kind, EventKind::Damaged { source: Some(source), inflictor: Some(Inflictor::Item(ItemId::BLOOD_GRENADE)), .. } if source == own)
@@ -1307,7 +1307,7 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
 fn play_scroll_script(
     source: &[u8],
     ticks: u32,
-) -> (Vec<(u32, Vec<IssuedOrder>)>, dotaoss_bot::BotSession) {
+) -> (Vec<(u32, Vec<IssuedOrder>)>, dotaoss_bot_sdk::BotSession) {
     use dotaoss_proto::ItemId;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
@@ -1507,7 +1507,7 @@ fn human_town_portal_read_with_a_move(queue: bool) -> (dotaoss_proto::UnitView, 
             target: Target::Unit(tower.0),
         })],
     );
-    let channelling = |session: &dotaoss_bot::BotSession| {
+    let channelling = |session: &dotaoss_bot_sdk::BotSession| {
         session.own_hero().unwrap().statuses.bits & StatusFlags::CHANNELLING != 0
     };
     for _ in 0..30 {
@@ -1636,7 +1636,7 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
 
 #[test]
 fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() {
-    use dotaoss_bot::bot_actions::BotActionView;
+    use dotaoss_bot_sdk::bot_actions::BotActionView;
     use dotaoss_proto::{ItemId, ItemSlot, Target};
     let heroes = [
         (Team::Radiant, HeroId::SHADOW_FIEND),

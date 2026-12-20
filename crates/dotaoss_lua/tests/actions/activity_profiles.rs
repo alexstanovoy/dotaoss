@@ -1,4 +1,4 @@
-use dotaoss_bot::ActivityProfile;
+use dotaoss_bot_sdk::ActivityProfile;
 use dotaoss_lua::{Limits, ModuleBank};
 
 #[test]

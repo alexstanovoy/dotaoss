@@ -161,7 +161,7 @@ fn order_legality_reports_rounded_mana_as_unknown() {
 
 #[test]
 fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
-    use dotaoss_bot::pseudo_queue::PseudoQueue;
+    use dotaoss_bot_sdk::pseudo_queue::PseudoQueue;
     use dotaoss_client::{ControlledUnit, IssuedOrder};
     let (mut local, _) = base(HeroId::SHADOW_FIEND);
     let mut ledger = PseudoQueue::default();
@@ -232,7 +232,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
 
 #[test]
 fn order_legality_handles_oversized_and_extreme_public_views_without_panicking() {
-    use dotaoss_bot::Reservations;
+    use dotaoss_bot_sdk::Reservations;
     use dotaoss_core::admission::{ability_readiness, item_readiness};
     let (mut local, _) = base(HeroId::SHADOW_FIEND);
     let mut view = snapshot(&mut local);
@@ -470,8 +470,8 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
 
 #[test]
 fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldown() {
-    use dotaoss_bot::Reservations;
-    use dotaoss_bot::pseudo_queue::PseudoQueue;
+    use dotaoss_bot_sdk::Reservations;
+    use dotaoss_bot_sdk::pseudo_queue::PseudoQueue;
     use dotaoss_client::{ControlledUnit, IssuedOrder};
     let (mut local, hero) = base(HeroId::SHADOW_FIEND);
     let tick = local.tick();

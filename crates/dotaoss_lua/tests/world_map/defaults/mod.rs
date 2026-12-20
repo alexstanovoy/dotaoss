@@ -27,7 +27,7 @@ fn body(order: &IssuedOrder) -> bool {
         )
 }
 
-fn observation(session: &mut dotaoss_bot::BotSession, mut view: dotaoss_proto::WorldView) {
+fn observation(session: &mut dotaoss_bot_sdk::BotSession, mut view: dotaoss_proto::WorldView) {
     view.tick = session
         .current()
         .expect("previous view")

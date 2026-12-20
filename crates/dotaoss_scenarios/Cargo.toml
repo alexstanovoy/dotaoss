@@ -18,7 +18,7 @@ dotaoss_proto.workspace = true
 dotaoss_testkit = { workspace = true, features = ["parity"] }
 
 [dev-dependencies]
-dotaoss_bot = { workspace = true, features = ["play"] }
+dotaoss_bot_sdk = { workspace = true, features = ["play"] }
 dotaoss_client = { workspace = true, features = ["transport", "replay"] }
 dotaoss_dev_features.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }

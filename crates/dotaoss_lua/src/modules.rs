@@ -18,7 +18,7 @@ const ENTRY_OVERHEAD: usize = 2048;
 #[derive(Debug)]
 pub struct ModuleBank {
     sources: BTreeMap<String, Vec<u8>>,
-    activity_profiles: BTreeMap<String, dotaoss_bot::ActivityProfile>,
+    activity_profiles: BTreeMap<String, dotaoss_bot_sdk::ActivityProfile>,
     limits: Limits,
     source_bytes: usize,
     max_source: usize,
@@ -48,7 +48,7 @@ impl ModuleBank {
     pub fn set_activity_profile(
         &mut self,
         unit: &str,
-        profile: dotaoss_bot::ActivityProfile,
+        profile: dotaoss_bot_sdk::ActivityProfile,
     ) -> Result<(), BindingError> {
         if unit.is_empty()
             || unit.len() > 256
@@ -188,7 +188,7 @@ impl ModuleBank {
 #[derive(Debug)]
 pub(crate) struct Sources {
     sources: BTreeMap<String, Vec<u8>>,
-    pub activity_profiles: Arc<BTreeMap<String, dotaoss_bot::ActivityProfile>>,
+    pub activity_profiles: Arc<BTreeMap<String, dotaoss_bot_sdk::ActivityProfile>>,
     pub retained_bytes: usize,
     pub prepare: bool,
 }

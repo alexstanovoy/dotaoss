@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use dotaoss_bot::{Outcome, play_seat};
+use dotaoss_bot_sdk::{Outcome, play_seat};
 use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
 use dotaoss_core::{creep_spawn_pos, map_of, rules};
 use dotaoss_proto::{

@@ -482,7 +482,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotaoss_bot"
+name = "dotaoss_bot_sdk"
 version = "0.1.0"
 dependencies = [
  "dotaoss_client",
@@ -596,7 +596,7 @@ dependencies = [
 name = "dotaoss_gym"
 version = "0.1.0"
 dependencies = [
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",
@@ -614,7 +614,7 @@ dependencies = [
 name = "dotaoss_lua"
 version = "0.1.0"
 dependencies = [
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",
@@ -648,7 +648,7 @@ dependencies = [
 name = "dotaoss_radovid"
 version = "0.1.0"
 dependencies = [
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",
@@ -681,7 +681,7 @@ dependencies = [
 name = "dotaoss_scenarios"
 version = "0.1.0"
 dependencies = [
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",
@@ -695,7 +695,7 @@ name = "dotaoss_server"
 version = "0.1.0"
 dependencies = [
  "clap",
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_dev_features",
@@ -761,7 +761,7 @@ name = "dotaoss_world"
 version = "0.1.0"
 dependencies = [
  "criterion",
- "dotaoss_bot",
+ "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
  "dotaoss_derive",

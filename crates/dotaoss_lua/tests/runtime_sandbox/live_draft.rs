@@ -185,7 +185,7 @@ fn first_team_turn(address: &str, side: Team, reservations: &[ReservedSeat]) -> 
     for _ in 0..128 {
         let msg = link.recv().unwrap().expect("first complete tick");
         if matches!(seat.ingest(msg, &mut ()).unwrap(), Ingested::Tick { .. }) {
-            let session = dotaoss_bot::BotSession::new(seat.session().unwrap().clone());
+            let session = dotaoss_bot_sdk::BotSession::new(seat.session().unwrap().clone());
             let turn = worker.think(&session).unwrap();
             crate::support::assert_ran_clean(&turn);
             assert_eq!(turn.bots.len(), 5);

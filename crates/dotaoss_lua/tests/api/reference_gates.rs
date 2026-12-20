@@ -2,7 +2,7 @@
 //! declares instead of inventing a value. Every case runs a script against a seat that was told
 //! the scenario (edited views folded through the session, as a server would send them).
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use dotaoss_proto::{
     DamageKind, EntityId, EventKind, HeroId, SlotId, Team, UnitKind, UnitView, Vec2, WorldView,

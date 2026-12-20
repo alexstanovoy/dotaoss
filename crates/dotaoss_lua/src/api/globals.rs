@@ -80,7 +80,7 @@ pub(super) fn push_unit_handles(
     vm.results(&[Value::Table(table)])
 }
 
-pub(super) use dotaoss_bot::geometry::fixed_f64;
+pub(super) use dotaoss_bot_sdk::geometry::fixed_f64;
 
 pub(super) fn millis_f64(millis: impl Into<f64>) -> f64 {
     millis.into() / 1000.0
@@ -110,7 +110,7 @@ pub(super) fn clamped_radius_fixed(
     })
 }
 
-pub(super) use dotaoss_bot::lanes::distance;
+pub(super) use dotaoss_bot_sdk::lanes::distance;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_globals(

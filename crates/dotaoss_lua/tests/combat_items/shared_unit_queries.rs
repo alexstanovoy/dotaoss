@@ -1,7 +1,7 @@
 use crate::support;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{HeroId, SlotId, Team};
-fn check(session: &dotaoss_bot::BotSession, index: usize, source: &[u8]) {
+fn check(session: &dotaoss_bot_sdk::BotSession, index: usize, source: &[u8]) {
     let slot = SlotId(index as u8);
     let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
     lua.add_script(slot, ScriptKind::Takeover, "shared_query", source)

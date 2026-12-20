@@ -1,6 +1,6 @@
 # dotaoss_lua
 
-Workshop bindings for `dotaoss_bot`. Each `LuaTeam` implements `Bot` over filtered `ClientSession` observations. Language execution,
+Workshop bindings for `dotaoss_bot_sdk`. Each `LuaTeam` implements `Bot` over filtered `ClientSession` observations. Language execution,
 collection, module-name validation and interpreter limits are provided by `luagee`.
 The binding issues ordinary `IssuedOrder`s; it changes no simulation rules.
 
@@ -146,7 +146,7 @@ assumes `dota` with `default` rules for larger lobbies and `solo_mid` for two-se
 `--selection fixed` skips draft `Think`. The default `--selection pack`
 runs it against the live lobby. Both use `--hero` as a fallback and load
 gameplay scripts after the server confirms the final picks.
-The `dotaoss_bot` runner drives the joined seats. `DOTAOSS_SEATS` accepts
+The `dotaoss_bot_sdk` runner drives the joined seats. `DOTAOSS_SEATS` accepts
 server-style `key_hex:team:name[:kind]` reservations; only the selected team's bot
 seats are used. Without credentials it joins one unreserved seat. Keys never belong
 on the command line.
@@ -175,7 +175,7 @@ For a local match run the [gym arena example](../dotaoss_gym/README.md).
 
 ## Built-in fallback contracts
 
-The fallback shares `dotaoss_bot::stock` with native bots and uses catalogue data and received observations. Its fixed policy and work bounds are:
+The fallback shares `dotaoss_bot_sdk::stock` with native bots and uses catalogue data and received observations. Its fixed policy and work bounds are:
 
 | Choice | Classification | Evidence or reason |
 |---|---|---|

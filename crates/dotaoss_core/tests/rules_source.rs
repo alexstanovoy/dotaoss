@@ -696,7 +696,7 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
         "editing core tactics heuristics must not move BUILD_ID"
     );
     control.write(
-        "crates/dotaoss_bot/src/ability_read.rs",
+        "crates/dotaoss_bot_sdk/src/ability_read.rs",
         "fn read_only_projection() -> u8 { 1 }",
     );
     assert_eq!(
@@ -705,7 +705,7 @@ fn read_only_ability_projection_does_not_change_the_simulation_identity() {
         "bot projections are outside the rules graph"
     );
     control.write(
-        "crates/dotaoss_bot/src/ability_read.rs",
+        "crates/dotaoss_bot_sdk/src/ability_read.rs",
         "fn read_only_projection() -> u8 { 2 }",
     );
     assert_eq!(

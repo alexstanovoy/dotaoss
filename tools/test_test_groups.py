@@ -73,7 +73,7 @@ class Routing(unittest.TestCase):
             "radovid",
             "import_items",
             "lua",
-            "bot",
+            "bot_sdk",
             "gym",
             "scenario_contracts",
         }

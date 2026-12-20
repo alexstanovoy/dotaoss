@@ -338,7 +338,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
 }
 
 fn check_fire_remnant_lua(
-    session: &dotaoss_bot::BotSession,
+    session: &dotaoss_bot_sdk::BotSession,
     (side, hero): (Team, HeroId),
     slot: SlotId,
     caster: &str,

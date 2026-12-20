@@ -270,7 +270,7 @@ fn a_callback_error_keeps_its_purchase_reserved_for_the_allied_bot() {
     assert!(turn.bots[1].orders.is_empty());
 }
 
-fn run_script(session: &dotaoss_bot::BotSession, source: &[u8]) -> dotaoss_lua::TeamTurn {
+fn run_script(session: &dotaoss_bot_sdk::BotSession, source: &[u8]) -> dotaoss_lua::TeamTurn {
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -287,7 +287,7 @@ fn down_shopper(
     reincarnating: bool,
 ) -> (
     dotaoss_world::local::LocalMatch,
-    Vec<dotaoss_bot::BotSession>,
+    Vec<dotaoss_bot_sdk::BotSession>,
 ) {
     use dotaoss_proto::{AbilityId, AbilitySlot, Cheat, ItemId, Target};
     let (mut local, mut sessions) =
@@ -323,7 +323,7 @@ fn down_shopper(
     support::apply_cheats(&mut local, &mut sessions, 0, &setup_cheats);
     // Fill courier (9 slots) via stash purchases + TakeStash, then fill stash (6 slots).
     let buy_n = |local: &mut dotaoss_world::local::LocalMatch,
-                 sessions: &mut [dotaoss_bot::BotSession],
+                 sessions: &mut [dotaoss_bot_sdk::BotSession],
                  count: usize| {
         let orders: Vec<_> = (0..count)
             .map(|_| {
@@ -335,7 +335,7 @@ fn down_shopper(
         support::step_issued(local, sessions, 0, &orders);
     };
     let take_stash = |local: &mut dotaoss_world::local::LocalMatch,
-                      sessions: &mut [dotaoss_bot::BotSession]| {
+                      sessions: &mut [dotaoss_bot_sdk::BotSession]| {
         support::step_issued(
             local,
             sessions,
@@ -505,7 +505,7 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
     assert!(turn.bots[0].orders.is_empty(), "{:?}", turn.bots[0].orders);
 }
 
-fn purchase_result(session: &dotaoss_bot::BotSession, key: &str, expected: &str) {
+fn purchase_result(session: &dotaoss_bot_sdk::BotSession, key: &str, expected: &str) {
     let source = format!(
         "function Think() assert(GetBot():ActionImmediate_PurchaseItem('{key}')=={expected}, 'purchase result') end"
     );

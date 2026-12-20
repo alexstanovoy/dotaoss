@@ -27,7 +27,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
-dotaoss_bot = { workspace = true }
+dotaoss_bot_sdk = { workspace = true }
 dotaoss_client = { workspace = true }
 dotaoss_dev_features.workspace = true
 proc-macro2 = { workspace = true, features = ["span-locations"] }

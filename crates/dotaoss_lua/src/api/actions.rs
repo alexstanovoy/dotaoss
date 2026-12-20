@@ -1,6 +1,6 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
-use dotaoss_bot::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
+use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{EntityId, ItemId, ItemSlot, Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -449,7 +449,7 @@ pub(super) fn path_actions(vm: &mut Vm, args: Args) -> Result<Vec<BotAction>, Lu
             points.push(point);
         }
     }
-    let orders = dotaoss_bot::movement_path_orders(&points)
+    let orders = dotaoss_bot_sdk::movement_path_orders(&points)
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
     Ok(orders
         .into_iter()
@@ -528,7 +528,7 @@ fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
         .owner
         .and_then(|owner| state.seat_index(owner))
         .and_then(|index| state.bots[index].actions.for_unit(id))
-        .map(dotaoss_bot::bot_actions::BotActions::current_type)
+        .map(dotaoss_bot_sdk::bot_actions::BotActions::current_type)
         .filter(|&kind| kind != BotActionType::Idle)
     {
         return Some(kind);

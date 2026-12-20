@@ -613,7 +613,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
-        let check_hidden = |sessions: &[dotaoss_bot::BotSession], expect_hidden: bool| {
+        let check_hidden = |sessions: &[dotaoss_bot_sdk::BotSession], expect_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
                 SlotId(0),
@@ -646,7 +646,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         support::set_gold(&mut local, &mut sessions, 0, 10_000);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
-        let check_hidden = |sessions: &[dotaoss_bot::BotSession], expect_hidden: bool| {
+        let check_hidden = |sessions: &[dotaoss_bot_sdk::BotSession], expect_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
                 SlotId(0),
@@ -698,7 +698,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
-        let check = |sessions: &[dotaoss_bot::BotSession],
+        let check = |sessions: &[dotaoss_bot_sdk::BotSession],
                      brew_hidden: bool,
                      throw_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
@@ -738,7 +738,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         );
         support::advance_sessions(&mut local, &mut sessions, 2);
 
-        let check = |sessions: &[dotaoss_bot::BotSession],
+        let check = |sessions: &[dotaoss_bot_sdk::BotSession],
                      katana_hidden: bool,
                      sai_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
@@ -807,7 +807,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
 
-        let check = |sessions: &[dotaoss_bot::BotSession],
+        let check = |sessions: &[dotaoss_bot_sdk::BotSession],
                      field_hidden: bool,
                      stop_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(

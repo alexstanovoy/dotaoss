@@ -39,9 +39,10 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + actor.abilities.len() as u64 * actor.effects.len() as u64 * 2
             + 2 * target.effects.len() as u64,
     )?;
-    let damage =
-        dotaoss_bot::estimate::damage_to(snapshot, actor, target, seconds, mask, available, true)
-            .map_err(|error| vm.error(error))?;
+    let damage = dotaoss_bot_sdk::estimate::damage_to(
+        snapshot, actor, target, seconds, mask, available, true,
+    )
+    .map_err(|error| vm.error(error))?;
     vm.results(&[Value::Number(f64::from(damage))])
 }
 
@@ -99,7 +100,7 @@ fn ability_estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
             + 2 * target.effects.len() as u64,
     )?;
     let damage =
-        dotaoss_bot::estimate::damage_to(snapshot, &lone, target, seconds, mask, false, false)
+        dotaoss_bot_sdk::estimate::damage_to(snapshot, &lone, target, seconds, mask, false, false)
             .map_err(|error| vm.error(error))?;
     vm.results(&[Value::Number(f64::from(damage))])
 }

@@ -2,10 +2,10 @@
 //!
 //! ```text
 //! cargo run --release -p dotaoss_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
-//! cargo run --release -p dotaoss_bot --features play --example attack_move [ADDRESS]
+//! cargo run --release -p dotaoss_bot_sdk --features play --example attack_move [ADDRESS]
 //! ```
 
-use dotaoss_bot::{PlayError, play_link};
+use dotaoss_bot_sdk::{PlayError, play_link};
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{HeroId, Order, Target};

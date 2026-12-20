@@ -1,7 +1,7 @@
 //! Deterministic bot turns over filtered client sessions.
 //!
 //! ```rust
-//! use dotaoss_bot::{Bot, BotError, Commands, Turn};
+//! use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
 //! use dotaoss_client::IssuedOrder;
 //! use dotaoss_proto::{Order, SlotId, Target};
 //!

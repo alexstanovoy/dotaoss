@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{IssuedOrder, Lobby, MatchStatic, ReplayPlayer};
 use dotaoss_lua::{
     BotSeat, Keys, ModuleBank, SCRIPT_LIMITS, TeamTurn,

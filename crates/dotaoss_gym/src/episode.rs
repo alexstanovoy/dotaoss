@@ -1,6 +1,6 @@
 //! A ready-made [`Episode`]: every seat's client session folded on the workers.
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{Line, MatchStats};
 use dotaoss_replay::meta::Meta;

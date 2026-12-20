@@ -1,6 +1,6 @@
 use crate::support;
 
-use dotaoss_bot::{BotSession, DEFAULT_FORGET_AFTER_TICKS};
+use dotaoss_bot_sdk::{BotSession, DEFAULT_FORGET_AFTER_TICKS};
 use dotaoss_lua::{GcStress, Limits, LuaTeam, ScriptKind};
 use dotaoss_proto::{EntityId, HeroId, SlotId, Team};
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{Lobby, MatchStatic, SessionOptions};
 use dotaoss_core::{CM_DRAFT_ORDER, CaptainsModeConfig, DOTA_ID, DraftAction};
 use dotaoss_lua::{BotSeat, CmAction, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS};

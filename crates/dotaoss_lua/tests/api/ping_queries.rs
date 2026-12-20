@@ -5,7 +5,7 @@
 //! `GetMostRecentPing` on a player's handle: the latest ping that player made, as this seat heard it.
 
 use crate::support;
-use dotaoss_bot::BotSession;
+use dotaoss_bot_sdk::BotSession;
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank, ScriptKind};
 use dotaoss_proto::{
     Audience, Body, EntityId, Heard, HeroId, Line, OutgoingOrder, Ping, PingAt, PingKind,

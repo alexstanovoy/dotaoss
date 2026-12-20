@@ -7,7 +7,7 @@ mod common;
 use std::thread::{self, JoinHandle};
 
 use common::*;
-use dotaoss_bot::{Outcome as Played, play_seat as drive_seat};
+use dotaoss_bot_sdk::{Outcome as Played, play_seat as drive_seat};
 use dotaoss_client::{ClientSession, IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{ClientMsg, HeroId, Order, ServerMsg, Target};

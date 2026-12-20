@@ -14,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 dotaoss_lua = { path = ".." }
-dotaoss_bot = { path = "../../dotaoss_bot" }
+dotaoss_bot_sdk = { path = "../../dotaoss_bot_sdk" }
 dotaoss_client = { path = "../../dotaoss_client" }
 dotaoss_core = { path = "../../dotaoss_core" }
 dotaoss_proto = { path = "../../dotaoss_proto" }

@@ -13,7 +13,7 @@ fn host() -> LuaTeam {
 }
 fn advance(
     local: &mut dotaoss_world::local::LocalMatch,
-    sessions: &mut [dotaoss_bot::BotSession],
+    sessions: &mut [dotaoss_bot_sdk::BotSession],
     orders: &[IssuedOrder],
 ) {
     let commands: Vec<_> = orders

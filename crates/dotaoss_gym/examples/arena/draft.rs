@@ -1,4 +1,6 @@
-use dotaoss_bot::draft::{MAX_FRAMES, cm_captain_for as cm_captain, cm_fallback, cm_team_picks};
+use dotaoss_bot_sdk::draft::{
+    MAX_FRAMES, cm_captain_for as cm_captain, cm_fallback, cm_team_picks,
+};
 
 use dotaoss_client::Lobby;
 use dotaoss_gym::LocalLobby;
@@ -362,7 +364,7 @@ fn submit(
             continue;
         }
         if fallback
-            && !dotaoss_bot::draft::fallback(Some(seat.hero), &public.heroes)
+            && !dotaoss_bot_sdk::draft::fallback(Some(seat.hero), &public.heroes)
                 .any(|hero| server.pick_and_ready(seat.slot, hero))
         {
             return Err(format!(

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dotaoss_bot::{
+use dotaoss_bot_sdk::{
     BotSession,
     orders::{Delivery, delivery},
 };
@@ -769,7 +769,7 @@ fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec
         .collect()
 }
 
-/// Applies the host order-delivery filter (`dotaoss_bot::orders::delivery`) and issues orders
+/// Applies the host order-delivery filter (`dotaoss_bot_sdk::orders::delivery`) and issues orders
 /// with error propagation (matching refeed/gym unchecked issue semantics).
 fn submit_team_turn_orders(
     sessions: &mut [BotSession],

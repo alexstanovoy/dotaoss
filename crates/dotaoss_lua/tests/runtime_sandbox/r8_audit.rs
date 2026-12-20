@@ -20,7 +20,7 @@ fn item(key: &str) -> ItemId {
     dotaoss_core::item_by_key(key).expect("item key")
 }
 
-fn ability_slot_of(session: &dotaoss_bot::BotSession, id: AbilityId) -> AbilitySlot {
+fn ability_slot_of(session: &dotaoss_bot_sdk::BotSession, id: AbilityId) -> AbilitySlot {
     let idx = session
         .own_hero()
         .expect("own hero")
@@ -31,7 +31,7 @@ fn ability_slot_of(session: &dotaoss_bot::BotSession, id: AbilityId) -> AbilityS
     AbilitySlot(idx as u8)
 }
 
-fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot::BotSession> {
+fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
     let h = hero(hero_key);
     let (mut local, mut sessions) =
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, HeroId::AXE)], Vec::new());
