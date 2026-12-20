@@ -167,13 +167,13 @@ fuzz_target!(|data: &[u8]| {
         };
         if session
             .ingest(
-                ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                     tick,
                     Team::Radiant,
                     view,
                     events,
                     Vec::new(),
-                )),
+                ))),
                 &mut (),
             )
             .is_err()

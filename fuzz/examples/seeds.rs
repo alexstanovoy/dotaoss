@@ -85,24 +85,8 @@ fn main() {
         ),
         // The neutral slot: start past pregame so Tier 1 unlocks, grant Madstone, craft,
         // use the equipped neutral artifact, and send an invalid slot byte past the bag.
-        (
-            0,
-            order(
-                2,
-                Order::Cheat {
-                    cheat: Cheat::StartGame,
-                },
-            ),
-        ),
-        (
-            0,
-            order(
-                3,
-                Order::Cheat {
-                    cheat: Cheat::Madstone { amount: 6 },
-                },
-            ),
-        ),
+        (0, order(2, Order::cheat(Cheat::StartGame))),
+        (0, order(3, Order::cheat(Cheat::Madstone { amount: 6 }))),
         (
             0,
             order(
@@ -188,12 +172,8 @@ fn neutral_order_seeds() {
         frame(
             1,
             vec![
-                slot_order(Order::Cheat {
-                    cheat: Cheat::StartGame,
-                }),
-                slot_order(Order::Cheat {
-                    cheat: Cheat::Madstone { amount: 6 },
-                }),
+                slot_order(Order::cheat(Cheat::StartGame)),
+                slot_order(Order::cheat(Cheat::Madstone { amount: 6 })),
             ],
         ),
         frame(
@@ -373,7 +353,7 @@ fn session_ingest_seeds() {
                 },
             ],
             same_heroes: false,
-            pick: PickPhase::Waiting,
+            pick: Box::new(PickPhase::Waiting),
             heroes: Vec::new(),
         },
         ServerMsg::SeatIdentity(SeatIdentity {
