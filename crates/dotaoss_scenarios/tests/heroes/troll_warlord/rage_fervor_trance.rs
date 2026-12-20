@@ -1,0 +1,558 @@
+//! Berserker's Rage, Fervor, and Battle Trance E2E scenarios for Troll Warlord (Dota 7.42a build 7029).
+
+use std::time::Duration;
+
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, ItemId,
+    TalentSlot,
+};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
+
+use super::{fx, me};
+
+// =============================================================================
+// Section D: Berserker's Rage (Melee MS, Ensnare, Ranged Maim, Break) & Fervor
+// =============================================================================
+
+#[test]
+fn berserkers_rage_ranks_l10l_break_ensnare_bkb_and_maim() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        me().level(25).no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_platemail")
+            .item("item_black_king_bar")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Berserker's Rage R1..R4 melee MS (+15/20/25/30 -> 305/310/315/320) + L10L (+20 -> 340).
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    for &ms in &[305, 310, 315, 320] {
+        s.hero(troll).learn(Ab::BERSERKERS_RAGE, 1);
+        s.advance(100.ms());
+        s.observe(troll).move_speed.assert_eq(fx(ms));
+    }
+    s.hero(troll).talent(TalentSlot(0));
+    s.advance(100.ms());
+    s.observe(troll).move_speed.assert_eq(fx(340));
+
+    // Break disables Berserker's Rage melee MS (returns to 290), restores after Break expires.
+    s.hero(foe).control(troll, ControlKind::Break, 2.s());
+    s.advance(200.ms());
+    s.observe(troll).move_speed.assert_eq(fx(290));
+    s.advance(2.2.s());
+    s.observe(troll).move_speed.assert_eq(fx(340));
+
+    // Melee Ensnare pierces BKB, roots enemy, and is Basic-dispellable.
+    s.hero(troll).item("item_moon_shard");
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(troll)
+        .attack(foe)
+        .until_effect(foe, Ef::BERSERKERS_RAGE_ENSNARE);
+    s.hero(troll).hold();
+    s.observe(foe).rooted.assert_true();
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).rooted.assert_false();
+
+    // Switch to Ranged: Maim procs through BKB, deals 25 Physical (~15 after Platemail armor,
+    // unamplified by Kaya), slows MS -32% (290 -> 197.2), and is Basic-dispellable.
+    s.advance(6.5.s());
+    s.hero(troll).item(ItemId::KAYA).cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    s.hero(foe)
+        .refresh_hero(true, true)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.advance(100.ms());
+    let m_maim = s.checkpoint();
+    s.hero(troll)
+        .attack(foe)
+        .until_effect(foe, Ef::BERSERKERS_RAGE_MAIM);
+    s.hero(troll).hold();
+    s.observe_damage_since(m_maim, foe)
+        .by_ability(Ab::BERSERKERS_RAGE)
+        .assert_eq(15);
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Maim R4 -32% MS on 290 = 197.2",
+        Fixed::from_ratio(1970, 10)..=Fixed::from_ratio(1974, 10),
+    ));
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).move_speed.assert_eq(fx(290));
+}
+
+#[test]
+fn fervor_stacking_cap_target_switch_reset_l15r_and_shard_extra_attacks() {
+    let (mut s, [troll, foe, foe2]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::FERVOR, 4)
+            .item("item_moon_shard")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_platemail")
+            .no_auto_attack(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(350)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Baseline L25 + Moon Shard (+140 AS) armor = 24.31.
+    // Hit 1 on target = 0 stacks (24.31), Hit 2 = 1 stack (+30 AS -> +1.0 armor = 25.31),
+    // continuous attacking for 4.0s (>15 hits) caps at 10 stacks (+300 AS -> +10.0 armor = 34.31).
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor 0 stacks baseline armor (24.31)",
+        Fixed::from_ratio(2428, 100)..=Fixed::from_ratio(2434, 100),
+    ));
+    s.hero(troll).attack(foe).until_hit_on(foe);
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor hit 1 = 0 stacks (24.31)",
+        Fixed::from_ratio(2428, 100)..=Fixed::from_ratio(2434, 100),
+    ));
+    s.hero(troll).attack(foe).until_hit_on(foe);
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor hit 2 = 1 stack (+30 AS -> 25.31)",
+        Fixed::from_ratio(2528, 100)..=Fixed::from_ratio(2534, 100),
+    ));
+    s.hero(troll).attack(foe);
+    s.advance(5.5.s());
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor capped at 10 stacks (+300 AS -> 34.31)",
+        Fixed::from_ratio(3428, 100)..=Fixed::from_ratio(3434, 100),
+    ));
+
+    // L15R (+4 AS/stack -> 10*34 = +340 AS -> +11.33 armor = 35.64 after attacking).
+    s.hero(troll).talent(TalentSlot(3));
+    s.hero(troll).attack(foe).until_hit_on(foe);
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor L15R 10 stacks (+340 AS -> 35.64)",
+        Fixed::from_ratio(3561, 100)..=Fixed::from_ratio(3567, 100),
+    ));
+
+    // Target switch resets Fervor to 0 stacks (24.31).
+    s.hero(troll).attack(foe2).until_hit_on(foe2);
+    s.hero(troll).hold();
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Fervor target switch resets to 0 stacks (24.31)",
+        Fixed::from_ratio(2428, 100)..=Fixed::from_ratio(2434, 100),
+    ));
+
+    // Shard Fervor procs extra ranged attacks against nearby `foe2` while Melee Troll attacks `foe`!
+    s.hero(troll).shard().cast(Ab::SWITCH_STANCE);
+    s.advance(200.ms());
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe2).refresh_hero(true, true);
+    let m_sh = s.checkpoint();
+    s.hero(troll).attack(foe);
+    s.advance(3.5.s());
+    s.hero(troll).hold();
+    s.advance(500.ms());
+    s.observe_damage_since(m_sh, foe2).assert_in(Interval::data(
+        "1..7 chance-based Shard procs on nearby foe2 (dotaoss 372 / live 387)",
+        60..=600,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Fervor L15R (+4 AS/stack) updates existing stacks immediately on learn in live Dota 7029 (35.64 armor vs dotaoss stale 34.31 until next attack)"]
+fn fervor_l15r_talent_updates_existing_stacks_immediately() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::FERVOR, 4)
+            .item("item_moon_shard")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_platemail")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(troll).attack(foe);
+    s.advance(5.5.s());
+    s.hero(troll).hold();
+    s.advance(100.ms());
+
+    // Control: 10 stacks before L15R = 34.31 armor in both engines.
+    s.observe(troll).armor.assert_in(Interval::data(
+        "10 Fervor stacks before L15R (34.31)",
+        Fixed::from_ratio(3428, 100)..=Fixed::from_ratio(3434, 100),
+    ));
+
+    // Learn L15R WITHOUT attacking again: live Dota immediately recalculates (+40/30 = +1.333 -> 35.64);
+    // dotaoss stays stale at 34.31 until the next hit lands.
+    s.hero(troll).talent(TalentSlot(3));
+    s.advance(100.ms());
+    s.observe(troll).armor.assert_in(Interval::data(
+        "10 Fervor stacks immediately after learning L15R (35.64)",
+        Fixed::from_ratio(3561, 100)..=Fixed::from_ratio(3567, 100),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Break disables existing Fervor stacks in live Dota 7029 (armor drops 34.31 -> 24.31 vs dotaoss keeping 34.31)"]
+fn fervor_existing_stacks_are_disabled_by_break() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::FERVOR, 4)
+            .item("item_moon_shard")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(150)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_platemail")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    s.hero(troll).attack(foe);
+    s.advance(5.5.s());
+    s.hero(troll).hold();
+    s.advance(100.ms());
+
+    // Control: 10 Fervor stacks active before Break (34.31 armor in both engines).
+    s.observe(troll).armor.assert_in(Interval::data(
+        "10 Fervor stacks before Break (34.31)",
+        Fixed::from_ratio(3428, 100)..=Fixed::from_ratio(3434, 100),
+    ));
+
+    // Apply Break: live Dota disables existing Fervor AS immediately (armor drops -10.0 to 24.31);
+    // dotaoss leaves existing Fervor stacks active (34.31).
+    s.hero(foe).control(troll, ControlKind::Break, 2.s());
+    s.advance(200.ms());
+    s.observe(troll).broken.assert_true();
+    s.observe(troll).armor.assert_in(Interval::data(
+        "Break disables existing Fervor stacks (armor drops to 24.31)",
+        Fixed::from_ratio(2428, 100)..=Fixed::from_ratio(2434, 100),
+    ));
+}
+
+// =============================================================================
+// Section E: Battle Trance — Ranks, SR, L15L, L20R, L25L, Undying Floor, Culling
+// =============================================================================
+
+#[test]
+fn battle_trance_ranks_sr_lifesteal_undying_culling_l20r_l25l_and_lock_states() {
+    let (mut s, [troll, axe, ally_near, ally_far]) = TestServer::arena([
+        me().level(25).no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(25)
+            .learn(Ab::CULLING_BLADE, 3)
+            .item("item_ghost")
+            .item("item_shivas_guard")
+            .item("item_rod_of_atos")
+            .item("item_sheepstick")
+            .item("item_orchid")
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+        Seat::rad(HeroId::LION)
+            .at(arena_offset(0, 120))
+            .level(10)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .at(arena_offset(-350, 0))
+            .level(10)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // 1. R1..R3 cooldown (90/80/70s), mana (150), AS (+140/170/200 via Battle Stance armor!),
+    //    MS (+30% -> 377), survives Strong buff dispel, expires at 6.5s.
+    //    L25 AGI 103.2 -> 19.64 armor minus Axe's Shiva aura (-40 AS -> -1.333 armor) = 18.307 base.
+    let base_armor = 18.307;
+    for &(cd_s, bonus_as) in &[(90, 140), (80, 170), (70, 200)] {
+        s.hero(troll)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .refresh_hero(true, true);
+        s.hero(axe)
+            .refresh_hero(true, true)
+            .use_item("item_ghost")
+            .until_cast();
+        s.advance(100.ms());
+        s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+        s.advance(200.ms());
+        s.observe(troll).mana.assert_eq(369); // 519 - 150
+        s.observe(troll)
+            .ability(Ab::BATTLE_TRANCE)
+            .cooldown
+            .assert_in(Interval::data(
+                "Battle Trance R1..R3 CD - 0.2s elapsed (±2 ticks)",
+                Duration::from_millis((cd_s * 1000 - 300) as u64)
+                    ..=Duration::from_millis((cd_s * 1000 - 100) as u64),
+            ));
+        let exp_lo = ((base_armor + f64::from(bonus_as) / 30.0) * 100.0) as i32 - 6;
+        let exp_hi = exp_lo + 12;
+        s.observe(troll).armor.assert_in(Interval::data(
+            "Battle Trance AS increases Battle Stance armor (+140/+170/+200 / 30)",
+            Fixed::from_ratio(exp_lo, 100)..=Fixed::from_ratio(exp_hi, 100),
+        ));
+        s.observe(troll).move_speed.assert_eq(fx(377));
+        s.observe(troll).phased.assert_false();
+        if cd_s == 70 {
+            // R3: 25% Status Resistance shortens Rod of Atos 2.0s root -> 1.5s;
+            // unlocked Battle Trance IS slowable by Shiva's Guard blast (377 -> 290);
+            // Battle Trance survives Strong buff dispel!
+            s.hero(axe).use_item("item_shivas_guard").until_cast();
+            s.advance(1.1.s());
+            s.observe(troll)
+                .has_effect(Ef::SHIVAS_GUARD_BLAST)
+                .assert_true();
+            s.observe(troll).move_speed.assert_eq(fx(290));
+
+            s.hero(axe)
+                .use_item_on("item_rod_of_atos", troll)
+                .until_effect(troll, Ef::ROD_OF_ATOS_DEBUFF);
+            s.advance(1.2.s());
+            s.observe(troll).rooted.assert_true();
+            s.advance(500.ms());
+            s.observe(troll).rooted.assert_false();
+
+            s.dispel(troll, true, true);
+            s.advance(100.ms());
+            s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+            s.advance(4.0.s());
+            s.observe(troll)
+                .has_effect(Ef::BATTLE_TRANCE)
+                .assert_false();
+        } else {
+            s.advance(6.7.s());
+            s.observe(troll)
+                .has_effect(Ef::BATTLE_TRANCE)
+                .assert_false();
+        }
+    }
+
+    // 2. L25L (`TalentSlot(6)`) cannot be cast while Hexed or Silenced, ONLY while Stunned
+    //    (where it Strong-dispels the stun); L15L (`TalentSlot(2)`) extends duration to 7.5s;
+    //    L20R (`TalentSlot(5)`) grants BATTLE_TRANCE_ALLY globally (near & far ally, AS only, no MS).
+    s.hero(troll)
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(5))
+        .talent(TalentSlot(6))
+        .refresh_hero(true, true);
+    s.hero(axe).refresh_hero(true, true);
+
+    s.hero(axe)
+        .use_item_on("item_sheepstick", troll)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(troll).hexed.assert_true();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE);
+    s.advance(200.ms());
+    s.observe(troll)
+        .has_effect(Ef::BATTLE_TRANCE)
+        .assert_false();
+    s.dispel(troll, true, false);
+
+    s.hero(axe).use_item_on("item_orchid", troll).until_cast();
+    s.advance(100.ms());
+    s.observe(troll).silenced.assert_true();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE);
+    s.advance(200.ms());
+    s.observe(troll)
+        .has_effect(Ef::BATTLE_TRANCE)
+        .assert_false();
+    s.dispel(troll, true, false);
+
+    s.hero(axe).control(troll, ControlKind::Stun, 4.s());
+    s.advance(100.ms());
+    s.observe(troll).stunned.assert_true();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(200.ms());
+    s.observe(troll).stunned.assert_false();
+    s.observe(troll).phased.assert_true();
+    s.observe(ally_near)
+        .has_effect(Ef::BATTLE_TRANCE_ALLY)
+        .assert_true();
+    s.observe(ally_far)
+        .has_effect(Ef::BATTLE_TRANCE_ALLY)
+        .assert_true();
+    s.observe(ally_near).move_speed.assert_eq(fx(290));
+
+    // Locked Battle Trance is UNSLOWABLE under Shiva's Guard blast (stays 377 MS)!
+    s.hero(axe).use_item("item_shivas_guard").until_cast();
+    s.advance(1.1.s());
+    s.observe(troll)
+        .has_effect(Ef::SHIVAS_GUARD_BLAST)
+        .assert_true();
+    s.observe(troll).move_speed.assert_eq(fx(377));
+
+    // 3. Immortal 1 HP floor vs 50,000 Pure damage, lifesteal heals back up via forced attacks,
+    //    AND Axe Culling Blade R3 pierces the 1 HP floor and kills Troll!
+    s.hero(axe).hit(troll, 50_000, Dk::Pure);
+    s.advance(50.ms());
+    s.observe(troll).alive.assert_true();
+    s.observe(troll).hp.assert_in(Interval::data(
+        "1 HP immortal floor (+0..150 immediate lifesteal hit)",
+        1..=200,
+    ));
+    s.advance(1.5.s());
+    s.observe(troll).hp.assert_in(Interval::data(
+        "Battle Trance 80% lifesteal heals well above 1 HP",
+        100..=2000,
+    ));
+
+    s.hero(axe).hit(troll, 50_000, Dk::Pure);
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, troll).until_cast();
+    s.advance(200.ms());
+    s.observe(troll).alive.assert_false();
+}
+
+#[test]
+fn battle_trance_invulnerable_no_phase_switch_stance_bkb_and_post_expiry_death() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        me().level(7)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(280)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Invulnerable target -> Battle Trance active, phased = false.
+    s.hero(foe).invulnerable(true);
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(200.ms());
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+    s.observe(troll).phased.assert_false();
+
+    // Target becomes vulnerable -> locks & phases; Switch Stance and BKB remain permitted!
+    s.hero(foe).invulnerable(false);
+    s.advance(200.ms());
+    s.observe(troll).phased.assert_true();
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.hero(troll).use_item("item_black_king_bar").until_cast();
+    s.advance(200.ms());
+    s.observe(troll).debuff_immune.assert_true();
+
+    // After 6.5s Battle Trance expiry (and BKB 9s expiry), lethal Pure damage kills Troll cleanly.
+    s.advance(6.5.s());
+    s.observe(troll)
+        .has_effect(Ef::BATTLE_TRANCE)
+        .assert_false();
+    s.advance(3.2.s());
+    s.observe(troll).debuff_immune.assert_false();
+    s.hero(foe).hit(troll, 50_000, Dk::Pure);
+    s.advance(100.ms());
+    s.observe(troll).alive.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Gleipnir (+75 AoE) scales Battle Trance target lock range 900 -> 975 in live Dota 7029 (phased=true at 940u vs dotaoss lv_int phased=false)"]
+fn battle_trance_gleipnir_scales_target_lock_range_900_to_975() {
+    let (mut s, [troll, _foe]) = TestServer::arena([
+        me().level(25).learn(Ab::BATTLE_TRANCE, 3).no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(940)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control without Gleipnir: Axe at 940u is outside bare 900u range -> phased = false in both.
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(200.ms());
+    s.observe(troll).phased.assert_false();
+    s.advance(6.8.s());
+
+    // With Gleipnir (+75 AoE -> 975u range): live Dota 7029 locks onto Axe at 940u (phased = true);
+    // dotaoss (`systems/troll_warlord.rs:581`) calls `lv_int` instead of `lv_aoe` (phased = false).
+    s.hero(troll)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(200.ms());
+    s.observe(troll).phased.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Battle Trance L20R ally buff (modifier_troll_warlord_battle_trance_ally) is Basic-dispellable by enemies in live Dota 7029 (dotaoss marks it undispellable)"]
+fn battle_trance_l20r_ally_buff_is_basic_dispellable_by_enemies() {
+    let (mut s, [troll, ally, _foe]) = TestServer::arena([
+        me().level(25).learn(Ab::BATTLE_TRANCE, 3).no_auto_attack(),
+        Seat::rad(HeroId::LION)
+            .at(arena_offset(0, 120))
+            .level(10)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(600).no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.hero(troll).talent(TalentSlot(5));
+    s.advance(200.ms());
+
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(200.ms());
+    // Positive controls: both Troll and ally receive their buffs.
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+    s.observe(ally)
+        .has_effect(Ef::BATTLE_TRANCE_ALLY)
+        .assert_true();
+
+    // Basic enemy dispel on both: Troll's own Battle Trance survives (control in both engines),
+    // while ally's BATTLE_TRANCE_ALLY is dispelled in live Dota 7029 (false vs dotaoss true).
+    s.dispel(troll, false, true);
+    s.dispel(ally, false, true);
+    s.advance(100.ms());
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+    s.observe(ally)
+        .has_effect(Ef::BATTLE_TRANCE_ALLY)
+        .assert_false();
+}

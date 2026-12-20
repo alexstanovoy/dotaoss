@@ -46,7 +46,7 @@ mod tinker;
 mod tiny;
 #[path = "../heroes/treant.rs"]
 mod treant;
-#[path = "../heroes/troll_warlord.rs"]
+#[path = "../heroes/troll_warlord/mod.rs"]
 mod troll_warlord;
 #[path = "../heroes/tusk/mod.rs"]
 mod tusk;

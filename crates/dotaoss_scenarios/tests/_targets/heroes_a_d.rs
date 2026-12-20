@@ -4,11 +4,11 @@
 
 #[path = "../heroes/abaddon.rs"]
 mod abaddon;
-#[path = "../heroes/abyssal_underlord.rs"]
+#[path = "../heroes/abyssal_underlord/mod.rs"]
 mod abyssal_underlord;
 #[path = "../heroes/alchemist.rs"]
 mod alchemist;
-#[path = "../heroes/ancient_apparition.rs"]
+#[path = "../heroes/ancient_apparition/mod.rs"]
 mod ancient_apparition;
 #[path = "../heroes/antimage.rs"]
 mod antimage;

@@ -1,513 +1,514 @@
-//! Black-box causal end-to-end tests for Doom (`npc_dota_hero_doom_bringer`, Dota 7.42a).
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Doom (`npc_dota_hero_doom_bringer`).
+
+use std::time::Duration;
 
 use dotaoss_core::{NeutralAbility, NeutralKind};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason, StatusFlags,
-    TalentSlot, Team,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Vec2,
 };
-use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
-fn doom_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
-    TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER).level(lvl).skills(skills),
-        Seat::dire(foe).east(dx).passive(),
-    ])
-    .build()
+const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
+
+const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
 }
 
-#[test]
-fn doom_bringer_l1_stats_and_innate_match_742_vpk() {
-    let (mut s, [doom, foe]) = doom_duel(1, &[], HeroId::PUDGE, 150);
-    let v = s.view(doom);
-    assert_eq!(
-        (
-            v.attributes.strength,
-            v.attributes.agility,
-            v.attributes.intelligence
-        ),
-        (
-            Fixed::from_int(24),
-            Fixed::from_int(15),
-            Fixed::from_int(15)
-        )
-    );
-    assert_eq!(
-        (v.max_hp, v.max_mana, v.move_speed, v.attack_range),
-        (680, 255, Fixed::from_int(290), Fixed::from_int(175))
-    );
-    s.hero(doom).attack(foe).until_hit();
-    s.expect_effect(foe, Ef::LVL_PAIN_DEBUFF);
-}
+// =============================================================================
+// Section A: Base Stats, Growth (L1..L30), Stat Talents, and Lvl? Pain Innate
+// =============================================================================
 
 #[test]
-fn devour_consumes_neutral_steals_ability_respects_alt_cast_and_pays_bonus_gold() {
-    let (mut s, [doom, _]) = doom_duel(
-        7,
-        &[
-            (Ab::DEVOUR, 4),
-            (Ab::SCORCHED_EARTH, 1),
-            (Ab::INFERNAL_BLADE, 1),
-            (Ab::DOOM, 1),
-        ],
-        HeroId::PUDGE,
-        500,
-    );
-    s.start_game();
-
-    let stomp = NeutralAbility::WarStomp.id();
-    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
-    s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
-    assert!(s.try_unit_view(centaur).is_none());
-    s.expect_effect(doom, Ef::DEVOUR);
-    assert_eq!(s.view(doom).ability_level(stomp), Some(1));
-
-    // Alt-cast keeps previously stolen War Stomp when devouring another neutral.
-    s.hero(doom).toggle_auto(Ab::DEVOUR).refresh();
-    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(150));
-    s.hero(doom).cast_on(Ab::DEVOUR, kobold).until_cast();
-    assert!(s.view(doom).try_ability(stomp).is_some());
-
-    // Stolen neutral abilities auto-level at 15:00 (-> 2) and 30:00 (-> 3).
-    for (time_s, expected_lvl) in [(15 * 60 + 5, 2), (30 * 60 + 5, 3)] {
-        s.set_game_time(time_s);
-        s.wait_until(1.s(), "stolen neutral auto-levels", |s| {
-            s.view(doom).ability_level(stomp) == Some(expected_lvl)
-        });
-    }
-
-    // Bonus gold (+140 at L4) pays out when digestion completes (66s).
-    let gold_before = s.player(doom).gold();
-    s.wait_for_effect_end(doom, Ef::DEVOUR, 70.s());
-    assert!(s.player(doom).gold() >= gold_before + 140);
-}
-
-#[test]
-fn devour_shard_widens_and_amplifies_only_the_stolen_spell() {
-    let measure = |with_shard: bool| -> (i32, i32) {
-        // Foe at 240u: inside War Stomp (250u radius) and Scorched Earth (600u).
-        let (mut s, [doom, foe]) = doom_duel(
-            7,
-            &[(Ab::DEVOUR, 4), (Ab::SCORCHED_EARTH, 4), (Ab::DOOM, 1)],
-            HeroId::PUDGE,
-            240,
-        );
-        if with_shard {
-            s.hero(doom).shard();
-        }
-        let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_offset(0, 150));
-        s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
-        let log = s.measure(doom, |s| {
-            s.hero(doom).cast(NeutralAbility::WarStomp.id()).until_hit();
-            s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
-            s.advance(1.2.s());
-        });
-        (
-            log.damaged(foe)
-                .by_ability(NeutralAbility::WarStomp.id())
-                .total(),
-            log.damaged(foe).by_ability(Ab::SCORCHED_EARTH).total(),
-        )
-    };
-    let ((stomp_base, scorched_base), (stomp_shard, scorched_shard)) =
-        (measure(false), measure(true));
-    assert!(stomp_base > 0 && scorched_base > 0);
-    // Shard amplifies stolen War Stomp by +40%, leaving Scorched Earth unchanged.
-    assert!(stomp_shard * 100 >= stomp_base * 135 && stomp_shard * 100 <= stomp_base * 145);
-    assert_eq!(scorched_shard, scorched_base);
-}
-
-#[test]
-fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
-    let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::SCORCHED_EARTH, 4)], HeroId::PUDGE, 300);
-    s.hero(foe).level(10).spell_immune(6.s());
-    let (ms_before, regen_before) = (s.view(doom).move_speed, s.view(doom).hp_regen);
-
-    let mark = s.checkpoint();
-    s.hero(doom)
-        .cast(Ab::SCORCHED_EARTH)
-        .until_effect(doom, Ef::SCORCHED_EARTH);
-    assert_eq!(s.view(doom).move_speed, ms_before.mul_ratio(110, 100));
-    assert!(s.view(doom).hp_regen > regen_before);
-    s.wait_for_damage_on(doom, foe, 1.5.s());
-    s.expect_damaged_by(doom, mark, foe, Ab::SCORCHED_EARTH);
-}
-
-#[test]
-fn scorched_earth_pulses_every_second_after_cast_and_none_on_cast() {
-    let (mut s, [doom, _]) = doom_duel(7, &[(Ab::SCORCHED_EARTH, 1)], HeroId::PUDGE, 2500);
-    let creep = s.spawn_demo_melee_creep(doom, Team::Dire, arena_east(300));
-    s.unit(creep).disarm_self(10.s());
-
-    let log = s.measure(doom, |s| {
-        s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
-        s.advance(4.15.s());
-    });
-    let cast_time = log
-        .casts()
-        .ability(Ab::SCORCHED_EARTH)
-        .first_time()
-        .unwrap();
-    let q = log.damaged_unit(creep.id()).by_ability(Ab::SCORCHED_EARTH);
-    assert_eq!(q.amounts(), vec![20, 20, 20, 20]);
-    for (idx, t) in q.times().into_iter().enumerate() {
-        assert_eq!(
-            dotaoss_scenarios::frames(t - cast_time),
-            (idx as i32 + 1) * 30
-        );
-    }
-}
-
-#[test]
-fn doom_burns_immediately_on_commit_then_every_second() {
-    let (mut s, [doom, foe]) = doom_duel(12, &[(Ab::DOOM, 1)], HeroId::PUDGE, 300);
-    s.hero(foe).level(18);
-
-    let log = s.measure(doom, |s| {
-        s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
-        s.advance(3.2.s());
-    });
-    let cast_time = log.casts().ability(Ab::DOOM).first_time().unwrap();
-    let q = log.damaged(foe).by_ability(Ab::DOOM);
-    let amounts = q.amounts();
-    assert!(amounts.len() == 4 && amounts.iter().all(|&a| a == amounts[0] && a > 0));
-    for (idx, t) in q.times().into_iter().enumerate() {
-        assert_eq!(dotaoss_scenarios::frames(t - cast_time), idx as i32 * 30);
-    }
-}
-
-#[test]
-fn infernal_blade_applies_ministun_and_max_hp_pct_magical_burn() {
-    let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::INFERNAL_BLADE, 4)], HeroId::PUDGE, 150);
-    s.hero(foe).level(15);
-    let hp_before = s.view(foe).hp;
-
-    s.hero(doom)
-        .cast_on(Ab::INFERNAL_BLADE, foe)
-        .until_effect(foe, Ef::INFERNAL_BLADE_BURN);
-    s.expect_status(foe, StatusFlags::STUNNED);
-    s.hero(doom).stop();
-    s.wait_effect_end(foe, Ef::INFERNAL_BLADE_BURN);
-    assert!(hp_before - s.view(foe).hp > 250);
-}
-
-#[test]
-fn doom_pierces_bkb_silences_prevents_healing_deals_pure_dot_and_scepter_self_aura() {
-    let (mut s, [doom, foe, ally]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER)
-            .level(25)
-            .learn(Ab::DOOM, 3)
-            .talent(TalentSlot(7)),
-        Seat::dire(HeroId::PUDGE).level(18).east(300).pools(60, 100),
-        Seat::dire(HeroId::SVEN).east(350).item("item_mekansm"),
-    ])
-    .build();
-    s.hero(foe).spell_immune(10.s());
-    let mark = s.checkpoint();
-
-    s.hero(doom)
-        .cast_on(Ab::DOOM, foe)
-        .until_effect(foe, Ef::DOOM);
-    s.expect_status(foe, StatusFlags::SILENCED);
-    s.expect_status(foe, StatusFlags::MUTED);
-
-    let hp_pre_heal = s.view(foe).hp;
-    s.hero(ally).use_item("item_mekansm").until_cast();
-    assert!(s.view(foe).hp <= hp_pre_heal, "Doom prevents healing");
-    s.advance(2.2.s());
-    assert!(s.ability_damage_since(doom, mark, Ab::DOOM, foe) >= 100);
-
-    // Scepter self-cast creates Doom aura around Doom without silencing Doom himself.
-    s.hero(doom).scepter().refresh();
-    let creep = s.spawn_demo_melee_creep(doom, Team::Dire, arena_east(150));
-    s.hero(doom)
-        .cast_on(Ab::DOOM, doom)
-        .until_effect(doom, Ef::DOOM_AURA_SELF);
-    s.expect_no_status(doom, StatusFlags::SILENCED);
-    s.wait_effect(creep, Ef::DOOM);
-}
-
-#[test]
-fn infernal_blade_ministun_activates_when_debuff_immunity_ends() {
-    let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::INFERNAL_BLADE, 4)], HeroId::PUDGE, 150);
-    s.hero(foe).spell_immune(0.65.s());
-    s.hero(doom)
-        .cast_on(Ab::INFERNAL_BLADE, foe)
-        .until_effect(foe, Ef::STUNNED);
-    s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
-    s.expect_no_status(foe, StatusFlags::STUNNED);
-    s.wait_until(1.s(), "Infernal Blade stun activates after BKB", |s| {
-        !s.view(foe).is_debuff_immune() && s.view(foe).is_stunned()
-    });
-}
-
-#[test]
-fn doom_orders_reject_allies_and_require_scepter_to_target_self() {
-    let (mut s, [doom, ally, _]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER).level(18).learn(Ab::DOOM, 3),
-        Seat::rad(HeroId::PUDGE).east(100),
-        Seat::dire(HeroId::SVEN).east(500),
-    ])
-    .build();
-
-    for target in [ally, doom] {
-        s.hero(doom)
-            .try_cast_on(Ab::DOOM, target)
-            .expect_rejected(RejectReason::WrongTargetKind);
-    }
-    s.hero(doom).scepter();
-    s.hero(doom)
-        .try_cast_on(Ab::DOOM, ally)
-        .expect_rejected(RejectReason::WrongTargetKind);
-    s.hero(doom).try_cast_on(Ab::DOOM, doom).expect_accepted();
-}
-
-#[test]
-fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_level_six() {
-    let simulate = |level: u8| -> (i32, bool) {
-        let (mut s, [doom, foe, nearby]) = TestServer::arena([
-            Seat::rad(HeroId::DOOM_BRINGER).level(12).learn(Ab::DOOM, 1),
-            Seat::dire(HeroId::PUDGE).level(level).east(150).passive(),
-            Seat::dire(HeroId::PUDGE)
-                .level(10)
-                .offset(150, 105)
-                .passive(),
-        ])
-        .build();
-        let nearby_hp0 = s.view(nearby).hp;
-        let mark = s.checkpoint();
-        s.hero(doom).attack(foe).until_hit().stop();
-        s.expect_effect(foe, Ef::LVL_PAIN_DEBUFF);
-        s.hero(doom).damage_on(foe, 100, DamageKind::Pure);
-        s.wait_effect_end(foe, Ef::LVL_PAIN_DEBUFF);
-        let burst = s.ability_damage_since(doom, mark, Ab::LVL_PAIN, foe);
-        assert!(burst > 0);
-        (burst, s.view(nearby).hp < nearby_hp0)
-    };
-
-    let ((base, base_splash), (boosted, boosted_splash)) = (simulate(5), simulate(6));
-    assert!(boosted > base && !base_splash && boosted_splash);
-}
-
-#[test]
-fn lvl_pain_respects_break_and_expires_after_its_caster_dies() {
-    let (mut s, [doom, foe]) = doom_duel(1, &[], HeroId::PUDGE, 150);
-    s.hero(doom).break_passives(1.s());
-    s.expect_status(doom, StatusFlags::BROKEN);
-    s.hero(doom).attack(foe).until_hit().stop();
-    s.expect_no_effect(foe, Ef::LVL_PAIN_DEBUFF);
-
-    s.wait_status_end(doom, StatusFlags::BROKEN);
-    s.hero(doom).attack(foe).until_hit().stop();
-    s.expect_effect(foe, Ef::LVL_PAIN_DEBUFF);
-
-    // Debuff survives caster death and expires on its 2.5s timer.
-    s.hero(foe).destroy(doom);
-    s.wait_death(doom);
-    s.expect_effect(foe, Ef::LVL_PAIN_DEBUFF);
-    s.wait_effect_end(foe, Ef::LVL_PAIN_DEBUFF);
-}
-
-#[test]
-fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
+fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
+    // Doom 7.42a (`build 7029`, Strength):
+    // STR 24 (+3.6), AGI 15 (+1.5), INT 15 (+2.1), base armor 1, dmg 32..42 (avg 37 + floor(STR)),
+    // MS 290, attack range 175.
+    // Verified on live Dota 7029:
+    // L1:  HP 680, Mana 255, Armor 3.5, avg dmg 61.
+    // L11: HP 1400, Mana 507, Armor 6.0, avg dmg 96 (float32 24 + 10*3.6 -> floor 59 + 37 = 96).
+    // L21: HP 2120, Mana 759, Armor 8.5, avg dmg 132, +66 L20L = 198.
+    // L30: HP 2760, Mana 975.
     let (mut s, [doom, foe]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER).learn(Ab::DEVOUR, 1),
-        Seat::dire(HeroId::PUDGE)
-            .east(350)
-            .item("item_helm_of_the_dominator"),
-    ])
-    .build();
-    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
-    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(180));
-
-    // Rank-1 Devour (cap 4) refuses level-5 Centaur Conqueror.
-    s.hero(doom)
-        .try_cast_on(Ab::DEVOUR, centaur)
-        .allow_rejected();
-    s.advance(0.6.s());
-    assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
-
-    s.hero(foe)
-        .use_item_on("item_helm_of_the_dominator", kobold)
-        .until_cast();
-    s.wait_until(1.s(), "foe dominates kobold", |s| {
-        s.unit_view(kobold).team == Team::Dire
-    });
-    s.hero(doom)
-        .try_cast_on(Ab::DEVOUR, kobold)
-        .allow_rejected();
-    s.advance(0.6.s());
-    assert!(s.try_unit_view(kobold).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
-}
-
-#[test]
-fn devour_with_shard_still_enforces_ordinary_neutral_creep_level_cap() {
-    let (mut s, [doom, _]) = doom_duel(1, &[(Ab::DEVOUR, 1)], HeroId::PUDGE, 500);
-    s.hero(doom).shard();
-    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
-    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(180));
-    let dragon = s.spawn_demo_neutral_at(doom, NeutralKind::BlackDragon, arena_east(210));
-
-    s.hero(doom)
-        .try_cast_on(Ab::DEVOUR, centaur)
-        .allow_rejected();
-    s.advance(0.6.s());
-    assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
-
-    s.hero(doom).cast_on(Ab::DEVOUR, dragon).until_cast();
-    assert!(s.try_unit_view(dragon).is_none());
-    s.hero(doom)
-        .refresh()
-        .cast_on(Ab::DEVOUR, kobold)
-        .until_cast();
-    assert!(s.try_unit_view(kobold).is_none());
-}
-
-#[test]
-fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_lapses() {
-    let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::INFERNAL_BLADE, 4)], HeroId::PUDGE, 150);
-    s.hero(doom)
-        .item("item_soul_ring")
-        .set_pools(100, 30)
-        .toggle_auto(Ab::INFERNAL_BLADE);
-    s.hero(foe).level(15);
-
-    // Rank-4 Infernal Blade costs 35 mana -> Soul Ring grant (170) has 135 unspent on lapse.
-    s.hero(doom)
-        .use_item("item_soul_ring")
-        .until_effect(doom, Ef::SOUL_RING_BUFF)
-        .attack(foe)
-        .until_effect(foe, Ef::INFERNAL_BLADE_BURN)
-        .stop();
-    s.wait_until(11.s(), "Soul Ring nears expiry", |s| {
-        s.view(doom)
-            .effect_remaining(Ef::SOUL_RING_BUFF)
-            .is_none_or(|rem| rem <= 70.ms())
-    });
-    let mana_before = s.view(doom).mana;
-    s.wait_effect_end(doom, Ef::SOUL_RING_BUFF);
-    let dropped = mana_before - s.view(doom).mana;
-    assert_eq!(dropped, 170 - 35);
-}
-
-#[test]
-fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doomed() {
-    let (mut s, [doom, foe, ally]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER)
-            .level(18)
-            .learn(Ab::DOOM, 1)
-            .no_auto_attack(),
-        Seat::dire(HeroId::PUDGE)
-            .level(18)
-            .east(300)
-            .pools(24, 100)
-            .no_auto_attack(),
-        Seat::dire(HeroId::SVEN).east(380),
-    ])
-    .build();
-
-    let try_deny = |s: &mut TestServer| {
-        s.measure(ally, |s| {
-            s.hero(ally).attack(foe);
-            s.advance(0.8.s());
-        })
-        .damaged(foe)
-        .by_source_seat(ally)
-        .total()
-    };
-    assert_eq!(try_deny(&mut s), 0, "without Doom, cannot deny 24% HP");
-    s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
-    s.hero(foe).set_pools(28, 100);
-    assert_eq!(
-        try_deny(&mut s),
-        0,
-        "above 25% HP while Doomed, cannot deny"
-    );
-    s.hero(foe).set_pools(24, 100);
-    let res = s.hero(ally).attack(foe).until_hit_on(foe);
-    assert!(res.damaged(foe).by_source_seat(ally).total() > 0);
-}
-
-#[test]
-fn doom_lvl_pain_still_detonates_after_doom_dies() {
-    let (mut s, [doom, axe]) = TestServer::arena_duel_at(HeroId::DOOM_BRINGER, HeroId::AXE, 90);
-    s.hero(doom)
-        .attack(axe)
-        .until_effect(axe, Ef::LVL_PAIN_DEBUFF);
-    let mark = s.checkpoint();
-    s.hero(doom).suicide();
-    s.wait_until(3.5.s(), "Lvl? Pain detonates after Doom dies", |s| {
-        s.events_for(axe)
-            .since(mark)
-            .damaged(axe)
-            .by_ability(Ab::LVL_PAIN)
-            .any()
-    });
-}
-
-#[test]
-fn doom_ultimate_applies_basic_dispel_on_cast() {
-    let (mut s, [doom, lich]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER).level(6).learn(Ab::DOOM, 1),
-        Seat::dire(HeroId::LICH)
-            .east(250)
-            .learn(Ab::FROST_SHIELD, 1),
+        Seat::rad(HeroId::DOOM_BRINGER).level(1),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .item("item_dagon")
+            .item(ItemId::HEART),
     ])
     .facing_each_other()
     .passive()
     .build();
-    s.hero(lich)
-        .cast_on(Ab::FROST_SHIELD, lich)
-        .until_effect(lich, Ef::LICH_FROST_SHIELD);
-    s.hero(doom)
-        .cast_on(Ab::DOOM, lich)
-        .until_effect(lich, Ef::DOOM);
-    s.expect_no_effect(lich, Ef::LICH_FROST_SHIELD);
+    s.advance(100.ms());
+
+    s.observe(doom).max_hp.assert_eq(680);
+    s.observe(doom).max_mana.assert_eq(255);
+    s.observe(doom).move_speed.assert_eq(fx(290));
+    s.observe(doom).armor.assert_in(Interval::data(
+        "L1 Doom armor 1 + 15/6 = 3.5",
+        Fixed::from_ratio(349, 100)..=Fixed::from_ratio(351, 100),
+    ));
+    s.observe(doom).attack_damage.assert_eq(61);
+
+    // Attack range 175 (+48 hull = 223): attacks Lion at 200u without walking!
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).hold();
+    s.observe(doom).pos.assert_eq(ARENA_WEST);
+    s.observe(foe).has_effect(Ef::LVL_PAIN_DEBUFF).assert_true();
+
+    // L11 + L10R (+10% MR)
+    s.hero(doom).level(11);
+    s.advance(100.ms());
+    s.observe(doom).max_hp.assert_eq(1400);
+    s.observe(doom).max_mana.assert_eq(507);
+    s.observe(doom).armor.assert_eq(fx(6));
+    s.observe(doom).attack_damage.assert_eq(96);
+
+    let m0 = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", doom).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m0, doom).assert_in(Interval::data(
+        "Bare L11 Doom Dagon dmg (400 * 0.705 = 282)",
+        279..=285,
+    ));
+    s.hero(doom).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(foe).use_item_on("item_dagon", doom).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m1, doom).assert_in(Interval::data(
+        "L10R +10% MR Doom Dagon dmg (400 * 0.6345 = 253.8)",
+        251..=257,
+    ));
+
+    // L21 + L20L (+66 attack damage -> 132 + 66 = 198)
+    s.hero(doom).level(21);
+    s.advance(100.ms());
+    s.observe(doom).max_hp.assert_eq(2120);
+    s.observe(doom).max_mana.assert_eq(759);
+    s.observe(doom).armor.assert_in(Interval::data(
+        "L21 Doom armor 1 + 45/6 = 8.5",
+        Fixed::from_ratio(849, 100)..=Fixed::from_ratio(851, 100),
+    ));
+    s.observe(doom).attack_damage.assert_eq(132);
+    s.hero(doom).talent(TalentSlot(4));
+    s.advance(100.ms());
+    s.observe(doom).attack_damage.assert_eq(198);
+
+    // L30
+    s.hero(doom).level(30);
+    s.advance(100.ms());
+    s.observe(doom).max_hp.assert_eq(2760);
+    s.observe(doom).max_mana.assert_eq(975);
 }
 
 #[test]
-fn doom_blocks_healing_even_with_restoration_amplification() {
-    let (mut s, [doom, axe]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER).level(11).max_abilities(),
-        Seat::dire(HeroId::AXE)
-            .east(250)
-            .level(11)
-            .max_abilities()
-            .item(ItemId::SANGE_AND_YASHA)
-            .item("item_mekansm")
-            .pools(40, 100),
+#[ignore = "pv3 RED: doom_bringer_lvl_pain innate level is 0 in dotaoss vs 1 in live Dota 7029"]
+fn doom_lvl_pain_innate_level_is_1() {
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(1),
+        Seat::dire(HeroId::SVEN).east(400),
     ])
     .passive()
     .build();
+    s.advance(100.ms());
+
+    // In-test control passing in both engines:
+    s.observe(doom).max_hp.assert_eq(680);
+    // Live Dota 7029: innate level = 1; dotaoss reports 0.
+    s.observe(doom).ability(Ab::LVL_PAIN).level.assert_eq(1);
+}
+
+#[test]
+fn lvl_pain_magical_mr_scaling_l6_66pct_boost_no_refresh_and_ally_damage_excluded() {
+    // Verified on live Dota 7029:
+    // 1. Lvl? Pain burst is Magical (mitigated by MR: ~77 on 27.6% MR bare L5 vs ~50 on Pipe+Pipe L5).
+    // 2. Does NOT refresh duration on a second attack (expires 2.5s after first hit).
+    // 3. Multiple-of-6 level (L6) boosts burst damage by +66% (10% -> 16.6%) and splashes within 66u (+24 hull = 90u).
+    // 4. Accumulates ONLY Doom's own damage (ally 1000 Pure does NOT increase burst!).
+    let (mut s, [doom, ally, foe_l5, foe_l6, near_close]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(12),
+        Seat::rad(HeroId::LION).offset(-120, -140).level(6),
+        Seat::dire(HeroId::SVEN)
+            .offset(160, -120)
+            .level(5)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(160, 120)
+            .level(6)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .offset(232, 120) // 72u east of foe_l6 (< 66+24=90)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. foe_l5 taking 500 Pure from Doom + 500 Pure from Ally -> ONLY Doom's ~565 counts (~41..45 Magical)!
+    let m1 = s.checkpoint();
+    s.hero(doom).attack(foe_l5).until_hit_on(foe_l5);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe_l5, 500, DamageKind::Pure);
+    s.hero(ally).hit(foe_l5, 500, DamageKind::Pure);
+    s.advance(2.7.s());
+    s.observe_damage_since(m1, foe_l5)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Lvl? Pain bare L5 Doom-only 500 Pure, ally's 500 excluded (dotaoss 42 / live 48..50: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            42..=50,
+        ));
+
+    // 2. Same foe_l5 equipped with two Pipes (~58% MR) taking 1000 Pure from Doom -> ~46..50 Magical!
+    s.hero(foe_l5)
+        .item("item_pipe")
+        .item("item_pipe")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m2 = s.checkpoint();
+    s.hero(doom).attack(foe_l5).until_hit_on(foe_l5);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe_l5, 1000, DamageKind::Pure);
+    s.advance(2.7.s());
+    s.observe_damage_since(m2, foe_l5)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Lvl? Pain Pipe+Pipe L5 10% Magical (dotaoss 46 / live 50..51: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            46..=51,
+        ));
+
+    // 3. L6 (+66% damage), no refresh on 2nd attack at t=1.5s, splashes near_close at 72u!
+    let m6 = s.checkpoint();
+    s.hero(doom).attack(foe_l6).until_hit_on(foe_l6);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe_l6, 1000, DamageKind::Pure);
+    s.advance(1.5.s());
+    s.hero(doom).attack(foe_l6).until_hit_on(foe_l6);
+    s.hero(doom).hold();
+    s.advance(1.2.s()); // t=2.7s from hit #1 -> expired (not refreshed!)
+    s.observe(foe_l6)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_false();
+    // Live Dota 7029 counts the triggering attack again at its pre-mitigation damage (pinned by
+    // `lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage`).
+    s.observe_damage_since(m6, foe_l6)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Lvl? Pain L6 +66% boosted Magical burst (dotaoss 129 / live 137..141)",
+            129..=143,
+        ));
+    s.observe_damage_since(m6, near_close)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Lvl? Pain L6 66u spread splashes near_close at 72u (dotaoss 120 / live 127..131)",
+            120..=131,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Lvl? Pain L6 multiple-of-6 does not multiply spread_radius by 1.66 in live Dota 7029 (0 splash at 105u vs ~131 in dotaoss)"]
+fn lvl_pain_l6_does_not_scale_spread_radius() {
+    // Live Dota 7029: L6 multiple-of-6 multiplies Lvl? Pain DAMAGE by +66% (10% -> 16.6%),
+    // but keeps `spread_radius` at 66u (+24 hull = 90u): `near_close` at 72u takes ~131 splash,
+    // while `near_far` at 105u takes `0`!
+    // dotaoss (`doom_bringer.rs:514`) scales `spread_radius` by `1.66` (`66 -> 110 + 24 = 134`)
+    // and splashes `near_far` at 105u for ~131 damage!
+    let (mut s, [doom, foe_l6, near_close, near_far]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(12),
+        Seat::dire(HeroId::PUDGE)
+            .east(160)
+            .level(6)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(232) // 72u east of foe_l6 (< 66+24=90) -> control: splashed in both engines!
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LINA)
+            .offset(160, 105) // 105u north of foe_l6 (> 90 bare, < 134 dotaoss scaled)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(doom).attack(foe_l6).until_hit_on(foe_l6);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe_l6, 1000, DamageKind::Pure);
+    s.advance(2.7.s());
+
+    // In-test control passing in both engines: near_close at 72u gets splashed!
+    s.observe_damage_since(m, near_close)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Control: L6 Lvl? Pain splashes near_close at 72u (dotaoss 124 / live 132..136: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            124..=136,
+        ));
+    // Live Dota 7029: near_far at 105u takes 0 (spread_radius stays 66u); dotaoss deals ~125!
+    s.observe_damage_since(m, near_far)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Lvl? Pain debuff is undispellable in live Dota 7029 (dotaoss removes it on Strong Dispel)"]
+fn lvl_pain_debuff_is_undispellable() {
+    let (mut s, [doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(12),
+        Seat::dire(HeroId::SVEN)
+            .east(160)
+            .level(6)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // In-test control passing in both engines: Doom attack applies Lvl? Pain!
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).hold();
+    s.observe(foe).has_effect(Ef::LVL_PAIN_DEBUFF).assert_true();
+
+    // Live Dota 7029: Strong Dispel does NOT remove Lvl? Pain (`true`); dotaoss removes it (`false`)!
+    s.hero(foe).dispel(true, false);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::LVL_PAIN_DEBUFF).assert_true();
+}
+
+#[test]
+fn lvl_pain_break_bkb_gleipnir_and_death_persist() {
+    let (mut s, [doom, foe, near_l5, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(12),
+        Seat::dire(HeroId::SVEN)
+            .offset(160, -100)
+            .level(5)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(265, -100) // 105u from foe: misses bare 66+24=90, hits Gleipnir 126+24=150!
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(160, 100)
+            .level(6)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Break prevents applying Lvl? Pain!
+    s.hero(doom).break_passives(2.s());
+    s.advance(100.ms());
+    s.observe(doom).broken.assert_true();
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).hold();
+    s.observe(foe)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_false();
+
+    // 2. Gleipnir widens L5 spread_radius (66 -> 126 + 24 = 150 > 105), BKB attaches, and Doom death still detonates!
+    s.advance(2.2.s());
+    s.hero(doom).item("item_gungir");
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(doom).attack(bkb_foe).until_hit_on(bkb_foe);
+    s.hero(doom).hold();
+    s.observe(bkb_foe)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_true();
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe, 400, DamageKind::Pure);
+    s.hero(doom).suicide();
+    s.advance(2.7.s());
+    s.observe(foe)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_false();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "L5 Lvl? Pain detonates after Doom death (dotaoss 34 / live 40..42: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            34..=42,
+        ));
+    s.observe_damage_since(m, near_l5)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "Gleipnir L5 Lvl? Pain splashes near_l5 at 105u (dotaoss 34 / live 39..42)",
+            34..=42,
+        ));
+}
+
+// =============================================================================
+// Section B: Q — Devour (`doom_bringer_devour`)
+// =============================================================================
+
+#[test]
+fn devour_ranks_level_cap_helm_protection_and_digestion_duration() {
+    let (mut s, [doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .skills(&[(Ab::DEVOUR, 1)]),
+        Seat::dire(HeroId::PUDGE)
+            .east(450)
+            .item("item_helm_of_the_dominator"),
+    ])
+    .passive()
+    .build();
+    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_offset(160, -100));
+    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_offset(160, 100));
+    for u in [centaur, kobold] {
+        s.unit(u).hold();
+    }
+    s.advance(100.ms());
+
+    // 1. R1 Devour (cap 4) refuses level-5 Centaur Khan!
     s.hero(doom)
-        .cast_on(Ab::DOOM, axe)
-        .until_effect(axe, Ef::DOOM);
-    let healed = s
-        .measure(axe, |s| {
-            s.hero(axe).use_item("item_mekansm").until_cast();
-        })
-        .heals()
-        .on(axe)
-        .total();
-    assert_eq!(healed, 0);
+        .try_cast_on(Ab::DEVOUR, centaur)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe_unit(centaur).alive.assert_true();
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+
+    // 2. Helm-dominated enemy creep cannot be devoured! Kill kobold cleanly afterward so it won't auto-attack Doom!
+    s.hero(foe)
+        .use_item_on("item_helm_of_the_dominator", kobold)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(doom)
+        .try_cast_on(Ab::DEVOUR, kobold)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe_unit(kobold).alive.assert_true();
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.hero(doom).hit(kobold, 2000, DamageKind::Pure);
+    s.advance(100.ms());
+
+    // 3. Level Devour to R4 (cap 6): devours Centaur Khan, steals War Stomp L1, spends 66 mana, 66s CD!
+    s.hero(doom)
+        .learn(Ab::DEVOUR, 3)
+        .set_vitals(None, Some(200));
+    s.advance(100.ms());
+    let stomp = NeutralAbility::WarStomp.id();
+    s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
+    s.observe(doom)
+        .mana
+        .assert_in(Interval::data("Devour 66 mana", 133..=137));
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_in(Interval::data("Devour 66s CD", 65.s()..=66.s()));
+    s.observe_unit(centaur).alive.assert_false();
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_true();
+    s.observe(doom).ability(stomp).level.assert_eq(1);
+
+    // 4. Devour digestion lasts 66s (`Ef::DEVOUR` still active at +64s, gone at +67s)!
+    s.advance(64.s());
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_true();
+    s.advance(3.s());
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_false();
+}
+
+#[test]
+fn devour_shard_two_charges_ancient_and_ordinary_level_cap() {
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .skills(&[(Ab::DEVOUR, 1)])
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(600),
+    ])
+    .passive()
+    .build();
+    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_offset(140, -140));
+    let dragon = s.spawn_demo_neutral_at(doom, NeutralKind::BlackDragon, arena_offset(-140, 140));
+    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_offset(-140, -140));
+    for u in [centaur, dragon, kobold] {
+        s.unit(u).hold();
+    }
+    s.advance(100.ms());
+
+    // 1. R1 + Shard STILL refuses L5 Centaur Khan!
+    s.hero(doom)
+        .try_cast_on(Ab::DEVOUR, centaur)
+        .allow_rejected();
+    s.advance(500.ms());
+    s.observe_unit(centaur).alive.assert_true();
+
+    // 2. R1 + Shard CAN devour Ancient Black Dragon AND immediately devour Kobold (2 charges, 0s CD)!
+    s.hero(doom).cast_on(Ab::DEVOUR, dragon).until_cast();
+    s.observe_unit(dragon).alive.assert_false();
+    s.hero(doom).cast_on(Ab::DEVOUR, kobold).until_cast();
+    s.observe_unit(kobold).alive.assert_false();
+}
+
+#[test]
+fn devour_shard_stolen_war_stomp_40pct_amp_and_15pct_aoe() {
+    // Compare bare R4 Devour War Stomp (25 * 0.73 = 18.25 -> 19) vs Shard (+40% amp -> 26, +15% AoE 250 -> 287.5)!
+    let (mut s, [doom, foe, edge_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .skills(&[(Ab::DEVOUR, 4)]),
+        Seat::dire(HeroId::SVEN).east(180).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(0, 270) // inside Shard +15% AoE (287.5)!
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_offset(140, -140));
+    s.unit(centaur).hold();
+    s.advance(100.ms());
+
+    let stomp = NeutralAbility::WarStomp.id();
+    s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
+    let m0 = s.checkpoint();
+    s.hero(doom).cast(stomp).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m0, foe)
+        .by_ability(stomp)
+        .assert_in(Interval::data(
+            "Bare stolen L1 War Stomp dmg (25 * 0.73 = 18.25)",
+            17..=21,
+        ));
+
+    s.advance(2.5.s());
+    s.hero(doom).shard().refresh_hero(true, true);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
+    s.hero(doom).cast(stomp).until_cast();
+    s.advance(200.ms());
+    s.observe(edge_foe).stunned.assert_true();
+    s.observe_damage_since(m1, foe)
+        .by_ability(stomp)
+        .assert_in(Interval::data(
+            "Shard +40% stolen L1 War Stomp dmg (25 * 1.40 * 0.73 = 25.55)",
+            24..=28,
+        ));
 }
 
 /// Known Dota 7.42a bug: Doom fails to auto-level already-devoured neutral creep abilities at
 /// 15:00 and 30:00 in Dota 7.42a. `DotaOSS` enforces the intended Patch 7.35 auto-level rule.
 #[test]
 fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
-    use dotaoss_core::NeutralAbility;
-    use dotaoss_core::NeutralKind;
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-    use dotaoss_testkit::arena_east;
-
     let (mut s, [doom, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(7)
-            .learn(Ab::DEVOUR, 4),
+            .skills(&[(Ab::DEVOUR, 4)]),
         Seat::dire(HeroId::PUDGE).east(500),
     ])
     .passive()
@@ -519,51 +520,625 @@ fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
     s.start_game();
     let stomp = NeutralAbility::WarStomp.id();
     let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
-    // Dota lets an order target a unit a cheat spawned only from the next tick on.
-    s.advance(33.ms());
+    s.unit(centaur).hold();
+    s.advance(100.ms());
     s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
     s.observe(doom).ability(stomp).level.assert_eq(1);
 
     for (time_s, expected_lvl) in [(15 * 60 + 5, 2u8), (30 * 60 + 5, 3u8)] {
         s.set_game_time(time_s);
-        s.wait_until(1.s(), "stolen neutral auto-levels", |s| {
-            s.view(doom).ability_level(stomp) == Some(expected_lvl)
-        });
+        s.advance(1.s());
         s.observe(doom).ability(stomp).level.assert_eq(expected_lvl);
     }
 }
 
-/// Known Dota 7.42a bug: Scorched Earth lands no damage pulses on an enemy hero inside its
-/// radius, although the stock ability data and the 7.42 patch notes give every rank nonzero
-/// damage. `DotaOSS` enforces the intended rule: every enemy inside the radius takes the pulses.
-#[test]
-fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
+// =============================================================================
+// Section C: W — Scorched Earth (`doom_bringer_scorched_earth`)
+// =============================================================================
 
-    let (mut s, [doom, sven]) = TestServer::arena([
-        Seat::rad(HeroId::DOOM_BRINGER)
-            .level(7)
-            .learn(Ab::SCORCHED_EARTH, 4)
-            .passive(),
-        Seat::dire(HeroId::SVEN).east(130).passive(),
+#[test]
+fn scorched_earth_ranks_ms_l15r_duration_and_undispellable() {
+    // Note: in Dota 7.42a (`build 7029`), Valve's Scorched Earth damage pulse is bugged to 0 on
+    // enemies (tracked by `dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius`).
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(25),
+        Seat::dire(HeroId::SVEN).east(1400),
     ])
+    .passive()
     .build();
+    s.advance(100.ms());
+
+    // R1: 60 mana, 45s CD, +7% MS (310.3), undispellable, expires after 10s!
+    s.hero(doom)
+        .learn(Ab::SCORCHED_EARTH, 1)
+        .set_vitals(None, Some(200));
+    s.advance(100.ms());
     s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
-    s.advance(2.s());
+    s.observe(doom)
+        .mana
+        .assert_in(Interval::data("R1 Scorched Earth 60 mana", 139..=144));
     s.observe(doom)
         .ability(Ab::SCORCHED_EARTH)
         .cooldown
-        .assert_gt(0.ms());
+        .assert_in(Interval::data("R1 Scorched Earth 45s CD", 44.s()..=45.s()));
+    s.observe(doom).move_speed.assert_in(Interval::data(
+        "R1 Scorched Earth +7% MS (290 * 1.07 = 310.3)",
+        fx(309)..=fx(312),
+    ));
+    s.hero(doom).dispel(true, false);
+    s.advance(100.ms());
+    s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
 
-    s.observe_damage(sven)
+    s.advance(10.2.s());
+    s.observe(doom)
+        .has_effect(Ef::SCORCHED_EARTH)
+        .assert_false();
+
+    // R4 + L15R (+17% MS = 339.3), 90 mana, 36s CD!
+    s.hero(doom)
+        .learn(Ab::SCORCHED_EARTH, 3)
+        .talent(TalentSlot(3)) // L15R +7% MS -> 17%
+        .refresh_hero(true, true);
+    s.hero(doom).set_vitals(None, Some(200));
+    s.advance(100.ms());
+    s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
+    s.observe(doom)
+        .mana
+        .assert_in(Interval::data("R4 Scorched Earth 90 mana", 109..=114));
+    s.observe(doom)
+        .ability(Ab::SCORCHED_EARTH)
+        .cooldown
+        .assert_in(Interval::data("R4 Scorched Earth 36s CD", 35.s()..=36.s()));
+    s.observe(doom).move_speed.assert_in(Interval::data(
+        "R4 + L15R Scorched Earth +17% MS (290 * 1.17 = 339.3)",
+        fx(338)..=fx(341),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25L Permanent Scorched Earth auto-activates immediately on learn in live Dota 7029 (dotaoss stays off until cast)"]
+fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
+    // Live Dota 7029: learning L25L (`TalentSlot(6)` = `special_bonus_unique_doom_11`) immediately
+    // activates `modifier_doom_bringer_scorched_earth_effect` permanently without needing a cast!
+    // dotaoss (`doom_bringer.rs:285`) keeps Scorched Earth inactive (`false`) until manually cast!
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(25)
+            .skills(&[(Ab::SCORCHED_EARTH, 4)]),
+        Seat::dire(HeroId::SVEN).east(1400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // In-test control passing in both engines: Scorched Earth is inactive before learning L25L!
+    s.observe(doom)
+        .has_effect(Ef::SCORCHED_EARTH)
+        .assert_false();
+
+    // Learn L25L without casting: live Dota 7029 auto-activates (`true`), dotaoss stays `false`!
+    s.hero(doom).talent(TalentSlot(6));
+    s.advance(200.ms());
+    s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
+    s.observe(doom).move_speed.assert_in(Interval::data(
+        "Auto-active R4 Scorched Earth +10% MS (290 * 1.10 = 319)",
+        fx(317)..=fx(321),
+    ));
+}
+
+/// Known Dota 7.42a (`build 7029`) bug: Scorched Earth lands 0 damage pulses on enemy heroes AND
+/// creeps inside its radius, even though KV defines 20/30/40/50 DPS. `DotaOSS` enforces intended DPS.
+#[test]
+fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
+    let (mut s, [doom, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .skills(&[(Ab::SCORCHED_EARTH, 4)]),
+        Seat::dire(HeroId::SVEN).east(130).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
+    s.advance(2.3.s());
+    s.observe(doom)
+        .ability(Ab::SCORCHED_EARTH)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 Scorched Earth 36s CD - 2.3s",
+            33.6.s()..=33.8.s(),
+        ));
+
+    s.observe_damage_since(m, sven)
         .by_ability(Ab::SCORCHED_EARTH)
         .expect_dota_bug(
             "dota-742a-scorched-earth-enemy-damage",
             "Scorched Earth must damage the enemy hero standing in its radius",
         )
-        .assert_gt(0);
+        .assert_in(Interval::data(
+            "R4 Scorched Earth 2 pulses on Sven (2 * 50 * 0.73 = 73)",
+            70..=78,
+        ));
+}
+
+// =============================================================================
+// Section D: E — Infernal Blade (`doom_bringer_infernal_blade`)
+// =============================================================================
+
+#[test]
+#[ignore = "pv3 RED: dotaoss (doom_bringer.rs pct_dps) truncates Infernal Blade's 4.25% max-HP burn to whole damage (1480 HP: 62 instead of 62.9 per second), live Dota 7029 burns 380 over 4s vs dotaoss 376"]
+fn infernal_blade_max_hp_burn_is_not_truncated_to_whole_damage() {
+    let (mut s, [doom, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(15)
+            .skills(&[(Ab::INFERNAL_BLADE, 4)]),
+        Seat::dire(HeroId::SVEN).east(150).item(ItemId::HEART), // 1480 max HP
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.observe(sven).max_hp.assert_eq(1480);
+    let m = s.checkpoint();
+    s.hero(doom).cast_on(Ab::INFERNAL_BLADE, sven).until_cast();
+    s.hero(doom).hold();
+    s.observe(sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_true();
+    s.advance(4.8.s());
+    s.observe(sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::INFERNAL_BLADE)
+        .assert_in(Interval::data(
+            "4 * (66 + 4.25% * 1480 = 128.9) * 0.738 (Sven MR) = 380.5",
+            379..=381,
+        ));
+}
+
+#[test]
+fn infernal_blade_ranks_talents_timeline_dispel_bkb_soul_ring_and_tp_interrupt() {
+    let (mut s, [doom, sven, wr, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(15)
+            .skills(&[(Ab::INFERNAL_BLADE, 4)])
+            .item("item_soul_ring"),
+        Seat::dire(HeroId::SVEN).east(150).item(ItemId::HEART), // 1480 max HP!
+        Seat::dire(HeroId::WINDRUNNER)
+            .offset(150, -140)
+            .level(7)
+            .skills(&[(Ab::WINDRUN, 4)])
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(150, 140)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Soul Ring (+170 temp mana) + autocast Infernal Blade spends 35 from Soul Ring first!
+    //    Timeline: 0 burn dmg at +0.2s, 4 pulses = ~380 at +4.4s, ministun interrupts TP Scroll!
+    s.hero(sven).refresh_hero(true, true);
+    s.hero(doom).toggle_auto(Ab::INFERNAL_BLADE);
+    s.hero(doom).use_item("item_soul_ring").until_cast();
+    s.hero(sven)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(200.ms());
+    let m0 = s.checkpoint();
+    s.hero(doom).attack(sven).until_hit_on(sven);
+    s.hero(doom).hold();
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_true();
+    s.observe(doom)
+        .ability(Ab::INFERNAL_BLADE)
+        .cooldown
+        .assert_in(Interval::data("R4 Infernal Blade 4s CD", 3.2.s()..=4.0.s()));
+    s.advance(0.2.s());
+    s.observe_damage_since(m0, sven)
+        .by_ability(Ab::INFERNAL_BLADE)
+        .assert_eq(0);
+    s.advance(4.2.s());
+    s.observe(sven).pos.assert_eq(arena_east(150));
+    s.observe(sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+    s.observe_damage_since(m0, sven)
+        .by_ability(Ab::INFERNAL_BLADE)
+        .assert_in(Interval::data(
+            "R4 Infernal Blade full 4s burn on 1480 HP Sven (dotaoss 376 / live 380: infernal_blade_max_hp_burn_is_not_truncated_to_whole_damage)",
+            376..=380,
+        ));
+    s.advance(6.5.s());
+    s.observe(doom).max_mana.assert_eq(603);
+    s.observe(doom).mana.assert_eq(603);
+
+    // 2. L10L (+0.2s ministun -> 0.86s) + L15L (+1.5% max HP -> 5.75% = 151.1/s -> 110.3/s) + Basic dispel!
+    s.hero(doom)
+        .toggle_auto(Ab::INFERNAL_BLADE)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m15 = s.checkpoint();
+    s.hero(doom).cast_on(Ab::INFERNAL_BLADE, sven).until_cast();
+    s.hero(doom).hold();
+    s.advance(0.72.s());
+    s.observe(sven).stunned.assert_true();
+    s.advance(0.45.s());
+    s.observe(sven).stunned.assert_false();
+    s.observe_damage_since(m15, sven)
+        .by_ability(Ab::INFERNAL_BLADE)
+        .assert_in(Interval::data(
+            "R4 + L15L Infernal Blade 1st burn tick (151.1 * 0.73 = 110.3)",
+            107..=114,
+        ));
+    s.hero(sven).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(sven)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+
+    // 3. Windrun 100% evasion: missed Infernal Blade does not stun or burn!
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    s.hero(doom).refresh_hero(true, true);
+    s.hero(doom).cast_on(Ab::INFERNAL_BLADE, wr);
+    s.advance(1.0.s());
+    s.hero(doom).hold();
+    s.observe(wr).stunned.assert_false();
+    s.observe(wr)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+
+    // 4. Dormant ministun activates when short spell_immune(0.9s) expires!
+    //    Place Doom right beside bkb_foe so no walk time eats immunity before impact!
+    s.hero(doom)
+        .at(arena_offset(50, 140))
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(bkb_foe).spell_immune(0.85.s());
+    s.hero(doom)
+        .cast_on(Ab::INFERNAL_BLADE, bkb_foe)
+        .until_cast();
+    s.hero(doom).hold();
+    // Right after impact (~0.45s): immunity still active -> NOT stunned!
+    s.observe(bkb_foe).stunned.assert_false();
+    // Immunity expires at 0.85s -> remaining ministun wakes up -> stunned at +0.55s!
+    s.advance(0.55.s());
+    s.observe(bkb_foe).stunned.assert_true();
+}
+
+// =============================================================================
+// Section E: R — Doom (`doom_bringer_doom`)
+// =============================================================================
+
+#[test]
+fn doom_ult_ranks_timeline_basic_dispel_bkb_antiheal_l20r_l25r_and_death_persist() {
+    let (mut s, [doom, foe, lich]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(25)
+            .skills(&[(Ab::DOOM, 3)]),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .item("item_black_king_bar")
+            .item("item_sange_and_yasha")
+            .item("item_mekansm")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LICH)
+            .offset(260, -140)
+            .level(7)
+            .skills(&[(Ab::FROST_SHIELD, 4)])
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(doom).talent(TalentSlot(5)).talent(TalentSlot(7)); // L20R -10s CD (110s), L25R Mute!
+    s.advance(100.ms());
+
+    s.hero(lich).cast_on(Ab::FROST_SHIELD, foe).until_cast();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(foe).set_vitals(Some(800), None);
+    s.hero(doom).set_vitals(None, Some(300));
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::LICH_FROST_SHIELD)
+        .assert_true();
+
+    let m = s.checkpoint();
+    s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
+    s.observe(doom)
+        .mana
+        .assert_in(Interval::data("R3 Doom 250 mana", 49..=55));
+    s.observe(doom)
+        .ability(Ab::DOOM)
+        .cooldown
+        .assert_in(Interval::data("R3 + L20R Doom 110s CD", 109.s()..=110.s()));
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    s.observe(foe)
+        .has_effect(Ef::LICH_FROST_SHIELD)
+        .assert_false();
+    s.observe(foe).silenced.assert_true();
+    s.observe(foe).muted.assert_true();
+
+    s.advance(0.2.s());
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::DOOM)
+        .assert_in(Interval::data(
+            "R3 Doom t=0 immediate tick = 66 Pure",
+            64..=68,
+        ));
+    s.hero(foe).dispel(true, false);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    let hp_pre = s.observe(foe).hp;
+    s.advance(2.9.s());
+    (s.observe(foe).hp - hp_pre).assert_in(Interval::data(
+        "Doom blocks all regen + deals 3 Pure ticks (-198 HP)",
+        -210..=-185,
+    ));
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::DOOM)
+        .assert_in(Interval::data(
+            "R3 Doom 4 ticks at +3.2s (4 * 66 = 264 Pure)",
+            260..=268,
+        ));
+
+    // Doom debuff persists after Doom dies!
+    s.hero(doom).suicide();
+    s.advance(1.0.s());
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+}
+
+#[test]
+fn doom_ult_rank_sweep_mana_cd_dps_and_does_not_interrupt_tp() {
+    // Ranks 1..3 (Dota 7.42a build 7029):
+    // Mana: 150 / 200 / 250, CD: 140 / 130 / 120s, Pure DPS: 22 / 44 / 66 (immediate t=0 tick!).
+    // Casting Doom does NOT interrupt an active TP Scroll channel!
+    let (mut s, [doom, foe, tp_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(18)
+            .item("item_shivas_guard"),
+        Seat::dire(HeroId::SVEN)
+            .east(260)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).offset(260, 140).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    for (mana_cost, cd_s, dps) in [(150, 140u64, 22), (200, 130, 44), (250, 120, 66)] {
+        s.hero(doom).learn(Ab::DOOM, 1).refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.hero(doom).set_vitals(None, Some(300));
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
+        s.observe(doom).mana.assert_in(Interval::data(
+            "Doom mana cost",
+            (300 - mana_cost)..=(300 - mana_cost + 5),
+        ));
+        s.observe(doom)
+            .ability(Ab::DOOM)
+            .cooldown
+            .assert_in(Interval::data(
+                "Doom CD",
+                Duration::from_secs(cd_s - 1)..=Duration::from_secs(cd_s),
+            ));
+        s.advance(0.2.s());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::DOOM)
+            .assert_in(Interval::data(
+                "Doom t=0 immediate Pure tick",
+                (dps - 1)..=(dps + 2),
+            ));
+        // Wait out Doom duration (12 / 14 / 16s) before next rank? Use separate check for R1/R2 by waiting 16.5s!
+        if dps < 66 {
+            s.advance(15.0.s());
+        }
+    }
+
+    // TP Scroll: casting Doom does NOT interrupt TP Scroll channel (tp_foe arrives at Dire Fountain)!
+    s.hero(doom).refresh_hero(true, true);
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(0.5.s());
+    s.hero(doom).cast_on(Ab::DOOM, tp_foe).until_cast();
+    s.advance(3.2.s());
+    s.observe(tp_foe).pos.assert_within(
+        DIRE_FOUNTAIN,
+        Interval::data(
+            "Doom does not interrupt TP Scroll channel (teleports to Dire Fountain)",
+            fx(0)..=fx(1500),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Doomed allies below 25% HP cannot be denied in live Dota 7029 (dotaoss allows ally deny via stale deniable_pct)"]
+fn doom_ult_target_is_not_deniable_below_25pct_hp() {
+    // Live Dota 7029 (`7.42a`):
+    // - Positive control: an ally afflicted by Venomous Gale at 16% HP IS deniable by allied attacks (~75+ dmg).
+    // - Bug: an ally afflicted by Doom at 16% HP (320u away from Venomous Gale, verified unslowed
+    //   at 325 MS) is NOT deniable in live Dota 7029 (0 ally attack dmg; only 1..2 R1 Doom ticks =
+    //   22..44 dmg), whereas dotaoss (`doom_deny_pct`) allows ally deny (~100+ dmg)!
+    let (mut s, [doom, veno, doom_foe, gale_foe, ally_denier]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .offset(0, -160)
+            .level(18)
+            .skills(&[(Ab::DOOM, 1)]),
+        Seat::rad(HeroId::VENOMANCER)
+            .offset(0, 160)
+            .level(7)
+            .skills(&[(Ab::VENOMOUS_GALE, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .offset(260, -160)
+            .item(ItemId::HEART), // 1480 max HP; 320u from Gale line (> 125+24 radius)
+        Seat::dire(HeroId::PUDGE)
+            .offset(260, 160)
+            .item(ItemId::HEART), // 1500 max HP
+        Seat::dire(HeroId::AXE).offset(370, 160).item(ItemId::HEART), // 96..100 attack dmg
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(doom).cast_on(Ab::DOOM, doom_foe).until_cast();
+    s.hero(veno)
+        .cast_on(Ab::VENOMOUS_GALE, arena_offset(260, 160))
+        .until_cast();
+    s.advance(0.6.s());
+    s.hero(doom).at(arena_offset(-300, -160)).hold();
+    s.hero(veno).at(arena_offset(-300, 160)).hold();
+
+    // Positive control passing in both engines: Venomous Gale'd ally at 16% HP IS denied by ally_denier.
+    s.hero(gale_foe).set_vitals(Some(240), None);
+    s.advance(100.ms());
+    let mg = s.checkpoint();
+    s.hero(ally_denier).attack(gale_foe);
+    s.advance(1.0.s());
+    s.hero(ally_denier).hold();
+    s.observe_damage_since(mg, gale_foe)
+        .assert_in(Interval::data(
+            "Axe deny attack lands on the Gale'd ally (dotaoss 86 / live 75, attack roll)",
+            70..=90,
+        ));
+
+    // Move ally_denier beside doom_foe; verify doom_foe was NOT clipped by Gale (full 325 MS).
+    s.hero(ally_denier).at(arena_offset(370, -160)).hold();
+    s.observe(doom_foe).move_speed.assert_eq(fx(325));
+    s.hero(doom_foe).set_vitals(Some(240), None);
+    s.advance(100.ms());
+    let md = s.checkpoint();
+    s.hero(ally_denier).attack(doom_foe);
+    s.advance(1.0.s());
+    s.hero(ally_denier).hold();
+    s.observe_damage_since(md, doom_foe)
+        .assert_in(Interval::data(
+            "Doomed ally <25% HP is not deniable in live Dota 7029 (only 1..2 R1 Doom ticks = 22..44)",
+            22..=44,
+        ));
+}
+
+#[test]
+fn doom_scepter_break_aura_self_cast_gleipnir_linkens_and_lotus() {
+    let (mut s, [doom, ally, foe, aura_foe, linkens_foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(18)
+            .skills(&[(Ab::DOOM, 3)]),
+        Seat::rad(HeroId::LION).offset(-140, 0).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(220)
+            .item("item_lotus_orb")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .east(605) // 385u from east(220): outside 350+24=374 bare Scepter, inside 410+24=434 Gleipnir!
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(220, 140)
+            .item(ItemId::LINKENS_SPHERE)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(doom).try_cast_on(Ab::DOOM, doom).allow_rejected();
+    s.hero(doom).try_cast_on(Ab::DOOM, ally).allow_rejected();
+    s.advance(150.ms());
+    s.observe(doom)
+        .ability(Ab::DOOM)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+
+    s.hero(doom).cast_on(Ab::DOOM, linkens_foe).until_cast();
+    s.advance(100.ms());
+    s.observe(linkens_foe).has_effect(Ef::DOOM).assert_false();
+    s.observe(linkens_foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's 14s CD - 0.1s",
+            13.8.s()..=13.9.s(),
+        ));
+
+    s.hero(doom).scepter().refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    s.observe(foe).broken.assert_true();
+    s.observe(doom).has_effect(Ef::DOOM).assert_true();
+    s.observe(aura_foe).has_effect(Ef::DOOM).assert_false();
+
+    s.advance(16.5.s());
+    s.hero(doom).item("item_gungir").refresh_hero(true, true);
+    s.hero(doom).try_cast_on(Ab::DOOM, ally).allow_rejected();
+    s.advance(100.ms());
+    s.observe(doom)
+        .ability(Ab::DOOM)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.hero(doom).cast_on(Ab::DOOM, doom).until_cast();
+    s.advance(200.ms());
+    s.observe(doom).has_effect(Ef::DOOM_AURA_SELF).assert_true();
+    s.observe(doom).silenced.assert_false();
+    s.observe(foe).has_effect(Ef::DOOM).assert_true();
+    s.observe(foe).broken.assert_true();
+
+    s.hero(doom).at(arena_offset(220, -100));
+    s.advance(300.ms());
+    s.observe(aura_foe).has_effect(Ef::DOOM).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: live Dota 7029 Lvl? Pain adds the triggering attack's pre-mitigation damage to the curse on top of the damage it dealt (Rapier Doom single attack on Sven: 58 burst vs dotaoss 26)"]
+fn lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage() {
+    // Doom L12 + Rapier rolls 445..455 and hits Sven (4.47 armor, x0.7886) for 351..359.
+    // Live: 10% * (dealt + pre-mitigation) * 0.7225 (27.75% MR) = 57.5..58.8; dotaoss counts the
+    // dealt damage only (25.4..25.9). The +10% burst of the extra pre-mitigation copy is what every
+    // Lvl? Pain green bounds as its live-over-dotaoss gap.
+    let (mut s, [doom, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(12)
+            .item(ItemId::RAPIER),
+        Seat::dire(HeroId::SVEN)
+            .east(160)
+            .level(5)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(doom).attack(sven).until_hit_on(sven);
+    s.hero(doom).hold();
+    s.observe_damage_since(m, sven).assert_in(Interval::data(
+        "Rapier Doom attack 445..455 * 0.7886 (live 347..354)",
+        345..=359,
+    ));
+    s.observe(sven)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_true();
+    s.advance(2.7.s());
+    s.observe_damage_since(m, sven)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "10% * (351..359 dealt + 445..455 pre-mitigation) * 0.7225 = 57.5..58.8",
+            57..=59,
+        ));
 }

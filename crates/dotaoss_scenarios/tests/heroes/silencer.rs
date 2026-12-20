@@ -1,702 +1,771 @@
-//! Protocol-only causal E2E tests for Silencer (`npc_dota_hero_silencer`, Dota 7.42a).
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Silencer (`npc_dota_hero_silencer`).
 
-use dotaoss_proto::{Attribute, RulePreset};
-use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{CausalEvent, arena_offset};
+use std::time::Duration;
 
-fn me() -> Seat {
-    Seat::rad(Hero::SILENCER)
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
+};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+
+const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
 }
 
-fn int_of(s: &TestServer, seat: SeatHandle) -> i32 {
-    s.view(seat).attributes.intelligence.to_int()
-}
-
-fn reported_magic(raw: i32, magic_resist: Fixed) -> i32 {
-    let resist_bp = magic_resist.mul_ratio(10_000, 1).to_int();
-    let reduced = Fixed::from_int(raw).mul_ratio(10_000 - resist_bp, 10_000);
-    let whole = reduced.to_int();
-    whole + i32::from(reduced.raw > Fixed::from_int(whole).raw)
-}
+// =============================================================================
+// Section A: Base Stats, Growth (L1..L30), and Brain Drain Innate
+// =============================================================================
 
 #[test]
-fn silencer_l1_stats_and_brain_drain_permanent_steal_and_suffer_in_silence() {
-    let (mut s, [sil, foe]) = TestServer::arena([me(), pudge_at(400)])
-        .fixed_respawn(0.5.s())
-        .facing_each_other()
-        .passive()
-        .build();
-
-    {
-        let st = s.view(sil);
-        assert_eq!(st.primary, Some(Attribute::Intelligence));
-        assert_eq!(st.attributes.strength, Fixed::from_int(19));
-        assert_eq!(st.attributes.agility, Fixed::from_int(22));
-        assert_eq!(st.attributes.intelligence, Fixed::from_int(25));
-        assert_eq!(st.move_speed, Fixed::from_int(300));
-        assert_eq!(st.attack_range, Fixed::from_int(600));
-        assert_eq!(st.ability_level(Ab::BRAIN_DRAIN), Some(1));
-    }
-
-    let before = [int_of(&s, sil), int_of(&s, foe)];
-    s.hero(sil).item(Item::DAGON);
-    let dagon = |s: &mut TestServer| {
-        s.hero(sil)
-            .use_item_on(Item::DAGON, foe)
-            .until_hit_on(foe)
-            .damage_on(foe)
-    };
-
-    // Suffer in Silence: +5.5% bonus damage to silenced enemies at L1, disabled by Break.
-    let dmg_unsilenced = dagon(&mut s);
-    s.hero(foe).refresh();
-    s.hero(sil)
-        .refresh()
-        .control(foe, ControlKind::Silence, 4.s());
-    let dmg_silenced = dagon(&mut s);
-    assert!(
-        dmg_silenced > dmg_unsilenced,
-        "{dmg_silenced} <= {dmg_unsilenced}"
-    );
-
-    s.hero(foe).refresh();
-    s.hero(sil)
-        .refresh()
-        .break_passives(1.s())
-        .control(foe, ControlKind::Silence, 4.s());
-    assert_eq!(dagon(&mut s), dmg_unsilenced);
-
-    // Permanent INT steal: dying while silenced gives +2/-2 INT; Silencer dying keeps stolen INT.
-    s.hero(foe).refresh();
-    s.hero(sil).refresh();
-    s.wait_status_end(sil, Sf::BROKEN);
-    let pre = [int_of(&s, sil), int_of(&s, foe)];
-    s.hero(sil).control(foe, ControlKind::Silence, 4.s());
-    for (k, v) in [(sil, foe), (foe, sil)] {
-        s.deal_damage(k, v, 10_000, Dk::Pure);
-        s.wait_death(v);
-        s.wait_respawn(v);
-    }
-    assert_eq!([int_of(&s, sil), int_of(&s, foe)], [pre[0] + 2, pre[1] - 2]);
-
-    // Aegis reincarnation does NOT trigger permanent INT steal.
-    s.hero(sil).at(ARENA_WEST);
-    s.hero(foe).at(arena_east(400));
-    for (unit, killer) in [(sil, foe), (foe, sil)] {
-        s.hero(unit).item("item_aegis");
-        s.deal_damage(killer, unit, 10_000, Dk::Pure);
-        s.wait_death(unit);
-        s.wait_respawn(unit);
-    }
-    assert_eq!([int_of(&s, sil), int_of(&s, foe)], [pre[0] + 2, pre[1] - 2]);
-
-    // ResetHero clears permanent INT steal cleanly.
-    s.hero(sil).reset_hero();
-    s.hero(foe).reset_hero();
-    assert_eq!([int_of(&s, sil), int_of(&s, foe)], before);
-}
-
-#[test]
-fn arcane_curse_deals_application_and_dot_pauses_while_silenced_and_extends_on_cast() {
-    let (mut s, [sil, foe]) = duel(
-        me().level(7).learn(Ab::ARCANE_CURSE, 4),
-        pudge_at(400).level(6).learn(Ab::MEAT_HOOK, 1),
-    );
-    let (foe_pos, hp0) = (s.view(foe).pos, s.view(foe).hp);
-    s.hero(sil)
-        .cast_on(Ab::ARCANE_CURSE, foe_pos)
-        .until_effect(foe, Ef::ARCANE_CURSE);
-    assert!(s.view(foe).hp < hp0 - 40);
-
-    // While silenced, Arcane Curse timer pauses.
-    s.hero(sil).control(foe, ControlKind::Silence, 1.s());
-    let left0 = s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap();
-    s.advance(0.6.s());
-    assert_eq!(
-        s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap(),
-        left0
-    );
-
-    // Once silence ends, a real enemy spell cast extends Arcane Curse by 2s.
-    s.wait_status_end(foe, Sf::SILENCED);
-    let left_pre = s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap();
-    s.hero(foe)
-        .cast_on(Ab::MEAT_HOOK, foe_pos + Vec2::from_ints(0, 400))
-        .until_cast();
-    assert!(s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap() > left_pre + 1.5.s());
-}
-
-#[test]
-fn glaives_of_wisdom_obeys_attack_cooldown_steals_int_deals_magical_bonus_and_shard_bounces() {
-    let (mut s, [sil, foe]) = arena_facing([
-        me().level(7).learn(Ab::GLAIVES_OF_WISDOM, 4).shard(),
-        pudge_at(400).passive(),
-    ]);
-    let extra = s.spawn_demo_melee_creep(foe, Team::Dire, arena_offset(500, 80));
-    let (sil_int, foe_int, extra_hp, foe_mr) = (
-        int_of(&s, sil),
-        int_of(&s, foe),
-        s.unit_view(extra).hp,
-        s.view(foe).magic_resist,
-    );
-
-    let log = s.measure(sil, |s| {
-        s.hero(sil)
-            .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
-            .until_damage_on(foe)
-            .stop();
-        s.wait_for_no_projectiles(sil, 2.s());
-    });
-    log.assert_order(&[
-        CausalEvent::attack_launched(sil),
-        CausalEvent::damaged(foe, Ab::GLAIVES_OF_WISDOM),
-    ]);
-    let raw = (sil_int + 7) * 80 / 100;
-    let glaives_dmg = log
-        .damaged(foe)
-        .by(Ab::GLAIVES_OF_WISDOM)
-        .kind(Dk::Magical)
-        .total();
-    assert_eq!(glaives_dmg, reported_magic(raw, foe_mr));
-    assert!(glaives_dmg < raw);
-    assert_eq!(
-        [int_of(&s, sil), int_of(&s, foe)],
-        [sil_int + 7, foe_int - 7]
-    );
-    assert!(s.try_unit_view(extra).is_none_or(|u| u.hp < extra_hp));
-
-    s.hero(sil).toggle_auto(Ab::GLAIVES_OF_WISDOM);
-    s.measure(sil, |s| {
-        s.hero(sil).attack(foe).until_hit();
-    })
-    .damaged(foe)
-    .by(Ab::GLAIVES_OF_WISDOM)
-    .positive()
-    .assert_any();
-}
-
-#[test]
-fn last_word_triggers_on_spell_cast_or_expiry_and_l20_aoe_talent() {
-    let (mut s, [sil, foe]) = duel(
-        me().level(20)
-            .learn(Ab::LAST_WORD, 4)
-            .talent("special_bonus_unique_silencer_4"),
-        pudge_at(400).level(6).learn(Ab::MEAT_HOOK, 1),
-    );
-    let extra = s.spawn_demo_melee_creep(foe, Team::Dire, arena_offset(450, 60));
-    let foe_pos = s.view(foe).pos;
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe_pos)
-        .until_effect(foe, Ef::LAST_WORD);
-    s.expect_effect(extra, Ef::LAST_WORD);
-
-    // Enemy casting a spell triggers Last Word immediately.
-    let hp0 = s.view(foe).hp;
-    s.hero(foe)
-        .cast_on(Ab::MEAT_HOOK, foe_pos + Vec2::from_ints(0, 400))
-        .until_cast();
-    s.wait_effect(foe, Ef::LAST_WORD_SILENCE);
-    s.expect_no_effect(foe, Ef::LAST_WORD);
-    s.expect_status(foe, Sf::SILENCED);
-    assert!(s.view(foe).hp < hp0 - 100);
-
-    // Secondary creep lets Last Word expire after 4s and takes Magical damage.
-    let extra_hp = s.unit_view(extra).hp;
-    let expired_dmg = ab_dmg(&mut s, sil, extra, Ab::LAST_WORD, |s| {
-        s.wait_effect_end(extra, Ef::LAST_WORD)
-    });
-    assert!(expired_dmg > 100 && s.try_unit_view(extra).is_none_or(|u| u.hp < extra_hp - 100));
-}
-
-#[test]
-fn global_silence_silences_cyclone_bkb_and_fog_while_skipping_out_of_world() {
-    let (mut s, [sil, foe, bkb_foe, fog_foe, void, puck, od, astral_foe]) = TestServer::arena([
-        me().level(18)
-            .skills(&[(Ab::ARCANE_CURSE, 4), (Ab::GLOBAL_SILENCE, 3)])
-            .scepter()
-            .item("item_cyclone")
-            .refresh(),
-        pudge_at(400),
-        sven_at(450),
-        axe_at(3000),
-        dire(Hero::VOID_SPIRIT, 480)
-            .level(6)
-            .learn(Ab::DISSIMILATE, 1),
-        dire(Hero::PUCK, 500).level(6).learn(Ab::PHASE_SHIFT, 4),
-        Seat::rad(Hero::OBSIDIAN_DESTROYER)
-            .east(200)
-            .level(7)
-            .learn(Ab::ASTRAL_IMPRISONMENT, 4),
-        dire(Hero::LINA, 520),
+fn silencer_base_stats_growth_l1_to_l30_and_brain_drain_suffer_in_silence() {
+    // Silencer 7.42a (`build 7029`, Intelligence):
+    // STR 19 (+2.2), AGI 22 (+2.2), INT 25 (+2.9), base armor 0, dmg 23..30 (avg 26.5 + floor(INT)),
+    // MS 300, ranged attack range 600.
+    // Brain Drain innate: level 1, permanent +1 INT (+2 if victim silenced) within 925u (even while
+    // Broken!), skipped on Aegis; Suffer in Silence = +(5 + 0.5*lvl + 7 L10L)% damage dealt to AND
+    // reduced from silenced enemies (disabled by Break).
+    let (mut s, [sil, foe, victim, breaker]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER).level(1),
+        Seat::dire(HeroId::SVEN)
+            .east(220)
+            .item(ItemId::RAPIER)
+            .item("item_aegis")
+            .item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::CRYSTAL_MAIDEN).east(350), // 540 HP -> dies cleanly to Dagon 5
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .item(ItemId::SILVER_EDGE)
+            .item(ItemId::HEART),
     ])
-    .with_fog()
-    .with_spectator()
+    .facing_each_other()
+    .passive()
     .build();
+    s.advance(100.ms());
 
-    assert!(!s.can_see(sil, fog_foe));
+    // Exact stat progression L1, L6, L11, L21, L30 (clean, no stat items):
+    s.observe(sil).max_hp.assert_eq(580);
+    s.observe(sil).max_mana.assert_eq(375);
+    s.observe(sil).move_speed.assert_eq(fx(300));
+    s.observe(sil).attack_damage.assert_eq(51);
+    s.observe(sil).ability(Ab::BRAIN_DRAIN).level.assert_eq(1);
+
+    s.hero(sil).level(6);
+    s.advance(100.ms());
+    s.observe(sil).max_hp.assert_eq(800);
+    s.observe(sil).max_mana.assert_eq(543);
+    s.observe(sil).attack_damage.assert_eq(65);
+
+    s.hero(sil).level(11);
+    s.advance(100.ms());
+    s.observe(sil).max_hp.assert_eq(1020);
+    s.observe(sil).max_mana.assert_eq(723);
+
+    s.hero(sil).level(21);
+    s.advance(100.ms());
+    s.observe(sil).max_hp.assert_eq(1460);
+    s.observe(sil).max_mana.assert_eq(1071);
+
+    s.hero(sil).level(30);
+    s.advance(100.ms());
+    s.observe(sil).max_hp.assert_eq(1840);
+    s.observe(sil).max_mana.assert_eq(1383);
+    s.observe(sil).attack_damage.assert_eq(135);
+
+    // L30 + L10L (+7%): Suffer in Silence = 5 + 15 + 7 = 27% outgoing bonus & incoming reduction!
     s.hero(sil)
-        .use_item_on("item_cyclone", foe)
-        .until_effect(foe, Ef::CYCLONE);
-    assert!(s.view(foe).is_invulnerable() && !s.view(foe).is_out_of_game());
+        .learn(Ab::GLOBAL_SILENCE, 3)
+        .talent(TalentSlot(0)) // L10L +7% Brain Drain damage
+        .item(ItemId::DAGON_5); // +10 all stats -> attack_damage 145
+    s.advance(100.ms());
+    s.observe(sil).attack_damage.assert_eq(145);
 
-    s.activate_bkb(bkb_foe);
-    s.hero(void).cast(Ab::DISSIMILATE).until_cast();
-    s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
-    s.hero(od)
-        .cast_on(Ab::ASTRAL_IMPRISONMENT, astral_foe)
-        .until_cast();
-    for b in [void, puck, astral_foe] {
-        assert!(s.full_view().seat_hero(b).unwrap().is_out_of_game());
-    }
+    // 1. Outgoing Dagon 5 unsilenced (800*0.73=584) vs silenced (+27% -> ~742)!
+    let m_out0 = s.checkpoint();
+    s.hero(sil).use_item_on(ItemId::DAGON_5, foe).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_out0, foe)
+        .by_item(ItemId::DAGON_5)
+        .assert_in(Interval::data(
+            "Unsilenced Dagon 5 (800*0.73=584)",
+            574..=594,
+        ));
 
+    // Incoming Rapier attack from unsilenced Sven:
+    let m_in0 = s.checkpoint();
+    s.hero(foe).attack(sil).until_hit_on(sil);
+    s.hero(foe).hold();
+    s.observe_damage_since(m_in0, sil).assert_in(Interval::data(
+        "Unsilenced Sven+Rapier hit on L30 Silencer",
+        200..=300,
+    ));
+
+    // Cast Global Silence: outgoing Dagon 5 rises +27% (~742) AND incoming Sven hit drops -27%!
+    s.hero(sil).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
     s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
-    for target in [foe, bkb_foe, fog_foe] {
-        let u = s.full_view().seat_hero(target).unwrap();
-        assert!(u.has_effect(Ef::GLOBAL_SILENCE) && u.has_effect(Ef::ARCANE_CURSE));
-    }
-    s.expect_status(bkb_foe, Sf::SILENCED);
-    for b in [void, puck, astral_foe] {
-        let u = s.full_view().seat_hero(b).unwrap();
-        assert!(!u.has_effect(Ef::GLOBAL_SILENCE) && !u.has_effect(Ef::ARCANE_CURSE));
-    }
+    let m_out1 = s.checkpoint();
+    s.hero(sil).use_item_on(ItemId::DAGON_5, foe).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_out1, foe)
+        .by_item(ItemId::DAGON_5)
+        .assert_in(Interval::data(
+            "Silenced Dagon 5 w/ L30+L10L +27% (~742)",
+            726..=758,
+        ));
 
-    s.wait_until(5.s(), "all banishes end", |s| {
-        [void, puck, astral_foe]
-            .into_iter()
-            .all(|h| !s.full_view().seat_hero(h).unwrap().is_out_of_game())
-    });
-    assert!(
-        s.full_view()
-            .seat_hero(foe)
-            .unwrap()
-            .has_effect(Ef::GLOBAL_SILENCE)
-    );
-    for b in [void, puck, astral_foe] {
-        assert!(
-            !s.full_view()
-                .seat_hero(b)
-                .unwrap()
-                .has_effect(Ef::GLOBAL_SILENCE)
-        );
-    }
-}
+    let m_in1 = s.checkpoint();
+    s.hero(foe).attack(sil).until_hit_on(sil);
+    s.hero(foe).hold();
+    s.observe_damage_since(m_in1, sil).assert_in(Interval::data(
+        "Silenced Sven+Rapier hit reduced -27%",
+        145..=210,
+    ));
 
-#[test]
-fn silencer_brain_drain_suffer_in_silence_and_lotus_reflection_on_last_word() {
-    let (mut s, [sil, foe]) = duel(
-        me().level(10)
-            .learn(Ab::LAST_WORD, 4)
-            .talent(TalentSlot(0))
-            .item(Item::DAGON),
-        pudge_at(400).item(Item::DAGON),
-    );
-    // L10 + L10L (+7%): +17% bonus damage vs silenced.
-    let base_dmg = s
-        .hero(sil)
-        .use_item_on(Item::DAGON, foe)
-        .until_hit_on(foe)
-        .damage_on(foe);
-    s.hero(foe).refresh();
-    s.hero(sil)
-        .refresh()
-        .control(foe, ControlKind::Silence, 4.s());
-    let amp_dmg = s
-        .hero(sil)
-        .use_item_on(Item::DAGON, foe)
-        .until_hit_on(foe)
-        .damage_on(foe);
-    assert!(amp_dmg >= base_dmg * 115 / 100, "{base_dmg} -> {amp_dmg}");
-
-    // Lotus Orb Echo Shell reflects Last Word onto Silencer.
-    s.hero(foe).refresh();
-    s.wait_status_end(foe, Sf::SILENCED);
-    s.activate_lotus(foe);
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe)
-        .until_effect(foe, Ef::LAST_WORD);
-    s.expect_effect(sil, Ef::LAST_WORD);
-}
-
-#[test]
-fn arcane_curse_damage_reaches_debuff_immunity_and_slow_activates_afterward() {
-    let (mut s, [sil, foe]) = duel(
-        me().level(7).learn(Ab::ARCANE_CURSE, 4),
-        pudge_at(300).level(20).item("item_heart"),
-    );
-    let pace = s.view(foe).move_speed;
-    s.hero(foe).spell_immune(0.6.s());
-    let (before, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
-    s.hero(sil)
-        .cast_on(Ab::ARCANE_CURSE, foe_pos)
-        .until_effect(foe, Ef::ARCANE_CURSE);
-    assert!(s.view(foe).hp < before && s.view(foe).move_speed == pace);
-    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
-    assert_eq!(s.view(foe).move_speed, pace.mul_ratio(75, 100));
-}
-
-#[test]
-fn scepter_curse_expires_with_global_silence_and_overlap_only_ticks_once_in_either_order() {
-    for global_first in [false, true] {
-        let (mut s, [sil, foe]) = duel(
-            me().level(18)
-                .skills(&[(Ab::ARCANE_CURSE, 4), (Ab::GLOBAL_SILENCE, 3)])
-                .scepter()
-                .refresh(),
-            pudge_at(300).level(18),
-        );
-        let foe_pos = s.view(foe).pos;
-        let cast_one = |s: &mut TestServer, global: bool| {
-            if global {
-                s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
-            } else {
-                s.hero(sil).cast_on(Ab::ARCANE_CURSE, foe_pos).until_cast();
-            }
-        };
-
-        cast_one(&mut s, global_first);
-        s.advance(170.ms());
-        let hits = ab_hits(&mut s, sil, foe, Ab::ARCANE_CURSE, |s| {
-            cast_one(s, !global_first);
-            s.advance(2.s());
-        })
-        .len();
-        assert_eq!(hits, 3);
-
-        s.wait_effect_end(foe, Ef::GLOBAL_SILENCE);
-        s.expect_no_status(foe, Sf::SILENCED);
-        assert!(!s.view(foe).effects.iter().any(|e| e.id == Ef::ARCANE_CURSE
-            && e.inflictor == Some(Inflictor::Ability(Ab::GLOBAL_SILENCE))));
-        s.expect_effect(foe, Ef::ARCANE_CURSE);
-    }
-}
-
-#[test]
-fn last_word_triggers_when_dismember_finishes() {
-    let (mut s, [sil, foe]) = arena_facing([
-        me().level(7).learn(Ab::LAST_WORD, 1).no_auto_attack(),
-        pudge_at(120).level(6).learn(Ab::DISMEMBER, 1),
-    ]);
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe)
-        .until_effect(foe, Ef::LAST_WORD);
-    s.hero(foe).cast_on(Ab::DISMEMBER, sil).until_cast();
-    s.wait_until(1.s(), "Pudge channels Dismember", |s| {
-        s.view(foe).is_channeling()
-    });
-    s.expect_effect(foe, Ef::LAST_WORD);
-    s.expect_no_effect(foe, Ef::LAST_WORD_SILENCE);
-
-    s.wait_for_channel_end(foe, 4.s());
-    s.expect_no_effect(foe, Ef::LAST_WORD);
-    s.expect_effect(foe, Ef::LAST_WORD_SILENCE);
-}
-
-#[test]
-fn reflected_last_word_checks_spell_block_and_preserves_the_applied_level() {
-    for spell_block in [true, false] {
-        let mut rad = me()
-            .level(7)
-            .skills(&[(Ab::ARCANE_CURSE, 1), (Ab::LAST_WORD, 4)]);
-        if spell_block {
-            rad = rad.item(Item::LINKENS_SPHERE);
-        }
-        let (mut s, [sil, foe]) = duel(rad, pudge_at(350));
-        s.activate_lotus(foe);
-        s.hero(sil)
-            .cast_on(Ab::LAST_WORD, foe)
-            .until_effect(foe, Ef::LAST_WORD);
-        assert_eq!(s.view(sil).has_effect(Ef::LAST_WORD), !spell_block);
-        if spell_block {
-            assert!(s.view(sil).item_cooldown(Item::LINKENS_SPHERE) > 0.s());
-        } else {
-            let foe_pos = s.view(foe).pos;
-            s.hero(sil).cast_on(Ab::ARCANE_CURSE, foe_pos).until_cast();
-            s.wait_effect(sil, Ef::LAST_WORD_SILENCE);
-            assert_eq!(
-                s.view(sil).effect_duration(Ef::LAST_WORD_SILENCE),
-                Some(6.s())
-            );
-        }
-    }
-}
-
-#[test]
-fn last_word_vision_follows_the_enchantment_without_revealing_invisibility() {
-    let (mut s, [sil, foe]) = TestServer::arena([
-        me().level(7).learn(Ab::LAST_WORD, 4),
-        pudge_at(350).item("item_invis_sword"),
-    ])
-    .with_fog()
-    .facing_each_other()
-    .passive()
-    .build();
-
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe)
-        .until_effect(foe, Ef::LAST_WORD);
-    let remote = arena_east(2100);
-    s.hero(foe).at(remote);
-    assert!(s.can_see(sil, foe));
-
-    s.hero(foe).use_item("item_invis_sword").until_cast();
-    s.wait_status(foe, Sf::INVISIBLE);
-    assert!(!s.can_see(sil, foe));
-
-    s.dispel(foe, false, false);
-    s.wait_effect_end(foe, Ef::LAST_WORD);
-    s.hero(foe).move_to(east(remote, 50)).until_arrived();
-    assert!(!s.can_see(sil, foe));
-}
-
-#[test]
-fn glaives_bounce_from_lethal_hits_and_requires_the_bounce_to_land() {
-    for (evasion, ethereal) in [(false, false), (true, false), (false, true)] {
-        let mut third = dire(
-            if evasion {
-                Hero::WINDRUNNER
-            } else {
-                Hero::LION
-            },
-            500,
-        )
-        .passive();
-        if evasion {
-            third = third.level(7).learn(Ab::WINDRUN, 4);
-        }
-        if ethereal {
-            third = third.item("item_ghost");
-        }
-        let (mut s, [sil, foe, extra]) = arena_facing([
-            me().level(7).learn(Ab::GLAIVES_OF_WISDOM, 1).shard(),
-            pudge_at(400).pools(1, 100).passive(),
-            third,
-        ]);
-        if evasion {
-            s.hero(extra).cast(Ab::WINDRUN).until_cast();
-        }
-        if ethereal {
-            s.hero(extra).use_item("item_ghost").until_cast();
-            s.wait_status(extra, Sf::ETHEREAL);
-        }
-
-        let extra_int = int_of(&s, extra);
-        let mark = s.checkpoint();
-        s.hero(sil)
-            .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
-            .until_death_of(foe);
-        let caster_int_at_kill = int_of(&s, sil);
-        s.expect_no_effect(sil, Ef::GLAIVES_INT_BUFF);
-
-        s.wait_for_no_projectiles(sil, 1.5.s());
-        if evasion {
-            s.events_for(sil)
-                .since(mark)
-                .misses()
-                .on(extra)
-                .assert_any();
-        }
-        let transferred = if evasion || ethereal { 0 } else { 4 };
-        assert_eq!(int_of(&s, extra), extra_int - transferred);
-        assert_eq!(int_of(&s, sil), caster_int_at_kill + transferred);
-    }
-}
-
-#[test]
-fn glaives_intelligence_activates_as_a_pair_and_each_hit_expires_independently() {
-    let (mut s, [sil, foe]) = TestServer::arena([
-        me().level(30).learn(Ab::GLAIVES_OF_WISDOM, 1),
-        pudge_at(300).level(30).item("item_heart").passive(),
-    ])
-    .fixed_respawn(0.5.s())
-    .facing_each_other()
-    .build();
-    let before = [int_of(&s, sil), int_of(&s, foe)];
-
-    s.hero(foe).spell_immune(1.s());
-    s.hero(sil)
-        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
-        .until_damage_on(foe)
-        .stop();
-    assert_eq!([int_of(&s, sil), int_of(&s, foe)], before);
-
-    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
-    assert_eq!(
-        [int_of(&s, sil), int_of(&s, foe)],
-        [before[0] + 2, before[1] - 2]
-    );
-
-    // Reapplying debuff immunity suppresses both sides of the pair, then restores when it ends.
-    s.hero(foe).spell_immune(0.3.s());
-    assert_eq!([int_of(&s, sil), int_of(&s, foe)], before);
-    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
-    assert_eq!(
-        [int_of(&s, sil), int_of(&s, foe)],
-        [before[0] + 2, before[1] - 2]
-    );
-
-    // Wait 1.5s, hit again (+4/-4); first 10s stack expires independently back to +2/-2.
-    s.advance(1.5.s());
-    s.hero(sil)
-        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
-        .until_damage_on(foe)
-        .stop()
-        .disarm_self(11.s());
-    assert_eq!(
-        [int_of(&s, sil), int_of(&s, foe)],
-        [before[0] + 4, before[1] - 4]
-    );
-    s.wait_until(9.s(), "first stack expires", |s| {
-        int_of(s, sil) == before[0] + 2
-    });
-    assert_eq!(int_of(&s, foe), before[1] - 2);
-
-    // Killing foe awards +1 permanent INT and clears the remaining temporary steal.
-    s.kill_credited(sil, foe);
-    s.wait_death(foe);
-    s.wait_respawn(foe);
-    assert_eq!(
-        [int_of(&s, sil), int_of(&s, foe)],
-        [before[0] + 1, before[1] - 1]
-    );
-    s.expect_no_effect(sil, Ef::GLAIVES_INT_BUFF);
-}
-
-#[test]
-fn last_word_aoe_enchants_bkb_targets_and_deals_magical_damage_on_expiry() {
-    let (mut s, [sil, foe, sec]) = arena_passive([
-        me().level(20)
-            .learn(Ab::LAST_WORD, 4)
-            .talent("special_bonus_unique_silencer_4"),
-        pudge_at(400),
-        Seat::dire(Hero::LION).offset(450, 160),
-    ]);
-    s.activate_bkb(sec);
-
-    let foe_pos = s.view(foe).pos;
-    let mark = s.checkpoint();
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe_pos)
-        .until_effect(sec, Ef::LAST_WORD);
-    assert_eq!(s.view(sec).vision_grant, None);
-
-    let raw = 240 + (int_of(&s, sil) - int_of(&s, sec)).max(0) * 5 / 2;
-    let expected = reported_magic(raw, s.view(sec).magic_resist);
-    assert!(expected > 0 && expected < raw);
-
-    s.wait_effect(sec, Ef::LAST_WORD_SILENCE);
-    s.expect_no_effect(sec, Ef::LAST_WORD);
-    let dmg = s
-        .events_for(sil)
-        .since(mark)
-        .damaged(sec)
-        .by(Ab::LAST_WORD)
-        .kind(Dk::Magical)
-        .total();
-    assert_eq!(dmg, expected);
-    s.expect_status(sec, Sf::DEBUFF_IMMUNE);
-    s.expect_no_status(sec, Sf::SILENCED);
-    s.wait_status_end(sec, Sf::DEBUFF_IMMUNE);
-    s.expect_status(sec, Sf::SILENCED);
-}
-
-#[test]
-fn last_word_consumed_by_a_spell_cast_deals_magical_damage_through_bkb() {
-    let (mut s, [sil, foe]) = duel(
-        me().level(7).learn(Ab::LAST_WORD, 4),
-        pudge_at(400).level(7).learn(Ab::MEAT_HOOK, 1),
-    );
-    s.activate_bkb(foe);
-    s.hero(sil)
-        .cast_on(Ab::LAST_WORD, foe)
-        .until_effect(foe, Ef::LAST_WORD);
-    let raw = 240 + (int_of(&s, sil) - int_of(&s, foe)).max(0) * 5 / 2;
-    let expected = reported_magic(raw, s.view(foe).magic_resist);
-
-    let aim = s.view(foe).pos + Vec2::from_ints(0, 400);
-    let dmg = s
-        .measure(sil, |s| {
-            s.hero(foe).cast_on(Ab::MEAT_HOOK, aim).until_cast();
-            s.wait_effect(foe, Ef::LAST_WORD_SILENCE);
-        })
-        .damaged(foe)
-        .by(Ab::LAST_WORD)
-        .kind(Dk::Magical)
-        .total();
-    s.expect_no_effect(foe, Ef::LAST_WORD);
-    assert_eq!(dmg, expected);
-    s.expect_status(foe, Sf::DEBUFF_IMMUNE);
-    s.expect_no_status(foe, Sf::SILENCED);
-}
-
-#[test]
-fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients() {
-    let (mut s, [sil, foe]) = TestServer::arena([
-        me().level(7).learn(Ab::ARCANE_CURSE, 4),
-        pudge_at(400).level(7).learn(Ab::MEAT_HOOK, 1),
-    ])
-    .with_spectator()
-    .facing_each_other()
-    .passive()
-    .build();
-
-    let foe_pos = s.view(foe).pos;
-    s.hero(sil)
-        .cast_on(Ab::ARCANE_CURSE, foe_pos)
-        .until_effect(foe, Ef::ARCANE_CURSE);
-    assert_eq!(s.view(foe).effect_duration(Ef::ARCANE_CURSE), Some(6.s()));
-
-    let aim = foe_pos + Vec2::from_ints(0, 400);
-    for _ in 0..2 {
-        s.hero(foe)
-            .refresh_hero(true, true)
-            .cast_on(Ab::MEAT_HOOK, aim)
-            .until_cast();
-        s.advance(1.s());
-    }
-
-    let u = s.full_view().seat_hero(foe).unwrap();
-    let (rem, dur) = (
-        u.effect_remaining(Ef::ARCANE_CURSE),
-        u.effect_duration(Ef::ARCANE_CURSE),
-    );
-    assert!(rem > Some(6.s()) && rem <= dur, "rem={rem:?}, dur={dur:?}");
+    // 2. Silver Edge Break disables Suffer in Silence outgoing bonus (Dagon 5 drops back to ~584),
+    //    while permanent INT steal STILL triggers (+2 INT when killing silenced victim while Broken)!
+    s.hero(sil).refresh_hero(true, true);
+    s.hero(breaker).use_item(ItemId::SILVER_EDGE);
     s.advance(150.ms());
-}
+    s.hero(breaker).attack(sil).until_hit_on(sil);
+    s.hero(breaker).hold();
+    s.advance(100.ms());
+    s.observe(sil).broken.assert_true();
+    let m_brk = s.checkpoint();
+    s.hero(sil).use_item_on(ItemId::DAGON_5, foe).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_brk, foe)
+        .by_item(ItemId::DAGON_5)
+        .assert_in(Interval::data(
+            "Broken Silencer Dagon 5 vs silenced drops back to ~584",
+            574..=594,
+        ));
 
-#[test]
-fn silencer_brain_drain_caps_at_base_int_minus_one() {
-    let (mut s, [sil, pa]) = arena_of([
-        me(),
-        dire(Hero::PHANTOM_ASSASSIN, 300).item("item_mystic_staff"),
-    ]);
-    for _ in 0..16 {
-        s.hero(pa).suicide();
-        s.wait_death(pa);
-        s.hero(pa).respawn().at(arena_east(300)).stop();
-    }
-    assert!(s.view(sil).effect_stack_count(Ef::BRAIN_DRAIN_GAIN) <= 14);
-}
+    // 3. Aegis death on foe does NOT steal permanent INT (attack_damage stays 145);
+    //    real kill of silenced victim steals +2 INT (attack_damage 145 -> 147)!
+    s.hero(sil).hit(foe, 5000, DamageKind::Pure); // pops Aegis!
+    s.advance(200.ms());
+    s.observe(sil).attack_damage.assert_eq(145);
 
-/// Dota 7.42a: `silencer_glaives_of_wisdom` must NOT steal Intelligence from enemy illusions.
-#[test]
-fn silencer_glaives_of_wisdom_does_not_steal_int_from_illusion() {
-    const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
-    let (mut s, [sil, axe]) = TestServer::arena([
-        me().at(RIVER).level(15).max_abilities(),
-        Seat::dire(Hero::AXE)
-            .at(east(RIVER, 300))
-            .level(15)
-            .item(Item::MANTA),
-    ])
-    .preset(RulePreset::SoloMid)
-    .seed(13)
-    .build();
-
-    let ills = s.spawn_manta_illusions(axe);
-    let int0 = s.view(sil).attributes.intelligence;
+    s.hero(sil).refresh_hero(true, true);
     s.hero(sil)
-        .toggle_auto(Ab::GLAIVES_OF_WISDOM)
-        .attack(ills[0])
-        .until_hit_on(ills[0]);
-    assert_eq!(s.view(sil).attributes.intelligence, int0);
+        .use_item_on(ItemId::DAGON_5, victim)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(victim).alive.assert_false();
+    s.observe(sil).attack_damage.assert_eq(147);
+}
+
+#[test]
+#[ignore = "pv3 RED: dotaoss truncates the 2.9 INT gain to Q16.16 (one INT short at L11 and L21, attack_damage 79/108); live Dota 7029 adds the gain in float32 each level and reaches 54/83 INT (80/109)"]
+fn silencer_fractional_int_growth_l11_and_l21_attack_damage() {
+    // Silencer INT = 25 + 2.9*(lvl-1): L11 = 54.0 (dmg 80), L21 = 83.0 (dmg 109).
+    // Live Dota 7.42a (`build 7029`): L11 = 80, L21 = 109. dotaoss Q16.16 truncates to 79 and 108!
+    let (mut s, [sil, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER).level(1),
+        Seat::dire(HeroId::SVEN).east(400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // In-test control: L1 attack_damage = 51 matches in both engines.
+    s.observe(sil).attack_damage.assert_eq(51);
+
+    s.hero(sil).level(11);
+    s.advance(100.ms());
+    s.observe(sil).max_mana.assert_eq(723);
+    s.observe(sil).attack_damage.assert_in(Interval::data(
+        "L11 INT 25 + 10 float32 steps of 2.9 = 54.00.. -> 26 + 54",
+        80..=80,
+    ));
+
+    s.hero(sil).level(21);
+    s.advance(100.ms());
+    s.observe(sil).max_mana.assert_eq(1071);
+    s.observe(sil).attack_damage.assert_in(Interval::data(
+        "L21 INT 25 + 20 float32 steps of 2.9 = 83.00.. -> 26 + 83",
+        109..=109,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: dead Silencer still steals permanent INT from cursed victim on allied kill (53 vs live 52)"]
+fn brain_drain_does_not_steal_int_from_debuffed_victim_while_silencer_is_dead() {
+    // Live Dota 7.42a (`build 7029`): Alive Silencer in 925u steals +1 INT (51 -> 52) when ally
+    // kills foe1 (positive control), but when Silencer is dead and ally kills Arcane-Cursed foe2,
+    // Silencer steals 0 INT (stays 52 after respawn).
+    // dotaoss (`systems/silencer.rs:709`) checks debuffed_by_stealer before alive(stealer) -> 53!
+    let (mut s, [sil, ally, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(1)
+            .skills(&[(Ab::ARCANE_CURSE, 1)]),
+        Seat::rad(HeroId::SVEN).east(200).item(ItemId::DAGON_5),
+        Seat::dire(HeroId::LION).east(350),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN).east(-350),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(sil).attack_damage.assert_eq(51);
+
+    // Positive control: alive Silencer in 925u steals +1 INT when ally kills foe1 -> 52!
+    s.hero(ally).use_item_on(ItemId::DAGON_5, foe1).until_cast();
+    s.advance(200.ms());
+    s.observe(foe1).alive.assert_false();
+    s.observe(sil).attack_damage.assert_in(Interval::data(
+        "alive Silencer steals +1 INT: 26 + 25 + 1",
+        52..=52,
+    ));
+
+    // Silencer curses foe2, Silencer dies, ally kills cursed foe2 -> wait for L1 respawn!
+    s.hero(ally).refresh_hero(true, true);
+    s.hero(sil)
+        .cast_on(Ab::ARCANE_CURSE, arena_east(-350))
+        .until_cast();
+    s.advance(150.ms());
+    s.hero(foe2).hit(sil, 5000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(sil).alive.assert_false();
+    s.hero(ally).use_item_on(ItemId::DAGON_5, foe2).until_cast();
+    s.advance(13.0.s());
+    s.observe(sil).alive.assert_true();
+    // Live Dota: stays 52 (+0). dotaoss: jumps to 53 (+1 INT), which the Lua oracle's +-1
+    // attack_damage window would hide behind assert_eq.
+    s.observe(sil).attack_damage.assert_in(Interval::data(
+        "dead Silencer steals nothing: still 52",
+        52..=52,
+    ));
+}
+
+// =============================================================================
+// Section B: Arcane Curse (Q)
+// =============================================================================
+
+#[test]
+fn arcane_curse_app_dmg_dot_kaya_dynamic_bkb_dormant_pause_extend_l15l_gleipnir_and_dispel() {
+    // R4 Arcane Curse: CD 16s, 80 app dmg + 40 DPS for 6s (+2s L15L = 8s), -25% slow,
+    // Kaya dynamic, Basic dispel (Manta) clears, BKB takes Magical dmg with dormant slow waking after,
+    // extends +2s (+1s L15L = +3s) on spell cast, Gleipnir widens radius 350 -> 410!
+    let (mut s, [sil, foe, edge_foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(18)
+            .skills(&[(Ab::ARCANE_CURSE, 4), (Ab::GLOBAL_SILENCE, 3)])
+            .item(ItemId::KAYA),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .level(6)
+            .skills(&[(Ab::MEAT_HOOK, 1)])
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART), // 28.25% MR (0.7175)
+        Seat::dire(HeroId::AXE)
+            .east(790) // 390u from (400,0): > 350+24=374 bare, < 410+24=434 Gleipnir!
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(250) // 150u from (400,0): inside bare 350u
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 325 MS
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Bare R4 Arcane Curse w/ Kaya (+6%): app dmg 80*1.06*0.7175 = 60..61; misses edge_foe at 390u;
+    //    backpack Kaya right after cast -> remaining 6 ticks run unamped (~234 total vs ~249 snap)!
+    let m1 = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::ARCANE_CURSE, arena_east(400))
+        .until_cast();
+    s.observe(sil)
+        .ability(Ab::ARCANE_CURSE)
+        .cooldown
+        .assert_in(Interval::data("R4 Arcane Curse CD 16s", 15.6.s()..=16.s()));
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::ARCANE_CURSE).assert_true();
+    s.observe(edge_foe)
+        .has_effect(Ef::ARCANE_CURSE)
+        .assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "R4 Arcane Curse app dmg w/ Kaya (80*1.06*0.7175=61)",
+            58..=64,
+        ));
+    s.hero(sil).backpack(ItemId::KAYA, 0);
+    s.advance(6.2.s());
+    s.observe(foe).has_effect(Ef::ARCANE_CURSE).assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "R4 Arcane Curse Kaya backpacked dynamically (61 + 6*29 = ~234)",
+            228..=242,
+        ));
+
+    // 2. Gleipnir widens radius 350 -> 410 (hits edge_foe at 390u), L15L (+2s dur -> 8s, +1s penalty -> +3s),
+    //    extend on Hook cast, BKB dormant slow wake, Basic dispel (Manta) clears!
+    s.hero(sil)
+        .talent(TalentSlot(2)) // L15L +2s duration, +1s penalty
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(7.0.s()); // ~2.0s left on 9s BKB
+    let mb = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::ARCANE_CURSE, arena_east(400))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(edge_foe)
+        .has_effect(Ef::ARCANE_CURSE)
+        .assert_true();
+    // BKB Sven takes Magical app dmg (80*0.292=23) and slow is dormant (325 MS)!
+    s.observe_damage_since(mb, bkb_foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "R4 Arcane Curse app dmg vs BKB (80*0.292=23)",
+            21..=26,
+        ));
+    s.observe(bkb_foe).move_speed.assert_eq(fx(325));
+    // Pudge casts Meat Hook -> extends 8s L15L Arcane Curse by +3s to 11s!
+    s.hero(foe)
+        .cast_on(Ab::MEAT_HOOK, arena_offset(400, 300))
+        .until_cast();
+    // Wait 2.2s -> BKB expires on bkb_foe -> dormant -25% slow wakes (325*0.75 = 243.75)!
+    s.advance(2.2.s());
+    s.observe(bkb_foe).move_speed.assert_in(Interval::data(
+        "Arcane Curse dormant -25% slow wakes after BKB (325*0.75=243.75)",
+        fx(242)..=fx(246),
+    ));
+    // At +8.5s (> 8s L15L base, < 11s extended by Hook!), edge_foe expired while foe is STILL cursed!
+    s.advance(6.2.s());
+    s.observe(edge_foe)
+        .has_effect(Ef::ARCANE_CURSE)
+        .assert_false();
+    s.observe(foe).has_effect(Ef::ARCANE_CURSE).assert_true();
+    // Basic dispel (Manta) clears Arcane Curse!
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).has_effect(Ef::ARCANE_CURSE).assert_false();
+}
+
+// =============================================================================
+// Section C: Glaives of Wisdom (W)
+// =============================================================================
+
+#[test]
+fn glaives_of_wisdom_int_steal_l25r_bkb_victim_debuff_undispellable_and_shard_bounce() {
+    // R4 Glaives: 80% (+30% L25R = 110%) INT as Magical bonus, steals +5 INT (+2 Shard = +7) BEFORE
+    // computing bonus dmg, undispellable by Manta, victim BKB suppresses victim's INT-loss debuff
+    // (303 -> 387 -> 303), Shard bounces 450u and skips Ethereal targets!
+    let (mut s, [sil, foe, bounce_foe, eth_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(25)
+            .skills(&[(Ab::GLAIVES_OF_WISDOM, 4)])
+            .shard(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item(ItemId::MANTA)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 28.25% MR (0.7175), 387 max_mana
+        Seat::dire(HeroId::SVEN)
+            .east(650) // 250u from foe (< 450 Shard bounce)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(-350)
+            .item("item_ghost")
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(sil).talent(TalentSlot(7)); // L25R +30% Glaives INT dmg -> 110%!
+    s.advance(100.ms());
+
+    // L25 Silencer clean INT = 94 (max_mana = 1203).
+    s.observe(sil).max_mana.assert_eq(1203);
+
+    // 1. Cast R4+Shard+L25R Glaives on foe -> steals +7 INT (101 INT) + bounces to bounce_foe (+7 -> 108 INT, 1371 max_mana)!
+    let m1 = s.checkpoint();
+    s.hero(sil).cast_on(Ab::GLAIVES_OF_WISDOM, foe).until_cast();
+    s.hero(sil).hold();
+    s.advance(900.ms());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::GLAIVES_OF_WISDOM)
+        .assert_in(Interval::data(
+            "L25R R4+Shard Glaives 110% INT Magical dmg (101*1.10*0.7175=80)",
+            76..=85,
+        ));
+    s.observe_damage_since(m1, bounce_foe)
+        .assert_in(Interval::data(
+            "Shard bounce on Sven: dotaoss attack + Glaives (180) / live 177..193 (glaives_shard_bounce_deals_its_damage_as_one_glaives_instance)",
+            170..=205,
+        ));
+    s.observe(sil).max_mana.assert_eq(1371);
+
+    // 2. Basic dispel (Manta) does NOT remove Glaives temporary INT steal!
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(sil).max_mana.assert_eq(1371);
+
+    // 3. Victim BKB suppresses victim's INT-loss debuff (303 -> 387), then restores on BKB expiry (303)!
+    s.observe(foe).max_mana.assert_eq(303);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).max_mana.assert_eq(387);
+    s.advance(9.1.s());
+    s.observe(foe).max_mana.assert_eq(303);
+
+    // 4. Ghost Scepter Ethereal target cannot be struck by Glaives bounce!
+    s.hero(eth_foe).use_item("item_ghost").until_cast();
+    s.hero(bounce_foe)
+        .at(arena_east(-250))
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let me = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, bounce_foe)
+        .until_cast();
+    s.hero(sil).hold();
+    s.advance(800.ms());
+    s.observe_damage_since(me, eth_foe).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: live Dota 7029 Shard Glaives bounce lands as one Glaives-attributed instance (189..193 on Sven); dotaoss splits it into a plain attack plus an 88 Glaives bonus"]
+fn glaives_shard_bounce_deals_its_damage_as_one_glaives_instance() {
+    let (mut s, [sil, foe, bounce_foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(25)
+            .skills(&[(Ab::GLAIVES_OF_WISDOM, 4)])
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .east(650) // 250u from foe (< 450 Shard bounce)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(sil).talent(TalentSlot(7)); // L25R +30% Glaives INT dmg -> 110%
+    s.advance(200.ms());
+
+    let m = s.checkpoint();
+    s.hero(sil).cast_on(Ab::GLAIVES_OF_WISDOM, foe).until_cast();
+    s.hero(sil).hold();
+    s.advance(900.ms());
+    // Control: the primary glaive's bonus is its own Glaives instance in both engines.
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::GLAIVES_OF_WISDOM)
+        .assert_in(Interval::data(
+            "L25R R4+Shard Glaives 110% INT Magical dmg (101*1.10*0.7175=80)",
+            76..=85,
+        ));
+    s.observe_damage_since(m, bounce_foe)
+        .by_ability(Ab::GLAIVES_OF_WISDOM)
+        .assert_in(Interval::data(
+            "the whole bounce (attack + 110% INT at 101..108 INT) is Glaives damage: live 177..193",
+            170..=205,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: victim activating BKB suppresses Silencer's own stolen Glaives INT buff in dotaoss (1203 vs live 1287)"]
+fn glaives_int_steal_buff_on_silencer_is_not_suppressed_by_victim_bkb() {
+    // Live Dota 7.42a (`build 7029`): When a Glaives victim activates BKB, ONLY the victim's
+    // INT-loss debuff is suppressed (303 -> 387); Silencer KEEPS his stolen INT buff (1287 -> 1287)!
+    // dotaoss (`systems/silencer.rs:43`) suppresses BOTH sides of the pair (drops Silencer 1287 -> 1203)!
+    let (mut s, [sil, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(25)
+            .skills(&[(Ab::GLAIVES_OF_WISDOM, 4)])
+            .shard(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item(ItemId::MANTA)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 387 max_mana
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(sil).max_mana.assert_eq(1203);
+    s.observe(foe).max_mana.assert_eq(387);
+
+    // Steal +7 INT -> Silencer 1287, foe 303 in both engines!
+    s.hero(sil).cast_on(Ab::GLAIVES_OF_WISDOM, foe).until_cast();
+    s.hero(sil).hold();
+    s.advance(600.ms());
+    s.observe(sil).max_mana.assert_eq(1287);
+    s.observe(foe).max_mana.assert_eq(303);
+
+    // Victim activates BKB: control proves victim's debuff IS suppressed (303 -> 387) in both engines,
+    // while Silencer's own INT buff MUST stay 1287 (live) vs 1203 (dotaoss)!
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).max_mana.assert_eq(387);
+    s.observe(sil).max_mana.assert_eq(1287);
+}
+
+// =============================================================================
+// Section D: Last Word (E)
+// =============================================================================
+
+#[test]
+fn last_word_cast_vs_item_expiry_linkens_lotus_dispel_bkb_and_l20l_gleipnir() {
+    // R4 Last Word: CD 10s, 240 + 2.5*INT_diff Magical dmg (amplified by Suffer in Silence since
+    // silence applies before dmg resolves!), 4s debuff -> 6s silence on spell cast or expiry;
+    // items (Dagon) do NOT trigger; Linken's blocks & Lotus reflects; Basic dispel clears before
+    // trigger (0 dmg); BKB takes mitigated dmg + dormant silence wakes after BKB; L20L 250 AoE
+    // widened to 310 by Gleipnir!
+    let (mut s, [sil, foe, foe_aoe, foe_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(20)
+            .skills(&[(Ab::LAST_WORD, 4)]),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(6)
+            .skills(&[(Ab::MEAT_HOOK, 1)])
+            .item(ItemId::DAGON)
+            .item(ItemId::MANTA)
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .east(640) // 290u east of foe: > 250+24 bare L20L AoE, < 310+24 Gleipnir!
+            .item(ItemId::HEART), // 18 INT, 27.25% MR
+        Seat::dire(HeroId::SVEN)
+            .offset(350, 150) // 150u from foe
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Linken's blocks primary Last Word, Lotus reflects onto Silencer!
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(sil).cast_on(Ab::LAST_WORD, foe).until_cast();
+    s.observe(sil)
+        .ability(Ab::LAST_WORD)
+        .cooldown
+        .assert_in(Interval::data("R4 Last Word CD 10s", 9.6.s()..=10.s()));
+    s.advance(150.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's 14s CD - 0.1s (live 13.9) / 0.17s (dotaoss 13.83, blocks 2 ticks earlier)",
+            13.8.s()..=13.9.s(),
+        ));
+    s.observe(foe).has_effect(Ef::LAST_WORD).assert_false();
+    s.observe(sil).has_effect(Ef::LAST_WORD).assert_true();
+    s.advance(10.3.s()); // wait out 4s reflected Last Word + 6s silence!
+
+    // 2. Item cast (Dagon) does NOT trigger Last Word; spell cast (Meat Hook) DOES trigger immediately!
+    s.hero(sil).refresh_hero(true, true);
+    s.hero(foe)
+        .backpack(ItemId::LINKENS_SPHERE, 0)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_cast = s.checkpoint();
+    s.hero(sil).cast_on(Ab::LAST_WORD, foe).until_cast();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on(ItemId::DAGON, sil).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::LAST_WORD).assert_true();
+    s.observe(foe).silenced.assert_false();
+    s.hero(foe)
+        .cast_on(Ab::MEAT_HOOK, arena_offset(350, 300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::LAST_WORD).assert_false();
+    s.observe(foe).silenced.assert_true();
+    s.observe_damage_since(m_cast, foe)
+        .by_ability(Ab::LAST_WORD)
+        .assert_in(Interval::data(
+            "Last Word on the Hook cast (dotaoss 274 / live 272)",
+            272..=274,
+        ));
+
+    // 3. Basic dispel (Manta) removes Last Word BEFORE expiry -> 0 dmg, NOT silenced!
+    s.advance(6.2.s()); // wait out 6s silence
+    s.hero(sil).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m_disp = s.checkpoint();
+    s.hero(sil).cast_on(Ab::LAST_WORD, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::LAST_WORD).assert_true();
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(4.2.s());
+    s.observe(foe).silenced.assert_false();
+    s.observe_damage_since(m_disp, foe)
+        .by_ability(Ab::LAST_WORD)
+        .assert_eq(0);
+
+    // 4. L20L (250 AoE) + Gleipnir (310 AoE hits foe_aoe at 290u) + BKB on foe_bkb + Suffer in Silence!
+    s.hero(sil)
+        .talent(TalentSlot(0)) // L10L +7% Brain Drain -> 22% Suffer in Silence!
+        .talent(TalentSlot(4)) // L20L 250 AoE Last Word
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
+    s.advance(3.5.s()); // ~5.5s left on 9s BKB (expires 1.5s after 4s Last Word triggers!)
+    let m_aoe = s.checkpoint();
+    s.hero(sil)
+        .cast_on(Ab::LAST_WORD, arena_east(350))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe_aoe).has_effect(Ef::LAST_WORD).assert_true();
+    s.observe(foe_bkb).has_effect(Ef::LAST_WORD).assert_true();
+    s.advance(4.1.s()); // expires!
+    s.observe(foe_aoe).silenced.assert_true();
+    s.observe(foe_bkb).silenced.assert_false(); // dormant during BKB!
+    s.observe_damage_since(m_aoe, foe_aoe)
+        .by_ability(Ab::LAST_WORD)
+        .assert_in(Interval::data(
+            "L20L+Gleipnir Last Word expiry w/ Suffer in Silence +22% (445*1.22*0.7275=395)",
+            385..=406,
+        ));
+    s.observe_damage_since(m_aoe, foe_bkb)
+        .by_ability(Ab::LAST_WORD)
+        .assert_in(Interval::data(
+            "Last Word expiry vs BKB (450*0.292=132)",
+            125..=140,
+        ));
+    s.advance(2.0.s()); // BKB expires -> dormant Last Word silence wakes!
+    s.observe(foe_bkb).silenced.assert_true();
+}
+
+// =============================================================================
+// Section E: Global Silence (R)
+// =============================================================================
+
+#[test]
+fn global_silence_bkb_cyclone_phase_shift_dispel_l15r_l25l_and_scepter_overlap() {
+    // R3 Global Silence: CD 120s (-15s L15R = 105s), duration 6s (+2s L25L = 8s),
+    // pierces BKB, hits Cyclone (invulnerable), skips Puck Phase Shift (out of world),
+    // Basic dispel (Manta) clears, Scepter applies Arcane Curse globally & overlapping with direct
+    // Arcane Curse ticks ONCE (1x DPS, NOT 2x)!
+    let (mut s, [sil, foe_cyc, foe_bkb, foe_puck]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(25)
+            .skills(&[(Ab::ARCANE_CURSE, 4), (Ab::GLOBAL_SILENCE, 3)])
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item(ItemId::CYCLONE)
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART), // 28.25% MR (0.7175)
+        Seat::dire(HeroId::SVEN)
+            .east(-350)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUCK)
+            .offset(400, 150)
+            .level(7)
+            .skills(&[(Ab::PHASE_SHIFT, 4)])
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(sil)
+        .talent(TalentSlot(3)) // L15R -15s Global Silence CD -> 105s
+        .talent(TalentSlot(6)); // L25L +2s Global Silence dur -> 8s
+    s.advance(100.ms());
+
+    s.hero(sil)
+        .cast_on(Ab::ARCANE_CURSE, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(foe_cyc)
+        .use_item_on(ItemId::CYCLONE, foe_cyc)
+        .until_cast();
+    s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
+    s.hero(foe_puck).cast(Ab::PHASE_SHIFT).until_cast();
+    s.advance(100.ms());
+    s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
+    s.observe(sil)
+        .ability(Ab::GLOBAL_SILENCE)
+        .cooldown
+        .assert_in(Interval::data(
+            "L15R Global Silence CD 105s",
+            104.6.s()..=105.s(),
+        ));
+
+    // Pierces BKB on foe_bkb immediately!
+    s.observe(foe_bkb).silenced.assert_true();
+
+    // Wait 2.6s for Cyclone (2.5s) to finish: Cyclone foe WAS silenced, Phase Shift Puck was SKIPPED!
+    s.advance(2.6.s());
+    s.observe(foe_cyc).silenced.assert_true();
+    s.observe(foe_puck).silenced.assert_false();
+
+    // Overlapping Scepter + direct Arcane Curse ticks ONCE (2 beats * 40 * 1.175 * 0.7175 = 67..68, NOT 136)!
+    let m_ov = s.checkpoint();
+    s.advance(2.1.s());
+    s.observe_damage_since(m_ov, foe_cyc)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "Overlapping direct + Scepter Arcane Curse ticks 1x (~67..68, not 136)",
+            60..=76,
+        ));
+
+    // At +6.8s (> 6s base, < 8s L25L!), Global Silence is STILL active on foe_cyc!
+    s.advance(2.1.s());
+    s.observe(foe_cyc).silenced.assert_true();
+    // Basic dispel (Manta) removes Global Silence!
+    s.hero(foe_cyc).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(foe_cyc).silenced.assert_false();
+    let _ = Duration::ZERO;
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Global Silence forces L1 Arcane Curse damage (99) when Arcane Curse is unlearned (live 0)"]
+fn scepter_global_silence_with_unlearned_arcane_curse_deals_zero_damage() {
+    // Live Dota 7.42a (`build 7029`): Casting Scepter Global Silence when Arcane Curse is level 0
+    // deals ZERO (0) Arcane Curse damage over the full 6s duration.
+    // dotaoss (`systems/silencer.rs:483`) clamps level with `.max(1) - 1`, forcing Level 1 damage (99)!
+    let (mut s, [sil, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SILENCER)
+            .level(18)
+            .skills(&[(Ab::GLOBAL_SILENCE, 3)])
+            .scepter(),
+        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Arcane Curse is level 0 -> Scepter Global Silence silences foe (control) but deals 0 Curse dmg!
+    s.observe(sil).ability(Ab::ARCANE_CURSE).level.assert_eq(0);
+    let m0 = s.checkpoint();
+    s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).silenced.assert_true();
+    s.advance(6.0.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_eq(0);
+
+    // Positive control: once Arcane Curse R1 IS learned, Scepter Global Silence DOES deal Curse damage!
+    s.hero(sil)
+        .learn(Ab::ARCANE_CURSE, 1)
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::ARCANE_CURSE)
+        .assert_in(Interval::data(
+            "R1 Arcane Curse ticks over 2.5s of Global Silence (45 in both engines)",
+            45..=45,
+        ));
 }

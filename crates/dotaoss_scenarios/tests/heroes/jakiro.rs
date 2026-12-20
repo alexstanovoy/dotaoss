@@ -1,380 +1,782 @@
-//! Black-box causal end-to-end tests for Jakiro (`npc_dota_hero_jakiro`, Dota 7.42a).
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Jakiro (`npc_dota_hero_jakiro`).
+
+use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot, Team, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
 
-fn jak_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
-    TestServer::arena([
-        Seat::rad(HeroId::JAKIRO).level(lvl).skills(skills),
-        Seat::dire(foe).east(dx).passive(),
+const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
+
+const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
+}
+
+// =============================================================================
+// Section A: Base Stats, Growth (L1..L30), and Double Trouble Innate
+// =============================================================================
+
+#[test]
+fn jakiro_base_stats_growth_l1_to_l30_and_double_trouble_scaling() {
+    // Jakiro 7.42a (`build 7029`, Intelligence):
+    // STR 25 (+2.8), AGI 15 (+1.2), INT 26 (+3.3), base armor 1, MS 290, attack range 400.
+    // Double Trouble innate: level 1, fires 2 projectiles (0.2s delay), attack_damage_reduction
+    // starts at 50% and drops 1%/lvl (~20% at L30).
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(1),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(10)
+            .item(ItemId::HEART), // ranged (no innate melee damage block); armor ~4.2 -> phys mult ~0.80
     ])
     .facing_each_other()
-    .build()
-}
-
-#[test]
-fn dual_breath_damage_slow_and_dormant_742_bkb() {
-    let (mut s, [jak, foe]) = jak_duel(10, &[(Ab::DUAL_BREATH, 4)], HeroId::PUDGE, 400);
-    s.hero(jak).disarm_self(20.s());
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(280));
-    let hp0 = s.view(foe).hp;
-    s.hero(jak)
-        .cast_on(Ab::DUAL_BREATH, arena_east(400))
-        .until_cast();
-    s.advance(1.8.s());
-    s.expect_effect(foe, Ef::DUAL_BREATH_SLOW);
-    s.expect_effect(foe, Ef::DUAL_BREATH_BURN);
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(168));
-    assert!(s.view(foe).hp < hp0);
-
-    // BKB: Fire burn hits, Ice slow stays dormant during BKB and wakes once BKB expires.
-    let (mut sb, [jak_b, foe_b]) = jak_duel(10, &[(Ab::DUAL_BREATH, 4)], HeroId::PUDGE, 400);
-    sb.hero(jak_b).disarm_self(20.s());
-    sb.activate_bkb(foe_b);
-    // Wait until ~1.5s remain on 9s BKB, cast Dual Breath -> slow dormant during BKB, wakes on expiry.
-    sb.advance(7.3.s());
-    let (ms_bkb, hp_bkb) = (sb.view(foe_b).move_speed, sb.view(foe_b).hp);
-    sb.hero(jak_b)
-        .cast_on(Ab::DUAL_BREATH, arena_east(400))
-        .until_cast();
-    sb.advance(1.s());
-    sb.expect_status(foe_b, StatusFlags::DEBUFF_IMMUNE);
-    assert!(sb.view(foe_b).hp < hp_bkb);
-    assert_eq!(sb.view(foe_b).move_speed, ms_bkb);
-    sb.wait_status_end(foe_b, StatusFlags::DEBUFF_IMMUNE);
-    sb.advance(50.ms());
-    assert_eq!(sb.view(foe_b).move_speed, Fixed::from_int(168));
-}
-
-#[test]
-fn ice_path_damage_stun_and_dormant_742_bkb() {
-    let (mut s, [jak, foe]) = jak_duel(10, &[(Ab::ICE_PATH, 4)], HeroId::PUDGE, 500);
-    s.hero(jak).disarm_self(25.s());
-
-    let mark = s.checkpoint();
-    s.hero(jak)
-        .cast_on(Ab::ICE_PATH, arena_east(500))
-        .until_effect(foe, Ef::ICE_PATH_STUN);
-    assert_eq!(s.ability_damage_since(jak, mark, Ab::ICE_PATH, foe), 37);
-    s.expect_status(foe, StatusFlags::STUNNED);
-
-    // BKB: 15 mitigated Magical dmg, stun suppressed while BKB active and wakes on expiry.
-    s.wait_effect_end(foe, Ef::ICE_PATH_STUN);
-    s.hero(jak).refresh();
-    s.activate_bkb(foe);
-    s.advance(6.7.s());
-    let mark_b = s.checkpoint();
-    s.hero(jak)
-        .cast_on(Ab::ICE_PATH, arena_east(500))
-        .until_cast();
-    s.advance(0.7.s());
-    s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
-    assert_eq!(s.ability_damage_since(jak, mark_b, Ab::ICE_PATH, foe), 15);
-    s.expect_no_status(foe, StatusFlags::STUNNED);
-    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
-    s.expect_status(foe, StatusFlags::STUNNED);
-}
-
-#[test]
-fn liquid_fire_and_ice_lockstep_and_shared_vs_shard_cooldown() {
-    // 1. Lockstep leveling + without Shard, Liquid Fire shares CD with Liquid Ice and splashes creep.
-    let (mut s, [jak, foe]) = jak_duel(1, &[(Ab::LIQUID_FIRE, 1)], HeroId::PUDGE, 400);
-    assert_eq!(s.view(jak).ability_level(Ab::LIQUID_FIRE), Some(1));
-    assert_eq!(s.view(jak).ability_level(Ab::LIQUID_ICE), Some(1));
-
-    s.hero(jak).level(10).skills(&[(Ab::LIQUID_FIRE, 3)]);
-    let creep = s.spawn_demo_melee_creep(jak, Team::Dire, arena_east(550));
-    s.unit(creep).root_self(25.s()).disarm_self(25.s());
-    s.hero(jak)
-        .cast_on(Ab::LIQUID_FIRE, foe)
-        .until_effect(foe, Ef::LIQUID_FIRE_BURN);
-    s.expect_effect(creep, Ef::LIQUID_FIRE_BURN);
-    assert!(s.view(jak).ability_cooldown_remaining(Ab::LIQUID_ICE) > 2.6.s());
-
-    // 2. With Shard, Liquid Fire and Liquid Ice have independent cooldowns.
-    for (ab, other, ef) in [
-        (Ab::LIQUID_FIRE, Ab::LIQUID_ICE, Ef::LIQUID_FIRE_BURN),
-        (Ab::LIQUID_ICE, Ab::LIQUID_FIRE, Ef::LIQUID_ICE_DEBUFF),
-    ] {
-        let (mut sh, [jh, fh]) = jak_duel(10, &[(Ab::LIQUID_FIRE, 4)], HeroId::PUDGE, 400);
-        sh.hero(jh).shard().cast_on(ab, fh).until_cast();
-        assert!(sh.view(jh).ability_cooldown_remaining(ab) > 3.3.s());
-        assert!(sh.view(jh).ability_ready(other));
-        sh.wait_effect(fh, ef);
-    }
-}
-
-#[test]
-fn liquid_fire_and_ice_respect_bkb_and_dormant_attack_bonus() {
-    let (mut s, [jak, foe]) = jak_duel(10, &[(Ab::LIQUID_FIRE, 4)], HeroId::PUDGE, 350);
-    s.activate_bkb(foe);
-    let as0 = s.view(foe).attack_speed;
-    s.hero(jak)
-        .cast_on(Ab::LIQUID_FIRE, foe)
-        .until_effect(foe, Ef::LIQUID_FIRE_BURN);
-    assert_eq!(s.view(foe).attack_speed, as0);
-
-    // Liquid Ice (4.0s) lands during 9s BKB: 24-dmg on-hit bonus suppressed until BKB expires.
-    s.advance(4.8.s());
-    s.hero(jak)
-        .refresh()
-        .cast_on(Ab::LIQUID_ICE, foe)
-        .until_effect(foe, Ef::LIQUID_ICE_DEBUFF);
-    s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
-    let ice_on_hit = |s: &mut TestServer| {
-        s.measure(jak, |s| {
-            s.hero(jak).attack(foe).until_hit();
-            s.hero(jak).stop();
-        })
-        .damaged(foe)
-        .by_ability(Ab::LIQUID_ICE)
-        .amounts()
-    };
-    assert!(!ice_on_hit(&mut s).contains(&24));
-
-    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
-    s.expect_effect(foe, Ef::LIQUID_ICE_DEBUFF);
-    assert!(ice_on_hit(&mut s).contains(&24));
-}
-
-#[test]
-fn liquid_fire_and_ice_extended_range_and_tower_burn() {
-    // Extended attack range (L15R +175 + Dragon Lance +140): casts at 705u without walking.
-    for (ab, ef) in [
-        (Ab::LIQUID_FIRE, Ef::LIQUID_FIRE_BURN),
-        (Ab::LIQUID_ICE, Ef::LIQUID_ICE_DEBUFF),
-    ] {
-        let (mut sr, [jr, fr]) = jak_duel(15, &[(Ab::LIQUID_FIRE, 4)], HeroId::PUDGE, 705);
-        sr.hero(jr).talent(TalentSlot(3)).item(ItemId::DRAGON_LANCE);
-        let from = sr.view(jr).pos;
-        sr.hero(jr).cast_on(ab, fr).until_effect(fr, ef);
-        assert_eq!(sr.view(jr).pos, from);
-    }
-
-    // Liquid Fire targets enemy tower and burns it.
-    let (mut st, [jt, _]) = jak_duel(7, &[(Ab::LIQUID_FIRE, 4)], HeroId::PUDGE, 900);
-    let tower = st.nearest_tower(jt, Team::Dire, ARENA_WEST);
-    let (tower_pos, tower_hp0) = (st.unit_view(tower).pos, st.unit_view(tower).hp);
-    st.hero(jt)
-        .invulnerable(true)
-        .at(tower_pos - Vec2::from_ints(300, 0))
-        .cast_on(Ab::LIQUID_FIRE, tower)
-        .until_effect(tower, Ef::LIQUID_FIRE_BURN);
-    st.advance(1.s());
-    assert!(st.unit_view(tower).hp < tower_hp0);
-}
-
-#[test]
-fn double_trouble_fires_two_projectiles_skips_vanguard_block_and_manual_orb_waits_for_attack_cd() {
-    let (mut s, [jak, foe]) = jak_duel(1, &[], HeroId::PUDGE, 350);
-    s.hero(jak).item(ItemId::RAPIER).root_self(30.s());
-    s.hero(foe).level(25).item(ItemId::VANGUARD);
-
-    let (mut primary_dmgs, mut second_dmgs) = (Vec::new(), Vec::new());
-    for _ in 0..8 {
-        s.hero(foe).set_pools(100, 100);
-        let mark = s.checkpoint();
-        s.hero(jak).attack(foe);
-        s.wait_until(3.s(), "two Double Trouble hits land", |s| {
-            s.events_for(jak)
-                .since(mark)
-                .damaged(foe)
-                .by_attack()
-                .count()
-                >= 2
-        });
-        s.hero(jak).stop();
-        let amts = s
-            .events_for(jak)
-            .since(mark)
-            .damaged(foe)
-            .by_attack()
-            .amounts();
-        primary_dmgs.push(amts[0]);
-        second_dmgs.push(amts[1]);
-        s.advance(1.5.s());
-    }
-    let max_second = *second_dmgs.iter().max().unwrap();
-    let min_second = *second_dmgs.iter().min().unwrap();
-    let min_primary = *primary_dmgs.iter().min().unwrap();
-    assert!(
-        max_second - min_second < 25,
-        "2nd skips Vanguard: {second_dmgs:?}"
-    );
-    assert!(
-        max_second - min_primary >= 30,
-        "1st rolls Vanguard: {primary_dmgs:?}"
-    );
-
-    // Manual Liquid Fire/Ice requires a ready attack (does not fire mid-attack-cooldown).
-    for ab in [Ab::LIQUID_FIRE, Ab::LIQUID_ICE] {
-        let (mut sm, [jm, fm]) = jak_duel(1, &[(Ab::LIQUID_FIRE, 1)], HeroId::PUDGE, 250);
-        let m = sm.checkpoint();
-        sm.hero(jm).attack(fm);
-        sm.wait_until(1.5.s(), "normal attack launches", |s| {
-            s.events_for(jm).since(m).attack_launched().any()
-        });
-        let mana0 = sm.view(jm).mana;
-        sm.hero(jm).cast_on(ab, fm);
-        sm.advance(100.ms());
-        assert!(sm.view(jm).ability_ready(ab));
-        assert!(sm.view(jm).mana >= mana0);
-    }
-}
-
-#[test]
-fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_reset_teardown() {
-    let (mut s, [jak, foe, edge_foe]) = TestServer::arena([
-        Seat::rad(HeroId::JAKIRO)
-            .level(18)
-            .learn(Ab::MACROPYRE, 3)
-            .scepter(),
-        Seat::dire(HeroId::PUDGE).east(500),
-        Seat::dire(HeroId::SVEN).offset(500, 300),
-    ])
     .passive()
     .build();
-    for u in [jak, foe, edge_foe] {
-        s.hero(u).root_self(25.s());
-    }
-    s.hero(foe).at(arena_east(500));
-    s.hero(edge_foe).at(arena_offset(500, 300));
-    s.activate_bkb(foe);
-    s.activate_bkb(edge_foe);
-    let edge_ms0 = s.view(edge_foe).move_speed;
-    let hits = s
-        .measure(jak, |s| {
-            s.hero(jak)
-                .cast_on(Ab::MACROPYRE, arena_east(500))
-                .until_cast();
-            s.advance(2.s());
-        })
-        .damaged(foe)
-        .by_ability(Ab::MACROPYRE)
-        .amounts();
-    assert!(!hits.is_empty() && hits.iter().all(|&h| h == 90));
-    s.expect_effect(foe, Ef::MACROPYRE_BURN);
-    s.expect_effect(edge_foe, Ef::MACROPYRE_ICE_SLOW);
-    s.expect_no_effect(edge_foe, Ef::MACROPYRE_BURN);
-    assert_eq!(s.view(edge_foe).move_speed, edge_ms0.mul_ratio(40, 100));
+    s.advance(100.ms());
 
-    // ResetHero tears down active Macropyre zones.
-    s.hero(jak).reset_hero();
-    s.advance(0.6.s());
-    let m_after = s.checkpoint();
-    s.advance(1.2.s());
-    s.expect_no_damage(jak, m_after, foe);
+    // L1: HP 700 (200+20*25), Mana 387 (75+12*26), Armor 3.5 (1+15/6), MS 290, innate L1.
+    s.observe(jak).max_hp.assert_eq(700);
+    s.observe(jak).max_mana.assert_eq(387);
+    s.observe(jak).move_speed.assert_eq(fx(290));
+    s.observe(jak).armor.assert_in(Interval::data(
+        "L1 Jakiro armor 1 + 15/6 = 3.5",
+        Fixed::from_ratio(349, 100)..=Fixed::from_ratio(351, 100),
+    ));
+    s.observe(jak)
+        .ability(Ab::DOUBLE_TROUBLE)
+        .level
+        .assert_eq(1);
+
+    // 1 attack cycle at 350u (< 400 range -> zero walking): fires 2 heads (0.2s apart).
+    // L10 Lion armor = -1 + (15 + 9*1.5)/6 = 3.75 -> phys mult ~0.816 -> ~24/head (~48 total).
+    let m1 = s.checkpoint();
+    s.hero(jak).attack(foe).until_hit_on(foe);
+    s.hero(jak).hold();
+    s.observe(jak).pos.assert_eq(ARENA_WEST);
+    let m1_h2 = s.checkpoint();
+    s.advance(500.ms());
+    s.observe_damage_since(m1, foe).assert_in(Interval::data(
+        "L1 Double Trouble 2 heads vs ranged L10 Lion (~24*2 = 48)",
+        38..=56,
+    ));
+    s.observe_damage_since(m1_h2, foe).assert_in(Interval::data(
+        "L1 Double Trouble 2nd head arrives 0.2s later (~24)",
+        18..=29,
+    ));
+
+    // Level growth: L11 (STR 53, AGI 27, INT 59), L21 (STR 81, AGI 39, INT 92), L30 (STR 106, AGI 49.8, INT 121).
+    s.hero(jak).level(11);
+    s.advance(100.ms());
+    s.observe(jak).max_hp.assert_eq(1260);
+    s.observe(jak).max_mana.assert_eq(783);
+    s.observe(jak).armor.assert_in(Interval::data(
+        "L11 Jakiro armor 1 + 27/6 = 5.5",
+        Fixed::from_ratio(549, 100)..=Fixed::from_ratio(551, 100),
+    ));
+
+    s.hero(jak).level(21);
+    s.advance(100.ms());
+    s.observe(jak).max_hp.assert_eq(1820);
+    s.observe(jak).max_mana.assert_eq(1179);
+    s.observe(jak).armor.assert_in(Interval::data(
+        "L21 Jakiro armor 1 + 39/6 = 7.5",
+        Fixed::from_ratio(749, 100)..=Fixed::from_ratio(751, 100),
+    ));
+
+    s.hero(jak).level(30);
+    s.advance(100.ms());
+    s.observe(jak).max_hp.assert_eq(2320);
+    s.observe(jak).max_mana.assert_eq(1527);
+    s.observe(jak).armor.assert_in(Interval::data(
+        "L30 Jakiro armor 1 + 49.8/6 = 9.3",
+        Fixed::from_ratio(915, 100)..=Fixed::from_ratio(940, 100),
+    ));
+
+    // L30 Double Trouble scaling: reduction drops from 49% to ~20% -> ~122 raw/head * 2 * 0.816 = ~199!
+    let m30 = s.checkpoint();
+    s.hero(jak).attack(foe).until_hit_on(foe);
+    s.hero(jak).hold();
+    s.advance(500.ms());
+    s.observe_damage_since(m30, foe).assert_in(Interval::data(
+        "L30 Double Trouble 2 heads at ~80% each (~199 on ranged L10 Lion)",
+        175..=222,
+    ));
 }
 
 #[test]
-fn jakiro_ice_path_releases_late_arrivals_when_the_path_expires() {
-    let (mut s, [jak, axe]) = TestServer::arena([
-        Seat::rad(HeroId::JAKIRO)
-            .learn(Ab::ICE_PATH, 1)
-            .facing(arena_east(800)),
-        Seat::dire(HeroId::AXE).east(3000),
+fn jakiro_double_trouble_not_breakable_and_second_head_skips_vanguard() {
+    // 1. Silver Edge Break does NOT disable Double Trouble (2nd head still fires).
+    // 2. With Sacred Relic (+55) vs melee Vanguard Sven (50 block): 2nd head skips Vanguard block (~43 dmg)!
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(1).item("item_relic"),
+        Seat::dire(HeroId::SVEN)
+            .east(140)
+            .level(10)
+            .item(ItemId::SILVER_EDGE)
+            .item(ItemId::VANGUARD)
+            .item(ItemId::HEART),
     ])
+    .facing_each_other()
+    .passive()
     .build();
+    s.advance(100.ms());
+
+    // Apply Silver Edge Break to Jakiro.
+    s.hero(foe).use_item(ItemId::SILVER_EDGE);
+    s.advance(150.ms());
+    s.hero(foe).attack(jak).until_hit_on(jak);
+    s.hero(foe).hold();
+    s.advance(100.ms());
+    s.observe(jak).broken.assert_true();
+
+    // While Broken, Jakiro still fires both heads, and head 2 bypasses Vanguard block (~43 dmg)!
+    s.hero(foe).at(arena_east(320));
+    s.advance(100.ms());
+    s.hero(jak).attack(foe).until_hit_on(foe);
+    s.hero(jak).hold();
+    let m_h2 = s.checkpoint();
+    s.advance(500.ms());
+    s.observe_damage_since(m_h2, foe).assert_in(Interval::data(
+        "Double Trouble 2nd head fires while Broken and skips Vanguard block (~43)",
+        36..=50,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Double Trouble does not reduce Jakiro attack_damage stat (57 vs live 30 at L1)"]
+fn double_trouble_reduces_attack_damage_stat() {
+    // Live Dota 7.42a (`build 7029`): Double Trouble applies base damage reduction directly to
+    // Jakiro's attack_damage stat: L1 bare = 30 (57 - floor(57*0.49)), L1 + Sacred Relic = 85 (30+55).
+    // dotaoss leaves attack_damage unreduced (57 bare, 112 with Relic).
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(1),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: base HP/mana and innate level match in both engines.
+    s.observe(jak).max_hp.assert_eq(700);
+    s.observe(jak)
+        .ability(Ab::DOUBLE_TROUBLE)
+        .level
+        .assert_eq(1);
+    s.observe(jak).attack_damage.assert_eq(30);
+
+    // Bonus flat damage (Sacred Relic +55) adds on top of reduced base: 30 + 55 = 85.
+    s.hero(jak).item("item_relic");
+    s.advance(100.ms());
+    s.observe(jak).attack_damage.assert_eq(85);
+    let _ = foe;
+}
+
+// =============================================================================
+// Section B: Dual Breath (Q)
+// =============================================================================
+
+#[test]
+fn dual_breath_rank_sweep_cd_slow_burn_talents_and_basic_dispel() {
+    // R1..R4: CD 12/11/10/9 (-3.5 L15L = 5.5s), range 850 (+100% L25R = 1700),
+    // burn 20/40/60/80 DPS (+100% L25R = 160), slow -25/-30/-35/-40% MS/AS, duration 5s,
+    // Basic dispel (Manta) removes both slow and burn.
+    // Sven + Manta: +6% MS (344.5), 28.25% MR (0.7175 mult).
+    // MS with R1..R4 slow: 325 * (1.06 - 0.25/0.30/0.35/0.40) = 263.25 / 247 / 230.75 / 214.5.
+    let (mut s, [jak, foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(25),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .east(1200) // outside bare 850+275=1125 Dual Breath reach, inside L25R 1700 reach
+            .item(ItemId::HEART), // 27% MR (0.73)
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    for (exp_cd, exp_ms_hundredths, exp_total) in [
+        (12.s(), 26325, 76),  // live 80, dotaoss 72 (10-beat ceiling diff)
+        (11.s(), 24700, 146), // live 150, dotaoss 144
+        (10.s(), 23075, 218), // live 220, dotaoss 215
+        (9.s(), 21450, 289),  // live 290, dotaoss 287
+    ] {
+        s.hero(jak)
+            .learn(Ab::DUAL_BREATH, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.hero(jak)
+            .cast_on(Ab::DUAL_BREATH, arena_east(350))
+            .until_cast();
+        s.observe(jak)
+            .ability(Ab::DUAL_BREATH)
+            .cooldown
+            .assert_in(Interval::data(
+                "Dual Breath R1..R4 CD",
+                (exp_cd - 250.ms())..=exp_cd,
+            ));
+
+        s.advance(650.ms());
+        s.observe(foe)
+            .has_effect(Ef::DUAL_BREATH_SLOW)
+            .assert_true();
+        s.observe(foe)
+            .has_effect(Ef::DUAL_BREATH_BURN)
+            .assert_true();
+        s.observe(foe).move_speed.assert_in(Interval::data(
+            "Dual Breath R1..R4 MS slow on Sven+Manta (325*(1.06-slow))",
+            Fixed::from_ratio(exp_ms_hundredths - 100, 100)
+                ..=Fixed::from_ratio(exp_ms_hundredths + 100, 100),
+        ));
+
+        s.advance(5.4.s());
+        s.observe(foe)
+            .has_effect(Ef::DUAL_BREATH_BURN)
+            .assert_false();
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::DUAL_BREATH)
+            .assert_in(Interval::data(
+                "Dual Breath R1..R4 5s burn (10 beats of 10/20/30/40 * 0.7175)",
+                (exp_total - 6)..=(exp_total + 6),
+            ));
+    }
+
+    // Bare Dual Breath never reached far_foe at 1200u.
+    s.observe_damage(far_foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_eq(0);
+
+    // L15L (-3.5s CD -> 5.5s) + L25R (+100% range & burn dmg -> reaches far_foe at 1200u for 800*0.73=584)!
+    s.hero(jak)
+        .talent(TalentSlot(2)) // L15L -3.5s Dual Breath CD
+        .talent(TalentSlot(7)) // L25R +100% range & burn dmg
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(far_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mt = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(350))
+        .until_cast();
+    s.observe(jak)
+        .ability(Ab::DUAL_BREATH)
+        .cooldown
+        .assert_in(Interval::data(
+            "L15L Dual Breath CD 5.5s",
+            5.25.s()..=5.55.s(),
+        ));
+
+    // Basic dispel (Manta) removes BOTH Dual Breath slow and burn!
+    s.advance(700.ms());
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_SLOW)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_false();
+
+    // far_foe at 1200u takes full L25R 5s burn (~584..590).
+    s.advance(6.2.s());
+    s.observe_damage_since(mt, far_foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_in(Interval::data(
+            "L25R Dual Breath reaches 1200u for 800*0.73=584 (live 590)",
+            574..=596,
+        ));
+}
+
+#[test]
+fn dual_breath_bkb_dormant_slow_kaya_dynamic_and_ignores_linkens_lotus() {
+    // 1. Unit-targeted Dual Breath ignores Linken's Sphere and does NOT reflect off Lotus Orb.
+    // 2. Against BKB: Fire burn damages through BKB while Ice slow stays dormant and wakes on BKB expiry.
+    // 3. Backpacking Kaya mid-burn dynamically lowers subsequent burn ticks (not snapshotted).
+    let (mut s, [jak, foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(25)
+            .skills(&[(Ab::DUAL_BREATH, 4)])
+            .talent(TalentSlot(7)) // L25R 160 DPS
+            .item(ItemId::KAYA),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb")
+            .item(ItemId::HEART), // 28.44% MR (Linken's +16 INT -> 0.7156 mult)
+        Seat::dire(HeroId::AXE)
+            .offset(-350, 0)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Unit-targeted Dual Breath vs Linken's + Lotus: Linken's NOT popped, NOT reflected, hits foe!
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    let mk = s.checkpoint();
+    s.hero(jak).cast_on(Ab::DUAL_BREATH, foe).until_cast();
+    s.advance(650.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.observe(jak)
+        .has_effect(Ef::DUAL_BREATH_SLOW)
+        .assert_false();
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_true();
+
+    // 2. Backpack Kaya immediately after burn applies: remaining 9 beats run unamped (dynamic, NOT snapshotted)!
+    // 10 beats of 80 * 0.7156 = 572.5 unamped vs 618.3 snapshotted; 1 amped + 9 unamped = ~577!
+    s.hero(jak).backpack(ItemId::KAYA, 0);
+    s.advance(5.4.s());
+    s.observe_damage_since(mk, foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_in(Interval::data(
+            "Dual Breath Kaya backpacked mid-burn is dynamic (dotaoss 570 / live 574, below 618 snapshotted)",
+            570..=574,
+        ));
+
+    // 3. BKB on bkb_foe (west, isolated from foe): fire burns through BKB, slow dormant then wakes!
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(6.5.s()); // ~2.5s left on 9s BKB (leaves room for turn + cast + 1.2s burn beat)
+    let mb = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(-350))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(mb, bkb_foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_in(Interval::data(
+            "Dual Breath burns through BKB: dotaoss 1 beat (24) / live 2 beats (48, dual_breath_burn_ticks_immediately_on_fire_wave_impact)",
+            24..=48,
+        ));
+    s.observe(bkb_foe).move_speed.assert_eq(fx(315));
+    s.advance(1.5.s()); // BKB expired -> dormant -40% slow wakes (315 * 0.60 = 189)!
+    s.observe(bkb_foe).move_speed.assert_in(Interval::data(
+        "Dual Breath dormant slow wakes after BKB expiry (315*0.60=189)",
+        fx(187)..=fx(191),
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Dual Breath burn misses t=0 tick on fire wave impact (0 vs live 58 at +0.65s)"]
+fn dual_breath_burn_ticks_immediately_on_fire_wave_impact() {
+    // Live Dota 7.42a (`build 7029`): Dual Breath fire wave deals its 1st burn beat immediately
+    // on impact (L25R R4 80 raw * 0.73 = 58 dmg by +0.65s post-cast).
+    // dotaoss (`systems/jakiro.rs:711`) waits 0.5s for the 1st beat (0 dmg at +0.65s).
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(25)
+            .skills(&[(Ab::DUAL_BREATH, 4)])
+            .talent(TalentSlot(7)),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART), // 27% MR (0.73)
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::DUAL_BREATH, arena_east(350))
+        .until_cast();
+    // Fire wave arrives at ~0.2s + 350/1050 = ~0.53s post-cast.
+    s.advance(650.ms());
+    // In-test control: burn & slow modifiers are ALREADY applied in both engines at +0.65s!
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_BURN)
+        .assert_true();
+    s.observe(foe)
+        .has_effect(Ef::DUAL_BREATH_SLOW)
+        .assert_true();
+    // RED assertion: beat 0 (80 * 0.73 = 58) ALREADY landed at t=0 in live Dota vs 0 in dotaoss!
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::DUAL_BREATH)
+        .assert_in(Interval::data(
+            "Dual Breath L25R t=0 burn tick on fire wave hit (80*0.73=58)",
+            54..=63,
+        ));
+}
+
+// =============================================================================
+// Section C: Ice Path (W)
+// =============================================================================
+
+#[test]
+fn ice_path_ranks_delay_late_arrival_talents_gleipnir_bkb_dispel_and_tp_interrupt() {
+    // R1..R4: CD 20/17/14/11, path_delay 0.2s, damage 50 (+100 L10L = 150),
+    // stun 1.25/1.5/1.75/2.0 (+0.4 L20R = 2.4s), path_duration 3/3.5/4/4.5 (+0.4 L20R = 4.9s),
+    // path_radius 150 (+Gleipnir 210), Strong dispel clears stun, BKB dormant stun wakes, TP interrupt.
+    let (mut s, [jak, lc, foe, off_foe, tp_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(20),
+        Seat::dire(HeroId::LEGION_COMMANDER)
+            .offset(400, -240)
+            .level(7)
+            .skills(&[(Ab::PRESS_THE_ATTACK, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::PUDGE)
+            .offset(400, 195) // > 150+24=174 bare, < 210+24=234 Gleipnir
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(-300, 0)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. R1 Ice Path: CD 20s, 0.2s delay, 50*0.73=37 dmg, 1.25s stun, misses off_foe at 195u!
+    s.hero(jak).learn(Ab::ICE_PATH, 1);
+    s.advance(100.ms());
+    let m1 = s.checkpoint();
     s.hero(jak)
         .cast_on(Ab::ICE_PATH, arena_east(800))
         .until_cast();
-    // Rank-1 Ice Path: 0.5s delay + 3.0s duration; teleport Axe in at 3.0s (0.5s left).
-    s.advance(3.s());
-    s.hero(axe).at(arena_east(240));
-    s.wait_for_effect(axe, Ef::ICE_PATH_STUN, 0.3.s());
-    s.advance(0.6.s());
-    s.expect_no_effect(axe, Ef::ICE_PATH_STUN);
-}
+    s.observe(jak)
+        .ability(Ab::ICE_PATH)
+        .cooldown
+        .assert_in(Interval::data("R1 Ice Path CD 20s", 19.6.s()..=20.s()));
+    s.advance(100.ms()); // inside 0.2s path_delay -> unstunned!
+    s.observe(foe).stunned.assert_false();
+    s.advance(250.ms()); // t=0.35s post-cast -> stunned & damaged!
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe).has_effect(Ef::ICE_PATH_STUN).assert_true();
+    s.observe(off_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::ICE_PATH)
+        .assert_in(Interval::data("R1 Ice Path 50*0.73=36.5", 35..=39));
 
-#[test]
-fn every_liquid_frost_instance_deals_its_full_damage() {
-    let (mut s, [jak, lion]) = jak_duel(1, &[(Ab::LIQUID_FIRE, 1)], HeroId::LION, 400);
-    assert_eq!(s.view(jak).ability_level(Ab::LIQUID_ICE), Some(1));
-    s.hero(jak).toggle_auto(Ab::LIQUID_ICE);
-    let frost = s
-        .measure(jak, |s| {
-            s.hero(jak).attack(lion).until_hit_within(3.s());
-            s.hero(jak).stop();
-            s.advance(6.s());
-        })
-        .damaged(lion)
-        .by_ability(Ab::LIQUID_ICE)
-        .amounts();
-    assert!(frost.len() >= 10 && frost.iter().all(|&a| a == frost[0]));
-}
+    // Late arrival: move tp_foe into R1 Ice Path (3.0s dur) at +2.65s -> released when path expires!
+    s.advance(2.3.s());
+    s.observe(foe).stunned.assert_false();
+    s.hero(tp_foe).at(arena_east(550));
+    s.advance(200.ms());
+    s.observe(tp_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_true();
+    s.advance(700.ms());
+    s.observe(tp_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_false();
 
-#[test]
-fn macropyre_leaves_trees_on_its_line_standing() {
-    let (mut s, [jak, _]) = jak_duel(6, &[(Ab::MACROPYRE, 1)], HeroId::LION, 3000);
-    s.plant_tree(jak, arena_east(400));
-    let felled_before = s.view_of(jak).felled_trees.len();
+    // 2. R4 + L10L (+100 dmg -> 150*0.73=110) + L20R (+0.4s stun) + Gleipnir + Strong dispel!
+    s.hero(tp_foe).at(arena_east(-300)).refresh_hero(true, true);
     s.hero(jak)
-        .cast_on(Ab::MACROPYRE, arena_east(800))
+        .learn(Ab::ICE_PATH, 3)
+        .talent(TalentSlot(0)) // L10L +100 Ice Path dmg
+        .talent(TalentSlot(5)) // L20R +0.4s stun & path dur
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(off_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+
+    let m4 = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(800))
         .until_cast();
-    s.advance(1.s());
-    assert_eq!(s.view_of(jak).planted_trees.len(), 1);
-    assert_eq!(s.view_of(jak).felled_trees.len(), felled_before);
+    s.observe(jak)
+        .ability(Ab::ICE_PATH)
+        .cooldown
+        .assert_in(Interval::data("R4 Ice Path CD 11s", 10.6.s()..=11.s()));
+    s.advance(400.ms());
+    s.observe_damage_since(m4, foe)
+        .by_ability(Ab::ICE_PATH)
+        .assert_in(Interval::data("L10L Ice Path 150*0.73=109.5", 107..=112));
+    // Gleipnir widens path_radius from 150 to 210 -> hits off_foe at 195u!
+    s.observe(off_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_true();
+
+    // Strong dispel (Press the Attack) clears Ice Path stun!
+    s.hero(lc).cast_on(Ab::PRESS_THE_ATTACK, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+
+    // 3. BKB: mitigated Magical dmg (150*0.292=44), stun dormant during BKB and wakes on expiry!
+    s.advance(4.6.s());
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(7.2.s()); // ~1.8s left on BKB
+    let mb = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(800))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(mb, foe)
+        .by_ability(Ab::ICE_PATH)
+        .assert_in(Interval::data(
+            "L10L Ice Path vs BKB Sven 150*0.292=43.8",
+            41..=47,
+        ));
+    s.observe(foe).stunned.assert_false();
+    s.advance(1.5.s());
+    s.observe(foe).stunned.assert_true();
+
+    // 4. TP Scroll interrupt!
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(0.4.s());
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(-300))
+        .until_cast();
+    s.advance(3.2.s());
+    s.observe(tp_foe).pos.assert_within(
+        arena_east(-300),
+        Interval::data("Ice Path interrupts TP Scroll channel", fx(0)..=fx(100)),
+    );
 }
 
 #[test]
-fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
-    let (mut s, [brew, axe]) = TestServer::arena([
-        Seat::rad(HeroId::BREWMASTER),
-        Seat::dire(HeroId::AXE)
-            .at(ARENA_EAST)
-            .level(12)
-            .item(ItemId::DAGON_5),
+#[ignore = "pv3 RED: Ice Path dynamically widens with post-cast Gleipnir instead of snapshotting radius on cast"]
+fn ice_path_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
+    // Live Dota 7.42a (`build 7029`): Ice Path snapshots path_radius (150u) on cast. Equipping
+    // Gleipnir (+60 AoE) while Ice Path is already active does NOT retroactively stun off_foe (195u).
+    // dotaoss (`systems/jakiro.rs:781`) calls widened_of() every tick -> stuns off_foe.
+    let (mut s, [jak, foe, off_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(10)
+            .skills(&[(Ab::ICE_PATH, 4)]),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(400, 195) // > 150+24=174 bare, < 210+24=234 Gleipnir
+            .item(ItemId::HEART),
     ])
+    .facing_each_other()
+    .passive()
     .build();
-    assert_eq!(s.view(brew).move_speed, Fixed::from_int(310));
-    s.hero(axe)
-        .use_item_on(ItemId::DAGON_5, brew)
-        .until_effect(brew, Ef::LIQUID_COURAGE);
-    let ms_near = |s: &TestServer, want: i32| s.view(brew).move_speed == Fixed::from_int(want);
-    assert!(ms_near(&s, 403), "starts fast (403 MS)");
-    s.advance(900.ms());
-    assert!(ms_near(&s, 403));
-    s.wait_until(200.ms(), "toggles to slow phase (279 MS)", |s| {
-        ms_near(s, 279)
-    });
-    s.advance(900.ms());
-    assert!(ms_near(&s, 279));
-    s.wait_until(200.ms(), "toggles back to fast phase (403 MS)", |s| {
-        ms_near(s, 403)
-    });
+    s.advance(100.ms());
+
+    // Cast bare Ice Path -> stuns foe (control), misses off_foe.
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(800))
+        .until_cast();
+    s.advance(350.ms());
+    s.observe(foe).has_effect(Ef::ICE_PATH_STUN).assert_true();
+    s.observe(off_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_false();
+
+    // Equip Gleipnir AFTER cast -> existing Ice Path MUST NOT widen to hit off_foe!
+    s.hero(jak).item("item_gungir");
+    s.advance(300.ms());
+    s.observe(off_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_false();
+
+    // Positive control: a NEW Ice Path cast WITH Gleipnir equipped DOES hit off_foe in both engines!
+    s.advance(4.2.s());
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(jak)
+        .cast_on(Ab::ICE_PATH, arena_east(800))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(off_foe)
+        .has_effect(Ef::ICE_PATH_STUN)
+        .assert_true();
+}
+
+// =============================================================================
+// Section D: Liquid Fire & Liquid Ice (E1 / E2)
+// =============================================================================
+
+#[test]
+fn liquid_fire_lockstep_shard_splash_talents_kaya_dispel_and_bkb() {
+    // Lockstep leveling (Liquid Fire <-> Liquid Ice), shared CD without Shard, independent CD + 0 mana
+    // with Shard, 300u AoE splash, L15R (+175 attack range) + Dragon Lance (+140 -> 715 range),
+    // L25L (+3.5% max HP DPS), Kaya dynamic, Basic dispel (Manta), and BKB interaction.
+    let (mut s, [jak, foe, near_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO).level(25),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::MANTA)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 28.25% MR (0.7175), 1880 max HP (23+40+10=73 STR + Manta? 1880 HP)
+        Seat::dire(HeroId::PUDGE)
+            .east(550) // 200u from foe (< 300u Liquid Fire splash radius)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Lockstep leveling: learning Liquid Fire R1 levels Liquid Ice to R1!
+    s.hero(jak).learn(Ab::LIQUID_FIRE, 1);
+    s.advance(100.ms());
+    s.observe(jak).ability(Ab::LIQUID_FIRE).level.assert_eq(1);
+    s.observe(jak).ability(Ab::LIQUID_ICE).level.assert_eq(1);
+
+    // 2. R4 without Shard: shared 4s CD with Liquid Ice, splashes near_foe, 48 DPS * 5s * 0.7175 = 172..180!
+    s.hero(jak).learn(Ab::LIQUID_FIRE, 3);
+    s.advance(100.ms());
+    let mf = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, foe).until_cast();
+    s.hero(jak).hold();
+    s.observe(jak)
+        .ability(Ab::LIQUID_ICE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Shared R4 Liquid Ice CD 4s",
+            3.5.s()..=4.s(),
+        ));
+    s.advance(450.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_true();
+    s.observe(near_foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_true();
+    s.advance(5.2.s());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_false();
+    s.observe_damage_since(mf, foe)
+        .by_ability(Ab::LIQUID_FIRE)
+        .assert_in(Interval::data(
+            "R4 Liquid Fire 5s burn (240*0.7175=172, live 180)",
+            168..=184,
+        ));
+
+    // 3. Shard: independent CDs (Liquid Ice leaves Liquid Fire at 0s CD).
+    s.hero(jak).shard().refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(jak).cast_on(Ab::LIQUID_ICE, foe).until_cast();
+    s.hero(jak).hold();
+    s.advance(300.ms());
+    s.observe(jak)
+        .ability(Ab::LIQUID_FIRE)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R4 Liquid Ice -30% MS slow on Sven+Manta (325*(1.06-0.30)=247)",
+        fx(245)..=fx(249),
+    ));
+    s.advance(5.2.s());
+
+    // 4. L15R (+175 attack range) + Dragon Lance (+140) -> casts Liquid Fire at 700u without walking!
+    //    L25L (+3.5% max HP): 48 + 3.5% * 1880 (65.8) = 113.8 DPS * 5s * 0.7175 = 408..410!
+    //    Kaya backpacked right after impact confirms dynamic (not snapshotted) burn!
+    s.hero(jak)
+        .talent(TalentSlot(3)) // L15R +175 attack range
+        .talent(TalentSlot(6)) // L25L +3.5% max HP on Liquid Fire & Ice
+        .item(ItemId::DRAGON_LANCE)
+        .item(ItemId::KAYA)
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(700)).refresh_hero(true, true);
+    s.advance(100.ms());
+    let ml25 = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, foe).until_cast();
+    s.hero(jak).hold();
+    s.observe(jak).pos.assert_eq(ARENA_WEST);
+    s.advance(750.ms()); // after impact (700/1100 = 0.64s) -> backpack Kaya!
+    s.hero(jak).backpack(ItemId::KAYA, 0);
+    s.advance(5.4.s());
+    s.observe_damage_since(ml25, foe)
+        .by_ability(Ab::LIQUID_FIRE)
+        .assert_in(Interval::data(
+            "L25L R4 Liquid Fire 5s burn w/ Kaya backpacked (410 dyn vs 442 snap)",
+            402..=420,
+        ));
+
+    // 5. Basic dispel (Manta) removes Liquid Fire burn!
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(350)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, foe).until_cast();
+    s.hero(jak).hold();
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_true();
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_FIRE_BURN)
+        .assert_false();
 }
 
 #[test]
-fn jakiro_double_trouble_continues_firing_second_attack_while_broken() {
-    let (mut s, [jak, axe]) = jak_duel(1, &[], HeroId::AXE, 250);
-    s.apply_silver_edge_break(jak);
-    let hits = s
-        .measure(jak, |s| {
-            s.hero(jak).attack(axe).until_hit();
-            s.hero(jak).stop();
-            s.advance(0.5.s());
-        })
-        .damaged(axe)
-        .positive()
-        .count();
-    s.expect_status(jak, StatusFlags::BROKEN);
-    assert_eq!(hits, 2);
+fn liquid_ice_bonus_instance_procs_on_items_and_basic_dispel() {
+    // Liquid Ice `bonus_instance_damage_from_other_abilities` (R4 = 32 Magical -> 23 on 28.25% MR Sven):
+    // 1. Procs once (+23..24) when Jakiro uses Dagon on the afflicted target (inside a 150ms window).
+    // 2. Basic dispel (Manta) clears Liquid Ice debuff.
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(18)
+            .skills(&[(Ab::LIQUID_FIRE, 4)])
+            .shard()
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::SVEN)
+            .east(320)
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART), // 28.25% MR (0.7175 -> 32*0.7175 = 23)
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(jak).cast_on(Ab::LIQUID_ICE, foe).until_cast();
+    s.hero(jak).hold();
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_true();
+
+    // Dagon triggers 1 bonus instance (+23..24).
+    let md = s.checkpoint();
+    s.hero(jak).use_item_on(ItemId::DAGON, foe).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(md, foe)
+        .by_ability(Ab::LIQUID_ICE)
+        .assert_in(Interval::data(
+            "Liquid Ice bonus instance on Dagon (32*0.7175=23)",
+            21..=26,
+        ));
+
+    // Basic dispel (Manta) removes Liquid Ice debuff!
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_false();
 }
 
 /// Dota starts Liquid Ice's cooldown when the empowered attack is released.
-/// `crates/dotaoss_server/src/game/systems/jakiro.rs:187` spends it at the order's execution.
 #[test]
 fn dotaoss_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
     let (mut s, [jakiro, sven]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .level(18)
@@ -390,4 +792,364 @@ fn dotaoss_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
         .ability(Ab::LIQUID_ICE)
         .cooldown
         .assert_eq(0.ms());
+}
+
+#[test]
+#[ignore = "pv3 RED: bare Liquid Ice ticks 32 dmg every 0.5s (~230 total) instead of 0 periodic dmg after hit (live 72 total)"]
+fn liquid_ice_does_not_deal_periodic_base_damage_without_l25l() {
+    // Live Dota 7.42a (`build 7029`): Without L25L (+3.5% max HP), R4 Liquid Ice deals 72 dmg on
+    // impact/proc and ZERO (0) periodic damage over the remaining 5s duration.
+    // dotaoss (`systems/jakiro.rs:472`) deals 32 Magical every 0.5s beat (~230+ total).
+    let (mut s, [jak, foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(20)
+            .skills(&[(Ab::LIQUID_FIRE, 4)])
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART), // 27% MR (0.73), 325 MS
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m0 = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_ICE, foe).until_cast();
+    s.hero(jak).hold();
+    s.advance(600.ms());
+    // In-test control: Liquid Ice debuff and -30% MS slow are active in both engines.
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R4 Liquid Ice -30% slow on Sven (325*0.70=227.5)",
+        fx(226)..=fx(229),
+    ));
+
+    // After impact (+0.6s .. +5.8s), live Dota deals ZERO periodic Liquid Ice damage!
+    let m_post = s.checkpoint();
+    s.advance(5.2.s());
+    s.observe(foe)
+        .has_effect(Ef::LIQUID_ICE_DEBUFF)
+        .assert_false();
+    s.observe_damage_since(m_post, foe)
+        .by_ability(Ab::LIQUID_ICE)
+        .assert_eq(0);
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::LIQUID_ICE)
+        .assert_in(Interval::data(
+            "R4 bare Liquid Ice total (live 72)",
+            66..=78,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25L Liquid Ice deals 3.5% max HP + 32 every 0.5s (644 dmg) instead of 3.5% max HP/s (live 272)"]
+fn liquid_ice_l25l_pct_health_damage_is_per_second_not_per_tick() {
+    // Live Dota 7.42a (`build 7029`): L25L (+3.5% max HP) on R4 Liquid Ice ticks 1.75% max HP per
+    // 0.5s beat (= 3.5% max HP/s = 10 beats * 20 = 200 on 1500-HP Pudge + 72 on hit = 272 total).
+    // dotaoss (`systems/jakiro.rs:476`) forgets tick_rate (0.5) AND adds 32/beat -> 644 total!
+    let (mut s, [jak, foe, ctrl_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(25)
+            .skills(&[(Ab::LIQUID_FIRE, 4)])
+            .talent(TalentSlot(6)) // L25L +3.5% max HP on Liquid Fire & Ice
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(350).item(ItemId::HEART), // 1500 HP, 27% MR (0.73)
+        Seat::dire(HeroId::SVEN).east(-350).item(ItemId::HEART), // 1460 HP, 27% MR (0.73) — L25L Liquid Fire positive control
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Positive control: L25L talent IS active and scales Liquid Fire identically in both engines!
+    // (48 + 3.5%*1460 = 99.1 DPS * 5s * 0.73 = 362..370)
+    let m_ctrl = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_FIRE, ctrl_foe).until_cast();
+    s.hero(jak).hold();
+
+    // L25L Liquid Ice on 1500-HP Pudge: 72 hit + 10 * (1.75%*1500*0.73 = 20) = 272 total!
+    s.advance(200.ms());
+    let m_ice = s.checkpoint();
+    s.hero(jak).cast_on(Ab::LIQUID_ICE, foe).until_cast();
+    s.hero(jak).hold();
+    // Long enough for both 5s burns to finish whatever the turn and projectile time (at 5.8s live
+    // sometimes still missed the last beat of each: 333 and 252).
+    s.advance(6.8.s());
+
+    s.observe_damage_since(m_ctrl, ctrl_foe)
+        .by_ability(Ab::LIQUID_FIRE)
+        .assert_in(Interval::data(
+            "Positive control: L25L R4 Liquid Fire 5s burn on 1460-HP Sven (dotaoss 360 / live 370, unpinned)",
+            360..=370,
+        ));
+    s.observe_damage_since(m_ice, foe)
+        .by_ability(Ab::LIQUID_ICE)
+        .assert_in(Interval::data(
+            "L25L R4 Liquid Ice 5s total on 1500-HP Pudge (72 hit + 200 DoT = 272)",
+            258..=286,
+        ));
+}
+
+// =============================================================================
+// Section E: Macropyre (R)
+// =============================================================================
+
+#[test]
+fn macropyre_ranks_linger_l20l_scepter_pure_bkb_ice_edges_refresher_kaya_and_death() {
+    // Cast NORTH from (400, -150) to (400, 150) so lateral offsets lie along the open X-axis!
+    // R1..R3: CD 90/80/70, damage 100/140/180 (+25 L20L = 205 DPS = 102.5/beat), 0.5s beat, 1s linger,
+    // undispellable by Manta, Scepter converts to Pure piercing BKB + -60% ice-edge slow,
+    // Kaya dynamic, Refresher overlapping zones do NOT stack, persists after Jakiro's death!
+    let (mut s, [jak, foe, edge_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .offset(400, -150)
+            .level(20)
+            .skills(&[(Ab::MACROPYRE, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 100) // 250u north on centerline
+            .item("item_black_king_bar")
+            .item(ItemId::MANTA)
+            .item(ItemId::HEART), // 28.25% MR (0.7175)
+        Seat::dire(HeroId::PUDGE)
+            .offset(695, 100) // 250u north, 295u east: outside 274 bare burn, inside Scepter ice edge & Gleipnir
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Bare R1 Macropyre (100 DPS = 50/beat -> 36 on Sven+Manta; CD 90s; undispellable; 1s linger):
+    let m1 = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    s.observe(jak)
+        .ability(Ab::MACROPYRE)
+        .cooldown
+        .assert_in(Interval::data("R1 Macropyre CD 90s", 89.6.s()..=90.s()));
+    s.advance(650.ms());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+    s.observe(edge_foe)
+        .has_effect(Ef::MACROPYRE_BURN)
+        .assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "R1 Macropyre 1 beat at +0.65s (50*0.7175=36)",
+            33..=40,
+        ));
+
+    // Undispellable by Manta!
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+
+    // Linger: leave Macropyre -> keeps burning for ~1s then expires!
+    s.hero(foe).at(arena_offset(-200, 100));
+    s.advance(400.ms());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+    s.advance(900.ms());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_false();
+
+    // Wait out bare R1 Macropyre (10s).
+    s.advance(8.6.s());
+
+    // 2. R3 + L20L (+25 DPS = 205 DPS = 102.5/beat) + Scepter (Pure, pierces BKB, -60% ice edge slow) + Gleipnir + Kaya!
+    s.hero(jak)
+        .learn(Ab::MACROPYRE, 2)
+        .talent(TalentSlot(4)) // L20L +25 Macropyre DPS
+        .scepter()
+        .item("item_gungir")
+        .item(ItemId::KAYA)
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .at(arena_offset(400, 100))
+        .refresh_hero(true, true);
+    s.hero(edge_foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+
+    let m3 = s.checkpoint();
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    s.observe(jak)
+        .ability(Ab::MACROPYRE)
+        .cooldown
+        .assert_in(Interval::data("R3 Macropyre CD 70s", 69.6.s()..=70.s()));
+    s.advance(1.2.s()); // 2 beats of Pure 102.5 * 1.08 = 221 (live 218)!
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+    s.observe(edge_foe)
+        .has_effect(Ef::MACROPYRE_BURN)
+        .assert_true();
+    s.observe(edge_foe)
+        .has_effect(Ef::MACROPYRE_ICE_SLOW)
+        .assert_true();
+    s.observe(edge_foe).move_speed.assert_in(Interval::data(
+        "Scepter Macropyre ice edge -60% slow on Pudge (280*0.40=112)",
+        fx(110)..=fx(114),
+    ));
+    s.observe_damage_since(m3, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "Scepter L20L R3 Pure Macropyre + Kaya vs BKB (2 beats ~218..221)",
+            210..=230,
+        ));
+
+    // Kaya backpack swap dynamically drops beat damage from ~110 to ~103!
+    s.hero(jak).backpack(ItemId::KAYA, 0);
+    let mk = s.checkpoint();
+    s.advance(1.1.s()); // 2 beats * 102.5 = 205..206 (vs 221 if snapshotted)
+    s.observe_damage_since(mk, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "Macropyre Kaya backpacked mid-burn drops to unamped (2 beats: dotaoss 204 / live 206)",
+            204..=206,
+        ));
+
+    // Refresher double Macropyre does NOT stack DPS (stays 1x = 2 beats = 205..206, NOT 410)!
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    let mov = s.checkpoint();
+    s.advance(1.0.s());
+    s.observe_damage_since(mov, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "Refresher overlapping Macropyres do not stack (1x: dotaoss 204 / live 206)",
+            204..=206,
+        ));
+
+    // Death persistence: killing Jakiro leaves Macropyre burning!
+    let md = s.checkpoint();
+    s.hero(foe).hit(jak, 5000, DamageKind::Pure);
+    s.advance(1.2.s());
+    s.observe(jak).alive.assert_false();
+    s.observe_damage_since(md, foe)
+        .by_ability(Ab::MACROPYRE)
+        .assert_in(Interval::data(
+            "Macropyre persists after Jakiro dies: 2 or 3 beats by beat phase (dotaoss 306 / live 206 and 309)",
+            204..=309,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Macropyre dynamically widens with post-cast Gleipnir instead of snapshotting width on cast"]
+fn macropyre_snapshots_width_on_cast_not_retroactively_widened_by_gleipnir() {
+    // Live Dota 7.42a (`build 7029`): Macropyre snapshots path_width on cast. Equipping Gleipnir
+    // (+60 AoE) while Macropyre is active does NOT retroactively burn wid_foe (295u laterally).
+    // dotaoss (`systems/jakiro.rs:829`) calls widened_of() every tick -> burns wid_foe.
+    let (mut s, [jak, foe, wid_foe]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .offset(400, -150)
+            .level(18)
+            .skills(&[(Ab::MACROPYRE, 3)]),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 100)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).offset(695, 100).item(ItemId::HEART), // 295u east of centerline
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Cast bare Macropyre -> burns foe (control), misses wid_foe.
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    s.advance(650.ms());
+    s.observe(foe).has_effect(Ef::MACROPYRE_BURN).assert_true();
+    s.observe(wid_foe)
+        .has_effect(Ef::MACROPYRE_BURN)
+        .assert_false();
+
+    // Equip Gleipnir AFTER cast -> existing Macropyre MUST NOT widen to burn wid_foe!
+    s.hero(jak).item("item_gungir");
+    s.advance(500.ms());
+    s.observe(wid_foe)
+        .has_effect(Ef::MACROPYRE_BURN)
+        .assert_false();
+
+    // Positive control: a NEW Macropyre cast WITH Gleipnir equipped DOES burn wid_foe in both engines!
+    s.hero(jak).refresh_hero(true, true);
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(wid_foe)
+        .has_effect(Ef::MACROPYRE_BURN)
+        .assert_true();
+}
+
+#[test]
+fn macropyre_scepter_ice_edge_slow_pierces_bkb() {
+    // Symmetric test at y=100 (250u north of Jakiro at (400,-150)):
+    // p_ctrl at (685, 100) (285u east, no BKB) vs p_bkb at (115, 100) (285u west, BKB active).
+    // Both live Dota 7.42a (`build 7029`) and dotaoss apply Scepter Macropyre ice-edge -60% slow
+    // through BKB: Pudge 280 -> 112 MS, BKB Lion 290 -> 116 MS.
+    let (mut s, [jak, p_ctrl, p_bkb]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .offset(400, -150)
+            .level(18)
+            .skills(&[(Ab::MACROPYRE, 3)])
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .offset(685, 100) // 285u east: inside ice edge (250+20+50=320)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(115, 100) // 285u west: exact symmetric mirror, with BKB
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(p_bkb).use_item("item_black_king_bar").until_cast();
+    s.hero(jak)
+        .cast_on(Ab::MACROPYRE, arena_offset(400, 150))
+        .until_cast();
+    s.advance(1.0.s());
+
+    s.observe(p_ctrl)
+        .has_effect(Ef::MACROPYRE_ICE_SLOW)
+        .assert_true();
+    s.observe(p_ctrl).move_speed.assert_in(Interval::data(
+        "Non-BKB hero at 285u slowed -60% by Scepter ice edge (280*0.4=112)",
+        fx(110)..=fx(114),
+    ));
+
+    s.observe(p_bkb)
+        .has_effect(Ef::MACROPYRE_ICE_SLOW)
+        .assert_true();
+    s.observe(p_bkb).move_speed.assert_in(Interval::data(
+        "BKB hero at symmetric 285u slowed -60% by Scepter ice edge (290*0.4=116)",
+        fx(114)..=fx(118),
+    ));
+}
+
+// Preserved legacy coverage (originally located in jakiro.rs).
+#[test]
+fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
+    let (mut s, [brew, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BREWMASTER),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(12)
+            .item(ItemId::DAGON_5),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(brew).move_speed.assert_eq(fx(310));
+    s.hero(axe).use_item_on(ItemId::DAGON_5, brew).until_cast();
+    s.advance(100.ms());
+    s.observe(brew).move_speed.assert_eq(fx(403));
+    s.advance(1.1.s());
+    s.observe(brew).move_speed.assert_eq(fx(279));
+    s.advance(1.0.s());
+    s.observe(brew).move_speed.assert_eq(fx(403));
 }

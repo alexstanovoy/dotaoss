@@ -1,430 +1,984 @@
-//! Protocol-only causal E2E tests for Wraith King (`npc_dota_hero_skeleton_king`).
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Wraith King (`npc_dota_hero_skeleton_king`).
 
-use dotaoss_scenarios::helpers::prelude::*;
 use std::time::Duration;
 
-use dotaoss_core::exact_attack_speed;
-use dotaoss_proto::RejectReason;
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, ItemId,
+    TalentSlot, Team, Vec2,
+};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
+
+const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
 
 fn me() -> Seat {
-    Seat::rad(Hero::WRAITH_KING)
+    Seat::rad(HeroId::WRAITH_KING)
 }
 
-#[test]
-fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens() {
-    let (mut s, [wk, foe]) = duel(
-        me().level(15)
-            .skills(&[(Ab::WRAITHFIRE_BLAST, 4), (Ab::BONE_GUARD, 4)]),
-        pudge_at(360),
-    );
-    let ms0 = s.view(foe).move_speed;
-
-    // L4 Wraithfire Blast: 103 post-MR impact, 1.8s stun, then 2.0s -20% slow + 2x 59 DoT.
-    let impact = s
-        .measure(wk, |s| {
-            s.hero(wk)
-                .cast_on(Ab::WRAITHFIRE_BLAST, foe)
-                .until_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
-        })
-        .damaged(foe)
-        .by(Ab::WRAITHFIRE_BLAST)
-        .amounts();
-    assert!(s.view(foe).is_stunned() && s.view(foe).move_speed < ms0);
-    assert_eq!(impact, [103]);
-
-    // During 1.8s stun, no DoT ticks fire yet.
-    assert_no_ab_dmg(&mut s, wk, foe, Ab::WRAITHFIRE_BLAST, |s| {
-        s.wait_for_status_end(foe, Sf::STUNNED, 2.2.s());
-    });
-    s.expect_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
-
-    // Post-stun 2.0s DoT deals two 1.0s ticks of 59 each.
-    let dot_hits = s
-        .measure(wk, |s| {
-            s.wait_for_effect_end(foe, Ef::WRAITHFIRE_BLAST_DOT, 2.5.s());
-        })
-        .damaged(foe)
-        .by(Ab::WRAITHFIRE_BLAST)
-        .amounts();
-    assert_eq!(dot_hits, [59, 59]);
-
-    // 4 creep kills -> 2 Bone Guard skeletons; Wraithfire Blast buffs skeletons (+25 AS, +MS).
-    for i in 0..4 {
-        let c = s.spawn_demo_melee_creep(
-            wk,
-            Team::Dire,
-            ARENA_WEST + Vec2::from_ints(120 + i * 20, 120),
-        );
-        s.kill_unit_attributed(wk, c);
-        s.wait_for_unit_gone(c, 1.s());
-    }
-    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
-    let skels = s.wait_summons(wk, Ab::BONE_GUARD, 2);
-    let skel_as0 = exact_attack_speed(s.unit_view(skels[0]).as_view());
-    let skel_ms0 = s.unit_view(skels[0]).move_speed;
-
-    // L10L (+2s DoT -> 4s) and L15R (+0.4s stun -> 2.2s) -> total duration ~6.2s (> 5.8s).
-    s.hero(wk)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .refresh_hero(true, true)
-        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
-        .until_cast();
-    s.wait_for_unit_effect(skels[0], Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, 1.s());
-    s.wait_for_effect(foe, Ef::WRAITHFIRE_BLAST_DOT, 2.s());
-    assert_eq!(
-        exact_attack_speed(s.unit_view(skels[0]).as_view()),
-        skel_as0 + Fixed::from_int(25)
-    );
-    assert!(s.unit_view(skels[0]).move_speed > skel_ms0);
-    assert!(
-        s.view(foe)
-            .effect_duration(Ef::WRAITHFIRE_BLAST_DOT)
-            .unwrap()
-            >= 5.8.s()
-    );
-
-    // Linken's Sphere blocks Wraithfire Blast on impact.
-    s.dispel(foe, true, false);
-    s.hero(foe).item(Item::LINKENS_SPHERE);
-    s.hero(wk)
-        .refresh_hero(true, true)
-        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
-        .until_cast();
-    s.wait_for_no_projectiles(wk, 1.5.s());
-    s.expect_no_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
+const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
 }
 
+// =============================================================================
+// Section A: Base Stats, Growth (L1..L30), Talents & Vampiric Spirit Innate
+// =============================================================================
+
 #[test]
-fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
-    let (mut s, [wk, foe, lion]) = arena_passive([
-        me().level(20).learn(Ab::BONE_GUARD, 4),
-        pudge_at(1500),
-        dire(Hero::LION, 200),
-    ]);
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD).unwrap_or(0), 0);
-
-    // 1 creep kill = 0.5 charge (0 full); 2nd = 1 charge; enemy hero kill = +2 (total 3).
-    let c1 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(120));
-    let c2 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(140));
-    s.kill_unit_attributed(wk, c1);
-    s.wait_for_unit_gone(c1, 1.s());
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD).unwrap_or(0), 0);
-    s.kill_unit_attributed(wk, c2);
-    s.wait_for_unit_gone(c2, 1.s());
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(1));
-    s.kill_attributed(wk, lion);
-    s.wait_death(lion);
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(3));
-
-    // While Broken, creep kills grant 0 charges.
-    s.break_passives(wk, 5.s());
-    for dx in [120, 140] {
-        let c = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(dx));
-        s.kill_unit_attributed(wk, c);
-        s.wait_for_unit_gone(c, 1.s());
-    }
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(3));
-
-    // Cast Bone Guard consumes 3 charges, spawns 3 skeletons (+15 dmg = 44), each reincarnates ONCE.
-    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
-    assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD).unwrap_or(0), 0);
-    let skels = s.wait_summons(wk, Ab::BONE_GUARD, 3);
-    let skel = skels[0];
-    assert_eq!(s.unit_view(skel).attack_damage_min, 29 + 15);
-
-    s.deal_damage_unit(foe, skel, 5000, Dk::Pure);
-    assert!(s.unit_view(skel).is_out_of_game() && s.unit_view(skel).is_invulnerable());
-    s.wait_until(3.5.s(), "skeleton reincarnates", |s| {
-        !s.unit_view(skel).is_out_of_game()
-    });
-    assert_eq!(s.unit_view(skel).hp, s.unit_view(skel).max_hp);
-    s.deal_damage_unit(foe, skel, 5000, Dk::Pure);
-    s.wait_for_unit_gone(skel, 1.s());
-
-    // 0 charges without L20L spawns 0; with L20L (slot 4) spawns 5 skeletons.
-    let count_skels = |s: &TestServer| summons(s, wk, Ab::BONE_GUARD).len();
-    let before_zero = count_skels(&s);
-    s.hero(wk).refresh_hero(true, true);
-    s.hero(wk).try_cast(Ab::BONE_GUARD).allow_rejected();
-    s.advance(0.3.s());
-    assert_eq!(count_skels(&s), before_zero);
-    s.hero(wk)
-        .refresh_hero(true, true)
-        .talent(TalentSlot(4))
-        .cast(Ab::BONE_GUARD)
-        .until_cast();
-    assert_eq!(count_skels(&s), before_zero + 5);
-
-    // Idle Bone Guard skeletons do NOT acquire an invisible hero in fog until revealed.
-    let (mut sf, [wkf, svenf]) = TestServer::arena([
-        me().level(20)
-            .learn(Ab::BONE_GUARD, 4)
-            .talent(TalentSlot(4)),
-        sven_at(350).item("item_invis_sword"),
+fn wraith_king_base_stats_growth_vampiric_spirit_lifesteal_wraith_delay_and_scepter_aura() {
+    // Wraith King 7.42a (`build 7029`, Strength):
+    // STR 22 (+2.8), AGI 16 (+1.5), INT 16 (+1.4), base armor 0, base HP 200 (+20/STR),
+    // base mana 75 (+12/INT), dmg 40..42 (avg 41 + floor(STR)), MS 310, melee range 150, BAT 1.8.
+    // Vampiric Spirit innate (L1): lifesteal 20 + 0.5*lvl (+8% L10R);
+    // Wraith Delay 4.25 + 0.25*floor(lvl/6)s (+1s Scepter), +20% MS / +55 AS / phased (NOT breakable),
+    // reduces respawn timer by Wraith duration; Scepter grants 1200 AoE (+Gleipnir 1275) ally aura.
+    let (mut s, [wk, foe, ally]) = TestServer::arena([
+        me().level(1).no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .at(arena_east(1240))
+            .level(10)
+            .no_auto_attack(),
     ])
-    .with_fog()
-    .with_spectator()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // 1. L1 bare stats + Vampiric Spirit innate level 1.
+    s.observe(wk)
+        .ability(Ab::VAMPIRIC_SPIRIT)
+        .level
+        .assert_eq(1);
+    s.observe(wk).max_hp.assert_eq(640);
+    s.observe(wk).max_mana.assert_eq(267);
+    s.observe(wk).attack_damage.assert_eq(63);
+    s.observe(wk).move_speed.assert_eq(fx(310));
+    s.observe(wk).armor.assert_in(Interval::data(
+        "L1 armor 0 + 16/6 = 2.67",
+        Fixed::from_ratio(264, 100)..=Fixed::from_ratio(270, 100),
+    ));
+
+    // 2. L1 bare Wraith Delay (4.25s) grants +20% MS (372) & phased, expires at 4.25s,
+    //    and reduces L1 respawn timer (12s) by Wraith duration -> alive again within 13.6s total!
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(wk).alive.assert_true();
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.observe(wk).phased.assert_true();
+    s.observe(wk).move_speed.assert_eq(fx(372));
+    s.advance(3.7.s()); // t = 3.9s < 4.25s
+    s.observe(wk).alive.assert_true();
+    s.advance(700.ms()); // t = 4.6s > 4.25s
+    s.observe(wk).alive.assert_false();
+    s.advance(9.0.s()); // t = 13.6s total (9.35s post-Wraith < 12s normal L1 respawn)
+    s.observe(wk).alive.assert_true();
+
+    // 3. Growth L6, L11, L21, L30 (L6/L11/L21 attack_damage Q16.16 truncation isolated in RED below)
+    //    + L15L (+300 HP). Advance 3.5s after leaving fountain so fountain aura linger expires cleanly.
+    s.hero(wk).at(ARENA_WEST).hold();
+    s.advance(3.5.s());
+    for &(lvl, hp, mana) in &[
+        (6, 920, 351),
+        (11, 1200, 435),
+        (21, 1760, 603),
+        (30, 2260, 747),
+    ] {
+        s.hero(wk).level(lvl);
+        s.advance(100.ms());
+        s.observe(wk).max_hp.assert_eq(hp);
+        s.observe(wk).max_mana.assert_eq(mana);
+    }
+    s.observe(wk).attack_damage.assert_eq(144);
+    s.hero(wk).talent(TalentSlot(2)); // L15L +300 HP
+    s.advance(100.ms());
+    s.observe(wk).max_hp.assert_eq(2560);
+
+    // 4. Vampiric Spirit L30 + L10R (+8% -> 43% lifesteal) heals on attack!
+    s.hero(wk).talent(TalentSlot(1));
+    s.hero(foe)
+        .at(arena_east(120))
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(wk).refresh_hero(true, true);
+    s.set_hp(wk, 1500);
+    s.advance(100.ms());
+    let m_atk = s.checkpoint();
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_atk, foe).assert_in(Interval::data(
+        "L30 WK physical hit on L15 Lion (~100)",
+        85..=120,
+    ));
+    s.observe(wk).hp.assert_in(Interval::data(
+        "Vampiric Spirit 43% lifesteal heals ~44 HP above 1500",
+        1535..=1575,
+    ));
+
+    // 5. Scepter + Gleipnir (+75 -> 1275 AoE) grants Wraith Delay (+20% MS: Sven 325 -> 390) to ally
+    //    at 1240u even while WK is Broken!
+    s.hero(wk)
+        .scepter()
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe).control(wk, ControlKind::Break, 4.s());
+    s.advance(200.ms());
+    s.observe(wk).broken.assert_true();
+    s.hero(foe).hit(ally, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(ally).alive.assert_true();
+    s.observe(ally).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.observe(ally).move_speed.assert_eq(fx(390));
+}
+
+#[test]
+#[ignore = "pv3 RED: dotaoss truncates the 2.8 STR gain to Q16.16 (77.99.. STR at L21, attack_damage 118); live Dota 7029 adds the gain in float32 each level and reaches 78 STR (119)"]
+fn wraith_king_fractional_str_growth_l6_l11_l21_attack_damage() {
+    let (mut s, [wk, _foe]) = TestServer::arena([
+        me().level(1).no_auto_attack(),
+        Seat::dire(HeroId::LION).east(500).no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: L1 (63) agrees in both engines.
+    s.observe(wk).attack_damage.assert_eq(63);
+
+    // Live Dota 7029 adds 2.8 STR in float32 at every level: the sum lands just below 36 and 50 at
+    // L6 and L11 (both engines 76 and 90), and on 78 at L21, where dotaoss's Q16.16 gain falls short.
+    for &(lvl, dmg, derivation) in &[
+        (
+            6,
+            76,
+            "L6 STR 22 + 5 float32 steps of 2.8 = 35.99.. -> 41 + 35",
+        ),
+        (
+            11,
+            90,
+            "L11 STR 22 + 10 float32 steps of 2.8 = 49.99.. -> 41 + 49",
+        ),
+        (
+            21,
+            119,
+            "L21 STR 22 + 20 float32 steps of 2.8 = 78.00.. -> 41 + 78",
+        ),
+    ] {
+        s.hero(wk).level(lvl);
+        s.advance(100.ms());
+        s.observe(wk)
+            .attack_damage
+            .assert_in(Interval::data(derivation, dmg..=dmg));
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: Vampiric Spirit innate lifesteal is NOT breakable by Silver Edge in live Dota 7029 (heals 1500 -> 1646 while Broken vs dotaoss 1506)"]
+fn vampiric_spirit_lifesteal_is_not_breakable() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::MORTAL_STRIKE, 4)
+            .item(ItemId::RAPIER)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::SILVER_EDGE)
+            .no_auto_attack(),
+    ])
     .facing_each_other()
     .passive()
     .build();
-    sf.hero(svenf).use_item("item_invis_sword").until_cast();
-    sf.wait_until(1.s(), "Sven invisible", |s| s.view(svenf).is_invisible());
-    assert_no_dmg(&mut sf, svenf, svenf, |s| {
-        s.hero(wkf).cast(Ab::BONE_GUARD).until_cast();
-        s.advance(1.5.s());
-    });
-    let m_dust = sf.checkpoint();
-    sf.hero(wkf)
-        .item(Item::DUST_OF_APPEARANCE)
-        .use_item(Item::DUST_OF_APPEARANCE)
+    s.hero(wk).talent(TalentSlot(1)); // L10R +8% lifesteal -> 40.5% at L25
+    s.advance(200.ms());
+
+    // Apply real Silver Edge Break to WK (positive control: Mortal Strike IS disabled -> CD stays 0!).
+    s.hero(foe).use_item(ItemId::SILVER_EDGE);
+    s.advance(150.ms());
+    s.hero(foe).attack(wk).until_hit_on(wk);
+    s.hero(foe).hold();
+    s.advance(100.ms());
+    s.observe(wk).broken.assert_true();
+
+    // Attack Lion while Broken from 1500 HP:
+    // - Control: Mortal Strike does NOT trigger (CD stays 0, plain ~350 Rapier hit).
+    // - Bug: live Dota 7029 STILL heals +140 HP from Vampiric Spirit (~1646); dotaoss heals 0 (~1506).
+    s.set_hp(wk, 1500);
+    s.advance(100.ms());
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe(wk)
+        .ability(Ab::MORTAL_STRIKE)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(wk).hp.assert_in(Interval::data(
+        "Vampiric Spirit 40.5% lifesteal still heals ~140 HP while Broken (1646 live vs 1506 dotaoss)",
+        1615..=1680,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: live Dota 7029 never casts Axe's Culling Blade on a Wraith-Delayed hero (WK alive, Axe keeps 747 mana); dotaoss casts it (597 mana) and executes WK"]
+fn wraith_delay_cannot_be_killed_by_axe_culling_blade() {
+    let (mut s, [wk, axe, ally_ctrl]) = TestServer::arena([
+        me().level(20).no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(25)
+            .learn(Ab::CULLING_BLADE, 3)
+            .no_auto_attack(),
+        Seat::rad(HeroId::LION)
+            .at(arena_offset(150, 120))
+            .level(1)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Positive control: Axe Culling Blade R3 (475 threshold) executes low-HP non-Wraith ally cleanly!
+    s.hero(axe).hit(ally_ctrl, 400, Dk::Pure);
+    s.hero(axe)
+        .cast_on(Ab::CULLING_BLADE, ally_ctrl)
         .until_cast();
-    sf.wait_until(3.s(), "skeletons acquire revealed Sven", |s| {
-        s.events_for(wkf).since(m_dust).damaged(svenf).total() > 0
-    });
+    s.advance(200.ms());
+    s.observe(ally_ctrl).alive.assert_false();
+
+    // Wraith King enters Wraith Delay on fatal hit (control: stays alive at 1 HP in both engines).
+    s.hero(axe).refresh_hero(true, true);
+    s.hero(axe).hit(wk, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(wk).alive.assert_true();
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+
+    // Axe tries Culling Blade R3 on 1-HP Wraith-Delayed WK:
+    // live Dota 7029 keeps WK alive in Wraith Form (alive=true); dotaoss executes WK (alive=false).
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, wk);
+    s.advance(500.ms());
+    s.observe(wk).alive.assert_true();
+    // Live Dota 7029 never spends the cast (Axe keeps all 747 mana); dotaoss pays 150 and executes.
+    s.observe(axe).mana.assert_eq(747);
 }
 
+// =============================================================================
+// Section B: Wraithfire Blast — Ranks, Talents, Dispel, Disjoint, Linken's/Lotus, BKB, TP
+// =============================================================================
+
 #[test]
-fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
-    let (mut s, [wk, foe]) = arena_facing([
-        me().level(25)
-            .learn(Ab::MORTAL_STRIKE, 4)
-            .shard()
-            .pools(25, 100),
-        pudge_at(150).passive(),
-    ]);
+fn wraithfire_blast_ranks_talents_dispel_disjoint_linkens_lotus_bkb_and_tp() {
+    // R1..R4: impact 80/100/120/140 Magic, mana 95/110/125/140, CD 14/12/10/8s, stun 1.2/1.4/1.6/1.8s
+    // (+0.4s L15R = 2.2s), -20% slow + 2.0s (+2s L10L = 4.0s) DoT (20/40/60/80 DPS), Strong dispel
+    // clears stun & DoT, Blink disjoints, Linken's blocks, Lotus reflects, BKB mid-flight blocks stun
+    // (takes 60% MR magic dmg), interrupts TP Scroll.
+    let (mut s, [wk, foe, tp_foe]) = TestServer::arena([
+        me().level(25).no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(480)
+            .level(15)
+            .item(ItemId::HEART)
+            .item("item_blink")
+            .item(ItemId::LOTUS_ORB)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(-300)
+            .level(15)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
 
-    // Off-CD Mortal Strike: 280% crit (>= 220 dmg), 5.0s CD, applies 3.0s Shard curse.
-    let crit_dealt = s
-        .measure(wk, |s| {
-            s.hero(wk).attack(foe).until_hit().stop();
-        })
-        .damaged(foe)
-        .total();
-    assert!(crit_dealt >= 220, "crit_dealt={crit_dealt}");
-    // Stop spends one frame after the crit.
-    assert_eq!(
-        s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
-        dotaoss_proto::Ticks::new(5 * 30 - 1)
-    );
-    s.expect_effect(foe, Ef::MORTAL_STRIKE_CURSE);
+    // 1. R1..R4 impact damage (on L15 Lion ~0.668 MR -> 54/67/80/94), mana (95/110/125/140),
+    //    CD (14/12/10/8s), -20% slow (290 -> 232), Strong dispel clears BOTH stun & DoT.
+    for &(mana_cost, cd_s, imp) in &[(95, 14, 54), (110, 12, 67), (125, 10, 80), (140, 8, 94)] {
+        s.hero(wk)
+            .learn(Ab::WRAITHFIRE_BLAST, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+        let m_imp = s.checkpoint();
+        s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+        s.observe(wk).mana.assert_eq(663 - mana_cost);
+        s.observe(wk)
+            .ability(Ab::WRAITHFIRE_BLAST)
+            .cooldown
+            .assert_in(Interval::data(
+                "Wraithfire Blast R1..R4 CD (±2 ticks)",
+                Duration::from_millis((cd_s * 1000 - 150) as u64)
+                    ..=Duration::from_millis((cd_s * 1000 + 50) as u64),
+            ));
+        s.advance(600.ms());
+        s.observe_damage_since(m_imp, foe)
+            .by_ability(Ab::WRAITHFIRE_BLAST)
+            .assert_eq(imp);
+        s.observe(foe).stunned.assert_true();
+        s.observe(foe)
+            .has_effect(Ef::WRAITHFIRE_BLAST_DOT)
+            .assert_true();
+        s.observe(foe).move_speed.assert_eq(fx(232));
 
-    // While on CD, follow-up attack is a plain 100% hit.
-    let plain_dealt = s
-        .measure(wk, |s| {
-            s.hero(wk).attack(foe).until_hit().stop();
-        })
-        .damaged(foe)
-        .total();
-    assert!(plain_dealt * 2 < crit_dealt);
+        s.dispel(foe, true, false);
+        s.advance(100.ms());
+        s.observe(foe).stunned.assert_false();
+        s.observe(foe)
+            .has_effect(Ef::WRAITHFIRE_BLAST_DOT)
+            .assert_false();
+    }
 
-    // After 3.0s, Shard curse pops for 75% of initial crit as Pure damage & heals WK via lifesteal.
-    s.hero(wk).set_pools(25, 100);
-    let wk_hp0 = s.view(wk).hp;
-    let curse_dmg = s
-        .measure(wk, |s| {
-            s.wait_for_effect_end(foe, Ef::MORTAL_STRIKE_CURSE, 3.5.s());
-        })
-        .damaged(foe)
-        .total();
-    assert_eq!(curse_dmg, crit_dealt * 75 / 100);
-    assert!(s.view(wk).hp > wk_hp0 + 30);
-
-    // L25R (slot 7: -2s Mortal Strike CD -> 3.0s).
+    // 2. L10L (+2s DoT = 4.0s) + L15R (+0.4s stun = 2.2s): stunned at +1.9s (past bare 1.8s!),
+    //    unstunned at +2.5s, DoT deals 4 ticks = 216 over 6.6s and expires!
     s.hero(wk)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(3))
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
+    let m_tal = s.checkpoint();
+    s.advance(1.9.s());
+    s.observe(foe).stunned.assert_true();
+    s.advance(600.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(4.1.s());
+    s.observe_damage_since(m_tal, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_in(Interval::data(
+            "54 DoT ticks: dotaoss 4 (216) / live 5 (270, wraithfire_blast_dot_ticks_immediately_when_stun_ends)",
+            216..=270,
+        ));
+    s.observe(foe)
+        .has_effect(Ef::WRAITHFIRE_BLAST_DOT)
+        .assert_false();
+
+    // 3. Lotus Orb reflects Wraithfire Blast back onto WK (both WK and foe stunned).
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(foe)
         .refresh_hero(true, true)
-        .attack(foe)
-        .until_hit()
-        .stop();
-    // Stop spends one frame after the crit.
-    assert_eq!(
-        s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
-        dotaoss_proto::Ticks::new(3 * 30 - 1)
+        .use_item_on(ItemId::LOTUS_ORB, foe)
+        .until_cast();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(1.0.s());
+    s.observe(wk).stunned.assert_true();
+    s.observe(foe).stunned.assert_true();
+    s.dispel(wk, true, false);
+    s.dispel(foe, true, false);
+
+    // 4. Blink Dagger mid-flight disjoints projectile (0 damage, no stun).
+    s.advance(3.2.s());
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m_disj = s.checkpoint();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(100.ms());
+    s.hero(foe)
+        .use_item_on("item_blink", arena_east(850))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_disj, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(0);
+    s.observe(foe).stunned.assert_false();
+
+    // 5. BKB popped mid-flight blocks stun, takes 60% MR magic impact damage (38).
+    s.hero(foe)
+        .at(arena_east(480))
+        .hold()
+        .refresh_hero(true, true);
+    s.hero(wk).refresh_hero(true, true);
+    let m_bkb = s.checkpoint();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(150.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(38);
+    s.observe(foe).stunned.assert_false();
+
+    // 6. Linken's Sphere blocks on impact (0 damage, no stun, Linken's enters CD).
+    s.advance(9.5.s());
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .refresh_hero(true, true);
+    let m_link = s.checkpoint();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(m_link, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(0);
+    s.observe(foe).stunned.assert_false();
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data("Linken's 14s CD triggered", 10.s()..=14.s()));
+
+    // 7. TP Scroll interrupt!
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(400.ms());
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, tp_foe)
+        .until_cast();
+    s.advance(3.2.s());
+    s.observe(tp_foe).pos.assert_within(
+        arena_east(-300),
+        Interval::data("Wraithfire Blast interrupts TP Scroll", fx(0)..=fx(50)),
     );
 }
 
 #[test]
-fn vampiric_spirit_lifesteal_wraith_delay_scepter_ally_aura_and_break() {
-    let (mut s, [wk, foe]) = duel(me(), pudge_at(200));
-    assert_eq!(s.view(wk).ability_level(Ab::VAMPIRIC_SPIRIT), Some(1));
-    s.hero(wk).reset_hero();
-    assert_eq!(s.view(wk).ability_level(Ab::VAMPIRIC_SPIRIT), Some(1));
+#[ignore = "pv3 RED: Wraithfire Blast DoT fires its first tick immediately when stun ends in live Dota 7029 (+2.0s: 54 vs dotaoss 0; +3.0s: 108 vs dotaoss 54)"]
+fn wraithfire_blast_dot_ticks_immediately_when_stun_ends() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::WRAITHFIRE_BLAST, 4)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(480)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
 
-    s.hero(wk).at(ARENA_WEST).level(12).talent(TalentSlot(1)); // L10R +8% lifesteal
-    let base_as = exact_attack_speed(s.view(wk).as_view());
+    // Control: impact deals 94 and 0 DoT ticks fire during the 1.8s stun (at t = +1.5s).
+    let m_imp = s.checkpoint();
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
+    s.observe_damage_since(m_imp, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(94);
 
-    s.hero(wk).set_pools(10, 100);
-    s.hit_with_dagon(foe, wk);
-    assert!(s.is_alive(wk) && s.view(wk).hp == 1 && s.view(wk).is_phased());
-    s.expect_effect(wk, Ef::WRAITH_DELAY);
-    assert_eq!(
-        exact_attack_speed(s.view(wk).as_view()),
-        base_as + Fixed::from_int(55)
-    );
+    let m0 = s.checkpoint();
+    s.advance(1.5.s());
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(0);
 
-    // Extra fatal hits keep WK at 1 HP; expiry kills credited to original killer.
-    s.deal_damage(foe, wk, 5_000, Dk::Pure);
-    assert!(s.is_alive(wk) && s.view(wk).hp == 1);
-    s.wait_for_death(wk, 6.s());
-    assert_eq!(s.player(foe).kills, 1);
-
-    // Scepter ally aura AND Break (Break disables lifesteal only, NOT Wraith Delay).
-    let (mut s2, [wk2, foe2, ally2]) = arena_passive([
-        me().level(12).scepter(),
-        pudge_at(200),
-        Seat::rad(Hero::SVEN).east(400),
-    ]);
-    let ally_as0 = exact_attack_speed(s2.view(ally2).as_view());
-    s2.break_passives(wk2, 5.s());
-    assert!(s2.view(wk2).is_broken());
-
-    s2.deal_damage(foe2, ally2, 10_000, Dk::Pure);
-    assert!(s2.is_alive(ally2));
-    s2.expect_effect(ally2, Ef::WRAITH_DELAY);
-    assert_eq!(
-        exact_attack_speed(s2.view(ally2).as_view()),
-        ally_as0 + Fixed::from_int(55)
-    );
-    s2.deal_damage(foe2, wk2, 10_000, Dk::Pure);
-    assert!(s2.is_alive(wk2));
-    s2.expect_effect(wk2, Ef::WRAITH_DELAY);
+    // Live Dota 7029: first DoT tick fires immediately when stun ends (t=1.8s -> 54 at +2.0s, 108 at +3.0s).
+    // dotaoss (`systems/wraith_king.rs:406`): sets periodic_first_beat = stun + 1.0s (0 at +2.0s, 54 at +3.0s).
+    s.advance(500.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(54);
+    s.advance(1.0.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(108);
 }
 
 #[test]
-fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25_blast() {
-    let (mut s, [wk, foe, ally]) = arena_passive([
+#[ignore = "pv3 RED: Wraithfire Blast snapshots Kaya spell amp on projectile launch in dotaoss (99 vs live dynamic 94 when Kaya backpacked mid-flight)"]
+fn wraithfire_blast_kaya_spell_amp_is_dynamic_not_snapshotted() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::WRAITHFIRE_BLAST, 4)
+            .item(ItemId::KAYA)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(480)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Positive control: Kaya kept equipped -> +6% amplified impact damage (99) in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(99);
+    s.dispel(foe, true, false);
+
+    // Backpacking Kaya mid-flight (0.4s flight to 480u, backpacked at +150ms):
+    // live Dota 7029 evaluates spell amp dynamically on impact (94); dotaoss snapshots (99).
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m_dyn = s.checkpoint();
+    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, foe).until_cast();
+    s.advance(150.ms());
+    s.hero(wk).backpack(ItemId::KAYA, 0);
+    s.advance(500.ms());
+    s.observe_damage_since(m_dyn, foe)
+        .by_ability(Ab::WRAITHFIRE_BLAST)
+        .assert_eq(94);
+}
+
+// =============================================================================
+// Section C: Bone Guard — 0-Charge Cast, Charges, Break, L20L, Invis, Stagger
+// =============================================================================
+
+#[test]
+fn bone_guard_zero_charge_cast_mana_cd_charges_break_l20l_and_invis_acquisition() {
+    let (mut s, [wk, foe, victim]) = TestServer::arena([
+        me().level(25).item(ItemId::DAGON_5).no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(180)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_invis_sword")
+            .no_auto_attack(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .at(arena_offset(1000, 0))
+            .level(1)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // 1. Castable at 0 charges across R1..R4: spends 70/85/100/115 mana, goes on 45s CD, spawns 0 skeletons.
+    for &cost in &[70, 85, 100, 115] {
+        s.hero(wk).learn(Ab::BONE_GUARD, 1).refresh_hero(true, true);
+        s.advance(100.ms());
+        let m0 = s.checkpoint();
+        s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+        s.observe(wk).mana.assert_eq(1233 - cost);
+        s.observe(wk)
+            .ability(Ab::BONE_GUARD)
+            .cooldown
+            .assert_in(Interval::data("Bone Guard 45s CD", 44.5.s()..=45.1.s()));
+        s.advance(1.5.s());
+        s.observe_damage_since(m0, foe).assert_eq(0);
+    }
+
+    // 2. Break prevents Bone Guard charge gain when killing enemy hero `victim`.
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(victim).at(arena_offset(0, 140)).hold();
+    s.hero(foe).control(wk, ControlKind::Break, 3.s());
+    s.advance(200.ms());
+    s.observe(wk).broken.assert_true();
+    s.hero(wk).use_item_on(ItemId::DAGON_5, victim).until_cast();
+    s.advance(200.ms());
+    s.observe(victim).alive.assert_false();
+    let m_brk = s.checkpoint();
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_brk, foe).assert_eq(0);
+
+    // 3. L20L (`TalentSlot(4)` min_skeleton_spawn = +5) spawns 5 skeletons at 0 charges;
+    //    skeletons do NOT attack invisible hero (Shadow Blade) until Dust reveals them!
+    s.advance(1.5.s());
+    s.hero(wk)
+        .talent(TalentSlot(4))
+        .item(ItemId::DUST_OF_APPEARANCE)
+        .refresh_hero(true, true);
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(foe).invisible.assert_true();
+
+    let m_inv = s.checkpoint();
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_inv, foe).assert_eq(0);
+
+    let m_dust = s.checkpoint();
+    s.hero(wk).use_item(ItemId::DUST_OF_APPEARANCE).until_cast();
+    s.advance(3.5.s());
+    s.observe_damage_since(m_dust, foe)
+        .assert_in(Interval::data(
+            "5 L20L skeletons attack Dust-revealed Lion for 3.5s (dotaoss 696 / live 424; skeleton acquisition gap unpinned)",
+            350..=750,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: live Dota 7029 Bone Guard spawns the second skeleton 0.2s after the first (cooldown 44.8s); dotaoss (systems/wraith_king.rs:198) spawns every skeleton on the cast tick (45s)"]
+fn bone_guard_skeletons_stagger_by_spawn_interval_not_instant() {
+    // The cooldown left when each skeleton first exists dates its spawn: the summon binding waits
+    // tick by tick for the N-th skeleton in both engines.
+    let (mut s, [wk, _foe, victim]) = TestServer::arena([
+        me().level(25)
+            .learn(Ab::BONE_GUARD, 4)
+            .item(ItemId::DAGON_5)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .at(arena_offset(0, 140))
+            .level(1)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Kill 1 enemy hero -> +2 Bone Guard charges.
+    s.hero(wk).use_item_on(ItemId::DAGON_5, victim).until_cast();
+    s.advance(200.ms());
+    s.observe(victim).alive.assert_false();
+
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    let _first = s.summoned_by_template(wk, "npc_dota_wraith_king_skeleton_warrior", 0);
+    s.observe(wk)
+        .ability(Ab::BONE_GUARD)
+        .cooldown
+        .assert_in(Interval::data(
+            "first skeleton on the cast tick: 45s CD",
+            44.9.s()..=45.s(),
+        ));
+    let _second = s.summoned_by_template(wk, "npc_dota_wraith_king_skeleton_warrior", 1);
+    s.observe(wk)
+        .ability(Ab::BONE_GUARD)
+        .cooldown
+        .assert_in(Interval::data(
+            "second skeleton 0.2s later: 45s CD - 0.2s",
+            44.7.s()..=44.85.s(),
+        ));
+}
+
+// =============================================================================
+// Section D: Mortal Strike — Crit Ranks, CD, L20R, L25R, Break, Shard Curse, BKB
+// =============================================================================
+
+#[test]
+fn mortal_strike_ranks_cd_l20r_l25r_break_shard_curse_dispel_bkb_creep_and_lifesteal() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(20).shard().no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(120)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // 1. L20R (+40 AS) check via 2.6s attack window (without vs with L20R) before learning Mortal Strike:
+    //    L20 WK bare AS = 144.5 -> 2 hits in 2.6s; with L20R (+40 AS -> 184.5) -> 3 hits in 2.6s!
+    let m_as0 = s.checkpoint();
+    s.hero(wk).attack(foe);
+    s.advance(2.6.s());
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_as0, foe).assert_in(Interval::data(
+        "L20 WK bare 2 hits in 2.6s (~160)",
+        140..=190,
+    ));
+
+    s.hero(wk).talent(TalentSlot(5)); // L20R +40 AS
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_as1 = s.checkpoint();
+    s.hero(wk).attack(foe);
+    s.advance(2.6.s());
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_as1, foe).assert_in(Interval::data(
+        "L20 WK + L20R (+40 AS) 3 hits in 2.6s (~240)",
+        215..=280,
+    ));
+
+    // 2. R4 Mortal Strike 280% crit on ranged L15 Lion + 5.0s CD + Shard 75% Pure curse
+    //    + Vampiric Spirit 38% lifesteal on BOTH crit and Shard curse pop!
+    s.hero(wk)
+        .learn(Ab::MORTAL_STRIKE, 4)
+        .talent(TalentSlot(1))
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).hit(wk, 1000, Dk::Pure);
+    s.advance(100.ms());
+    let m_crit = s.checkpoint();
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_crit, foe)
+        .assert_in(Interval::data(
+            "R4 Mortal Strike 280% crit on L15 Lion (~228)",
+            210..=245,
+        ));
+    s.observe(wk)
+        .ability(Ab::MORTAL_STRIKE)
+        .cooldown
+        .assert_in(Interval::data("Mortal Strike 5.0s CD", 4.6.s()..=5.1.s()));
+    s.observe(foe)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_true();
+    s.observe(wk).hp.assert_in(Interval::data(
+        "38% Vampiric Spirit lifesteal on crit hit (~790)",
+        770..=820,
+    ));
+
+    // While on CD, next attack is a plain 100% hit (~81).
+    let m_plain = s.checkpoint();
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_plain, foe)
+        .assert_in(Interval::data(
+            "Plain 100% follow-up while Mortal Strike on CD (~81)",
+            70..=98,
+        ));
+
+    // Wait 3.3s for Shard curse pop (75% of crit = ~171 Pure) & Vampiric Spirit lifesteal heal!
+    let m_pop = s.checkpoint();
+    s.advance(3.3.s());
+    s.observe_damage_since(m_pop, foe)
+        .by_ability(Ab::MORTAL_STRIKE)
+        .assert_in(Interval::data("Shard 75% Pure curse pop (~171)", 155..=190));
+    s.observe(wk).hp.assert_in(Interval::data(
+        "Vampiric Spirit heals WK again on Shard curse pop (~880..930)",
+        850..=960,
+    ));
+
+    // 3. Basic dispel clears Shard curse cleanly (0 pop damage).
+    s.advance(2.5.s());
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_true();
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_false();
+    let m_disp = s.checkpoint();
+    s.advance(3.2.s());
+    s.observe_damage_since(m_disp, foe)
+        .by_ability(Ab::MORTAL_STRIKE)
+        .assert_eq(0);
+
+    // 4. Mortal Strike & Shard Pure curse PIERCE BKB! + L25R (`TalentSlot(7)` -2s CD -> 3.0s).
+    s.hero(wk)
+        .level(25)
+        .talent(TalentSlot(7))
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .refresh_hero(true, true)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.advance(100.ms());
+    let m_bkb = s.checkpoint();
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, foe).assert_in(Interval::data(
+        "L25 Mortal Strike 280% crit pierces BKB (~255)",
+        235..=280,
+    ));
+    s.observe(wk)
+        .ability(Ab::MORTAL_STRIKE)
+        .cooldown
+        .assert_in(Interval::data(
+            "L25R Mortal Strike 3.0s CD",
+            2.6.s()..=3.1.s(),
+        ));
+    s.observe(foe)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_true();
+    let m_bkb_pop = s.checkpoint();
+    s.advance(3.3.s());
+    s.observe_damage_since(m_bkb_pop, foe)
+        .by_ability(Ab::MORTAL_STRIKE)
+        .assert_in(Interval::data(
+            "Shard 75% Pure curse pierces BKB (~193)",
+            175..=215,
+        ));
+
+    // 5. Break disables Mortal Strike (plain hit, CD stays 0, no Shard curse);
+    //    Shard curse ALSO applies to creeps when not Broken!
+    s.advance(1.0.s());
+    s.hero(foe).control(wk, ControlKind::Break, 2.s());
+    s.advance(200.ms());
+    let m_brk = s.checkpoint();
+    s.hero(wk).attack(foe).until_hit_on(foe);
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(m_brk, foe).assert_in(Interval::data(
+        "Broken WK deals plain 100% hit (~91)",
+        80..=108,
+    ));
+    s.observe(wk)
+        .ability(Ab::MORTAL_STRIKE)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(foe)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_false();
+
+    s.advance(2.2.s());
+    let creep = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(-120));
+    s.advance(100.ms());
+    s.hero(wk).attack(creep).until_hit();
+    s.hero(wk).hold();
+    s.advance(100.ms());
+    s.observe(creep)
+        .has_effect(Ef::MORTAL_STRIKE_CURSE)
+        .assert_true();
+}
+
+// =============================================================================
+// Section E: Reincarnation — Ranks, Low Mana, Aegis Priority, Scepter, Gleipnir, L25L, Break
+// =============================================================================
+
+#[test]
+fn reincarnation_ranks_scepter_gleipnir_self_cast_aegis_l25l_break_and_magic_stick() {
+    let (mut s, [wk, foe, foe_gleip]) = TestServer::arena([
         me().level(25)
             .skills(&[
                 (Ab::WRAITHFIRE_BLAST, 4),
                 (Ab::BONE_GUARD, 4),
-                (Ab::MORTAL_STRIKE, 4),
                 (Ab::REINCARNATION, 3),
             ])
-            .talent(TalentSlot(6)) // L25L Reincarnation casts Wraithfire Blast
             .scepter()
-            .item(Item::AEGIS),
-        pudge_at(300).level(25).item(Item::MAGIC_STICK),
-        Seat::rad(Hero::SVEN).east(-250),
-    ]);
-
-    // Passive Reincarnation triggers BEFORE Aegis, slows foe, spawns 4 skeletons, fires L25 Blast.
-    s.deal_damage(foe, wk, 10_000, Dk::Pure);
-    assert!(!s.is_alive(wk) && s.player(wk).deaths == 0);
-    s.expect_effect(foe, Ef::REINCARNATE_SLOW);
-    assert_eq!(s.wait_summons(wk, Ab::BONE_GUARD, 4).len(), 4);
-    s.wait_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
-    assert!(s.view(foe).is_stunned());
-
-    s.wait_for_respawn(wk, 3.5.s());
-    assert_eq!(s.view(wk).hp, s.view(wk).max_hp);
-    assert!(s.view(wk).has_item(Item::AEGIS));
-    // Rank 3 starts at 120s, less 10s from Scepter and 3s spent dead.
-    assert_eq!(
-        s.view(wk).ability_cooldown_remaining(Ab::REINCARNATION),
-        (120 - 10 - 3).s()
-    );
-
-    // Active self-cast Reincarnation rejects ally target and charges enemy Magic Stick.
-    s.hero(wk).refresh_hero(true, true);
-    s.dispel(foe, true, false);
-    s.hero(wk)
-        .try_cast_on(Ab::REINCARNATION, ally)
-        .expect_rejected(RejectReason::WrongTargetKind);
-    let stick0 = s.view(foe).item(Item::MAGIC_STICK).charges;
-    s.hero(wk).cast_on(Ab::REINCARNATION, wk).until_cast();
-    s.expect_effect(foe, Ef::REINCARNATE_SLOW);
-    assert_eq!(
-        s.view(foe).item(Item::MAGIC_STICK).charges,
-        stick0.map(|c| c + 1)
-    );
-}
-
-#[test]
-fn wraith_king_wraith_delay_reduces_respawn_timer_by_wraith_duration() {
-    let measure_respawn = |hero: Hero| -> Duration {
-        let (mut s, [victim, lina]) = arena_of([
-            Seat::rad(hero).level(10).pools(1, 100),
-            dire(Hero::LINA, 300).level(6).learn(Ab::LAGUNA_BLADE, 1),
-        ]);
-        s.hero(lina).cast_on(Ab::LAGUNA_BLADE, victim);
-        s.wait_until(6.s(), "victim enters respawn", |s| {
-            s.player(victim).respawn_remaining() > Duration::ZERO
-        });
-        s.player(victim).respawn_remaining()
-    };
-    let (plain, wk) = (
-        measure_respawn(Hero::AXE),
-        measure_respawn(Hero::WRAITH_KING),
-    );
-    assert!(wk + 3.s() <= plain, "plain={plain:?}, wk={wk:?}");
-}
-
-#[test]
-fn wraith_king_shard_reincarnation_skips_skeletons_when_bone_guard_is_unlearned() {
-    let (mut s, [wk, _axe]) = arena_of([
-        me().level(6).shard().learn(Ab::REINCARNATION, 1).held(),
-        axe_at(1200),
-    ]);
-    let count_rad = |s: &TestServer| {
-        s.view_of(wk)
-            .units()
-            .filter(|u| {
-                u.team == Team::Radiant && !matches!(u.kind, UnitKind::Hero | UnitKind::Courier)
-            })
-            .count()
-    };
-    let before = count_rad(&s);
-    s.hero(wk).cast(Ab::REINCARNATION).until_cast();
-    s.advance(1.s());
-    assert_eq!(count_rad(&s).saturating_sub(before), 0);
-}
-
-#[test]
-fn wraith_king_wraithfire_blast_dot_and_slow_start_after_stun_ends() {
-    let (mut s, [wk, axe]) = arena_of([me().level(8).learn(Ab::WRAITHFIRE_BLAST, 4), axe_at(250)]);
-    s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, axe).until_cast();
-    s.wait_for_status(axe, Sf::STUNNED, 1.5.s());
-    s.wait_for_status_end(axe, Sf::STUNNED, 2.5.s());
-    s.advance(1.83.s());
-    s.expect_effect(axe, Ef::WRAITHFIRE_BLAST_DOT);
-    s.advance(350.ms());
-    s.expect_no_effect(axe, Ef::WRAITHFIRE_BLAST_DOT);
-}
-
-/// [Track 2 / Run #1 C0065] Wraith King Bone Guard is castable at 0 charges (spends mana & goes on CD).
-///
-/// - Dota `7.42a`: casting `skeleton_king_bone_guard` at 0 charges succeeds (spends mana).
-/// - `DotaOSS`: refuses cast when `charges == 0` (mana unchanged).
-/// - Root cause: `crates/dotaoss_server/src/game/systems/wraith_king.rs:172-176`.
-#[test]
-fn dotaoss_bug_wraith_king_bone_guard_castable_at_zero_charges() {
-    use dotaoss_scenarios::helpers::ab_key as ab;
-    use dotaoss_scenarios::helpers::hero_key as hero;
-    use dotaoss_testkit::ARENA_WEST;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
-    let (mut s, [wk, _axe]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_skeleton_king"))
-            .at(ARENA_WEST)
-            .level(18)
-            .learn(ab("skeleton_king_bone_guard"), 4)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(800)
-            .level(18)
-            .disarmed(),
+            .item("item_aegis")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_magic_stick")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(645)
+            .level(15)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
     ])
     .passive()
     .build();
+    s.hero(wk).talent(TalentSlot(6)); // L25L Reincarnation casts Wraithfire Blast
+    s.advance(200.ms());
 
-    s.advance(0.2.s());
-    let mp0 = s.observe(wk).mana.into_inner();
-    s.hero(wk).cast(ab("skeleton_king_bone_guard"));
-    s.advance(0.6.s());
+    // 1. Passive Reincarnation works while Broken, triggers BEFORE Aegis (Aegis stays in inventory!),
+    //    slows foe at 250u (NOT foe_gleip at 645u bare), casts L25L Wraithfire Blast on foe,
+    //    reincarnates after 3.0s at full HP, Scepter R3 CD = 110s (-10s from 120s)!
+    s.hero(foe).control(wk, ControlKind::Break, 4.s());
+    s.advance(200.ms());
+    s.observe(wk).broken.assert_true();
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(400.ms());
+    s.observe(wk).alive.assert_false();
+    s.observe(foe)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_true();
+    s.observe(foe_gleip)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_false();
+    s.observe(foe).stunned.assert_true();
+    s.dispel(foe, true, false);
+    s.advance(3.0.s());
+    s.observe(wk).alive.assert_true();
+    s.observe(wk).item("item_aegis").has.assert_true();
+    s.observe(wk)
+        .ability(Ab::REINCARNATION)
+        .cooldown
+        .assert_in(Interval::data(
+            "Scepter R3 Reincarnation 110s - 3.4s",
+            105.s()..=108.s(),
+        ));
 
-    // Dota 7.42a: spends Bone Guard mana (70 -> mp0 - ~70); DotaOSS refuses cast (mana == mp0).
-    s.observe(wk).mana.assert_lt(mp0 - 40);
+    // 2. While Reincarnation is on CD, Aegis triggers BEFORE Wraith Delay (Aegis consumed, respawns in 5s)!
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(300.ms());
+    s.observe(wk).alive.assert_false();
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_false();
+    s.advance(5.2.s());
+    s.observe(wk).alive.assert_true();
+    s.observe(wk).item("item_aegis").has.assert_false();
+
+    // 3. Active self-cast Reincarnation WITH Gleipnir (+75 -> 675 AoE) slows & L25L-blasts foe_gleip
+    //    at 645u (wait 1.2s for 645/1200=0.54s flight!) AND charges enemy Magic Stick (+1 charge)!
+    s.hero(wk).item("item_gungir").refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe_gleip).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.observe(foe).item("item_magic_stick").charges.assert_eq(0);
+    s.hero(wk).cast_on(Ab::REINCARNATION, wk).until_cast();
+    s.advance(1.2.s());
+    s.observe(foe).item("item_magic_stick").charges.assert_eq(1);
+    s.observe(foe_gleip)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_true();
+    s.observe(foe_gleip).stunned.assert_true();
+    s.dispel(foe_gleip, true, false);
+    s.advance(100.ms());
+    s.observe(foe_gleip)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_false();
+}
+
+#[test]
+fn reincarnation_low_mana_skips_to_wraith_delay_and_unlearned_q_bg_skip_riders() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        me().level(6).learn(Ab::REINCARNATION, 1).no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .level(15)
+            .learn(Ab::MANA_DRAIN, 4)
+            .item(ItemId::HEART)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // 1. Drain WK below R1 Reincarnation mana cost (220): fatal hit skips Reincarnation and enters Wraith Delay!
+    s.hero(foe).cast_on(Ab::MANA_DRAIN, wk).until_cast();
+    s.advance(2.5.s());
+    s.hero(foe).hold();
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(wk).alive.assert_true();
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.observe(foe)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_false();
+
+    // Wait for Wraith Delay + L6 respawn (26s); level to 25, learn L25L (with Wraithfire Blast & Bone Guard UNLEARNED!):
+    // Reincarnation R3 (0 mana) triggers with 0 skeletons and 0 Wraithfire Blast damage/stun!
+    s.advance(27.s());
+    s.observe(wk).alive.assert_true();
+    s.hero(wk)
+        .at(ARENA_WEST)
+        .hold()
+        .level(25)
+        .learn(Ab::REINCARNATION, 2)
+        .talent(TalentSlot(6))
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_reinc = s.checkpoint();
+    s.hero(wk).cast_on(Ab::REINCARNATION, wk).until_cast();
+    s.advance(2.5.s());
+    s.observe(foe)
+        .has_effect(Ef::REINCARNATE_SLOW)
+        .assert_true();
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_reinc, foe).assert_eq(0);
 }

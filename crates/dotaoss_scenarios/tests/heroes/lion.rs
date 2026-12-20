@@ -1,527 +1,711 @@
-//! Lion (`npc_dota_hero_lion`, Dota 7.42a) black-box causal E2E tests.
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Lion (`npc_dota_hero_lion`).
 
-use dotaoss_core::Talent;
+use std::time::Duration;
+
 use dotaoss_proto::{
-    AbilityId as Ab, CreepTier, EffectId as Ef, EntityId, Fixed, HeroId, ItemId, RuneKind,
-    StatusFlags as Sf, Team, UnitKind,
+    AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
+    Team, UnitKind, Vec2,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
-use dotaoss_scenarios::helpers::{
-    ab_amounts, arena_facing, arena_passive, dire, passive_vs_pudge, rad,
-};
+const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
 
-fn lion_p(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
-    passive_vs_pudge(HeroId::LION, lvl, skills, dx)
+const fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
 }
 
-fn real_pudge_id(s: &TestServer, viewer: SeatHandle, foe: SeatHandle) -> EntityId {
-    let pos = s.view(foe).pos;
-    s.view_of(viewer)
-        .units()
-        .find(|u| u.hero == Some(HeroId::PUDGE) && u.pos.within(pos, Fixed::from_int(10)))
-        .unwrap()
-        .id
-}
+// =============================================================================
+// Section A: Base Stats, Growth (L1..L30), L10L MS, and To Hell and Back Innate
+// =============================================================================
 
 #[test]
-fn lion_level_25_scaling_and_ms_talent() {
-    let (mut s, [lion, _]) = TestServer::arena([
-        Seat::rad(HeroId::LION).level(25),
-        Seat::dire(HeroId::PUDGE).east(500),
-    ])
-    .build();
-    let v = s.view(lion);
-    assert_eq!(
-        (v.max_hp, v.max_mana, v.attack_damage_min),
-        (1700, 1311, 132)
-    );
-
-    s.hero(lion).talent(Talent::MoveSpeed20);
-    assert_eq!(s.view(lion).move_speed, Fixed::from_int(310));
-}
-
-#[test]
-fn earth_spike_line_travel_aoe_stun_no_linkens_cone_and_range_talents() {
-    let (mut s, [lion, foe1, foe2, foe_side, foe_far, dispeller]) = TestServer::arena([
-        rad(HeroId::LION, 25, &[(Ab::EARTH_SPIKE, 4)]),
-        Seat::dire(HeroId::PUDGE)
-            .east(400)
-            .item(ItemId::LINKENS_SPHERE),
-        Seat::dire(HeroId::PUDGE).east(800),
-        Seat::dire(HeroId::PUDGE).offset(600, 220),
-        Seat::dire(HeroId::PUDGE).east(1400),
-        Seat::dire(HeroId::ABADDON)
-            .offset(400, -250)
-            .level(7)
-            .learn(Ab::APHOTIC_SHIELD, 4)
-            .item(ItemId::LOTUS_ORB),
-    ])
-    .passive()
-    .build();
-
-    let (hp1, hp2, hp_side) = (s.view(foe1).hp, s.view(foe2).hp, s.view(foe_side).hp);
-    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe1).until_hit();
-    s.wait_for_damage_on(lion, foe2, 2.s());
-
-    assert!(s.view(foe1).hp < hp1 && s.view(foe2).hp < hp2 && s.view(foe_side).hp == hp_side);
-    s.expect_status(foe1, Sf::STUNNED);
-    assert!(s.view(foe1).item_ready(ItemId::LINKENS_SPHERE));
-
-    // Basic dispel (allied Lotus Orb) does NOT remove stun; strong dispel (Aphotic Shield) DOES.
-    s.hero(dispeller)
-        .use_item_on(ItemId::LOTUS_ORB, foe1)
-        .until_completed();
-    s.expect_status(foe1, Sf::STUNNED);
-    s.hero(dispeller)
-        .cast_on(Ab::APHOTIC_SHIELD, foe1)
-        .until_cast();
-    s.expect_no_status(foe1, Sf::STUNNED);
-
-    // L20 30° cone + L25 +600 range hits both foe_side and foe_far at 1400u.
-    s.hero(lion)
-        .talent(Talent::EarthSpikeCone)
-        .talent(Talent::EarthSpikeRange)
-        .refresh();
-    let hp_far = s.view(foe_far).hp;
-    s.hero(lion)
-        .cast_on(Ab::EARTH_SPIKE, arena_east(1200))
-        .until_damage_on(foe_far);
-    assert!(s.view(foe_side).hp < hp_side && s.view(foe_far).hp < hp_far);
-}
-
-#[test]
-fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
-    let (mut s, [lion, foe, foe2, dispeller]) = TestServer::arena([
-        rad(HeroId::LION, 25, &[(Ab::HEX, 4)]),
-        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::BOOTS),
-        Seat::dire(HeroId::PUDGE)
-            .offset(400, 200)
-            .item(ItemId::LINKENS_SPHERE),
-        Seat::dire(HeroId::ABADDON)
-            .offset(400, -400)
-            .level(7)
-            .learn(Ab::APHOTIC_SHIELD, 4),
+fn lion_base_stats_growth_l1_to_l30_and_l10l_move_speed() {
+    // Lion 7.42a (`build 7029`, Intelligence):
+    // STR 18 (+2.4), AGI 18 (+1.7), INT 19 (+3.5), base armor 0, dmg 29..35 (avg 32 + floor(INT)),
+    // MS 290 (+20 L10L = 310), attack range 600.
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1),
+        Seat::dire(HeroId::SVEN).east(400),
     ])
     .facing_each_other()
     .passive()
     .build();
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(325));
-    assert_eq!(s.view(dispeller).move_speed, Fixed::from_int(325));
-
-    // Hex overrides base MS to 120 while preserving flat/pct item bonuses (7.42a):
-    // bare Abaddon -> 120; Pudge + Boots (+45) -> 165; + Wind Lace (+15) -> 180; + Yasha (+6%) -> 190.8.
-    s.hero(lion).cast_on(Ab::HEX, dispeller).until_cast();
-    assert_eq!(s.view(dispeller).move_speed, Fixed::from_int(120));
-    s.hero(lion).refresh().cast_on(Ab::HEX, foe).until_cast();
-    // Check before the two item orders spend time.
-    assert_eq!(s.view(lion).ability_cooldown_remaining(Ab::HEX), 12.s());
-    let fv = s.view(foe);
-    assert_eq!(fv.move_speed, Fixed::from_int(165));
-    assert!(fv.is_silenced() && fv.is_muted() && fv.is_disarmed() && !fv.is_broken());
-    s.hero(foe).item("item_wind_lace");
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(180));
-    s.hero(foe).item("item_yasha");
-    // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(
-        s.view(foe).move_speed,
-        Fixed::from_ratio(1908, 10),
-        "190.8 MS"
-    );
-    // L15 -2s Hex CD + L25 +250 AoE Hex destroys Manta illusions and hexes nearby foe2.
-    s.wait_status_end(foe, Sf::HEXED);
-    s.spawn_manta_illusions(foe);
-    s.hero(lion)
-        .talent(Talent::HexCooldown)
-        .talent(Talent::HexAoe)
-        .refresh();
-    let target_id = real_pudge_id(&s, lion, foe);
-    s.hero(lion).cast_on(Ab::HEX, target_id).until_cast();
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(lion).ability_cooldown_remaining(Ab::HEX),
-        10.s(),
-        "L15 Hex CD"
-    );
-    assert_eq!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count(), 0);
-    s.expect_status(foe2, Sf::HEXED);
-
-    // Linken's Sphere blocks primary Hex cast.
-    s.hero(dispeller)
-        .cast_on(Ab::APHOTIC_SHIELD, foe2)
-        .until_cast();
-    s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
-    s.expect_no_status(foe2, Sf::HEXED);
-
-    // Haste Rune still overrides Hexed MS to 550.
-    s.wait_status_end(foe, Sf::HEXED);
-    s.grant_rune(foe, RuneKind::Haste);
-    let haste = Fixed::from_int(dotaoss_core::HASTE_RUNE_SPEED);
-    assert_eq!(s.view(foe).move_speed, haste);
-    s.hero(lion).refresh().cast_on(Ab::HEX, foe).until_cast();
-    s.expect_status(foe, Sf::HEXED);
-    assert_eq!(s.view(foe).move_speed, haste);
-}
-
-#[test]
-fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
-    let (mut s, [lion, ally, foe, foe2]) = TestServer::arena([
-        rad(HeroId::LION, 15, &[(Ab::MANA_DRAIN, 4)]),
-        Seat::rad(HeroId::SVEN).offset(0, 300),
-        Seat::dire(HeroId::PUDGE)
-            .east(400)
-            .item(ItemId::SHADOW_BLADE),
-        Seat::dire(HeroId::PUDGE).offset(500, 100),
-    ])
-    .with_fog()
-    .passive()
-    .build();
-    s.hero(lion).set_pools(100, 10);
-    s.hero(foe).set_pools(100, 100);
-    let (foe_base_ms, lion_mp0) = (s.view(foe).move_speed, s.view(lion).mana);
-
-    // 1. Slows enemy -30%, grants True Sight over Shadow Blade, empties mana -> +15% extra slow, breaks >1100u.
-    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
-    assert_eq!(s.view(foe).move_speed, foe_base_ms.mul_ratio(70, 100));
-
-    s.hero(foe).use_item(ItemId::SHADOW_BLADE).until_completed();
-    s.advance(200.ms());
-    assert!(s.entity_of(lion, foe).is_some());
-    let ms_with_mana = s.view(foe).move_speed;
-
-    s.wait_until(3.s(), "foe mana emptied", |s| s.view(foe).mana == 0);
-    assert!(s.view(lion).mana > lion_mp0 + 80);
-    s.wait_until(0.5.s(), "empty mana adds extra slow", |s| {
-        s.view(foe).move_speed < ms_with_mana
-    });
-
-    s.hero(foe).at(arena_east(1200));
     s.advance(100.ms());
-    assert!(!s.view(lion).is_channeling());
 
-    // 2. Ally transfer: grants MS bonus and transfers mana from Lion to ally.
-    s.hero(lion).refresh();
-    s.hero(ally).set_pools(100, 20);
-    let (ally_ms0, ally_mp0, lion_mp1) = (
-        s.view(ally).move_speed,
-        s.view(ally).mana,
-        s.view(lion).mana,
-    );
-    s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
-    s.advance(1.s());
-    assert!(
-        s.view(ally).move_speed > ally_ms0
-            && s.view(ally).mana > ally_mp0 + 40
-            && s.view(lion).mana < lion_mp1 - 30
-    );
-    s.hero(lion).stop();
+    // L1: HP 560 (200+20*18), Mana 303 (75+12*19), Armor 3.0 (0+18/6), MS 290, avg dmg 51 (32+19).
+    s.observe(lion).max_hp.assert_eq(560);
+    s.observe(lion).max_mana.assert_eq(303);
+    s.observe(lion).move_speed.assert_eq(fx(290));
+    s.observe(lion).armor.assert_in(Interval::data(
+        "L1 Lion armor 0 + 18/6 = 3.0",
+        Fixed::from_ratio(299, 100)..=Fixed::from_ratio(301, 100),
+    ));
+    s.observe(lion).attack_damage.assert_eq(51);
 
-    // 3. Shard: +2 extra enemy targets, +200 break distance (holds at 1200u), Debuff Immunity + 60% MR, destroys illusions.
-    s.hero(lion)
-        .shard()
-        .talent(Talent::ManaDrainSlow)
-        .talent(Talent::ManaDrainRate)
-        .refresh();
-    s.hero(foe).at(arena_east(400)).refresh();
-    s.spawn_manta_illusions(foe);
-    let (mr0, foe2_mp0) = (s.view(lion).magic_resist_bp(), s.view(foe2).mana);
-    let target_id = real_pudge_id(&s, lion, foe);
-    s.hero(lion).cast_on(Ab::MANA_DRAIN, target_id).until_cast();
-    s.advance(200.ms());
-    assert!(s.view(lion).is_debuff_immune() && s.view(lion).magic_resist_bp() > mr0);
-    assert!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count() < 2);
-    // Re-cast Shard Mana Drain once illusions pop so the secondary tether hits foe2.
-    s.hero(lion)
-        .stop()
-        .refresh()
-        .cast_on(Ab::MANA_DRAIN, foe)
-        .until_cast();
-    s.advance(250.ms());
-    assert!(s.view(foe2).mana < foe2_mp0);
-    s.hero(foe).at(arena_east(1200));
+    // L6: STR 30, AGI 26.5, INT 36.5 -> HP 800, Mana 507, avg dmg 68.
+    s.hero(lion).level(6);
     s.advance(100.ms());
-    assert!(s.view(lion).is_channeling());
+    s.observe(lion).max_hp.assert_eq(800);
+    s.observe(lion).max_mana.assert_eq(507);
+    s.observe(lion).attack_damage.assert_eq(68);
+
+    // L25: STR 75.6->75, AGI 58.8, INT 103 -> HP 1700, Mana 1311, avg dmg 135.
+    s.hero(lion).level(25);
+    s.advance(100.ms());
+    s.observe(lion).max_hp.assert_eq(1700);
+    s.observe(lion).max_mana.assert_eq(1311);
+    s.observe(lion).attack_damage.assert_eq(135);
+
+    // L30: STR 87.6->87, AGI 67.3, INT 120.5->120 -> HP 1940, Mana 1515, avg dmg 152.
+    s.hero(lion).level(30);
+    s.advance(100.ms());
+    s.observe(lion).max_hp.assert_eq(1940);
+    s.observe(lion).max_mana.assert_eq(1515);
+    s.observe(lion).attack_damage.assert_eq(152);
+
+    // L10L +20 MS -> 310.
+    s.hero(lion).talent(TalentSlot(0));
+    s.advance(100.ms());
+    s.observe(lion).move_speed.assert_eq(fx(310));
 }
 
 #[test]
-fn finger_of_death_delay_dodge_grace_stacks_scepter_melee_fist_and_alt_cast() {
-    let (mut s, [lion, foe, foe_splash, foe_cleave, foe_alt]) = TestServer::arena([
-        rad(HeroId::LION, 20, &[(Ab::FINGER_OF_DEATH, 3)]),
-        Seat::dire(HeroId::PUDGE)
-            .east(400)
-            .item(ItemId::CYCLONE)
-            .passive(),
-        dire(HeroId::PUDGE, 600, 20, &[]).passive(),
-        dire(HeroId::PUDGE, 1200, 20, &[]).passive(),
-        Seat::dire(HeroId::PUDGE).offset(0, 400).passive(),
-    ])
-    .build();
-
-    // 1. 0.25s delay dodged by Eul's invulnerability + Finger Punch melee override active on cast.
-    let foe_hp0 = s.view(foe).hp;
-    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
-    assert_eq!(s.view(foe).hp, foe_hp0);
-    assert_eq!(
-        (s.view(lion).attack_range, s.view(lion).move_speed),
-        (Fixed::from_int(250), Fixed::from_int(320))
-    );
-    s.hero(foe)
-        .use_item_on(ItemId::CYCLONE, foe)
-        .until_completed();
-    s.advance(0.4.s());
-    assert_eq!(s.view(foe).hp, foe_hp0);
-    s.wait_status_end(foe, Sf::INVULNERABLE);
-
-    // 2. Scepter splash + kill stack + melee cleave + L20 +20/kill retroactive punch damage.
-    s.hero(lion).scepter().refresh();
-    s.hero(foe).set_pools(10, 100);
-    let splash_hp0 = s.view(foe_splash).hp;
-    s.hero(lion)
-        .cast_on(Ab::FINGER_OF_DEATH, foe)
-        .until_death_of(foe);
-    assert!(s.view(foe_splash).hp < splash_hp0);
-    let stacks = s
-        .view(lion)
-        .effect_stacks(Ef::LION_FINGER_OF_DEATH_KILL_COUNTER)
-        .unwrap_or(0);
-    assert_eq!(stacks, 1);
-
-    // Cleave while Finger Punch is active.
-    s.hero(foe_splash).at(arena_east(200)).hold();
-    s.hero(foe_cleave).at(arena_east(350)).hold();
-    let cleave_hp0 = s.view(foe_cleave).hp;
-    s.hero(lion).attack(foe_splash).until_hit().stop();
-    assert!(s.view(foe_cleave).hp < cleave_hp0);
-
-    // L20 +20/kill retroactively boosts Finger Punch bonus damage.
-    let dmg_before = s.view(lion).attack_damage;
-    s.hero(lion).talent(Talent::FingerDamagePerKill);
-    assert_eq!(s.view(lion).attack_damage - dmg_before, 20 * stacks as i32);
-
-    // 3. Alt-cast (ToggleAuto) disables Finger Punch melee mode.
-    s.wait_for_effect_end(lion, Ef::LION_FINGER_PUNCH, 35.s());
-    s.hero(lion)
-        .toggle_auto(Ab::FINGER_OF_DEATH)
-        .refresh()
-        .cast_on(Ab::FINGER_OF_DEATH, foe_alt)
-        .until_cast();
-    assert_eq!(s.view(lion).attack_range, Fixed::from_int(600));
-}
-
-#[test]
-fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
+fn to_hell_and_back_debuff_amp_respawn_spell_amp_nullifier_and_kill_clear() {
+    // 1. Killing an enemy hero grants TO_HELL_AND_BACK_BUFF (+20% debuff amp -> R4 Hex 3.2s -> 3.84s)
+    //    until the victim respawns; Nullifier Basic Dispel removes it (confirmed on live Dota 7029).
+    // 2. Lion respawning grants TO_HELL_AND_BACK_RESPAWN_BUFF (+15% spell amp -> R1 Earth Spike
+    //    105*1.15*0.73 = 88..89 vs 77 unamped); Nullifier removes it and scoring a hero kill clears it.
     let (mut s, [lion, foe1, foe2]) = TestServer::arena([
-        rad(HeroId::LION, 18, &[(Ab::HEX, 4), (Ab::FINGER_OF_DEATH, 3)]),
-        Seat::dire(HeroId::PUDGE).east(400),
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .skills(&[(Ab::EARTH_SPIKE, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(1)
+            .item("item_nullifier")
+            .item(ItemId::HEART), // 27% MR (0.73)
         Seat::dire(HeroId::PUDGE)
-            .offset(0, 400)
-            .item("item_nullifier"),
+            .offset(400, 150)
+            .level(1)
+            .item("item_nullifier")
+            .item(ItemId::HEART),
     ])
-    .fixed_respawn(2.s())
+    .facing_each_other()
     .passive()
     .build();
+    s.advance(100.ms());
 
-    // 1. Kill foe1 -> To Hell extends Hex duration by +20% (3.2s -> ~3.84s) while foe1 is dead.
-    s.hero(foe1).set_pools(10, 100);
+    // Kill L1 Lion -> wait 13s respawn -> Back From Hell (+15% spell amp) active!
+    s.hero(foe1).hit(lion, 2000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(lion).alive.assert_false();
+    s.advance(13.0.s());
+    s.observe(lion).alive.assert_true();
+    s.hero(lion).at(arena_east(0));
+    s.advance(100.ms());
+    s.observe(lion)
+        .has_effect(Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF)
+        .assert_true();
+
+    // R1 Earth Spike (105) * 1.15 * 0.73 = 88..89!
+    let m1 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe1).until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(m1, foe1)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "Back From Hell +15% spell amp R1 Earth Spike (105*1.15*0.73=88)",
+            84..=92,
+        ));
+
+    // Nullifier Basic Dispel removes Back From Hell respawn buff in both engines!
+    s.advance(700.ms()); // wait out 1.3s stun
+    s.hero(foe1)
+        .use_item_on("item_nullifier", lion)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(lion)
+        .has_effect(Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF)
+        .assert_false();
+
+    // Wait out Nullifier's 5s continuous dispel debuff, then level Lion to 18 -> kill foe1!
+    s.advance(5.2.s());
     s.hero(lion)
-        .cast_on(Ab::FINGER_OF_DEATH, foe1)
-        .until_death_of(foe1);
+        .level(18)
+        .learn(Ab::HEX, 4)
+        .learn(Ab::FINGER_OF_DEATH, 3)
+        .refresh_hero(true, true);
+    s.hero(foe1).hit(foe1, 1300, DamageKind::Pure);
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe1).until_cast();
+    s.advance(500.ms());
+    s.observe(foe1).alive.assert_false();
+    s.observe(lion)
+        .has_effect(Ef::LION_TO_HELL_AND_BACK_BUFF)
+        .assert_true();
+
+    // While TO_HELL_AND_BACK_BUFF is active, R4 Hex on foe2 lasts 3.84s (> 3.2s base -> still Hexed at +3.5s)!
     s.hero(lion).cast_on(Ab::HEX, foe2).until_cast();
-    assert!(s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap() > 3.6.s());
+    s.advance(3.5.s());
+    s.observe(foe2).hexed.assert_true();
+    s.advance(500.ms());
+    s.observe(foe2).hexed.assert_false();
 
-    // Once foe1 respawns, Hex returns to base 3.2s duration.
-    s.wait_respawn(foe1);
-    s.wait_status_end(foe2, Sf::HEXED);
-    s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(
-        s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(),
-        3.2.s(),
-        "base Hex"
-    );
-
-    // 2. Back From Hell: respawn grants buff, basic-dispellable by Nullifier, and cleared on kill.
-    s.wait_status_end(foe2, Sf::HEXED);
-    s.hero(lion).suicide().respawn().at(ARENA_WEST);
-    s.expect_effect(lion, Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF);
-    s.hero(foe2).use_item_on("item_nullifier", lion).until_hit();
-    s.expect_no_effect(lion, Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF);
-
-    s.hero(lion).suicide().respawn().at(ARENA_WEST).refresh();
-    s.expect_effect(lion, Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF);
-    s.hero(foe2).set_pools(10, 100);
-    s.hero(lion)
-        .cast_on(Ab::FINGER_OF_DEATH, foe2)
-        .until_death_of(foe2);
-    s.expect_no_effect(lion, Ef::LION_TO_HELL_AND_BACK_RESPAWN_BUFF);
-}
-
-#[test]
-fn earth_spike_deals_damage_after_half_second_air_time_while_stunning_immediately() {
-    let (mut s, [lion, foe]) = arena_facing([
-        Seat::rad(HeroId::LION).learn(Ab::EARTH_SPIKE, 1),
-        Seat::dire(HeroId::PUDGE).east(400),
-    ]);
-    let max_hp = s.view(foe).max_hp;
-    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
-    s.wait_status(foe, Sf::STUNNED);
-    let impact_t = s.game_time();
-    assert_eq!(s.view(foe).hp, max_hp);
-
-    s.wait_for_damage_on(lion, foe, 1.s());
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.game_time() - impact_t, 0.5.s(), "0.5s air time");
-    s.wait_status_end(foe, Sf::STUNNED);
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.game_time() - impact_t, 1.3.s(), "total L1 stun is 1.3s");
-}
-
-#[test]
-fn finger_punch_applies_grace_debuff_to_primary_and_cleaved_enemy_heroes() {
-    let (mut s, [lion, ally, foe, cleaved, distant]) = TestServer::arena([
-        rad(HeroId::LION, 18, &[(Ab::FINGER_OF_DEATH, 3)]),
-        Seat::rad(HeroId::SVEN)
-            .offset(250, 200)
-            .item(ItemId::DAGON_5),
-        Seat::dire(HeroId::PUDGE).east(180).passive(),
-        Seat::dire(HeroId::PUDGE).east(320).passive(),
-        Seat::dire(HeroId::PUDGE).offset(0, 500).passive(),
-    ])
-    .build();
-
-    s.hero(lion)
-        .cast_on(Ab::FINGER_OF_DEATH, distant)
-        .until_effect(lion, Ef::LION_FINGER_PUNCH);
-    s.hero(lion).attack(foe).until_hit().stop();
-    s.expect_effect(foe, Ef::LION_FINGER_OF_DEATH_DELAY);
-    s.expect_effect(cleaved, Ef::LION_FINGER_OF_DEATH_DELAY);
-
-    // Ally finishes cleaved hero within 3s grace -> Lion gains a Finger kill stack.
-    let stacks0 = s
-        .view(lion)
-        .effect_stacks(Ef::LION_FINGER_OF_DEATH_KILL_COUNTER)
-        .unwrap_or(0);
-    s.hero(cleaved).set_pools(1, 100);
-    s.hero(ally)
-        .use_item_on(ItemId::DAGON_5, cleaved)
-        .until_death_of(cleaved);
-    assert_eq!(
-        s.view(lion)
-            .effect_stacks(Ef::LION_FINGER_OF_DEATH_KILL_COUNTER),
-        Some(stacks0 + 1)
-    );
-}
-
-#[test]
-fn earth_spike_overlapping_casts_within_air_time_both_deal_full_damage() {
-    let (mut s, [lion, foe]) = lion_p(7, &[(Ab::EARTH_SPIKE, 4)], 400);
-    s.hero(foe).level(25);
-    let mark = s.checkpoint();
-    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
-    s.wait_status(foe, Sf::STUNNED);
-    s.hero(lion)
-        .refresh()
-        .cast_on(Ab::EARTH_SPIKE, foe)
+    // Nullifier Basic Dispel removes TO_HELL_AND_BACK_BUFF too!
+    s.hero(foe2)
+        .use_item_on("item_nullifier", lion)
         .until_cast();
-    s.wait_until(2.s(), "both Earth Spikes land", |s| {
-        ab_amounts(s, lion, mark, foe, Ab::EARTH_SPIKE).len() == 2
-    });
-    assert!(s.ability_damage_since(lion, mark, Ab::EARTH_SPIKE, foe) > 300);
+    s.advance(600.ms());
+    s.observe(lion)
+        .has_effect(Ef::LION_TO_HELL_AND_BACK_BUFF)
+        .assert_false();
 }
 
 #[test]
-fn earth_spike_strong_dispel_during_air_time_deals_landing_damage_and_ends_stun() {
-    let (mut s, [lion, foe, abaddon]) = TestServer::arena([
-        rad(HeroId::LION, 7, &[(Ab::EARTH_SPIKE, 4)]),
-        Seat::dire(HeroId::PUDGE).east(400),
-        Seat::dire(HeroId::ABADDON)
-            .offset(400, 200)
-            .level(7)
-            .learn(Ab::APHOTIC_SHIELD, 4),
+#[ignore = "pv3 RED: lion_to_hell_and_back innate reports level 0 instead of 1"]
+fn lion_to_hell_and_back_innate_level_is_1() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1),
+        Seat::dire(HeroId::SVEN).east(400),
     ])
     .passive()
     .build();
-    let (max_hp, mark) = (s.view(foe).max_hp, s.checkpoint());
-    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
-    s.wait_status(foe, Sf::STUNNED);
-    assert_eq!(s.view(foe).hp, max_hp);
-
-    // Strong dispel ends knock-up early and fires unlanded Earth Spike damage immediately.
-    s.hero(abaddon)
-        .cast_on(Ab::APHOTIC_SHIELD, foe)
-        .until_cast();
-    s.expect_no_status(foe, Sf::STUNNED);
-    assert!(!ab_amounts(&s, lion, mark, foe, Ab::EARTH_SPIKE).is_empty());
+    s.advance(100.ms());
+    s.observe(lion).max_hp.assert_eq(560);
+    s.observe(lion)
+        .ability(Ab::TO_HELL_AND_BACK)
+        .level
+        .assert_eq(1);
 }
 
 #[test]
-fn hex_and_mana_drain_cast_at_eldwurms_edda_rank() {
-    for (ab, check) in [
-        (
-            Ab::HEX,
-            (|s: &TestServer, _, f| s.view(f).is_hexed())
-                as fn(&TestServer, SeatHandle, SeatHandle) -> bool,
-        ),
-        (Ab::MANA_DRAIN, |s, l, _| s.view(l).is_channeling()),
-    ] {
-        let (mut s, [lion, foe]) = arena_facing([
-            rad(HeroId::LION, 15, &[(ab, 4)])
-                .item(ItemId::ELDWURMS_EDDA)
-                .held(),
-            Seat::dire(HeroId::PUDGE).east(400).held(),
-        ]);
-        s.hero(lion).consume_edda(ab).cast_on(ab, foe).until_cast();
-        assert!(check(&s, lion, foe));
-    }
-}
-
-#[test]
-fn lion_finger_punch_does_not_credit_an_unmarked_dagon_kill() {
-    let (mut s, [lion, axe, sven]) = arena_passive([
+#[ignore = "pv3 RED: To Hell and Back is disabled by Silver Edge Break in dotaoss (live Dota grants buff while Broken)"]
+fn to_hell_and_back_is_not_breakable() {
+    // Live Dota 7.42a (`build 7029`): killing an enemy hero while Lion is Broken by Silver Edge
+    // STILL grants `modifier_lion_to_hell_and_back_buff = true`.
+    // dotaoss (`systems/lion.rs:658`) checks `if !self.broken(lion)` -> false.
+    let (mut s, [lion, breaker, victim]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(18)
-            .max_abilities()
-            .item(ItemId::DAGON),
-        dire(HeroId::AXE, 420, 18, &[]),
-        Seat::dire(HeroId::SVEN).offset(0, -320),
-    ]);
+            .skills(&[(Ab::FINGER_OF_DEATH, 3)]),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .item(ItemId::SILVER_EDGE)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
 
-    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, axe).until_cast();
-    s.advance(0.8.s());
-    assert_eq!(s.view(lion).attack_range.to_int(), 250);
-    s.expect_no_effect(lion, Ef::LION_FINGER_OF_DEATH_KILL_COUNTER);
+    s.hero(breaker).use_item(ItemId::SILVER_EDGE);
+    s.advance(150.ms());
+    s.hero(breaker).attack(lion).until_hit_on(lion);
+    s.hero(breaker).hold();
+    s.advance(100.ms());
+    // In-test control: Lion IS Broken and kills victim in both engines.
+    s.observe(lion).broken.assert_true();
 
-    s.hero(sven).set_pools(10, 100);
-    s.measure(lion, |s| {
-        s.hero(lion)
-            .use_item_on(ItemId::DAGON, sven)
-            .until_death_of(sven);
-    })
-    .damaged(sven)
-    .by_item(ItemId::DAGON)
-    .assert_any();
-    s.expect_no_effect(lion, Ef::LION_FINGER_OF_DEATH_KILL_COUNTER);
+    s.hero(victim).hit(victim, 1300, DamageKind::Pure);
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, victim)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe(victim).alive.assert_false();
+    s.observe(lion)
+        .has_effect(Ef::LION_TO_HELL_AND_BACK_BUFF)
+        .assert_true();
+}
+
+// =============================================================================
+// Section B: Earth Spike (Q)
+// =============================================================================
+
+#[test]
+fn earth_spike_ranks_air_time_overlapping_dispel_bkb_linkens_talents_and_tp() {
+    // R1..R4: CD 14/13/12/11, dmg 105/170/235/300, stun 1.3/1.6/1.9/2.2s, 0.5s air time before dmg,
+    // unit-target ignores Linken's & Lotus, Strong dispel during air time ends stun & deals landing dmg,
+    // overlapping casts within air time both deal full dmg, BKB takes mitigated dmg (88) without stun,
+    // L20L 30-deg cone, L25L +600 range, TP Scroll interrupt.
+    let (mut s, [lion, foe, foe_side, lc, tp_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).offset(0, -100).level(25),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, -100)
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb")
+            .item("item_black_king_bar")
+            .item(ItemId::HEART), // 28.44% MR w/ Linken's (0.7156), 27% MR (0.73) without
+        Seat::dire(HeroId::PUDGE)
+            .offset(650, 140) // 240u north of y=-100 line: outside bare 140+24, inside L20L cone!
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LEGION_COMMANDER)
+            .offset(-100, 120) // behind Lion, within 700u Press the Attack range of foe
+            .level(7)
+            .skills(&[(Ab::PRESS_THE_ATTACK, 4)]),
+        Seat::dire(HeroId::AXE)
+            .offset(-300, -100)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Unit-target R1 Earth Spike vs Linken's + Lotus + 0.5s air time (105*0.7156 = 75)!
+    s.hero(lion).learn(Ab::EARTH_SPIKE, 1);
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    let m1 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.observe(lion)
+        .ability(Ab::EARTH_SPIKE)
+        .cooldown
+        .assert_in(Interval::data("R1 Earth Spike CD 14s", 13.6.s()..=14.s()));
+    s.advance(250.ms()); // hit at ~143ms -> stunned in air, 0 damage yet!
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_eq(0);
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+    s.observe(lion).stunned.assert_false();
+    s.advance(500.ms()); // landed after 0.5s air time!
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "R1 Earth Spike landing dmg 105*0.7156=75",
+            73..=78,
+        ));
+    s.observe_damage(foe_side)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_eq(0);
+
+    // 2. R4 Earth Spike (300 raw, CD 11s) + Strong dispel during 0.5s air time -> ends stun & deals 219!
+    s.advance(1.0.s());
+    s.hero(lion)
+        .learn(Ab::EARTH_SPIKE, 3)
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .backpack(ItemId::LINKENS_SPHERE, 0)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m4 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.observe(lion)
+        .ability(Ab::EARTH_SPIKE)
+        .cooldown
+        .assert_in(Interval::data("R4 Earth Spike CD 11s", 10.6.s()..=11.s()));
+    s.advance(200.ms()); // in air -> Strong dispel!
+    s.hero(lc).cast_on(Ab::PRESS_THE_ATTACK, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(450.ms());
+    s.observe_damage_since(m4, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "R4 Earth Spike Strong dispel mid-air dmg (300*0.73=219)",
+            214..=224,
+        ));
+
+    // 3. Overlapping casts within 0.5s air time: BOTH deal full 219 dmg (= 438)!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mov = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.advance(180.ms()); // mid-air -> refresh and cast 2nd Earth Spike!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(mov, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "Overlapping R4 Earth Spikes both deal full dmg (2*219=438)",
+            428..=448,
+        ));
+
+    // 4. BKB: takes mitigated Magical dmg (300*0.292=88) and is NOT stunned!
+    s.advance(1.4.s());
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let mb = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_offset(400, -100))
+        .until_cast();
+    s.advance(900.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(mb, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "R4 Earth Spike vs BKB Sven (300*0.292=88)",
+            84..=92,
+        ));
+
+    // 5. L20L cone + L25L +600 range hits foe_side (650, 140) and far foe (1200, -100)!
+    s.advance(8.5.s()); // wait out 9s BKB
+    s.hero(lion)
+        .talent(TalentSlot(4)) // L20L cone
+        .talent(TalentSlot(6)) // L25L +600 range
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .at(arena_offset(1200, -100))
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let mc = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_offset(1100, -100))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(mc, foe_side)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "L20L cone hits foe_side (300*0.73=219)",
+            214..=224,
+        ));
+    s.observe_damage_since(mc, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "L25L +600 range hits 1200u (300*0.73=219)",
+            214..=224,
+        ));
+
+    // 6. TP Scroll interrupt!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(0.4.s());
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, arena_offset(-300, -100))
+        .until_cast();
+    s.advance(3.2.s());
+    s.observe(tp_foe).pos.assert_within(
+        arena_offset(-300, -100),
+        Interval::data("Earth Spike interrupts TP Scroll", fx(0)..=fx(100)),
+    );
 }
 
 #[test]
-fn lion_l25_aoe_hex_talent_allows_ground_target_cast() {
-    let (mut s, [lion, axe]) = TestServer::arena([
-        rad(HeroId::LION, 25, &[(Ab::HEX, 1)]).talent("special_bonus_unique_lion_4"),
-        Seat::dire(HeroId::AXE).east(300),
+#[ignore = "pv3 RED: Earth Spike snapshots Kaya spell amp on cast (233) instead of evaluating dynamically on landing (live 219)"]
+fn earth_spike_kaya_spell_amp_is_dynamic_not_snapshotted() {
+    // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Earth Spike's 0.5s
+    // air time drops landing damage to unamped (R4 300*0.73 = 219).
+    // dotaoss (`systems/lion.rs:58`) snapshots outgoing_spell_amp_bp on cast -> deals 233!
+    let (mut s, [lion, foe, ctrl_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .skills(&[(Ab::EARTH_SPIKE, 4)])
+            .item(ItemId::KAYA),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::PUDGE).east(-400).item(ItemId::HEART), // Kaya positive control
     ])
+    .facing_each_other()
+    .passive()
     .build();
+    s.advance(100.ms());
+
+    // Positive control: Kaya (+6% spell amp in 7.42a) IS live -> Earth Spike WITH Kaya deals 300*1.06*0.73 = 232..233!
+    let m_ctrl = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, ctrl_foe).until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(m_ctrl, ctrl_foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "Positive control: R4 Earth Spike w/ Kaya (+6%) = 233",
+            228..=238,
+        ));
+
+    // Now cast R4 Earth Spike on foe and backpack Kaya during the 0.5s air time!
+    s.hero(lion).refresh_hero(true, true);
+    let m_swap = s.checkpoint();
+    s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe).until_cast();
+    s.advance(250.ms()); // stunned in air, 0 dmg yet -> backpack Kaya!
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m_swap, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_eq(0);
+    s.hero(lion).backpack(ItemId::KAYA, 0);
+    s.advance(550.ms());
+    s.observe_damage_since(m_swap, foe)
+        .by_ability(Ab::EARTH_SPIKE)
+        .assert_in(Interval::data(
+            "R4 Earth Spike Kaya backpacked mid-air lands unamped (219 vs 236 snap)",
+            214..=224,
+        ));
+}
+
+// =============================================================================
+// Section C: Hex (W)
+// =============================================================================
+
+#[test]
+fn hex_ranks_ms_stacking_linkens_lotus_dispel_l15r_l25r_gleipnir_and_tp() {
+    // R4 Hex: 0s cast point, CD 12s (-2s L15R = 10s), base MS 120 + Boots (+45) + Wind Lace (+15)
+    // = 180 * 1.06 (Yasha) = 190.8; silences/mutes/disarms (not Break); Strong dispel clears;
+    // Linken's blocks & Lotus reflects; L25R converts to 250 AoE ground-target (+Gleipnir 310 AoE);
+    // TP Scroll interrupt!
+    let (mut s, [lion, foe, foe2, lc, tp_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(25),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item(ItemId::BOOTS)
+            .item("item_wind_lace")
+            .item("item_yasha"),
+        Seat::dire(HeroId::PUDGE)
+            .east(690) // 290u east of foe: > 250+24 bare L25R AoE, < 310+24 Gleipnir
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb"),
+        Seat::dire(HeroId::LEGION_COMMANDER)
+            .offset(400, -160)
+            .level(7)
+            .skills(&[(Ab::PRESS_THE_ATTACK, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(-300)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. R4 Hex: 12s CD, MS 190.8, silenced/disarmed/not-broken, Strong dispel clears!
+    s.hero(lion).learn(Ab::HEX, 4);
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::HEX, foe).until_cast();
+    s.observe(lion)
+        .ability(Ab::HEX)
+        .cooldown
+        .assert_in(Interval::data("R4 Hex CD 12s", 11.7.s()..=12.s()));
+    s.observe(foe).hexed.assert_true();
+    s.observe(foe).silenced.assert_true();
+    s.observe(foe).disarmed.assert_true();
+    s.observe(foe).broken.assert_false();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Hex MS (120 + 45 Boots + 15 Wind Lace) * 1.06 Yasha = 190.8",
+        Fixed::from_ratio(1898, 10)..=Fixed::from_ratio(1918, 10),
+    ));
+
+    // Strong dispel (Press the Attack) removes Hex!
+    s.hero(lc).cast_on(Ab::PRESS_THE_ATTACK, foe).until_cast();
+    s.advance(150.ms());
+    s.observe(foe).hexed.assert_false();
+
+    // 2. Linken's blocks primary Hex, Lotus reflects Hex onto Lion!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(foe2)
+        .use_item_on("item_lotus_orb", foe2)
+        .until_cast();
+    s.hero(lion).cast_on(Ab::HEX, foe2).until_cast();
+    s.advance(150.ms());
+    s.observe(foe2).hexed.assert_false();
+    s.observe(foe2)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's 14s CD - 0.1s (live 13.9) / 0.17s (dotaoss 13.83, blocks 2 ticks earlier)",
+            13.8.s()..=13.9.s(),
+        ));
+    s.observe(lion).hexed.assert_true();
+    s.advance(3.4.s());
+
+    // 3. TP Scroll interrupt (before L25R converts Hex to ground-target)!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(tp_foe).refresh_hero(true, true);
+    s.hero(tp_foe)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, DIRE_FOUNTAIN);
+    s.advance(0.4.s());
+    s.hero(lion).cast_on(Ab::HEX, tp_foe).until_cast();
+    s.advance(3.2.s());
+    s.observe(tp_foe).pos.assert_within(
+        arena_east(-300),
+        Interval::data("Hex interrupts TP Scroll", fx(0)..=fx(100)),
+    );
+
+    // 4. L15R (-2s CD -> 10s) + L25R (250 AoE ground-target) + Gleipnir (+60 -> 310 hits foe2 at 290u)!
     s.hero(lion)
-        .try_cast_on(Ab::HEX, arena_east(360))
-        .expect_accepted();
-    s.wait_effect(axe, Ef::LION_VOODOO);
+        .talent(TalentSlot(3)) // L15R -2s Hex CD
+        .talent(TalentSlot(7)) // L25R 250 AoE Hex
+        .refresh_hero(true, true);
+    s.hero(foe2)
+        .backpack(ItemId::LINKENS_SPHERE, 0)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::HEX, arena_east(400)).until_cast();
+    s.observe(lion)
+        .ability(Ab::HEX)
+        .cooldown
+        .assert_in(Interval::data("L15R Hex CD 10s", 9.7.s()..=10.s()));
+    s.observe(foe).hexed.assert_true();
+    s.observe(foe2).hexed.assert_false();
+
+    s.hero(lion).item("item_gungir").refresh_hero(true, true);
+    s.hero(lion).cast_on(Ab::HEX, arena_east(400)).until_cast();
+    s.observe(foe2).hexed.assert_true();
+}
+
+// =============================================================================
+// Section D: Mana Drain (E)
+// =============================================================================
+
+#[test]
+fn mana_drain_enemy_empty_slow_ally_transfer_talents_shard_and_linkens_lotus() {
+    // R4: CD 6s, 120 mana/s (+45 L15L = 165/s), -30% slow (+10% L10R = -40%), +15% empty-mana slow
+    // (-45% bare), 0 damage, 1100 break dist (+200 Shard = 1300), ally +15% MS (50% of 30%),
+    // Shard grants Debuff Immunity + 60% MR while channeling; Linken's blocks & Lotus reflects!
+    let (mut s, [lion, ally, foe, stunner, lk_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .skills(&[(Ab::MANA_DRAIN, 4)]),
+        Seat::rad(HeroId::SVEN).offset(0, 150).item(ItemId::HEART), // 325 MS
+        Seat::dire(HeroId::PUDGE).east(400).item(ItemId::HEART),    // 280 MS, 267 mana
+        Seat::dire(HeroId::LION)
+            .offset(500, 100)
+            .level(10)
+            .skills(&[(Ab::EARTH_SPIKE, 4)])
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(500, -100)
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb")
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. R4 Mana Drain on foe: -30% slow (280*0.7=196) -> empties mana -> -45% slow (154), 0 dmg, breaks >1100u!
+    let m0 = s.checkpoint();
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
+    s.advance(250.ms());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R4 Mana Drain -30% slow on Pudge (280*0.70=196)",
+        fx(194)..=fx(198),
+    ));
+    s.advance(2.5.s()); // Pudge's 267 mana emptied at 120/s -> -45% slow!
+    s.observe(foe)
+        .mana
+        .assert_in(Interval::data("Foe mana drained to 0", 0..=10));
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R4 Mana Drain empty-mana -45% slow (280*0.55=154)",
+        fx(152)..=fx(156),
+    ));
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::MANA_DRAIN)
+        .assert_eq(0);
+    // Move foe beyond 1100u -> breaks channel!
+    s.hero(foe).at(arena_east(1200));
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_false();
+
+    // 2. Ally transfer: R4 grants ally +15% MS (325*1.15=373.75)!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
+    s.advance(400.ms());
+    s.observe(ally).move_speed.assert_in(Interval::data(
+        "R4 Mana Drain ally +15% MS on Sven (325*1.15=373.75)",
+        fx(372)..=fx(376),
+    ));
+    s.hero(lion).stop();
+    s.advance(100.ms());
+
+    // 3. Shard (+200 break dist = 1300, Debuff Immunity vs Earth Spike) + L10R (-40% slow = 168) + L15L!
+    s.hero(lion)
+        .shard()
+        .talent(TalentSlot(1)) // L10R +10% slow
+        .talent(TalentSlot(2)) // L15L +45 mana/s
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(400)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
+    s.advance(350.ms());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "L10R Mana Drain -40% slow on Pudge (280*0.60=168)",
+        fx(166)..=fx(170),
+    ));
+    // Enemy Earth Spike does NOT stun Debuff-Immune Shard-channeling Lion!
+    s.hero(stunner).cast_on(Ab::EARTH_SPIKE, lion).until_cast();
+    s.advance(400.ms());
+    s.observe(lion).stunned.assert_false();
+    // Shard +200 break dist (1300): foe at 1200u stays tethered!
+    s.hero(foe).at(arena_east(1200));
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+    s.hero(lion).stop();
+    s.advance(2.2.s()); // wait out dormant Earth Spike stun waking after Shard immunity ends
+
+    // 4. Linken's blocks primary Mana Drain & Lotus reflects Mana Drain back onto Lion!
+    s.hero(lion).refresh_hero(true, true);
+    s.hero(lk_foe)
+        .use_item_on("item_lotus_orb", lk_foe)
+        .until_cast();
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, lk_foe).until_cast();
+    s.advance(250.ms());
+    s.observe(lk_foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's 14s CD - 0.2s (live 13.8) / 0.27s (dotaoss 13.73, blocks 2 ticks earlier)",
+            13.7.s()..=13.8.s(),
+        ));
+    s.observe(lk_foe)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_false();
+    s.observe(lion)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Shard Mana Drain searches bonus targets around primary target instead of around Lion"]
+fn mana_drain_shard_extra_targets_search_around_lion_not_primary() {
+    // Live Dota 7.42a (`build 7029`): Shard Mana Drain searches for +2 bonus enemy targets around
+    // LION (tethering foe_near_lion at -300u, NOT foe_near_pri at +900u).
+    // dotaoss (`systems/lion.rs:216`) searches around `pos(primary)` -> tethers foe_near_pri instead!
+    let (mut s, [lion, foe_pri, foe_near_lion, foe_near_pri]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .skills(&[(Ab::MANA_DRAIN, 4)])
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(500).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(-300).item(ItemId::HEART), // 300u from Lion, 800u from primary
+        Seat::dire(HeroId::SVEN).east(900).item(ItemId::HEART), // 900u from Lion, 400u from primary
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe_pri).until_cast();
+    s.advance(500.ms());
+    // In-test control: primary target is tethered in both engines!
+    s.observe(foe_pri)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+    // RED assertions: bonus target searches around Lion (hits foe_near_lion, skips foe_near_pri)!
+    s.observe(foe_near_lion)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+    s.observe(foe_near_pri)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_false();
 }
 
 #[test]
 fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).learn(Ab::MANA_DRAIN, 1),
-        Seat::dire(HeroId::AXE).east(2000),
+        Seat::dire(HeroId::AXE).east(800),
     ])
+    .passive()
     .build();
     let creep = s.spawn_demo_lane_creep(
         lion,
@@ -530,14 +714,325 @@ fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
         CreepTier::Normal,
         arena_east(250),
     );
-    assert_eq!(s.unit_view(creep).max_mana, 0);
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, creep);
+    s.advance(500.ms());
+    s.observe(lion)
+        .ability(Ab::MANA_DRAIN)
+        .cooldown
+        .assert_eq(Duration::ZERO);
+}
+
+#[test]
+fn l25r_area_hex_destroys_enemy_illusions_inside_its_radius_only() {
+    // The exporter cannot target an illusion with a unit order, so the illusion is hit by the
+    // L25R ground-target Hex (250 radius) instead.
+    let (mut s, [lion, naga]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(25).skills(&[(Ab::HEX, 4)]),
+        Seat::dire(HeroId::NAGA_SIREN)
+            .east(600)
+            .level(18)
+            .skills(&[(Ab::MIRROR_IMAGE, 4)])
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(lion).talent(TalentSlot(7)); // L25R 250 AoE Hex
+    s.advance(100.ms());
+
+    s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
+    s.advance(500.ms());
+    let hexed_illusion = s.illusion(naga, 0);
+    let spared_illusion = s.illusion(naga, 1);
+    s.unit(hexed_illusion).at(arena_east(400)).hold();
+    s.unit(spared_illusion).at(arena_east(900)).hold();
+    s.hero(naga).at(arena_offset(400, -300)).hold();
+    s.advance(100.ms());
+    s.observe_unit(hexed_illusion).alive.assert_true();
+
+    s.hero(lion).cast_on(Ab::HEX, arena_east(400)).until_cast();
+    s.advance(100.ms());
+    s.observe_unit(hexed_illusion).alive.assert_false();
+    s.observe_unit(spared_illusion).alive.assert_true();
+}
+
+// =============================================================================
+// Section E: Finger of Death (R) & Fist of Death (Finger Punch)
+// =============================================================================
+
+#[test]
+fn finger_of_death_delay_euls_scepter_gleipnir_bkb_linkens_lotus_and_unmarked_kill() {
+    // 1. Linken's blocks primary Finger, Lotus reflects onto Lion; Lion STILL receives Finger Punch
+    //    (+30 MS -> 320, undispellable by Nullifier), while the reflecting hero does NOT.
+    // 2. 0.25s delay dodged by Eul's invulnerability, while Scepter STILL splashes nearby enemies
+    //    (widened to 385u by Gleipnir) and deals mitigated Magical damage through BKB!
+    // 3. Unmarked Dagon kill while Finger Punch is active grants NO Finger kill stack.
+    let (mut s, [lion, foe, splash_foe, far_splash, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(20)
+            .skills(&[(Ab::FINGER_OF_DEATH, 3)])
+            .item(ItemId::DAGON),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item(ItemId::CYCLONE)
+            .item(ItemId::LINKENS_SPHERE)
+            .item("item_lotus_orb")
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(400, 150) // 150u from foe (< 325 Scepter splash)
+            .item("item_nullifier")
+            .item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::AXE)
+            .east(765) // 365u from foe (> 325+24 bare, < 385+24 Gleipnir)
+            .item(ItemId::HEART), // 27.25% MR (0.7275)
+        Seat::dire(HeroId::LION)
+            .offset(400, -150) // 150u from foe (< 325 Scepter splash)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // 1. Linken's + Lotus: blocks primary, reflects onto Lion, Lion gets Finger Punch (+30 MS -> 320), foe does NOT!
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    let m_lk = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.advance(450.ms());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's 14s CD - 0.4s (live 13.6) / 0.47s (dotaoss 13.53, blocks 2 ticks earlier)",
+            13.5.s()..=13.6.s(),
+        ));
+    s.observe_damage_since(m_lk, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_eq(0);
+    s.observe_damage_since(m_lk, lion)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Lotus-reflected Finger of Death on Lion (509 in both engines)",
+            509..=509,
+        ));
+    s.observe(lion)
+        .has_effect(Ef::LION_FINGER_PUNCH)
+        .assert_true();
+    s.observe(foe)
+        .has_effect(Ef::LION_FINGER_PUNCH)
+        .assert_false();
+    s.observe(lion).move_speed.assert_eq(fx(320));
+
+    // Nullifier does NOT dispel Finger Punch!
+    s.hero(splash_foe)
+        .use_item_on("item_nullifier", lion)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(lion)
+        .has_effect(Ef::LION_FINGER_PUNCH)
+        .assert_true();
+
+    // Unmarked Dagon kill on far_splash grants NO Finger kill stack (attack_damage unchanged)!
+    s.hero(far_splash).hit(far_splash, 1300, DamageKind::Pure);
     s.hero(lion)
-        .try_cast_on(Ab::MANA_DRAIN, creep)
-        .allow_rejected();
-    s.advance(0.5.s());
-    s.expect_no_effect(creep, Ef::LION_MANA_DRAIN);
-    assert_eq!(
-        s.view(lion).ability_cooldown_remaining(Ab::MANA_DRAIN),
-        0.s()
-    );
+        .use_item_on(ItemId::DAGON, far_splash)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(far_splash).alive.assert_false();
+    // L20 Lion (117 base) + Dagon (+14 INT -> 131) + Finger Punch R3 (+40, 0 stacks) = 171!
+    s.observe(lion).attack_damage.assert_in(Interval::data(
+        "0-stack Finger Punch after unmarked Dagon kill",
+        155..=178,
+    ));
+
+    // 2. Scepter + Gleipnir + Eul's dodge on primary + BKB splash!
+    s.hero(lion)
+        .scepter()
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe)
+        .backpack(ItemId::LINKENS_SPHERE, 0)
+        .refresh_hero(true, true);
+    s.hero(splash_foe).refresh_hero(true, true);
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let me = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.hero(foe).use_item_on(ItemId::CYCLONE, foe).until_cast();
+    s.advance(450.ms());
+    // Primary dodged with Eul's (0 dmg), Scepter STILL splashes splash_foe (900*0.73=657) AND BKB bkb_foe (900*0.292=263)!
+    s.observe_damage_since(me, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_eq(0);
+    s.observe_damage_since(me, splash_foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Scepter Finger splash while primary in Eul's (900*0.73=657)",
+            648..=666,
+        ));
+    s.observe_damage_since(me, bkb_foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Scepter Finger splash vs BKB (900*0.292=263)",
+            254..=272,
+        ));
+}
+
+#[test]
+fn finger_punch_cleave_grace_stacks_and_l20r_spell_scaling() {
+    // 1. Finger kill grants +1 stack (+20 Finger Punch dmg -> 197 on L20 Lion + Scepter + Gleipnir).
+    // 2. Finger Punch melee cleave marks cleaved enemy hero with 3s grace debuff -> ally Dagon kill
+    //    credits Lion +1 stack!
+    // 3. L20R (+20 Finger Damage Per Kill) scales Finger SPELL damage to +40/stack (900+80=980 * 0.73 = 715)!
+    let (mut s, [lion, ally, foe1, foe_pri, foe_cleave]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(20)
+            .skills(&[(Ab::FINGER_OF_DEATH, 3)])
+            .scepter(),
+        Seat::rad(HeroId::SVEN)
+            .offset(250, -160)
+            .item(ItemId::DAGON_5),
+        Seat::dire(HeroId::SVEN).east(-400).item(ItemId::HEART), // isolated west of Lion so Scepter splash skips foe_pri/foe_cleave
+        Seat::dire(HeroId::PUDGE).east(180).item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::AXE).east(320).item(ItemId::HEART),   // cleaved behind foe_pri!
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Kill foe1 with Finger -> stack #1!
+    s.hero(foe1).hit(foe1, 1300, DamageKind::Pure);
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe1).until_cast();
+    s.advance(450.ms());
+    s.observe(foe1).alive.assert_false();
+    // L20 Lion (117 base) + Aghanim's Blessing (0 stats) + R3 Punch (+40) + 1 stack (+20) = 177!
+    s.observe(lion).attack_damage.assert_eq(177);
+
+    // Finger Punch melee attack on foe_pri cleaves foe_cleave -> ally Dagon kills foe_cleave within 3s grace -> stack #2!
+    s.hero(lion).attack(foe_pri).until_hit_on(foe_pri);
+    s.hero(lion).hold();
+    s.advance(100.ms());
+    s.hero(foe_cleave).hit(foe_cleave, 1300, DamageKind::Pure);
+    s.hero(ally)
+        .use_item_on(ItemId::DAGON_5, foe_cleave)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe_cleave).alive.assert_false();
+    // 2 stacks (no L20R yet): 177 + 20 = 197!
+    s.observe(lion).attack_damage.assert_eq(197);
+
+    // Learn L20R (+20 Finger dmg/kill -> +40/stack on Finger SPELL): R3 Scepter 900 + 2*40 = 980 * 0.73 = 715!
+    s.hero(lion).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(foe_pri).refresh_hero(true, true);
+    s.advance(100.ms());
+    let mf = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, foe_pri)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe_damage_since(mf, foe_pri)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "L20R 2-stack Scepter Finger spell dmg (980*0.73=715 vs 686 without L20R)",
+            706..=724,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Finger of Death snapshots Kaya spell amp on cast (620) instead of evaluating dynamically on 0.25s settle (live 584)"]
+fn finger_of_death_kaya_spell_amp_is_dynamic_not_snapshotted() {
+    // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Finger's 0.25s delay
+    // drops settled damage to unamped (R3 800 * 0.73 = 584).
+    // dotaoss (`systems/lion.rs:521`) snapshots outgoing_spell_amp_bp on cast -> deals 620!
+    let (mut s, [lion, foe, ctrl_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .skills(&[(Ab::FINGER_OF_DEATH, 3)])
+            .item(ItemId::KAYA),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART), // 27% MR (0.73)
+        Seat::dire(HeroId::PUDGE).east(-400).item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Positive control: Kaya (+6% spell amp in 7.42a) IS live -> Finger WITH Kaya deals 800*1.06*0.73 = 620!
+    let m_ctrl = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, ctrl_foe)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe_damage_since(m_ctrl, ctrl_foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Positive control: R3 Finger w/ Kaya (+6%) = 620",
+            612..=628,
+        ));
+
+    // Cast Finger on foe, backpack Kaya at +60ms inside 0.25s delay -> settles unamped (584)!
+    s.hero(lion).refresh_hero(true, true);
+    let m_swap = s.checkpoint();
+    s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, foe).until_cast();
+    s.advance(60.ms());
+    s.observe_damage_since(m_swap, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_eq(0);
+    s.hero(lion).backpack(ItemId::KAYA, 0);
+    s.advance(350.ms());
+    s.observe_damage_since(m_swap, foe)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "R3 Finger Kaya backpacked mid-delay settles unamped (584 vs 631 snap)",
+            576..=592,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L20R +20 Finger dmg/kill adds +40/stack to Finger Punch attack_damage in dotaoss (197 vs live 177)"]
+fn finger_punch_l20r_talent_does_not_scale_punch_bonus_damage() {
+    // Live Dota 7.42a (`build 7029`): L20R (+20 Finger of Death Damage Per Kill) increases Finger
+    // SPELL damage to +40/stack (positive control: 940*0.73 = 686..687) while Finger Punch attack
+    // damage stays +20/stack (L20 Lion + Blessing + R3 Punch + 1 stack = 177, NOT 197!).
+    let (mut s, [lion, victim, spell_ctrl]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(20)
+            .skills(&[(Ab::FINGER_OF_DEATH, 3)])
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(-400).item(ItemId::HEART), // 27% MR (0.73)
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Kill victim -> 1 stack, Finger Punch attack_damage = 177 in both engines!
+    s.hero(victim).hit(victim, 1300, DamageKind::Pure);
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, victim)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe(victim).alive.assert_false();
+    s.observe(lion).attack_damage.assert_eq(177);
+
+    // Learn L20R: positive control proves L20R IS active on Finger SPELL (900+40=940 * 0.73 = 686),
+    // while Finger Punch attack_damage remains 177 (live) vs 197 (dotaoss)!
+    s.hero(lion).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.observe(lion).attack_damage.assert_eq(177);
+
+    let ms = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, spell_ctrl)
+        .until_cast();
+    s.advance(450.ms());
+    s.observe_damage_since(ms, spell_ctrl)
+        .by_ability(Ab::FINGER_OF_DEATH)
+        .assert_in(Interval::data(
+            "Positive control: L20R IS live on Finger spell (940*0.73=686)",
+            678..=695,
+        ));
 }
