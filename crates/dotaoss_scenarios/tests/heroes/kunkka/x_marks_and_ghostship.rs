@@ -1,0 +1,406 @@
+//! X Marks the Spot (`kunkka_x_marks_the_spot`), Return (`kunkka_return`),
+//! Tidal Wave (`kunkka_tidal_wave`, Shard), and Ghostship (`kunkka_ghostship`) tests (7.42a build 7029).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::{fx, kk_passive_vs};
+
+#[test]
+fn x_marks_the_spot_enemy_and_ally_durations_return_channel_interrupt_bkb_linkens_and_lotus() {
+    // Enemy X Mark: 3.0s duration, Return pulls back early & interrupts channels (CM Freezing Field),
+    // undispellable (strong dispel does not remove), blocked by Linken's, reflected by Lotus,
+    // BKB blocks Return on enemy! Ally X Mark lasts 6.0s.
+    let (mut s, [kunkka, ally, cm, foe_link]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .level(10)
+            .learn(Ab::X_MARKS_THE_SPOT, 4),
+        Seat::rad(HeroId::LION).offset(0, 180),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(350)
+            .level(6)
+            .learn(Ab::FREEZING_FIELD, 1)
+            .item("item_black_king_bar")
+            .item(ItemId::LOTUS_ORB),
+        Seat::dire(HeroId::LION)
+            .offset(350, 200)
+            .item(ItemId::LINKENS_SPHERE),
+    ])
+    .passive()
+    .build();
+
+    // 1. Linken's blocks X Marks the Spot.
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, foe_link)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(foe_link)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_false();
+    s.observe(foe_link)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's consumed by X Marks",
+            10.s()..=14.s(),
+        ));
+
+    // 2. X Mark CM at east(350), move CM to east(750), channel Freezing Field -> Return pulls CM back & interrupts channel!
+    s.hero(kunkka).refresh();
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, cm)
+        .until_effect(cm, Ef::X_MARKS_THE_SPOT);
+    s.observe(kunkka)
+        .ability(Ab::X_MARKS_THE_SPOT)
+        .cooldown
+        .assert_in(Interval::data("R4 X Marks 12s CD", 10.s()..=12.s()));
+    // Strong dispel does NOT remove X Mark!
+    s.strong_dispel_debuffs(cm);
+    s.advance(100.ms());
+    s.observe(cm).has_effect(Ef::X_MARKS_THE_SPOT).assert_true();
+
+    s.hero(cm)
+        .at(arena_east(750))
+        .hold()
+        .cast(Ab::FREEZING_FIELD)
+        .until_cast();
+    s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
+    s.advance(200.ms());
+    s.observe(cm)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_false();
+    s.observe(cm).pos.assert_within(
+        arena_east(350),
+        Interval::data("Return snaps CM back to mark", fx(0)..=fx(20)),
+    );
+
+    // 3. BKB blocks enemy Return!
+    s.hero(kunkka).refresh();
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, cm)
+        .until_effect(cm, Ef::X_MARKS_THE_SPOT);
+    s.hero(cm).at(arena_east(750)).hold();
+    s.hero(cm).use_item("item_black_king_bar").until_cast();
+    s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
+    s.advance(200.ms());
+    s.observe(cm).pos.assert_within(
+        arena_east(750),
+        Interval::data("BKB prevents enemy Return pull-back", fx(0)..=fx(20)),
+    );
+
+    // 4. Ally X Mark lasts 6.0s (still active at 5.2s, snaps ally back by 6.3s)!
+    s.hero(kunkka).refresh();
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, ally)
+        .until_effect(ally, Ef::X_MARKS_THE_SPOT);
+    s.hero(ally).at(arena_east(500)).hold();
+    s.advance(5.2.s());
+    s.observe(ally)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_true();
+    s.advance(1.1.s());
+    s.observe(ally)
+        .has_effect(Ef::X_MARKS_THE_SPOT)
+        .assert_false();
+    s.observe(ally).pos.assert_within(
+        dotaoss_testkit::arena_offset(0, 180),
+        Interval::data(
+            "Ally X Mark expires at 6.0s and snaps ally back",
+            fx(0)..=fx(20),
+        ),
+    );
+}
+
+#[test]
+fn x_marks_the_spot_return_cancels_enemy_tp_scroll() {
+    let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 350, 10, &[(Ab::X_MARKS_THE_SPOT, 4)]);
+    s.hero(foe).item(ItemId::TOWN_PORTAL_SCROLL);
+    let dire_fountain = s.fountain_pos(Team::Dire);
+
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, foe)
+        .until_effect(foe, Ef::X_MARKS_THE_SPOT);
+    s.hero(foe).at(arena_east(650)).hold();
+    s.hero(foe)
+        .refresh_hero(true, false)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, dire_fountain);
+    s.advance(1.s());
+    s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
+    s.advance(2.5.s());
+    s.observe(foe).pos.assert_within(
+        arena_east(350),
+        Interval::data(
+            "X Mark Return interrupts enemy TP and snaps foe back to mark",
+            fx(0)..=fx(40),
+        ),
+    );
+}
+
+#[test]
+fn tidal_wave_shard_pushes_600u_disarms_phases_allows_bkb_and_hits_bkb_without_push() {
+    let (mut s, [kunkka, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).offset(-300, 0).level(7).shard(),
+        Seat::dire(HeroId::LION)
+            .east(0)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m1 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(0))
+        .until_damage_on(foe);
+    s.advance(100.ms());
+    s.observe(foe).disarmed.assert_true();
+    s.observe(foe).phased.assert_true();
+    s.observe(foe).stunned.assert_false();
+    s.advance(2.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Shard Tidal Wave damage (180 raw vs Lion MR)",
+            128..=135,
+        ));
+    s.observe(foe).pos.assert_within(
+        arena_east(600),
+        Interval::data("Tidal Wave pushes victim 600u east", fx(0)..=fx(40)),
+    );
+
+    s.hero(kunkka).refresh();
+    s.hero(foe).at(arena_east(0)).hold();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m2 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(0))
+        .until_damage_on(foe);
+    s.advance(1.5.s());
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Tidal Wave Magical damage hits BKB Lion (180 * 0.2905 = 52)",
+            49..=56,
+        ));
+    s.observe(foe).pos.assert_within(
+        arena_east(0),
+        Interval::data("BKB suppresses Tidal Wave knockback", fx(0)..=fx(15)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Tidal Wave snapshots Kaya spell amp at cast (dotaoss=139, live 7029=131 dynamic; carried control=139)"]
+fn tidal_wave_kaya_backpack_mid_flight_spell_amp() {
+    // Grant .shard() at Seat setup so Kaya occupies slot 0 cleanly in both engines!
+    let (mut s, [kunkka, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .level(7)
+            .shard()
+            .item(ItemId::KAYA),
+        Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: Kaya carried (180 * 1.06 * 0.72625 = 139).
+    let m_ctrl = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(300))
+        .until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Control: Tidal Wave with Kaya carried (+6%)",
+            136..=143,
+        ));
+
+    // Backpack Kaya immediately after cast (while wave is travelling behind Kunkka):
+    s.hero(foe).at(arena_east(300)).hold();
+    s.hero(kunkka).refresh();
+    let m_bp = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(300))
+        .until_cast();
+    s.hero(kunkka).backpack(ItemId::KAYA, 0);
+    s.advance(2.5.s());
+    s.observe_damage_since(m_bp, foe)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Tidal Wave reads Kaya dynamically at impact (131 unamped vs 139 snapshotted)",
+            127..=134,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Tidal Wave width uses radius/2 (375+hull) instead of live 7029 half-width ~472 (dotaoss aside=0, live 7029=131; control near=131)"]
+fn tidal_wave_strikes_hero_460_to_the_side() {
+    let (mut s, [kunkka, near, aside]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(7).shard(),
+        Seat::dire(HeroId::LION).offset(500, 300),
+        Seat::dire(HeroId::LION).offset(500, 460),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(500))
+        .until_cast();
+    s.advance(3.s());
+    s.observe_damage_since(m, near)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Control: Tidal Wave hits hero at y=300",
+            127..=135,
+        ));
+    s.observe_damage_since(m, aside)
+        .by_ability(Ab::TIDAL_WAVE)
+        .assert_in(Interval::data(
+            "Tidal Wave hits hero at y=460 (live 131, dotaoss 0)",
+            127..=135,
+        ));
+}
+
+#[test]
+fn ghostship_all_three_ranks_crash_stun_rum_and_bkb() {
+    // Ranks 1..=3: crash damage [350, 450, 550], stun 1.2s, CD [90, 80, 70]s, delay 3.1s.
+    // BKB takes Magical crash damage without stun; grants Rum along ship's path!
+    let (mut s, [kunkka, foe, bkb_foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(18).learn(Ab::GHOSTSHIP, 1),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(600, 120)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
+    let m1 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.observe(kunkka)
+        .ability(Ab::GHOSTSHIP)
+        .cooldown
+        .assert_in(Interval::data("R1 Ghostship 90s CD", 88.s()..=90.s()));
+    s.advance(3.3.s());
+    s.observe(kunkka)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_true();
+    s.observe(foe).stunned.assert_true();
+    s.observe(bkb_foe).stunned.assert_false();
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "R1 Ghostship crash (350 raw vs Lion MR)",
+            248..=260,
+        ));
+    s.observe_damage_since(m1, bkb_foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "R1 Ghostship crash through BKB (350 * 0.2905 = 102)",
+            96..=108,
+        ));
+
+    // R3 bare Ghostship: 70s CD, 550 raw (~400 on Lion)!
+    s.advance(2.s());
+    s.hero(kunkka).learn(Ab::GHOSTSHIP, 2).refresh();
+    let m3 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.observe(kunkka)
+        .ability(Ab::GHOSTSHIP)
+        .cooldown
+        .assert_in(Interval::data("R3 Ghostship 70s CD", 68.s()..=70.s()));
+    s.advance(3.3.s());
+    s.observe_damage_since(m3, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "R3 Ghostship crash (550 raw vs Lion MR)",
+            394..=406,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Scepter Ghostship fleet hits crash target with 8 cannonballs in dotaoss (total=2080) instead of 4 forward cannonballs (live 7029=1440; bare R3 crash control=400)"]
+fn ghostship_scepter_fleet_total_damage_on_crash_target() {
+    // Control: bare R3 Ghostship crash deals 400 (550 * 0.72625) in both engines.
+    // With Scepter: 2 fleet ships (2 * 400 = 800) + 4 forward cannonballs (4 * 160 = 640) = 1440 on live Dota 7029,
+    // whereas dotaoss hits the crash target with 4 extra cannonballs (8 * 160 + 800 = 2080)!
+    let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 600, 18, &[(Ab::GHOSTSHIP, 3)]);
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART);
+
+    let m0 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.advance(3.5.s());
+    s.observe_damage_since(m0, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "Control: bare R3 Ghostship crash (550 raw -> 400)",
+            394..=406,
+        ));
+
+    s.hero(kunkka).scepter().refresh();
+    let m1 = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.advance(6.5.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "Scepter R3 Ghostship 2 ships (800) + 4 forward cannonballs (640) = 1440 (dotaoss=2080)",
+            1400..=1480,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ghostship snapshots Kaya spell amp at cast (dotaoss=424, live 7029=400 dynamic; carried control=424)"]
+fn ghostship_kaya_backpack_mid_flight_spell_amp() {
+    // Control: Kaya carried through 3.1s flight (424 in both engines).
+    // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (400),
+    // whereas dotaoss snapshots at cast (424).
+    let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 600, 18, &[(Ab::GHOSTSHIP, 3)]);
+    s.hero(kunkka).item(ItemId::KAYA);
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    let m_ctrl = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.advance(3.5.s());
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "Control: R3 Ghostship with Kaya carried (+6%)",
+            418..=430,
+        ));
+
+    s.hero(kunkka).refresh();
+    let m_bp = s.checkpoint();
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(600))
+        .until_cast();
+    s.hero(kunkka).backpack(ItemId::KAYA, 0);
+    s.advance(3.5.s());
+    s.observe_damage_since(m_bp, foe)
+        .by_ability(Ab::GHOSTSHIP)
+        .assert_in(Interval::data(
+            "Ghostship reads Kaya dynamically at crash (400 unamped vs 424 snapshotted)",
+            394..=406,
+        ));
+}

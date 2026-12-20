@@ -1,0 +1,437 @@
+//! Split Shot (`medusa_split_shot`), Mystic Snake (`medusa_mystic_snake`), and
+//! Cold Blooded Shard (`medusa_cold_blooded`) tests (7.42a build 7029).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+
+use super::fx;
+
+#[test]
+fn split_shot_ranks_primary_reduction_secondary_arrows_scepter_l20l_break_manta_and_silence() {
+    // Split Shot (`medusa_split_shot`):
+    // - TOGGLE | IMMEDIATE | IGNORE_SILENCE: can be toggled ON even while silenced (Orchid)!
+    // - R1 (-50%) halves primary attack damage vs OFF (ranged Lion target has zero melee block RNG!).
+    // - Secondary arrows hit nearby Dire creeps; Scepter enables attack procs (Desolator) on
+    //   secondary arrows; L20L (+12%) raises R4 damage 80% -> 92%; Break disables secondary arrows;
+    //   Manta illusions created with Split Shot active inherit `Ef::MEDUSA_SPLIT_SHOT`!
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(20)
+            .learn(Ab::SPLIT_SHOT, 1)
+            .item("item_manta"),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(15)
+            .item("item_orchid")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Primary attack OFF vs R1 Split Shot ON (-50% damage reduction) against ranged L15 Lion.
+    // L20 Medusa + Manta (+26 AGI = 116 AGI -> dmg 142..148, avg 145) vs L15 Lion (armor 5.0 -> mult 0.769):
+    // OFF ~108..116; R1 ON (-50%) ~53..59!
+    let m_off = s.checkpoint();
+    s.hero(medusa).attack(foe).until_damage_on(foe);
+    s.hero(medusa).stop();
+    s.observe_damage_since(m_off, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Split Shot OFF primary hit vs ranged L15 Lion (~101..109)",
+            98..=114,
+        ));
+
+    // 2. Silenced by Orchid, Medusa STILL toggles Split Shot ON (`IGNORE_SILENCE`)!
+    s.hero(foe).use_item_on("item_orchid", medusa).until_cast();
+    s.observe(medusa).silenced.assert_true();
+    s.hero(medusa)
+        .cast(Ab::SPLIT_SHOT)
+        .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
+    s.observe(medusa)
+        .has_effect(Ef::MEDUSA_SPLIT_SHOT)
+        .assert_true();
+
+    // Wait for Orchid to expire, check R1 Split Shot primary damage is halved (~53..59) & secondary arrows hit creeps!
+    s.advance(5.5.s());
+    let c1 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(300, 150));
+    let c2 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(300, -150));
+    s.unit(c1).hold();
+    s.unit(c2).hold();
+    let m_on = s.checkpoint();
+    s.hero(medusa).attack(foe).until_damage_on(foe);
+    s.hero(medusa).stop();
+    s.advance(500.ms());
+    s.observe_damage_since(m_on, foe)
+        .total()
+        .assert_in(Interval::data(
+            "R1 Split Shot ON halves primary hit (~53..59)",
+            50..=62,
+        ));
+    s.observe_damage_since(m_on, c1)
+        .total()
+        .assert_in(Interval::data(
+            "Split Shot secondary arrow hits c1",
+            40..=90,
+        ));
+    s.observe_damage_since(m_on, c2)
+        .total()
+        .assert_in(Interval::data(
+            "Split Shot secondary arrow hits c2",
+            40..=90,
+        ));
+
+    // 3. Scepter + Desolator + R4 + L20L (+12% -> 92%): BEFORE spawning Manta illusions (so real
+    //    Medusa's own attack triggers `until_damage_on`), secondary arrow applies Desolator corruption!
+    s.hero(medusa)
+        .learn(Ab::SPLIT_SHOT, 3)
+        .scepter()
+        .item(ItemId::DESOLATOR)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(4));
+    let c3 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(420, 180));
+    s.unit(c3).hold();
+    s.advance(1.s());
+    s.hero(medusa).attack(foe).until_damage_on(foe);
+    s.hero(medusa).stop();
+    s.advance(500.ms());
+    s.observe(c3)
+        .has_effect(Ef::DESOLATOR_CORRUPTION)
+        .assert_true();
+
+    // 4. Break disables secondary Split Shot arrows!
+    let c4 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(420, -180));
+    s.unit(c4).hold();
+    s.apply_silver_edge_break(medusa);
+    s.observe(medusa).broken.assert_true();
+    let m_brk = s.checkpoint();
+    s.hero(medusa).attack(foe).until_damage_on(foe);
+    s.hero(medusa).stop();
+    s.advance(500.ms());
+    s.observe_damage_since(m_brk, c4).total().assert_eq(0);
+
+    // 5. Manta illusions created with Split Shot active inherit `Ef::MEDUSA_SPLIT_SHOT`!
+    s.advance(4.5.s());
+    s.hero(medusa).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    let illu = s.illusion(medusa, 0);
+    s.observe(illu)
+        .has_effect(Ef::MEDUSA_SPLIT_SHOT)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: toggling Split Shot mid-TP Scroll cancels TP at ARENA_WEST in dotaoss (pos_dist=11806) vs live Dota 7029 completing TP to Radiant fountain with Split Shot ON (pos_dist<=900)"]
+fn split_shot_toggle_mid_tp_scroll_channel() {
+    // Split Shot is `NO_TARGET | TOGGLE | IMMEDIATE | IGNORE_SILENCE | IGNORE_INVISIBLE` (NO
+    // `IGNORE_CHANNEL`). Ordering Split Shot toggle mid-TP Scroll channel keeps TP Scroll
+    // completing to Radiant fountain AND toggles Split Shot ON!
+    let (mut s, [medusa, _]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .learn(Ab::SPLIT_SHOT, 4)
+            .item(ItemId::TOWN_PORTAL_SCROLL),
+        Seat::dire(HeroId::LION).east(600),
+    ])
+    .passive()
+    .build();
+    let rad_fountain = s.fountain_pos(Team::Radiant);
+
+    // Control: Split Shot starts OFF.
+    s.observe(medusa)
+        .has_effect(Ef::MEDUSA_SPLIT_SHOT)
+        .assert_false();
+
+    // Channel TP Scroll to Radiant fountain, order Split Shot toggle mid-channel.
+    s.hero(medusa)
+        .refresh_hero(true, false)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, rad_fountain);
+    s.advance(500.ms());
+    s.hero(medusa).cast(Ab::SPLIT_SHOT);
+    s.advance(3.5.s());
+    // TP Scroll completes to Radiant fountain AND Split Shot toggled ON!
+    s.observe(medusa).pos.assert_within(
+        rad_fountain,
+        Interval::data("TP Scroll completes to Radiant fountain", fx(0)..=fx(900)),
+    );
+    s.observe(medusa)
+        .has_effect(Ef::MEDUSA_SPLIT_SHOT)
+        .assert_true();
+}
+
+#[test]
+fn mystic_snake_ranks_bounces_mana_return_lotus_linkens_bkb_l15l_l20r_and_cold_blooded() {
+    // Mystic Snake (`medusa_mystic_snake`):
+    // - Ranks 1..=4: base dmg [90, 140, 190, 240] (+25% per bounce), CD [15, 14, 13, 12]s,
+    //   restores 15% max mana per target WITHOUT draining target mana.
+    // - L15L (-4s CD -> 8s), L20R (+40% dmg & mana -> 336 base -> 246 vs L1 Pudge).
+    // - Linken's Sphere blocks primary Snake; Lotus Orb reflects Snake while original bounces on.
+    // - BKB mid-flight: Magical dmg reduced to 71, no petrify.
+    // - Shard Cold Blooded: normal Mystic Snake does NOT petrify; enemy Lion Hex triggers
+    //   Cold Blooded counter-snake (12s CD, damages & petrifies Lion when Stone Gaze is learned);
+    //   Break disables Cold Blooded.
+    let (mut s, [medusa, foe, lion, link_foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(20)
+            .learn(Ab::MYSTIC_SNAKE, 1)
+            .learn(Ab::STONE_GAZE, 1),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .item(ItemId::LOTUS_ORB)
+            .item("item_black_king_bar")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(350, 250)
+            .level(6)
+            .learn(Ab::HEX, 1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .east(-350)
+            .item(ItemId::LINKENS_SPHERE)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Ranks 1..=4 base damage on isolated foe (MR 27% -> [66, 103, 139, 176]) and CD [15..12]s.
+    s.hero(lion).at(arena_offset(1200, 250));
+    for (rank, expected_dmg, expected_cd_s) in
+        [(1_u8, 66, 15_u64), (2, 103, 14), (3, 139, 13), (4, 176, 12)]
+    {
+        if rank > 1 {
+            s.hero(medusa).learn(Ab::MYSTIC_SNAKE, 1);
+        }
+        s.hero(medusa).refresh();
+        s.hero(foe).refresh();
+        let m = s.checkpoint();
+        s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+        s.observe(medusa)
+            .ability(Ab::MYSTIC_SNAKE)
+            .cooldown
+            .assert_eq(DurationExt::s(expected_cd_s));
+        s.advance(1.5.s());
+        s.observe_damage_since(m, foe)
+            .by_ability(Ab::MYSTIC_SNAKE)
+            .assert_eq(expected_dmg);
+    }
+
+    // 2. Bounce scaling (+25%: R4 240 -> 300 on 0% MR creep), mana return without draining foe mana,
+    //    AND Lotus Orb reflects Snake back at Medusa while original bounces on to creep!
+    let creep = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_east(500));
+    s.unit(creep).hold();
+    s.hero(medusa).refresh().set_pools(100, 30);
+    s.hero(foe).refresh();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    let m_lot = s.checkpoint();
+    s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(m_lot, foe)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(176);
+    s.observe_damage_since(m_lot, creep)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(300);
+    s.observe_damage_since(m_lot, medusa)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Reflected Mystic Snake hits Medusa (98% to Mana Shield)",
+            1..=20,
+        ));
+    s.hero(medusa).destroy(creep);
+
+    // 3. Linken's Sphere blocks primary Mystic Snake (0 dmg on link_foe).
+    s.hero(medusa).refresh();
+    let m_link = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::MYSTIC_SNAKE, link_foe)
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_link, link_foe)
+        .total()
+        .assert_eq(0);
+
+    // 4. BKB popped mid-flight: Magical dmg reduced to 71, no petrify.
+    s.advance(4.s()); // let Lotus expire
+    s.hero(medusa).shard().refresh();
+    s.hero(foe).refresh();
+    let m_bkb = s.checkpoint();
+    s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(71);
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_false();
+
+    // 5. L15L (-4s CD -> 8s) + L20R (+40% dmg -> 336 raw -> 246 vs non-BKB foe); normal Snake does NOT petrify with Shard!
+    s.advance(10.s()); // wait past 9s BKB
+    s.hero(medusa)
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2)) // -4s CD -> 8s
+        .talent(TalentSlot(5)) // +40% Snake dmg & mana
+        .refresh();
+    s.hero(foe).refresh();
+    let m_t = s.checkpoint();
+    s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+    s.observe(medusa)
+        .ability(Ab::MYSTIC_SNAKE)
+        .cooldown
+        .assert_eq(8.s());
+    s.advance(1.2.s());
+    s.observe_damage_since(m_t, foe)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(246);
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_false();
+
+    // 6. Shard Cold Blooded: Lion Hex triggers counter-snake (12s CD) hitting & petrifying Lion; Break disables it!
+    s.hero(lion).at(arena_offset(350, 200)).refresh();
+    s.hero(medusa).refresh();
+    s.advance(100.ms());
+    let m_cb = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_eq(12.s());
+    s.advance(1.s());
+    s.observe_damage_since(m_cb, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Cold Blooded counter-snake hits Lion (336 * 0.72)",
+            215..=255,
+        ));
+    s.observe(lion)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_true();
+
+    // Under Silver Edge Break, Cold Blooded does NOT trigger (CD stays 0).
+    s.advance(4.s());
+    s.hero(medusa).refresh();
+    s.hero(lion).refresh();
+    s.apply_silver_edge_break(medusa);
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Cold Blooded Shard counter-snake petrifies without Stone Gaze learned in dotaoss (modifier_medusa_stone_gaze_stone=true) vs live Dota 7029 (false; counter-snake damage control passes)"]
+fn cold_blooded_without_stone_gaze_does_not_petrify_target() {
+    // Probe whether Cold Blooded Shard counter-snake requires Stone Gaze learned to petrify:
+    // - Control: counter-snake fires (12s CD) and deals R4 Mystic Snake damage (~170) to Lion.
+    // - Without Stone Gaze learned (`STONE_GAZE` level 0), check whether Lion gets petrified on live 7029!
+    let (mut s, [medusa, lion]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(12)
+            .learn(Ab::MYSTIC_SNAKE, 4)
+            .shard(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(6)
+            .learn(Ab::HEX, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_eq(12.s());
+    s.advance(1.s());
+    s.observe_damage_since(m, lion)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_in(Interval::data(
+            "Control: Cold Blooded counter-snake hits Lion (~160..176)",
+            155..=180,
+        ));
+    s.observe(lion)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_false();
+}
+
+#[test]
+fn cold_blooded_range_boundary_ignores_wrath_beyond_2000u() {
+    // Cold Blooded retaliates against unit-targeted spells within 2000u (550u control triggers
+    // 12s CD), and ignores Nature's Prophet Wrath of Nature cast from beyond 2000u (2800u -> CD 0).
+    let (mut s, [medusa, np]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).learn(Ab::MYSTIC_SNAKE, 1).shard(),
+        Seat::dire(HeroId::FURION)
+            .east(2800)
+            .level(6)
+            .learn(Ab::WRATH_OF_NATURE, 1),
+    ])
+    .passive()
+    .build();
+
+    // 1. Beyond 2000u (2800u): Wrath of Nature does NOT trigger Cold Blooded (CD remains 0).
+    s.hero(np)
+        .cast_on(Ab::WRATH_OF_NATURE, medusa)
+        .until_damage_on(medusa);
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_eq(0.s());
+
+    // 2. Positive control within 2000u (550u): Wrath of Nature triggers Cold Blooded (12s CD)!
+    s.hero(np).at(arena_east(550)).refresh();
+    s.hero(medusa).refresh();
+    s.advance(100.ms());
+    s.hero(np)
+        .cast_on(Ab::WRATH_OF_NATURE, medusa)
+        .until_damage_on(medusa);
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_in(Interval::data(
+            "Cold Blooded triggers within 2000u (~12s CD)",
+            11.s()..=12.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Mystic Snake snapshots Kaya & Sange spell amp at cast (backpacked mid-flight deals 193 in dotaoss vs 176 on live Dota 7029; carried control=193 in both)"]
+fn mystic_snake_kaya_backpack_mid_flight_spell_amp() {
+    // Mystic Snake spell amp is read dynamically at impact on live Dota 7029:
+    // - Control: carrying Kaya & Sange (+10% spell amp in 7.42a) -> 240*1.10*0.73 = 192.7 -> 193.
+    // - Backpacking Kaya & Sange mid-flight (before 0.875s travel to Pudge at 700u) -> 176 dmg!
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(10)
+            .learn(Ab::MYSTIC_SNAKE, 4)
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::PUDGE).east(700).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Control: Kaya & Sange carried through impact -> 193 dmg in both engines.
+    let m_ctrl = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::MYSTIC_SNAKE, foe)
+        .until_damage_on(foe);
+    s.observe_damage_since(m_ctrl, foe)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(193);
+
+    // 2. Backpack Kaya & Sange immediately after cast (mid-flight before 0.875s impact) -> 176 dmg!
+    s.advance(2.s());
+    s.hero(medusa).refresh();
+    s.hero(foe).refresh();
+    let m_bp = s.checkpoint();
+    s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+    s.hero(medusa).backpack("item_kaya_and_sange", 0);
+    s.advance(1.5.s());
+    s.observe_damage_since(m_bp, foe)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_eq(176);
+}

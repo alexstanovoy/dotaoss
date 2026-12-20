@@ -26,7 +26,7 @@ mod snapfire;
 mod sniper;
 #[path = "../heroes/spectre/mod.rs"]
 mod spectre;
-#[path = "../heroes/spirit_breaker.rs"]
+#[path = "../heroes/spirit_breaker/mod.rs"]
 mod spirit_breaker;
 #[path = "../heroes/storm_spirit/mod.rs"]
 mod storm_spirit;
@@ -58,7 +58,7 @@ mod ursa;
 mod vengefulspirit;
 #[path = "../heroes/venomancer/mod.rs"]
 mod venomancer;
-#[path = "../heroes/viper.rs"]
+#[path = "../heroes/viper/mod.rs"]
 mod viper;
 #[path = "../heroes/visage/mod.rs"]
 mod visage;
@@ -74,7 +74,7 @@ mod windrunner;
 mod winter_wyvern;
 #[path = "../heroes/wisp.rs"]
 mod wisp;
-#[path = "../heroes/witch_doctor.rs"]
+#[path = "../heroes/witch_doctor/mod.rs"]
 mod witch_doctor;
 #[path = "../heroes/wraith_king.rs"]
 mod wraith_king;

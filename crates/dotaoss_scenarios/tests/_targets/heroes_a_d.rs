@@ -52,7 +52,7 @@ mod dark_willow;
 mod dawnbreaker;
 #[path = "../heroes/dazzle/mod.rs"]
 mod dazzle;
-#[path = "../heroes/death_prophet.rs"]
+#[path = "../heroes/death_prophet/mod.rs"]
 mod death_prophet;
 #[path = "../heroes/disruptor/mod.rs"]
 mod disruptor;

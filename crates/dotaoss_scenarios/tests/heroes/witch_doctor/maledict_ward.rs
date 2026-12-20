@@ -1,0 +1,514 @@
+//! Maledict (`witch_doctor_maledict`), Shard Voodoo Switcheroo (`witch_doctor_voodoo_switcheroo`),
+//! and Death Ward (`witch_doctor_death_ward`, Dota 7.42a build 7029).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+
+#[test]
+fn maledict_ranks_burst_undispellable_ignores_status_resist_gleipnir_and_l15l_l20r_spread() {
+    // Maledict ranks 1-4:
+    //   DPS 18/22/26/30 (0.5s ticks), burst 16/24/32/40% lost HP every 4s (3 bursts base / 4 with L15L +4s)
+    //   CD 30/26/22/18s, mana 105/110/115/120, 200 radius (+60 Gleipnir = 260)
+    //   undispellable by Strong Dispel (LC Press The Attack), ignores target Status Resistance (S&Y 16%),
+    //   L20R spreads 75% burst damage via disjointable projectile within 800u without applying Maledict.
+    let (mut s, [wd, foe, foe2, lc]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent(TalentSlot(0))
+            .talent(TalentSlot(2))
+            .talent(TalentSlot(5))
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(15)
+            .item("item_sange_and_yasha"),
+        Seat::dire(HeroId::SVEN).east(720).level(15),
+        Seat::dire(HeroId::LEGION_COMMANDER)
+            .offset(100, -280)
+            .level(7)
+            .learn(Ab::PRESS_THE_ATTACK, 4),
+    ])
+    .passive()
+    .build();
+
+    // 0. Bare Maledict 200u radius misses Axe at 245u from cast point (200 + 24 = 224 < 245)!
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(55))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::MALEDICT).assert_false();
+
+    // 1. Cast R4 Maledict (120 mana, 18s CD): undispellable by Strong Dispel (LC PTA); LC at (100, -280) is outside 200u AoE!
+    s.hero(wd).refresh();
+    s.advance(100.ms());
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(300))
+        .until_effect(foe, Ef::MALEDICT);
+    s.observe(lc).has_effect(Ef::MALEDICT).assert_false();
+    s.observe(wd)
+        .ability(Ab::MALEDICT)
+        .cooldown
+        .assert_in(Interval::data("R4 Maledict 18s CD", 17.5.s()..=18.s()));
+    s.hero(lc).cast_on(Ab::PRESS_THE_ATTACK, foe).until_cast();
+    s.advance(3.2.s());
+    s.observe(foe).has_effect(Ef::MALEDICT).assert_true();
+
+    // Drop Axe HP with Dagon 2 right before the 4.0s burst (~350 dmg, so Axe has a crisp >300 HP deficit
+    // even with PTA regen!) -> 1st burst deals heavy Maledict dmg + L20R spread damages Sven (no Maledict debuff)!
+    let m_burst = s.checkpoint();
+    s.hero(wd).use_item_on(ItemId::DAGON_2, foe).until_cast();
+    s.advance(1.3.s());
+    s.observe_damage_since(m_burst, foe)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "R4 Maledict 1st 40% lost-HP burst + DoT after Dagon 2 right before 4.0s (~90..150)",
+            80..=165,
+        ));
+    s.observe_damage_since(m_burst, foe2)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "L20R Maledict spread projectile damages Sven at 420u away (dotaoss ~75..live 120; RED maledict_l20r_spread_burst_damage_matches_live_7029)",
+            68..=125,
+        ));
+    s.observe(foe2).has_effect(Ef::MALEDICT).assert_false();
+
+    // L15L (+4s -> 16s total) AND ignores Axe's 16% S&Y Status Resistance (16 * 0.84 = 13.44s):
+    // Still active at ~14.5s (past 13.44s!), expired by ~17s!
+    s.advance(9.7.s());
+    s.observe(foe).has_effect(Ef::MALEDICT).assert_true();
+    s.advance(2.5.s());
+    s.observe(foe).has_effect(Ef::MALEDICT).assert_false();
+
+    // 2. Gleipnir (+60 AoE -> 260u radius): now casting at the SAME 245u-offset point (`east(55)`) HITS Axe!
+    s.hero(wd).item("item_gungir").refresh();
+    s.advance(100.ms());
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(55))
+        .until_effect(foe, Ef::MALEDICT);
+    s.observe(foe).has_effect(Ef::MALEDICT).assert_true();
+}
+
+#[test]
+fn maledict_l20r_spread_projectile_is_disjointable_by_blink() {
+    // L20R Maledict spread launches a 1200-speed disjointable tracking projectile at enemies within 800u.
+    // Two enemies at 650u from Axe (`foe_blink` with Blink Dagger, `foe_stay` stationary control):
+    // 650 / 1200 = 0.54s flight time -> blinking `foe_blink` 0.2s after the 4.0s burst disjoints the
+    // projectile (0 damage), while `foe_stay` takes the full 75% spread damage!
+    let (mut s, [wd, axe, foe_blink, foe_stay]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent(TalentSlot(0))
+            .talent(TalentSlot(2))
+            .talent(TalentSlot(5))
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(15)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LICH)
+            .east(850)
+            .level(15)
+            .item("item_blink"),
+        Seat::dire(HeroId::LION).east(-450).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(200))
+        .until_effect(axe, Ef::MALEDICT);
+    s.observe(foe_blink).has_effect(Ef::MALEDICT).assert_false();
+    s.observe(foe_stay).has_effect(Ef::MALEDICT).assert_false();
+
+    // Burst Axe right before 4.0s (at t=3.5s) -> burst fires at t=4.0s -> spread flies 0.54s (t=4.0..4.54s).
+    s.advance(3.5.s());
+    let m_spread = s.checkpoint();
+    s.hero(wd).use_item_on(ItemId::DAGON_2, axe).until_cast();
+    s.advance(700.ms());
+    // At t=4.2s (~0.2s into 0.54s projectile flight), Lich Blinks away to disjoint!
+    s.hero(foe_blink)
+        .use_item_on("item_blink", arena_offset(850, 900))
+        .until_cast();
+    s.advance(1.s());
+
+    // Disjointed target takes 0 Maledict spread damage; stationary control at identical 650u distance takes spread
+    // (dotaoss ~70 vs live 121; pinned by RED maledict_l20r_spread_burst_damage_matches_live_7029).
+    s.observe_damage_since(m_spread, foe_blink)
+        .by_ability(Ab::MALEDICT)
+        .assert_eq(0);
+    s.observe_damage_since(m_spread, foe_stay)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "Stationary Lion at 650u takes L20R Maledict spread burst (dotaoss ~70..live 121; RED maledict_l20r_spread_burst_damage_matches_live_7029)",
+            65..=126,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L20R Maledict spread deals 75% of pre-burst damage in dotaoss (80 on L15 Lion) vs live Dota 7029 dealing 100% of post-burst lost_hp*40% (142 on Lion; live self-consistent: 120/121 in the ranks and blink tests; Axe primary burst+DoT control=150 live / 145 dotaoss)"]
+fn maledict_l20r_spread_burst_damage_matches_live_7029() {
+    // R4 Maledict (30 DPS, 40% burst) + L20R spread on L15 Axe (1440 HP, 30.05% MR) hit by Dagon 2
+    // at t=3.5s, with stationary L15 Lion (33.5% MR) at 650u:
+    // - Control: Axe takes the burst + DoT (~115 + ~35: live 150 / dotaoss 145), and Lion has no Maledict debuff.
+    // - RED: dotaoss deals 75% of pre-burst raw (80 on Lion), whereas live Dota 7029 re-reads post-burst
+    //   lost HP (~534) at 100% (534 * 0.40 * 0.665 = 142 — exceeding Axe's own 115 burst!).
+    //   NOTE: Live contradicts KV `spread_pct=75` & tooltip ("75% of the burst damage") but never itself: every spread
+    //   (142 here, 120 and 121 in the ranks and blink tests) is 100% of post-burst lost HP * 40%, so live wins (pv3 RED).
+    let (mut s, [wd, axe, lion]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent(TalentSlot(0))
+            .talent(TalentSlot(2))
+            .talent(TalentSlot(5))
+            .item("item_dagon_2"),
+        Seat::dire(HeroId::AXE).east(200).level(15),
+        Seat::dire(HeroId::LION).east(-450).level(15),
+    ])
+    .passive()
+    .build();
+
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(200))
+        .until_effect(axe, Ef::MALEDICT);
+    s.observe(lion).has_effect(Ef::MALEDICT).assert_false();
+
+    s.advance(3.5.s());
+    let m_burst = s.checkpoint();
+    s.hero(wd).use_item_on(ItemId::DAGON_2, axe).until_cast();
+    s.advance(1.7.s());
+
+    // Control: primary Maledict target Axe takes burst + DoT (live 150 / dotaoss 145, both inside the burst window).
+    s.observe_damage_since(m_burst, axe)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "Axe primary R4 Maledict Burst #1 + DoT fired (live 150 / dotaoss 145)",
+            142..=158,
+        ));
+    // RED: Lion takes 142 on live Dota 7029 vs 80 in dotaoss!
+    s.observe_damage_since(m_burst, lion)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "L20R Maledict spread deals 142 on live Dota 7029 vs 80 in dotaoss",
+            136..=148,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Maledict snapshots Kaya & Sange spell amp at cast in dotaoss (backpacked right after cast deals 130) vs live Dota 7029 reading dynamically per tick (112; carried control=130 in both)"]
+fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
+    // R4 Maledict (30 DPS on 0.5s ticks + 40% burst at 4.0s) with Kaya & Sange (+10% spell amp):
+    // Carried control = 130 in both engines; backpacked right after cast = 112 on live Dota 7029 vs 130 in dotaoss!
+    let (mut s, [wd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(15)
+            .learn(Ab::MALEDICT, 4)
+            .item("item_kaya_and_sange"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // Control: Kaya & Sange carried for first 4.5s window (130 in both engines).
+    let m_carried = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(300))
+        .until_effect(foe, Ef::MALEDICT);
+    s.advance(4.5.s());
+    s.observe_damage_since(m_carried, foe)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "R4 Maledict first 4.5s with Kaya & Sange carried (130 in both)",
+            126..=134,
+        ));
+    s.advance(8.5.s());
+
+    // Backpacked right after Maledict lands -> dynamic 112 on live Dota 7029 vs snapshotted 130 in dotaoss!
+    s.hero(wd).refresh();
+    s.hero(foe).refresh();
+    s.advance(100.ms());
+    let m_bp = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(300))
+        .until_effect(foe, Ef::MALEDICT);
+    s.hero(wd).backpack(ItemId::KAYA_AND_SANGE, 0);
+    s.advance(4.5.s());
+    s.observe_damage_since(m_bp, foe)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "R4 Maledict first 4.5s with Kaya & Sange backpacked right after cast (live 112 vs dotaoss 130)",
+            108..=118,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Death Ward waits 0.22s before its first shot in dotaoss (4 shots = 240 Pure dmg in 1.5s) vs live Dota 7029 firing immediately at spawn (5 shots = 300 Pure dmg in 1.5s; steady-state +1.1s control = 300 in both)"]
+fn death_ward_initial_shot_cadence_fires_immediately_on_spawn() {
+    // R1 Death Ward (60 Pure dmg, 0.35s cast point, 0.22s BAT, 1000 proj speed) placed 175u from L15 CM:
+    // On live Dota 7029, the ward fires immediately upon spawn at t=0.35s -> 5 shots land by 1.5s (300 Pure dmg),
+    // whereas dotaoss waits 0.22s before its first shot -> only 4 shots land by 1.5s (240 Pure dmg)!
+    // Steady-state control: the next 1.1s window (5 * 0.22s = 1.10s exact) lands 5 shots = 300 Pure in BOTH engines!
+    let (mut s, [wd, cm]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(18)
+            .learn(Ab::DEATH_WARD, 1),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(350)
+            .level(15)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.advance(200.ms());
+    let m_cad = s.checkpoint();
+    s.hero(wd).cast_on(Ab::DEATH_WARD, arena_east(175));
+    s.advance(1.5.s());
+    // RED: 5 shots * 60 = 300 Pure on live Dota 7029 vs 4 shots * 60 = 240 in dotaoss!
+    s.observe_damage_since(m_cad, cm).total().assert_eq(300);
+
+    // Control: steady-state cadence over the next 1.1s (= 5 * 0.22s) lands 5 shots = 300 Pure in BOTH engines!
+    let m_steady = s.checkpoint();
+    s.advance(1.1.s());
+    s.hero(wd).stop();
+    s.observe_damage_since(m_steady, cm).total().assert_eq(300);
+}
+
+#[test]
+fn death_ward_pure_bkb_range_ethereal_scepter_bounce_l25l_and_switcheroo() {
+    // Death Ward ranks 1-3:
+    //   60/90/120 (+35 L25L -> 155) Pure damage, pierces BKB, 600/625/650 attack range,
+    //   8s channel (stopping cancels immediately), blocked by Ethereal (Ghost Scepter),
+    //   Scepter 575 bounces hit secondary hero & creeps;
+    //   Shard Voodoo Switcheroo starts 50s CD even without Death Ward learned.
+    //   (Live Dota logs Death Ward hits from the ward summon unit with empty inflictor, so assert `.total()`.)
+    let (mut s, [wd, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .east(-300)
+            .level(18)
+            .shard()
+            .item("item_tranquil_boots"),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(50)
+            .level(15)
+            .item("item_black_king_bar")
+            .item("item_ghost")
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. Voodoo Switcheroo without Death Ward learned: starts 50s CD without turning WD invulnerable or dealing dmg!
+    s.observe(wd).ability(Ab::DEATH_WARD).level.assert_eq(0);
+    let m_sw0 = s.checkpoint();
+    s.hero(wd).cast(Ab::VOODOO_SWITCHEROO);
+    s.advance(400.ms());
+    s.observe(wd).invulnerable.assert_false();
+    s.observe(wd)
+        .ability(Ab::VOODOO_SWITCHEROO)
+        .cooldown
+        .assert_in(Interval::data(
+            "Switcheroo starts 50s CD even without Death Ward learned",
+            48.5.s()..=50.s(),
+        ));
+    s.advance(1.5.s());
+    s.observe_damage_since(m_sw0, foe1).total().assert_eq(0);
+
+    // 2. R1 Death Ward attack range (600u): enemy at 700u from ward (-300 -> +400) is strictly OUT of R1 range (0 dmg),
+    //    while stopping channel immediately halts Death Ward damage and never breaks Tranquil Boots!
+    s.hero(wd).learn(Ab::DEATH_WARD, 1).refresh();
+    s.hero(foe2).at(arena_offset(0, 1200));
+    s.hero(foe1).refresh().at(arena_east(400));
+    s.advance(100.ms());
+    let m_oob = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(-300))
+        .until_cast();
+    s.advance(1.s());
+    s.hero(wd).stop();
+    s.observe_damage_since(m_oob, foe1).total().assert_eq(0);
+
+    // Move foe1 inside range (350u: -300 -> +50), fire then stop -> 0 damage after stop AND Tranquils unbroken!
+    s.hero(wd).refresh();
+    s.hero(foe1).refresh().at(arena_east(50));
+    s.advance(100.ms());
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(-125))
+        .until_cast();
+    s.advance(600.ms());
+    s.hero(wd).stop();
+    s.observe(wd)
+        .item("item_tranquil_boots")
+        .cooldown
+        .assert_eq(0.s());
+    s.advance(300.ms());
+    let m_stopped = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(m_stopped, foe1).total().assert_eq(0);
+
+    // 3. Ethereal (Ghost Scepter) blocks Death Ward attacks (0 dmg)!
+    s.hero(wd).refresh();
+    s.hero(foe1).refresh();
+    s.advance(100.ms());
+    s.hero(foe1).use_item("item_ghost").until_cast();
+    let m_eth = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(-125))
+        .until_cast();
+    s.advance(1.2.s());
+    s.hero(wd).stop();
+    s.observe_damage_since(m_eth, foe1).total().assert_eq(0);
+    s.advance(4.s());
+
+    // 4. L25 + R3 (650u range!) + L25L (+35 dmg -> 155 Pure) + Scepter:
+    //    First confirm R3 hits foe1 at 630u (-300 -> +330, strictly inside R3 650u range!).
+    s.hero(wd)
+        .level(25)
+        .learn(Ab::DEATH_WARD, 2)
+        .scepter()
+        .talent(TalentSlot(0))
+        .talent(TalentSlot(2))
+        .talent(TalentSlot(4))
+        .talent(TalentSlot(6))
+        .refresh();
+    s.hero(foe1).refresh().at(arena_east(330));
+    s.advance(100.ms());
+    let m_r3_range = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(-300))
+        .until_cast();
+    s.advance(1.s());
+    s.hero(wd).stop();
+    s.observe_damage_since(m_r3_range, foe1)
+        .total()
+        .assert_in(Interval::data(
+            "R3 Death Ward 650u range strikes foe1 at 630u (RED death_ward_initial_shot_cadence_fires_immediately_on_spawn 1-shot offset)",
+            155..=620,
+        ));
+
+    // Next: pierces BKB on foe1 (+50), bounces to foe2 (+250) AND Dire creep (150, 150)!
+    s.hero(wd).refresh();
+    s.hero(foe1).refresh().at(arena_east(50));
+    s.hero(foe2).refresh().at(arena_east(250));
+    let creep = s.spawn_demo_melee_creep(wd, Team::Dire, arena_offset(150, 150));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(foe1).use_item("item_black_king_bar").until_cast();
+    let m_scep = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(-150))
+        .until_cast();
+    s.advance(1.5.s());
+    s.hero(wd).stop();
+    s.advance(600.ms());
+    // 155 Pure damage pierces BKB cleanly (6..9 shots = 930..1395; RED death_ward_initial_shot_cadence_fires_immediately_on_spawn).
+    s.observe_damage_since(m_scep, foe1)
+        .total()
+        .assert_in(Interval::data(
+            "L25L R3 Death Ward pierces BKB with 155 Pure shots (RED death_ward_initial_shot_cadence_fires_immediately_on_spawn)",
+            930..=1550,
+        ));
+    s.observe_damage_since(m_scep, foe2)
+        .total()
+        .assert_in(Interval::data(
+            "Scepter Death Ward bounces from BKB foe1 to foe2 (RED death_ward_initial_shot_cadence_fires_immediately_on_spawn)",
+            930..=1550,
+        ));
+    s.observe_damage_since(m_scep, creep)
+        .total()
+        .assert_in(Interval::data(
+            "Scepter Death Ward bounces onto nearby Dire creep",
+            155..=620,
+        ));
+}
+
+#[test]
+fn voodoo_switcheroo_invulnerable_and_fires_mini_death_ward_shots() {
+    // Standalone Voodoo Switcheroo test (L25 R3 Death Ward + L25L 155 Pure dmg, 2.5s duration, -45 AS -> 0.40s interval):
+    // Checks invulnerability for 2.5s and mini Death Ward shots (930 in dotaoss = 6 shots vs 1085 on live = 7 shots;
+    // the 1-shot initial-attack deficit is pinned by RED death_ward_initial_shot_cadence_fires_immediately_on_spawn).
+    let (mut s, [wd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(25)
+            .shard()
+            .learn(Ab::DEATH_WARD, 3)
+            .talent(TalentSlot(0))
+            .talent(TalentSlot(2))
+            .talent(TalentSlot(4))
+            .talent(TalentSlot(6)),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN)
+            .east(300)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    let m_sw = s.checkpoint();
+    s.hero(wd).cast(Ab::VOODOO_SWITCHEROO).until_cast();
+    s.advance(300.ms());
+    s.observe(wd).invulnerable.assert_true();
+    s.advance(2.6.s());
+    s.observe(wd).invulnerable.assert_false();
+    // 6 shots = 930 in dotaoss vs 7 shots = 1085 on live Dota 7029 (pinned by RED death_ward_initial_shot_cadence_fires_immediately_on_spawn).
+    s.observe_damage_since(m_sw, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Voodoo Switcheroo mini Death Ward deals 930 dotaoss..1085 live Pure (RED death_ward_initial_shot_cadence_fires_immediately_on_spawn)",
+            930..=1085,
+        ));
+}
+
+#[test]
+fn death_ward_scepter_no_lifesteal_matches_live_7029() {
+    // Even though Valve KV still carries `scepter_lifesteal = 10`, live Dota 7.42a build 7029
+    // does NOT heal Witch Doctor from Scepter Death Ward attacks (+15 HP regen-only in both engines).
+    let (mut s, [wd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(18)
+            .scepter()
+            .learn(Ab::DEATH_WARD, 3),
+        Seat::dire(HeroId::AXE)
+            .east(350)
+            .level(15)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.hero(wd).set_pools(40, 100);
+    s.advance(100.ms());
+    let hp0 = s.observe(wd).hp;
+    let m_dw = s.checkpoint();
+    s.hero(wd)
+        .cast_on(Ab::DEATH_WARD, arena_east(150))
+        .until_cast();
+    s.advance(2.s());
+    s.hero(wd).stop();
+    // 8 shots = 960 in dotaoss vs 9 shots = 1080 on live Dota 7029 (pinned by RED death_ward_initial_shot_cadence_fires_immediately_on_spawn).
+    s.observe_damage_since(m_dw, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Scepter R3 Death Ward deals 960 dotaoss..1080 live Pure in 2s (RED death_ward_initial_shot_cadence_fires_immediately_on_spawn)",
+            960..=1080,
+        ));
+    // Natural regen only (~15 HP in both dotaoss and live Dota 7029), proving 0% lifesteal!
+    (s.observe(wd).hp - hp0).assert_in(Interval::data(
+        "Wounded Scepter WD gains regen-only HP (~15) with zero Death Ward lifesteal",
+        10..=22,
+    ));
+}

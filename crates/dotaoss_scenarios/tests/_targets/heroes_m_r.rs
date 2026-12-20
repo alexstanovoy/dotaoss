@@ -2,13 +2,13 @@
 
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
-#[path = "../heroes/magnataur.rs"]
+#[path = "../heroes/magnataur/mod.rs"]
 mod magnataur;
 #[path = "../heroes/marci/mod.rs"]
 mod marci;
 #[path = "../heroes/mars.rs"]
 mod mars;
-#[path = "../heroes/medusa.rs"]
+#[path = "../heroes/medusa/mod.rs"]
 mod medusa;
 #[path = "../heroes/meepo/mod.rs"]
 mod meepo;

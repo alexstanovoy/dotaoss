@@ -18,7 +18,7 @@ mod enigma;
 mod faceless_void;
 #[path = "../heroes/furion/mod.rs"]
 mod furion;
-#[path = "../heroes/grimstroke.rs"]
+#[path = "../heroes/grimstroke/mod.rs"]
 mod grimstroke;
 #[path = "../heroes/gyrocopter/mod.rs"]
 mod gyrocopter;
@@ -36,11 +36,11 @@ mod juggernaut;
 mod keeper_of_the_light;
 #[path = "../heroes/kez/mod.rs"]
 mod kez;
-#[path = "../heroes/kunkka.rs"]
+#[path = "../heroes/kunkka/mod.rs"]
 mod kunkka;
-#[path = "../heroes/largo.rs"]
+#[path = "../heroes/largo/mod.rs"]
 mod largo;
-#[path = "../heroes/legion_commander.rs"]
+#[path = "../heroes/legion_commander/mod.rs"]
 mod legion_commander;
 #[path = "../heroes/leshrac/mod.rs"]
 mod leshrac;
