@@ -24,7 +24,7 @@ fn troll_warlord_ability_draft_kit() {
     let pool = dotaoss_core::draftable_kit(HeroId::TROLL_WARLORD).expect("troll ad pool");
     assert_eq!(
         pool.basics,
-        [Ab::WHIRLING_AXES_RANGED, Ab::FERVOR, Ab::BERSERKERS_RAGE]
+        [Ab::FERVOR, Ab::WHIRLING_AXES_RANGED, Ab::BERSERKERS_RAGE]
     );
     assert_eq!(pool.ultimate, Ab::BATTLE_TRANCE);
     assert_eq!(

@@ -2,64 +2,24 @@ use crate::{State, StateRow};
 
 unit!(540);
 
-const fn familiar_unit(level: usize) -> UnitDef {
-    let hp = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_hp")
-        .at(level)
-        .int();
-    let armor = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_armor")
-        .at(level)
-        .int();
-    let dmg = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_attack_damage")
-        .at(level)
-        .int();
-    let range = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_attack_range")
-        .at(level)
-        .int();
-    let ms = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_base_movespeed")
-        .at(level)
-        .int();
-    let bounty = data::VISAGE_SUMMON_FAMILIARS
-        .value("familiar_bounty")
-        .at(level)
-        .int();
-    UnitDef {
-        template: crate::Template::Unit(["npc_dota_visage_familiar1", "npc_dota_visage_familiar2", "npc_dota_visage_familiar3"][level]),
-        kind: UnitKind::CreepNeutral,
-        creep_hero: true,
-        ancient: true,
-        flies: true,
-        max_hp: if hp > 0 { hp } else { 450 },
-        max_mana: 0,
-        damage: if dmg > 0 { dmg } else { 25 },
-        damage_spread: 0,
-        attack_range: if range > 0 { range } else { 180 },
-        acquisition: 400,
-        attack_time: 500,
-        attack_speed: 100,
-        attack_point: 330,
-        attack_backswing: 70,
-        projectile_speed: Some(900),
-        armor,
-        magic_resist_pct: 35,
-        move_speed: if ms > 0 { ms } else { 430 },
-        turn_rate: crate::rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_visage_familiar*`
-        day_vision: 400,
-        night_vision: 400,
-        collision: crate::rules::MELEE_CREEP_COLLISION,
-        bound: crate::rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::exactly(bounty),
-        bounty_xp: 41,
-        ..crate::unit::BARE_UNIT
-    }
+const fn familiar_unit(base: UnitDef, level: usize) -> UnitDef {
+    let v = &data::VISAGE_SUMMON_FAMILIARS_V;
+    base.with_kind(UnitKind::CreepNeutral)
+        .with_flies(true)
+        .with_max_hp(v.familiar_hp.at(level).int())
+        .with_damage(v.familiar_attack_damage.at(level).int(), 0)
+        .with_attack_range(v.familiar_attack_range.at(level).int())
+        .with_attack_backswing(70)
+        .with_armor(v.familiar_armor.at(level).int())
+        .with_move_speed(v.familiar_base_movespeed.at(level).int())
+        .with_bounty_gold(GoldRange::exactly(v.familiar_bounty.at(level).int()))
 }
 
-pub const VISAGE_FAMILIAR_UNITS: [UnitDef; 3] =
-    [familiar_unit(0), familiar_unit(1), familiar_unit(2)];
+pub const VISAGE_FAMILIAR_UNITS: [UnitDef; 3] = [
+    familiar_unit(crate::unit_data::VISAGE_FAMILIAR_1_DEF, 0),
+    familiar_unit(crate::unit_data::VISAGE_FAMILIAR_2_DEF, 1),
+    familiar_unit(crate::unit_data::VISAGE_FAMILIAR_3_DEF, 2),
+];
 
 abilities!(
     GRAVE_CHILL.with_block(BlockTiming::Cast),

@@ -18,7 +18,7 @@ use crate::game::{Entity, RemovalReason, World};
 use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_ATROPHY_AURA_V, ABYSSAL_UNDERLORD_DARK_PORTAL_V,
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
-    ABYSSAL_UNDERLORD_RAID_BOSS_V,
+    ABYSSAL_UNDERLORD_PORTAL_WARP, ABYSSAL_UNDERLORD_RAID_BOSS_V,
 };
 
 /// Bounded caps for Underlord runtime state.
@@ -29,17 +29,19 @@ pub const MAX_PITS: usize = 32;
 pub const MAX_ATROPHY_STACKS_PER_OWNER: usize = 128;
 pub const MAX_DARK_PORTALS: usize = 8;
 
-/// Distance within which an allied hero starts channeling a Fiend's Gate portal.
-pub(super) const PORTAL_USE_RADIUS: i32 = 300;
+/// Distance within which an allied hero starts channeling a Fiend's Gate portal
+/// (`abyssal_underlord_portal_warp.AbilityCastRange`).
+#[inline]
+pub(super) const fn portal_use_radius() -> i32 {
+    ABYSSAL_UNDERLORD_PORTAL_WARP.cast_range[0]
+}
 
-static FIENDS_GATE_ENDPOINT: dotaoss_core::UnitDef = dotaoss_core::UnitDef {
-    template: dotaoss_core::Template::Unit("npc_dota_unit_underlord_portal"),
-    day_vision: 0,
-    night_vision: 0,
-    collision: 0,
-    bound: 8,
-    ..dotaoss_core::TWIN_GATE
-};
+static FIENDS_GATE_ENDPOINT: dotaoss_core::UnitDef = dotaoss_core::unit_data::UNDERLORD_PORTAL_DEF
+    .with_kind(UnitKind::TwinGate)
+    .with_ancient(false)
+    .with_vision(0, 0)
+    .with_hull(0, ABYSSAL_UNDERLORD_DARK_PORTAL_V.hull_radius.first().int())
+    .with_invulnerable(true);
 
 /// Active Firestorm multi-wave cast (ground-anchored or Shard allied-hero-following).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -490,7 +492,7 @@ impl World {
     pub(super) fn fiends_gate_in_reach(&self, caster: Entity, gate: Entity) -> bool {
         self.fiends_gate_at(gate)
             .is_some_and(|pair| self.can_use_fiends_gate(caster, pair))
-            && self.within_reach(caster, gate, r::units(PORTAL_USE_RADIUS))
+            && self.within_reach(caster, gate, r::units(portal_use_radius()))
             && !self.rooted(caster)
             && !self.leashed(caster)
             && !self.is_out_of_world(caster)

@@ -542,6 +542,65 @@ pub const BROODMOTHER_SPAWN_SPIDERLINGS_V: BroodmotherSpawnSpiderlingsValues =
         movement_speed: Lv::plain(&BROODMOTHER_SPAWN_SPIDERLINGS.values[10]),
     };
 
+pub const BROODMOTHER_POISON_STING: AbilityData = AbilityData {
+    key: "broodmother_poison_sting",
+    behavior: B::PASSIVE,
+    damage: Some(DamageKind::Magical),
+    pierces_immunity: Some(false),
+    dispel: Dispel::Basic,
+    values: &[
+        V::plain("movement_speed", &[D::of("-6"), D::of("-8"), D::of("-10")]),
+        V::plain("duration_hero", &[D::of("2")]),
+        V::plain("duration", &[D::of("6")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`BROODMOTHER_POISON_STING`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherPoisonStingValues {
+    /// `movement_speed`.
+    pub movement_speed: Lv,
+    /// `duration_hero`.
+    pub duration_hero: Lv,
+    /// `duration`.
+    pub duration: Lv,
+}
+
+/// The values of [`BROODMOTHER_POISON_STING`].
+pub const BROODMOTHER_POISON_STING_V: BroodmotherPoisonStingValues = BroodmotherPoisonStingValues {
+    movement_speed: Lv::plain(&BROODMOTHER_POISON_STING.values[0]),
+    duration_hero: Lv::plain(&BROODMOTHER_POISON_STING.values[1]),
+    duration: Lv::plain(&BROODMOTHER_POISON_STING.values[2]),
+};
+
+pub const BROODMOTHER_SPAWN_SPIDERITE: AbilityData = AbilityData {
+    key: "broodmother_spawn_spiderite",
+    behavior: B::PASSIVE,
+    dispel: Dispel::Basic,
+    values: &[
+        V::plain("spiderite_duration", &[D::of("40")]),
+        V::plain("buff_duration", &[D::of("2")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`BROODMOTHER_SPAWN_SPIDERITE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BroodmotherSpawnSpideriteValues {
+    /// `spiderite_duration`.
+    pub spiderite_duration: Lv,
+    /// `buff_duration`.
+    pub buff_duration: Lv,
+}
+
+/// The values of [`BROODMOTHER_SPAWN_SPIDERITE`].
+pub const BROODMOTHER_SPAWN_SPIDERITE_V: BroodmotherSpawnSpideriteValues =
+    BroodmotherSpawnSpideriteValues {
+        spiderite_duration: Lv::plain(&BROODMOTHER_SPAWN_SPIDERITE.values[0]),
+        buff_duration: Lv::plain(&BROODMOTHER_SPAWN_SPIDERITE.values[1]),
+    };
+
 /// Every slotted ability row for `npc_dota_hero_broodmother`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &BROODMOTHER_INSATIABLE_HUNGER,

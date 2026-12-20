@@ -1,38 +1,18 @@
 unit!(500);
 
-/// Uncontrollable missile-firing Turret deployed by Deploy Turrets (levels 1..4).
-const fn turret_unit(template: &'static str, bounty: i32) -> UnitDef {
-    UnitDef {
-        template: crate::Template::Unit(template),
-        kind: UnitKind::Ward,
-        max_hp: 40,
-        max_mana: 0,
-        damage: 0,
-        damage_spread: 0,
-        attack_range: 0,
-        acquisition: 0,
-        armor: 0,
-        magic_resist_pct: 0,
-        move_speed: 0,
-        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.55")), // KV of `npc_dota_tinker_turret*`
-        day_vision: 700,
-        night_vision: 700,
-        collision: crate::rules::COURIER_COLLISION,
-        bound: crate::rules::COURIER_BOUND,
-        bounty_gold: GoldRange {
-            min: bounty,
-            max: bounty,
-        },
-        bounty_xp: bounty,
-        ..crate::unit::BARE_UNIT
-    }
+/// Uncontrollable missile-firing Turret deployed by Deploy Turrets (levels 1..4),
+/// imported from `npc_dota_tinker_turret1..4` with HP from `tinker_deploy_turrets.turret_hp`.
+const fn turret_unit(base: UnitDef, level: usize) -> UnitDef {
+    base.with_kind(UnitKind::Ward)
+        .with_no_attack()
+        .with_max_hp(data::TINKER_DEPLOY_TURRETS_V.turret_hp.at(level).int())
 }
 
 pub const TURRET_UNITS: [UnitDef; 4] = [
-    turret_unit("npc_dota_tinker_turret1", 5),
-    turret_unit("npc_dota_tinker_turret1", 10),
-    turret_unit("npc_dota_tinker_turret1", 15),
-    turret_unit("npc_dota_tinker_turret1", 20),
+    turret_unit(crate::unit_data::TINKER_TURRET_1_DEF, 0),
+    turret_unit(crate::unit_data::TINKER_TURRET_2_DEF, 1),
+    turret_unit(crate::unit_data::TINKER_TURRET_3_DEF, 2),
+    turret_unit(crate::unit_data::TINKER_TURRET_4_DEF, 3),
 ];
 
 pub const TURRET_UNIT: UnitDef = TURRET_UNITS[0];

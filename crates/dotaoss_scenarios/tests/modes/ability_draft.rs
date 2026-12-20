@@ -353,13 +353,13 @@ fn ad_scepter_and_shard_sub_abilities_follow_drafted_parent() {
     let kits = [
         kit(
             0,
-            [Ab::FROSTBITE, Ab::FLAK_CANNON, Ab::EARTH_SPIKE],
+            [Ab::CRYSTAL_NOVA, Ab::FLAK_CANNON, Ab::EARTH_SPIKE],
             Ab::VIPER_STRIKE,
         ),
-        kit(1, [Ab::CRYSTAL_NOVA, Ab::POUNCE, Ab::HEX], Ab::SHADOW_DANCE),
+        kit(1, [Ab::SHRAPNEL, Ab::POUNCE, Ab::HEX], Ab::SHADOW_DANCE),
         kit(
             2,
-            [Ab::PARALYZING_CASK, Ab::DEATH_PULSE, Ab::SHRAPNEL],
+            [Ab::PARALYZING_CASK, Ab::DEATH_PULSE, Ab::FROSTBITE],
             Ab::FREEZING_FIELD,
         ),
     ];
@@ -511,11 +511,7 @@ fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
 #[test]
 fn ad_scepter_vendetta_burrow_swap_keeps_8_slot_bar_stable() {
     let kits = [
-        kit(
-            0,
-            [Ab::RAZE_NEAR, Ab::LIGHTNING_BOLT, Ab::HEX],
-            Ab::VENDETTA,
-        ),
+        kit(0, [Ab::RAZE_NEAR, Ab::ENCHANT, Ab::HEX], Ab::VENDETTA),
         kit(
             1,
             [Ab::MEAT_HOOK, Ab::ROT, Ab::COUNTER_HELIX],
@@ -530,7 +526,7 @@ fn ad_scepter_vendetta_burrow_swap_keeps_8_slot_bar_stable() {
     let before = bar(&s, p);
     assert_eq!(before.len(), MAX_ABILITY_SLOTS);
     assert!(
-        before.contains(&Ab::NIMBUS)
+        before.contains(&Ab::LITTLE_FRIENDS)
             && before.contains(&Ab::RAZE_MID)
             && before.contains(&Ab::RAZE_FAR)
     );
@@ -765,7 +761,7 @@ fn ad_slot_stability_eyes_in_the_forest_and_learn_refusals() {
 fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
     // 1. Freezing Field Stop overlays slot 3 without shifting other drafted slots.
     let (mut s, [es, _]) = ad_one(
-        [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::FLAK_CANNON],
+        [Ab::RAZE_NEAR, Ab::DEATH_PULSE, Ab::FROSTBITE],
         Ab::FREEZING_FIELD,
         Seat::rad(HeroId::EMBER_SPIRIT).level(30).shard(),
     )
@@ -853,7 +849,7 @@ fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
 #[test]
 fn ad_slot_stability_sun_ray_and_rollup_active_swaps() {
     let (mut s, [p, _]) = ad_one(
-        [Ab::SUN_RAY, Ab::ARC_LIGHTNING, Ab::LIGHTNING_BOLT],
+        [Ab::SUN_RAY, Ab::ARC_LIGHTNING, Ab::SHALLOW_GRAVE],
         Ab::GYROSHELL,
         Seat::rad(HeroId::PUDGE).at(ARENA_WEST).level(25),
     )
@@ -868,7 +864,11 @@ fn ad_slot_stability_sun_ray_and_rollup_active_swaps() {
 
     s.hero(p).scepter().shard();
     let cur = bar(&s, p);
-    assert!(cur[0] == Ab::SUN_RAY_STOP && cur.contains(&Ab::NIMBUS) && cur.contains(&Ab::ROLLUP));
+    assert!(
+        cur[0] == Ab::SUN_RAY_STOP
+            && cur.contains(&Ab::LIGHTNING_HANDS)
+            && cur.contains(&Ab::ROLLUP)
+    );
 
     cast_s(&mut s, p, 0, Target::None);
     wait_slot(&mut s, p, 0, Ab::SUN_RAY);
@@ -940,7 +940,7 @@ fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
 fn ad_visage_familiar_upgrade_orders() {
     for shard_first in [true, false] {
         let (mut s, [v, _]) = ad_one(
-            [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::LIGHTNING_BOLT],
+            [Ab::GRAVEKEEPERS_CLOAK, Ab::GRAVE_CHILL, Ab::FLAK_CANNON],
             Ab::SUMMON_FAMILIARS,
             Seat::rad(HeroId::VISAGE).level(25).max_abilities(),
         )
@@ -962,7 +962,7 @@ fn ad_visage_familiar_upgrade_orders() {
             (final_bar.len(), &final_bar[..initial.len()]),
             (MAX_ABILITY_SLOTS, initial.as_slice())
         );
-        assert!(final_bar.contains(&Ab::CLOAK_STONE_FORM) && final_bar.contains(&Ab::NIMBUS));
+        assert!(final_bar.contains(&Ab::CLOAK_STONE_FORM) && final_bar.contains(&Ab::SIDE_GUNNER));
 
         cast_s(&mut s, v, 3, Target::None);
         s.advance(300.ms());

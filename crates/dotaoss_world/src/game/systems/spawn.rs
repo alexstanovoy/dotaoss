@@ -610,7 +610,7 @@ impl World {
     ) -> Entity {
         let def = kind.def();
         let entity = self.spawn_body(def, Team::Neutral, pos);
-        if def.collision > 0 {
+        if def.collision > 0 || def.bound > 0 {
             self.give_hull(entity, def);
         }
         if def.damage > 0 {
@@ -891,7 +891,7 @@ impl World {
         by: (Option<Entity>, Option<Inflictor>),
     ) -> Entity {
         let entity = self.spawn_body(def, team, pos);
-        if def.collision > 0 {
+        if def.collision > 0 || def.bound > 0 {
             self.give_hull(entity, def);
         }
         if by.1 == Some(Inflictor::Item(dotaoss_proto::ItemId::OBSERVER_WARD)) {
@@ -1247,7 +1247,7 @@ impl World {
         let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
         self.reserve_timed_summon_slot(owner, team, ability, owner_cap);
         let entity = self.spawn_body(def, team, pos);
-        if def.collision > 0 {
+        if def.collision > 0 || def.bound > 0 {
             self.give_hull(entity, def);
         }
         if def.damage > 0 {
@@ -1351,11 +1351,11 @@ impl World {
     }
 
     /// Puts one unit of any kind on the map with what its numbers call for:
-    /// a hull for a collision size, an action for damage, orders for a speed,
+    /// a hull for a collision or bound size, an action for damage, orders for a speed,
     /// a march for a lane creep kind.
     pub(crate) fn spawn_unit(&mut self, def: &'static UnitDef, team: Team, pos: Vec2) -> Entity {
         let entity = self.spawn_body(def, team, pos);
-        if def.collision > 0 {
+        if def.collision > 0 || def.bound > 0 {
             self.give_hull(entity, def);
         }
         if def.damage > 0 {

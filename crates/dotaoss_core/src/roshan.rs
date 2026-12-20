@@ -12,59 +12,30 @@
 
 use dotaoss_proto::{ObjectiveKind, UnitKind};
 
-use crate::roshan_data::ROSHAN_UNIT as U;
-use crate::unit::BARE_UNIT;
-use crate::{GoldRange, HomeDef, LairDef, NeutralKind, UnitDef, rules};
+use crate::{HomeDef, LairDef, NeutralKind, UnitDef, rules};
 
 /// His numbers [U:12091-12177]: 6000 health and 20 regeneration, no mana,
 /// armor 30 and magic resistance 55, a melee attack of 75 every 2.0 s with
 /// its point at 0.6 s (0.3 s after it [LIQ Roshan]) and 150 reach, moving at
 /// 270 and turning at 1.0, seeing 1400 by day and night, a hero's hull, and
 /// a fall worth 200-290 gold and 400 experience to his killer. The killing side
-/// receives its separate award from the installed patch note. Attacks reach him
+/// receives its separate award from `engine_constants::ROSHAN_TEAM_GOLD`. Attacks reach him
 /// only from inside a pit [LIQ Roshan], and he is ancient [U:12100].
-pub const ROSHAN: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_roshan"),
-    kind: UnitKind::Roshan,
-    tree_walking: true,
-    forced_move_immune: true,
-    base_level: U.first("Level").int() as u8,
-    max_hp: U.first("StatusHealth").int(),
-    hp_regen: crate::per_tick_of(U.first("StatusHealthRegen")),
-    damage: U.first("AttackDamageMin").int(),
-    damage_spread: U.first("AttackDamageMax").int() - U.first("AttackDamageMin").int(),
-    attack_range: U.first("AttackRange").int(),
-    acquisition: U.first("AttackAcquisitionRange").int(),
-    attack_time: U.first("AttackRate").0 as u32,
-    attack_speed: 200, // PN 6.86: BAT 2.0 and +100 attack speed; absent from npc_units.txt.
-    attack_point: U.first("AttackAnimationPoint").0 as u32,
-    attack_backswing: 300,
-    projectile_speed: None,
-    armor: U.first("ArmorPhysical").int(),
-    magic_resist_pct: U.first("MagicalResistance").int(),
-    move_speed: U.first("MovementSpeed").int(),
-    turn_rate: rules::TOWER_TURN_RATE_BRADS, // KV 1 of `npc_dota_roshan`
-    day_vision: U.first("VisionDaytimeRange").int(),
-    night_vision: U.first("VisionNighttimeRange").int(),
-    collision: rules::HERO_COLLISION,
-    bound: rules::HERO_BOUND,
-    ancient: U.first("IsAncient").int() != 0,
-    bounty_gold: GoldRange::new(
-        U.first("BountyGoldMin").int(),
-        U.first("BountyGoldMax").int(),
-    ),
-    bounty_team: crate::roshan_data::ROSHAN_TEAM_GOLD,
-    bounty_xp: U.first("BountyXP").int(),
-    pit_attacked: true,
-    per_upgrade: crate::Growth {
+pub const ROSHAN: UnitDef = crate::unit_data::ROSHAN_DEF
+    .with_kind(UnitKind::Roshan)
+    .with_tree_walking(true)
+    .with_forced_move_immune(true)
+    .with_attack_speed(crate::engine_constants::ROSHAN_BASE_ATTACK_SPEED)
+    .with_attack_backswing(300)
+    .with_bounty_team(crate::engine_constants::ROSHAN_TEAM_GOLD)
+    .with_pit_attacked(true)
+    .with_per_upgrade(crate::Growth {
         hp: 130,
         damage: 7,
         xp: 20,
         ..crate::unit::NO_GROWTH
-    },
-    innate: &[crate::ModifierKind::Phased],
-    ..BARE_UNIT
-};
+    })
+    .with_innate(&[crate::ModifierKind::Phased]);
 
 /// How he holds his pit: woken by an enemy within 140 or a blow from within
 /// 1800, never asleep, led off it as a neutral is [LIQ Roshan "Behavior";
@@ -101,9 +72,9 @@ pub const ROSHAN_LAIR: LairDef = LairDef {
     move_after: 15 * 60,
     respawn: [8 * 60, 11 * 60],
     respawn_decay: Some(crate::lair::RespawnDecay {
-        per_fall: crate::wave_data::ROSHAN_RESPAWN_DECAY_SECONDS,
+        per_fall: crate::engine_constants::ROSHAN_RESPAWN_DECAY_SECONDS,
         floors: [
-            crate::wave_data::ROSHAN_BASE_FLOOR_SECONDS,
+            crate::engine_constants::ROSHAN_BASE_FLOOR_SECONDS,
             ROSHAN_LATE_BOUND_FLOOR_SECONDS,
         ],
     }),
@@ -111,7 +82,7 @@ pub const ROSHAN_LAIR: LairDef = LairDef {
     moving: Some(crate::NeutralAbility::StrengthOfTheImmortal),
 };
 
-const _: () = assert!(U.first("MovementTurnRate").int() == 1);
+const _: () = assert!(ROSHAN.turn_rate == crate::turn_rate_brads(crate::Dec::of("1")));
 
 /// 7.37 made Banner permanent from the second death; 7.38 removed Blessing.
 /// Current 7.41f drop table is independent of day and night (Roshan, Kill Rewards).

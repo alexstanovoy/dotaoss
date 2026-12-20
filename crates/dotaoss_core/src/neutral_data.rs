@@ -6,10 +6,6 @@
 //! - npc_dota_neutral_ogre_seal: AttackAnimationPoint 0.5714 played as 0.571: the attack point of 4/7 s is 571.4 ms, played in whole milliseconds
 //! - npc_dota_neutral_ogre_seal_pup: AttackAnimationPoint 0.5714 played as 0.571: the attack point of 4/7 s is 571.4 ms, played in whole milliseconds
 //! - npc_dota_neutral_tadpole: ProjectileSpeed 1500 is ignored: the Pollywog attacks in melee: its script holds the missile speed of the Marshmages, which no attack of it launches
-//! - default of a unit without it: BaseAttackSpeed 100: Dota's base attack speed of a unit that names none
-//! - default of a unit without it: MovementTurnRate 0.5: Dota's turn rate of a unit that names none
-//! - default of a unit without it: MagicalResistance 0: Dota's magic resistance of a unit that names none
-//! - default of a unit without it: IsAncient 0: a unit is no ancient unless its script says so
 //! - default of a cast without it: AbilityCastPoint 0: a cast without a cast point goes off at once
 //! - default of a cast without it: AbilityCastRange 0: a cast without a cast range is aimed at nothing at a distance
 //! - default of an ability without it: IsBreakable 0: an ability is not silenced by a Break unless its script says so
@@ -28,9 +24,6 @@
 //! - enraged_wildkin_hurricane: speed 800: Liquipedia, the article of the creep carrying it (read 2026-10-18): the ability scripts hold no such number
 //! - frogmen_congregation_of_the_deep: spread_angle 60: Liquipedia, the article of the creep carrying it (read 2026-10-18): the ability scripts hold no such number
 //! - frogmen_arm_of_the_deep: neutral_shared_radius 1200: Dota 7.41 patch notes: the copies of the frogs' spikes are put on cooldown on other neutrals within 1200 range
-//! - frogmen_water_bubble_small: heal_pct 0: the Marshmage Apprentice's bubble mends nothing: its script has no heal_pct
-//! - frogmen_water_bubble_small: radius 0: the Marshmage Apprentice's bubble mends no one else: its script has no radius
-//! - frogmen_water_bubble_medium: radius 0: the Marshmage's bubble mends no one else: its script has no radius
 //! - harpy_scout_take_off: AbilityCastBackswing 0: No sourced recovery interval is available. The cast adds no recovery animation
 //! - enraged_wildkin_tornado: AbilityCastBackswing 0: No sourced recovery interval is available. The cast adds no recovery animation
 //! - warpine_raider_seed_shot: AbilityCastBackswing 0: No sourced recovery interval is available. The cast adds no recovery animation
@@ -3891,8 +3884,6 @@ ability! { FROGMEN_WATER_BUBBLE_SMALL = "frogmen_water_bubble_small", B::UNIT_TA
     ("damage_absorb", [100000, 120000, 140000, 160000]),
     ("neutral_chance_to_cast", [100000]),
     ("neutral_cast_attempt_cooldown", [8000]),
-    ("heal_pct", [0]),
-    ("radius", [0]),
     ("AbilityCastBackswing", [1100]),
     ("IsBreakable", [0]),
 }
@@ -3909,8 +3900,6 @@ pub(crate) struct FrogmenWaterBubbleSmallValues {
     pub damage_absorb: ScriptValue,
     pub neutral_chance_to_cast: ScriptValue,
     pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub heal_pct: ScriptValue,
-    pub radius: ScriptValue,
     pub ability_cast_backswing: ScriptValue,
     pub is_breakable: ScriptValue,
 }
@@ -3933,8 +3922,6 @@ pub(crate) const FROGMEN_WATER_BUBBLE_SMALL_V: FrogmenWaterBubbleSmallValues =
         neutral_cast_attempt_cooldown: ScriptValue::of(
             FROGMEN_WATER_BUBBLE_SMALL.value("neutral_cast_attempt_cooldown"),
         ),
-        heal_pct: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("heal_pct")),
-        radius: ScriptValue::of(FROGMEN_WATER_BUBBLE_SMALL.value("radius")),
         ability_cast_backswing: ScriptValue::of(
             FROGMEN_WATER_BUBBLE_SMALL.value("AbilityCastBackswing"),
         ),
@@ -3952,7 +3939,6 @@ ability! { FROGMEN_WATER_BUBBLE_MEDIUM = "frogmen_water_bubble_medium", B::UNIT_
     ("damage_absorb", [150000, 180000, 210000, 240000]),
     ("neutral_chance_to_cast", [100000]),
     ("neutral_cast_attempt_cooldown", [8000]),
-    ("radius", [0]),
     ("AbilityCastBackswing", [1100]),
     ("IsBreakable", [0]),
 }
@@ -3970,7 +3956,6 @@ pub(crate) struct FrogmenWaterBubbleMediumValues {
     pub damage_absorb: ScriptValue,
     pub neutral_chance_to_cast: ScriptValue,
     pub neutral_cast_attempt_cooldown: ScriptValue,
-    pub radius: ScriptValue,
     pub ability_cast_backswing: ScriptValue,
     pub is_breakable: ScriptValue,
 }
@@ -3994,7 +3979,6 @@ pub(crate) const FROGMEN_WATER_BUBBLE_MEDIUM_V: FrogmenWaterBubbleMediumValues =
         neutral_cast_attempt_cooldown: ScriptValue::of(
             FROGMEN_WATER_BUBBLE_MEDIUM.value("neutral_cast_attempt_cooldown"),
         ),
-        radius: ScriptValue::of(FROGMEN_WATER_BUBBLE_MEDIUM.value("radius")),
         ability_cast_backswing: ScriptValue::of(
             FROGMEN_WATER_BUBBLE_MEDIUM.value("AbilityCastBackswing"),
         ),

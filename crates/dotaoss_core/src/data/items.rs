@@ -5,14 +5,10 @@
 //! Read from client 7029 (Dec 11 2026).
 //!
 //! Where 7.42a is not the install (`tools/import_items/src/overrides.rs`):
-//! - `item_refresher` SharedCooldown refresher: Build 6997 batch 14: Refresher Orb starts the Shard's 180 s cooldown
-//! - `item_refresher_shard` SharedCooldown refresher: Build 6997 batch 14: Refresher Shard starts the Orb's 180 s cooldown
-//! - `item_ward_dispenser` Cooldown 0.5: Liquipedia, Observer and Sentry Wards, changelog (2017): "Fixed Plant cooldown not working"; the dispenser waits the 0.5 s the wards wait between plantings in 7.42 (items.txt gives it none)
-//! - `item_ward_dispenser` Value("bonus_health") : Dota 7.42: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)
-//! - `item_ward_dispenser` Value("observer_cost") 0: Dota 7.42: Observer Ward costs 0 gold (items.txt retains 75 on the dispenser)
-//! - `item_ward_dispenser` Value("sentry_cost") 50: Dota 7.42: Sentry Ward costs 50 gold (items.txt retains 100 on the dispenser)
-//! - `item_ward_dispenser` Value("sentry_duration_minutes_tooltip") 7: Dota 7.42: Sentry Ward lasts 7 minutes / 420 s (items.txt retains 8 on the dispenser)
-//! - `item_gem` StockInitial 1: Dota 7.42: Gem of True Sight starts with initial shop stock 1 (items.txt leaves ItemStockInitial unset)
+//! - `item_refresher` SharedCooldown refresher: Build 7029: Refresher Orb shares cooldown with Refresher Shard (absent from items.txt)
+//! - `item_refresher_shard` SharedCooldown refresher: Build 7029: Refresher Shard shares cooldown with Refresher Orb (absent from items.txt)
+//! - `item_ward_dispenser` Cooldown 0.5: Build 7029: Ward Dispenser enforces 0.5 s plant cooldown (items.txt omits AbilityCooldown on dispenser and holds 1.0 on individual wards)
+//! - `item_ward_dispenser` Value("bonus_health") : Dota 7.42a: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)
 
 use dotaoss_proto::ItemId;
 

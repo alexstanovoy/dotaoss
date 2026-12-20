@@ -625,7 +625,7 @@ fn banner_construction_policy_remains_in_the_rules_identity() {
         "mod rules; mod data; mod banner;",
     );
     let policy = include_str!("../src/banner.rs");
-    let changed = policy.replace("collision: 18,", "collision: 19,");
+    let changed = policy.replace(".with_spell_immune(true)", ".with_spell_immune(false)");
     assert_ne!(
         changed, policy,
         "the production construction policy is present"

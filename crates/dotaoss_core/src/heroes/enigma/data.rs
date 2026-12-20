@@ -419,6 +419,8 @@ pub const ENIGMA_EVENT_HORIZON: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `enigma_event_horizon.vision_cone` (preserves >3 fractional digits).
+pub const ENIGMA_EVENT_HORIZON_VISION_CONE_RAW: &str = "0.08715";
 
 /// The values of [`ENIGMA_EVENT_HORIZON`], one field a key.
 #[derive(Clone, Copy, Debug)]

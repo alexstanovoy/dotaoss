@@ -1,34 +1,14 @@
 unit!(500);
 
-/// Swarm beetle summon latching onto an enemy unit (destroyable by fixed hero/creep attacks).
-pub const SWARM_BEETLE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_weaver_swarm"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 6,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    attack_time: 1000,
-    attack_speed: 100,
-    attack_point: 300,
-    attack_backswing: 300,
-    projectile_speed: None,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 321,
-    night_vision: 321,
-    collision: crate::rules::COURIER_COLLISION,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 32, max: 34 },
-    bounty_xp: 20,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+/// Swarm beetle summon (`npc_dota_weaver_swarm`) latching onto an enemy unit (destroyable by
+/// fixed hero/creep attacks).
+pub const SWARM_BEETLE_UNIT: UnitDef = crate::unit_data::WEAVER_SWARM_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_max_hp(data::WEAVER_THE_SWARM_V.destroy_attacks.first().int() * 2)
+    .with_no_attack()
+    .with_turn_rate(crate::rules::TURN_RATE_BRADS)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, THREADS_OF_FATE, None,);
 

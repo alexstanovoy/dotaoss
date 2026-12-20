@@ -1,27 +1,13 @@
 unit!(550);
 
-const fn horror_unit(row: ScriptData, lesser: bool) -> UnitDef {
-    let base_hp = data::BEX_COSMIC_HORRORS.value("horror_health").at(0).int();
-    let dmg_min = data::BEX_COSMIC_HORRORS
-        .value("horror_damage_min")
-        .at(0)
-        .int();
-    let dmg_max = data::BEX_COSMIC_HORRORS
-        .value("horror_damage_max")
-        .at(0)
-        .int();
-    let gold_min = data::BEX_COSMIC_HORRORS
-        .value("horror_gold_bounty_min")
-        .at(0)
-        .int();
-    let gold_max = data::BEX_COSMIC_HORRORS
-        .value("horror_gold_bounty_max")
-        .at(0)
-        .int();
-    let xp = data::BEX_COSMIC_HORRORS
-        .value("horror_xp_bounty")
-        .at(0)
-        .int();
+const fn horror_unit(base: UnitDef, lesser: bool) -> UnitDef {
+    let v = &data::BEX_COSMIC_HORRORS_V;
+    let base_hp = v.horror_health.first().int();
+    let dmg_min = v.horror_damage_min.first().int();
+    let dmg_max = v.horror_damage_max.first().int();
+    let gold_min = v.horror_gold_bounty_min.first().int();
+    let gold_max = v.horror_gold_bounty_max.first().int();
+    let xp = v.horror_xp_bounty.first().int();
     let (max_hp, damage, damage_spread, bounty_gold, bounty_xp) = if lesser {
         (
             base_hp / 2,
@@ -39,66 +25,27 @@ const fn horror_unit(row: ScriptData, lesser: bool) -> UnitDef {
             xp,
         )
     };
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        kind: UnitKind::CreepNeutral,
-        max_hp,
-        max_mana: row.first("StatusMana").int(),
-        damage,
-        damage_spread,
-        attack_range: row.first("AttackRange").int(),
-        acquisition: row.first("AttackAcquisitionRange").int(),
-        attack_time: row.first("AttackRate").0 as u32,
-        attack_speed: 100,
-        attack_point: row.first("AttackAnimationPoint").0 as u32,
-        attack_backswing: 500,
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        move_speed: row.first("MovementSpeed").int(),
-        turn_rate: rules::TURN_RATE_BRADS,
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        collision: rules::RANGED_CREEP_COLLISION,
-        bound: rules::RANGED_CREEP_BOUND,
-        bounty_gold,
-        bounty_xp,
-        ..crate::unit::BARE_UNIT
-    }
+    base.with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(max_hp)
+        .with_damage(damage, damage_spread)
+        .with_attack_backswing(500)
+        .with_bounty_gold(bounty_gold)
+        .with_bounty_xp(bounty_xp)
 }
 
 pub const BEX_COSMIC_HORROR_UNIT: UnitDef =
-    horror_unit(crate::unit_data::BEX_COSMIC_HORROR_UNIT, false);
+    horror_unit(crate::unit_data::BEX_COSMIC_HORROR_DEF, false);
 
 pub const BEX_COSMIC_HORROR_LESSER_UNIT: UnitDef =
-    horror_unit(crate::unit_data::BEX_COSMIC_HORROR_LESSER_UNIT, true);
+    horror_unit(crate::unit_data::BEX_COSMIC_HORROR_LESSER_DEF, true);
 
-const fn tendril_unit(row: ScriptData) -> UnitDef {
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        kind: UnitKind::Ward,
-        max_hp: data::BEX_TENDRIL.value("tentacle_health").at(0).int(),
-        max_mana: 0,
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        move_speed: row.first("MovementSpeed").int(),
-        turn_rate: rules::TURN_RATE_BRADS,
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        collision: rules::HERO_COLLISION,
-        bound: rules::HERO_BOUND,
-        bounty_gold: GoldRange::new(
-            row.first("BountyGoldMin").int(),
-            row.first("BountyGoldMax").int(),
-        ),
-        bounty_xp: row.first("BountyXP").int(),
-        hit_count: Some(crate::HitCount::pips(false)),
-        spell_immune: true,
-        blocks_camp: false,
-        ..crate::unit::BARE_UNIT
-    }
-}
-
-pub const BEX_TENDRIL_UNIT: UnitDef = tendril_unit(crate::unit_data::BEX_TENDRIL_UNIT);
+pub const BEX_TENDRIL_UNIT: UnitDef = crate::unit_data::BEX_TENDRIL_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(data::BEX_TENDRIL_V.tentacle_health.first().int())
+    .with_turn_rate(rules::TURN_RATE_BRADS)
+    .with_hit_count(Some(crate::HitCount::pips(false)))
+    .with_spell_immune(true)
+    .with_blocks_camp(false);
 
 abilities!(
     BEX_COSMIC_HORRORS,

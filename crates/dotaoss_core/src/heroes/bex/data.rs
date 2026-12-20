@@ -836,6 +836,16 @@ pub struct BexHowlingMassValues {
     pub max_velocity: Lv,
     /// `constant_movement_force`.
     pub constant_movement_force: Lv,
+    /// `tentacle_max_distance`.
+    pub tentacle_max_distance: Lv,
+    /// `tentacle_pull_delay`.
+    pub tentacle_pull_delay: Lv,
+    /// `tentacle_strength_ramp_time`.
+    pub tentacle_strength_ramp_time: Lv,
+    /// `tentacle_spring_k`.
+    pub tentacle_spring_k: Lv,
+    /// `tentacle_initial_rest_length_mult`.
+    pub tentacle_initial_rest_length_mult: Lv,
     /// `resistance_coefficient`.
     pub resistance_coefficient: Lv,
     /// `resistance_coefficient_while_engorging`.
@@ -896,6 +906,11 @@ pub const BEX_HOWLING_MASS_V: BexHowlingMassValues = BexHowlingMassValues {
     slow_resistance: Lv::plain(&BEX_HOWLING_MASS.values[5]),
     max_velocity: Lv::plain(&BEX_HOWLING_MASS.values[6]),
     constant_movement_force: Lv::plain(&BEX_HOWLING_MASS.values[7]),
+    tentacle_max_distance: Lv::plain(&BEX_HOWLING_MASS.values[10]),
+    tentacle_pull_delay: Lv::plain(&BEX_HOWLING_MASS.values[12]),
+    tentacle_strength_ramp_time: Lv::plain(&BEX_HOWLING_MASS.values[13]),
+    tentacle_spring_k: Lv::plain(&BEX_HOWLING_MASS.values[14]),
+    tentacle_initial_rest_length_mult: Lv::plain(&BEX_HOWLING_MASS.values[15]),
     resistance_coefficient: Lv::plain(&BEX_HOWLING_MASS.values[16]),
     resistance_coefficient_while_engorging: Lv::plain(&BEX_HOWLING_MASS.values[17]),
     resistance_power: Lv::plain(&BEX_HOWLING_MASS.values[18]),

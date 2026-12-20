@@ -1,19 +1,10 @@
 unit!(633);
 
 /// Phoenix's Supernova Sun egg (`npc_dota_phoenix_sun`), destroyed only by hero attacks.
-pub const PHOENIX_SUN_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_phoenix_sun"),
-    kind: UnitKind::Ward,
-    max_hp: 24,
-    day_vision: 1800,
-    night_vision: 800,
-    collision: 24,
-    bound: 24,
-    bounty_gold: GoldRange::exactly(20),
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..BARE_UNIT
-};
+pub const PHOENIX_SUN_UNIT: UnitDef = crate::unit_data::PHOENIX_SUN_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(data::PHOENIX_SUPERNOVA_V.max_hero_attacks.first().int() * crate::QUARTERS_A_PIP)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     ICARUS_DIVE,

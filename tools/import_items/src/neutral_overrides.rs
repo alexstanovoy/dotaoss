@@ -61,37 +61,6 @@ const UNKNOWN_BACKSWING: &str =
 /// A number DotaOSS's table kept that no source of its own says where it came from.
 const CARRIED: &str = "carried over from the hand-written table, which recorded no source";
 
-/// A default Dota gives a unit key a script leaves out.
-pub struct UnitDefault {
-    pub name: &'static str,
-    pub value: &'static str,
-    pub evidence: &'static str,
-}
-
-/// Every unit default: written into the row of a unit whose script lacks the key.
-pub const UNIT_DEFAULTS: &[UnitDefault] = &[
-    UnitDefault {
-        name: "BaseAttackSpeed",
-        value: "100",
-        evidence: "Dota's base attack speed of a unit that names none",
-    },
-    UnitDefault {
-        name: "MovementTurnRate",
-        value: "0.5",
-        evidence: "Dota's turn rate of a unit that names none",
-    },
-    UnitDefault {
-        name: "MagicalResistance",
-        value: "0",
-        evidence: "Dota's magic resistance of a unit that names none",
-    },
-    UnitDefault {
-        name: "IsAncient",
-        value: "0",
-        evidence: "a unit is no ancient unless its script says so",
-    },
-];
-
 /// Which abilities an ability default is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -179,7 +148,7 @@ pub struct Rounded {
     pub evidence: &'static str,
 }
 
-/// Every rounded unit number.
+/// Every rounded unit number (explicit fail-fast provenance; a patch changing the text fails).
 pub const ROUNDED: &[Rounded] = &[
     Rounded {
         unit: "npc_dota_neutral_ogre_seal",
@@ -381,24 +350,6 @@ pub const ABILITY_NUMBERS: &[AbilityNumber] = &[
         levels: "1200",
         evidence: "Dota 7.41 patch notes: the copies of the frogs' spikes are put on cooldown \
                     on other neutrals within 1200 range",
-    },
-    AbilityNumber {
-        ability: "frogmen_water_bubble_small",
-        name: "heal_pct",
-        levels: "0",
-        evidence: "the Marshmage Apprentice's bubble mends nothing: its script has no heal_pct",
-    },
-    AbilityNumber {
-        ability: "frogmen_water_bubble_small",
-        name: "radius",
-        levels: "0",
-        evidence: "the Marshmage Apprentice's bubble mends no one else: its script has no radius",
-    },
-    AbilityNumber {
-        ability: "frogmen_water_bubble_medium",
-        name: "radius",
-        levels: "0",
-        evidence: "the Marshmage's bubble mends no one else: its script has no radius",
     },
     AbilityNumber {
         ability: "harpy_scout_take_off",
@@ -703,13 +654,6 @@ pub fn describe() -> String {
             i.unit, i.name, i.script, i.evidence
         );
     }
-    for default in UNIT_DEFAULTS {
-        let _ = writeln!(
-            out,
-            "//! - default of a unit without it: {} {}: {}",
-            default.name, default.value, default.evidence
-        );
-    }
     for default in ABILITY_DEFAULTS {
         let _ = writeln!(
             out,
@@ -747,4 +691,27 @@ pub fn describe() -> String {
 /// Units kept in the catalogue while art or the gold spawn rule is unavailable.
 pub fn held(key: &str) -> bool {
     key.ends_with("_gold")
+}
+
+#[cfg(test)]
+mod tests {
+    /// Exact-count ratchets on neutral override tables. Removing an override must shrink these
+    /// exact counts immediately; never add Class-A VPK-derivable overrides here.
+    #[test]
+    fn neutral_override_counts_match_exact_ratchets() {
+        assert_eq!(super::ROUNDED.len(), 2, "ROUNDED count drifted");
+        assert_eq!(
+            super::ABILITY_DEFAULTS.len(),
+            3,
+            "ABILITY_DEFAULTS count drifted"
+        );
+        assert_eq!(super::IGNORED.len(), 1, "IGNORED count drifted");
+        assert_eq!(super::UNIT_NUMBERS.len(), 6, "UNIT_NUMBERS count drifted");
+        assert_eq!(super::RETIRED.len(), 4, "RETIRED count drifted");
+        assert_eq!(
+            super::ABILITY_NUMBERS.len(),
+            41,
+            "ABILITY_NUMBERS count drifted"
+        );
+    }
 }

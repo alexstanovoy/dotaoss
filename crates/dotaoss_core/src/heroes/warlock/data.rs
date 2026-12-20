@@ -404,8 +404,6 @@ pub struct WarlockEldritchSummoningValues {
     pub imp_speed: Lv,
     /// `golem_can_summon`.
     pub golem_can_summon: Lv,
-    /// `tooltip_imp_explode_radius`.
-    pub tooltip_imp_explode_radius: Lv,
 }
 
 /// The values of [`WARLOCK_ELDRITCH_SUMMONING`].
@@ -422,7 +420,6 @@ pub const WARLOCK_ELDRITCH_SUMMONING_V: WarlockEldritchSummoningValues =
         ),
         imp_speed: Lv::new(&WARLOCK_ELDRITCH_SUMMONING.values[3], &[R::HeroLevel]),
         golem_can_summon: Lv::plain(&WARLOCK_ELDRITCH_SUMMONING.values[4]),
-        tooltip_imp_explode_radius: Lv::plain(&WARLOCK_ELDRITCH_SUMMONING.values[5]),
     };
 
 pub const WARLOCK_RAIN_OF_CHAOS: AbilityData = AbilityData {
@@ -590,6 +587,103 @@ pub const WARLOCK_RAIN_OF_CHAOS_V: WarlockRainOfChaosValues = WarlockRainOfChaos
         &WARLOCK_RAIN_OF_CHAOS.values[19],
         &[R::talent(7, "special_bonus_unique_warlock_4")],
     ),
+};
+
+pub const WARLOCK_GOLEM_PERMANENT_IMMOLATION: AbilityData = AbilityData {
+    key: "warlock_golem_permanent_immolation",
+    behavior: B::PASSIVE,
+    max_level: 3,
+    damage: Some(DamageKind::Magical),
+    pierces_immunity: Some(false),
+    breakable: Some(true),
+    values: &[
+        V::plain_aoe("aura_radius", &[D::of("300")]),
+        V::plain("aura_damage", &[D::of("30"), D::of("45"), D::of("60")]),
+        V::plain("health_bonus_pct", &[D::of("0")]),
+        V::plain("share_damage", &[D::of("0")]),
+        V::plain("tick_interval", &[D::of("0.5")]),
+        V::plain("manahealthboost", &[D::of("0")]),
+        V::plain("manaboost_scale_mult", &[D::of("0.25")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`WARLOCK_GOLEM_PERMANENT_IMMOLATION`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockGolemPermanentImmolationValues {
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+    /// `aura_damage`.
+    pub aura_damage: Lv,
+    /// `tick_interval`.
+    pub tick_interval: Lv,
+}
+
+/// The values of [`WARLOCK_GOLEM_PERMANENT_IMMOLATION`].
+pub const WARLOCK_GOLEM_PERMANENT_IMMOLATION_V: WarlockGolemPermanentImmolationValues =
+    WarlockGolemPermanentImmolationValues {
+        aura_radius: Lv::plain(&WARLOCK_GOLEM_PERMANENT_IMMOLATION.values[0]),
+        aura_damage: Lv::plain(&WARLOCK_GOLEM_PERMANENT_IMMOLATION.values[1]),
+        tick_interval: Lv::plain(&WARLOCK_GOLEM_PERMANENT_IMMOLATION.values[4]),
+    };
+
+pub const WARLOCK_GOLEM_FLAMING_FISTS: AbilityData = AbilityData {
+    key: "warlock_golem_flaming_fists",
+    behavior: B::PASSIVE,
+    max_level: 3,
+    damage: Some(DamageKind::Pure),
+    pierces_immunity: Some(true),
+    breakable: Some(true),
+    values: &[
+        V::plain("damage", &[D::of("40"), D::of("50"), D::of("60")]),
+        V::plain_aoe("radius", &[D::of("300"), D::of("300"), D::of("300")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`WARLOCK_GOLEM_FLAMING_FISTS`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockGolemFlamingFistsValues {
+    /// `damage`.
+    pub damage: Lv,
+    /// `radius`.
+    pub radius: Lv,
+}
+
+/// The values of [`WARLOCK_GOLEM_FLAMING_FISTS`].
+pub const WARLOCK_GOLEM_FLAMING_FISTS_V: WarlockGolemFlamingFistsValues =
+    WarlockGolemFlamingFistsValues {
+        damage: Lv::plain(&WARLOCK_GOLEM_FLAMING_FISTS.values[0]),
+        radius: Lv::plain(&WARLOCK_GOLEM_FLAMING_FISTS.values[1]),
+    };
+
+pub const WARLOCK_IMP_EXPLODE: AbilityData = AbilityData {
+    key: "warlock_imp_explode",
+    behavior: B::PASSIVE,
+    innate: true,
+    max_level: 1,
+    damage: Some(DamageKind::Magical),
+    values: &[
+        V::plain("explosion_delay", &[D::of("0.3")]),
+        V::plain_aoe("explosion_radius", &[D::of("400")]),
+        V::plain("explosion_nonhero_reduce", &[D::of("50")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`WARLOCK_IMP_EXPLODE`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct WarlockImpExplodeValues {
+    /// `explosion_radius`.
+    pub explosion_radius: Lv,
+    /// `explosion_nonhero_reduce`.
+    pub explosion_nonhero_reduce: Lv,
+}
+
+/// The values of [`WARLOCK_IMP_EXPLODE`].
+pub const WARLOCK_IMP_EXPLODE_V: WarlockImpExplodeValues = WarlockImpExplodeValues {
+    explosion_radius: Lv::plain(&WARLOCK_IMP_EXPLODE.values[1]),
+    explosion_nonhero_reduce: Lv::plain(&WARLOCK_IMP_EXPLODE.values[2]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_warlock`.

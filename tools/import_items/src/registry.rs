@@ -1,19 +1,19 @@
-//! The item lines of DotaOSS's id registry (`crates/dotaoss_proto/registry/ids.txt`).
+//! The id registry (`crates/dotaoss_proto/registry/ids.txt`).
 
 use heatel::keyvalues::Kv;
 
-/// One registered item.
+/// One registered entry of `ids.txt`.
 pub struct Registered {
     pub id: u16,
     pub key: String,
     pub retired: bool,
 }
 
-/// The registry's items, in its order.
-pub fn items(registry: &str) -> Result<Vec<Registered>, String> {
+fn entries_of(registry: &str, kind: &str) -> Result<Vec<Registered>, String> {
+    let prefix = format!("{kind} ");
     registry
         .lines()
-        .filter(|line| line.starts_with("item "))
+        .filter(|line| line.starts_with(&prefix))
         .map(|line| {
             let words: Vec<&str> = line.split(' ').collect();
             let [_, id, state, key] = words[..] else {
@@ -32,6 +32,21 @@ pub fn items(registry: &str) -> Result<Vec<Registered>, String> {
             })
         })
         .collect()
+}
+
+/// The registry's items, in its order.
+pub fn items(registry: &str) -> Result<Vec<Registered>, String> {
+    entries_of(registry, "item")
+}
+
+/// The registry's heroes, in its order.
+pub fn heroes(registry: &str) -> Result<Vec<Registered>, String> {
+    entries_of(registry, "hero")
+}
+
+/// The registry's abilities, in its order.
+pub fn abilities(registry: &str) -> Result<Vec<Registered>, String> {
+    entries_of(registry, "ability")
 }
 
 /// The registry with a line appended for each of `keys`, each an item of `items` (the

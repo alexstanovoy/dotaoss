@@ -1,21 +1,19 @@
 unit!(500);
 
-/// Grimstroke's Phantom's Embrace summon (`npc_dota_grimstroke_ink_creature`).
-pub const PHANTOM_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_grimstroke_ink_creature"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 12,
-    move_speed: 1150,
-    day_vision: 200,
-    night_vision: 200,
-    collision: 16,
-    bound: 24,
-    bounty_gold: GoldRange::exactly(10),
-    bounty_xp: 10,
-    hit_count: Some(HitCount::pips(false)),
-    ..BARE_UNIT
-};
+/// Grimstroke's Phantom's Embrace summon (`npc_dota_grimstroke_ink_creature`), with hit-count
+/// pips and speed from `grimstroke_ink_creature`.
+pub const PHANTOM_UNIT: UnitDef = crate::unit_data::GRIMSTROKE_INK_CREATURE_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_max_hp(
+        data::GRIMSTROKE_INK_CREATURE_V
+            .destroy_attacks
+            .at(2)
+            .int()
+            * crate::QUARTERS_A_PIP,
+    )
+    .with_move_speed(data::GRIMSTROKE_INK_CREATURE_V.speed.first().int())
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

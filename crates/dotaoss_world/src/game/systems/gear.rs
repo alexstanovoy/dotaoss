@@ -2352,6 +2352,7 @@ impl World {
             if avoid_bodies && body.radius > Fixed::ZERO {
                 self.bodies.near(spot, body.radius, |other| {
                     blocked |= other.entity != unit
+                        && other.radius > Fixed::ZERO
                         && !self.phased(other.entity)
                         && spot.within(other.at, body.radius + other.radius);
                 });

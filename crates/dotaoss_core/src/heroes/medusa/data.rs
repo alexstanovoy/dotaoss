@@ -505,6 +505,8 @@ pub const MEDUSA_STONE_GAZE: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `medusa_stone_gaze.vision_cone` (preserves >3 fractional digits).
+pub const MEDUSA_STONE_GAZE_VISION_CONE_RAW: &str = "0.08715";
 
 /// The values of [`MEDUSA_STONE_GAZE`], one field a key.
 #[derive(Clone, Copy, Debug)]

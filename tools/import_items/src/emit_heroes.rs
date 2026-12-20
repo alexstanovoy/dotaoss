@@ -139,7 +139,7 @@ fn apply_largo_patch(heroes: &mut [Hero]) -> Result<(), String> {
 fn hero_file(build: &str, hero: &Hero) -> Result<String, String> {
     let mut body = String::new();
     write_hero(&mut body, hero)?;
-    for ability in &hero.abilities {
+    for ability in hero.abilities.iter().chain(&hero.data_abilities) {
         write_ability(&mut body, ability)?;
         emit_values::write(&mut body, ability, &hero.talents)?;
     }
@@ -356,6 +356,20 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
     }
     // Written as a format string: its `}}` closes the `{{` of the header.
     let _ = writeln!(out, "    ..AbilityData::DEFAULT\n}};");
+    let ab_upper = ability.key.to_uppercase();
+    for value in &ability.values {
+        if value.typed
+            && let Some(raw) = &value.raw_precise
+        {
+            let key_upper = crate::emit_values::field_name(&value.name).to_uppercase();
+            let _ = writeln!(
+                out,
+                "/// Exact unrounded script value of `{}.{}` (preserves >3 fractional digits).\n\
+                 pub const {ab_upper}_{key_upper}_RAW: &str = {raw:?};",
+                ability.key, value.name,
+            );
+        }
+    }
     Ok(())
 }
 

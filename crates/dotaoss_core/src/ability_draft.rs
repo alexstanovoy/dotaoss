@@ -1,14 +1,38 @@
 use dotaoss_proto::{AbilityId, HeroId, TalentSide, TalentSlot};
 
+use crate::ability_draft_data::{VPK_HERO_DRAFT_ABILITIES, VPK_SCEPTER_GRANTS, VPK_SHARD_GRANTS};
 use crate::{
     ABILITIES, ABILITY_COUNT, HEROES, ability_data, ability_def, hero_def, hero_talent_keys,
     stat_talent,
 };
 
-/// Dota 7.42 Ability Draft gold fallback awarded when learning a hero talent whose
-/// corresponding ability is not owned by the hero (`+250 / +500 / +750 / +1250` for
-/// Tiers 1..=4, levels 10 / 15 / 20 / 25, matching `ad_special_bonus_gold_lvl{10,15,20,25}_{l,r}`).
-pub const AD_TALENT_GOLD: [i32; 4] = [250, 500, 750, 1250];
+/// Dota 7.42a Ability Draft gold fallback awarded when learning a hero talent whose
+/// corresponding ability is not owned (`ad_special_bonus_gold_lvl{10,15,20,25}_l`).
+pub use crate::ability_draft_data::AD_TALENT_GOLD;
+
+const fn lookup_pair(table: &[(AbilityId, AbilityId)], key: AbilityId) -> Option<AbilityId> {
+    let mut i = 0;
+    while i < table.len() {
+        if table[i].0.0 == key.0 {
+            return Some(table[i].1);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Returns the resolved VPK `AbilityDraftAbilities` list for `hero` (empty if absent).
+#[must_use]
+const fn vpk_hero_draft_abilities(hero: HeroId) -> &'static [AbilityId] {
+    let mut i = 0;
+    while i < VPK_HERO_DRAFT_ABILITIES.len() {
+        if VPK_HERO_DRAFT_ABILITIES[i].0.0 == hero.0 {
+            return VPK_HERO_DRAFT_ABILITIES[i].1;
+        }
+        i += 1;
+    }
+    &[]
+}
 
 /// The 4 draftable abilities contributed by a hero to the Ability Draft pool:
 /// 3 non-ultimate basic abilities and 1 ultimate.
@@ -134,22 +158,61 @@ pub const fn is_linked_sub_ability(ability: AbilityId) -> bool {
     index < ABILITY_COUNT && LINKED_SUB_ABILITIES[index]
 }
 
-/// DotaOSS's Ability Draft pool for a registered hero: the 3 basic abilities and 1 ultimate of
-/// its registered kit ([`HeroDef::abilities`](crate::HeroDef::abilities)), in kit order, rather
-/// than the 7.42 VPK `AbilityDraftAbilities` list. The pool therefore offers ultimates Valve's
-/// list leaves out, such as Rubick's Spell Steal and Arc Warden's Tempest Double, which 6997
-/// lists with their three basics only.
+/// DotaOSS's Ability Draft pool for a registered hero: driven directly from the generated
+/// build-7029 VPK `AbilityDraftAbilities` table ([`VPK_HERO_DRAFT_ABILITIES`]) for all 122 heroes
+/// with a 4-entry VPK pool (with Shadow Fiend's `RAZE_MID` canonicalized to bundle anchor
+/// `RAZE_NEAR`, and Kez's comma-pairs resolved to his 4 Katana abilities whose Sai counterparts
+/// are granted by [`draft_bundle`]).
 ///
-/// It is read from the kit, not from Valve's `AbilityDraftAbilities` list. For most heroes the
-/// two agree, but where the VPK drafts standalone `_ad` variants (Invoker's ten spells, Kez's
-/// Sai counterparts) DotaOSS drafts the kit's own abilities instead: Invoke, whose spells the
-/// drafter's orbs make, and the Katana abilities, each with its corresponding visible Sai action.
-///
-/// Excludes hero innates (which stay on the hero body), linked and hidden sub-abilities
-/// (`RAZE_MID`, `RAZE_FAR`, `FREEZING_FIELD_STOP`, the Sai abilities, Attribute Shift's
-/// Strength half), and Scepter/Shard-granted sub-abilities.
+/// The 6 heroes whose VPK list does not hold 4 entries (Morphling `[2]`, Crystal Maiden `[3]`,
+/// Rubick `[3]`, Arc Warden `[3]`, Meepo `[3]`, and Invoker `[10]` standalone `_ad` spells) fall
+/// back to the hero's registered kit so DotaOSS's 4-slot draft pool stays complete (retaining
+/// Brilliance Aura, Spell Steal, Tempest Double, and Divided We Stand where existing AD rules and
+/// tests draft them); every divergence from raw VPK is explicitly pinned by
+/// `vpk_ability_draft_tables_cover_all_heroes_and_pin_exact_divergences`.
 #[must_use]
 pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
+    let vpk = vpk_hero_draft_abilities(hero);
+    if vpk.len() == 4 {
+        let mut basics = [AbilityId(0); 3];
+        let mut basic_count = 0usize;
+        let mut ultimate = None;
+        for &raw_id in vpk {
+            // VPK lists `nevermore_shadowraze2` as Shadow Fiend's AD entry; DotaOSS bundles
+            // all three Shadowrazes from `RAZE_NEAR` (`nevermore_shadowraze1`).
+            let id = if raw_id == AbilityId::RAZE_MID {
+                AbilityId::RAZE_NEAR
+            } else {
+                raw_id
+            };
+            let ab = ability_def(id)?;
+            if ab.ultimate {
+                if ultimate.is_some() {
+                    return None;
+                }
+                ultimate = Some(id);
+            } else {
+                if basic_count >= 3 {
+                    return None;
+                }
+                basics[basic_count] = id;
+                basic_count += 1;
+            }
+        }
+        if basic_count == 3
+            && let Some(ult) = ultimate
+        {
+            return Some(HeroDraftPool {
+                hero,
+                basics,
+                ultimate: ult,
+            });
+        }
+    }
+    draftable_kit_from_hero_def(hero)
+}
+
+fn draftable_kit_from_hero_def(hero: HeroId) -> Option<HeroDraftPool> {
     let def = hero_def(hero)?;
     let mut basics = [AbilityId(0); 3];
     let mut basic_count = 0usize;
@@ -193,19 +256,24 @@ pub fn draftable_kit(hero: HeroId) -> Option<HeroDraftPool> {
     })
 }
 
-/// Build-6997 offers two Morphling basics and no Morphling ultimate.
-pub const MORPHLING_DRAFT_ABILITIES: [AbilityId; 2] =
-    [AbilityId::WAVEFORM, AbilityId::ADAPTIVE_STRIKE];
-
-/// Whether `hero` contributes the reduced two-basic, no-ultimate build-6997 draft pool.
+/// Returns the reduced two-basic, no-ultimate draft pool from VPK `AbilityDraftAbilities`
+/// (build 7029: Morphling's `[WAVEFORM, ADAPTIVE_STRIKE]`), or `None` for normal-pool heroes.
 #[must_use]
-pub const fn uses_reduced_draft_pool(hero: HeroId) -> bool {
-    hero.0 == HeroId::MORPHLING.0
+pub const fn reduced_draft_pool(hero: HeroId) -> Option<&'static [AbilityId]> {
+    let vpk = vpk_hero_draft_abilities(hero);
+    if vpk.len() == 2 { Some(vpk) } else { None }
+}
+
+/// Whether `hero` contributes a reduced two-basic, no-ultimate draft pool (2 entries in
+/// VPK `AbilityDraftAbilities`: Morphling).
+#[cfg(test)]
+const fn uses_reduced_draft_pool(hero: HeroId) -> bool {
+    reduced_draft_pool(hero).is_some()
 }
 
 pub const AD_POOF_RANGE: i32 = 2000;
 
-/// Sai actions in 6997 use visible AD aliases of the existing actions.
+/// Sai actions in build 7029 use visible AD aliases of the existing actions.
 pub const fn ad_sai_action(id: AbilityId) -> bool {
     matches!(
         id,
@@ -371,99 +439,45 @@ pub const fn linked_rank_parent(ability: AbilityId) -> Option<AbilityId> {
     }
 }
 
+/// Scepter-granted sub-ability attached in C++ without a VPK `AbilityDraftExtraAbilities` block:
+/// `faceless_void_time_walk` (`HasScepterUpgrade = 1`) dynamically swaps to
+/// `faceless_void_time_walk_reverse` (`IsGrantedByScepter = 1`).
+const NON_VPK_SCEPTER_GRANTS: &[(AbilityId, AbilityId)] =
+    &[(AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)];
+
 /// Sub-ability granted by Aghanim's Scepter when a hero owns `ability` in Ability Draft
-/// (Dota 7.42 VPK `AbilityDraftExtraAbilities` `"scepter"` entries).
+/// (generated from 7029 VPK `AbilityDraftExtraAbilities` `"scepter"` entries + C++ attachment).
 #[must_use]
 pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
-    match ability {
-        AbilityId::VIPER_STRIKE => Some(AbilityId::NOSE_DIVE),
-        AbilityId::FLAK_CANNON => Some(AbilityId::SIDE_GUNNER),
-        AbilityId::THUNDERGODS_WRATH | AbilityId::LIGHTNING_BOLT => Some(AbilityId::NIMBUS),
-        AbilityId::FIREBLAST => Some(AbilityId::UNREFINED_FIREBLAST),
-        AbilityId::LAGUNA_BLADE => Some(AbilityId::FLAME_CLOAK),
-        AbilityId::COUP_DE_GRACE | AbilityId::BLUR => Some(AbilityId::FAN_OF_KNIVES),
-        AbilityId::WALRUS_PUNCH => Some(AbilityId::WALRUS_KICK),
-        AbilityId::MORTIMER_KISSES => Some(AbilityId::GOBBLE_UP),
-        AbilityId::WALL_OF_REPLICA => Some(AbilityId::NORMAL_PUNCH),
-        AbilityId::STAMPEDE => Some(AbilityId::WORK_HORSE),
-        AbilityId::PULSE_NOVA | AbilityId::LIGHTNING_STORM => {
-            Some(AbilityId::GREATER_LIGHTNING_STORM)
-        }
-        AbilityId::REVERSE_POLARITY => Some(AbilityId::HORN_TOSS),
-        AbilityId::VENDETTA => Some(AbilityId::BURROW),
-        AbilityId::TINY_TREE_GRAB => Some(AbilityId::TINY_TREE_CHANNEL),
-        AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_DECOY),
-        AbilityId::TIME_LAPSE => Some(AbilityId::TIME_LAPSE_ALLY),
-        AbilityId::TIME_WALK => Some(AbilityId::TIME_WALK_REVERSE),
-        AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_ARMY),
-        AbilityId::HOOKSHOT => Some(AbilityId::OVERCLOCKING),
-        AbilityId::PSIONIC_TRAP => Some(AbilityId::PSIONIC_PROJECTION),
-        AbilityId::ENCHANT => Some(AbilityId::LITTLE_FRIENDS),
-        AbilityId::SOULBIND => Some(AbilityId::DARK_PORTRAIT),
-        AbilityId::METAMORPHOSIS => Some(AbilityId::TERROR_WAVE),
-        AbilityId::SHAPESHIFT => Some(AbilityId::WOLF_BITE),
-        AbilityId::PRIMAL_ROAR => Some(AbilityId::SUMMON_THUNDERHIDE),
-        AbilityId::SPAWN_SPIDERLINGS => Some(AbilityId::STICKY_SNARE),
-        AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
-        AbilityId::SPIRIT_FORM => Some(AbilityId::WILL_O_WISP),
-        AbilityId::FALSE_PROMISE => Some(AbilityId::DIVINERS_DECK),
-        AbilityId::BEX_HOWLING_MASS => Some(AbilityId::BEX_TENDRIL),
-        AbilityId::MAGNETIZE => Some(AbilityId::PETRIFY),
-        _ => None,
+    if let Some(granted) = lookup_pair(VPK_SCEPTER_GRANTS, ability) {
+        return Some(granted);
     }
+    lookup_pair(NON_VPK_SCEPTER_GRANTS, ability)
 }
 
+/// Shard-granted sub-abilities attached in C++ / synthetic active slots without a VPK
+/// `AbilityDraftExtraAbilities` or `DependentOnAbility` block:
+/// - `MUTUALLY_ASSURED_DESTRUCTION -> FOCUSED_DETONATE`: Techies innate (`HasShardUpgrade = 1`)
+///   enables Focused Detonate for MAD barrels.
+/// - `GRAVEKEEPERS_CLOAK -> CLOAK_STONE_FORM`: Visage Cloak (`HasShardUpgrade = 1`) becomes
+///   active in Dota 7.42a, modeled via synthetic `CLOAK_STONE_FORM`.
+const NON_VPK_SHARD_GRANTS: &[(AbilityId, AbilityId)] = &[
+    (
+        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+        AbilityId::FOCUSED_DETONATE,
+    ),
+    (AbilityId::GRAVEKEEPERS_CLOAK, AbilityId::CLOAK_STONE_FORM),
+];
+
 /// Sub-ability granted by Aghanim's Shard when a hero owns `ability` in Ability Draft
-/// (Dota 7.42 VPK `AbilityDraftExtraAbilities` `"shard"` entries).
+/// (generated from 7029 VPK `AbilityDraftExtraAbilities` `"shard"`, `AbilityDraftUltShardAbility`,
+/// and `DependentOnAbility` + `IsGrantedByShard` entries + C++ attachments).
 #[must_use]
 pub const fn shard_granted_ability(ability: AbilityId) -> Option<AbilityId> {
-    match ability {
-        AbilityId::FREEZING_FIELD | AbilityId::FROSTBITE => Some(AbilityId::CRYSTAL_CLONE),
-        AbilityId::SHADOW_DANCE => Some(AbilityId::DEPTH_SHROUD),
-        AbilityId::DEATH_WARD => Some(AbilityId::VOODOO_SWITCHEROO),
-        AbilityId::DEATH_PULSE | AbilityId::REAPERS_SCYTHE => Some(AbilityId::DEATH_SEEKER),
-        AbilityId::ASSASSINATE => Some(AbilityId::CONCUSSIVE_GRENADE),
-        AbilityId::RAVAGE => Some(AbilityId::DEAD_IN_THE_WATER),
-        AbilityId::THUNDERGODS_WRATH | AbilityId::ARC_LIGHTNING => Some(AbilityId::LIGHTNING_HANDS),
-        AbilityId::CHAIN_FROST | AbilityId::FROST_SHIELD => Some(AbilityId::ICE_SPIRE),
-        AbilityId::MASS_SERPENT_WARD => Some(AbilityId::URNACONDA),
-        AbilityId::NETHER_STRIKE => Some(AbilityId::PLANAR_POCKET),
-        AbilityId::NOTHL_PROJECTION => Some(AbilityId::THROUGH_THE_REALM),
-        AbilityId::ELDER_DRAGON_FORM => Some(AbilityId::FIREBALL),
-        AbilityId::FLESH_GOLEM | AbilityId::TOMBSTONE => Some(AbilityId::UNDYING_BITE),
-        AbilityId::IGNITE => Some(AbilityId::FIRE_SHIELD),
-        AbilityId::SHADOW_WALK => Some(AbilityId::FRIENDLY_SHADOW),
-        AbilityId::MARKSMANSHIP => Some(AbilityId::GLACIER),
-        AbilityId::TAG_TEAM => Some(AbilityId::DRINKING_BUDDIES),
-        AbilityId::PULVERIZE => Some(AbilityId::ROCK_THROW),
-        AbilityId::MYSTIC_SNAKE => Some(AbilityId::COLD_BLOODED),
-        AbilityId::WARPATH | AbilityId::VISCOUS_NASAL_GOO | AbilityId::QUILL_SPRAY => {
-            Some(AbilityId::HAIRBALL)
-        }
-        AbilityId::PIERCE_THE_VEIL => Some(AbilityId::SPECTRAL_SLUG),
-        AbilityId::CHEMICAL_RAGE | AbilityId::UNSTABLE_CONCOCTION => {
-            Some(AbilityId::BERSERK_POTION)
-        }
-        AbilityId::FOCUSFIRE | AbilityId::WINDRUN => Some(AbilityId::GALE_FORCE),
-        AbilityId::KINETIC_FIELD | AbilityId::STATIC_STORM => Some(AbilityId::KINETIC_FENCE),
-        AbilityId::HOODWINK_SHARPSHOOTER => Some(AbilityId::HOODWINK_HUNTERS_BOOMERANG),
-        AbilityId::GHOSTSHIP => Some(AbilityId::TIDAL_WAVE),
-        AbilityId::CHAKRAM => Some(AbilityId::FLAMETHROWER),
-        AbilityId::DEMONIC_PURGE => Some(AbilityId::DEMONIC_CLEANSE),
-        AbilityId::WRATH_OF_NATURE => Some(AbilityId::CURSE_OF_THE_FOREST),
-        AbilityId::SKELETON_WALK => Some(AbilityId::BURNING_BARRAGE),
-        AbilityId::HOOKSHOT => Some(AbilityId::JETPACK),
-        AbilityId::OVERGROWTH => Some(AbilityId::EYES_IN_THE_FOREST),
-        AbilityId::UNTOUCHABLE => Some(AbilityId::BUNNY_HOP),
-        AbilityId::GYROSHELL => Some(AbilityId::ROLLUP),
-        AbilityId::SUNDER => Some(AbilityId::DEMON_ZEAL),
-        AbilityId::REARM => Some(AbilityId::WARP_GRENADE),
-        AbilityId::MUTUALLY_ASSURED_DESTRUCTION => Some(AbilityId::FOCUSED_DETONATE),
-        AbilityId::WHEEL_OF_WONDER => Some(AbilityId::SPOTLIGHT),
-        AbilityId::FALSE_PROMISE => Some(AbilityId::RAIN_OF_DESTINY),
-        AbilityId::GRAVEKEEPERS_CLOAK => Some(AbilityId::CLOAK_STONE_FORM),
-        _ => None,
+    if let Some(granted) = lookup_pair(VPK_SHARD_GRANTS, ability) {
+        return Some(granted);
     }
+    lookup_pair(NON_VPK_SHARD_GRANTS, ability)
 }
 
 fn ability_references_talent(ability: AbilityId, talent_key: &str) -> bool {
@@ -756,9 +770,10 @@ mod tests {
             Some(AbilityId::SIDE_GUNNER)
         );
         assert_eq!(
-            shard_granted_ability(AbilityId::FREEZING_FIELD),
+            shard_granted_ability(AbilityId::FROSTBITE),
             Some(AbilityId::CRYSTAL_CLONE)
         );
+        assert_eq!(shard_granted_ability(AbilityId::FREEZING_FIELD), None);
         assert_eq!(
             shard_granted_ability(AbilityId::SHADOW_DANCE),
             Some(AbilityId::DEPTH_SHROUD)
@@ -780,9 +795,10 @@ mod tests {
             Some(AbilityId::NIMBUS)
         );
         assert_eq!(
-            shard_granted_ability(AbilityId::THUNDERGODS_WRATH),
+            shard_granted_ability(AbilityId::ARC_LIGHTNING),
             Some(AbilityId::LIGHTNING_HANDS)
         );
+        assert_eq!(shard_granted_ability(AbilityId::THUNDERGODS_WRATH), None);
         assert_eq!(
             shard_granted_ability(AbilityId::CHAIN_FROST),
             Some(AbilityId::ICE_SPIRE)
@@ -873,10 +889,7 @@ mod tests {
             shard_granted_ability(AbilityId::FLESH_GOLEM),
             Some(AbilityId::UNDYING_BITE)
         );
-        assert_eq!(
-            shard_granted_ability(AbilityId::TOMBSTONE),
-            Some(AbilityId::UNDYING_BITE)
-        );
+        assert_eq!(shard_granted_ability(AbilityId::TOMBSTONE), None);
         let lesh = draftable_kit(HeroId::LESHRAC).expect("leshrac pool");
         assert_eq!(
             lesh.basics,
@@ -902,9 +915,10 @@ mod tests {
         );
         assert_eq!(bb.ultimate, AbilityId::WARPATH);
         assert_eq!(
-            shard_granted_ability(AbilityId::WARPATH),
+            shard_granted_ability(AbilityId::QUILL_SPRAY),
             Some(AbilityId::HAIRBALL)
         );
+        assert_eq!(shard_granted_ability(AbilityId::WARPATH), None);
     }
 
     #[test]
@@ -1413,8 +1427,8 @@ mod tests {
         assert_eq!(
             troll.basics,
             [
-                AbilityId::WHIRLING_AXES_RANGED,
                 AbilityId::FERVOR,
+                AbilityId::WHIRLING_AXES_RANGED,
                 AbilityId::BERSERKERS_RAGE,
             ]
         );
@@ -1833,5 +1847,81 @@ mod tests {
         );
         assert_eq!(druid.ultimate, AbilityId::LONE_DRUID_TRUE_FORM);
         assert!(is_hero_innate(AbilityId::SPIRIT_BEAR));
+    }
+
+    #[test]
+    fn vpk_ability_draft_tables_cover_all_heroes_and_pin_exact_divergences() {
+        use crate::ability_draft_data::{
+            VPK_HERO_DRAFT_ABILITIES, VPK_SCEPTER_GRANTS, VPK_SHARD_GRANTS,
+        };
+        assert_eq!(VPK_HERO_DRAFT_ABILITIES.len(), HERO_COUNT);
+        assert_eq!(
+            reduced_draft_pool(HeroId::MORPHLING),
+            Some(&[AbilityId::WAVEFORM, AbilityId::ADAPTIVE_STRIKE][..])
+        );
+        assert_eq!(reduced_draft_pool(HeroId::PUDGE), None);
+        assert!(uses_reduced_draft_pool(HeroId::MORPHLING));
+        assert!(!uses_reduced_draft_pool(HeroId::PUDGE));
+
+        // Pin the exact set of heroes whose `draftable_kit` differs from raw VPK
+        // `AbilityDraftAbilities` (no silent drift allowed on any of the 128 heroes).
+        let mut diverged = Vec::new();
+        for &(hero, vpk) in VPK_HERO_DRAFT_ABILITIES {
+            let kit = draftable_kit(hero).expect("registered draftable kit");
+            if kit.all_abilities().as_slice() != vpk {
+                diverged.push((hero, vpk.len()));
+            }
+        }
+        assert_eq!(
+            diverged,
+            vec![
+                (HeroId::SHADOW_FIEND, 4), // VPK lists RAZE_MID; DotaOSS anchors bundle on RAZE_NEAR
+                (HeroId::CRYSTAL_MAIDEN, 3), // VPK omits Brilliance Aura; DotaOSS includes 4th slot
+                (HeroId::INVOKER, 10), // VPK lists 10 *_ad spells; DotaOSS drafts Quas/Wex/Exort/Invoke
+                (HeroId::MORPHLING, 2), // VPK reduced 2-basic pool (served by reduced_draft_pool)
+                (HeroId::RUBICK, 3),   // VPK omits Spell Steal; DotaOSS includes 4th slot
+                (HeroId::ARC_WARDEN, 3), // VPK omits Tempest Double; DotaOSS includes 4th slot
+                (HeroId::MEEPO, 3),    // VPK omits Divided We Stand; DotaOSS includes 4th slot
+            ]
+        );
+
+        for &(parent, child) in VPK_SCEPTER_GRANTS {
+            // Snapfire lists both gobble_up and spit_creep; spit_creep is gobble_up's companion.
+            if child == AbilityId::SPIT_CREEP {
+                assert!(companion_actions(AbilityId::GOBBLE_UP).contains(&child));
+            } else {
+                assert_eq!(scepter_granted_ability(parent), Some(child));
+            }
+        }
+        for &(parent, child) in VPK_SHARD_GRANTS {
+            assert_eq!(shard_granted_ability(parent), Some(child));
+        }
+
+        // Retired non-VPK fallback aliases that contradicted 7029 VPK must stay absent.
+        for wrong_scepter in [
+            AbilityId::LIGHTNING_BOLT,
+            AbilityId::BLUR,
+            AbilityId::LIGHTNING_STORM,
+        ] {
+            assert_eq!(
+                scepter_granted_ability(wrong_scepter),
+                None,
+                "{wrong_scepter:?}"
+            );
+        }
+        for wrong_shard in [
+            AbilityId::FREEZING_FIELD,
+            AbilityId::REAPERS_SCYTHE,
+            AbilityId::THUNDERGODS_WRATH,
+            AbilityId::FROST_SHIELD,
+            AbilityId::TOMBSTONE,
+            AbilityId::WARPATH,
+            AbilityId::VISCOUS_NASAL_GOO,
+            AbilityId::UNSTABLE_CONCOCTION,
+            AbilityId::WINDRUN,
+            AbilityId::STATIC_STORM,
+        ] {
+            assert_eq!(shard_granted_ability(wrong_shard), None, "{wrong_shard:?}");
+        }
     }
 }

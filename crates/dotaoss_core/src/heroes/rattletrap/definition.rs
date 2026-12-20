@@ -1,21 +1,17 @@
 unit!(560);
 
-/// Immobile Power Cog summoned in a ring around Clockwerk.
-pub static POWER_COG_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_rattletrap_cog"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 8,
-    max_mana: 0,
-    day_vision: 800,
-    night_vision: 400,
-    collision: 40,
-    bound: 40,
-    bounty_gold: GoldRange::new(16, 20),
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..BARE_UNIT
-};
+/// Immobile Power Cog (`npc_dota_rattletrap_cog`) summoned in a ring around Clockwerk.
+pub static POWER_COG_UNIT: UnitDef = crate::unit_data::RATTLETRAP_COG_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_max_hp(
+        data::RATTLETRAP_POWER_COGS_V
+            .attacks_to_destroy
+            .first()
+            .int()
+            * crate::QUARTERS_A_PIP,
+    )
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

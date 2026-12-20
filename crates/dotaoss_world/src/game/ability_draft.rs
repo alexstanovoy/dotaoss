@@ -3,9 +3,9 @@
 use core::fmt;
 
 use dotaoss_core::{
-    HEROES, MORPHLING_DRAFT_ABILITIES, ability_def, draft_bundle, draftable_kit, hero_def,
-    hero_talent_keys, is_hero_innate, is_linked_sub_ability, map_of, rules,
-    scepter_granted_ability, shard_granted_ability,
+    HEROES, ability_def, draft_bundle, draftable_kit, hero_def, hero_talent_keys, is_hero_innate,
+    is_linked_sub_ability, map_of, reduced_draft_pool, rules, scepter_granted_ability,
+    shard_granted_ability,
 };
 use dotaoss_proto::AbilityDraftSnapshot;
 use dotaoss_proto::{
@@ -737,10 +737,11 @@ fn draft_turn_order(sorted_seats: &[(SlotId, Team)], radiant_first: bool) -> Vec
     base_order
 }
 
-fn draft_pool(
+fn draft_pool_with_reduced(
     deck: &[HeroId],
     seats: usize,
     extra: u8,
+    reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
 ) -> (Vec<DraftHeroSlot>, Vec<DraftAbilitySlot>) {
     let count = (seats + usize::from(extra)).min(dotaoss_proto::MAX_AD_POOL_HEROES);
     let mut heroes = Vec::with_capacity(count);
@@ -750,34 +751,51 @@ fn draft_pool(
             hero,
             taken_by: None,
         });
-        let kit = draftable_kit(hero).expect("registered draft kit");
-        let basics = if dotaoss_core::uses_reduced_draft_pool(hero) {
-            MORPHLING_DRAFT_ABILITIES.as_slice()
+        if let Some(reduced) = reduced_of(hero) {
+            abilities.extend(
+                reduced
+                    .iter()
+                    .copied()
+                    .map(|id| draft_ability(hero, id, false)),
+            );
         } else {
-            kit.basics.as_slice()
-        };
-        abilities.extend(
-            basics
-                .iter()
-                .copied()
-                .map(|id| draft_ability(hero, id, false)),
-        );
-        if !dotaoss_core::uses_reduced_draft_pool(hero) {
+            let kit = draftable_kit(hero).expect("registered draft kit");
+            abilities.extend(
+                kit.basics
+                    .iter()
+                    .copied()
+                    .map(|id| draft_ability(hero, id, false)),
+            );
             abilities.push(draft_ability(hero, kit.ultimate, true));
         }
     }
-    // A body-only draw has no spare abilities from which to complete Morphling's quota.
-    if count == seats
-        && heroes
-            .iter()
-            .any(|slot| dotaoss_core::uses_reduced_draft_pool(slot.hero))
+    // Whenever reduced-pool heroes leave fewer spare abilities than seats need (e.g. `extra == 0`
+    // or multiple reduced-pool heroes exceeding `extra`), draw one non-reduced donor's first basic
+    // and ultimate per deficit seat.
+    let reduced_count = heroes
+        .iter()
+        .filter(|slot| reduced_of(slot.hero).is_some())
+        .count();
+    let deficit = reduced_count.saturating_sub(count.saturating_sub(seats));
+    for donor in deck[count..]
+        .iter()
+        .copied()
+        .filter(|&hero| reduced_of(hero).is_none())
+        .take(deficit)
     {
-        let donor = deck[count];
         let kit = draftable_kit(donor).expect("registered draft kit");
         abilities.push(draft_ability(donor, kit.basics[0], false));
         abilities.push(draft_ability(donor, kit.ultimate, true));
     }
     (heroes, abilities)
+}
+
+fn draft_pool(
+    deck: &[HeroId],
+    seats: usize,
+    extra: u8,
+) -> (Vec<DraftHeroSlot>, Vec<DraftAbilitySlot>) {
+    draft_pool_with_reduced(deck, seats, extra, reduced_draft_pool)
 }
 
 fn draft_ability(hero: HeroId, ability: AbilityId, is_ultimate: bool) -> DraftAbilitySlot {
@@ -789,19 +807,20 @@ fn draft_ability(hero: HeroId, ability: AbilityId, is_ultimate: bool) -> DraftAb
     }
 }
 
-fn initial_completion(
+fn initial_completion_with_reduced(
     seats: &[SeatDraftState],
     heroes: &[DraftHeroSlot],
     abilities: &[DraftAbilitySlot],
+    reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
 ) -> Vec<SeatDraftState> {
     let mut completion: Vec<_> = seats
         .iter()
         .zip(heroes)
         .map(|(seat, entry)| {
-            let kit = draftable_kit(entry.hero).expect("draftable body");
-            let (basics, ultimate) = if dotaoss_core::uses_reduced_draft_pool(entry.hero) {
-                (MORPHLING_DRAFT_ABILITIES.to_vec(), None)
+            let (basics, ultimate) = if let Some(reduced) = reduced_of(entry.hero) {
+                (reduced.to_vec(), None)
             } else {
+                let kit = draftable_kit(entry.hero).expect("draftable body");
                 (kit.basics.to_vec(), Some(kit.ultimate))
             };
             SeatDraftState {
@@ -812,10 +831,16 @@ fn initial_completion(
             }
         })
         .collect();
-    if let Some(index) = completion
+    let reduced_indices: Vec<usize> = completion
         .iter()
-        .position(|seat| seat.hero.is_some_and(dotaoss_core::uses_reduced_draft_pool))
-    {
+        .enumerate()
+        .filter_map(|(i, seat)| {
+            seat.hero
+                .is_some_and(|hero| reduced_of(hero).is_some())
+                .then_some(i)
+        })
+        .collect();
+    if !reduced_indices.is_empty() {
         let used = |id| {
             completion
                 .iter()
@@ -830,9 +855,11 @@ fn initial_completion(
                 .collect::<Vec<_>>()
         };
         let (mut basics, mut ultimates) = (available(false), available(true));
-        let seat = &mut completion[index];
-        fill_draft_ability(seat, &mut basics, false).expect("spare draft basic");
-        fill_draft_ability(seat, &mut ultimates, true).expect("spare draft ultimate");
+        for index in reduced_indices {
+            let seat = &mut completion[index];
+            fill_draft_ability(seat, &mut basics, false).expect("spare draft basic");
+            fill_draft_ability(seat, &mut ultimates, true).expect("spare draft ultimate");
+        }
     }
     assert!(
         completion
@@ -840,6 +867,14 @@ fn initial_completion(
             .all(|seat| draft_slot_count(seat) <= MAX_ABILITY_SLOTS)
     );
     completion
+}
+
+fn initial_completion(
+    seats: &[SeatDraftState],
+    heroes: &[DraftHeroSlot],
+    abilities: &[DraftAbilitySlot],
+) -> Vec<SeatDraftState> {
+    initial_completion_with_reduced(seats, heroes, abilities, reduced_draft_pool)
 }
 
 fn has_draft_pick(seat: &SeatDraftState, choice: DraftChoice) -> bool {
@@ -1406,4 +1441,35 @@ pub(crate) const fn is_conditional_linked_slot(id: AbilityId) -> bool {
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
             | AbilityId::WISP_TETHER_BREAK
     )
+}
+
+#[cfg(test)]
+pub(crate) fn test_empty_seat(slot: SlotId, team: Team) -> SeatDraftState {
+    SeatDraftState {
+        slot,
+        team,
+        hero: None,
+        basics: Vec::with_capacity(usize::from(AD_BASIC_QUOTA)),
+        ultimate: None,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_draft_pool_with_reduced(
+    deck: &[HeroId],
+    seats: usize,
+    extra: u8,
+    reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
+) -> (Vec<DraftHeroSlot>, Vec<DraftAbilitySlot>) {
+    draft_pool_with_reduced(deck, seats, extra, reduced_of)
+}
+
+#[cfg(test)]
+pub(crate) fn test_initial_completion_with_reduced(
+    seats: &[SeatDraftState],
+    heroes: &[DraftHeroSlot],
+    abilities: &[DraftAbilitySlot],
+    reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
+) -> Vec<SeatDraftState> {
+    initial_completion_with_reduced(seats, heroes, abilities, reduced_of)
 }

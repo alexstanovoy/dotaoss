@@ -3,7 +3,8 @@
 
 use dotaoss_core::{
     ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown, clamp_to_map, cooldown_after,
-    facing_gap, facing_towards, move_towards, per_tick, point_ahead, point_along, rules,
+    cos_str_to_brads, facing_gap, facing_towards, move_towards, per_tick, point_ahead, point_along,
+    rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
@@ -17,10 +18,14 @@ use crate::game::{
 use dotaoss_core::heroes::medusa::data::{
     MEDUSA_GORGON_GRASP_V as GORGON_GRASP_V, MEDUSA_MYSTIC_SNAKE_V as MYSTIC_SNAKE_V,
     MEDUSA_SPLIT_SHOT_V as SPLIT_SHOT_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
+    MEDUSA_STONE_GAZE_VISION_CONE_RAW,
 };
 
-/// Stone Gaze facing half-angle in brads (`arccos(0.087) ≈ 85°`, `85 * 65536 / 360`).
-const STONE_GAZE_HALF_ANGLE_BRADS: u16 = 15_474;
+/// Stone Gaze facing half-angle in brads, hoisted from exact VPK `vision_cone` (`"0.08715"` ->
+/// `15474` brads = `85.00°`) without milli truncation.
+const STONE_GAZE_HALF_ANGLE_BRADS: u16 = cos_str_to_brads(MEDUSA_STONE_GAZE_VISION_CONE_RAW);
+const _: () = assert!(STONE_GAZE_V.vision_cone.first().0 == 87);
+
 /// Maximum retaliation distance for Cold Blooded (7.42a).
 const COLD_BLOODED_RANGE: i32 = 2_000;
 

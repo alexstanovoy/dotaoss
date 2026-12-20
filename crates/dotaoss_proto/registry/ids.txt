@@ -2967,3 +2967,10 @@ unit 328 live npc_dota_necronomicon_warrior_3
 effect 1106 live modifier_lone_druid_spirit_bear_fetch
 effect 1107 live modifier_lone_druid_spirit_bear_fetch_self
 unit 329 live npc_dota_chen_zealot
+unit 330 live npc_dota_lesser_eidolon
+unit 331 live npc_dota_greater_eidolon
+unit 332 live npc_dota_dire_eidolon
+unit 333 live npc_dota_techies_innate_mine
+unit 334 live npc_dota_tinker_turret2
+unit 335 live npc_dota_tinker_turret3
+unit 336 live npc_dota_tinker_turret4

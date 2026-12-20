@@ -3,14 +3,11 @@ use crate::{State, StateRow};
 unit!(300);
 
 /// Immobile, non-attacking physical body left behind while Dazzle is in Nothl Projection.
-pub const NOTHL_PROJECTION_BODY_UNIT: UnitDef = UnitDef {
-    move_speed: 0,
-    attack_range: 0,
-    damage: 0,
-    damage_spread: 0,
-    hp_regen: dotaoss_proto::Fixed::ZERO,
-    ..DAZZLE
-};
+pub const NOTHL_PROJECTION_BODY_UNIT: UnitDef = DAZZLE
+    .with_move_speed(0)
+    .with_attack_range(0)
+    .with_damage(0, 0)
+    .with_hp_regen(dotaoss_proto::Fixed::ZERO);
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INNATE_WEAVE, None);
 

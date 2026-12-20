@@ -8,7 +8,6 @@ use heatel::physics::Physics;
 use crate::entity::{Entity, named, of_class};
 use crate::frame::{MAP_SIZE, whole};
 use crate::install::{Map, int};
-use crate::overrides::POSITION_OVERRIDES;
 
 /// Most hulls, parts and corners the volumes of one map may have.
 const MAX_HULLS: usize = 256;
@@ -46,13 +45,6 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
         map.fingerprint
     ));
     let e = &map.entities;
-    for (id, _) in POSITION_OVERRIDES {
-        if !e.iter().any(|entity| Entity(entity).id() == *id) {
-            return Err(format!(
-                "a position override names {id}, which the map does not have"
-            ));
-        }
-    }
     let mut volumes = 0;
     bases(&mut out, e)?;
     lanes(&mut out, e)?;
@@ -268,10 +260,7 @@ fn hero_demo(out: &mut String, map: &Map) -> Result<(), String> {
 /// `Vec2::from_ints(x, y)` of a point of DotaOSS's frame, and the entity it came from.
 fn point_of(entity: Entity) -> Result<String, String> {
     let [x, y, _] = entity.at()?;
-    let (x, y) = POSITION_OVERRIDES
-        .iter()
-        .find(|(id, _)| *id == entity.id())
-        .map_or((whole(x), whole(y)), |(_, at)| *at);
+    let (x, y) = (whole(x), whole(y));
     Ok(format!("Vec2::from_ints({x}, {y})"))
 }
 

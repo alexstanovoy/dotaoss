@@ -20,7 +20,7 @@ while IFS= read -r file; do
         crates/dotaoss_dem_convert/tests/parity_v3_s03.rs) ;;    # optional local conformance (LOCAL_CONFORMANCE in tools/test_groups.py), gated by DOTAOSS_TEST_DEM_DIR
         crates/dotaoss_gym/src/game.rs) ;;                        # group gym: --include-ignored
         crates/dotaoss_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
-        tools/import_items/src/main.rs|tools/import_items/src/wave_rules.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
+        tools/import_items/src/main.rs|tools/import_items/src/nav_hulls.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
         tools/import_map/src/main.rs) ;;                       # group import_map (tools/test_groups.toml): --include-ignored
         crates/dotaoss_world/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
         tools/import_items/src/neutral.rs|tools/import_items/src/boss.rs) ;;                # group import_items (tools/test_groups.toml): --include-ignored

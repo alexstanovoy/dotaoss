@@ -1,46 +1,17 @@
 unit!(450);
 
-const fn wolf_unit(level: usize) -> UnitDef {
-    let hp = [325, 375, 425, 475][level];
-    let damage = [21, 27, 33, 39][level];
-    let speed = [400, 420, 440, 460][level];
-    let bounty = [21, 26, 36, 41][level];
-    UnitDef {
-        template: crate::Template::Unit(
-            [
-                "npc_dota_lycan_wolf1",
-                "npc_dota_lycan_wolf2",
-                "npc_dota_lycan_wolf3",
-                "npc_dota_lycan_wolf4",
-            ][level],
-        ),
-        kind: UnitKind::CreepNeutral,
-        max_hp: hp,
-        hp_regen: dotaoss_proto::Fixed::from_ratio(1, 2),
-        max_mana: 0,
-        damage,
-        damage_spread: 2,
-        attack_range: 90,
-        acquisition: 500,
-        attack_time: data::LYCAN_SUMMON_WOLVES_V.wolf_bat.at(level).secs().0,
-        attack_speed: 100,
-        attack_point: 330,
-        attack_backswing: 640,
-        armor: 0,
-        magic_resist_pct: [45, 50, 55, 60][level],
-        move_speed: speed,
-        turn_rate: crate::rules::TURN_RATE_BRADS,
-        day_vision: 1200,
-        night_vision: 800,
-        collision: crate::rules::MELEE_CREEP_COLLISION,
-        bound: crate::rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::exactly(bounty),
-        bounty_xp: 20,
-        ..crate::unit::BARE_UNIT
-    }
+const fn wolf_unit(base: UnitDef, level: usize) -> UnitDef {
+    base.with_kind(UnitKind::CreepNeutral)
+        .with_attack_time(data::LYCAN_SUMMON_WOLVES_V.wolf_bat.at(level).secs().0)
+        .with_attack_backswing(640)
 }
 
-pub const LYCAN_WOLF_UNITS: [UnitDef; 4] = [wolf_unit(0), wolf_unit(1), wolf_unit(2), wolf_unit(3)];
+pub const LYCAN_WOLF_UNITS: [UnitDef; 4] = [
+    wolf_unit(crate::unit_data::LYCAN_WOLF_1_DEF, 0),
+    wolf_unit(crate::unit_data::LYCAN_WOLF_2_DEF, 1),
+    wolf_unit(crate::unit_data::LYCAN_WOLF_3_DEF, 2),
+    wolf_unit(crate::unit_data::LYCAN_WOLF_4_DEF, 3),
+];
 
 abilities!(
     SUMMON_WOLVES,

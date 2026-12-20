@@ -3,7 +3,8 @@
 
 use dotaoss_core::heroes::beastmaster::data::{
     BEASTMASTER_INNER_BEAST_V, BEASTMASTER_PRIMAL_ROAR_V, BEASTMASTER_SUMMON_RAPTOR_V,
-    BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V, BEASTMASTER_WILD_AXES_V,
+    BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V,
+    BEASTMASTER_THUNDERHIDE_DRUM_V, BEASTMASTER_WILD_AXES_V,
 };
 use dotaoss_core::heroes::beastmaster::{RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
 use dotaoss_core::{
@@ -30,9 +31,22 @@ const MAX_WILD_AXES: usize = 32;
 const MAX_AXES_AMP: u16 = 64;
 const SLAM_RADII: [i32; 3] = [550, 450, 350];
 const SLAM_INTERVAL: u32 = 3 * rules::TICKS_PER_SECOND / 10;
-const DRUM_MAX_STACKS: u16 = 20;
-const DRUM_RADIUS: i32 = 1200;
 const RESUMMON_LOCK: u32 = 3 * rules::TICKS_PER_SECOND;
+
+#[inline]
+const fn drum_max_stacks() -> u16 {
+    BEASTMASTER_THUNDERHIDE_DRUM_V.max_stacks.first().int() as u16
+}
+
+#[inline]
+const fn drum_radius() -> i32 {
+    BEASTMASTER_THUNDERHIDE_DRUM_V.aura_radius.first().int()
+}
+
+#[inline]
+const fn drum_decay_ticks() -> u32 {
+    dotaoss_core::ticks_of_ms(BEASTMASTER_THUNDERHIDE_DRUM_V.stack_decay_time.first().0)
+}
 
 /// One in-flight boomerang axe from Wild Axes.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -608,7 +622,7 @@ impl World {
     fn within_drum_range(&self, hide: Entity, unit: Entity) -> bool {
         self.pos(hide)
             .zip(self.pos(unit))
-            .is_some_and(|(center, at)| center.within(at, self.widened_of(hide, DRUM_RADIUS)))
+            .is_some_and(|(center, at)| center.within(at, self.widened_of(hide, drum_radius())))
     }
 
     fn refresh_drum_aura(&mut self, hide: ThunderhideClock) {
@@ -619,7 +633,7 @@ impl World {
         if self.alive(hide.owner) && self.within_drum_range(hide.entity, hide.owner) {
             self.put_modifier(hide.owner, drum_modifier(hide.entity, hide.stacks));
         }
-        for unit in self.allies_in_radius(hide.entity, at, DRUM_RADIUS, false) {
+        for unit in self.allies_in_radius(hide.entity, at, drum_radius(), false) {
             if unit != hide.owner && self.controls_unit(hide.owner, unit) {
                 self.put_modifier(unit, drum_modifier(hide.entity, hide.stacks));
             }
@@ -1124,8 +1138,8 @@ pub(super) fn wild_axes_stack(
 }
 
 fn add_drum_stack(hide: &mut ThunderhideClock, tick: u32) {
-    hide.decay_at = tick + rules::TICKS_PER_SECOND;
-    hide.stacks = (hide.stacks + 1).min(DRUM_MAX_STACKS);
+    hide.decay_at = tick + drum_decay_ticks();
+    hide.stacks = (hide.stacks + 1).min(drum_max_stacks());
 }
 
 pub(super) fn drum_modifier(source: Entity, stacks: u16) -> crate::game::ModifierWithExtra {
@@ -1134,12 +1148,12 @@ pub(super) fn drum_modifier(source: Entity, stacks: u16) -> crate::game::Modifie
             EffectId::THUNDERHIDE_DRUM,
             Dispel::No,
             stacks,
-            DRUM_MAX_STACKS,
+            drum_max_stacks(),
             World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta,
         ),
         Some(source),
         Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),
-        Some(rules::TICKS_PER_SECOND),
+        Some(drum_decay_ticks()),
     )
     .with_breakable(true)
 }

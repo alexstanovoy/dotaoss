@@ -1,26 +1,14 @@
 unit!(970);
 
-const ASTRAL_SPIRIT: crate::ScriptData = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_UNIT;
-
-pub const ASTRAL_SPIRIT_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_elder_titan_ancestral_spirit"),
-    kind: UnitKind::CreepNeutral,
-    creep_hero: true,
-    blocks_camp: false,
-    max_hp: ASTRAL_SPIRIT.first("StatusHealth").int(),
-    move_speed: ASTRAL_SPIRIT.first("MovementSpeed").int(),
-    day_vision: ASTRAL_SPIRIT.first("VisionDaytimeRange").int(),
-    night_vision: ASTRAL_SPIRIT.first("VisionNighttimeRange").int(),
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    collision: crate::rules::COURIER_COLLISION,
-    bound: crate::rules::COURIER_BOUND,
-    invulnerable: true,
-    forced_move_immune: true,
-    ancient: true,
-    tree_walking: true,
-    innate: &[crate::ModifierKind::Phased],
-    ..crate::unit::BARE_UNIT
-};
+pub const ASTRAL_SPIRIT_UNIT: UnitDef = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_creep_hero(true)
+    .with_blocks_camp(false)
+    .with_invulnerable(true)
+    .with_forced_move_immune(true)
+    .with_ancient(true)
+    .with_tree_walking(true)
+    .with_innate(&[crate::ModifierKind::Phased]);
 
 /// Astral Spirit's Echo Stomp from the hero script in client 6997.
 pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {

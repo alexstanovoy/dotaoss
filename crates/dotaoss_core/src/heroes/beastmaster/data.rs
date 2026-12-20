@@ -619,6 +619,44 @@ pub const BEASTMASTER_PRIMAL_ROAR_V: BeastmasterPrimalRoarValues = BeastmasterPr
     ),
 };
 
+pub const BEASTMASTER_THUNDERHIDE_DRUM: AbilityData = AbilityData {
+    key: "beastmaster_thunderhide_drum",
+    behavior: B::PASSIVE,
+    max_level: 1,
+    pierces_immunity: Some(false),
+    dispel: Dispel::No,
+    breakable: Some(true),
+    values: &[
+        V::plain("max_stacks", &[D::of("20")]),
+        V::plain("stack_decay_time", &[D::of("1")]),
+        V::plain("bonus_pct_per_stack", &[D::of("1")]),
+        V::plain_aoe("aura_radius", &[D::of("1200")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`BEASTMASTER_THUNDERHIDE_DRUM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct BeastmasterThunderhideDrumValues {
+    /// `max_stacks`.
+    pub max_stacks: Lv,
+    /// `stack_decay_time`.
+    pub stack_decay_time: Lv,
+    /// `bonus_pct_per_stack`.
+    pub bonus_pct_per_stack: Lv,
+    /// `aura_radius`.
+    pub aura_radius: Lv,
+}
+
+/// The values of [`BEASTMASTER_THUNDERHIDE_DRUM`].
+pub const BEASTMASTER_THUNDERHIDE_DRUM_V: BeastmasterThunderhideDrumValues =
+    BeastmasterThunderhideDrumValues {
+        max_stacks: Lv::plain(&BEASTMASTER_THUNDERHIDE_DRUM.values[0]),
+        stack_decay_time: Lv::plain(&BEASTMASTER_THUNDERHIDE_DRUM.values[1]),
+        bonus_pct_per_stack: Lv::plain(&BEASTMASTER_THUNDERHIDE_DRUM.values[2]),
+        aura_radius: Lv::plain(&BEASTMASTER_THUNDERHIDE_DRUM.values[3]),
+    };
+
 /// Every slotted ability row for `npc_dota_hero_beastmaster`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &BEASTMASTER_WILD_AXES,

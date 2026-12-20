@@ -1474,6 +1474,7 @@ impl World {
             .and_then(|motion| motion.blocked);
         self.bodies.near(leg.from, reach, |body| {
             if body.entity == leg.entity
+                || body.radius == Fixed::ZERO
                 || (body.fixed
                     && self
                         .kind

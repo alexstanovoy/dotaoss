@@ -27,8 +27,6 @@ use dotaoss_core::heroes::terrorblade::data::{
 const MAX_REFLECTION_ILLUSIONS_PER_OWNER: usize = 10;
 const MAX_CONJURE_ILLUSIONS_PER_OWNER: usize = 10;
 const MAX_TERROR_WAVES_PER_OWNER: usize = 8;
-/// Aura linger ticks (0.5s = 15 ticks) for Metamorphosis and Dark Unity illusion auras.
-const TB_AURA_LINGER_TICKS: u32 = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub(crate) struct TerrorWaveRing {
@@ -404,7 +402,7 @@ impl World {
             })
             .collect();
         for ill in illusions {
-            self.apply_metamorphosis_buff(ill, caster, lvl, TB_AURA_LINGER_TICKS);
+            self.apply_metamorphosis_buff(ill, caster, lvl, r::AURA_LINGER_TICKS);
         }
     }
 
@@ -644,7 +642,7 @@ impl World {
                         aura,
                         Some(caster),
                         Some(Inflictor::Ability(Ab::DARK_UNITY)),
-                        Some(TB_AURA_LINGER_TICKS),
+                        Some(r::AURA_LINGER_TICKS),
                     )
                     .with_breakable(true),
                 );

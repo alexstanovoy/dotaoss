@@ -10,34 +10,18 @@ static BANNER_AURAS: [[crate::Aura; 1]; 3] = [[banner_aura(0)], [banner_aura(1)]
 pub static BANNERS: [crate::UnitDef; 3] = [banner(0), banner(1), banner(2)];
 
 const fn banner(level: usize) -> crate::UnitDef {
-    use crate::roshan_data::BANNER_UNIT as U;
     use crate::{HitCount, QUARTERS_A_PIP};
     // 7.42: "Now has fragile pip health". Its `health` is its pips, its health counted in
     // quarter pips ([`HitCount::pips`]): a ranged hero's, a tower's or the fountain's attack
     // takes one, a melee hero's or Roshan's two (Fragile), anything else's a quarter.
     let pips = ITEM_ROSHANS_BANNER.value("health")[level].int();
     assert!(ITEM_ROSHANS_BANNER.value("health_tooltip")[level].int() == pips);
-    crate::UnitDef {
-        template: crate::Template::Unit("npc_dota_unit_roshans_banner"),
-        kind: dotaoss_proto::UnitKind::Banner,
-        base_level: U.first("Level").int() as u8,
-        max_hp: QUARTERS_A_PIP * pips,
-        hit_count: Some(HitCount::pips(true)),
-        collision: 18, // Measured NPC hull; the script names HULL_SIZE_REGULAR.
-        bound: 8,
-        armor: U.first("ArmorPhysical").int(),
-        magic_resist_pct: U.first("MagicalResistance").int(),
-        ancient: U.first("IsAncient").int() != 0,
-        spell_immune: true,
-        day_vision: U.first("VisionDaytimeRange").int(),
-        night_vision: U.first("VisionNighttimeRange").int(),
-        bounty_gold: crate::GoldRange {
-            min: U.first("BountyGoldMin").int(),
-            max: U.first("BountyGoldMax").int(),
-        },
-        auras: &BANNER_AURAS[level],
-        ..crate::unit::BARE_UNIT
-    }
+    crate::unit_data::ROSHANS_BANNER_DEF
+        .with_kind(dotaoss_proto::UnitKind::Banner)
+        .with_max_hp(QUARTERS_A_PIP * pips)
+        .with_hit_count(Some(HitCount::pips(true)))
+        .with_spell_immune(true)
+        .with_auras(&BANNER_AURAS[level])
 }
 const fn banner_aura(level: usize) -> crate::Aura {
     crate::Aura {

@@ -312,14 +312,15 @@ fn clinkz_skeleton_army_classifies_as_ward_combat_and_techies_mines_have_templat
         UnitTemplateId::of_key("npc_dota_clinkz_skeleton_archer")
     );
     let land_mine_tpl = UnitTemplateId::of_key("npc_dota_techies_land_mine");
-    for hp in [200, 12] {
+    let innate_mine_tpl = UnitTemplateId::of_key("npc_dota_techies_innate_mine");
+    for (hp, expected_tpl) in [(200, land_mine_tpl), (12, innate_mine_tpl)] {
         let mine = snap
             .units
             .iter()
             .find(|u| u.max_hp == hp)
             .unwrap_or_else(|| panic!("techies mine hp={hp}"));
         assert_eq!(mine.kind, UnitKind::WardCombat);
-        assert_eq!(mine.template, land_mine_tpl);
+        assert_eq!(mine.template, expected_tpl);
     }
 }
 

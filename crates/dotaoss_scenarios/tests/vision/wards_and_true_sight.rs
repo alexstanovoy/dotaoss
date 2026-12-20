@@ -246,7 +246,7 @@ fn tower_true_sight_bounds_on_wards_and_invisible_heroes() {
     let t2_pos = s
         .unit_view(s.tower(dire, Team::Dire, rules::LANE_MID, 2))
         .pos;
-    let w_reach = rules::TOWER_TRUE_SIGHT + rules::WARD_TRUE_SIGHT_BOUND;
+    let w_reach = rules::TOWER_TRUE_SIGHT + dotaoss_core::OBSERVER_WARD.bound;
 
     s.hero(rad).at(offset(t2_pos, w_reach - 10, 0));
     let w_in = s.view(rad).pos;

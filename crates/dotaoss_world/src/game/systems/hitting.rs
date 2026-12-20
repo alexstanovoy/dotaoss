@@ -1792,9 +1792,9 @@ impl HitCx<'_> {
                 dotaoss_core::facing_towards(tgt_t.pos, src_pos),
             );
             let bulwark = &dotaoss_core::heroes::mars::data::MARS_BULWARK_V;
-            let key = if gap <= super::mars::BULWARK_FRONT_HALF_BRADS {
+            let key = if gap <= super::mars::bulwark_front_half_brads() {
                 Some(&bulwark.physical_damage_reduction)
-            } else if gap <= super::mars::BULWARK_SIDE_HALF_BRADS {
+            } else if gap <= super::mars::bulwark_side_half_brads() {
                 Some(&bulwark.physical_damage_reduction_side)
             } else {
                 None
@@ -2679,12 +2679,12 @@ fn bristleback_reduction(
             super::bristleback::opposite_facing(tgt_t.facing),
             dotaoss_core::facing_towards(tgt_t.pos, src_pos),
         );
-        let key = if gap_from_rear <= super::bristleback::BRISTLEBACK_BACK_HALF_BRADS {
+        let key = if gap_from_rear <= super::bristleback::bristleback_back_half_brads() {
             Some(
                 &dotaoss_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V
                     .back_damage_reduction,
             )
-        } else if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
+        } else if gap_from_rear <= super::bristleback::bristleback_side_half_brads() {
             Some(
                 &dotaoss_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V
                     .side_damage_reduction,
@@ -2733,7 +2733,7 @@ fn amplify_prickly(
                 super::bristleback::opposite_facing(src_t.facing),
                 dotaoss_core::facing_towards(src_t.pos, tgt_pos),
             );
-            if gap_from_rear <= super::bristleback::BRISTLEBACK_SIDE_HALF_BRADS {
+            if gap_from_rear <= super::bristleback::prickly_half_brads() {
                 let val = PRICKLY_V.amp_pct.value;
                 let mut amp_milli = val.at(0).0;
                 let hero_lvl = level.get(src).map_or(1, |l| l.0);

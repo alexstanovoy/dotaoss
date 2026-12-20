@@ -536,7 +536,7 @@ impl World {
             match self.ability_in(entity, slot) {
                 AbilityId::IMPETUS => return self.attack_range_against(entity, on).to_int(),
                 AbilityId::TWIN_GATE_WARP if self.fiends_gate_at(on).is_some() => {
-                    return super::abyssal_underlord::PORTAL_USE_RADIUS;
+                    return super::abyssal_underlord::portal_use_radius();
                 }
                 _ => {}
             }

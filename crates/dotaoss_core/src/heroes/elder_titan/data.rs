@@ -462,6 +462,8 @@ pub const ELDER_TITAN_EARTH_SPLITTER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `elder_titan_earth_splitter.crack_time` (preserves >3 fractional digits).
+pub const ELDER_TITAN_EARTH_SPLITTER_CRACK_TIME_RAW: &str = "2.7182";
 
 /// The values of [`ELDER_TITAN_EARTH_SPLITTER`], one field a key.
 #[derive(Clone, Copy, Debug)]

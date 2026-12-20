@@ -4,9 +4,9 @@
 
 use dotaoss_proto::Vec2;
 
+use crate::engine_constants;
 use crate::isqrt64;
 use crate::rules::{self, MatchSchedule};
-use crate::wave_data;
 
 /// The make-up of one wave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,11 +76,12 @@ pub fn wave_plan(wave: u32) -> WavePlan {
             .filter(|&&from| {
                 from <= wave
                     && (from - 1) * rules::WAVE_PERIOD_SECONDS
-                        != wave_data::OMITTED_MELEE_GROWTH_SECONDS
+                        != engine_constants::OMITTED_MELEE_GROWTH_SECONDS
             })
             .count() as u32;
-    let ranged = rules::RANGED_PER_WAVE + u32::from(seconds >= wave_data::RANGED_GROWTH_SECONDS);
-    let (_, siege_interval, siege_count) = wave_data::SIEGE
+    let ranged =
+        rules::RANGED_PER_WAVE + u32::from(seconds >= engine_constants::RANGED_GROWTH_SECONDS);
+    let (_, siege_interval, siege_count) = engine_constants::SIEGE_SCHEDULE
         .into_iter()
         .rev()
         .find(|&(from, _, _)| seconds >= from)
@@ -91,7 +92,7 @@ pub fn wave_plan(wave: u32) -> WavePlan {
         0
     };
     let flagbearer = wave >= rules::FIRST_FLAGBEARER_WAVE
-        && (seconds >= wave_data::FLAG_EVERY_WAVE_SECONDS
+        && (seconds >= engine_constants::FLAG_EVERY_WAVE_SECONDS
             || (wave - rules::FIRST_FLAGBEARER_WAVE).is_multiple_of(rules::FLAGBEARER_WAVE_PERIOD));
     WavePlan {
         melee,

@@ -676,6 +676,8 @@ pub const RATTLETRAP_ARMOR_POWER: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `rattletrap_armor_power.damage_per_armor` (preserves >3 fractional digits).
+pub const RATTLETRAP_ARMOR_POWER_DAMAGE_PER_ARMOR_RAW: &str = "0.55845";
 
 /// The values of [`RATTLETRAP_ARMOR_POWER`], one field a key.
 #[derive(Clone, Copy, Debug)]

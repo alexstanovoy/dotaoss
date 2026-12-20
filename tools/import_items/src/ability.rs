@@ -73,6 +73,9 @@ pub struct Value {
     /// Whether the row's typed values hold it: not when [`value_policy`] leaves it out, which
     /// keeps it among the row's values, where talents and upgrades still name it.
     pub typed: bool,
+    /// Exact single-level raw script text when the script carries more than three significant
+    /// fractional digits that `Dec` rounds (e.g. `vision_cone = "0.08715"`).
+    pub raw_precise: Option<String>,
 }
 
 /// The `levelkey`s a value may be indexed by: the levels of Invoker's three orbs.
@@ -277,6 +280,12 @@ pub const POLICY: Policy = Policy {
         ("HotKeyOverride", Fate::LeftOut(Reason::Presentation)),
         (
             "InitialAbilityCharges",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
+        // Used by hidden/object-clickable abilities (`abyssal_underlord_portal_warp`,
+        // `templar_assassin_trap`) whose castability while hidden is handled in `dotaoss_world`.
+        (
+            "IsCastableWhileHidden",
             Fate::LeftOut(Reason::ModelledElsewhere),
         ),
         ("IsGrantedByScepter", Fate::Read),
@@ -489,6 +498,7 @@ fn values_with_extras(block: &Kv, dropped_facets: &[String]) -> Result<Vec<Value
                 aoe: false,
                 level_key: None,
                 typed: true,
+                raw_precise: sub_milli_single(raw),
             });
         }
     }
@@ -742,6 +752,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         return Ok(None);
     }
     let mut levels = None;
+    let mut raw_precise = None;
     let mut bonuses = Vec::new();
     let mut aoe = false;
     let mut level_key = None;
@@ -761,6 +772,7 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
             let raw = text.trim();
             if !raw.is_empty() {
                 let trimmed = raw.strip_prefix(['+', '=']).unwrap_or(raw);
+                raw_precise = sub_milli_single(trimmed);
                 levels = Some(ability_levels(trimmed).map_err(fail)?);
             }
         } else if key == "affected_by_aoe_increase" {
@@ -800,7 +812,19 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         aoe,
         level_key,
         typed: true,
+        raw_precise,
     }))
+}
+
+/// Returns `Some(text)` if `text` is a single decimal token carrying more than 3 significant
+/// fractional digits (beyond milli precision).
+fn sub_milli_single(text: &str) -> Option<String> {
+    if text.split_whitespace().count() != 1 {
+        return None;
+    }
+    let (_, frac) = text.split_once('.')?;
+    let trimmed = frac.trim_end_matches('0');
+    (trimmed.len() > 3).then(|| text.to_owned())
 }
 
 /// A value written alone, as its levels.
@@ -813,6 +837,7 @@ fn plain_value(name: &str, text: &str) -> Result<Value, String> {
         aoe: false,
         level_key: None,
         typed: true,
+        raw_precise: sub_milli_single(text),
     })
 }
 

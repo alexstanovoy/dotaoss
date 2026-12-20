@@ -21,8 +21,11 @@ const MAX_GLIMPSES: usize = 16;
 const MAX_KINETIC_FIELDS: usize = 16;
 const MAX_KINETIC_FENCES: usize = 16;
 const MAX_STATIC_STORMS: usize = 16;
-const GLIMPSE_HISTORY_LEN: usize = 25;
-const GLIMPSE_SAMPLE_INTERVAL: u32 = 5; // 24 intervals * 5 ticks = 120 ticks = 4.0s
+const GLIMPSE_SAMPLE_INTERVAL: u32 = 5;
+const GLIMPSE_HISTORY_LEN: usize =
+    (dotaoss_core::ticks_of_ms(DISRUPTOR_GLIMPSE_V.backtrack_time.first().0)
+        / GLIMPSE_SAMPLE_INTERVAL) as usize
+        + 1;
 const KINETIC_WALL_MARGIN: i32 = 16;
 
 fn closest_fence_point(pos: Vec2, a: Vec2, b: Vec2) -> Vec2 {

@@ -66,12 +66,15 @@ impl World {
     /// `32u` ranged, `48u` neutral) and collision-radius sum for all other pairs.
     #[inline]
     pub(crate) fn pair_separation(&self, mover: Entity, body: &Body) -> Fixed {
-        if self.owns_power_cog(mover, body.entity) {
+        if body.radius == Fixed::ZERO || self.owns_power_cog(mover, body.entity) {
             return Fixed::ZERO;
         }
         let Some(hull) = self.hull.get(mover) else {
             return body.radius;
         };
+        if hull.collision == Fixed::ZERO {
+            return Fixed::ZERO;
+        }
         let kind = self.kind.get(mover).copied();
         let is_hero = kind == Some(UnitKind::Hero);
         let is_creep = kind.is_some_and(|k| kind_def(k).creep);
@@ -206,7 +209,10 @@ impl World {
         push.clear();
         push.resize(bodies.len(), (0, 0));
         for (offset, one) in push.iter_mut().zip(bodies) {
-            if one.fixed || self.held_where_it_is(one.entity) || self.is_cart_passenger(one.entity)
+            if one.fixed
+                || one.radius == Fixed::ZERO
+                || self.held_where_it_is(one.entity)
+                || self.is_cart_passenger(one.entity)
             {
                 continue;
             }

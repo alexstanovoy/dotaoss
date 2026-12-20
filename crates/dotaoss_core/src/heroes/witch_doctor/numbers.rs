@@ -123,9 +123,6 @@ pub const DEATH_WARD_ATTACK_RANGE: [i32; 3] =
 /// Imported Scepter bounce radius of Death Ward (`575`), widened by AoE bonuses.
 pub const DEATH_WARD_BOUNCE_RADIUS_VALUE: &AbilityValue =
     WITCH_DOCTOR_DEATH_WARD.value("bounce_radius");
-/// Imported Scepter lifesteal percent of Death Ward (`10%`).
-pub const DEATH_WARD_SCEPTER_LIFESTEAL_VALUE: &AbilityValue =
-    WITCH_DOCTOR_DEATH_WARD.value("scepter_lifesteal");
 /// Death Ward True Strike accuracy percent against evasion (`50%`).
 pub const DEATH_WARD_BONUS_ACCURACY_PCT: i32 = WITCH_DOCTOR_DEATH_WARD
     .value("bonus_accuracy")

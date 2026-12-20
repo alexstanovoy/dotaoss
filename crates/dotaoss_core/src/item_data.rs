@@ -507,6 +507,16 @@ impl ScriptData {
     pub const fn first(&self, key: &str) -> Dec {
         self.value(key)[0]
     }
+    pub const fn try_first(&self, key: &str) -> Option<Dec> {
+        let mut at = 0;
+        while at < self.values.len() {
+            if str_eq(self.values[at].0, key) {
+                return Some(self.values[at].1[0]);
+            }
+            at += 1;
+        }
+        None
+    }
 }
 
 /// One number of an item's or a neutral ability's script, a number for each of its levels: what

@@ -8,31 +8,19 @@ data_refs!(
 
 unit!(440);
 
-pub const SKELETON_WARRIOR_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_wraith_king_skeleton_warrior"),
-    kind: UnitKind::CreepNeutral,
-    max_hp: 175,
-    max_mana: 0,
-    damage: 29,
-    damage_spread: 5,
-    attack_range: 115,
-    acquisition: 600,
-    attack_time: 1200,
-    attack_speed: 100,
-    attack_point: 560,
-    attack_backswing: 440,
-    armor: 2,
-    magic_resist_pct: 50,
-    move_speed: 350,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 800,
-    night_vision: 600,
-    collision: crate::rules::MELEE_CREEP_COLLISION,
-    bound: crate::rules::MELEE_CREEP_BOUND,
-    bounty_gold: GoldRange::exactly(5),
-    bounty_xp: 5,
-    ..crate::unit::BARE_UNIT
-};
+/// First-life Bone Guard skeleton (`npc_dota_wraith_king_skeleton_warrior`, 0 gold / 0 XP bounty
+/// on first death; verified on Dota 7.42a build 7029).
+pub const SKELETON_WARRIOR_UNIT: UnitDef = crate::unit_data::WRAITH_KING_SKELETON_WARRIOR_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_attack_backswing(440);
+
+/// Reincarnated second-life Bone Guard skeleton (`skeleton_king_bone_guard.{gold_bounty,xp_bounty}`
+/// = 5 gold / 5 XP; verified on Dota 7.42a build 7029).
+pub const SKELETON_WARRIOR_REINCARNATED_UNIT: UnitDef = SKELETON_WARRIOR_UNIT
+    .with_bounty_gold(GoldRange::exactly(
+        data::SKELETON_KING_BONE_GUARD_V.gold_bounty.first().int(),
+    ))
+    .with_bounty_xp(data::SKELETON_KING_BONE_GUARD_V.xp_bounty.first().int());
 
 abilities!(
     imported,

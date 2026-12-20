@@ -645,7 +645,7 @@ fn embedded_binary_maps_decode_completely_and_cover_every_cell() {
 
     let demo =
         crate::game::decode_map_blob(crate::game::DEMO_MAP_BYTES, 0).expect("demo_map.bin decodes");
-    assert_eq!(demo.terrain_rle.len(), 1516);
+    assert_eq!(demo.terrain_rle.len(), 1524);
     assert_eq!(demo.trees.len(), 187);
     assert_eq!(demo.fow_blockers.len(), 1);
     assert_eq!(demo.fow_blockers[0].len(), 77);

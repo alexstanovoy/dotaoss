@@ -1154,6 +1154,14 @@ impl ScriptData {
         self.first(key).int()
     }
 
+    /// The first level's whole number when present in the VPK script, or `default` when omitted.
+    const fn int_or(&self, key: &str, default: i32) -> i32 {
+        match self.try_first(key) {
+            Some(v) => v.int(),
+            None => default,
+        }
+    }
+
     /// The first level's number of seconds, in milliseconds.
     const fn ms(&self, key: &str) -> i32 {
         self.first(key).0
@@ -2180,8 +2188,8 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Act::Bubble {
             absorb: D.lv("damage_absorb"),
             ms: D.ms("duration"),
-            heal_pct: D.int("heal_pct"),
-            radius: D.int("radius"),
+            heal_pct: D.int_or("heal_pct", 0),
+            radius: D.int_or("radius", 0),
         },
         BUBBLE_WHEN
     ),
@@ -2195,7 +2203,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             absorb: D.lv("damage_absorb"),
             ms: D.ms("duration"),
             heal_pct: D.int("heal_pct"),
-            radius: D.int("radius"),
+            radius: D.int_or("radius", 0),
         },
         BUBBLE_WHEN
     ),

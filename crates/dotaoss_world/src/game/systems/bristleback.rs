@@ -2,8 +2,8 @@
 //! Bristleback (passive + Scepter active), Hairball (Shard), Warpath, and Prickly (innate).
 
 use dotaoss_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    move_towards, per_tick, rules,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, degrees_to_brads, facing_gap,
+    facing_towards, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind, Vec2,
@@ -20,14 +20,23 @@ use dotaoss_core::heroes::bristleback::data::{
     BRISTLEBACK_VISCOUS_NASAL_GOO_V as VISCOUS_NASAL_GOO_V, BRISTLEBACK_WARPATH_V as WARPATH_V,
 };
 
-/// Half of Bristleback rear 140° cone in brads (`70 * 65536 / 360`).
-pub(crate) const BRISTLEBACK_BACK_HALF_BRADS: u16 = 12_743;
+/// Half of Bristleback's rear cone in brads (derived from `bristleback_bristleback.back_angle`).
+#[inline]
+pub(crate) const fn bristleback_back_half_brads() -> u16 {
+    degrees_to_brads(BRISTLEBACK_V.back_angle.first().int())
+}
 
-/// Half of Bristleback side 220° cone (and Prickly rear/side cone) in brads (`110 * 65536 / 360`).
-pub(crate) const BRISTLEBACK_SIDE_HALF_BRADS: u16 = 20_025;
+/// Half of Bristleback's side cone in brads (derived from `bristleback_bristleback.side_angle`).
+#[inline]
+pub(crate) const fn bristleback_side_half_brads() -> u16 {
+    degrees_to_brads(BRISTLEBACK_V.side_angle.first().int())
+}
 
-/// Half of Scepter Bristleback directional Quill Spray cone in brads (`45 * 65536 / 360`).
-const BRISTLEBACK_SCEPTER_HALF_BRADS: u16 = 8_192;
+/// Half of Prickly's rear/side cone in brads (derived from `bristleback_prickly.angle`).
+#[inline]
+pub(crate) const fn prickly_half_brads() -> u16 {
+    degrees_to_brads(PRICKLY_V.angle.first().int())
+}
 
 /// Bounded per-victim cap on independent Quill Spray stack modifiers (exceeds the 500 max-damage
 /// cap at every level/talent while guaranteeing Quill Spray can never evict unrelated modifiers).
@@ -75,7 +84,7 @@ impl World {
             opposite_facing(att_t.facing),
             facing_towards(att_t.pos, vic_pos),
         );
-        if gap_from_rear <= BRISTLEBACK_SIDE_HALF_BRADS {
+        if gap_from_rear <= prickly_half_brads() {
             self.lv(attacker, &PRICKLY_V.amp_pct, 0).0.max(0)
         } else {
             0
@@ -308,13 +317,15 @@ impl World {
         if self.bristleback.barrages.len() >= MAX_BB_BARRAGES {
             self.bristleback.barrages.remove(0);
         }
+        let half_angle_brads =
+            degrees_to_brads(self.lv_int(caster, &BRISTLEBACK_V.activation_angle, level));
         self.bristleback.barrages.push(BristlebackBarrage {
             owner: caster,
             level: level as u8,
             sprays_left: num_sprays,
             interval,
             wait: delay,
-            half_angle_brads: BRISTLEBACK_SCEPTER_HALF_BRADS,
+            half_angle_brads,
         });
         true
     }
@@ -426,7 +437,7 @@ impl World {
                 opposite_facing(vic_t.facing),
                 facing_towards(vic_t.pos, src_pos),
             );
-            if gap_from_rear > BRISTLEBACK_BACK_HALF_BRADS {
+            if gap_from_rear > bristleback_back_half_brads() {
                 continue;
             }
 

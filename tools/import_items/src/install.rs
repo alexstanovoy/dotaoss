@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use heatel::keyvalues::{Kv, parse_kv};
-pub(crate) use import_common::{MainPackage, build};
+pub(crate) use import_common::MainPackage;
+#[cfg(test)]
+pub(crate) use import_common::build;
 
 /// The `game/dota` folder of the install the tool reads. A folder that is named (`--dota` or
 /// `DOTAOSS_DOTA_PATH`) is that install or an error naming what it lacks: falling back on another
@@ -40,38 +42,15 @@ impl Source {
     }
 }
 
-/// Reads the item scripts of the install under `dota` (a `dota 2 beta` folder), else the first
-/// Steam library's.
-pub fn read(dota: Option<&Path>) -> Result<Source, String> {
-    let package = MainPackage::open(dota)?;
+/// Reads the item scripts from an already-opened [`MainPackage`].
+pub fn read_from(package: &MainPackage) -> Result<Source, String> {
     let items = package.text("scripts/npc/items.txt")?;
-    Source::new(package.build, &items)
+    Source::new(package.build.clone(), &items)
 }
 
-/// The localized patch notes shipped alongside the numeric scripts.
-pub fn read_patch_notes(dota: Option<&Path>) -> Result<(String, Kv), String> {
-    let package = MainPackage::open(dota)?;
-    let notes = package.kv("resource/localization/patchnotes/patchnotes_english.txt")?;
-    Ok((package.build, notes))
-}
-
-/// Ability behavior flags from the shared ability script.
-pub fn ability_has_behavior(dota: Option<&Path>, key: &str, flag: &str) -> Result<bool, String> {
-    const PATH: &str = "scripts/npc/npc_abilities.txt";
-    let abilities = MainPackage::open(dota)?.kv(PATH)?;
-    match abilities
-        .get("DOTAAbilities")
-        .and_then(|abilities| abilities.get(key))
-        .and_then(|ability| ability.get("AbilityBehavior"))
-    {
-        Some(Kv::Text(text)) => Ok(text.split('|').any(|part| part.trim() == flag)),
-        _ => Err(format!("{PATH}: {key} is missing AbilityBehavior")),
-    }
-}
-
-/// The neutral crafting tiers, pools and enchantment choices.
-pub fn read_neutral_items(dota: Option<&Path>) -> Result<Kv, String> {
-    MainPackage::open(dota)?.kv("scripts/npc/neutral_items.txt")
+/// Reads the neutral crafting tiers, pools and enchantment choices from `package`.
+pub fn read_neutral_items_from(package: &MainPackage) -> Result<Kv, String> {
+    package.kv("scripts/npc/neutral_items.txt")
 }
 
 /// The hero scripts of one client build: the base hero every hero falls back on, each hero
@@ -161,9 +140,8 @@ fn heroes_entry<'a>(root: &'a Kv, key: &str) -> Option<&'a Kv> {
     root.get("DOTAHeroes")?.get(key)
 }
 
-/// Reads every hero of `keys` and the shared abilities of the install under `dota`.
-pub fn read_heroes(dota: Option<&Path>, keys: &[&str]) -> Result<HeroSource, String> {
-    let package = MainPackage::open(dota)?;
+/// Reads every hero of `keys` and the shared abilities from an already-opened [`MainPackage`].
+pub fn read_heroes_from(package: &MainPackage, keys: &[&str]) -> Result<HeroSource, String> {
     let base = package.text("scripts/npc/heroes/npc_dota_hero_base.txt")?;
     let mut heroes = Vec::with_capacity(keys.len());
     for key in keys {
@@ -174,7 +152,7 @@ pub fn read_heroes(dota: Option<&Path>, keys: &[&str]) -> Result<HeroSource, Str
     }
     let abilities = package.text("scripts/npc/npc_abilities.txt")?;
     let heroes: Vec<(&str, &str)> = heroes.iter().map(|(k, t)| (*k, t.as_str())).collect();
-    HeroSource::new(package.build, &base, &heroes, &abilities)
+    HeroSource::new(package.build.clone(), &base, &heroes, &abilities)
 }
 
 /// The script of one hero's abilities in the install under `dota` (else the first Steam

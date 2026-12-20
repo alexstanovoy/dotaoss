@@ -1,6 +1,8 @@
 //! Wraith King's abilities: Wraithfire Blast, Bone Guard, Mortal Strike, Vampiric Spirit, and Reincarnation.
 
-use dotaoss_core::heroes::wraith_king::SKELETON_WARRIOR_UNIT;
+use dotaoss_core::heroes::wraith_king::{
+    SKELETON_WARRIOR_REINCARNATED_UNIT, SKELETON_WARRIOR_UNIT,
+};
 use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
 };
@@ -728,6 +730,19 @@ impl World {
                 }
             }
             if finished_respawn {
+                self.def.insert(
+                    skel,
+                    crate::game::Def::new(&SKELETON_WARRIOR_REINCARNATED_UNIT),
+                );
+                self.bounty.insert(
+                    skel,
+                    crate::game::Bounty {
+                        gold: SKELETON_WARRIOR_REINCARNATED_UNIT.bounty_gold,
+                        bonus: 0,
+                        team: 0,
+                        xp: SKELETON_WARRIOR_REINCARNATED_UNIT.bounty_xp,
+                    },
+                );
                 self.ensure_stats(skel);
                 self.fill_pools(skel);
             }
@@ -739,9 +754,12 @@ impl World {
                 && self.target_of(skel).is_none_or(|t| !self.alive(t))
                 && let Some(pos) = self.pos(skel)
             {
-                // Acquisition, not a spell area: only an enemy the skeleton's team sees.
+                // Bone Guard's `modifier_skeleton_king_bone_guard_summon` AI actively seeks
+                // visible enemies well beyond the unit's 300u `AttackAcquisitionRange`
+                // (verified live on Dota 7.42a build 7029 up to 2500u).
+                let seek = dotaoss_core::engine_constants::BONE_GUARD_SKELETON_SEEK_RADIUS;
                 let foe = self
-                    .enemy_area_query(skel, pos, Radius::Widened(600), true)
+                    .enemy_area_query(skel, pos, Radius::Widened(seek), true)
                     .and_then(|query| self.acquire(skel, query, Prefer::Nearest));
                 if let Some(target) = foe
                     && let Some(to) = self.pos(target)

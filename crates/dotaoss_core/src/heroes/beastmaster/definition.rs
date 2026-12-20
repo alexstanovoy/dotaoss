@@ -1,55 +1,14 @@
 unit!(700);
 
-const fn regen_per_tick(tenths_per_sec: i32) -> Fixed {
-    Fixed {
-        raw: (tenths_per_sec * Fixed::from_int(1).raw) / (10 * rules::TICKS_PER_SECOND as i32),
-    }
-}
-
 const fn razorback_unit(level: usize) -> UnitDef {
-    let hp = data::BEASTMASTER_SUMMON_RAZORBACK
-        .value("boar_base_max_health")
-        .at(level)
-        .int();
-    let dmg = data::BEASTMASTER_SUMMON_RAZORBACK
-        .value("boar_base_damage")
-        .at(level)
-        .int();
-    let ms = data::BEASTMASTER_SUMMON_RAZORBACK
-        .value("boar_base_movespeed")
-        .at(level)
-        .int();
-    let xp = data::BEASTMASTER_SUMMON_RAZORBACK
-        .value("boar_base_xp_bounty")
-        .at(level)
-        .int();
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_beastmaster_boar"),
-        kind: UnitKind::CreepNeutral,
-        max_hp: hp,
-        hp_regen: regen_per_tick(15),
-        max_mana: 0,
-        damage: dmg,
-        damage_spread: 0,
-        attack_range: 550,
-        acquisition: 600,
-        attack_time: 1350,
-        attack_speed: 100,
-        attack_point: 500,
-        attack_backswing: 500,
-        projectile_speed: Some(1500),
-        armor: 1,
-        magic_resist_pct: 0,
-        move_speed: ms,
-        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.6")), // KV of `npc_dota_beastmaster_boar`
-        day_vision: 1400,
-        night_vision: 800,
-        collision: rules::MELEE_CREEP_COLLISION,
-        bound: rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange { min: 26, max: 38 },
-        bounty_xp: xp,
-        ..crate::unit::BARE_UNIT
-    }
+    let v = &data::BEASTMASTER_SUMMON_RAZORBACK_V;
+    crate::unit_data::BEASTMASTER_BOAR_DEF
+        .with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(v.boar_base_max_health.at(level).int())
+        .with_damage(v.boar_base_damage.at(level).int(), 0)
+        .with_attack_backswing(500)
+        .with_move_speed(v.boar_base_movespeed.at(level).int())
+        .with_bounty_xp(v.boar_base_xp_bounty.at(level).int())
 }
 
 pub const RAZORBACK_UNITS: [UnitDef; 4] = [
@@ -60,56 +19,16 @@ pub const RAZORBACK_UNITS: [UnitDef; 4] = [
 ];
 
 const fn raptor_unit(level: usize) -> UnitDef {
-    let hp = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("hawk_base_max_health")
-        .at(level)
-        .int();
-    let gold = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("hawk_base_gold_bounty")
-        .at(level)
-        .int();
-    let xp = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("hawk_base_xp_bounty")
-        .at(level)
-        .int();
-    let mr = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("hawk_base_magic_resist")
-        .at(level)
-        .int();
-    let vision = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("hawk_base_vision_range")
-        .at(level)
-        .int();
-    let ms = data::BEASTMASTER_SUMMON_RAPTOR
-        .value("min_move_speed")
-        .at(0)
-        .int();
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_beastmaster_hawk"),
-        kind: UnitKind::CreepNeutral,
-        max_hp: hp,
-        hp_regen: regen_per_tick(15),
-        max_mana: 0,
-        damage: 0,
-        damage_spread: 0,
-        attack_range: 0,
-        acquisition: 0,
-        attack_time: 1700,
-        attack_speed: 100,
-        attack_point: 300,
-        attack_backswing: 500,
-        armor: 6,
-        magic_resist_pct: mr,
-        move_speed: ms,
-        turn_rate: crate::turn_rate_brads(crate::Dec::of("0.6")), // KV 0.6 of the family (`npc_dota_beastmaster_hawk`)
-        day_vision: vision,
-        night_vision: vision,
-        collision: rules::MELEE_CREEP_COLLISION,
-        bound: rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::exactly(gold),
-        bounty_xp: xp,
-        ..crate::unit::BARE_UNIT
-    }
+    let v = &data::BEASTMASTER_SUMMON_RAPTOR_V;
+    let vision = v.hawk_base_vision_range.at(level).int();
+    crate::unit_data::BEASTMASTER_HAWK_DEF
+        .with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(v.hawk_base_max_health.at(level).int())
+        .with_magic_resist_pct(v.hawk_base_magic_resist.at(level).int())
+        .with_move_speed(v.min_move_speed.first().int())
+        .with_vision(vision, vision)
+        .with_bounty_gold(GoldRange::exactly(v.hawk_base_gold_bounty.at(level).int()))
+        .with_bounty_xp(v.hawk_base_xp_bounty.at(level).int())
 }
 
 pub const RAPTOR_UNITS: [UnitDef; 4] = [
@@ -119,48 +38,34 @@ pub const RAPTOR_UNITS: [UnitDef; 4] = [
     raptor_unit(3),
 ];
 
-pub const THUNDERHIDE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_beastmaster_thunderhide"),
-    kind: UnitKind::CreepNeutral,
-    ancient: true,
-    creep_hero: true,
-    max_hp: data::BEASTMASTER_SUMMON_THUNDERHIDE
-        .value("thunderhide_base_max_health")
-        .at(0)
-        .int(),
-    hp_regen: regen_per_tick(5),
-    max_mana: 400,
-    mana_regen: regen_per_tick(10),
-    damage: data::BEASTMASTER_SUMMON_THUNDERHIDE
-        .value("thunderhide_base_damage")
-        .at(0)
-        .int(),
-    damage_spread: 0,
-    attack_range: 525,
-    acquisition: 525,
-    attack_time: 1250,
-    attack_speed: 120,
-    attack_point: 300,
-    attack_backswing: 500,
-    projectile_speed: Some(1500),
-    armor: 7,
-    magic_resist_pct: 30,
-    move_speed: data::BEASTMASTER_SUMMON_THUNDERHIDE
-        .value("thunderhide_base_movespeed")
-        .at(0)
-        .int(),
-    turn_rate: rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_beastmaster_thunderhide`
-    day_vision: 1400,
-    night_vision: 800,
-    collision: rules::HERO_COLLISION,
-    bound: rules::HERO_BOUND,
-    bounty_gold: GoldRange::exactly(175),
-    bounty_xp: data::BEASTMASTER_SUMMON_THUNDERHIDE
-        .value("thunderhide_base_xp_bounty")
-        .at(0)
-        .int(),
-    ..crate::unit::BARE_UNIT
-};
+pub const THUNDERHIDE_UNIT: UnitDef = crate::unit_data::BEASTMASTER_THUNDERHIDE_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_max_hp(
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
+            .thunderhide_base_max_health
+            .first()
+            .int(),
+    )
+    .with_damage(
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
+            .thunderhide_base_damage
+            .first()
+            .int(),
+        0,
+    )
+    .with_attack_backswing(500)
+    .with_move_speed(
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
+            .thunderhide_base_movespeed
+            .first()
+            .int(),
+    )
+    .with_bounty_xp(
+        data::BEASTMASTER_SUMMON_THUNDERHIDE_V
+            .thunderhide_base_xp_bounty
+            .first()
+            .int(),
+    );
 
 abilities!(
     imported,

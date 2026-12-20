@@ -36,7 +36,7 @@ fn chen_kit_follows_the_6997_slots_and_draft_pool() {
     let pool = dotaoss_core::draftable_kit(HeroId::CHEN).unwrap();
     assert_eq!(
         pool.basics,
-        [Ab::PENITENCE, Ab::HOLY_PERSUASION, Ab::DIVINE_FAVOR]
+        [Ab::PENITENCE, Ab::DIVINE_FAVOR, Ab::HOLY_PERSUASION]
     );
     assert_eq!(pool.ultimate, Ab::HAND_OF_GOD);
     assert!(dotaoss_core::is_hero_innate(Ab::ZEALOT));

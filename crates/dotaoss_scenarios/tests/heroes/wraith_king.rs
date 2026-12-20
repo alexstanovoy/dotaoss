@@ -982,3 +982,93 @@ fn reincarnation_low_mana_skips_to_wraith_delay_and_unlearned_q_bg_skip_riders()
     s.observe(foe).stunned.assert_false();
     s.observe_damage_since(m_reinc, foe).assert_eq(0);
 }
+
+#[test]
+fn bone_guard_skeleton_bounty_is_zero_first_life_and_five_gold_five_xp_after_reincarnation() {
+    // Dota 7.42a build 7029 (`npc_dota_wraith_king_skeleton_warrior` +
+    // `skeleton_king_bone_guard.{gold_bounty, xp_bounty}`): first death triggers reincarnation
+    // with 0 gold / 0 XP; true second death grants 5 gold / 5 XP.
+    // Note: VScript oracle exports and verifies the XP assertions; gold assertions are Rust-only.
+    let (mut s, [wk, axe]) = TestServer::arena([
+        me().level(1)
+            .learn(Ab::BONE_GUARD, 1)
+            .at(ARENA_WEST)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(300)
+            .item("item_rapier")
+            .item("item_moon_shard"),
+    ])
+    .passive()
+    .build();
+
+    let c1 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(80));
+    let c2 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(180));
+    s.kill_unit_attributed(wk, c1);
+    s.wait_for_death(c1, 1.s());
+    s.kill_unit_attributed(wk, c2);
+    s.wait_for_death(c2, 1.s());
+
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    let skel = s.summoned(
+        wk,
+        Ab::BONE_GUARD,
+        "npc_dota_wraith_king_skeleton_warrior",
+        0,
+    );
+    s.hero(wk).at(arena_east(800)).stop();
+    let gold0 = s.player(axe).gold();
+
+    // First death: skeleton enters 3s reincarnation (0 gold, 0 XP).
+    let xp_before_k1 = s.observe(axe).xp;
+    s.hero(axe).attack(skel);
+    s.advance(1.5.s());
+    s.hero(axe).stop();
+    (s.observe(axe).xp - xp_before_k1).assert_eq(0);
+    assert_eq!(s.player(axe).gold() - gold0, 0);
+
+    // Wait for reincarnation (~3s) and kill the skeleton's second life (+5 gold, +5 XP).
+    s.advance(2.5.s());
+    let xp_before_k2 = s.observe(axe).xp;
+    s.hero(axe).attack(skel);
+    s.wait_for_death(skel, 2.s());
+    (s.observe(axe).xp - xp_before_k2).assert_eq(5);
+    assert_eq!(s.player(axe).gold() - gold0, 5);
+}
+
+#[test]
+fn bone_guard_skeleton_seeks_visible_enemy_beyond_base_acquisition_range() {
+    // Verified live on Dota 7.42a build 7029: while `npc_dota_wraith_king_skeleton_warrior`
+    // imports `AttackAcquisitionRange = 300` from VPK, `modifier_skeleton_king_bone_guard_summon`
+    // actively orders uncontrollable skeletons to seek and attack visible enemies beyond both 300u
+    // and the old hardcoded 600u radius (700u tested here).
+    let (mut s, [wk, axe]) = TestServer::arena([
+        me().level(1)
+            .learn(Ab::BONE_GUARD, 1)
+            .at(ARENA_WEST)
+            .disarmed(),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .east(700)
+            .item("item_heart")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    let c1 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(80));
+    let c2 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(180));
+    s.kill_unit_attributed(wk, c1);
+    s.wait_for_death(c1, 1.s());
+    s.kill_unit_attributed(wk, c2);
+    s.wait_for_death(c2, 1.s());
+
+    s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
+    s.hero(wk).at(arena_east(1200)).stop();
+
+    // At 700u (> 300u base acquisition and > old hardcoded 600u): Bone Guard AI chases & attacks.
+    let m = s.checkpoint();
+    s.advance(3.2.s());
+    s.observe_damage_since(m, axe).assert_gt(0);
+}

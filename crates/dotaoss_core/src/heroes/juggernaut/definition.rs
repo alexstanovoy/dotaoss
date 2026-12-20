@@ -10,33 +10,11 @@ data_refs!(
 
 unit!(840);
 
-pub const HEALING_WARD_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_juggernaut_healing_ward"),
-    kind: UnitKind::Ward,
-    blocks_camp: true,
-    max_hp: 4,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    attack_time: 0,
-    attack_speed: 0,
-    attack_point: 0,
-    attack_backswing: 0,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 325,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 600,
-    night_vision: 600,
-    collision: crate::rules::COURIER_COLLISION,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange::exactly(75),
-    bounty_xp: 75,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+pub const HEALING_WARD_UNIT: UnitDef = crate::unit_data::JUGGERNAUT_HEALING_WARD_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(true)
+    .with_attack_speed(0)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(imported, OMNISLASH.with_block(BlockTiming::Cast),);
 

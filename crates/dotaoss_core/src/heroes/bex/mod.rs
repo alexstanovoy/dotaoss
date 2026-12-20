@@ -7,7 +7,7 @@ use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
 use crate::effect::{buff, debuff, dispellable_debuff, hidden, strong_debuff};
 use crate::{
-    AbilityDef, EffectDef, GoldRange, HeroDef, HeroEntry, ScriptData, State, StateRow, UnitDef,
+    AbilityDef, EffectDef, GoldRange, HeroDef, HeroEntry, State, StateRow, UnitDef,
     ability_from_data, rules, unit_from_hero_data,
 };
 

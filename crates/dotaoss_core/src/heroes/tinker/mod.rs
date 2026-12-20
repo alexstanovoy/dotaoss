@@ -8,8 +8,7 @@ use dotaoss_proto::{AbilityId, Aim, EffectId, HeroId, UnitKind};
 use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
-    AbilityDef, BlockTiming, EffectDef, GoldRange, HeroDef, UnitDef, ability_from_data,
-    unit_from_hero_data,
+    AbilityDef, BlockTiming, EffectDef, HeroDef, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_tinker.rs"));

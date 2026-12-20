@@ -1335,8 +1335,8 @@ pub struct ItemPotency(u16);
 
 impl ItemPotency {
     pub const FULL: Self = Self(rules::NOMINAL_BP as u16);
-    pub const ILLUSION: Self = Self(crate::potency_data::ILLUSION_BP);
-    pub const ILLUSION_RUNE: Self = Self(crate::potency_data::ILLUSION_RUNE_BP);
+    pub const ILLUSION: Self = Self(crate::engine_constants::ILLUSION_POTENCY_BP);
+    pub const ILLUSION_RUNE: Self = Self(crate::engine_constants::ILLUSION_RUNE_POTENCY_BP);
 
     pub const fn basis_points(self) -> u16 {
         self.0

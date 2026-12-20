@@ -16,7 +16,6 @@ use dotaoss_proto::{
 };
 
 use crate::ability::BARE_ABILITY;
-use crate::unit::BARE_UNIT;
 use crate::{AbilityDef, Pierces, StructureId, TargetFilter, UnitDef, Until, rules};
 
 /// The objectives the simulation stands up and plays.
@@ -47,16 +46,19 @@ pub const fn objective_unit(objective: ObjectiveKind) -> Option<UnitKind> {
 /// horn" [PN 7.39].
 pub const OBJECTIVES_OPEN_AFTER_HORN: u32 = 0;
 
-// Outposts (`npc_dota_watch_tower`) and `ability_capture` [A:142-163].
+// Outposts (`npc_dota_watch_tower`) and `ability_capture`.
 
-/// Outpost health [U:3866]; it is invulnerable all the same.
-pub const OUTPOST_HP: i32 = 450;
-/// How near a hero must stand to capture an Outpost: `AbilityCastRange`.
-pub const CAPTURE_RANGE: i32 = 300;
-/// Ticks one hero channels to capture an Outpost alone: `base_capture_time`
-/// 6.0. Several heroes of one side channelling at it share it: 6 s over
-/// their number (`ally_exponent` 1.0) [LIQ Outpost].
-pub const CAPTURE_DURATION: GameSpan = rules::seconds(6);
+/// Outpost health (`npc_dota_watch_tower`); it is invulnerable all the same.
+pub const OUTPOST_HP: i32 = crate::unit_data::WATCH_TOWER_DEF.max_hp;
+/// How near a hero must stand to capture an Outpost (`ability_capture.AbilityCastRange`).
+pub const CAPTURE_RANGE: i32 = crate::unit_data::ABILITY_CAPTURE
+    .first("AbilityCastRange")
+    .int();
+/// Ticks one hero channels to capture an Outpost alone (`ability_capture.base_capture_time`).
+pub const CAPTURE_DURATION: GameSpan = crate::unit_data::ABILITY_CAPTURE
+    .first("base_capture_time")
+    .secs()
+    .span();
 pub const CAPTURE_TICKS: u32 = rules::dota_ticks(CAPTURE_DURATION);
 
 /// One Outpost of a map: where it stands, the side it starts with and that
@@ -92,24 +94,16 @@ pub const OUTPOST_OPENS: Until = Until::AnyOf(&[
     }),
 ]);
 
-/// An Outpost: an invulnerable building with no attack and no sight of its
-/// own (7.33: "Outposts no longer provide vision"), on the filler hull
-/// [U:3853-3879].
-pub const OUTPOST: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_watch_tower"),
-    kind: UnitKind::Outpost,
-    max_hp: OUTPOST_HP,
-    collision: rules::FILLER_COLLISION,
-    bound: rules::FILLER_BOUND,
-    invulnerable: true,
-    ..BARE_UNIT
-};
+/// An Outpost: an invulnerable building with no attack and no sight (`npc_dota_watch_tower`).
+pub const OUTPOST: UnitDef = crate::unit_data::WATCH_TOWER_DEF
+    .with_kind(UnitKind::Outpost)
+    .with_invulnerable(true);
 
 /// Every hero's hidden `ability_capture`: a channel at an Outpost of the
 /// other side, from [`CAPTURE_RANGE`].
 pub const CAPTURE: AbilityDef = AbilityDef {
     behavior: BARE_ABILITY.behavior.and(
-        crate::Behavior::IGNORE_SILENCE.when(crate::wave_data::OUTPOST_CAPTURE_IGNORES_SILENCE),
+        crate::Behavior::IGNORE_SILENCE.when(crate::unit_data::OUTPOST_CAPTURE_IGNORES_SILENCE),
     ),
     id: AbilityId::CAPTURE,
     key: "ability_capture",
@@ -130,48 +124,45 @@ pub const CAPTURE: AbilityDef = AbilityDef {
     ..BARE_ABILITY
 };
 
-// Watchers (`npc_dota_lantern`) and `ability_lamp_use` [A:168-194].
+// Watchers (`npc_dota_lantern`) and `ability_lamp_use`.
 
-/// Watcher health [U:21469]; it is invulnerable all the same.
-pub const WATCHER_HP: i32 = 100;
-/// How far a lit Watcher sees for its side by day [U:21481]; ground sight
-/// [LIQ Watcher].
-pub const WATCHER_DAY_VISION: i32 = 800;
-/// How far a lit Watcher sees for its side by night [U:21482].
-pub const WATCHER_NIGHT_VISION: i32 = 450;
-/// How near a hero must stand to light a Watcher: `AbilityCastRange` 200
-/// [PN 7.39c].
-pub const LAMP_RANGE: i32 = 200;
-/// Ticks a hero channels to light or put out a Watcher: `AbilityChannelTime`
-/// 1.0 [PN 7.40], whoever else channels.
-pub const LAMP_CHANNEL: GameSpan = rules::seconds(1);
+/// Watcher health (`npc_dota_lantern`); it is invulnerable all the same.
+pub const WATCHER_HP: i32 = crate::unit_data::LANTERN_DEF.max_hp;
+/// How far a lit Watcher sees for its side by day (`npc_dota_lantern`).
+pub const WATCHER_DAY_VISION: i32 = crate::unit_data::LANTERN_DEF.day_vision;
+/// How far a lit Watcher sees for its side by night (`npc_dota_lantern`).
+pub const WATCHER_NIGHT_VISION: i32 = crate::unit_data::LANTERN_DEF.night_vision;
+/// How near a hero must stand to light a Watcher (`ability_lamp_use.AbilityCastRange`).
+pub const LAMP_RANGE: i32 = crate::unit_data::ABILITY_LAMP_USE
+    .first("AbilityCastRange")
+    .int();
+/// Ticks a hero channels to light or put out a Watcher (`ability_lamp_use.AbilityChannelTime`).
+pub const LAMP_CHANNEL: GameSpan = crate::unit_data::ABILITY_LAMP_USE
+    .first("AbilityChannelTime")
+    .secs()
+    .span();
 pub const LAMP_CHANNEL_TICKS: u32 = rules::dota_ticks(LAMP_CHANNEL);
-/// Ticks a lit Watcher sees for its side: `active_duration` 420.
-pub const LAMP_LIT: GameSpan = rules::seconds(420);
+/// Ticks a lit Watcher sees for its side (`ability_lamp_use.active_duration`).
+pub const LAMP_LIT: GameSpan = crate::unit_data::ABILITY_LAMP_USE
+    .first("active_duration")
+    .secs()
+    .span();
 pub const LAMP_LIT_TICKS: u32 = rules::dota_ticks(LAMP_LIT);
-/// Ticks a Watcher put out by the other side stays out: `inactive_duration`
-/// 120.
-pub const LAMP_OFF: GameSpan = rules::seconds(120);
+/// Ticks a Watcher put out by the other side stays out (`ability_lamp_use.inactive_duration`).
+pub const LAMP_OFF: GameSpan = crate::unit_data::ABILITY_LAMP_USE
+    .first("inactive_duration")
+    .secs()
+    .span();
 pub const LAMP_OFF_TICKS: u32 = rules::dota_ticks(LAMP_OFF);
 
 /// The Dota map's ten Watchers, all of the neutral team; none stands within
 /// about 2300 of the mid lane since 7.40.
 pub use crate::map_data::DOTA_WATCHERS;
 
-/// A Watcher: an invulnerable lantern of the neutral team, on the small hull
-/// [U:21460-21482]. Its sight is the neutral team's; a side sees through it
-/// only while it is lit for that side.
-pub const WATCHER: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_lantern"),
-    kind: UnitKind::Watcher,
-    max_hp: WATCHER_HP,
-    day_vision: WATCHER_DAY_VISION,
-    night_vision: WATCHER_NIGHT_VISION,
-    collision: rules::RANGED_CREEP_COLLISION,
-    bound: rules::RANGED_CREEP_BOUND,
-    invulnerable: true,
-    ..BARE_UNIT
-};
+/// A Watcher: an invulnerable lantern of the neutral team, on the small hull (`npc_dota_lantern`).
+pub const WATCHER: UnitDef = crate::unit_data::LANTERN_DEF
+    .with_kind(UnitKind::Watcher)
+    .with_invulnerable(true);
 
 /// Every hero's hidden `ability_lamp_use`: a channel at a Watcher of either
 /// team, from [`LAMP_RANGE`]; `IGNORE_SILENCE`, so a silence does not stop
@@ -200,13 +191,15 @@ pub const LAMP_USE: AbilityDef = AbilityDef {
 // Shrines of Wisdom (`npc_dota_xp_fountain`) and `ability_xp_fountain`
 // [A:375-395].
 
-/// Shrine health [U:21855-21914]; it is invulnerable all the same.
-pub const SHRINE_HP: i32 = 1750;
-/// How near a hero must stand to gather a Shrine: `radius`.
-pub const SHRINE_RADIUS: i32 = 300;
-/// Ticks a side's heroes must stand in a Shrine's radius to gather it:
-/// `countdown_time` 3 [PN 7.38].
-pub const SHRINE_COUNTDOWN: GameSpan = rules::seconds(3);
+/// Shrine health (`npc_dota_xp_fountain`); it is invulnerable all the same.
+pub const SHRINE_HP: i32 = crate::unit_data::XP_FOUNTAIN_DEF.max_hp;
+/// How near a hero must stand to gather a Shrine (`ability_xp_fountain.radius`).
+pub const SHRINE_RADIUS: i32 = crate::unit_data::ABILITY_XP_FOUNTAIN.first("radius").int();
+/// Ticks a side's heroes must stand in a Shrine's radius to gather it (`ability_xp_fountain.countdown_time`).
+pub const SHRINE_COUNTDOWN: GameSpan = crate::unit_data::ABILITY_XP_FOUNTAIN
+    .first("countdown_time")
+    .secs()
+    .span();
 pub const SHRINE_COUNTDOWN_TICKS: u32 = rules::dota_ticks(SHRINE_COUNTDOWN);
 /// Ticks past the horn a Shrine first holds experience: 7:00 [LIQ Shrine of
 /// Wisdom].
@@ -226,20 +219,13 @@ pub const SHRINE_XP_STEP: i32 = 200;
 /// The Dota map's two Shrines of Wisdom.
 pub use crate::map_data::DOTA_SHRINES;
 
-/// A Shrine of Wisdom: an invulnerable building of the neutral team with no
-/// sight, a plaza with no body that heroes walk onto and stand in, as Dota
-/// 7.41f plays it (the filler hull of its `BoundsHullName` [U:21855-21914]
-/// blocks nothing there; its kind is `walkable`), with the filler's bound
-/// [LIQ Shrine of Wisdom].
-pub const SHRINE: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_xp_fountain"),
-    kind: UnitKind::Shrine,
-    max_hp: SHRINE_HP,
-    collision: 0,
-    bound: rules::FILLER_BOUND,
-    invulnerable: true,
-    ..BARE_UNIT
-};
+/// A Shrine of Wisdom: an invulnerable walkable plaza (`npc_dota_xp_fountain`).
+pub const SHRINE: UnitDef = crate::unit_data::XP_FOUNTAIN_DEF
+    .with_kind(UnitKind::Shrine)
+    .with_armor(0)
+    .with_hp_regen(Fixed::ZERO)
+    .with_collision(0)
+    .with_invulnerable(true);
 
 /// The activations of the Shrines the game clock has passed by `clock`,
 /// counted from one; zero before the first.
@@ -263,32 +249,31 @@ pub const fn shrine_xp(activation: u32) -> i32 {
     SHRINE_XP_FIRST + SHRINE_XP_STEP * later as i32
 }
 
-// Twin Gates (`npc_dota_unit_twin_gate`) and `twin_gate_portal_warp`
-// [U:20700-20788, A:255-282].
+// Twin Gates (`npc_dota_unit_twin_gate`) and `twin_gate_portal_warp`.
 
-/// Twin Gate health [U:20774]; it is invulnerable all the same [LIQ
-/// Buildings/Neutral Buildings: "permanently invulnerable"].
-pub const TWIN_GATE_HP: i32 = 450;
-/// How far a Twin Gate sees round it, by day and by night [U:20786-20787],
-/// for the neutral team it stands for: no side sees through it ("enemies
-/// cannot see when a Twin Gate gets used without having vision over them"
-/// [LIQ Buildings/Neutral Buildings]).
-pub const TWIN_GATE_VISION: i32 = 500;
-/// How near a unit must stand to channel a warp: `AbilityCastRange` 200
-/// [A:273].
-pub const WARP_RANGE: i32 = 200;
-/// Maximum center-to-center distance from the Twin Gate before a warp channel cancels (`stop_distance` 500).
-pub const WARP_STOP_DISTANCE: i32 = 500;
-/// Ticks a warp channels: `AbilityChannelTime` 4.0 [A:267]; 3 s at 7.33,
-/// "Increased channel time for Twin Gates by 1 second" [PN 7.33b].
-pub const WARP_CHANNEL: GameSpan = rules::seconds(4);
+/// Twin Gate health (`npc_dota_unit_twin_gate`); it is invulnerable all the same.
+pub const TWIN_GATE_HP: i32 = crate::unit_data::TWIN_GATE_DEF.max_hp;
+/// How far a Twin Gate sees round it (`npc_dota_unit_twin_gate`).
+pub const TWIN_GATE_VISION: i32 = crate::unit_data::TWIN_GATE_DEF.day_vision;
+/// How near a unit must stand to channel a warp (`twin_gate_portal_warp.AbilityCastRange`).
+pub const WARP_RANGE: i32 = crate::unit_data::TWIN_GATE_PORTAL_WARP
+    .first("AbilityCastRange")
+    .int();
+/// Maximum center-to-center distance from the Twin Gate before a warp channel cancels
+/// (`twin_gate_portal_warp.stop_distance`).
+pub const WARP_STOP_DISTANCE: i32 = crate::unit_data::TWIN_GATE_PORTAL_WARP
+    .first("stop_distance")
+    .int();
+/// Ticks a warp channels (`twin_gate_portal_warp.AbilityChannelTime`).
+pub const WARP_CHANNEL: GameSpan = crate::unit_data::TWIN_GATE_PORTAL_WARP
+    .first("AbilityChannelTime")
+    .secs()
+    .span();
 pub const WARP_CHANNEL_TICKS: u32 = rules::dota_ticks(WARP_CHANNEL);
-/// Mana a warp costs: `AbilityManaCost` 30 [A:268]; "Twin Gate mana cost
-/// decreased from 75 to 30" [PN 7.40]. Given back when the channel is broken
-/// off [PN 7.40: "Twin Gates now refund the mana cost if the teleporting
-/// channel was interrupted"]; free to a unit with no mana at all [PN 7.35:
-/// "Units without mana can use Twin Gates for free"].
-pub const WARP_MANA: i32 = 30;
+/// Mana a warp costs (`twin_gate_portal_warp.AbilityManaCost`).
+pub const WARP_MANA: i32 = crate::unit_data::TWIN_GATE_PORTAL_WARP
+    .first("AbilityManaCost")
+    .int();
 /// Where a warp lands: the other gate's centre moved 140 along the map's
 /// y axis, south, the way both gates face (yaw 270 and 267.6 [ENT:193962,
 /// ENT:194065]). The server's `twin_gate_portal_warp` adds -140.0 to the
@@ -345,19 +330,12 @@ pub(crate) const fn twin_gate(
 /// south-eastern corners [PN 7.38, PN 7.41]; each carries to the other.
 pub use crate::map_data::DOTA_TWIN_GATES;
 
-/// A Twin Gate: an invulnerable building of the neutral team on the filler
-/// hull, with no attack and no mana [U:20700-20788; LIQ Twin Gate].
-pub const TWIN_GATE: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_unit_twin_gate"),
-    kind: UnitKind::TwinGate,
-    max_hp: TWIN_GATE_HP,
-    day_vision: TWIN_GATE_VISION,
-    night_vision: TWIN_GATE_VISION,
-    collision: rules::FILLER_COLLISION,
-    bound: rules::FILLER_BOUND,
-    invulnerable: true,
-    ..BARE_UNIT
-};
+/// A Twin Gate: an invulnerable building of the neutral team on the filler hull
+/// (`npc_dota_unit_twin_gate`).
+pub const TWIN_GATE: UnitDef = crate::unit_data::TWIN_GATE_DEF
+    .with_kind(UnitKind::TwinGate)
+    .with_ancient(false)
+    .with_invulnerable(true);
 
 /// Every unit's hidden `twin_gate_portal_warp` [A:255-282]: a channel at a
 /// Twin Gate from [`WARP_RANGE`] that carries its caster to the other gate.
@@ -407,7 +385,6 @@ pub const TWIN_GATE_WARP: AbilityDef = AbilityDef {
 // Tormentor (`npc_dota_miniboss`) and its four 7.42a abilities:
 // `miniboss_unyielding_shield`, `miniboss_reflect`, `miniboss_radiance`, and `miniboss_alleviation`.
 
-const MB_UNIT: &crate::ScriptData = &crate::roshan_data::MINIBOSS_UNIT;
 const MB_SHIELD: &crate::ScriptData = &crate::roshan_data::MINIBOSS_UNYIELDING_SHIELD;
 const MB_REFLECT: &crate::ScriptData = &crate::roshan_data::MINIBOSS_REFLECT;
 const MB_RADIANCE: &crate::ScriptData = &crate::roshan_data::MINIBOSS_RADIANCE;
@@ -487,24 +464,10 @@ pub use crate::map_data::{TORMENTOR_DAY_CHASM, TORMENTOR_NIGHT_CHASM};
 
 /// The Tormentor (`npc_dota_miniboss`): immobile ancient boss with 1 HP, 20 HP/s base regen,
 /// 20 armor (floored at 0), 55% magic resistance, 0% status resistance, and no attack.
-pub const TORMENTOR: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_miniboss"),
-    kind: UnitKind::Tormentor,
-    forced_move_immune: true,
-    base_level: 1,
-    max_hp: MB_UNIT.first("StatusHealth").int(),
-    hp_regen: crate::per_tick_of(MB_UNIT.first("StatusHealthRegen")),
-    armor: MB_UNIT.first("ArmorPhysical").int(),
-    min_armor: Some(0),
-    magic_resist_pct: MB_UNIT.first("MagicalResistance").int(),
-    move_speed: MB_UNIT.first("MovementSpeed").int(),
-    day_vision: MB_UNIT.first("VisionDaytimeRange").int(),
-    night_vision: MB_UNIT.first("VisionNighttimeRange").int(),
-    collision: rules::HERO_COLLISION,
-    bound: rules::HERO_BOUND,
-    ancient: MB_UNIT.first("IsAncient").int() != 0,
-    ..BARE_UNIT
-};
+pub const TORMENTOR: UnitDef = crate::unit_data::MINIBOSS_DEF
+    .with_kind(UnitKind::Tormentor)
+    .with_forced_move_immune(true)
+    .with_min_armor(Some(0));
 
 /// Tormentor's passive `miniboss_unyielding_shield`.
 pub const MINIBOSS_UNYIELDING_SHIELD_DEF: AbilityDef = AbilityDef {

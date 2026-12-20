@@ -16,8 +16,6 @@ pub enum Field {
     Cooldown,
     /// `AbilitySharedCooldown`.
     SharedCooldown,
-    /// `ItemStockInitial`.
-    StockInitial,
     /// One entry of `AbilityValues` by key; an empty override value removes a stale script key.
     Value(&'static str),
 }
@@ -28,61 +26,36 @@ pub struct Override {
     pub field: Field,
     /// As a script writes it.
     pub value: &'static str,
-    /// Where the number comes from: a Liquipedia page and what it says, or patch notes.
+    /// Where the number comes from: live Dota 7.42a verification or binary behavior.
     pub evidence: &'static str,
 }
 
-/// Every override.
+/// Every genuine binary-only item override (Class-B only; VPK-derivable properties are computed
+/// in `item.rs` / `emit.rs`).
 pub const OVERRIDES: &[Override] = &[
     Override {
         item: "item_refresher",
         field: Field::SharedCooldown,
         value: "refresher",
-        evidence: "Build 6997 batch 14: Refresher Orb starts the Shard's 180 s cooldown",
+        evidence: "Build 7029 vscript_oracle: casting Refresher Orb puts Refresher Shard on shared cooldown (absent from items.txt)",
     },
     Override {
         item: "item_refresher_shard",
         field: Field::SharedCooldown,
         value: "refresher",
-        evidence: "Build 6997 batch 14: Refresher Shard starts the Orb's 180 s cooldown",
+        evidence: "Build 7029: Refresher Shard shares cooldown group with Refresher Orb (absent from items.txt)",
     },
     Override {
         item: "item_ward_dispenser",
         field: Field::Cooldown,
         value: "0.5",
-        evidence: "Liquipedia, Observer and Sentry Wards, changelog (2017): \"Fixed Plant cooldown \
-                   not working\"; the dispenser waits the 0.5 s the wards wait between plantings \
-                   in 7.42 (items.txt gives it none)",
+        evidence: "Build 7029 vscript_oracle: Ward Dispenser enforces 0.5 s plant cooldown (items.txt sets AbilityCooldown \"0\" on dispenser and \"1.0\" on individual wards)",
     },
     Override {
         item: "item_ward_dispenser",
         field: Field::Value("bonus_health"),
         value: "",
-        evidence: "Dota 7.42: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)",
-    },
-    Override {
-        item: "item_ward_dispenser",
-        field: Field::Value("observer_cost"),
-        value: "0",
-        evidence: "Dota 7.42: Observer Ward costs 0 gold (items.txt retains 75 on the dispenser)",
-    },
-    Override {
-        item: "item_ward_dispenser",
-        field: Field::Value("sentry_cost"),
-        value: "50",
-        evidence: "Dota 7.42: Sentry Ward costs 50 gold (items.txt retains 100 on the dispenser)",
-    },
-    Override {
-        item: "item_ward_dispenser",
-        field: Field::Value("sentry_duration_minutes_tooltip"),
-        value: "7",
-        evidence: "Dota 7.42: Sentry Ward lasts 7 minutes / 420 s (items.txt retains 8 on the dispenser)",
-    },
-    Override {
-        item: "item_gem",
-        field: Field::StockInitial,
-        value: "1",
-        evidence: "Dota 7.42: Gem of True Sight starts with initial shop stock 1 (items.txt leaves ItemStockInitial unset)",
+        evidence: "Dota 7.42a: Ward Dispenser grants no bonus health (items.txt retains a legacy 75)",
     },
 ];
 
@@ -93,13 +66,6 @@ pub fn apply(item: &mut Item) -> Result<(), String> {
         let changed = match o.field {
             Field::Cooldown => replace(&mut item.cooldown, dec::milli(o.value).map_err(fail)?),
             Field::SharedCooldown => replace(&mut item.shared_cooldown, Some(o.value.to_owned())),
-            Field::StockInitial => {
-                let target = dec::whole(o.value).map_err(fail)?;
-                let Some((initial, _, _, _)) = &mut item.stock else {
-                    return Err(fail("item has no stock".into()));
-                };
-                replace(initial, target)
-            }
             Field::Value(key) => {
                 if o.value.is_empty() {
                     let before = item.values.len();
@@ -126,4 +92,19 @@ fn replace<T: PartialEq>(slot: &mut T, value: T) -> bool {
     let changed = *slot != value;
     *slot = value;
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    /// Exact-count ratchet on item overrides: only genuine Class-B binary-only overrides belong
+    /// in `OVERRIDES`. Removing an override must shrink this exact count immediately.
+    #[test]
+    fn item_override_count_never_grows_above_class_b_cap() {
+        const EXPECTED_CLASS_B_ITEM_OVERRIDES: usize = 4;
+        assert_eq!(
+            super::OVERRIDES.len(),
+            EXPECTED_CLASS_B_ITEM_OVERRIDES,
+            "OVERRIDES count drifted from {EXPECTED_CLASS_B_ITEM_OVERRIDES}; derive VPK fields in item.rs/emit.rs or shrink the exact ratchet"
+        );
+    }
 }

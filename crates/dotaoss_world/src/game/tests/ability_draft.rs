@@ -1102,3 +1102,50 @@ fn draft_pool_offers_only_waveform_and_adaptive_strike_for_morphling() {
     session.auto_complete(&mut rng);
     assert!(session.finish().is_ok());
 }
+
+#[test]
+fn reduced_pool_completion_handles_multiple_reduced_seats_without_duplicates() {
+    // Regression test for P0-1: if two heroes in the same draft have 2-entry reduced pools
+    // (e.g. Morphling + a hypothetical future 2-entry hero), each gets its OWN reduced abilities
+    // (never duplicated Morphling abilities) and every seat completes with 3 distinct basics +
+    // 1 distinct ultimate, even with extra_heroes == 0 or extra_heroes == 1.
+    const SECOND_REDUCED: &[AbilityId] = &[AbilityId::STORM_BOLT, AbilityId::GREAT_CLEAVE];
+    let reduced_of = |hero: HeroId| -> Option<&'static [AbilityId]> {
+        if hero == HeroId::SVEN {
+            Some(SECOND_REDUCED)
+        } else {
+            dotaoss_core::reduced_draft_pool(hero)
+        }
+    };
+    let deck = [
+        HeroId::MORPHLING,
+        HeroId::SVEN,
+        HeroId::LION,
+        HeroId::AXE,
+        HeroId::PUDGE,
+    ];
+    for extra in [0u8, 1u8] {
+        let (heroes, abilities) =
+            super::super::ability_draft::test_draft_pool_with_reduced(&deck, 2, extra, reduced_of);
+        let seats = [
+            super::super::ability_draft::test_empty_seat(SlotId(0), Team::Radiant),
+            super::super::ability_draft::test_empty_seat(SlotId(1), Team::Dire),
+        ];
+        let completed = super::super::ability_draft::test_initial_completion_with_reduced(
+            &seats, &heroes, &abilities, reduced_of,
+        );
+        assert_eq!(completed.len(), 2);
+        let mut seen = std::collections::BTreeSet::new();
+        for seat in &completed {
+            assert_eq!(seat.basics.len(), 3, "extra={extra}: {seat:?}");
+            assert!(seat.ultimate.is_some(), "extra={extra}: {seat:?}");
+            for &ab in seat.basics.iter().chain(seat.ultimate.iter()) {
+                assert!(seen.insert(ab), "duplicate ability {ab:?} (extra={extra})");
+            }
+        }
+        assert!(completed[0].basics.contains(&AbilityId::WAVEFORM));
+        assert!(completed[0].basics.contains(&AbilityId::ADAPTIVE_STRIKE));
+        assert!(completed[1].basics.contains(&AbilityId::STORM_BOLT));
+        assert!(completed[1].basics.contains(&AbilityId::GREAT_CLEAVE));
+    }
+}

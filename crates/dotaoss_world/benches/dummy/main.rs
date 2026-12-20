@@ -19,10 +19,12 @@ use dotaoss_world::bench_support::{
 /// The windows the tick loop is measured over, in ticks.
 const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
-/// The world and view fingerprints of each measured tick window.
+/// The world and view fingerprints of each measured tick window (updated after removing the 13
+/// legacy `DEMO_CELLS` pins from `demo_map.bin`, `MapId(1)`, and attaching runtime
+/// `Hull { collision: 0, bound: 8 }` to Observer/Sentry wards).
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0xcd8e_0d4b_9bb0_c2e0, 0x0e8b_2511_9d6a_c030),
-    (3000, 0x406f_6f0f_bce9_c3f2, 0xcf25_c9a5_f760_a9a0),
+    (600, 0xc4e7_5ba0_1f62_1f98, 0x2bd4_ed00_f13e_69ef),
+    (3000, 0xa834_4509_31d6_a2ab, 0x45f5_6743_0954_c68a),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -40,8 +42,8 @@ const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
 const CAPSULE_DIGEST: u64 = 0xea2c_1020_34cd_5ce5;
 /// The fingerprint of the fixed plan-search answers.
 const PLAN_DIGEST: u64 = 0x4347_ce7b_f84a_c270;
-/// The fingerprint of the fixed targeting answers.
-const TARGETING_DIGEST: u64 = 0x8e2b_6b92_fcd1_6a4e;
+/// The fingerprint of the fixed targeting answers (reflects wards carrying their runtime 8u bound).
+const TARGETING_DIGEST: u64 = 0x4eb9_b8c8_bde5_f731;
 
 criterion_group!(benches, tick_loop, map2, micro);
 criterion_main!(benches);

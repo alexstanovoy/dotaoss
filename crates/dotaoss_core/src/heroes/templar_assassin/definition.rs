@@ -1,20 +1,20 @@
 unit!(510);
 
-/// Templar Assassin's Psionic Trap ward (`npc_dota_templar_assassin_psionic_trap`).
-/// Two fragile pips.
-pub const PSIONIC_TRAP_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_templar_assassin_psionic_trap"),
-    kind: UnitKind::Ward,
-    max_hp: 8,
-    day_vision: 250,
-    night_vision: 250,
-    collision: 0,
-    bound: 24,
-    bounty_gold: GoldRange::exactly(25),
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(true)),
-    ..BARE_UNIT
-};
+/// Templar Assassin's Psionic Trap ward (`npc_dota_templar_assassin_psionic_trap`, 2 fragile pips
+/// from `templar_assassin_psionic_trap.trap_health`). Build 7029 live probe: `hull=24, pad=27,
+/// NoUnitCollision=true` (`modifier_templar_assassin_trap`), so `collision` is zeroed while
+/// preserving VPK `bound`.
+pub const PSIONIC_TRAP_UNIT: UnitDef = crate::unit_data::TEMPLAR_ASSASSIN_PSIONIC_TRAP_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(
+        data::TEMPLAR_ASSASSIN_PSIONIC_TRAP_V
+            .trap_health
+            .first()
+            .int()
+            * crate::QUARTERS_A_PIP,
+    )
+    .with_collision(0)
+    .with_hit_count(Some(HitCount::pips(true)));
 
 abilities!(
     imported,

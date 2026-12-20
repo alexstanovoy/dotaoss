@@ -81,48 +81,30 @@ const fn spirit_value(value: &crate::Lv, at: usize) -> i32 {
     value.at(at).int()
 }
 
-const fn unit_dec(key: &str) -> crate::Dec {
-    crate::unit_data::INVOKER_FORGED_SPIRIT_UNIT.value(key)[0]
-}
-
-const fn unit_value(key: &str) -> i32 {
-    unit_dec(key).int()
-}
-
-/// A Forged Spirit made at orb levels `quas` and `exort` (counted from zero): its hit points
-/// and attack range follow Quas, its damage, mana and armor Exort.
+/// A Forged Spirit (`npc_dota_invoker_forged_spirit`) made at orb levels `quas` and `exort`
+/// (counted from zero): its hit points and attack range follow Quas, its damage, mana and armor
+/// Exort.
 const fn forged_spirit(quas: usize, exort: usize) -> UnitDef {
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_invoker_forged_spirit"),
-        kind: UnitKind::CreepNeutral,
-        max_hp: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_hp, quas),
-        max_mana: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_mana, exort),
-        hp_regen: crate::per_tick_of(unit_dec("StatusHealthRegen")),
-        mana_regen: crate::per_tick_of(unit_dec("StatusManaRegen")),
-        damage: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_damage, exort),
-        damage_spread: 0,
-        attack_range: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_attack_range, quas),
-        acquisition: unit_value("AttackAcquisitionRange"),
-        attack_time: unit_dec("AttackRate").0 as u32,
-        attack_speed: 100,
-        attack_point: unit_dec("AttackAnimationPoint").0 as u32,
-        attack_backswing: 400,
-        projectile_speed: Some(unit_value("ProjectileSpeed")),
-        armor: spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_armor, exort),
-        magic_resist_pct: unit_value("MagicalResistance"),
-        move_speed: unit_value("MovementSpeed"),
-        turn_rate: crate::rules::TURN_RATE_BRADS,
-        day_vision: unit_value("VisionDaytimeRange"),
-        night_vision: unit_value("VisionNighttimeRange"),
-        collision: crate::rules::MELEE_CREEP_COLLISION,
-        bound: crate::rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange {
-            min: unit_value("BountyGoldMin"),
-            max: unit_value("BountyGoldMax"),
-        },
-        bounty_xp: unit_value("BountyXP"),
-        ..crate::unit::BARE_UNIT
-    }
+    crate::unit_data::INVOKER_FORGED_SPIRIT_DEF
+        .with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_hp, quas))
+        .with_max_mana(spirit_value(
+            &data::INVOKER_FORGE_SPIRIT_V.spirit_mana,
+            exort,
+        ))
+        .with_damage(
+            spirit_value(&data::INVOKER_FORGE_SPIRIT_V.spirit_damage, exort),
+            0,
+        )
+        .with_attack_range(spirit_value(
+            &data::INVOKER_FORGE_SPIRIT_V.spirit_attack_range,
+            quas,
+        ))
+        .with_attack_backswing(400)
+        .with_armor(spirit_value(
+            &data::INVOKER_FORGE_SPIRIT_V.spirit_armor,
+            exort,
+        ))
 }
 
 const fn forged_spirit_row(quas: usize) -> [UnitDef; ORB_VALUE_LEVELS] {

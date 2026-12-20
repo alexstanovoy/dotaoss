@@ -22,9 +22,6 @@ use dotaoss_core::heroes::lycan::data::{
 /// Hard per-owner cap on active Lycan Summon Wolves.
 pub(crate) const MAX_LYCAN_WOLVES_PER_OWNER: usize = 4;
 
-/// Aura linger duration for Feral Impulse and Shapeshift speed (0.5s = 15 ticks).
-const LYCAN_AURA_LINGER_TICKS: u32 = 15;
-
 pub(super) fn apply_lycan_attack_form(
     stats: &mut Stats,
     modifiers: Option<&crate::game::Modifiers>,
@@ -477,7 +474,7 @@ impl World {
                     ),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
-                    Some(LYCAN_AURA_LINGER_TICKS),
+                    Some(rules::AURA_LINGER_TICKS),
                 )
                 .with_cached_radius(Some(lvl as i32)),
             );
@@ -666,7 +663,7 @@ impl World {
                 modifier,
                 Some(caster),
                 AbilityId::FERAL_IMPULSE,
-                Some(LYCAN_AURA_LINGER_TICKS),
+                Some(rules::AURA_LINGER_TICKS),
             );
         }
     }

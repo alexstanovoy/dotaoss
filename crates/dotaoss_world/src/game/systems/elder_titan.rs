@@ -21,7 +21,6 @@ use dotaoss_core::heroes::elder_titan::data::{
 
 const MAX_ET_RECORDS: usize = 32;
 const MAX_SPIRIT_TOUCHED: usize = 64;
-const NATURAL_ORDER_LINGER_TICKS: u32 = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralSpirit {
@@ -754,7 +753,7 @@ impl World {
                     kind,
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
-                    Some(NATURAL_ORDER_LINGER_TICKS),
+                    Some(rules::AURA_LINGER_TICKS),
                 )
                 .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
                 .with_cached_radius(Some(pct)),

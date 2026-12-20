@@ -1,6 +1,6 @@
 //! Shared state and lifecycle operations for heroes with dynamic bodies.
 
-use dotaoss_core::{Odds, item_def, kind_def, rules, ticks_of_ms};
+use dotaoss_core::{Odds, item_def, kind_def, rules};
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, ItemId, SlotId, Team, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -109,10 +109,10 @@ impl InventoryRole {
         if self == Self::CloneMirroredCDs && MeepoItem::of(stack.id) == MeepoItem::Excluded {
             return None;
         }
-        stack.cooldown = if self == Self::DoubleClonedCDs
-            && item_def(stack.id).is_some_and(|def| def.key == "item_refresher")
-        {
-            ticks_of_ms(180_000)
+        stack.cooldown = if self == Self::DoubleClonedCDs {
+            item_def(stack.id)
+                .filter(|def| def.key == "item_refresher")
+                .map_or(0, |def| def.cooldown)
         } else {
             0
         };

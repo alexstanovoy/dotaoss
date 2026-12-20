@@ -8,8 +8,8 @@ use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
 use crate::effect::{buff, debuff, dispellable_debuff};
 use crate::{
-    AbilityDef, EffectDef, GoldRange, HeroDef, HeroEntry, HitCount, TargetFilter, UnitDef,
-    ability_from_data, unit_from_hero_data,
+    AbilityDef, EffectDef, HeroDef, HeroEntry, HitCount, TargetFilter, UnitDef, ability_from_data,
+    unit_from_hero_data,
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_weaver.rs"));

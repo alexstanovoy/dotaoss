@@ -1,67 +1,26 @@
 unit!(300);
 
-use crate::unit_data::{
-    UNDYING_TOMBSTONE_1_UNIT, UNDYING_TOMBSTONE_2_UNIT, UNDYING_TOMBSTONE_3_UNIT,
-    UNDYING_TOMBSTONE_4_UNIT, UNDYING_TOMBSTONE_ZOMBIE_UNIT,
-};
-
-const fn tombstone(row: crate::ScriptData) -> UnitDef {
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        facing_class: Some(crate::UnitFacingClass::Tombstone),
-        kind: UnitKind::Ward,
-        max_hp: row.first("StatusHealth").int(),
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        collision: 24,
-        bound: 24,
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        bounty_gold: GoldRange::new(row.first("BountyGoldMin").int(), row.first("BountyGoldMax").int()),
-        bounty_xp: row.first("BountyXP").int(),
-        hit_count: Some(HitCount::pips(false)),
-        ..BARE_UNIT
-    }
+const fn tombstone(base: UnitDef) -> UnitDef {
+    base.with_facing_class(Some(crate::UnitFacingClass::Tombstone))
+        .with_kind(UnitKind::Ward)
+        .with_ancient(false)
+        .with_hit_count(Some(HitCount::pips(false)))
 }
 
 /// Undying's Tombstone summons (`npc_dota_unit_tombstone1` through `4`).
 pub static TOMBSTONE_UNITS: [UnitDef; 4] = [
-    tombstone(UNDYING_TOMBSTONE_1_UNIT),
-    tombstone(UNDYING_TOMBSTONE_2_UNIT),
-    tombstone(UNDYING_TOMBSTONE_3_UNIT),
-    tombstone(UNDYING_TOMBSTONE_4_UNIT),
+    tombstone(crate::unit_data::UNDYING_TOMBSTONE_1_DEF),
+    tombstone(crate::unit_data::UNDYING_TOMBSTONE_2_DEF),
+    tombstone(crate::unit_data::UNDYING_TOMBSTONE_3_DEF),
+    tombstone(crate::unit_data::UNDYING_TOMBSTONE_4_DEF),
 ];
 
-const fn zombie_value(key: &str) -> i32 {
-    UNDYING_TOMBSTONE_ZOMBIE_UNIT.first(key).int()
-}
-
 /// Undying's Tombstone Zombie (`npc_dota_unit_undying_zombie`).
-pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_unit_undying_zombie"),
-    kind: UnitKind::CreepNeutral,
-    max_hp: zombie_value("StatusHealth"),
-    damage: zombie_value("AttackDamageMin"),
-    damage_spread: zombie_value("AttackDamageMax") - zombie_value("AttackDamageMin"),
-    attack_range: zombie_value("AttackRange"),
-    acquisition: zombie_value("AttackAcquisitionRange"),
-    attack_time: UNDYING_TOMBSTONE_ZOMBIE_UNIT.first("AttackRate").0 as u32,
-    attack_point: UNDYING_TOMBSTONE_ZOMBIE_UNIT.first("AttackAnimationPoint").0 as u32,
-    attack_backswing: 300,
-    armor: zombie_value("ArmorPhysical"),
-    magic_resist_pct: zombie_value("MagicalResistance"),
-    move_speed: zombie_value("MovementSpeed"),
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: zombie_value("VisionDaytimeRange"),
-    night_vision: zombie_value("VisionNighttimeRange"),
-    collision: 8,
-    bound: 16,
-    bounty_gold: GoldRange::new(zombie_value("BountyGoldMin"), zombie_value("BountyGoldMax")),
-    bounty_xp: zombie_value("BountyXP"),
-    spell_immune: true,
-    hit_count: Some(HitCount::pips(false)),
-    ..BARE_UNIT
-};
+pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = crate::unit_data::UNDYING_TOMBSTONE_ZOMBIE_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_attack_backswing(300)
+    .with_spell_immune(true)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

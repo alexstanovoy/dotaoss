@@ -1035,7 +1035,7 @@ fn terrain_cells(map: &dotaoss_core::MapDef) -> CellGrid {
 fn map_circles(map: &dotaoss_core::MapDef) -> Vec<(Vec2, Fixed)> {
     let mut circles = Vec::new();
     for at in map.fountains {
-        circles.push((at, rules::units(rules::FOUNTAIN_COLLISION)));
+        circles.push((at, rules::units(dotaoss_core::FOUNTAIN.collision)));
     }
     for (team, at) in [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]
         .into_iter()

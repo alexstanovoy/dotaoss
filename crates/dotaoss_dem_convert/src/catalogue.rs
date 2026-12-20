@@ -544,4 +544,17 @@ mod tests {
         );
         assert_eq!(cat.effect_by_key("modifier_mars_dauntless"), None);
     }
+
+    #[test]
+    fn every_item_key_alias_is_present_in_valve_item_keys() {
+        for &(alias, canonical) in ITEM_KEY_ALIASES {
+            assert!(
+                crate::valve_items::VALVE_ITEM_KEYS
+                    .iter()
+                    .any(|&(_, key)| key == alias),
+                "ITEM_KEY_ALIASES entry ({alias:?} -> {canonical:?}) is missing from \
+                 VALVE_ITEM_KEYS; add it to EXTRA_DEM_ITEM_KEYS in tools/import_items/src/dem_tables.rs"
+            );
+        }
+    }
 }

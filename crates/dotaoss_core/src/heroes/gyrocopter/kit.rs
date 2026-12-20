@@ -18,9 +18,9 @@ use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
-    AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, HitCount, OBSERVER_WARD,
-    Pierces, QUARTERS_A_PIP, Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets,
-    fixed, per_tick_of, stated_breakable,
+    AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, HitCount, Pierces,
+    QUARTERS_A_PIP, Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed,
+    per_tick_of, stated_breakable,
 };
 
 /// Gyrocopter: ranged agility hero at Dota 7.42's numbers.
@@ -28,20 +28,16 @@ use crate::{
 pub const GYROCOPTER: UnitDef =
     hero_body!(970, Some(DATA.projectile_speed), GYROCOPTER_TURN_RATE_BRADS);
 
-/// Destroyable Homing Missile unit: 3 hero attacks to kill (creeps/illusions deal 25%).
-pub const HOMING_MISSILE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_gyrocopter_homing_missile"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: HOMING_MISSILE_HITS_TO_KILL * QUARTERS_A_PIP,
-    hit_count: Some(HitCount::pips(false)),
-    hides: false,
-    day_vision: 400,
-    night_vision: 400,
-    bounty_gold: crate::GoldRange::exactly(50),
-    bounty_xp: 20,
-    ..OBSERVER_WARD
-};
+/// Destroyable Homing Missile unit (`npc_dota_gyrocopter_homing_missile`): 3 hero attacks to kill
+/// (creeps/illusions deal 25%). Build 7029 live probe: `hull=24, pad=27, NoUnitCollision=true`
+/// (`modifier_gyrocopter_homing_missile`), so `collision` is zeroed while preserving VPK `bound`.
+pub const HOMING_MISSILE_UNIT: UnitDef = crate::unit_data::GYROCOPTER_HOMING_MISSILE_DEF
+    .with_kind(UnitKind::Ward)
+    .with_neutral_ward_target(true)
+    .with_blocks_camp(false)
+    .with_max_hp(HOMING_MISSILE_HITS_TO_KILL * QUARTERS_A_PIP)
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_collision(0);
 
 const _: () = assert!(!DATA.melee, "Gyrocopter is ranged");
 

@@ -13,9 +13,9 @@ use crate::game::{
     World,
 };
 use dotaoss_core::heroes::broodmother::data::{
-    BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V,
-    BROODMOTHER_SPAWN_SPIDERLINGS_V, BROODMOTHER_SPIDERS_MILK_V, BROODMOTHER_SPIN_WEB_V,
-    BROODMOTHER_STICKY_SNARE_V,
+    BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V, BROODMOTHER_POISON_STING_V,
+    BROODMOTHER_SPAWN_SPIDERITE_V, BROODMOTHER_SPAWN_SPIDERLINGS_V, BROODMOTHER_SPIDERS_MILK_V,
+    BROODMOTHER_SPIN_WEB_V, BROODMOTHER_STICKY_SNARE_V,
 };
 
 /// Hard per-owner cap on combined Spiderlings + Spiderites.
@@ -29,10 +29,6 @@ const MAX_SNARES_PER_OWNER: usize = 5;
 
 /// Proximity threshold (world units) for an enemy hero triggering a Spinner's Snare tripwire.
 const SNARE_TRIGGER_RADIUS: i32 = 80;
-
-const POISON_STING_HERO_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
-const POISON_STING_CREEP_TICKS: u32 = 6 * rules::TICKS_PER_SECOND;
-const SPIDERITE_DEBUFF_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
 
 /// A permanent Spin Web zone placed by Broodmother.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -442,9 +438,9 @@ impl World {
             .delta,
         );
         let duration = if self.is_hero(on) {
-            POISON_STING_HERO_TICKS
+            dotaoss_core::ticks_of_ms(BROODMOTHER_POISON_STING_V.duration_hero.first().0)
         } else {
-            POISON_STING_CREEP_TICKS
+            dotaoss_core::ticks_of_ms(BROODMOTHER_POISON_STING_V.duration.first().0)
         };
         self.apply_ability_stat_mod(
             on,
@@ -537,6 +533,10 @@ impl World {
         true
     }
 
+    /// In Dota 7.42a build 7029 (verified live via `broodmother_spiderling_kill_spawns_new_spiderling`,
+    /// 4/4 pass on `vscript_oracle.py`), Valve merged Spiderites into Spiderlings: killing a unit
+    /// marked by `broodmother_spawn_spiderite` spawns a full 325-HP `npc_dota_broodmother_spiderling`
+    /// (with `hp_bonus` and `spiderite_duration`) rather than legacy `npc_dota_broodmother_spiderite`.
     fn spawn_spiderite_on_death(&mut self, fallen: Entity, pos: Vec2) {
         let Some(owner) = self.modifiers.get(fallen).and_then(|mods| {
             mods.active().filter_map(|held| held.source).find(|&owner| {
@@ -552,9 +552,9 @@ impl World {
         )
         .min(SPIDERLING_UNITS.len() - 1);
         let data = &BROODMOTHER_SPAWN_SPIDERLINGS_V;
-        let summon_ticks = self
-            .lv_ticks(owner, &data.spiderling_duration, level)
-            .max(1);
+        let summon_ticks =
+            dotaoss_core::ticks_of_ms(BROODMOTHER_SPAWN_SPIDERITE_V.spiderite_duration.first().0)
+                .max(1);
         let health_bonus = self.lv_int(owner, &data.hp_bonus, level);
         let spider = self.spawn_timed_summon(
             owner,
@@ -1108,12 +1108,10 @@ impl BroodmotherState {
         }
         if modifiers.contains(blow.target) {
             let kind = brood_debuff(EffectId::SPAWN_SPIDERITE_DEBUFF, StatDelta::ZERO);
-            let duration = super::modifiers::resisted_with_amp(
-                Some(stats),
-                kind.kind,
-                SPIDERITE_DEBUFF_TICKS,
-                0,
-            );
+            let debuff_ticks =
+                dotaoss_core::ticks_of_ms(BROODMOTHER_SPAWN_SPIDERITE_V.buff_duration.first().0);
+            let duration =
+                super::modifiers::resisted_with_amp(Some(stats), kind.kind, debuff_ticks, 0);
             modifiers.put_raw(
                 blow.target,
                 Modifier::from_delta(

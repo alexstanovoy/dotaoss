@@ -11,7 +11,6 @@
 //! row; the readers in `dotaoss_core` look every key up and add nothing.
 
 use std::fmt::Write;
-use std::path::Path;
 
 use heatel::keyvalues::{Kv, parse_kv_repeats};
 
@@ -265,11 +264,10 @@ fn committed_unit(committed: &str, key: &str) -> Option<String> {
 /// The source of `crates/dotaoss_core/src/neutral_data.rs`, with `committed` the table now in the
 /// repository (the rows of a retired unit the install no longer has are carried over from it).
 pub fn table(
-    dota: Option<&Path>,
+    package: &crate::install::MainPackage,
     registry: &str,
     committed: Option<&str>,
 ) -> Result<String, String> {
-    let package = crate::install::MainPackage::open(dota)?;
     let units_text = package.text("scripts/npc/npc_units.txt")?;
     let abilities_text = package.text("scripts/npc/npc_abilities.txt")?;
     let units = parse_kv_repeats(&units_text).map_err(|e| e.to_string())?;
@@ -286,6 +284,9 @@ pub fn table(
         .collect();
     let keys: Vec<String> = carried.iter().map(|neutral| neutral.key.clone()).collect();
     overrides::check_units(&keys)?;
+    let base = units
+        .get(crate::units::BASE_UNIT)
+        .ok_or("npc_units.txt: no npc_dota_units_base block")?;
     let mut out = header();
     let mut ability_keys: Vec<&str> = Vec::new();
     for neutral in &carried {
@@ -293,7 +294,13 @@ pub fn table(
         match units.get(key) {
             Some(block) => {
                 defined_once(&units_text, "npc_units.txt", key)?;
-                write_unit(&mut out, key, block, neutral.live && !overrides::held(key))?;
+                write_unit(
+                    &mut out,
+                    key,
+                    block,
+                    base,
+                    neutral.live && !overrides::held(key),
+                )?;
                 for slot in slots(key, block)? {
                     if !ability_keys.contains(&slot) {
                         ability_keys.push(slot);
@@ -435,7 +442,13 @@ fn word<'a>(text: &str, known: &[(&str, &'a str)], what: &str) -> Result<&'a str
         .ok_or(format!("unknown {what} {text:?}"))
 }
 
-fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(), String> {
+fn write_unit(
+    out: &mut String,
+    key: &str,
+    block: &Kv,
+    base: &Kv,
+    live: bool,
+) -> Result<(), String> {
     let fail = |why: String| format!("{key}: {why}");
     let items = block.block().ok_or_else(|| fail("no block".into()))?;
     if let Some(repeat) = repeated(items) {
@@ -450,6 +463,11 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
         None => Ok(None),
         Some(Kv::Text(text)) => Ok(Some(text.trim())),
         Some(Kv::Block(_)) => Err(fail(format!("{name} is a block"))),
+    };
+    let base_text = |name: &str| match base.get(name) {
+        None => Ok(None),
+        Some(Kv::Text(text)) => Ok(Some(text.trim())),
+        Some(Kv::Block(_)) => Err(fail(format!("npc_dota_units_base.{name} is a block"))),
     };
     let attack = word(
         text("AttackCapabilities")?.ok_or_else(|| fail("no AttackCapabilities".into()))?,
@@ -533,11 +551,12 @@ fn write_unit(out: &mut String, key: &str, block: &Kv, live: bool) -> Result<(),
         if text(name)?.is_some() {
             numbers.push((name, number(name)?));
         } else {
-            let default = overrides::UNIT_DEFAULTS
-                .iter()
-                .find(|default| default.name == name)
-                .ok_or_else(|| fail(format!("{name} has no default in the override file")))?;
-            numbers.push((name, dec::levels(default.value).map_err(fail)?));
+            let default = base_text(name)?.ok_or_else(|| {
+                fail(format!(
+                    "{name} is absent from both {key} and npc_dota_units_base"
+                ))
+            })?;
+            numbers.push((name, dec::levels(default).map_err(fail)?));
         }
     }
     let extra = overrides::unit_numbers(key, attacks);
@@ -1089,10 +1108,24 @@ mod tests {
         )
     }
 
+    fn base_unit_kv() -> Kv {
+        parse_kv_repeats(
+            r#""npc_dota_units_base" {
+                "BaseAttackSpeed" "100"
+                "MovementTurnRate" "0.5"
+                "MagicalResistance" "0"
+                "IsAncient" "0"
+            }"#,
+        )
+        .expect("base parses")
+    }
+
     fn unit_of(body: &str, live: bool) -> Result<String, String> {
         let root = parse_kv_repeats(&format!("\"u\" {{ {body} }}")).expect("parses");
+        let base_root = base_unit_kv();
+        let base = base_root.get("npc_dota_units_base").expect("base");
         let mut out = String::new();
-        write_unit(&mut out, "u", root.get("u").expect("the block"), live)?;
+        write_unit(&mut out, "u", root.get("u").expect("the block"), base, live)?;
         Ok(out)
     }
 
@@ -1220,11 +1253,14 @@ mod tests {
                 &format!("\"AttackAnimationPoint\" \"{point}\""),
             );
             let root = parse_kv_repeats(&format!("\"u\" {{ {body} }}")).expect("parses");
+            let base_root = base_unit_kv();
+            let base = base_root.get("npc_dota_units_base").expect("base");
             let mut out = String::new();
             write_unit(
                 &mut out,
                 "npc_dota_neutral_ogre_seal",
                 root.get("u").expect("the block"),
+                base,
                 true,
             )
             .map(|()| out)
@@ -1244,11 +1280,14 @@ mod tests {
         let tadpole = |speed: &str| {
             let body = format!("{} \"ProjectileSpeed\" \"{speed}\"", melee());
             let root = parse_kv_repeats(&format!("\"u\" {{ {body} }}")).expect("parses");
+            let base_root = base_unit_kv();
+            let base = base_root.get("npc_dota_units_base").expect("base");
             let mut out = String::new();
             write_unit(
                 &mut out,
                 "npc_dota_neutral_tadpole",
                 root.get("u").expect("the block"),
+                base,
                 true,
             )
             .map(|()| out)
@@ -1471,13 +1510,13 @@ mod tests {
     #[ignore = "needs a Dota 2 install"]
     fn the_committed_neutral_table_is_what_the_install_gives() {
         let dota = std::env::var_os("DOTAOSS_DOTA_PATH").map(std::path::PathBuf::from);
+        let package = crate::install::MainPackage::open(dota.as_deref()).expect("vpk");
         let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
         let committed =
             std::fs::read_to_string(crate::neutrals_path()).expect("the committed table");
-        let table = crate::rustfmt(
-            &table(dota.as_deref(), &registry, Some(&committed)).expect("an install"),
-        )
-        .expect("rustfmt");
+        let table =
+            crate::rustfmt(&table(&package, &registry, Some(&committed)).expect("an install"))
+                .expect("rustfmt");
         assert_eq!(
             committed, table,
             "the committed neutral table is stale: run import_items"

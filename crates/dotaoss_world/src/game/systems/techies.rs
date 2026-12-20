@@ -23,10 +23,7 @@ pub(crate) const MAX_STICKY_BOMBS_PER_OWNER: usize = 8;
 /// Hard per-owner cap on active Proximity Mines.
 pub(crate) const MAX_PROXIMITY_MINES_PER_OWNER: usize = 20;
 // A planted barrel uses the standard invisibility and true-sight rules.
-static CONCEALED_MAD_BARREL: dotaoss_core::UnitDef = dotaoss_core::UnitDef {
-    hides: true,
-    ..MAD_BARREL_UNIT
-};
+static CONCEALED_MAD_BARREL: dotaoss_core::UnitDef = MAD_BARREL_UNIT.with_hides(true);
 
 /// Hard per-owner cap on active M.A.D. death barrels.
 const MAX_MAD_DEATH_BARRELS_PER_OWNER: usize = 2;

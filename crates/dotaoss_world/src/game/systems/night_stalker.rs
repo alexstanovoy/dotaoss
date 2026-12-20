@@ -14,9 +14,6 @@ use dotaoss_core::heroes::night_stalker::data::{
 /// Void night-time ministun duration (0.1s = 3 ticks).
 const VOID_NIGHT_MINISTUN_TICKS: u32 = 3;
 
-/// Crippling Fear aura silence linger duration (0.5s = 15 ticks).
-const CRIPPLING_FEAR_LINGER_TICKS: u32 = 15;
-
 /// Resets basic ability cooldowns for a hero holding Hunter in the Night with Aghanim's Scepter
 /// upon scoring a hero kill (Dota 7.42a).
 pub(crate) fn reset_scepter_basic_cooldowns(book: &mut crate::game::AbilityBook, scepter: bool) {
@@ -160,7 +157,7 @@ impl World {
                 silence,
                 Some(caster),
                 AbilityId::CRIPPLING_FEAR,
-                Some(CRIPPLING_FEAR_LINGER_TICKS),
+                Some(rules::AURA_LINGER_TICKS),
             );
         }
     }

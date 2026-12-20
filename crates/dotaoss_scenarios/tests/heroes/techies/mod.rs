@@ -1067,4 +1067,41 @@ fn techies_proximity_mine_scales_with_kaya_spell_amp() {
         ));
 }
 
+#[test]
+fn techies_shard_mad_barrel_takes_three_hero_hits_and_grants_bounty() {
+    // Dota 7.42a build 7029 (`npc_dota_techies_innate_mine`): 12 quarter-pips (3 hero attacks
+    // to destroy), 10 gold, 6 XP. VScript oracle exports hit-count/XP assertions; gold is Rust-only.
+    let (mut s, [techies, axe]) = TestServer::arena([
+        me().level(12).shard().at(ARENA_WEST).disarmed(),
+        Seat::dire(Hero::AXE)
+            .level(1)
+            .east(220)
+            .item("item_gem")
+            .item("item_moon_shard"),
+    ])
+    .passive()
+    .build();
+    s.hero(techies)
+        .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, arena_east(120))
+        .until_cast();
+    let barrel = s.summoned(
+        techies,
+        Ab::MUTUALLY_ASSURED_DESTRUCTION,
+        "npc_dota_techies_innate_mine",
+        0,
+    );
+    // Allow the planted barrel to finish arming before issuing the attack order.
+    s.advance(1.2.s());
+    let gold0 = s.player(axe).gold();
+    let xp0 = s.observe(axe).xp;
+    let _ = s.hero(axe).attack(barrel);
+    // Axe L1 + Moon Shard (~0.66s/hit): still alive after 1st hit, dead by 3rd hit.
+    s.advance(0.9.s());
+    s.observe(barrel).alive.assert_true();
+    s.wait_for_death(barrel, 2.5.s());
+    s.observe(barrel).alive.assert_false();
+    (s.observe(axe).xp - xp0).assert_eq(6);
+    assert_eq!(s.player(axe).gold() - gold0, 10);
+}
+
 mod legacy_non_vscript;

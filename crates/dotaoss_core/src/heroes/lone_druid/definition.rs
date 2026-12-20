@@ -4,48 +4,29 @@ unit!(540);
 /// resistance and speed as Summon Spirit Bear's values give them. It starts with no attributes
 /// and gains 4.5 / 4.5 / 0.5 per druid level; universal, so its primary attribute is absent.
 /// The script has no attack backswing, so the rest of the 1.5 s attack time is used.
-pub const SPIRIT_BEAR_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_lone_druid_bear1"),
-    kind: UnitKind::CreepNeutral,
-    creep_hero: true,
-    attributes: Attributes::ZERO,
-    primary: None,
-    max_hp: data::LONE_DRUID_SPIRIT_BEAR_V.bear_hp.first().int(),
-    max_mana: 300,
-    hp_regen: per_tick_of(D::of("1.5")),
-    mana_regen: per_tick_of(D::of("0.5")),
-    damage: 28,
-    damage_spread: 0,
-    attack_range: 150,
-    acquisition: 500,
-    attack_time: data::LONE_DRUID_SPIRIT_BEAR_V.bear_bat.first().0 as u32,
-    attack_speed: 110,
-    attack_point: 430,
-    attack_backswing: 570,
-    projectile_speed: None,
-    armor: data::LONE_DRUID_SPIRIT_BEAR_V.bear_armor.first().int(),
-    magic_resist_pct: data::LONE_DRUID_SPIRIT_BEAR_V
-        .bear_magic_resistance
-        .first()
-        .int(),
-    move_speed: data::LONE_DRUID_SPIRIT_BEAR_V.bear_movespeed.first().int(),
-    turn_rate: turn_rate_brads(D::of("0.6")),
-    day_vision: 1800,
-    night_vision: 800,
-    collision: 70,
-    bound: 70,
-    bounty_gold: GoldRange::exactly(300),
-    bounty_xp: 300,
-    per_level: Growth {
+pub const SPIRIT_BEAR_UNIT: UnitDef = crate::unit_data::LONE_DRUID_BEAR_1_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_creep_hero(true)
+    .with_attributes(Attributes::ZERO, None)
+    .with_max_hp(data::LONE_DRUID_SPIRIT_BEAR_V.bear_hp.first().int())
+    .with_attack_time(data::LONE_DRUID_SPIRIT_BEAR_V.bear_bat.first().0 as u32)
+    .with_attack_backswing(570)
+    .with_armor(data::LONE_DRUID_SPIRIT_BEAR_V.bear_armor.first().int())
+    .with_magic_resist_pct(
+        data::LONE_DRUID_SPIRIT_BEAR_V
+            .bear_magic_resistance
+            .first()
+            .int(),
+    )
+    .with_move_speed(data::LONE_DRUID_SPIRIT_BEAR_V.bear_movespeed.first().int())
+    .with_per_level(Growth {
         attributes: Attributes {
             strength: Fixed::from_ratio(9, 2),
             agility: Fixed::from_ratio(9, 2),
             intelligence: Fixed::from_ratio(1, 2),
         },
         ..crate::unit::NO_GROWTH
-    },
-    ..crate::unit::BARE_UNIT
-};
+    });
 
 pub const ENTANGLE: AbilityDef =
     ability_from_data(AbilityId::LONE_DRUID_ENTANGLE, &data::LONE_DRUID_ENTANGLE);

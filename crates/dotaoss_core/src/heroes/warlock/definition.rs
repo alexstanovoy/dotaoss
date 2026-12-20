@@ -2,60 +2,31 @@ unit!(300);
 
 const fn golem_unit(level: usize, scepter: bool) -> UnitDef {
     let golem = &data::WARLOCK_RAIN_OF_CHAOS_V;
-    let (hp, dmg) = if scepter {
-        (&golem.golem_hp_scepter, &golem.golem_dmg_scepter)
+    let (hp, dmg, bounty) = if scepter {
+        (
+            golem.golem_hp_scepter.at_with_scepter(level).int(),
+            golem.golem_dmg_scepter.at_with_scepter(level).int(),
+            golem.golem_gold_bounty_scepter.at_with_scepter(level).int(),
+        )
     } else {
-        (&golem.golem_hp, &golem.golem_dmg)
+        (
+            golem.golem_hp.at(level).int(),
+            golem.golem_dmg.at(level).int(),
+            golem.golem_gold_bounty.at(level).int(),
+        )
     };
-    let hp = hp.at(level).int();
-    let dmg = dmg.at(level).int();
-    let armor = data::WARLOCK_RAIN_OF_CHAOS
-        .value("golem_armor")
-        .at(level)
-        .int();
-    let ms = data::WARLOCK_RAIN_OF_CHAOS
-        .value("golem_movement_speed")
-        .at(level)
-        .int();
-    let regen = data::WARLOCK_RAIN_OF_CHAOS
-        .value("golem_health_regen")
-        .at(level)
-        .int();
-    let bounty = data::WARLOCK_RAIN_OF_CHAOS
-        .value("golem_gold_bounty")
-        .at(level)
-        .int();
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_warlock_golem"),
-        kind: UnitKind::CreepNeutral,
-        ancient: true,
-        creep_hero: true,
-        max_hp: if hp > 0 { hp } else { 1500 },
-        hp_regen: dotaoss_proto::Fixed {
-            raw: (regen * dotaoss_proto::Fixed::from_int(1).raw)
-                / crate::rules::TICKS_PER_SECOND as i32,
-        },
-        max_mana: 0,
-        damage: if dmg > 0 { dmg } else { 100 },
-        damage_spread: 0,
-        attack_range: 225,
-        acquisition: 500,
-        attack_time: 1200,
-        attack_speed: 100,
-        attack_point: 260,
-        attack_backswing: 740,
-        armor,
-        magic_resist_pct: 33,
-        move_speed: ms,
-        turn_rate: crate::rules::TURN_RATE_BRADS,
-        day_vision: 1800,
-        night_vision: 1800,
-        collision: crate::rules::HERO_COLLISION,
-        bound: crate::rules::HERO_BOUND,
-        bounty_gold: GoldRange::exactly(bounty),
-        bounty_xp: 98,
-        ..crate::unit::BARE_UNIT
-    }
+    let armor = golem.golem_armor.at(level).int();
+    let ms = golem.golem_movement_speed.at(level).int();
+    let regen = golem.golem_health_regen.at(level);
+    crate::unit_data::WARLOCK_GOLEM_DEF
+        .with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(hp)
+        .with_hp_regen(crate::per_tick_of(regen))
+        .with_damage(dmg, 0)
+        .with_attack_backswing(740)
+        .with_armor(armor)
+        .with_move_speed(ms)
+        .with_bounty_gold(GoldRange::exactly(bounty))
 }
 
 pub const WARLOCK_GOLEM_UNITS: [UnitDef; 3] = [
@@ -65,45 +36,18 @@ pub const WARLOCK_GOLEM_UNITS: [UnitDef; 3] = [
 ];
 
 pub const WARLOCK_GOLEM_SCEPTER_UNITS: [UnitDef; 3] = [
-    UnitDef {
-        damage: 80,
-        ..golem_unit(0, false)
-    },
-    UnitDef {
-        damage: 120,
-        ..golem_unit(1, false)
-    },
-    UnitDef {
-        damage: 160,
-        ..golem_unit(2, false)
-    },
+    golem_unit(0, true),
+    golem_unit(1, true),
+    golem_unit(2, true),
 ];
 
-pub const WARLOCK_IMP_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_warlock_minor_imp"),
-    kind: UnitKind::CreepNeutral,
-    max_hp: 5,
-    max_mana: 0,
-    damage: 10,
-    damage_spread: 1,
-    attack_range: 80,
-    acquisition: 500,
-    attack_time: 1000,
-    attack_speed: 100,
-    attack_point: 300,
-    attack_backswing: 300,
-    armor: 1,
-    magic_resist_pct: 0,
-    move_speed: 297,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 800,
-    night_vision: 800,
-    collision: crate::rules::MELEE_CREEP_COLLISION,
-    bound: crate::rules::MELEE_CREEP_BOUND,
-    bounty_gold: GoldRange::exactly(3),
-    bounty_xp: 17,
-    ..crate::unit::BARE_UNIT
-};
+/// Eldritch Summoning Minor Imp (`npc_dota_warlock_minor_imp`); base HP and move speed come from
+/// `warlock_eldritch_summoning` (`imp_health`, `imp_speed`) so per-hero-level deltas add cleanly.
+pub const WARLOCK_IMP_UNIT: UnitDef = crate::unit_data::WARLOCK_MINOR_IMP_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_max_hp(data::WARLOCK_ELDRITCH_SUMMONING_V.imp_health.first().int())
+    .with_move_speed(data::WARLOCK_ELDRITCH_SUMMONING_V.imp_speed.first().int())
+    .with_attack_backswing(300);
 
 abilities!(
     imported,

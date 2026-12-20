@@ -1,33 +1,15 @@
 unit!(600);
 
-/// Immobile Skeleton Archer summoned by Skeleton Walk and Burning Army.
-pub static SKELETON_ARCHER_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_clinkz_skeleton_archer"),
-    kind: UnitKind::Ward,
-    max_hp: 8,
-    max_mana: 0,
-    damage: 10,
-    damage_spread: 0,
-    attack_range: 600,
-    acquisition: 600,
-    attack_time: 1600,
-    attack_speed: 100,
-    attack_point: 300,
-    attack_backswing: 500,
-    projectile_speed: Some(900),
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 800,
-    night_vision: 800,
-    collision: 24,
-    bound: 24,
-    bounty_gold: GoldRange::exactly(20),
-    bounty_xp: 20,
-    hit_count: Some(HitCount::pips(false)),
-    ..BARE_UNIT
-};
+/// Immobile Skeleton Archer summoned by Skeleton Walk and Burning Army
+/// (`npc_dota_clinkz_skeleton_archer`, with hit-count pips, attack rate, and Clinkz's attack range
+/// verified on Dota 7.42a build 7029).
+pub static SKELETON_ARCHER_UNIT: UnitDef = crate::unit_data::CLINKZ_SKELETON_ARCHER_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(data::CLINKZ_WIND_WALK_V.skeleton_health.first().int() * crate::QUARTERS_A_PIP)
+    .with_attack_range(data::NPC_DOTA_HERO_CLINKZ.attack_range)
+    .with_attack_time(data::CLINKZ_WIND_WALK_V.attack_rate.first().0 as u32)
+    .with_attack_backswing(500)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

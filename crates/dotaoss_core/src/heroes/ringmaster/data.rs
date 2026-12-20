@@ -696,6 +696,8 @@ pub const RINGMASTER_WHEEL: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `ringmaster_wheel.vision_cone` (preserves >3 fractional digits).
+pub const RINGMASTER_WHEEL_VISION_CONE_RAW: &str = "0.08715";
 
 /// The values of [`RINGMASTER_WHEEL`], one field a key.
 #[derive(Clone, Copy, Debug)]

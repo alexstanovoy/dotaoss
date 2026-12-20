@@ -37,35 +37,27 @@ pub const TIDEHUNTER: UnitDef = hero_body!(
     ],
 );
 
-/// Destructible anchor unit spawned by Dead in the Water (`4` hero attacks; 7.42 quarter-pip
-/// illusion hits).
-pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_unit_tidehunter_anchor"),
-    neutral_ward_target: false,
-    kind: UnitKind::Ward,
-    max_hp: DEAD_IN_THE_WATER_ATTACKS as i32 * crate::QUARTERS_A_PIP,
-    hit_count: Some(HitCount::pips(false)),
-    day_vision: 0,
-    night_vision: 0,
-    move_speed: 0,
-    hides: false,
-    ..OBSERVER_WARD
-};
+/// Destructible anchor unit spawned by Dead in the Water (`npc_dota_unit_tidehunter_anchor`,
+/// `4` hero attacks; 7.42 quarter-pip illusion hits). Build 7029 live probe: `hull=16, pad=36,
+/// NoUnitCollision=true` (`modifier_tidehunter_anchor_unit`), so `collision` is zeroed while
+/// preserving VPK `bound`.
+pub const DEAD_IN_THE_WATER_ANCHOR: UnitDef = crate::unit_data::TIDEHUNTER_ANCHOR_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(DEAD_IN_THE_WATER_ATTACKS as i32 * crate::QUARTERS_A_PIP)
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_collision(0);
 
 /// Destructible fish unit spawned by Leviathan's Catch (`1` attack to destroy).
 /// Dota's unit data has no unit for it, so it has no template.
-pub const LEVIATHANS_CATCH_FISH: UnitDef = UnitDef {
-    template: crate::Template::None,
-    neutral_ward_target: false,
-    kind: UnitKind::Ward,
-    max_hp: 1,
-    hit_count: Some(HitCount::hits(1, 1, 1)),
-    day_vision: 0,
-    night_vision: 0,
-    move_speed: 0,
-    hides: false,
-    ..OBSERVER_WARD
-};
+pub const LEVIATHANS_CATCH_FISH: UnitDef = OBSERVER_WARD
+    .with_template(crate::Template::None)
+    .with_neutral_ward_target(false)
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(1)
+    .with_hit_count(Some(HitCount::hits(1, 1, 1)))
+    .with_vision(0, 0)
+    .with_move_speed(0)
+    .with_hides(false);
 
 const _: () = assert!(DATA.melee, "Tidehunter swings by hand: no projectile");
 

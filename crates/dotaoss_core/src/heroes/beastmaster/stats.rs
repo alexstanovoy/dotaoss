@@ -3,6 +3,7 @@
 use super::data::{
     BEASTMASTER_INNER_BEAST_V as INNER_BEAST, BEASTMASTER_PRIMAL_ROAR_V as PRIMAL_ROAR,
     BEASTMASTER_SUMMON_RAZORBACK_V as SUMMON_RAZORBACK,
+    BEASTMASTER_THUNDERHIDE_DRUM_V as THUNDERHIDE_DRUM,
 };
 use crate::neutral_data::BIG_THUNDER_LIZARD_SLAM as THUNDERHIDE_SLAM;
 use crate::{EffectStat, Laying, StatDelta};
@@ -51,11 +52,11 @@ pub fn thunderhide_slam(_: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The Thunderhide's drums: a percent of attack damage a stack, which no script carries.
+/// The Thunderhide's drums: attack damage percent per stack from `beastmaster_thunderhide_drum`.
 pub fn thunderhide_drum(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(
         StatDelta {
-            damage_pct: 1,
+            damage_pct: laying.int(&THUNDERHIDE_DRUM.bonus_pct_per_stack) as i16,
             ..StatDelta::ZERO
         }
         .scaled(laying.stacks),

@@ -9,8 +9,7 @@ use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
     AbilityData, AbilityDef, AbilityValue as V, Behavior as B, BlockTiming, Bonus, BonusRef,
-    Dec as D, EffectDef, GoldRange, Growth, HeroDef, Lv, Ms, UnitDef, ability_from_data,
-    per_tick_of, turn_rate_brads, unit_from_hero_data,
+    Dec as D, EffectDef, Growth, HeroDef, Lv, Ms, UnitDef, ability_from_data, unit_from_hero_data,
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_lone_druid.rs"));

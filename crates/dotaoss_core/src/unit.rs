@@ -222,6 +222,18 @@ pub const fn upgraded_bounty_gold(base: GoldRange, growth: &Growth, steps: i32) 
     }
 }
 
+macro_rules! unit_setters {
+    ($($method:ident: $field:ident: $ty:ty),* $(,)?) => {
+        $(
+            #[must_use]
+            pub const fn $method(mut self, $field: $ty) -> Self {
+                self.$field = $field;
+                self
+            }
+        )*
+    };
+}
+
 impl UnitDef {
     /// The gold range and experience awarded for killing this creep after
     /// `upgrades` intervals ([`upgraded_bounty_gold`]).
@@ -233,31 +245,99 @@ impl UnitDef {
         (gold, experience)
     }
 
-    /// Sets the intrinsic modifiers worn from spawn ([`Self::innate`]).
+    unit_setters! {
+        with_innate: innate: &'static [ModifierKind],
+        with_collision: collision: i32,
+        with_bound: bound: i32,
+        with_auras: auras: &'static [Aura],
+        with_template: template: Template,
+        with_kind: kind: UnitKind,
+        with_base_level: base_level: u8,
+        with_tier: tier: Option<CreepTier>,
+        with_max_hp: max_hp: i32,
+        with_hp_regen: hp_regen: Fixed,
+        with_max_mana: max_mana: i32,
+        with_mana_regen: mana_regen: Fixed,
+        with_attack_range: attack_range: i32,
+        with_acquisition: acquisition: i32,
+        with_attack_time: attack_time: u32,
+        with_attack_speed: attack_speed: i32,
+        with_attack_point: attack_point: u32,
+        with_attack_backswing: attack_backswing: u32,
+        with_projectile_speed: projectile_speed: Option<i32>,
+        with_armor: armor: i32,
+        with_min_armor: min_armor: Option<i32>,
+        with_magic_resist_pct: magic_resist_pct: i32,
+        with_move_speed: move_speed: i32,
+        with_turn_rate: turn_rate: u16,
+        with_facing_class: facing_class: Option<crate::UnitFacingClass>,
+        with_true_sight: true_sight: i32,
+        with_hides: hides: bool,
+        with_pit_blind: pit_blind: bool,
+        with_neutral_ward_target: neutral_ward_target: bool,
+        with_flies: flies: bool,
+        with_tree_walking: tree_walking: bool,
+        with_forced_move_immune: forced_move_immune: bool,
+        with_porter: porter: bool,
+        with_unbounded_pace: unbounded_pace: bool,
+        with_invulnerable: invulnerable: bool,
+        with_fountain_shelters: fountain_shelters: bool,
+        with_spell_immune: spell_immune: bool,
+        with_hit_count: hit_count: Option<HitCount>,
+        with_ancient: ancient: bool,
+        with_creep_hero: creep_hero: bool,
+        with_blocks_camp: blocks_camp: bool,
+        with_pit_attacked: pit_attacked: bool,
+        with_bounty_gold: bounty_gold: GoldRange,
+        with_bounty_team: bounty_team: i32,
+        with_bounty_xp: bounty_xp: i32,
+        with_per_level: per_level: Growth,
+        with_per_upgrade: per_upgrade: Growth,
+        with_backdoor: backdoor: Option<BackdoorWatch>,
+    }
+
     #[must_use]
-    pub const fn with_innate(mut self, innate: &'static [ModifierKind]) -> Self {
-        self.innate = innate;
+    pub const fn with_attributes(
+        mut self,
+        attributes: Attributes,
+        primary: Option<Attribute>,
+    ) -> Self {
+        self.attributes = attributes;
+        self.primary = primary;
         self
     }
 
-    /// Overrides the collision size ([`Self::collision`]).
     #[must_use]
-    pub const fn with_collision(mut self, collision: i32) -> Self {
+    pub const fn with_damage(mut self, damage: i32, damage_spread: i32) -> Self {
+        self.damage = damage;
+        self.damage_spread = damage_spread;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_no_attack(mut self) -> Self {
+        self.damage = 0;
+        self.damage_spread = 0;
+        self.attack_range = 0;
+        self.acquisition = 0;
+        self.attack_time = 0;
+        self.attack_point = 0;
+        self.attack_backswing = 0;
+        self.projectile_speed = None;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_vision(mut self, day_vision: i32, night_vision: i32) -> Self {
+        self.day_vision = day_vision;
+        self.night_vision = night_vision;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_hull(mut self, collision: i32, bound: i32) -> Self {
         self.collision = collision;
-        self
-    }
-
-    /// Overrides the bound radius ([`Self::bound`]).
-    #[must_use]
-    pub const fn with_bound(mut self, bound: i32) -> Self {
         self.bound = bound;
-        self
-    }
-
-    /// Sets the unit's intrinsic auras ([`Self::auras`]).
-    #[must_use]
-    pub const fn with_auras(mut self, auras: &'static [Aura]) -> Self {
-        self.auras = auras;
         self
     }
 
@@ -352,40 +432,38 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
 // Community's *BoundsHullName Size Reference*.
 
 /// A melee lane creep.
-pub const MELEE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const MELEE_CREEP: UnitDef = BARE_UNIT
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_melee",
         "npc_dota_creep_badguys_melee",
-    ),
-    kind: UnitKind::CreepMelee,
-    base_level: crate::creep_data::GOODGUYS_MELEE.first("Level").int() as u8,
-    tier: Some(CreepTier::Normal),
-    max_hp: rules::MELEE_CREEP_HP,
-    damage: rules::MELEE_CREEP_ATTACK_DAMAGE,
-    damage_spread: rules::MELEE_CREEP_DAMAGE_SPREAD,
-    attack_range: rules::MELEE_CREEP_ATTACK_RANGE,
-    acquisition: rules::MELEE_CREEP_ACQUISITION,
-    attack_time: rules::CREEP_ATTACK_TIME,
-    attack_point: rules::MELEE_CREEP_ATTACK_POINT,
-    attack_backswing: rules::MELEE_CREEP_ATTACK_BACKSWING,
-    armor: rules::MELEE_CREEP_ARMOR,
-    move_speed: rules::CREEP_MOVE_SPEED,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: rules::CREEP_VISION,
-    night_vision: rules::CREEP_VISION,
-    collision: rules::MELEE_CREEP_COLLISION,
-    bound: rules::MELEE_CREEP_BOUND,
-    bounty_gold: rules::MELEE_CREEP_BOUNTY,
-    bounty_xp: rules::MELEE_CREEP_XP,
-    hp_regen: rules::MELEE_CREEP_HP_REGEN,
-    per_upgrade: Growth {
+    ))
+    .with_kind(UnitKind::CreepMelee)
+    .with_base_level(crate::creep_data::GOODGUYS_MELEE.first("Level").int() as u8)
+    .with_tier(Some(CreepTier::Normal))
+    .with_max_hp(rules::MELEE_CREEP_HP)
+    .with_damage(
+        rules::MELEE_CREEP_ATTACK_DAMAGE,
+        rules::MELEE_CREEP_DAMAGE_SPREAD,
+    )
+    .with_attack_range(rules::MELEE_CREEP_ATTACK_RANGE)
+    .with_acquisition(rules::MELEE_CREEP_ACQUISITION)
+    .with_attack_time(rules::CREEP_ATTACK_TIME)
+    .with_attack_point(rules::MELEE_CREEP_ATTACK_POINT)
+    .with_attack_backswing(rules::MELEE_CREEP_ATTACK_BACKSWING)
+    .with_armor(rules::MELEE_CREEP_ARMOR)
+    .with_move_speed(rules::CREEP_MOVE_SPEED)
+    .with_turn_rate(rules::TURN_RATE_BRADS)
+    .with_vision(rules::CREEP_VISION, rules::CREEP_VISION)
+    .with_hull(rules::MELEE_CREEP_COLLISION, rules::MELEE_CREEP_BOUND)
+    .with_bounty_gold(rules::MELEE_CREEP_BOUNTY)
+    .with_bounty_xp(rules::MELEE_CREEP_XP)
+    .with_hp_regen(rules::MELEE_CREEP_HP_REGEN)
+    .with_per_upgrade(Growth {
         hp: rules::MELEE_UPGRADE_HP,
         damage: rules::MELEE_UPGRADE_DAMAGE,
         gold_halves: 2 * rules::MELEE_UPGRADE_GOLD,
         ..NO_GROWTH
-    },
-    ..BARE_UNIT
-};
+    });
 
 /// What a flagbearer mends in the creeps marching with it, and the magic
 /// resistance it grows into with the upgrade intervals it spawned after:
@@ -410,184 +488,185 @@ const FLAGBEARER_AURAS: [Aura; 1] = [Aura {
 }];
 
 /// A melee lane creep carrying the flag. Upgrades as a melee creep does.
-pub const FLAGBEARER_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const FLAGBEARER_CREEP: UnitDef = MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_flagbearer",
         "npc_dota_creep_badguys_flagbearer",
-    ),
-    kind: UnitKind::CreepFlagbearer,
-    magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
-    bounty_xp: rules::FLAGBEARER_XP,
-    auras: &FLAGBEARER_AURAS,
-    ..MELEE_CREEP
-};
+    ))
+    .with_kind(UnitKind::CreepFlagbearer)
+    .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
+    .with_bounty_xp(rules::FLAGBEARER_XP)
+    .with_auras(&FLAGBEARER_AURAS);
 
 /// A super flagbearer creep: what spawns once the enemy melee barracks of
 /// the lane has fallen.
-pub const SUPER_FLAGBEARER_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const SUPER_FLAGBEARER_CREEP: UnitDef = SUPER_MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_flagbearer_upgraded",
         "npc_dota_creep_badguys_flagbearer_upgraded",
-    ),
-    kind: UnitKind::CreepFlagbearer,
-    magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
-    bounty_xp: rules::SUPER_FLAGBEARER_XP,
-    auras: &FLAGBEARER_AURAS,
-    ..SUPER_MELEE_CREEP
-};
+    ))
+    .with_kind(UnitKind::CreepFlagbearer)
+    .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
+    .with_bounty_xp(rules::SUPER_FLAGBEARER_XP)
+    .with_auras(&FLAGBEARER_AURAS);
 
 /// A mega flagbearer creep, once every enemy barracks has fallen.
-pub const MEGA_FLAGBEARER_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const MEGA_FLAGBEARER_CREEP: UnitDef = MEGA_MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_flagbearer_upgraded_mega",
         "npc_dota_creep_badguys_flagbearer_upgraded_mega",
-    ),
-    kind: UnitKind::CreepFlagbearer,
-    magic_resist_pct: rules::FLAGBEARER_MAGIC_RESIST_PCT,
-    bounty_xp: rules::SUPER_FLAGBEARER_XP,
-    auras: &FLAGBEARER_AURAS,
-    ..MEGA_MELEE_CREEP
-};
+    ))
+    .with_kind(UnitKind::CreepFlagbearer)
+    .with_magic_resist_pct(rules::FLAGBEARER_MAGIC_RESIST_PCT)
+    .with_bounty_xp(rules::SUPER_FLAGBEARER_XP)
+    .with_auras(&FLAGBEARER_AURAS);
 
 /// A ranged lane creep.
-pub const RANGED_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const RANGED_CREEP: UnitDef = MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_ranged",
         "npc_dota_creep_badguys_ranged",
-    ),
-    kind: UnitKind::CreepRanged,
-    base_level: crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8,
-    max_mana: crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int(),
-    mana_regen: crate::per_tick_of(crate::creep_data::GOODGUYS_RANGED.first("StatusManaRegen")),
-    max_hp: rules::RANGED_CREEP_HP,
-    damage: rules::RANGED_CREEP_ATTACK_DAMAGE,
-    damage_spread: rules::RANGED_CREEP_DAMAGE_SPREAD,
-    attack_range: rules::RANGED_CREEP_ATTACK_RANGE,
-    acquisition: rules::RANGED_CREEP_ACQUISITION,
-    attack_point: rules::RANGED_CREEP_ATTACK_POINT,
-    armor: rules::RANGED_CREEP_ARMOR,
-    attack_backswing: rules::RANGED_CREEP_ATTACK_BACKSWING,
-    projectile_speed: Some(rules::RANGED_CREEP_PROJECTILE_SPEED),
-    collision: rules::RANGED_CREEP_COLLISION,
-    bound: rules::RANGED_CREEP_BOUND,
-    bounty_gold: rules::RANGED_CREEP_BOUNTY,
-    bounty_xp: rules::RANGED_CREEP_XP,
-    hp_regen: rules::RANGED_CREEP_HP_REGEN,
-    per_upgrade: Growth {
+    ))
+    .with_kind(UnitKind::CreepRanged)
+    .with_base_level(crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8)
+    .with_max_mana(crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int())
+    .with_mana_regen(crate::per_tick_of(
+        crate::creep_data::GOODGUYS_RANGED.first("StatusManaRegen"),
+    ))
+    .with_max_hp(rules::RANGED_CREEP_HP)
+    .with_damage(
+        rules::RANGED_CREEP_ATTACK_DAMAGE,
+        rules::RANGED_CREEP_DAMAGE_SPREAD,
+    )
+    .with_attack_range(rules::RANGED_CREEP_ATTACK_RANGE)
+    .with_acquisition(rules::RANGED_CREEP_ACQUISITION)
+    .with_attack_point(rules::RANGED_CREEP_ATTACK_POINT)
+    .with_armor(rules::RANGED_CREEP_ARMOR)
+    .with_attack_backswing(rules::RANGED_CREEP_ATTACK_BACKSWING)
+    .with_projectile_speed(Some(rules::RANGED_CREEP_PROJECTILE_SPEED))
+    .with_hull(rules::RANGED_CREEP_COLLISION, rules::RANGED_CREEP_BOUND)
+    .with_bounty_gold(rules::RANGED_CREEP_BOUNTY)
+    .with_bounty_xp(rules::RANGED_CREEP_XP)
+    .with_hp_regen(rules::RANGED_CREEP_HP_REGEN)
+    .with_per_upgrade(Growth {
         hp: rules::RANGED_UPGRADE_HP,
         damage: rules::RANGED_UPGRADE_DAMAGE,
         gold_halves: 2 * rules::RANGED_UPGRADE_GOLD,
         xp: rules::RANGED_UPGRADE_XP,
         ..NO_GROWTH
-    },
-    ..MELEE_CREEP
-};
+    });
 
 /// A super melee creep: what spawns once the enemy melee barracks of the
 /// lane has fallen.
-pub const SUPER_MELEE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const SUPER_MELEE_CREEP: UnitDef = MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_melee_upgraded",
         "npc_dota_creep_badguys_melee_upgraded",
-    ),
-    tier: Some(CreepTier::Super),
-    base_level: crate::creep_data::GOODGUYS_MELEE_UPGRADED
-        .first("Level")
-        .int() as u8,
-    max_hp: rules::SUPER_MELEE_HP,
-    damage: rules::SUPER_MELEE_ATTACK_DAMAGE,
-    damage_spread: rules::SUPER_MELEE_DAMAGE_SPREAD,
-    armor: rules::SUPER_MELEE_ARMOR,
-    bounty_gold: rules::SUPER_MELEE_BOUNTY,
-    bounty_xp: rules::SUPER_MELEE_XP,
-    per_upgrade: Growth {
+    ))
+    .with_tier(Some(CreepTier::Super))
+    .with_base_level(
+        crate::creep_data::GOODGUYS_MELEE_UPGRADED
+            .first("Level")
+            .int() as u8,
+    )
+    .with_max_hp(rules::SUPER_MELEE_HP)
+    .with_damage(
+        rules::SUPER_MELEE_ATTACK_DAMAGE,
+        rules::SUPER_MELEE_DAMAGE_SPREAD,
+    )
+    .with_armor(rules::SUPER_MELEE_ARMOR)
+    .with_bounty_gold(rules::SUPER_MELEE_BOUNTY)
+    .with_bounty_xp(rules::SUPER_MELEE_XP)
+    .with_per_upgrade(Growth {
         hp: rules::SUPER_MELEE_UPGRADE_HP,
         damage: rules::SUPER_MELEE_UPGRADE_DAMAGE,
         gold_halves: rules::SUPER_MELEE_UPGRADE_GOLD_HALVES,
         ..NO_GROWTH
-    },
-    ..MELEE_CREEP
-};
+    });
 
 /// A mega melee creep, once every enemy barracks has fallen: a fully
 /// upgraded super one whose bounty alone still grows.
-pub const MEGA_MELEE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const MEGA_MELEE_CREEP: UnitDef = SUPER_MELEE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_melee_upgraded_mega",
         "npc_dota_creep_badguys_melee_upgraded_mega",
-    ),
-    tier: Some(CreepTier::Mega),
-    max_hp: rules::MEGA_MELEE_HP,
-    damage: rules::MEGA_MELEE_ATTACK_DAMAGE,
-    per_upgrade: Growth {
+    ))
+    .with_tier(Some(CreepTier::Mega))
+    .with_max_hp(rules::MEGA_MELEE_HP)
+    .with_damage(
+        rules::MEGA_MELEE_ATTACK_DAMAGE,
+        rules::SUPER_MELEE_DAMAGE_SPREAD,
+    )
+    .with_per_upgrade(Growth {
         gold_halves: rules::SUPER_MELEE_UPGRADE_GOLD_HALVES,
         ..NO_GROWTH
-    },
-    ..SUPER_MELEE_CREEP
-};
+    });
 
-pub const SUPER_RANGED_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const SUPER_RANGED_CREEP: UnitDef = RANGED_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_ranged_upgraded",
         "npc_dota_creep_badguys_ranged_upgraded",
-    ),
-    tier: Some(CreepTier::Super),
-    max_hp: rules::SUPER_RANGED_HP,
-    damage: rules::SUPER_RANGED_ATTACK_DAMAGE,
-    damage_spread: rules::SUPER_RANGED_DAMAGE_SPREAD,
-    armor: rules::SUPER_RANGED_ARMOR,
-    bounty_gold: rules::SUPER_RANGED_BOUNTY,
-    bounty_xp: rules::SUPER_RANGED_XP,
-    per_upgrade: Growth {
+    ))
+    .with_tier(Some(CreepTier::Super))
+    .with_max_hp(rules::SUPER_RANGED_HP)
+    .with_damage(
+        rules::SUPER_RANGED_ATTACK_DAMAGE,
+        rules::SUPER_RANGED_DAMAGE_SPREAD,
+    )
+    .with_armor(rules::SUPER_RANGED_ARMOR)
+    .with_bounty_gold(rules::SUPER_RANGED_BOUNTY)
+    .with_bounty_xp(rules::SUPER_RANGED_XP)
+    .with_per_upgrade(Growth {
         hp: rules::SUPER_RANGED_UPGRADE_HP,
         damage: rules::SUPER_RANGED_UPGRADE_DAMAGE,
         gold_halves: 2 * rules::SUPER_RANGED_UPGRADE_GOLD,
         ..NO_GROWTH
-    },
-    ..RANGED_CREEP
-};
+    });
 
 /// A mega ranged creep, once every enemy barracks has fallen: a fully
 /// upgraded super one whose bounty alone still grows.
-pub const MEGA_RANGED_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const MEGA_RANGED_CREEP: UnitDef = SUPER_RANGED_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_creep_goodguys_ranged_upgraded_mega",
         "npc_dota_creep_badguys_ranged_upgraded_mega",
-    ),
-    tier: Some(CreepTier::Mega),
-    max_hp: rules::MEGA_RANGED_HP,
-    damage: rules::MEGA_RANGED_ATTACK_DAMAGE,
-    per_upgrade: Growth {
+    ))
+    .with_tier(Some(CreepTier::Mega))
+    .with_max_hp(rules::MEGA_RANGED_HP)
+    .with_damage(
+        rules::MEGA_RANGED_ATTACK_DAMAGE,
+        rules::SUPER_RANGED_DAMAGE_SPREAD,
+    )
+    .with_per_upgrade(Growth {
         gold_halves: 2 * rules::SUPER_RANGED_UPGRADE_GOLD,
         ..NO_GROWTH
-    },
-    ..SUPER_RANGED_CREEP
-};
+    });
 
 /// A siege creep. Takes no upgrades.
-pub const SIEGE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided("npc_dota_goodguys_siege", "npc_dota_badguys_siege"),
-    kind: UnitKind::CreepSiege,
-    base_level: crate::creep_data::GOODGUYS_SIEGE.first("Level").int() as u8,
-    max_hp: rules::SIEGE_CREEP_HP,
-    damage: rules::SIEGE_CREEP_ATTACK_DAMAGE,
-    damage_spread: rules::SIEGE_CREEP_DAMAGE_SPREAD,
-    attack_range: rules::SIEGE_CREEP_ATTACK_RANGE,
-    acquisition: rules::SIEGE_CREEP_ACQUISITION,
-    attack_time: rules::SIEGE_CREEP_ATTACK_TIME,
-    attack_point: rules::SIEGE_CREEP_ATTACK_POINT,
-    attack_backswing: rules::SIEGE_CREEP_ATTACK_BACKSWING,
-    projectile_speed: Some(rules::SIEGE_CREEP_PROJECTILE_SPEED),
-    armor: rules::SIEGE_CREEP_ARMOR,
-    magic_resist_pct: rules::SIEGE_CREEP_MAGIC_RESIST_PCT,
-    collision: rules::SIEGE_CREEP_COLLISION,
-    bound: rules::SIEGE_CREEP_BOUND,
-    bounty_gold: rules::SIEGE_CREEP_BOUNTY,
-    bounty_xp: rules::SIEGE_CREEP_XP,
-    hp_regen: Fixed::ZERO,
-    per_upgrade: NO_GROWTH,
-    ..MELEE_CREEP
-};
+pub const SIEGE_CREEP: UnitDef = MELEE_CREEP
+    .with_template(crate::Template::Sided(
+        "npc_dota_goodguys_siege",
+        "npc_dota_badguys_siege",
+    ))
+    .with_kind(UnitKind::CreepSiege)
+    .with_base_level(crate::creep_data::GOODGUYS_SIEGE.first("Level").int() as u8)
+    .with_max_hp(rules::SIEGE_CREEP_HP)
+    .with_damage(
+        rules::SIEGE_CREEP_ATTACK_DAMAGE,
+        rules::SIEGE_CREEP_DAMAGE_SPREAD,
+    )
+    .with_attack_range(rules::SIEGE_CREEP_ATTACK_RANGE)
+    .with_acquisition(rules::SIEGE_CREEP_ACQUISITION)
+    .with_attack_time(rules::SIEGE_CREEP_ATTACK_TIME)
+    .with_attack_point(rules::SIEGE_CREEP_ATTACK_POINT)
+    .with_attack_backswing(rules::SIEGE_CREEP_ATTACK_BACKSWING)
+    .with_projectile_speed(Some(rules::SIEGE_CREEP_PROJECTILE_SPEED))
+    .with_armor(rules::SIEGE_CREEP_ARMOR)
+    .with_magic_resist_pct(rules::SIEGE_CREEP_MAGIC_RESIST_PCT)
+    .with_hull(rules::SIEGE_CREEP_COLLISION, rules::SIEGE_CREEP_BOUND)
+    .with_bounty_gold(rules::SIEGE_CREEP_BOUNTY)
+    .with_bounty_xp(rules::SIEGE_CREEP_XP)
+    .with_hp_regen(Fixed::ZERO)
+    .with_per_upgrade(NO_GROWTH);
 
 /// Standard hero hull `(collision, bound)` for `DOTA_HULL_SIZE_HERO` (`(27, 24)`).
 pub const HERO_HULL: (i32, i32) = (rules::HERO_COLLISION, rules::HERO_BOUND);
@@ -596,135 +675,117 @@ pub const HERO_HULL: (i32, i32) = (rules::HERO_COLLISION, rules::HERO_BOUND);
 pub const SMALL_HULL: (i32, i32) = (rules::RANGED_CREEP_COLLISION, rules::RANGED_CREEP_BOUND);
 
 /// A hero at level one.
-pub const HERO: UnitDef = UnitDef {
-    kind: UnitKind::Hero,
-    attributes: rules::HERO_ATTRIBUTES,
-    primary: Some(Attribute::Agility),
-    max_hp: rules::HERO_HP,
-    max_mana: rules::HERO_MANA,
-    hp_regen: rules::HERO_HP_REGEN,
-    mana_regen: rules::HERO_MANA_REGEN,
-    damage: rules::HERO_ATTACK_DAMAGE,
-    attack_range: rules::HERO_ATTACK_RANGE,
-    acquisition: rules::ACQUISITION_RANGE,
-    attack_time: rules::HERO_ATTACK_TIME,
-    attack_point: rules::HERO_ATTACK_POINT,
-    attack_backswing: rules::HERO_ATTACK_BACKSWING,
-    projectile_speed: Some(rules::HERO_PROJECTILE_SPEED),
-    armor: rules::HERO_ARMOR,
-    magic_resist_pct: rules::HERO_MAGIC_RESIST_PCT,
-    move_speed: rules::HERO_MOVE_SPEED,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: rules::HERO_DAY_VISION,
-    night_vision: rules::HERO_NIGHT_VISION,
-    collision: rules::HERO_COLLISION,
-    bound: rules::HERO_BOUND,
-    per_level: Growth {
+pub const HERO: UnitDef = BARE_UNIT
+    .with_kind(UnitKind::Hero)
+    .with_attributes(rules::HERO_ATTRIBUTES, Some(Attribute::Agility))
+    .with_max_hp(rules::HERO_HP)
+    .with_max_mana(rules::HERO_MANA)
+    .with_hp_regen(rules::HERO_HP_REGEN)
+    .with_mana_regen(rules::HERO_MANA_REGEN)
+    .with_damage(rules::HERO_ATTACK_DAMAGE, 0)
+    .with_attack_range(rules::HERO_ATTACK_RANGE)
+    .with_acquisition(rules::ACQUISITION_RANGE)
+    .with_attack_time(rules::HERO_ATTACK_TIME)
+    .with_attack_point(rules::HERO_ATTACK_POINT)
+    .with_attack_backswing(rules::HERO_ATTACK_BACKSWING)
+    .with_projectile_speed(Some(rules::HERO_PROJECTILE_SPEED))
+    .with_armor(rules::HERO_ARMOR)
+    .with_magic_resist_pct(rules::HERO_MAGIC_RESIST_PCT)
+    .with_move_speed(rules::HERO_MOVE_SPEED)
+    .with_turn_rate(rules::TURN_RATE_BRADS)
+    .with_vision(rules::HERO_DAY_VISION, rules::HERO_NIGHT_VISION)
+    .with_hull(rules::HERO_COLLISION, rules::HERO_BOUND)
+    .with_per_level(Growth {
         attributes: rules::HERO_ATTRIBUTES_PER_LEVEL,
         hp: rules::HERO_HP_PER_LEVEL,
         mana: rules::HERO_MANA_PER_LEVEL,
         damage: rules::HERO_ATTACK_DAMAGE_PER_LEVEL,
         ..NO_GROWTH
-    },
-    ..BARE_UNIT
-};
+    });
 
 /// A super siege creep: the same wagon hitting harder.
-pub const SUPER_SIEGE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const SUPER_SIEGE_CREEP: UnitDef = SIEGE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_goodguys_siege_upgraded",
         "npc_dota_badguys_siege_upgraded",
-    ),
-    tier: Some(CreepTier::Super),
-    base_level: crate::creep_data::GOODGUYS_SIEGE_UPGRADED
-        .first("Level")
-        .int() as u8,
-    damage: rules::SUPER_SIEGE_ATTACK_DAMAGE,
-    damage_spread: rules::SUPER_SIEGE_DAMAGE_SPREAD,
-    ..SIEGE_CREEP
-};
+    ))
+    .with_tier(Some(CreepTier::Super))
+    .with_base_level(
+        crate::creep_data::GOODGUYS_SIEGE_UPGRADED
+            .first("Level")
+            .int() as u8,
+    )
+    .with_damage(
+        rules::SUPER_SIEGE_ATTACK_DAMAGE,
+        rules::SUPER_SIEGE_DAMAGE_SPREAD,
+    );
 
 /// A mega siege creep, once every enemy barracks has fallen: the super one under another name
 /// (Liquipedia, *Siege Creep*: "the same unit with a different name"; `npc_units.txt` gives
 /// both the same numbers).
-pub const MEGA_SIEGE_CREEP: UnitDef = UnitDef {
-    template: crate::Template::Sided(
+pub const MEGA_SIEGE_CREEP: UnitDef = SUPER_SIEGE_CREEP
+    .with_template(crate::Template::Sided(
         "npc_dota_goodguys_siege_upgraded_mega",
         "npc_dota_badguys_siege_upgraded_mega",
-    ),
-    tier: Some(CreepTier::Mega),
-    ..SUPER_SIEGE_CREEP
-};
+    ))
+    .with_tier(Some(CreepTier::Mega));
 
-pub const BARRACKS_MELEE: UnitDef = UnitDef {
-    template: crate::Template::Barracks,
-    kind: UnitKind::Barracks,
-    max_hp: rules::RAX_MELEE_HP,
-    hp_regen: rules::RAX_MELEE_HP_REGEN,
-    armor: rules::RAX_MELEE_ARMOR,
-    day_vision: rules::RAX_DAY_VISION,
-    night_vision: rules::RAX_NIGHT_VISION,
-    collision: rules::RAX_COLLISION,
-    bound: rules::RAX_BOUND,
-    bounty_gold: rules::RAX_BOUNTY,
-    bounty_team: rules::RAX_MELEE_TEAM_BOUNTY,
-    backdoor: Some(BackdoorWatch::InBase),
-    ..BARE_UNIT
-};
+pub const BARRACKS_MELEE: UnitDef = BARE_UNIT
+    .with_template(crate::Template::Barracks)
+    .with_kind(UnitKind::Barracks)
+    .with_max_hp(rules::RAX_MELEE_HP)
+    .with_hp_regen(rules::RAX_MELEE_HP_REGEN)
+    .with_armor(rules::RAX_MELEE_ARMOR)
+    .with_vision(rules::RAX_DAY_VISION, rules::RAX_NIGHT_VISION)
+    .with_hull(rules::RAX_COLLISION, rules::RAX_BOUND)
+    .with_bounty_gold(rules::RAX_BOUNTY)
+    .with_bounty_team(rules::RAX_MELEE_TEAM_BOUNTY)
+    .with_backdoor(Some(BackdoorWatch::InBase));
 
-pub const BARRACKS_RANGED: UnitDef = UnitDef {
-    template: crate::Template::Barracks,
-    kind: UnitKind::Barracks,
-    max_hp: rules::RAX_RANGED_HP,
-    armor: rules::RAX_RANGED_ARMOR,
-    day_vision: rules::RAX_DAY_VISION,
-    night_vision: rules::RAX_NIGHT_VISION,
-    collision: rules::RAX_COLLISION,
-    bound: rules::RAX_BOUND,
-    bounty_gold: rules::RAX_BOUNTY,
-    bounty_team: rules::RAX_RANGED_TEAM_BOUNTY,
-    backdoor: Some(BackdoorWatch::InBase),
-    ..BARE_UNIT
-};
+pub const BARRACKS_RANGED: UnitDef = BARE_UNIT
+    .with_template(crate::Template::Barracks)
+    .with_kind(UnitKind::Barracks)
+    .with_max_hp(rules::RAX_RANGED_HP)
+    .with_armor(rules::RAX_RANGED_ARMOR)
+    .with_vision(rules::RAX_DAY_VISION, rules::RAX_NIGHT_VISION)
+    .with_hull(rules::RAX_COLLISION, rules::RAX_BOUND)
+    .with_bounty_gold(rules::RAX_BOUNTY)
+    .with_bounty_team(rules::RAX_RANGED_TEAM_BOUNTY)
+    .with_backdoor(Some(BackdoorWatch::InBase));
 
 /// A filler statue: it pays its bounty when it falls and does nothing else.
-pub const FILLER: UnitDef = UnitDef {
-    template: crate::Template::Sided("npc_dota_goodguys_fillers", "npc_dota_badguys_fillers"),
-    kind: UnitKind::Filler,
-    max_hp: rules::FILLER_HP,
-    armor: rules::FILLER_ARMOR,
-    day_vision: rules::FILLER_DAY_VISION,
-    night_vision: rules::FILLER_NIGHT_VISION,
-    collision: rules::FILLER_COLLISION,
-    bound: rules::FILLER_BOUND,
-    bounty_gold: GoldRange::exactly(rules::FILLER_BOUNTY),
-    backdoor: Some(BackdoorWatch::InBase),
-    ..BARE_UNIT
-};
+pub const FILLER: UnitDef = BARE_UNIT
+    .with_template(crate::Template::Sided(
+        "npc_dota_goodguys_fillers",
+        "npc_dota_badguys_fillers",
+    ))
+    .with_kind(UnitKind::Filler)
+    .with_max_hp(rules::FILLER_HP)
+    .with_armor(rules::FILLER_ARMOR)
+    .with_vision(rules::FILLER_DAY_VISION, rules::FILLER_NIGHT_VISION)
+    .with_hull(rules::FILLER_COLLISION, rules::FILLER_BOUND)
+    .with_bounty_gold(GoldRange::exactly(rules::FILLER_BOUNTY))
+    .with_backdoor(Some(BackdoorWatch::InBase));
 
-pub const RADIANT_ANCIENT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_goodguys_fort"),
-    kind: UnitKind::Ancient,
-    max_hp: rules::ANCIENT_HP,
-    hp_regen: rules::ANCIENT_HP_REGEN,
-    armor: rules::ANCIENT_ARMOR,
-    day_vision: rules::ANCIENT_VISION,
-    night_vision: rules::ANCIENT_VISION,
-    collision: rules::RADIANT_ANCIENT_COLLISION,
-    bound: rules::RADIANT_ANCIENT_BOUND,
-    backdoor: Some(BackdoorWatch::Base {
+pub const RADIANT_ANCIENT: UnitDef = BARE_UNIT
+    .with_template(crate::Template::Unit("npc_dota_goodguys_fort"))
+    .with_kind(UnitKind::Ancient)
+    .with_max_hp(rules::ANCIENT_HP)
+    .with_hp_regen(rules::ANCIENT_HP_REGEN)
+    .with_armor(rules::ANCIENT_ARMOR)
+    .with_vision(rules::ANCIENT_VISION, rules::ANCIENT_VISION)
+    .with_hull(
+        rules::RADIANT_ANCIENT_COLLISION,
+        rules::RADIANT_ANCIENT_BOUND,
+    )
+    .with_backdoor(Some(BackdoorWatch::Base {
         radius: rules::BACKDOOR_BASE_RADIUS,
-    }),
-    ..BARE_UNIT
-};
+    }));
 
 /// The Dire Ancient: the same building on a wider footprint.
-pub const DIRE_ANCIENT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_badguys_fort"),
-    collision: rules::DIRE_ANCIENT_COLLISION,
-    bound: rules::DIRE_ANCIENT_BOUND,
-    ..RADIANT_ANCIENT
-};
+pub const DIRE_ANCIENT: UnitDef = RADIANT_ANCIENT
+    .with_template(crate::Template::Unit("npc_dota_badguys_fort"))
+    .with_hull(rules::DIRE_ANCIENT_COLLISION, rules::DIRE_ANCIENT_BOUND);
 
 /// The Ancient a side raises. The jungle raises the Radiant one.
 pub fn ancient_of(team: Team) -> &'static UnitDef {
@@ -757,34 +818,18 @@ const DIRE_FOUNTAIN_AURAS: [Aura; 1] = [Aura {
     ..FOUNTAIN_AURAS[0]
 }];
 
-pub const FOUNTAIN: UnitDef = UnitDef {
-    template: crate::Template::Unit("ent_dota_fountain_good"),
-    kind: UnitKind::Fountain,
-    max_hp: rules::FOUNTAIN_HP,
-    auras: &FOUNTAIN_AURAS,
-    damage: rules::FOUNTAIN_ATTACK_DAMAGE,
-    damage_spread: rules::FOUNTAIN_DAMAGE_SPREAD,
-    attack_range: rules::FOUNTAIN_ATTACK_RANGE,
-    acquisition: rules::FOUNTAIN_ATTACK_RANGE,
-    attack_time: rules::FOUNTAIN_ATTACK_TIME,
-    attack_point: rules::FOUNTAIN_ATTACK_POINT,
-    attack_backswing: rules::FOUNTAIN_ATTACK_BACKSWING,
-    projectile_speed: Some(rules::FOUNTAIN_PROJECTILE_SPEED),
-    day_vision: rules::FOUNTAIN_VISION,
-    night_vision: rules::FOUNTAIN_VISION,
-    true_sight: rules::FOUNTAIN_TRUE_SIGHT,
-    collision: rules::FOUNTAIN_COLLISION,
-    bound: rules::FOUNTAIN_BOUND,
-    invulnerable: true,
-    innate: &[ModifierKind::FountainPassive],
-    ..BARE_UNIT
-};
+pub const FOUNTAIN: UnitDef = crate::unit_data::FOUNTAIN_DEF
+    .with_template(crate::Template::Unit("ent_dota_fountain_good"))
+    .with_kind(UnitKind::Fountain)
+    .with_auras(&FOUNTAIN_AURAS)
+    .with_attack_backswing(rules::FOUNTAIN_ATTACK_BACKSWING)
+    .with_true_sight(rules::FOUNTAIN_TRUE_SIGHT)
+    .with_invulnerable(true)
+    .with_innate(&[ModifierKind::FountainPassive]);
 
-pub const DIRE_FOUNTAIN: UnitDef = UnitDef {
-    template: crate::Template::Unit("ent_dota_fountain_bad"),
-    auras: &DIRE_FOUNTAIN_AURAS,
-    ..FOUNTAIN
-};
+pub const DIRE_FOUNTAIN: UnitDef = FOUNTAIN
+    .with_template(crate::Template::Unit("ent_dota_fountain_bad"))
+    .with_auras(&DIRE_FOUNTAIN_AURAS);
 
 /// The fountain a side raises (Dire reaches 1400u per 7.41d+).
 pub fn fountain_of(team: Team) -> &'static UnitDef {
@@ -798,37 +843,27 @@ pub fn fountain_of(team: Team) -> &'static UnitDef {
 /// and levels with its owner, and flies from [`rules::COURIER_FLYING_LEVEL`]
 /// on (`modifier_courier_flying`); `modifier_courier_passive_bonus` adds to
 /// its pace and its bounty with every level (Liquipedia, Courier).
-pub const COURIER: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_courier"),
-    pit_blind: true,
-    blocks_camp: false,
-    ancient: true,
-    kind: UnitKind::Courier,
-    porter: true,
-    unbounded_pace: true,
+pub const COURIER: UnitDef = crate::unit_data::COURIER_DEF
+    .with_kind(UnitKind::Courier)
+    .with_pit_blind(true)
+    .with_blocks_camp(false)
+    .with_porter(true)
+    .with_unbounded_pace(true)
     // "Couriers are spell immune" (Liquipedia, Courier), from the start;
     // their magic resistance is 0%.
-    spell_immune: true,
+    .with_spell_immune(true)
     // "Couriers are invulnerable while affected by the fountain's
     // Rejuvenation Aura" (Liquipedia, Courier; Fountain: "Turns couriers
     // invulnerable while affected by the buff").
-    fountain_shelters: true,
-    max_hp: rules::COURIER_HP,
-    hit_count: Some(rules::COURIER_HITS),
-    move_speed: rules::COURIER_MOVE_SPEED,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: rules::COURIER_VISION,
-    night_vision: rules::COURIER_VISION,
-    collision: rules::COURIER_COLLISION,
-    bound: rules::COURIER_BOUND,
-    bounty_team: rules::COURIER_TEAM_BOUNTY,
-    per_level: Growth {
+    .with_fountain_shelters(true)
+    .with_hit_count(Some(rules::COURIER_HITS))
+    .with_bounty_gold(GoldRange::ZERO)
+    .with_bounty_team(rules::COURIER_TEAM_BOUNTY)
+    .with_per_level(Growth {
         move_speed: rules::COURIER_MOVE_SPEED_PER_LEVEL,
         team_gold: rules::COURIER_TEAM_BOUNTY_PER_LEVEL,
         ..NO_GROWTH
-    },
-    ..BARE_UNIT
-};
+    });
 
 /// The slots a courier carries on its HUD, in the order they are shown.
 pub const COURIER_ABILITIES: [AbilityId; 8] = [
@@ -847,49 +882,51 @@ pub const COURIER_ABILITIES: [AbilityId; 8] = [
 pub const COURIER_HIDDEN_ABILITIES: [AbilityId; 1] = [AbilityId::COURIER_TRANSFER_TO_OTHER];
 
 /// An observer ward: it sees far and the other side cannot see it.
-pub const OBSERVER_WARD: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_observer_wards"),
-    facing_class: Some(crate::UnitFacingClass::ObserverWard),
-    neutral_ward_target: true,
-    kind: UnitKind::Ward,
-    max_hp: rules::WARD_HP,
-    hit_count: Some(rules::WARD_HITS),
-    day_vision: 1600,
-    night_vision: 1600,
-    hides: true,
-    ..BARE_UNIT
-};
+/// Build 7029 live probe (`npc_dota_observer_wards`): `hull=8, pad=18, NoUnitCollision=true`
+/// (`modifier_item_buff_ward`), so `collision` is zeroed while preserving VPK `bound = 8`.
+pub const OBSERVER_WARD: UnitDef = crate::unit_data::OBSERVER_WARD_DEF
+    .with_facing_class(Some(crate::UnitFacingClass::ObserverWard))
+    .with_neutral_ward_target(true)
+    .with_kind(UnitKind::Ward)
+    .with_hit_count(Some(rules::WARD_HITS))
+    .with_collision(0)
+    .with_bounty_gold(GoldRange::ZERO)
+    .with_bounty_xp(0)
+    .with_hides(true);
 
 /// A sentry ward: it sees nothing of itself, and what it gives is true sight.
-pub const SENTRY_WARD: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_sentry_wards"),
-    facing_class: Some(crate::UnitFacingClass::SentryWard),
-    neutral_ward_target: true,
-    kind: UnitKind::Ward,
-    max_hp: rules::WARD_HP,
-    hit_count: Some(rules::WARD_HITS),
-    day_vision: 0,
-    night_vision: 0,
-    true_sight: 1050,
-    hides: true,
-    ..BARE_UNIT
-};
+/// Build 7029 live probe (`npc_dota_sentry_wards`): `hull=8, pad=18, NoUnitCollision=true`
+/// (`modifier_item_buff_ward`), so `collision` is zeroed while preserving VPK `bound = 8`.
+pub const SENTRY_WARD: UnitDef = crate::unit_data::SENTRY_WARD_DEF
+    .with_facing_class(Some(crate::UnitFacingClass::SentryWard))
+    .with_neutral_ward_target(true)
+    .with_kind(UnitKind::Ward)
+    .with_hit_count(Some(rules::WARD_HITS))
+    .with_collision(0)
+    .with_true_sight(
+        crate::data::ITEM_WARD_SENTRY_V
+            .true_sight_range
+            .first()
+            .int(),
+    )
+    .with_hides(true);
 
-/// A projected, non-interactive Stone or Fire Remnant.
-pub static REMNANT_UNIT: UnitDef = UnitDef {
-    template: Template::Unit("npc_dota_earth_spirit_stone"),
-    kind: UnitKind::WardCombat,
-    max_hp: 1,
-    invulnerable: true,
-    forced_move_immune: true,
-    ..BARE_UNIT
-};
+/// A projected, non-interactive Stone Remnant (`npc_dota_earth_spirit_stone`).
+pub static REMNANT_UNIT: UnitDef = crate::unit_data::EARTH_SPIRIT_STONE_DEF
+    .with_kind(UnitKind::WardCombat)
+    .with_max_hp(1)
+    .with_hull(0, 0)
+    .with_invulnerable(true)
+    .with_forced_move_immune(true);
 
-/// Ember Spirit's Fire Remnant, which looks and is handled like the Stone one.
-pub static FIRE_REMNANT_UNIT: UnitDef = UnitDef {
-    template: Template::Unit("npc_dota_ember_spirit_remnant"),
-    ..REMNANT_UNIT
-};
+/// Ember Spirit's Fire Remnant (`npc_dota_ember_spirit_remnant`), which looks and is handled like
+/// the Stone one.
+pub static FIRE_REMNANT_UNIT: UnitDef = crate::unit_data::EMBER_SPIRIT_REMNANT_DEF
+    .with_kind(UnitKind::WardCombat)
+    .with_max_hp(1)
+    .with_hull(0, 0)
+    .with_invulnerable(true)
+    .with_forced_move_immune(true);
 
 /// Whether a definition is one of the projected, non-interactive remnants.
 #[must_use]
@@ -897,12 +934,16 @@ pub fn is_remnant(def: &UnitDef) -> bool {
     core::ptr::eq(def, &REMNANT_UNIT) || core::ptr::eq(def, &FIRE_REMNANT_UNIT)
 }
 
-/// Death Ward uses its own spell-attributed, pure-damage attacks.
-pub const DEATH_WARD_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_witch_doctor_death_ward"),
-    kind: UnitKind::Summon,
-    ..REMNANT_UNIT
-};
+/// Death Ward (`npc_dota_witch_doctor_death_ward`) uses its own spell-attributed, pure-damage
+/// attacks. Vision (`1200/800`) is inherited directly from `WITCH_DOCTOR_DEATH_WARD_DEF`
+/// (verified live on Dota 7.42a build 7029).
+pub const DEATH_WARD_UNIT: UnitDef = crate::unit_data::WITCH_DOCTOR_DEATH_WARD_DEF
+    .with_kind(UnitKind::Summon)
+    .with_no_attack()
+    .with_max_hp(1)
+    .with_hull(0, 0)
+    .with_invulnerable(true)
+    .with_forced_move_immune(true);
 
 /// What a tower of each tier keeps its own heroes in, indexed by tier less
 /// one.
@@ -928,38 +969,33 @@ const fn tower_aura(index: usize) -> [Aura; 1] {
 
 /// A lane tower, by tier less one.
 const fn tower_of(index: usize) -> UnitDef {
-    UnitDef {
-        template: Template::Tower,
-        kind: UnitKind::Tower,
-        auras: &TOWER_AURAS[index],
-        true_sight: rules::TOWER_TRUE_SIGHT,
-        max_hp: rules::TOWER_TIER_HP[index],
-        damage: rules::TOWER_TIER_DAMAGE[index],
-        damage_spread: rules::TOWER_DAMAGE_SPREAD,
-        attack_range: rules::TOWER_ATTACK_RANGE,
-        acquisition: rules::TOWER_ATTACK_RANGE,
-        attack_time: rules::TOWER_ATTACK_TIME,
-        attack_speed: rules::TOWER_ATTACK_SPEED,
-        attack_point: rules::TOWER_ATTACK_POINT,
-        attack_backswing: rules::TOWER_ATTACK_BACKSWING,
-        projectile_speed: Some(rules::TOWER_PROJECTILE_SPEED),
-        armor: rules::TOWER_TIER_ARMOR[index],
-        turn_rate: rules::TOWER_TURN_RATE_BRADS,
-        day_vision: rules::TOWER_DAY_VISION,
-        night_vision: rules::TOWER_NIGHT_VISION[index],
-        collision: rules::TOWER_COLLISION,
-        bound: rules::TOWER_BOUND,
-        bounty_gold: rules::TOWER_TIER_BOUNTY[index],
-        bounty_team: rules::TOWER_TIER_TEAM_BOUNTY[index],
-        backdoor: match index {
+    BARE_UNIT
+        .with_template(Template::Tower)
+        .with_kind(UnitKind::Tower)
+        .with_auras(&TOWER_AURAS[index])
+        .with_true_sight(rules::TOWER_TRUE_SIGHT)
+        .with_max_hp(rules::TOWER_TIER_HP[index])
+        .with_damage(rules::TOWER_TIER_DAMAGE[index], rules::TOWER_DAMAGE_SPREAD)
+        .with_attack_range(rules::TOWER_ATTACK_RANGE)
+        .with_acquisition(rules::TOWER_ATTACK_RANGE)
+        .with_attack_time(rules::TOWER_ATTACK_TIME)
+        .with_attack_speed(rules::TOWER_ATTACK_SPEED)
+        .with_attack_point(rules::TOWER_ATTACK_POINT)
+        .with_attack_backswing(rules::TOWER_ATTACK_BACKSWING)
+        .with_projectile_speed(Some(rules::TOWER_PROJECTILE_SPEED))
+        .with_armor(rules::TOWER_TIER_ARMOR[index])
+        .with_turn_rate(rules::TOWER_TURN_RATE_BRADS)
+        .with_vision(rules::TOWER_DAY_VISION, rules::TOWER_NIGHT_VISION[index])
+        .with_hull(rules::TOWER_COLLISION, rules::TOWER_BOUND)
+        .with_bounty_gold(rules::TOWER_TIER_BOUNTY[index])
+        .with_bounty_team(rules::TOWER_TIER_TEAM_BOUNTY[index])
+        .with_backdoor(match index {
             0 => None,
             1 => Some(BackdoorWatch::Own {
                 radius: rules::BACKDOOR_TOWER_RADIUS,
             }),
             _ => Some(BackdoorWatch::InBase),
-        },
-        ..BARE_UNIT
-    }
+        })
 }
 
 // The buildings' numbers are the game's `npc_units.txt` (client 6957,
@@ -1077,24 +1113,16 @@ pub const fn lane_creep_def(kind: UnitKind) -> Option<&'static UnitDef> {
 }
 
 /// A destroyable ground item: one attack, unaffected by spells or damage amount.
-pub const GROUND_ITEM: UnitDef = UnitDef {
-    kind: UnitKind::Ward,
-    max_hp: 1,
-    hit_count: Some(crate::HitCount::hits(1, 1, 1)),
-    ..BARE_UNIT
-};
-pub const UNBREAKABLE_ITEM: UnitDef = UnitDef {
-    invulnerable: true,
-    ..GROUND_ITEM
-};
+pub const GROUND_ITEM: UnitDef = BARE_UNIT
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(1)
+    .with_hit_count(Some(crate::HitCount::hits(1, 1, 1)));
+pub const UNBREAKABLE_ITEM: UnitDef = GROUND_ITEM.with_invulnerable(true);
 
-/// The Radigull's one-pip egg. An illusion attack spends a quarter-pip.
-pub const RADIGULL_EGG: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_radigull_egg"),
-    max_hp: crate::QUARTERS_A_PIP,
-    hit_count: Some(HitCount::pips(false)),
-    ..GROUND_ITEM
-};
+/// The Radigull's one-pip egg (`npc_dota_radigull_egg`). An illusion attack spends a quarter-pip.
+pub const RADIGULL_EGG: UnitDef = crate::unit_data::RADIGULL_EGG_DEF
+    .with_kind(UnitKind::Ward)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 // Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
 // `npc_units.txt` (client 7029), at the doubled health (2 * StatusHealth: 1600 for the Warrior,
@@ -1103,61 +1131,61 @@ pub const RADIGULL_EGG: UnitDef = UnitDef {
 // Warrior carries Mana Break, Last Will, and True Sight; Archer carries active Purge and the
 // attack/move speed aura.
 
-/// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`).
-pub const NECRONOMICON_WARRIOR: UnitDef = {
-    let row = crate::unit_data::NECRONOMICON_WARRIOR_3_UNIT;
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        kind: UnitKind::CreepNeutral,
-        max_hp: row.first("StatusHealth").int() * 2,
-        hp_regen: crate::hero_data::per_tick_of(row.first("StatusHealthRegen")),
-        damage: 127,
-        damage_spread: row.first("AttackDamageMax").int() - row.first("AttackDamageMin").int(),
-        attack_range: row.first("AttackRange").int(),
-        acquisition: row.first("AttackAcquisitionRange").int(),
-        attack_time: row.first("AttackRate").0 as u32,
-        attack_speed: row.first("BaseAttackSpeed").int(),
-        attack_point: row.first("AttackAnimationPoint").0 as u32,
-        attack_backswing: 300,
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        move_speed: row.first("MovementSpeed").int(),
-        turn_rate: rules::TURN_RATE_BRADS,
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        true_sight: 1000,
-        collision: rules::MELEE_CREEP_COLLISION,
-        bound: rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::new(
-            row.first("BountyGoldMin").int(),
-            row.first("BountyGoldMax").int(),
-        ),
-        bounty_xp: row.first("BountyXP").int(),
-        ..BARE_UNIT
-    }
-};
+/// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`), carrying `modifier_demonicon_bonus`
+/// (2x HP and `+DEMONICON_WARRIOR_BONUS_DAMAGE` verified live on build 7029) and
+/// `necronomicon_warrior_sight` True Sight from `npc_abilities.txt`.
+pub const NECRONOMICON_WARRIOR: UnitDef = crate::unit_data::NECRONOMICON_WARRIOR_3_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_max_hp(crate::unit_data::NECRONOMICON_WARRIOR_3_DEF.max_hp * 2)
+    .with_damage(
+        crate::unit_data::NECRONOMICON_WARRIOR_3_DEF.damage
+            + crate::engine_constants::DEMONICON_WARRIOR_BONUS_DAMAGE,
+        crate::unit_data::NECRONOMICON_WARRIOR_3_DEF.damage_spread,
+    )
+    .with_attack_backswing(300)
+    .with_true_sight(
+        crate::unit_data::NECRONOMICON_WARRIOR_SIGHT
+            .first("radius")
+            .int(),
+    );
 
-/// Attack and movement bonuses of `necronomicon_archer_aoe` by trained rank.
+/// Attack and movement bonuses of `necronomicon_archer_aoe` by trained rank (`npc_abilities.txt`).
 pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
-    let (move_speed_pct, attack_speed) = match rank {
-        0 => (0, 0),
-        1 => (5, 10),
-        2 => (7, 15),
-        _ => (9, 20),
+    if rank == 0 {
+        return crate::StatDelta::ZERO;
+    }
+    let level = (rank as usize).saturating_sub(1);
+    let ms = crate::unit_data::NECRONOMICON_ARCHER_AOE.value("ms_bonus");
+    let aspd = crate::unit_data::NECRONOMICON_ARCHER_AOE.value("as_bonus");
+    let ms_idx = if level < ms.len() {
+        level
+    } else {
+        ms.len() - 1
     };
+    let as_idx = if level < aspd.len() {
+        level
+    } else {
+        aspd.len() - 1
+    };
+    let ms_val = ms[ms_idx].int();
+    let as_val = aspd[as_idx].int();
+    assert!(ms_val >= i16::MIN as i32 && ms_val <= i16::MAX as i32);
+    assert!(as_val >= i16::MIN as i32 && as_val <= i16::MAX as i32);
     crate::StatDelta {
-        move_speed_pct,
-        attack_speed,
+        move_speed_pct: ms_val as i16,
+        attack_speed: as_val as i16,
         ..crate::StatDelta::ZERO
     }
 }
 
-/// Build 6997 `necronomicon_archer_aoe` carries the rank-three values on the Demonic Archer.
+/// Build 7029 `necronomicon_archer_aoe` carries the rank-three values on the Demonic Archer.
 const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
     growth_clock: None,
     whom: Whom::Allies,
     reaches: Reach::Living,
-    radius: 1200,
+    radius: crate::unit_data::NECRONOMICON_ARCHER_AOE
+        .first("radius")
+        .int(),
     linger: rules::AURA_LINGER_TICKS,
     breakable: true,
     invulnerable: false,
@@ -1169,66 +1197,276 @@ const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
     },
 }];
 
-/// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
-pub const NECRONOMICON_ARCHER: UnitDef = {
-    let row = crate::unit_data::NECRONOMICON_ARCHER_3_UNIT;
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        auras: &DEMONIC_ARCHER_AURAS,
-        kind: UnitKind::CreepNeutral,
-        max_hp: row.first("StatusHealth").int() * 2,
-        hp_regen: crate::hero_data::per_tick_of(row.first("StatusHealthRegen")),
-        damage: 126,
-        damage_spread: row.first("AttackDamageMax").int() - row.first("AttackDamageMin").int(),
-        attack_range: row.first("AttackRange").int(),
-        acquisition: row.first("AttackAcquisitionRange").int(),
-        attack_time: row.first("AttackRate").0 as u32,
-        attack_speed: row.first("BaseAttackSpeed").int(),
-        attack_point: row.first("AttackAnimationPoint").0 as u32,
-        attack_backswing: 300,
-        projectile_speed: Some(row.first("ProjectileSpeed").int()),
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        move_speed: row.first("MovementSpeed").int(),
-        turn_rate: rules::TURN_RATE_BRADS,
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        collision: rules::RANGED_CREEP_COLLISION,
-        bound: rules::RANGED_CREEP_BOUND,
-        bounty_gold: GoldRange::new(
-            row.first("BountyGoldMin").int(),
-            row.first("BountyGoldMax").int(),
-        ),
-        bounty_xp: row.first("BountyXP").int(),
-        ..BARE_UNIT
-    }
-};
+/// A Demonic Archer (`npc_dota_necronomicon_archer_3`), carrying `modifier_demonicon_bonus`
+/// (2x HP and `+DEMONICON_ARCHER_BONUS_DAMAGE` verified live on build 7029).
+pub const NECRONOMICON_ARCHER: UnitDef = crate::unit_data::NECRONOMICON_ARCHER_3_DEF
+    .with_auras(&DEMONIC_ARCHER_AURAS)
+    .with_kind(UnitKind::CreepNeutral)
+    .with_max_hp(crate::unit_data::NECRONOMICON_ARCHER_3_DEF.max_hp * 2)
+    .with_damage(
+        crate::unit_data::NECRONOMICON_ARCHER_3_DEF.damage
+            + crate::engine_constants::DEMONICON_ARCHER_BONUS_DAMAGE,
+        crate::unit_data::NECRONOMICON_ARCHER_3_DEF.damage_spread,
+    )
+    .with_attack_backswing(300);
 
-/// Hero Demo's target dummy (7.42a, build 6997 hero NPC data and inherited base fields).
-pub const TARGET_DUMMY: UnitDef = UnitDef {
-    kind: UnitKind::TargetDummy,
-    attributes: Attributes {
-        strength: Fixed::from_int(31),
-        agility: Fixed::ZERO,
-        intelligence: Fixed::ZERO,
-    },
-    primary: Some(Attribute::Agility),
-    max_hp: 5000,
-    max_mana: 5000,
-    hp_regen: crate::per_tick_of(crate::Dec::of("0.25")),
-    mana_regen: crate::per_tick_of(crate::Dec::of("100")),
-    damage: 0,
-    damage_spread: 0,
-    acquisition: 0,
-    attack_range: 700,
-    attack_time: 1700,
-    attack_point: 500,
-    projectile_speed: Some(900),
-    armor: 0,
-    magic_resist_pct: 25,
-    move_speed: 270,
-    day_vision: 1,
-    night_vision: 1,
-    per_level: NO_GROWTH,
-    ..HERO
-};
+/// Hero Demo's target dummy (`npc_dota_hero_target_dummy` over `npc_dota_hero_base`).
+pub const TARGET_DUMMY: UnitDef = crate::unit_data::TARGET_DUMMY_DEF
+    .with_kind(UnitKind::TargetDummy)
+    .with_attack_backswing(HERO.attack_backswing)
+    .with_bounty_xp(HERO.bounty_xp);
+
+#[cfg(test)]
+mod hull_parity_tests {
+    use super::*;
+    use crate::heroes;
+    use crate::unit_data as ud;
+
+    /// Every VPK-backed `UnitDef` must preserve `unit_data::*_DEF.bound` verbatim unless on the
+    /// explicit evidence-backed allowlist of invulnerable non-interactive marker units.
+    #[test]
+    fn vpk_derived_units_preserve_vpk_bound() {
+        let checked: &[(&str, &UnitDef, &UnitDef)] = &[
+            ("OBSERVER_WARD", &OBSERVER_WARD, &ud::OBSERVER_WARD_DEF),
+            ("SENTRY_WARD", &SENTRY_WARD, &ud::SENTRY_WARD_DEF),
+            ("COURIER", &COURIER, &ud::COURIER_DEF),
+            ("FOUNTAIN", &FOUNTAIN, &ud::FOUNTAIN_DEF),
+            ("DIRE_FOUNTAIN", &DIRE_FOUNTAIN, &ud::FOUNTAIN_DEF),
+            (
+                "NECRONOMICON_WARRIOR",
+                &NECRONOMICON_WARRIOR,
+                &ud::NECRONOMICON_WARRIOR_3_DEF,
+            ),
+            (
+                "NECRONOMICON_ARCHER",
+                &NECRONOMICON_ARCHER,
+                &ud::NECRONOMICON_ARCHER_3_DEF,
+            ),
+            ("TARGET_DUMMY", &TARGET_DUMMY, &ud::TARGET_DUMMY_DEF),
+            ("ROSHAN", &crate::roshan::ROSHAN, &ud::ROSHAN_DEF),
+            ("TORMENTOR", &crate::TORMENTOR, &ud::MINIBOSS_DEF),
+            (
+                "BANNERS[0]",
+                &crate::banner::BANNERS[0],
+                &ud::ROSHANS_BANNER_DEF,
+            ),
+            ("LOTUS_POOL", &crate::lotus::LOTUS_POOL, &ud::LOTUS_POOL_DEF),
+            ("OUTPOST", &crate::objective::OUTPOST, &ud::WATCH_TOWER_DEF),
+            ("WATCHER", &crate::objective::WATCHER, &ud::LANTERN_DEF),
+            ("SHRINE", &crate::objective::SHRINE, &ud::XP_FOUNTAIN_DEF),
+            (
+                "TWIN_GATE",
+                &crate::objective::TWIN_GATE,
+                &ud::TWIN_GATE_DEF,
+            ),
+            (
+                "HOMING_MISSILE_UNIT",
+                &heroes::gyrocopter::HOMING_MISSILE_UNIT,
+                &ud::GYROCOPTER_HOMING_MISSILE_DEF,
+            ),
+            (
+                "ICE_SPIRE_UNIT",
+                &heroes::lich::ICE_SPIRE_UNIT,
+                &ud::LICH_ICE_SPIRE_DEF,
+            ),
+            (
+                "DEAD_IN_THE_WATER_ANCHOR",
+                &heroes::tidehunter::DEAD_IN_THE_WATER_ANCHOR,
+                &ud::TIDEHUNTER_ANCHOR_DEF,
+            ),
+            (
+                "NIMBUS_UNIT",
+                &heroes::zeus::NIMBUS_UNIT,
+                &ud::ZEUS_CLOUD_DEF,
+            ),
+            (
+                "PROXIMITY_MINE_UNIT",
+                &heroes::techies::PROXIMITY_MINE_UNIT,
+                &ud::TECHIES_LAND_MINE_DEF,
+            ),
+            (
+                "MAD_BARREL_UNIT",
+                &heroes::techies::MAD_BARREL_UNIT,
+                &ud::TECHIES_INNATE_MINE_DEF,
+            ),
+            (
+                "PSIONIC_TRAP_UNIT",
+                &heroes::templar_assassin::PSIONIC_TRAP_UNIT,
+                &ud::TEMPLAR_ASSASSIN_PSIONIC_TRAP_DEF,
+            ),
+            (
+                "SKELETON_WARRIOR_UNIT",
+                &heroes::wraith_king::SKELETON_WARRIOR_UNIT,
+                &ud::WRAITH_KING_SKELETON_WARRIOR_DEF,
+            ),
+            (
+                "SKELETON_ARCHER_UNIT",
+                &heroes::clinkz::SKELETON_ARCHER_UNIT,
+                &ud::CLINKZ_SKELETON_ARCHER_DEF,
+            ),
+            (
+                "WARLOCK_IMP_UNIT",
+                &heroes::warlock::WARLOCK_IMP_UNIT,
+                &ud::WARLOCK_MINOR_IMP_DEF,
+            ),
+            (
+                "WARLOCK_GOLEM_UNITS[0]",
+                &heroes::warlock::WARLOCK_GOLEM_UNITS[0],
+                &ud::WARLOCK_GOLEM_DEF,
+            ),
+            (
+                "SPIRIT_BEAR_UNIT",
+                &heroes::lone_druid::SPIRIT_BEAR_UNIT,
+                &ud::LONE_DRUID_BEAR_1_DEF,
+            ),
+            (
+                "TREANT_UNIT",
+                &heroes::furion::TREANT_UNIT,
+                &ud::FURION_TREANT_DEF,
+            ),
+            (
+                "SERPENT_WARD_UNIT",
+                &heroes::shadow_shaman::SERPENT_WARD_UNIT,
+                &ud::SHADOW_SHAMAN_WARD_1_DEF,
+            ),
+            (
+                "PLAGUE_WARD_UNIT",
+                &heroes::venomancer::PLAGUE_WARD_UNIT,
+                &ud::VENOMANCER_PLAGUE_WARD_DEF,
+            ),
+            (
+                "PHANTOM_UNIT",
+                &heroes::grimstroke::PHANTOM_UNIT,
+                &ud::GRIMSTROKE_INK_CREATURE_DEF,
+            ),
+            (
+                "NETHER_WARD_UNIT",
+                &heroes::pugna::NETHER_WARD_UNIT,
+                &ud::PUGNA_NETHER_WARD_DEF,
+            ),
+            (
+                "PHOENIX_SUN_UNIT",
+                &heroes::phoenix::PHOENIX_SUN_UNIT,
+                &ud::PHOENIX_SUN_DEF,
+            ),
+            (
+                "POWER_COG_UNIT",
+                &heroes::rattletrap::POWER_COG_UNIT,
+                &ud::RATTLETRAP_COG_DEF,
+            ),
+            (
+                "HEALING_WARD_UNIT",
+                &heroes::juggernaut::HEALING_WARD_UNIT,
+                &ud::JUGGERNAUT_HEALING_WARD_DEF,
+            ),
+            (
+                "WILL_O_WISP_UNIT",
+                &heroes::keeper_of_the_light::WILL_O_WISP_UNIT,
+                &ud::IGNIS_FATUUS_DEF,
+            ),
+            (
+                "SWARM_BEETLE_UNIT",
+                &heroes::weaver::SWARM_BEETLE_UNIT,
+                &ud::WEAVER_SWARM_DEF,
+            ),
+            (
+                "SPIDERLING_UNITS[0]",
+                &heroes::broodmother::SPIDERLING_UNITS[0],
+                &ud::BROODMOTHER_SPIDERLING_DEF,
+            ),
+            (
+                "SPIDERITE_UNIT",
+                &heroes::broodmother::SPIDERITE_UNIT,
+                &ud::BROODMOTHER_SPIDERITE_DEF,
+            ),
+            (
+                "TOMBSTONE_UNITS[0]",
+                &heroes::undying::TOMBSTONE_UNITS[0],
+                &ud::UNDYING_TOMBSTONE_1_DEF,
+            ),
+            (
+                "TOMBSTONE_ZOMBIE_UNIT",
+                &heroes::undying::TOMBSTONE_ZOMBIE_UNIT,
+                &ud::UNDYING_TOMBSTONE_ZOMBIE_DEF,
+            ),
+            (
+                "EIDOLON_UNITS[0]",
+                &heroes::enigma::EIDOLON_UNITS[0],
+                &ud::LESSER_EIDOLON_DEF,
+            ),
+            (
+                "LYCAN_WOLF_UNITS[0]",
+                &heroes::lycan::LYCAN_WOLF_UNITS[0],
+                &ud::LYCAN_WOLF_1_DEF,
+            ),
+            (
+                "VISAGE_FAMILIAR_UNITS[0]",
+                &heroes::visage::VISAGE_FAMILIAR_UNITS[0],
+                &ud::VISAGE_FAMILIAR_1_DEF,
+            ),
+            (
+                "TURRET_UNITS[0]",
+                &heroes::tinker::TURRET_UNITS[0],
+                &ud::TINKER_TURRET_1_DEF,
+            ),
+            (
+                "ASTRAL_SPIRIT_UNIT",
+                &heroes::elder_titan::ASTRAL_SPIRIT_UNIT,
+                &ud::ELDER_TITAN_ANCESTRAL_SPIRIT_DEF,
+            ),
+            (
+                "CHEN_ZEALOT_UNIT",
+                &heroes::chen::CHEN_ZEALOT_UNIT,
+                &ud::CHEN_ZEALOT_DEF,
+            ),
+            (
+                "RAZORBACK_UNITS[0]",
+                &heroes::beastmaster::RAZORBACK_UNITS[0],
+                &ud::BEASTMASTER_BOAR_DEF,
+            ),
+            (
+                "RAPTOR_UNITS[0]",
+                &heroes::beastmaster::RAPTOR_UNITS[0],
+                &ud::BEASTMASTER_HAWK_DEF,
+            ),
+            (
+                "THUNDERHIDE_UNIT",
+                &heroes::beastmaster::THUNDERHIDE_UNIT,
+                &ud::BEASTMASTER_THUNDERHIDE_DEF,
+            ),
+            (
+                "BEX_COSMIC_HORROR_UNIT",
+                &heroes::bex::BEX_COSMIC_HORROR_UNIT,
+                &ud::BEX_COSMIC_HORROR_DEF,
+            ),
+            (
+                "BEX_TENDRIL_UNIT",
+                &heroes::bex::BEX_TENDRIL_UNIT,
+                &ud::BEX_TENDRIL_DEF,
+            ),
+        ];
+        for &(name, unit, vpk) in checked {
+            assert_eq!(
+                unit.bound, vpk.bound,
+                "{name} overrides VPK bound ({} vs VPK {})",
+                unit.bound, vpk.bound
+            );
+        }
+
+        // Explicit evidence-backed allowlist: invulnerable non-interactive marker units that
+        // never participate in targetable bound/AoE hitboxes in DotaOSS.
+        let invulnerable_zero_bound: &[(&str, &UnitDef)] = &[
+            ("REMNANT_UNIT", &REMNANT_UNIT),
+            ("FIRE_REMNANT_UNIT", &FIRE_REMNANT_UNIT),
+            ("DEATH_WARD_UNIT", &DEATH_WARD_UNIT),
+            ("WEB_UNIT", &heroes::broodmother::WEB_UNIT),
+        ];
+        for &(name, unit) in invulnerable_zero_bound {
+            assert!(
+                unit.invulnerable,
+                "{name} allowlisted as zero-bound must be invulnerable"
+            );
+            assert_eq!(unit.bound, 0, "{name} stale allowlist entry");
+        }
+    }
+}

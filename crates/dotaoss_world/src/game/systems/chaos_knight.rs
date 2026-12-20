@@ -339,9 +339,8 @@ impl World {
     }
 
     /// Heals the attacker (including illusions) for Chaos Strike's lifesteal percentage on a
-    /// landed Chaos Strike critical strike via `restoration::heal` (`mend_part`), honoring heal
-    /// amp/cut and `tell_healed`; against non-heroes the share is scaled by its own
-    /// `creep_multiplier`.
+    /// landed Chaos Strike critical strike via `restoration::lifesteal`, applying the global
+    /// 40% creep lifesteal penalty (60% efficacy) against non-heroes.
     pub(crate) fn on_chaos_strike_landed(&mut self, by: Entity, on: Entity, blow: &Landed) {
         if !blow.chaos_strike
             || blow.stolen_damage == dotaoss_core::Damage::ZERO

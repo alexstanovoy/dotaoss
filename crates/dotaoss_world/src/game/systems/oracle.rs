@@ -22,9 +22,6 @@ pub const MAX_RAIN_ZONES: usize = 16;
 pub const MAX_DIVINERS_DECKS: usize = 16;
 pub const MAX_CONSTANT_PURGE_TARGETS: usize = 64;
 
-/// Rain of Destiny aura linger duration (0.5s = 15 ticks).
-const RAIN_LINGER_TICKS: u32 = 15;
-
 /// Diviner's Deck Tarot Card identifiers.
 pub const CARD_DEATH: u8 = 0;
 pub const CARD_THE_FOOL: u8 = 1;
@@ -449,7 +446,7 @@ impl World {
                 ),
                 Some(caster),
                 AbilityId::RAIN_OF_DESTINY,
-                Some(RAIN_LINGER_TICKS),
+                Some(rules::AURA_LINGER_TICKS),
             );
         }
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
@@ -466,7 +463,7 @@ impl World {
                 ),
                 Some(caster),
                 AbilityId::RAIN_OF_DESTINY,
-                Some(RAIN_LINGER_TICKS),
+                Some(rules::AURA_LINGER_TICKS),
             );
         }
     }

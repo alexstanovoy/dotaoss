@@ -12,7 +12,6 @@ mod forest;
 mod frame;
 mod ground;
 mod install;
-mod overrides;
 mod places;
 
 use std::path::{Path, PathBuf};
@@ -62,8 +61,8 @@ struct GeneratedFile {
 fn generate(dota: Option<&Path>) -> Result<Vec<GeneratedFile>, String> {
     let map = install::Map::open(dota, install::DOTA)?;
     let demo = install::Map::open(dota, install::HERO_DEMO)?;
-    let (dota_rs, dota_bin) = ground(&map, &forest::DOTA_NAMES, overrides::DOTA_CELLS)?;
-    let (demo_rs, demo_bin) = ground(&demo, &forest::DEMO_NAMES, overrides::DEMO_CELLS)?;
+    let (dota_rs, dota_bin) = ground(&map, &forest::DOTA_NAMES)?;
+    let (demo_rs, demo_bin) = ground(&demo, &forest::DEMO_NAMES)?;
     Ok(vec![
         GeneratedFile {
             path: places_path(),
@@ -89,12 +88,8 @@ fn generate(dota: Option<&Path>) -> Result<Vec<GeneratedFile>, String> {
 }
 
 /// A map's generated ground, forest and blocker wrapper and binary blob.
-fn ground(
-    map: &install::Map,
-    names: &forest::Names,
-    cells: &[overrides::CellOverride],
-) -> Result<(String, Vec<u8>), String> {
-    let cells = ground::cells(map, cells)?;
+fn ground(map: &install::Map, names: &forest::Names) -> Result<(String, Vec<u8>), String> {
+    let cells = ground::cells(map)?;
     let runs = ground::runs(&cells, names.runs_by_row);
     let trees = forest::trees(map, names.trees_by_text)?;
     let blockers = forest::blockers(map)?;

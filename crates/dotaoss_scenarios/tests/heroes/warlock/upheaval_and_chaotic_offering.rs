@@ -309,3 +309,39 @@ fn warlock_upheaval_r1_slow_caps_at_55_percent_and_damage_ramps_to_35() {
             .assert_eq(dealt);
     }
 }
+
+#[test]
+fn warlock_golem_permanent_immolation_ticks_every_half_second() {
+    // Verified live on Dota 7.42a build 7029 (`warlock_golem_permanent_immolation.tick_interval`
+    // = 0.5s, 30 DPS = 15 raw magical per 0.5s tick). With Sven ethereal via Ghost Scepter
+    // (immune to Golem attacks), every consecutive 0.6s window across 1.8s receives at least one
+    // Permanent Immolation tick — impossible under a 1.0s tick interval.
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(6)
+            .skills(&[(Ab::CHAOTIC_OFFERING, 1)])
+            .at(ARENA_WEST)
+            .disarmed(),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(200)
+            .item(ItemId::HEART)
+            .item("item_ghost")
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(80))
+        .until_cast();
+    // Wait past the 0.5s summon delay and 0.8s stun so Golem is active and Sven can Ghost Scepter.
+    s.advance(1.5.s());
+    s.hero(foe).use_item("item_ghost").until_cast();
+
+    for _ in 0..3 {
+        let m = s.checkpoint();
+        s.advance(600.ms());
+        s.observe_damage_since(m, foe).assert_gt(0);
+    }
+}

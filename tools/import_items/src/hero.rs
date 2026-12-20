@@ -23,8 +23,12 @@ pub struct Hero {
     pub small_hull: bool,
     /// `MovementSpeedActivityModifiers` pairs `(modifier_name, min_speed)`, sorted by threshold.
     pub move_speed_modifiers: Vec<(String, i32)>,
-    /// The abilities of the slots `Ability1` to `Ability9`, in slot order.
+    /// The abilities of the slots `Ability1` to `Ability9`, in slot order, plus castable
+    /// unslotted summon abilities that carry a wire `AbilityId`.
     pub abilities: Vec<Ability>,
+    /// Data-only unslotted summon/portal abilities emitted as `AbilityData` + `*_V` constants
+    /// without entering `HeroData.abilities` or requiring a wire `AbilityId`.
+    pub data_abilities: Vec<Ability>,
     /// Every key the script lists in its `Ability1` to `Ability24` slots, in slot order: the
     /// abilities, Dota's empty `generic_hidden` fillers and the talents in script order.
     pub slots: Vec<String>,
@@ -204,7 +208,11 @@ pub const POLICY: Policy = Policy {
             "TransformedLoadoutScale",
             Fate::LeftOut(Reason::Presentation),
         ),
-        ("TurnRate", Fate::LeftOut(Reason::Presentation)),
+        // Verified live on Dota 7.42a build 7029 via vscript_oracle: `npc_dota_hero_lion`
+        // carries a stray `TurnRate = 0.8` key in `npc_heroes.txt`, but Lion's 180° yaw trace
+        // matches Axe's base `MovementTurnRate = 0.6` bit-for-bit (`21.60°/tick`); the engine
+        // ignores `TurnRate`.
+        ("TurnRate", Fate::LeftOut(Reason::Retired)),
         ("UnitRelationshipClass", Fate::LeftOut(Reason::Presentation)),
         ("VersusScale", Fate::LeftOut(Reason::Presentation)),
         ("VoiceFile", Fate::LeftOut(Reason::Presentation)),
@@ -258,6 +266,22 @@ pub(crate) fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
     }
 }
 
+/// Passive or internal summon/portal sub-abilities imported as `AbilityData` + `*_V` data
+/// constants without registering a wire `AbilityId` in `HeroData.abilities`.
+pub(crate) fn data_only_abilities(hero: &str) -> &'static [&'static str] {
+    match hero {
+        "npc_dota_hero_warlock" => &[
+            "warlock_golem_permanent_immolation",
+            "warlock_golem_flaming_fists",
+            "warlock_imp_explode",
+        ],
+        "npc_dota_hero_broodmother" => &["broodmother_poison_sting", "broodmother_spawn_spiderite"],
+        "npc_dota_hero_beastmaster" => &["beastmaster_thunderhide_drum"],
+        "npc_dota_hero_abyssal_underlord" => &["abyssal_underlord_portal_warp"],
+        _ => &[],
+    }
+}
+
 /// Reads the hero `key` of `source`.
 pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     let fail = failing(key);
@@ -285,7 +309,15 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
     let move_speed_modifiers = move_speed_modifiers_of(hero).map_err(fail)?;
     let dropped = dropped_facets(hero).map_err(fail)?;
     let mut abilities = slotted_abilities(hero, key, talent_start, &dropped)?;
-    abilities.extend(unslotted_ability_reads(source, hero, key, &dropped)?);
+    abilities.extend(named_ability_reads(
+        source,
+        hero,
+        key,
+        unslotted_abilities(key),
+        &dropped,
+    )?);
+    let data_abilities =
+        named_ability_reads(source, hero, key, data_only_abilities(key), &dropped)?;
     let talents = talents_of(hero, key, talent_start)?;
     let slots = slot_names(hero, key)?;
     let shared_talents = talents
@@ -302,6 +334,7 @@ pub fn read(source: &HeroSource, key: &str) -> Result<Hero, String> {
         small_hull,
         move_speed_modifiers,
         abilities,
+        data_abilities,
         slots,
         talents,
         shared_talents,
@@ -458,16 +491,18 @@ fn slotted_abilities(
     Ok(abilities)
 }
 
-/// The abilities of [`unslotted_abilities`] of the hero.
-fn unslotted_ability_reads(
+/// Reads a named list of unslotted abilities from the hero's `AbilityDefinitions` or shared
+/// `npc_abilities.txt`.
+fn named_ability_reads(
     source: &HeroSource,
     hero: &Kv,
     key: &str,
+    names: &[&str],
     dropped: &[String],
 ) -> Result<Vec<Ability>, String> {
     let definitions = hero.get("AbilityDefinitions");
     let mut abilities = Vec::new();
-    for &name in unslotted_abilities(key) {
+    for &name in names {
         let block = definitions
             .and_then(|defs| defs.get(name))
             .or_else(|| source.shared_ability(name))

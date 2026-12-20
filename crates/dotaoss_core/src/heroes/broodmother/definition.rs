@@ -1,88 +1,38 @@
 unit!(500);
 
-const fn regen_per_tick(tenths_per_sec: i32) -> Fixed {
-    Fixed {
-        raw: (tenths_per_sec * Fixed::from_int(1).raw) / (10 * rules::TICKS_PER_SECOND as i32),
-    }
-}
-
 const fn spiderling_unit(level: usize) -> UnitDef {
-    let base_hp = data::BROODMOTHER_SPAWN_SPIDERLINGS
-        .value("tooltip_spiderling_hp")
-        .at(0)
+    let base = crate::unit_data::BROODMOTHER_SPIDERLING_DEF;
+    let base_hp = data::BROODMOTHER_SPAWN_SPIDERLINGS_V
+        .tooltip_spiderling_hp
+        .first()
         .int();
-    let dmg_bonus = data::BROODMOTHER_SPAWN_SPIDERLINGS
-        .value("damage_bonus")
+    let dmg_bonus = data::BROODMOTHER_SPAWN_SPIDERLINGS_V
+        .damage_bonus
         .at(level)
         .int();
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_broodmother_spiderling"),
-        kind: UnitKind::CreepNeutral,
-        max_hp: base_hp,
-        hp_regen: regen_per_tick(20),
-        max_mana: 0,
-        damage: 17 + dmg_bonus,
-        damage_spread: 3,
-        attack_range: 100,
-        acquisition: 500,
-        attack_time: 1600,
-        attack_speed: 100,
-        attack_point: 500,
-        attack_backswing: 500,
-        armor: 0,
-        magic_resist_pct: 25,
-        move_speed: 350,
-        turn_rate: rules::TURN_RATE_BRADS,
-        day_vision: 400,
-        night_vision: 400,
-        collision: rules::MELEE_CREEP_COLLISION,
-        bound: rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::exactly(9),
-        bounty_xp: 9,
-        ..crate::unit::BARE_UNIT
-    }
+    base.with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(base_hp)
+        .with_damage(base.damage + dmg_bonus, base.damage_spread)
+        .with_attack_backswing(500)
 }
 
 pub const SPIDERLING_UNITS: [UnitDef; 3] =
     [spiderling_unit(0), spiderling_unit(1), spiderling_unit(2)];
 
-pub const SPIDERITE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_broodmother_spiderite"),
-    kind: UnitKind::CreepNeutral,
-    max_hp: 120,
-    hp_regen: regen_per_tick(20),
-    max_mana: 0,
-    damage: 12,
-    damage_spread: 1,
-    attack_range: 100,
-    acquisition: 500,
-    attack_time: 1600,
-    attack_speed: 100,
-    attack_point: 500,
-    attack_backswing: 500,
-    armor: 0,
-    magic_resist_pct: 25,
-    move_speed: 350,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: 400,
-    night_vision: 400,
-    collision: rules::MELEE_CREEP_COLLISION,
-    bound: rules::MELEE_CREEP_BOUND,
-    bounty_gold: GoldRange::exactly(3),
-    bounty_xp: 3,
-    ..crate::unit::BARE_UNIT
-};
+/// Legacy `npc_dota_broodmother_spiderite` VPK unit row (retained for registry completeness;
+/// in Dota 7.42a build 7029 `broodmother_spawn_spiderite` spawns `SPIDERLING_UNITS`, verified live).
+pub const SPIDERITE_UNIT: UnitDef = crate::unit_data::BROODMOTHER_SPIDERITE_DEF
+    .with_kind(UnitKind::CreepNeutral)
+    .with_attack_backswing(500);
 
 abilities!(INSATIABLE_HUNGER);
 
-pub const WEB_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_broodmother_web"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 1,
-    invulnerable: true,
-    ..crate::unit::BARE_UNIT
-};
+pub const WEB_UNIT: UnitDef = crate::unit_data::BROODMOTHER_WEB_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_max_hp(1)
+    .with_hull(0, 0)
+    .with_invulnerable(true);
 
 const DESTROY_SPIN_WEB: AbilityDef = AbilityDef {
     behavior: crate::ability::BARE_ABILITY.behavior.and(crate::Behavior::IMMEDIATE),

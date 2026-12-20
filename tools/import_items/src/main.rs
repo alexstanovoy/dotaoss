@@ -20,10 +20,12 @@
 #![forbid(unsafe_code)]
 
 mod ability;
+mod ability_draft;
 mod boss;
 mod coverage;
 mod creeps;
 mod dec;
+mod dem_tables;
 mod emit;
 mod emit_heroes;
 mod emit_values;
@@ -31,15 +33,14 @@ mod hero;
 mod install;
 mod item;
 mod name;
+mod nav_hulls;
 mod neutral;
 mod neutral_crafting;
 mod neutral_overrides;
 mod overrides;
-mod potency;
 mod registry;
 mod units;
 mod value_policy;
-mod wave_rules;
 #[cfg(test)]
 mod wiring;
 #[cfg(test)]
@@ -333,16 +334,16 @@ fn check_or_write(path: &Path, made: &str, check: bool, build: &str) -> Result<(
     std::fs::write(path, made).map_err(|e| format!("{path:?}: {e}"))
 }
 
-fn import_neutrals(args: &Args) -> Result<(), String> {
+fn import_neutrals(package: &install::MainPackage, check: bool) -> Result<(), String> {
     let registry_text =
         std::fs::read_to_string(registry_path()).map_err(|e| format!("the registry: {e}"))?;
     let committed_neutrals = std::fs::read_to_string(neutrals_path()).ok();
     let neutrals = rustfmt(&neutral::table(
-        args.dota.as_deref(),
+        package,
         &registry_text,
         committed_neutrals.as_deref(),
     )?)?;
-    if args.check {
+    if check {
         let committed = std::fs::read_to_string(neutrals_path())
             .map_err(|e| format!("{:?}: {e}", neutrals_path()))?;
         if !emit::same_items(&committed, &neutrals) {
@@ -360,11 +361,12 @@ fn run() -> Result<(), String> {
     if (args.creeps_only || args.neutrals_only) && !args.add.is_empty() {
         return Err("--creeps-only, --neutrals-only and --add exclude each other".into());
     }
+    let package = install::MainPackage::open(args.dota.as_deref())?;
     if args.neutrals_only {
-        return import_neutrals(&args);
+        return import_neutrals(&package, args.check);
     }
     let game = install::game_dir(args.dota.as_deref())?;
-    let build = install::build(&game)?;
+    let build = package.build.clone();
     println!("import_items: reading {} ({build})", game.display());
     let committed_build = tables_build()?;
     if build != committed_build {
@@ -378,7 +380,7 @@ fn run() -> Result<(), String> {
             "import_items: the tables were read from {committed_build}; re-reading them from {build}"
         );
     }
-    let creeps = rustfmt(&creeps::table(args.dota.as_deref())?)?;
+    let creeps = rustfmt(&creeps::table(&package)?)?;
     check_or_write(
         &repo().join("crates/dotaoss_core/src/creep_data.rs"),
         &creeps,
@@ -388,28 +390,30 @@ fn run() -> Result<(), String> {
     if args.creeps_only {
         return Ok(());
     }
-    import_neutrals(&args)?;
-    let boss = rustfmt(&boss::table(args.dota.as_deref())?)?;
+    import_neutrals(&package, args.check)?;
+    let boss = rustfmt(&boss::table(&package)?)?;
     check_or_write(
         &repo().join("crates/dotaoss_core/src/roshan_data.rs"),
         &boss,
         args.check,
         &build,
     )?;
-    let units = rustfmt(&units::table(args.dota.as_deref())?)?;
+    let units = rustfmt(&units::table(&package)?)?;
     check_or_write(
         &repo().join("crates/dotaoss_core/src/unit_data.rs"),
         &units,
         args.check,
         &build,
     )?;
-    run_items_and_heroes(&args, &build)
+    run_items_and_heroes(&package, &args, &build)
 }
 
-fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
-    let waves = rustfmt(&wave_rules::table(args.dota.as_deref())?)?;
-    let wave_path = repo().join("crates/dotaoss_core/src/wave_data.rs");
-    let source = install::read(args.dota.as_deref())?;
+fn run_items_and_heroes(
+    package: &install::MainPackage,
+    args: &Args,
+    build: &str,
+) -> Result<(), String> {
+    let source = install::read_from(package)?;
     let registry_path = registry_path();
     let mut registry =
         std::fs::read_to_string(&registry_path).map_err(|e| format!("{registry_path:?}: {e}"))?;
@@ -423,26 +427,34 @@ fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
     let registered = registry::items(&registry)?;
     let table = rustfmt(&emit::table(&source, &registered)?)?;
     let hero_keys = hero_keys();
-    let hero_source = install::read_heroes(args.dota.as_deref(), &hero_keys)?;
-    let courier_modifiers = units::courier_move_speed_modifiers(args.dota.as_deref())?;
+    let hero_source = install::read_heroes_from(package, &hero_keys)?;
+    let courier_modifiers = units::courier_move_speed_modifiers(package)?;
     let hero_tables = emit_heroes::tables(&hero_source, &courier_modifiers)?;
     let neutral = rustfmt(&neutral_crafting::table(
         &source,
-        &install::read_neutral_items(args.dota.as_deref())?,
+        &install::read_neutral_items_from(package)?,
         &registered,
     )?)?;
-    let potency = rustfmt(&potency::table(args.dota.as_deref())?)?;
-    let potency_path = repo().join("crates/dotaoss_core/src/potency_data.rs");
+    let ad = rustfmt(&ability_draft::table(&hero_source, &registry)?)?;
+    let valve_heroes = rustfmt(&dem_tables::valve_heroes(package)?)?;
+    let valve_items = rustfmt(&dem_tables::valve_items(package, &registry)?)?;
     let mut outputs = vec![
         (table_path(), table),
         (shared_talents_path(), rustfmt(&hero_tables.shared_talents)?),
         (hero_hulls_path(), rustfmt(&hero_tables.hero_hulls)?),
         (hero_activity_path(), rustfmt(&hero_tables.hero_activity)?),
-        (wave_path, waves),
-        (potency_path, potency),
         (
             repo().join("crates/dotaoss_core/src/neutral_item_data.rs"),
             neutral,
+        ),
+        (ability_draft::output_path(&repo()), ad),
+        (
+            repo().join("crates/dotaoss_dem_convert/src/valve_heroes.rs"),
+            valve_heroes,
+        ),
+        (
+            repo().join("crates/dotaoss_dem_convert/src/valve_items.rs"),
+            valve_items,
         ),
     ];
     for (key, src) in hero_tables.heroes {
@@ -500,7 +512,9 @@ mod tests {
             "crates/dotaoss_core/src/creep_data.rs",
             "crates/dotaoss_core/src/roshan_data.rs",
             "crates/dotaoss_core/src/unit_data.rs",
-            "crates/dotaoss_core/src/potency_data.rs",
+            "crates/dotaoss_core/src/ability_draft_data.rs",
+            "crates/dotaoss_dem_convert/src/valve_heroes.rs",
+            "crates/dotaoss_dem_convert/src/valve_items.rs",
             "crates/dotaoss_core/src/map_data.rs",
             "crates/dotaoss_core/src/map/dota_map.rs",
             "crates/dotaoss_core/src/map/demo_map.rs",
@@ -591,6 +605,7 @@ mod tests {
                     _ => None,
                 })
                 .chain(crate::hero::unslotted_abilities(hero_key).iter().copied())
+                .chain(crate::hero::data_only_abilities(hero_key).iter().copied())
                 .collect();
             let abilities = hero_block
                 .get("AbilityDefinitions")
@@ -647,10 +662,10 @@ mod tests {
     #[ignore = "needs a Dota 2 install"]
     fn the_committed_table_is_what_the_install_gives() {
         assert_the_install_is_the_tables_build();
-        let creeps = crate::rustfmt(
-            &crate::creeps::table(crate::pinned_install().as_deref()).expect("lane creep scripts"),
-        )
-        .expect("formatted creep data");
+        let package =
+            crate::install::MainPackage::open(crate::pinned_install().as_deref()).expect("vpk");
+        let creeps = crate::rustfmt(&crate::creeps::table(&package).expect("lane creep scripts"))
+            .expect("formatted creep data");
         let committed =
             std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/creep_data.rs"))
                 .expect("committed creep data");
@@ -658,10 +673,8 @@ mod tests {
             crate::emit::same_items(&committed, &creeps),
             "lane creep script data is stale"
         );
-        let boss = crate::rustfmt(
-            &crate::boss::table(crate::pinned_install().as_deref()).expect("boss scripts"),
-        )
-        .expect("formatted scripts");
+        let boss = crate::rustfmt(&crate::boss::table(&package).expect("boss scripts"))
+            .expect("formatted scripts");
         let committed =
             std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/roshan_data.rs"))
                 .expect("committed boss data");
@@ -669,18 +682,16 @@ mod tests {
             crate::emit::same_items(&committed, &boss),
             "Roshan data is stale"
         );
-        let units = crate::rustfmt(
-            &crate::units::table(crate::pinned_install().as_deref()).expect("unit scripts"),
-        )
-        .expect("formatted unit data");
+        let units = crate::rustfmt(&crate::units::table(&package).expect("unit scripts"))
+            .expect("formatted unit data");
         let committed =
             std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/unit_data.rs"))
                 .expect("committed unit data");
         assert!(
             crate::emit::same_items(&committed, &units),
-            "courier and ward data is stale"
+            "unit_data.rs is stale"
         );
-        let source = crate::install::read(crate::pinned_install().as_deref()).expect("an install");
+        let source = crate::install::read_from(&package).expect("an install");
         let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
         let items = crate::registry::items(&registry).expect("a well-formed registry");
         let table = crate::emit::table(&source, &items).expect("an importable install");
@@ -690,15 +701,94 @@ mod tests {
             crate::emit::same_items(&committed, &table),
             "the committed table is stale: run import_items"
         );
-        let potency = crate::potency::table(crate::pinned_install().as_deref())
-            .expect("installed illusion potency");
-        let committed =
-            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/potency_data.rs"))
-                .expect("committed potency data");
-        assert_eq!(
-            committed,
-            crate::rustfmt(&potency).expect("formatted potency data")
+        let valve_heroes =
+            crate::rustfmt(&crate::dem_tables::valve_heroes(&package).expect("valve heroes"))
+                .expect("formatted valve heroes");
+        let committed = std::fs::read_to_string(
+            crate::repo().join("crates/dotaoss_dem_convert/src/valve_heroes.rs"),
+        )
+        .expect("committed valve heroes");
+        assert!(
+            crate::emit::same_items(&committed, &valve_heroes),
+            "valve_heroes.rs is stale"
         );
+        let valve_items = crate::rustfmt(
+            &crate::dem_tables::valve_items(&package, &registry).expect("valve items"),
+        )
+        .expect("formatted valve items");
+        let committed = std::fs::read_to_string(
+            crate::repo().join("crates/dotaoss_dem_convert/src/valve_items.rs"),
+        )
+        .expect("committed valve items");
+        assert!(
+            crate::emit::same_items(&committed, &valve_items),
+            "valve_items.rs is stale"
+        );
+    }
+
+    /// Exact-text drift tripwire for `dotaoss_core::engine_constants`: pins the build 7029
+    /// `patchnotes_english.txt` rows backing the binary-only Roshan, wave schedule, and illusion
+    /// potency constants without fragile prose parsing. Any future patch that alters these rows
+    /// fails loudly here.
+    #[test]
+    #[ignore = "needs a Dota 2 install"]
+    fn engine_constants_patch_notes_match_7029() {
+        assert_the_install_is_the_tables_build();
+        let package =
+            crate::install::MainPackage::open(crate::pinned_install().as_deref()).expect("vpk");
+        let notes = package
+            .kv("resource/localization/patchnotes/patchnotes_english.txt")
+            .expect("patchnotes_english.txt");
+        let patch = notes.get("patch").expect("patch block");
+        let pinned = [
+            (
+                "DOTA_Patch_7_42_General_Global_Mechanics_21",
+                "Roshan gold per player decreased from 135 to 125",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Global_Mechanics_54",
+                "Illusions have a default Item Potency of 20% and can now apply most item on hit effects",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Map_Objectives_12",
+                "Base respawn timer now decreases by 1 minute every time Roshan is defeated, to a minimum of 5 minutes",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Map_Objectives_20",
+                "Illusions created by Illusion Rune now have 40% Item Potency",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_2",
+                "Number of melee creeps spawned no longer increases at 30:00",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_3",
+                "Now makes Flagbearer creep spawn every wave after the 30:00 mark (instead of every other wave)",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_4",
+                "Time at which 1 Ranged creep is added changed from 40:00 to 35:00",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_11",
+                "0:00-29:59: Every 5 minutes, 1 siege creep spawns per wave",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_12",
+                "30:00-59:59: Every 2.5 minutes, 1 siege creep spawns per wave",
+            ),
+            (
+                "DOTA_Patch_7_42_General_Lane_Creeps__Towers_and_Bases_13",
+                "60:00+: Every 2.5 minutes, 2 siege creeps spawn per wave",
+            ),
+        ];
+        for (key, expected) in pinned {
+            assert_eq!(
+                patch.nonempty(key),
+                Some(expected),
+                "patchnotes_english.txt row {key} changed; re-verify dotaoss_core::engine_constants"
+            );
+        }
     }
 
     /// The committed hero tables are what the install on this machine gives, the build it names
@@ -707,12 +797,12 @@ mod tests {
     #[ignore = "needs a Dota 2 install"]
     fn the_committed_hero_table_is_what_the_install_gives() {
         assert_the_install_is_the_tables_build();
+        let package =
+            crate::install::MainPackage::open(crate::pinned_install().as_deref()).expect("vpk");
         let keys = crate::hero_keys();
-        let source = crate::install::read_heroes(crate::pinned_install().as_deref(), &keys)
-            .expect("an install");
+        let source = crate::install::read_heroes_from(&package, &keys).expect("an install");
         let courier_modifiers =
-            crate::units::courier_move_speed_modifiers(crate::pinned_install().as_deref())
-                .expect("courier modifiers");
+            crate::units::courier_move_speed_modifiers(&package).expect("courier modifiers");
         let tables =
             crate::emit_heroes::tables(&source, &courier_modifiers).expect("importable heroes");
         let shared = crate::rustfmt(&tables.shared_talents).expect("rustfmt");
@@ -736,6 +826,18 @@ mod tests {
             crate::emit::same_items(&committed_activity, &activity),
             "the committed hero activity table is stale: run import_items"
         );
+        let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
+        let ad = crate::rustfmt(
+            &crate::ability_draft::table(&source, &registry).expect("ability draft data"),
+        )
+        .expect("rustfmt");
+        let committed_ad =
+            std::fs::read_to_string(crate::ability_draft::output_path(&crate::repo()))
+                .expect("the committed ability_draft_data.rs");
+        assert!(
+            crate::emit::same_items(&committed_ad, &ad),
+            "the committed ability_draft_data.rs is stale: run import_items"
+        );
         for (key, src) in tables.heroes {
             let formatted = crate::rustfmt(&src).expect("rustfmt");
             let path = crate::hero_data_path(crate::hero_dir(&key));
@@ -755,7 +857,9 @@ mod tests {
         assert_the_install_is_the_tables_build();
         use heatel::keyvalues::Kv;
         use std::collections::BTreeSet;
-        let source = crate::install::read(crate::pinned_install().as_deref()).expect("an install");
+        let package =
+            crate::install::MainPackage::open(crate::pinned_install().as_deref()).expect("vpk");
+        let source = crate::install::read_from(&package).expect("an install");
         let registry = std::fs::read_to_string(crate::registry_path()).expect("registry");
         let entries = crate::registry::items(&registry).expect("registered ids");
         let expected = BTreeSet::from([
@@ -936,7 +1040,8 @@ fn all_118_heroes_parse_and_emit_cleanly() {
         "npc_dota_hero_visage",
     ];
     let dota = pinned_install();
-    let source = install::read_heroes(dota.as_deref(), &ALL_118_HEROES).expect("read_heroes 118");
+    let package = install::MainPackage::open(dota.as_deref()).expect("open vpk");
+    let source = install::read_heroes_from(&package, &ALL_118_HEROES).expect("read_heroes 118");
     let tables = emit_heroes::tables(&source, &[]).expect("emit_heroes::tables 118");
     assert_eq!(tables.heroes.len(), 118);
     let formatted_shared = rustfmt(&tables.shared_talents).expect("rustfmt shared_talents 118");
@@ -986,9 +1091,9 @@ fn all_118_heroes_parse_and_emit_cleanly() {
 fn the_generated_neutral_crafting_table_matches_its_sources() {
     let output = repo().join("crates/dotaoss_core/src/neutral_item_data.rs");
     let pinned = pinned_install();
-    let items = install::read(pinned.as_deref()).expect("the item table");
-    let script =
-        install::read_neutral_items(pinned.as_deref()).expect("the neutral crafting script");
+    let package = install::MainPackage::open(pinned.as_deref()).expect("open vpk");
+    let items = install::read_from(&package).expect("the item table");
+    let script = install::read_neutral_items_from(&package).expect("the neutral crafting script");
     let registry = std::fs::read_to_string(registry_path()).expect("the registry");
     let registered = registry::items(&registry).expect("a well-formed registry");
     let expected =

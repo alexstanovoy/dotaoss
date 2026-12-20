@@ -442,15 +442,23 @@ impl World {
         let fallen_seat = self.seat_of(fallen);
         let Some(index) = fallen_seat else {
             if self.is_observer_ward(fallen) {
-                // Live Dota 7.42: Observer Ward kill grants 100 + floor(4 * gt_sec / 60)
-                // unreliable gold and 70 + floor(8 * gt_sec / 60) shared XP (Sentry stays 0/0).
+                // Live Dota 7.42 (build 7029): Observer Ward kill grants base 100
+                // (`npc_dota_observer_wards.BountyGoldMin`) + floor(4 * gt_sec / 60) unreliable
+                // gold and 70 (`OBSERVER_WARD_BASE_XP`) + floor(8 * gt_sec / 60) shared XP.
                 let gt_sec =
                     self.clock().saturating_sub(self.schedule().horn) / rules::TICKS_PER_SECOND;
+                let base_gold = dotaoss_core::unit_data::OBSERVER_WARD_DEF.bounty_gold.min;
+                let gold_growth =
+                    (dotaoss_core::engine_constants::OBSERVER_WARD_GOLD_PER_MIN as u32 * gt_sec
+                        / 60) as i32;
+                let xp_growth = (dotaoss_core::engine_constants::OBSERVER_WARD_XP_PER_MIN as u32
+                    * gt_sec
+                    / 60) as i32;
                 let bounty = Bounty {
-                    gold: GoldRange::exactly(100 + (4 * gt_sec / 60) as i32),
+                    gold: GoldRange::exactly(base_gold + gold_growth),
                     bonus: 0,
                     team: 0,
-                    xp: 70 + (8 * gt_sec / 60) as i32,
+                    xp: dotaoss_core::engine_constants::OBSERVER_WARD_BASE_XP + xp_growth,
                 };
                 return Some((bounty, None, None));
             }
@@ -974,9 +982,9 @@ impl World {
 
     /// Whether `entity` is an Observer Ward (hidden ward with vision and no True Sight).
     fn is_observer_ward(&self, entity: Entity) -> bool {
-        self.def.get(entity).is_some_and(|Def(def, _)| {
-            def.kind == UnitKind::Ward && def.hides && def.day_vision > 0 && def.true_sight == 0
-        })
+        self.def
+            .get(entity)
+            .is_some_and(|Def(def, _)| def.template == dotaoss_core::OBSERVER_WARD.template)
     }
 
     /// Finds the allied hero that provided True Sight on a killed enemy Observer Ward

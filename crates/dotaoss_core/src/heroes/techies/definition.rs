@@ -1,53 +1,24 @@
 unit!(500);
 
-/// Invisible destroyable Proximity Mine (1 attack to destroy).
-pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_techies_land_mine"),
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 1,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 64,
-    night_vision: 64,
-    collision: 0,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 15, max: 15 },
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+/// Invisible destroyable Proximity Mine (`npc_dota_techies_land_mine`, 4 quarter-pips = 1 hero hit).
+/// Build 7029 live probe: `hull=8, pad=18, NoUnitCollision=true` (`modifier_techies_land_mine`),
+/// so `collision` is zeroed while preserving VPK `bound`.
+pub const PROXIMITY_MINE_UNIT: UnitDef = crate::unit_data::TECHIES_LAND_MINE_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_turn_rate(crate::rules::TURN_RATE_BRADS)
+    .with_collision(0)
+    .with_hit_count(Some(HitCount::pips(false)));
 
-/// Destroyable Shard Mutually Assured Destruction barrel (3 hero-attack pips).
-pub const MAD_BARREL_UNIT: UnitDef = UnitDef {
-    kind: UnitKind::Ward,
-    blocks_camp: false,
-    max_hp: 3,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 400,
-    night_vision: 400,
-    collision: 0,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 0, max: 0 },
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+/// Destroyable Mutually Assured Destruction barrel (`npc_dota_techies_innate_mine`: 12 quarter-pips
+/// = 3 hero attacks, 700/700 vision, 10 gold, 6 XP). Build 7029 live probe: `hull=24, pad=27,
+/// NoUnitCollision=true` (`modifier_phased`), so `collision` is zeroed while preserving VPK `bound`.
+pub const MAD_BARREL_UNIT: UnitDef = crate::unit_data::TECHIES_INNATE_MINE_DEF
+    .with_kind(UnitKind::Ward)
+    .with_blocks_camp(false)
+    .with_turn_rate(crate::rules::TURN_RATE_BRADS)
+    .with_collision(0)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     STICKY_BOMB,

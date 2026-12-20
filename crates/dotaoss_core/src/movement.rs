@@ -110,16 +110,105 @@ const TAN_OCTANT: [u16; 257] = [
 
 /// Deterministic fixed-point `atan(num / den)` in brads (`0..=8192`) for `0 <= num <= den`, `den > 0`.
 #[inline]
-fn atan_octant(num: i64, den: i64) -> i64 {
+const fn atan_octant(num: i64, den: i64) -> i64 {
     let u = (num << 16) / den;
     let idx = (u >> 8) as usize;
     if idx >= 256 {
         return 8192;
     }
     let frac = u & 0xFF;
-    let a = i64::from(ATAN_OCTANT[idx]);
-    let b = i64::from(ATAN_OCTANT[idx + 1]);
+    let a = ATAN_OCTANT[idx] as i64;
+    let b = ATAN_OCTANT[idx + 1] as i64;
     a + (((b - a) * frac + 128) >> 8)
+}
+
+/// Converts a non-negative angle in whole degrees (`0..=360`) to rounded brads (`65536 = 360°`).
+/// Saturates at `u16::MAX` for `deg >= 360` instead of wrapping to `0`.
+#[inline]
+pub const fn degrees_to_brads(deg: i32) -> u16 {
+    if deg <= 0 {
+        return 0;
+    }
+    if deg >= 360 {
+        return u16::MAX;
+    }
+    ((deg as i64 * 65_536 + 180) / 360) as u16
+}
+
+/// Converts half of a full cone angle in whole degrees (`full_deg / 2`) directly to rounded
+/// brads without truncating odd angles before conversion.
+#[inline]
+pub const fn half_degrees_to_brads(full_deg: i32) -> u16 {
+    if full_deg <= 0 {
+        return 0;
+    }
+    if full_deg >= 720 {
+        return u16::MAX;
+    }
+    ((full_deg as i64 * 65_536 + 360) / 720) as u16
+}
+
+/// Parses a decimal cosine threshold string (`-1.0..=1.0`, up to 6 fractional digits such as
+/// `"0.08715"`) directly into the corresponding half-angle `arccos(cos)` in brads (`0..=32768`),
+/// avoiding premature milli truncation.
+#[inline]
+pub const fn cos_str_to_brads(raw: &str) -> u16 {
+    let bytes = raw.as_bytes();
+    assert!(!bytes.is_empty(), "empty cosine string");
+    let mut i = 0;
+    let neg = if bytes[0] == b'-' {
+        i = 1;
+        true
+    } else {
+        false
+    };
+    let mut whole: i64 = 0;
+    while i < bytes.len() && bytes[i] != b'.' {
+        assert!(bytes[i].is_ascii_digit(), "invalid digit in cosine string");
+        whole = whole * 10 + (bytes[i] - b'0') as i64;
+        i += 1;
+    }
+    let mut frac: i64 = 0;
+    let mut places = 0;
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        while i < bytes.len() && places < 6 {
+            assert!(bytes[i].is_ascii_digit(), "invalid digit in cosine string");
+            frac = frac * 10 + (bytes[i] - b'0') as i64;
+            places += 1;
+            i += 1;
+        }
+        while places < 6 {
+            frac *= 10;
+            places += 1;
+        }
+    }
+    let micro = whole * 1_000_000 + frac;
+    let signed = if neg { -micro } else { micro };
+    cos_micro_to_brads(signed)
+}
+
+/// Converts a cosine threshold in millionths (`-1_000_000..=1_000_000`) into `arccos` brads
+/// (`0..=32768`).
+#[inline]
+pub const fn cos_micro_to_brads(cos_micro: i64) -> u16 {
+    if cos_micro >= 1_000_000 {
+        return 0;
+    }
+    if cos_micro <= -1_000_000 {
+        return 32_768;
+    }
+    if cos_micro < 0 {
+        return 32_768 - cos_micro_to_brads(-cos_micro);
+    }
+    let c = cos_micro;
+    let s = (1_000_000_000_000i64 - c * c).isqrt();
+    let brads = if s >= c {
+        16_384 - atan_octant(c, s)
+    } else {
+        atan_octant(s, c)
+    };
+    brads as u16
 }
 
 /// Deterministic fixed-point `round(tan(brads * pi / 32768) * 8192)` for `brads in 0..=8192`.
@@ -750,5 +839,25 @@ mod tests {
                 got.brads
             );
         }
+    }
+
+    #[test]
+    fn degrees_and_cos_str_convert_to_exact_brads() {
+        assert_eq!(degrees_to_brads(0), 0);
+        assert_eq!(degrees_to_brads(45), 8_192);
+        assert_eq!(degrees_to_brads(70), 12_743);
+        assert_eq!(degrees_to_brads(90), 16_384);
+        assert_eq!(degrees_to_brads(110), 20_025);
+        assert_eq!(degrees_to_brads(120), 21_845);
+        assert_eq!(degrees_to_brads(180), 32_768);
+        assert_eq!(degrees_to_brads(360), u16::MAX);
+        assert_eq!(half_degrees_to_brads(140), 12_743);
+        assert_eq!(half_degrees_to_brads(240), 21_845);
+        assert_eq!(half_degrees_to_brads(141), 12_834);
+        assert_eq!(cos_str_to_brads("1"), 0);
+        assert_eq!(cos_str_to_brads("0"), 16_384);
+        assert_eq!(cos_str_to_brads("-1"), 32_768);
+        // arccos(0.08715) = 85.0003° -> 15474 brads (exact Medusa Stone Gaze vision_cone)
+        assert_eq!(cos_str_to_brads("0.08715"), 15_474);
     }
 }

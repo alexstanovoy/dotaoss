@@ -8,35 +8,20 @@ data_refs!(
 
 unit!(700);
 
-/// Immobile magic-immune Plague Ward summoned by `venomancer_plague_ward` (and Gale Shard).
-pub const PLAGUE_WARD_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_venomancer_plague_ward"),
-    facing_class: Some(crate::UnitFacingClass::PlagueWard),
-    kind: UnitKind::Ward,
-    max_hp: 150,
-    hp_regen: crate::fixed(crate::Dec::of("0.25")),
-    max_mana: 0,
-    damage: 16,
-    damage_spread: 2,
-    attack_range: 600,
-    acquisition: 600,
-    attack_time: 1400,
-    attack_speed: 100,
-    attack_point: 300,
-    attack_backswing: 500,
-    projectile_speed: Some(1900),
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 800,
-    night_vision: 800,
-    collision: crate::rules::HERO_COLLISION,
-    bound: crate::rules::HERO_BOUND,
-    bounty_gold: GoldRange { min: 10, max: 10 },
-    bounty_xp: 20,
-    ..crate::unit::BARE_UNIT
-};
+/// Immobile magic-immune Plague Ward (`npc_dota_venomancer_plague_ward`) summoned by
+/// `venomancer_plague_ward` (and Gale Shard).
+pub const PLAGUE_WARD_UNIT: UnitDef = crate::unit_data::VENOMANCER_PLAGUE_WARD_DEF
+    .with_facing_class(Some(crate::UnitFacingClass::PlagueWard))
+    .with_kind(UnitKind::Ward)
+    .with_hp_regen(crate::fixed(crate::Dec::of("0.25")))
+    .with_damage(
+        data::VENOMANCER_PLAGUE_WARD_V.ward_base_damage.first().int(),
+        data::VENOMANCER_PLAGUE_WARD_V
+            .ward_damage_spread
+            .first()
+            .int(),
+    )
+    .with_attack_backswing(500);
 
 abilities!(
     imported,

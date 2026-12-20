@@ -2,7 +2,8 @@
 //! Eldritch Summoning (innate), and Chaotic Offering.
 
 use dotaoss_core::heroes::warlock::data::{
-    WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_RAIN_OF_CHAOS_V,
+    WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_GOLEM_FLAMING_FISTS_V,
+    WARLOCK_GOLEM_PERMANENT_IMMOLATION_V, WARLOCK_IMP_EXPLODE_V, WARLOCK_RAIN_OF_CHAOS_V,
     WARLOCK_SHADOW_WORD_V, WARLOCK_UPHEAVAL_V,
 };
 use dotaoss_core::heroes::warlock::stats::ShadowWordForm;
@@ -22,17 +23,6 @@ pub(crate) const MAX_WARLOCK_GOLEMS_PER_OWNER: usize = 4;
 
 /// Hard per-owner cap on active Eldritch Summoning Minor Imps.
 pub(crate) const MAX_WARLOCK_IMPS_PER_OWNER: usize = 8;
-
-/// Warlock Golem Permanent Immolation radius (world units) and DPS per ultimate level (VPK 6989).
-const GOLEM_IMMOLATION_RADIUS: i32 = 300;
-const GOLEM_IMMOLATION_DPS: [i32; 3] = [30, 45, 60];
-
-/// Warlock Golem Flaming Fists Pure AoE damage per ultimate level and radius (VPK 6989).
-const FLAMING_FISTS_RADIUS: i32 = 300;
-const FLAMING_FISTS_PURE_DAMAGE: [i32; 3] = [40, 50, 60];
-
-/// Warlock Minor Imp explosion non-hero damage reduction percentage (VPK 6989: 50%).
-const IMP_EXPLOSION_NONHERO_REDUCE_PCT: i32 = 50;
 
 impl World {
     /// Q — Fatal Bonds: links primary enemy target and up to `count - 1` nearest enemies
@@ -522,11 +512,10 @@ impl World {
         let Some(at) = self.pos(on) else {
             return;
         };
-        let dmg = FLAMING_FISTS_PURE_DAMAGE[lvl.min(2)];
+        let dmg = WARLOCK_GOLEM_FLAMING_FISTS_V.damage.at(lvl.min(2)).int();
+        let radius = WARLOCK_GOLEM_FLAMING_FISTS_V.radius.at(lvl.min(2)).int();
         let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Pure);
-        for enemy in
-            self.enemy_area_targets(by, at, crate::game::Radius::aoe(FLAMING_FISTS_RADIUS), true)
-        {
+        for enemy in self.enemy_area_targets(by, at, crate::game::Radius::aoe(radius), true) {
             let mut hit = Hit::spell(
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
@@ -542,20 +531,17 @@ impl World {
 
     fn explode_warlock_imp(&mut self, owner: Entity, pos: Vec2) {
         let dmg = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_explode, 0);
-        let rad = self.lv_int(
-            owner,
-            &WARLOCK_ELDRITCH_SUMMONING_V.tooltip_imp_explode_radius,
-            0,
-        );
+        let rad = self.lv_int(owner, &WARLOCK_IMP_EXPLODE_V.explosion_radius, 0);
         if dmg <= 0 || rad <= 0 {
             return;
         }
+        let nonhero_reduce = WARLOCK_IMP_EXPLODE_V.explosion_nonhero_reduce.first().int();
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
         for enemy in self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(rad), true) {
             let dealt = if self.is_hero(enemy) {
                 dmg
             } else {
-                dmg * (100 - IMP_EXPLOSION_NONHERO_REDUCE_PCT) / 100
+                dmg * (100 - nonhero_reduce) / 100
             };
             if dealt > 0 {
                 self.push_spell_hit(
@@ -771,8 +757,15 @@ impl World {
     }
 
     fn tick_golem_immolation(&mut self) {
-        // 2. Warlock Golem Permanent Immolation (1s Magical aura, breakable, 7.42 BKB rules).
-        if self.tick.is_multiple_of(rules::TICKS_PER_SECOND) {
+        // 2. Warlock Golem Permanent Immolation (`tick_interval` = 0.5 s Magical aura, breakable;
+        //    cadence verified live on Dota 7.42a build 7029).
+        let interval_ticks = WARLOCK_GOLEM_PERMANENT_IMMOLATION_V
+            .tick_interval
+            .first()
+            .secs()
+            .ticks()
+            .max(1);
+        if self.tick.is_multiple_of(interval_ticks) {
             let golems: Vec<(Entity, usize, Vec2)> = self
                 .entities
                 .iter()
@@ -788,20 +781,28 @@ impl World {
                     Some((e, lvl.min(2), pos))
                 })
                 .collect();
+            let radius = WARLOCK_GOLEM_PERMANENT_IMMOLATION_V
+                .aura_radius
+                .first()
+                .int();
             for (golem, lvl, pos) in golems {
-                let dps = GOLEM_IMMOLATION_DPS[lvl];
+                let dps = WARLOCK_GOLEM_PERMANENT_IMMOLATION_V
+                    .aura_damage
+                    .at(lvl)
+                    .int();
+                let beat_dmg = dotaoss_core::Damage::whole(dps).ratio(
+                    i64::from(interval_ticks),
+                    i64::from(rules::TICKS_PER_SECOND),
+                );
                 let amp = self.outgoing_spell_amp_bp(Some(golem), DamageKind::Magical);
-                for enemy in self.enemy_area_targets(
-                    golem,
-                    pos,
-                    crate::game::Radius::aoe(GOLEM_IMMOLATION_RADIUS),
-                    true,
-                ) {
-                    self.push_spell_hit(
+                for enemy in
+                    self.enemy_area_targets(golem, pos, crate::game::Radius::aoe(radius), true)
+                {
+                    self.push_spell_damage(
                         Some(golem),
                         AbilityId::CHAOTIC_OFFERING,
                         enemy,
-                        dps,
+                        beat_dmg,
                         DamageKind::Magical,
                         amp,
                     );
@@ -811,7 +812,8 @@ impl World {
     }
 
     fn tick_warlock_imps(&mut self) {
-        // 3. Minor Imp chase AI: order idle imps toward nearest enemy.
+        // 3. Minor Imp chase AI: order idle imps toward nearest enemy (build 7029 imps actively
+        //    seek targets beyond their 500u AttackAcquisitionRange).
         let imps: Vec<(Entity, Vec2)> = self
             .timed_summons
             .0
@@ -821,7 +823,14 @@ impl World {
             .collect();
         for (imp, pos) in imps {
             if let Some(target) = self
-                .enemy_area_query(imp, pos, crate::game::Radius::aoe(1200), true)
+                .enemy_area_query(
+                    imp,
+                    pos,
+                    crate::game::Radius::aoe(
+                        dotaoss_core::engine_constants::WARLOCK_IMP_CHASE_RADIUS,
+                    ),
+                    true,
+                )
                 .and_then(|query| self.acquire(imp, query, Prefer::HeroThenNearest))
                 && let Some(tpos) = self.pos(target)
             {

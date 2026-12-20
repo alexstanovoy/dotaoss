@@ -112,14 +112,6 @@ pub const DISMEMBER_SHARD_REGEN_PCT: i32 = PUDGE_DISMEMBER
     .bonus("special_bonus_shard")
     .added()
     .int();
-/// Ticks an allied hero swallowed with Aghanim's Shard is locked before they can exit via order:
-/// `order_lock_duration`.
-pub const DISMEMBER_SHARD_LOCK_TICKS: u32 = PUDGE_DISMEMBER
-    .value("order_lock_duration")
-    .bonus("special_bonus_shard")
-    .added()
-    .secs()
-    .ticks();
 /// Ticks a dismember holds what it caught: its channel, the half tick
 /// rounded up.
 pub const DISMEMBER_TICKS: u32 = PUDGE_DISMEMBER.channel[0].ticks();

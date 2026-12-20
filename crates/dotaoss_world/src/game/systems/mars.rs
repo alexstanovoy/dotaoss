@@ -2,8 +2,9 @@
 //! Dauntless (innate), and Arena of Blood.
 
 use dotaoss_core::{
-    Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards, isqrt64, kind_def,
-    move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
+    half_degrees_to_brads, isqrt64, kind_def, move_towards, per_tick, point_ahead, rules,
+    segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -20,14 +21,17 @@ use dotaoss_core::heroes::mars::data::{
     MARS_DAUNTLESS_V as DAUNTLESS_V, MARS_GODS_REBUKE_V as GODS_REBUKE_V, MARS_SPEAR_V,
 };
 
-/// Half of God's Rebuke 140° cone in brads (`70 * 65536 / 360`).
-const GODS_REBUKE_HALF_ANGLE_BRADS: u16 = 12_743;
+/// Half of Bulwark's front shield arc in brads (derived from `mars_bulwark.forward_angle`).
+#[inline]
+pub(crate) const fn bulwark_front_half_brads() -> u16 {
+    half_degrees_to_brads(BULWARK_V.forward_angle.first().int())
+}
 
-/// Half of Bulwark 140° front shield arc in brads (`70 * 65536 / 360`).
-pub(crate) const BULWARK_FRONT_HALF_BRADS: u16 = 12_743;
-
-/// Half of Bulwark 240° side shield arc in brads (`120 * 65536 / 360`).
-pub(crate) const BULWARK_SIDE_HALF_BRADS: u16 = 21_845;
+/// Half of Bulwark's side shield arc in brads (derived from `mars_bulwark.side_angle`).
+#[inline]
+pub(crate) const fn bulwark_side_half_brads() -> u16 {
+    half_degrees_to_brads(BULWARK_V.side_angle.first().int())
+}
 
 /// Margin inside Arena of Blood wall radius used for clamping trapped enemies.
 const ARENA_WALL_MARGIN: i32 = 24;
@@ -194,13 +198,13 @@ impl World {
             .delta;
         let slow_ticks = self.lv_ticks(caster, &GODS_REBUKE_V.knockback_slow_duration, level);
 
+        let rebuke_half_brads =
+            half_degrees_to_brads(self.lv_int(caster, &GODS_REBUKE_V.angle, level));
         let mut victims =
             self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true);
         victims.retain(|&unit| {
             self.pos(unit).is_some_and(|at| {
-                at == from
-                    || facing_gap(aim_facing, facing_towards(from, at))
-                        <= GODS_REBUKE_HALF_ANGLE_BRADS
+                at == from || facing_gap(aim_facing, facing_towards(from, at)) <= rebuke_half_brads
             })
         });
         for victim in victims {
@@ -310,16 +314,15 @@ impl World {
                 let t = self.transform.get(e)?;
                 let range = rules::units(self.lv_int(e, &BULWARK_V.redirect_range, 0));
                 let close_range = rules::units(self.lv_int(e, &BULWARK_V.redirect_close_range, 0));
+                let front_half = bulwark_front_half_brads();
                 let in_front = t.pos == attacker_pos
-                    || facing_gap(t.facing, facing_towards(t.pos, attacker_pos))
-                        <= BULWARK_FRONT_HALF_BRADS;
+                    || facing_gap(t.facing, facing_towards(t.pos, attacker_pos)) <= front_half;
                 let behind_facing = Angle {
                     brads: t.facing.brads.wrapping_add(32_768),
                 };
                 let ally_protected = t.pos == target_pos
                     || t.pos.within(target_pos, close_range)
-                    || facing_gap(behind_facing, facing_towards(t.pos, target_pos))
-                        <= BULWARK_FRONT_HALF_BRADS;
+                    || facing_gap(behind_facing, facing_towards(t.pos, target_pos)) <= front_half;
                 if in_front && ally_protected && t.pos.within(target_pos, range) {
                     Some((t.pos.distance_squared(target_pos), e.index().0, e))
                 } else {

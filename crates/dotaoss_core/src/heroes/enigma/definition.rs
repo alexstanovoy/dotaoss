@@ -1,53 +1,31 @@
 unit!(770);
 
-/// Ranged Eidolon base stats by Demonic Summoning rank (Lesser / Eidolon / Greater / Dire).
-const fn eidolon_unit(
-    max_hp: i32,
-    hp_regen: i32,
-    damage_min: i32,
-    attack_range: i32,
-    armor: i32,
-    magic_resist_pct: i32,
-    move_speed: i32,
-) -> UnitDef {
-    let tps = crate::rules::TICKS_PER_SECOND as i32;
-    UnitDef {
-        template: crate::Template::Unit("npc_dota_eidolon"),
-        kind: UnitKind::CreepNeutral,
-        max_hp,
-        max_mana: 0,
-        hp_regen: dotaoss_proto::Fixed {
-            raw: (hp_regen * dotaoss_proto::Fixed::ONE.raw + tps - 1) / tps,
-        },
-        damage: damage_min,
-        damage_spread: 6,
-        attack_range,
-        acquisition: 800,
-        attack_time: 1500,
-        attack_speed: 100,
-        attack_point: 200,
-        attack_backswing: 400,
-        projectile_speed: Some(900),
-        armor,
-        magic_resist_pct,
-        move_speed,
-        turn_rate: crate::rules::FAST_TURN_RATE_BRADS, // KV 0.9 of `npc_dota_eidolon`
-        day_vision: 1200,
-        night_vision: 800,
-        collision: crate::rules::MELEE_CREEP_COLLISION,
-        bound: crate::rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange { min: 17, max: 20 },
-        bounty_xp: 10,
-        ..crate::unit::BARE_UNIT
-    }
+/// Ranged Eidolon base stats by Demonic Summoning rank (Lesser / Eidolon / Greater / Dire),
+/// imported from `npc_dota_{lesser_,greater_,dire_,}eidolon` with `enigma_demonic_conversion`
+/// per-rank overrides.
+const fn eidolon_unit(base: UnitDef, level: usize) -> UnitDef {
+    let v = &data::ENIGMA_DEMONIC_CONVERSION_V;
+    let spread_half = v.eidolon_damage_spread.at(level).int();
+    let base_dmg = v.eidelon_base_damage.at(level).int();
+    base.with_kind(UnitKind::CreepNeutral)
+        .with_max_hp(v.eidelon_max_health.at(level).int())
+        .with_damage(base_dmg - spread_half, spread_half * 2)
+        .with_attack_range(v.eidolon_attack_range.at(level).int())
+        .with_attack_backswing(400)
+        .with_move_speed(v.eidelon_base_movespeed.at(level).int())
+        .with_bounty_gold(GoldRange::new(
+            v.eidolon_gold_bounty_min.at(level).int(),
+            v.eidolon_gold_bounty_max.at(level).int(),
+        ))
+        .with_bounty_xp(v.eidolon_xp_bounty.at(level).int())
 }
 
 /// Ranged Eidolon unit definitions by Demonic Summoning rank (`0..=3`).
 pub const EIDOLON_UNITS: [UnitDef; 4] = [
-    eidolon_unit(180, 1, 12, 380, 2, 30, 280),
-    eidolon_unit(200, 2, 24, 420, 3, 40, 310),
-    eidolon_unit(220, 3, 36, 460, 4, 50, 340),
-    eidolon_unit(240, 4, 48, 500, 5, 60, 370),
+    eidolon_unit(crate::unit_data::LESSER_EIDOLON_DEF, 0),
+    eidolon_unit(crate::unit_data::EIDOLON_DEF, 1),
+    eidolon_unit(crate::unit_data::GREATER_EIDOLON_DEF, 2),
+    eidolon_unit(crate::unit_data::DIRE_EIDOLON_DEF, 3),
 ];
 
 /// Rank-1 Eidolon definition for generic unit registry tables.

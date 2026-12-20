@@ -426,6 +426,7 @@ impl World {
         }
         let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
         let anchor = self.spawn_body(&dotaoss_core::DEAD_IN_THE_WATER_ANCHOR, side, at);
+        self.give_hull(anchor, &dotaoss_core::DEAD_IN_THE_WATER_ANCHOR);
         if let Some(m) = self.modifiers.get_mut(anchor) {
             m.put(Modifier::new(
                 Mk::TimedLife,

@@ -164,6 +164,20 @@ impl Lv {
         self.value.at(level)
     }
 
+    /// The number at level `level` with any Aghanim's Scepter bonus resolved by grantor
+    /// ([`BonusRef::Scepter`]), never by positional index.
+    pub const fn at_with_scepter(&self, level: usize) -> Dec {
+        let mut total = self.at(level);
+        let mut at = 0;
+        while at < self.bonus.len() {
+            if matches!(self.bonus[at], BonusRef::Scepter) {
+                total = self.value.bonuses[at].1.applied(total, level);
+            }
+            at += 1;
+        }
+        total
+    }
+
     /// The first level's number, without bonuses.
     pub const fn first(&self) -> Dec {
         self.value.first()

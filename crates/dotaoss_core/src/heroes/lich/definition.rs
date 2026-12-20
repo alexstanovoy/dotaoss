@@ -10,22 +10,14 @@ data_refs!(
 /// Lich: ranged intelligence hero at Dota 7.42's numbers (attack backswing 0.54s).
 unit!(540);
 
-/// Shard Ice Spire unit (`4` hero hits / `16` creep hits to destroy).
-pub const ICE_SPIRE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_lich_ice_spire"),
-    kind: UnitKind::Ward,
-    max_hp: 4 * QUARTERS_A_PIP,
-    hit_count: Some(HitCount::pips(false)),
-    hides: false,
-    day_vision: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("VisionDaytimeRange").int(),
-    night_vision: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("VisionNighttimeRange").int(),
-    bounty_gold: GoldRange::new(
-        crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyGoldMin").int(),
-        crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyGoldMax").int(),
-    ),
-    bounty_xp: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyXP").int(),
-    ..OBSERVER_WARD
-};
+/// Shard Ice Spire unit (`npc_dota_lich_ice_spire`: `4` hero hits / `16` creep hits to destroy).
+/// Build 7029 live probe: `hull=16, pad=36, NoUnitCollision=false` (heroes detour around it),
+/// so both VPK `collision` and `bound` are preserved directly.
+pub const ICE_SPIRE_UNIT: UnitDef = crate::unit_data::LICH_ICE_SPIRE_DEF
+    .with_kind(UnitKind::Ward)
+    .with_neutral_ward_target(true)
+    .with_max_hp(data::LICH_ICE_SPIRE_V.max_hero_attacks.first().int() * QUARTERS_A_PIP)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

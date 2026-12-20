@@ -423,9 +423,10 @@ impl<'a> Script<'a> {
         if self.text("ItemStockMax")?.is_none() {
             return Ok(None);
         }
+        let max = self.whole("ItemStockMax", 0)?;
         Ok(Some((
-            self.whole("ItemStockInitial", 0)?,
-            self.whole("ItemStockMax", 0)?,
+            self.whole("ItemStockInitial", max)?,
+            max,
             self.seconds("ItemStockTime")?,
             self.seconds("ItemInitialStockTime")?,
         )))

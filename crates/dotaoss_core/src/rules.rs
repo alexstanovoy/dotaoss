@@ -338,9 +338,9 @@ pub const FIRST_NEUTRAL_AFTER_HORN: u32 = dota_ticks(FIRST_NEUTRAL);
 pub const NEUTRAL_SPAWN_PERIOD: GameSpan = seconds(60);
 pub const NEUTRAL_SPAWN_PERIOD_TICKS: u32 = dota_ticks(NEUTRAL_SPAWN_PERIOD);
 /// Neutral creep collision size, the hero hull's.
-pub const NEUTRAL_COLLISION: i32 = 27;
+pub const NEUTRAL_COLLISION: i32 = crate::engine_constants::HULL_HERO.0;
 /// Neutral creep bound radius, the hero hull's.
-pub const NEUTRAL_BOUND: i32 = 24;
+pub const NEUTRAL_BOUND: i32 = crate::engine_constants::HULL_HERO.1;
 /// Neutral creep fog light radius, by day and by night alike unless a kind
 /// says otherwise.
 pub const NEUTRAL_VISION: i32 = 800;
@@ -553,7 +553,8 @@ pub const RANGED_PER_WAVE: u32 = 1;
 /// Candidate melee growth waves. The schedule can suppress a timed growth step.
 pub const MELEE_GROWTH: [u32; 3] = [31, 61, 91];
 /// First wave to bring a siege creep.
-pub const FIRST_SIEGE_WAVE: u32 = 1 + crate::wave_data::SIEGE[0].1 / WAVE_PERIOD_SECONDS;
+pub const FIRST_SIEGE_WAVE: u32 =
+    1 + crate::engine_constants::SIEGE_SCHEDULE[0].1 / WAVE_PERIOD_SECONDS;
 /// First wave to carry a flagbearer.
 pub const FIRST_FLAGBEARER_WAVE: u32 = 5;
 /// Waves between flagbearers after the first.
@@ -712,9 +713,9 @@ pub const HERO_ARMOR: i32 = -1;
 /// Hero magic resistance, percent.
 pub const HERO_MAGIC_RESIST_PCT: i32 = 25;
 /// Hero collision size, the Dota hero hull.
-pub const HERO_COLLISION: i32 = 27;
+pub const HERO_COLLISION: i32 = crate::engine_constants::HULL_HERO.0;
 /// Hero bound radius, the Dota hero hull.
-pub const HERO_BOUND: i32 = 24;
+pub const HERO_BOUND: i32 = crate::engine_constants::HULL_HERO.1;
 /// Hero fog light radius by day: `npc_dota_hero_base`'s
 /// `VisionDaytimeRange` (client 6957).
 pub const HERO_DAY_VISION: i32 = 1800;
@@ -790,9 +791,9 @@ pub const MELEE_CREEP_ATTACK_RANGE: i32 = 100;
 pub const MELEE_CREEP_ACQUISITION: i32 = 500;
 pub const MELEE_CREEP_ARMOR: i32 = 2;
 /// Melee creep collision size, the Dota regular hull.
-pub const MELEE_CREEP_COLLISION: i32 = 36;
+pub const MELEE_CREEP_COLLISION: i32 = crate::engine_constants::HULL_REGULAR.0;
 /// Melee creep bound radius, the Dota regular hull.
-pub const MELEE_CREEP_BOUND: i32 = 16;
+pub const MELEE_CREEP_BOUND: i32 = crate::engine_constants::HULL_REGULAR.1;
 /// Milliseconds from a melee creep's attack start to the hit.
 pub const MELEE_CREEP_ATTACK_POINT: u32 = 467;
 /// Milliseconds a melee creep recovers after the hit (Liquipedia, *Attack
@@ -816,9 +817,9 @@ pub const RANGED_CREEP_ATTACK_RANGE: i32 = 500;
 /// How far a ranged creep looks for something to attack.
 pub const RANGED_CREEP_ACQUISITION: i32 = 600;
 /// Ranged creep collision size, the Dota small hull.
-pub const RANGED_CREEP_COLLISION: i32 = 18;
+pub const RANGED_CREEP_COLLISION: i32 = crate::engine_constants::HULL_SMALL.0;
 /// Ranged creep bound radius, the Dota small hull.
-pub const RANGED_CREEP_BOUND: i32 = 8;
+pub const RANGED_CREEP_BOUND: i32 = crate::engine_constants::HULL_SMALL.1;
 /// Milliseconds from a ranged creep's attack start to the projectile
 /// leaving.
 pub const RANGED_CREEP_ATTACK_POINT: u32 = 500;
@@ -846,9 +847,9 @@ pub const SIEGE_CREEP_ARMOR: i32 = 0;
 /// Siege creep magic resistance, percent.
 pub const SIEGE_CREEP_MAGIC_RESIST_PCT: i32 = 80;
 /// Siege creep collision size, the Dota siege hull.
-pub const SIEGE_CREEP_COLLISION: i32 = 40;
+pub const SIEGE_CREEP_COLLISION: i32 = crate::engine_constants::HULL_SIEGE.0;
 /// Siege creep bound radius, the Dota siege hull.
-pub const SIEGE_CREEP_BOUND: i32 = 16;
+pub const SIEGE_CREEP_BOUND: i32 = crate::engine_constants::HULL_SIEGE.1;
 /// Milliseconds between siege creep attack starts.
 pub const SIEGE_CREEP_ATTACK_TIME: u32 = 3000;
 /// Milliseconds from a siege creep's attack start to the projectile
@@ -953,8 +954,6 @@ pub const TOWER_TIER_TEAM_BOUNTY: [i32; 4] = [75, 100, 125, 150];
 pub const TOWER_ATTACK_RANGE: i32 = 700;
 /// Tower true sight radius, world units (live Dota 7.42: 850 + target bound).
 pub const TOWER_TRUE_SIGHT: i32 = 860;
-/// Bound radius used for ward true-sight checks (live Dota 7.42: 8u).
-pub const WARD_TRUE_SIGHT_BOUND: i32 = 8;
 /// Ground vision radius granted temporarily when placing a Sentry Ward.
 pub const SENTRY_PLACEMENT_VISION_RADIUS: i32 = 150;
 /// Duration of Sentry Ward placement ground vision: 12 seconds.
@@ -994,9 +993,9 @@ pub const FLAGBEARER_AURA_MAGIC_RESIST_PCT: i32 = 4;
 /// Upgrade intervals the inspiration's magic resistance grows for at most.
 pub const FLAGBEARER_AURA_MAGIC_RESIST_CAP: u32 = 15;
 /// Tower collision size, the Dota tower hull.
-pub const TOWER_COLLISION: i32 = 144;
+pub const TOWER_COLLISION: i32 = crate::engine_constants::HULL_TOWER.0;
 /// Tower bound radius, the Dota tower hull.
-pub const TOWER_BOUND: i32 = 144;
+pub const TOWER_BOUND: i32 = crate::engine_constants::HULL_TOWER.1;
 /// Tower fog light radius by day.
 pub const TOWER_DAY_VISION: i32 = 1900;
 /// Tower fog light radius by night, by tier less one: a tier-one tower sees
@@ -1128,9 +1127,9 @@ pub const RAX_MELEE_TEAM_BOUNTY: i32 = 125;
 /// down (Dota 7.42: "increased from 90 to 100").
 pub const RAX_RANGED_TEAM_BOUNTY: i32 = 100;
 /// Barracks collision size, the Dota barracks hull.
-pub const RAX_COLLISION: i32 = 160;
+pub const RAX_COLLISION: i32 = crate::engine_constants::HULL_BARRACKS.0;
 /// Barracks bound radius, the Dota barracks hull.
-pub const RAX_BOUND: i32 = 144;
+pub const RAX_BOUND: i32 = crate::engine_constants::HULL_BARRACKS.1;
 /// Barracks fog light radius by day.
 pub const RAX_DAY_VISION: i32 = 900;
 /// Barracks fog light radius by night.
@@ -1142,9 +1141,9 @@ pub const FILLER_ARMOR: i32 = 10;
 /// Gold paid to the killer of a filler.
 pub const FILLER_BOUNTY: i32 = 68;
 /// Filler collision size, the Dota filler hull.
-pub const FILLER_COLLISION: i32 = 112;
+pub const FILLER_COLLISION: i32 = crate::engine_constants::HULL_FILLER.0;
 /// Filler bound radius, the Dota filler hull.
-pub const FILLER_BOUND: i32 = 96;
+pub const FILLER_BOUND: i32 = crate::engine_constants::HULL_FILLER.1;
 /// Filler fog light radius by day.
 pub const FILLER_DAY_VISION: i32 = 900;
 /// Filler fog light radius by night.
@@ -1167,23 +1166,6 @@ pub const DIRE_ANCIENT_BOUND: i32 = 374;
 /// Ancient fog light radius, by day and by night alike.
 pub const ANCIENT_VISION: i32 = 2600;
 
-/// Fountain health. It is never lost: the fountain is invulnerable.
-pub const FOUNTAIN_HP: i32 = 500;
-/// Fountain attack damage minimum of `dota_fountain`'s 290 to 310
-/// (`npc_units.txt`, 7.42a).
-pub const FOUNTAIN_ATTACK_DAMAGE: i32 = 290;
-/// Spread added to [`FOUNTAIN_ATTACK_DAMAGE`] (`290..=310`).
-pub const FOUNTAIN_DAMAGE_SPREAD: i32 = 20;
-/// Fountain attack and acquisition range: `dota_fountain`'s 1200.
-pub const FOUNTAIN_ATTACK_RANGE: i32 = 1200;
-/// Milliseconds between fountain attack starts: `dota_fountain`'s
-/// `AttackRate` 0.15 at attack speed 100, 6.67 shots a second.
-pub const FOUNTAIN_ATTACK_TIME: u32 = 150;
-/// Milliseconds from fountain attack start to the shot: none, as
-/// `dota_fountain`'s `AttackAnimationPoint` 0.0.
-pub const FOUNTAIN_ATTACK_POINT: u32 = 0;
-/// Fountain attack projectile speed, world units per second.
-pub const FOUNTAIN_PROJECTILE_SPEED: i32 = 1400;
 /// How far the fountain reveals what hides: its True Sight (Dota 7.42: "Fountain's True Sight
 /// radius increased from 1200 to 1800").
 pub const FOUNTAIN_TRUE_SIGHT: i32 = 1800;
@@ -1204,12 +1186,6 @@ pub const FOUNTAIN_SPLASH_PCT: i32 = 25;
 /// The chance a fountain's shot goes through evasion (Liquipedia,
 /// *Fountain*: "Accuracy: 25%").
 pub const FOUNTAIN_ACCURACY_PCT: u8 = 25;
-/// Fountain collision size, the Dota tower hull.
-pub const FOUNTAIN_COLLISION: i32 = 144;
-/// Fountain bound radius, the Dota tower hull.
-pub const FOUNTAIN_BOUND: i32 = 144;
-/// Fountain fog light radius, by day and by night alike.
-pub const FOUNTAIN_VISION: i32 = 1800;
 /// Percent of its maximum health the fountain mends a second on its own
 /// side: Dota 7.41f's Rejuvenation Aura, full in twenty seconds
 /// (Liquipedia, *Fountain*, read 2026-10).
@@ -1471,7 +1447,7 @@ const _: () = {
 
 /// Health a courier stands up with, in quarter pips: `npc_dota_courier`'s StatusHealth (Dota
 /// 7.42: 8, two pips).
-pub const COURIER_HP: i32 = crate::unit_data::COURIER_UNIT.first("StatusHealth").int();
+pub const COURIER_HP: i32 = crate::unit_data::COURIER_DEF.max_hp;
 /// What each attack takes of a courier: Fragile pip health (Dota 7.42: "Couriers now have
 /// fragile pip health"), so a melee hero's swing takes both its pips, a ranged hero's,
 /// Roshan's or a tower's one, a creep's a quarter.
@@ -1673,15 +1649,8 @@ pub const DENY_HP_PCT: i32 = 50;
 
 /// A ward's health, in quarter pips: the wards' StatusHealth (Dota 7.42: 8, two pips; 100 in
 /// 7.41f's scripts, whose client counted 2 hits).
-pub const WARD_HP: i32 = crate::unit_data::OBSERVER_WARD_UNIT
-    .first("StatusHealth")
-    .int();
-const _: () = assert!(
-    crate::unit_data::SENTRY_WARD_UNIT
-        .first("StatusHealth")
-        .int()
-        == WARD_HP
-);
+pub const WARD_HP: i32 = crate::unit_data::OBSERVER_WARD_DEF.max_hp;
+const _: () = assert!(crate::unit_data::SENTRY_WARD_DEF.max_hp == WARD_HP);
 
 /// An allied ward may be attacked at any health: its deny share lies past its whole (Dota
 /// 7.42, both wards: "Still can be hit by allies while at full health").

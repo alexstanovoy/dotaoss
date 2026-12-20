@@ -241,7 +241,7 @@ fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
     assert_eq!(
         e0.hp_regen,
         Fixed {
-            raw: (4 * Fixed::ONE.raw + 29) / 30 * 30
+            raw: dotaoss_core::per_tick_of(dotaoss_core::Dec(4000)).raw * 30
         }
     );
     assert_eq!(

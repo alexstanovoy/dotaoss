@@ -46,7 +46,6 @@ fn cold_feet_beat_damage(dps: u16, beat: u32) -> i32 {
     i32::try_from(through(beat + 1) - through(beat)).unwrap_or(i32::MAX)
 }
 const ICE_VORTEX_TICK_INTERVAL: u16 = 30; // 1.0s
-const ICE_VORTEX_LINGER_TICKS: u32 = 15; // 0.5s
 const ICE_BLAST_DOT_INTERVAL: u32 = 30; // 1.0s
 const BONE_CHILL_MAX_STACKS: u16 = 200;
 
@@ -770,7 +769,7 @@ impl World {
             ),
             Some(vortex.owner),
             Ab::ICE_VORTEX,
-            Some(ICE_VORTEX_LINGER_TICKS),
+            Some(rules::AURA_LINGER_TICKS),
         );
     }
 

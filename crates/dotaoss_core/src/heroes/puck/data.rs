@@ -124,6 +124,8 @@ pub const PUCK_ILLUSORY_ORB: AbilityData = AbilityData {
     ],
     ..AbilityData::DEFAULT
 };
+/// Exact unrounded script value of `puck_illusory_orb.curve_orb_max_acceleration` (preserves >3 fractional digits).
+pub const PUCK_ILLUSORY_ORB_CURVE_ORB_MAX_ACCELERATION_RAW: &str = "0.0015";
 
 /// The values of [`PUCK_ILLUSORY_ORB`], one field a key.
 #[derive(Clone, Copy, Debug)]

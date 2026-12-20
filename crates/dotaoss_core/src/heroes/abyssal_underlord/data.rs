@@ -8,7 +8,7 @@ use dotaoss_proto::{Attribute, DamageKind};
 
 use crate::{
     AbilityData, AbilityValue as V, Behavior as B, Bonus, BonusRef as R, Dec as D, Dispel,
-    HeroData, Lv, Ms, TargetTeam,
+    HeroData, Lv, Ms, TargetFlags as F, TargetTeam,
 };
 
 pub const NPC_DOTA_HERO_ABYSSAL_UNDERLORD: HeroData = HeroData {
@@ -633,6 +633,28 @@ pub const ABYSSAL_UNDERLORD_DARK_PORTAL_V: AbyssalUnderlordDarkPortalValues =
         shot_vision: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[18], &[R::Scepter]),
         shot_vision_duration: Lv::new(&ABYSSAL_UNDERLORD_DARK_PORTAL.values[19], &[R::Scepter]),
     };
+
+pub const ABYSSAL_UNDERLORD_PORTAL_WARP: AbilityData = AbilityData {
+    key: "abyssal_underlord_portal_warp",
+    behavior: B::UNIT_TARGET
+        .and(B::CHANNELLED)
+        .and(B::DONT_RESUME_ATTACK)
+        .and(B::DONT_CANCEL_CHANNEL)
+        .and(B::HIDDEN)
+        .and(B::IGNORE_SILENCE)
+        .and(B::ROOT_DISABLES)
+        .and(B::NOT_LEARNABLE),
+    max_level: 1,
+    cast_range: &[300],
+    channel: &[Ms::secs("3.5")],
+    target_team: Some(TargetTeam::Enemy),
+    target_flags: F::INVULNERABLE,
+    values: &[
+        V::plain("animation_rate", &[D::of("0.8")]),
+        V::plain("stop_distance", &[D::of("100")]),
+    ],
+    ..AbilityData::DEFAULT
+};
 
 /// Every slotted ability row for `npc_dota_hero_abyssal_underlord`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[

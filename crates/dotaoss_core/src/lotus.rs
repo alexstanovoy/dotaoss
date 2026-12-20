@@ -14,14 +14,13 @@
 use dotaoss_proto::{GameSpan, ItemId, LotusTier, TickRate};
 
 use crate::rules::{self, MatchSchedule};
-use crate::{BARE_UNIT, Cadence, ITEMS, UnitDef};
+use crate::{Cadence, ITEMS, UnitDef};
 use dotaoss_proto::UnitKind;
 
-/// A pool's health [U]; it is invulnerable all the same [LIQ Lotus Pool].
-pub const POOL_HP: i32 = 450;
-/// How far from a pool's centre a hero must stand to pluck: `radius` 350
-/// [A, PN 7.38].
-pub const POOL_RADIUS: i32 = 350;
+/// A pool's health (`npc_dota_lotus_pool`); it is invulnerable all the same.
+pub const POOL_HP: i32 = crate::unit_data::LOTUS_POOL_DEF.max_hp;
+/// How far from a pool's centre a hero must stand to pluck (`ability_lotus_pool.radius`).
+pub const POOL_RADIUS: i32 = crate::unit_data::ABILITY_LOTUS_POOL.first("radius").int();
 /// How many lotuses a pool holds at most [LIQ Lotus Pool: "Max Lotuses: 6",
 /// BIN `dota_lotuses_max`].
 pub const POOL_MAX_LOTUSES: u8 = 6;
@@ -50,9 +49,13 @@ pub const GREATER_LOTUS: GameSpan = if crate::neutral_item_data::NEUTRAL_CRAFTIN
 };
 pub const GREATER_AFTER_HORN: u32 = rules::dota_ticks(GREATER_LOTUS);
 
-/// Ticks a hero plucks the first lotus of a row: `first_lotus_pickup_time` 1.5
-/// [A].
-pub const FIRST_PLUCK_TICKS: u32 = rules::dota_ticks(GameSpan::from_millis(1500));
+/// Ticks a hero plucks the first lotus of a row (`ability_lotus_pool.first_lotus_pickup_time`).
+pub const FIRST_PLUCK_TICKS: u32 = rules::dota_ticks(
+    crate::unit_data::ABILITY_LOTUS_POOL
+        .first("first_lotus_pickup_time")
+        .secs()
+        .span(),
+);
 /// Ticks each lotus after the first of a row takes, by its place: each takes
 /// 30% less than the one before (`pickup_time_reduction_pct` 70 [A, PN 7.38]),
 /// down to `min_lotus_pickup_time` 0.3 s [A]: 1.5, 1.05, 0.74, 0.51, 0.36, 0.3
@@ -62,19 +65,11 @@ pub const PLUCK_TICKS: [u32; 6] = [FIRST_PLUCK_TICKS, 32, 22, 15, 11, 9];
 /// The Dota map's two Lotus Pools, shifted like every landmark.
 pub use crate::map_data::DOTA_LOTUS_POOLS;
 
-/// A Lotus Pool: an invulnerable building of the neutral team on the filler
-/// hull that sees 500 round it by day and by night [U].
-pub const LOTUS_POOL: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_lotus_pool"),
-    kind: UnitKind::LotusPool,
-    max_hp: POOL_HP,
-    day_vision: 500,
-    night_vision: 500,
-    collision: rules::FILLER_COLLISION,
-    bound: rules::FILLER_BOUND,
-    invulnerable: true,
-    ..BARE_UNIT
-};
+/// A Lotus Pool: an invulnerable building of the neutral team on the filler hull
+/// (`npc_dota_lotus_pool`).
+pub const LOTUS_POOL: UnitDef = crate::unit_data::LOTUS_POOL_DEF
+    .with_kind(UnitKind::LotusPool)
+    .with_invulnerable(true);
 
 /// Ticks from `clock` to the next lotus a pool grows.
 pub fn next_growth_in(clock: u32, schedule: impl Into<MatchSchedule>) -> u32 {

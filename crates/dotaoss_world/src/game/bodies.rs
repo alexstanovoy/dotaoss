@@ -38,6 +38,9 @@ impl Body {
     /// Creep–Creep (`72u`/`36u`), and Unit–Building (`171u`/`180u`/`187u`).
     #[inline]
     pub fn separation_distance(&self, other: &Body) -> Fixed {
+        if self.radius == Fixed::ZERO || other.radius == Fixed::ZERO {
+            return Fixed::ZERO;
+        }
         if (self.is_hero && other.is_creep) || (self.is_creep && other.is_hero) {
             self.bound + other.bound
         } else {
@@ -105,12 +108,12 @@ impl BodyIndex {
         }
     }
 
-    /// Whether a stationary body stood on `at` when the index was laid.
+    /// Whether a colliding stationary body stood on `at` when the index was laid.
     pub fn stands_still(&self, at: Vec2, _radius: Fixed) -> bool {
         let bucket = bucket_of(at);
-        self.bucket(bucket)
-            .iter()
-            .any(|body| (body.fixed || body.stationary) && body.at == at)
+        self.bucket(bucket).iter().any(|body| {
+            body.radius > Fixed::ZERO && (body.fixed || body.stationary) && body.at == at
+        })
     }
 
     fn bucket(&self, bucket: usize) -> &[Body] {

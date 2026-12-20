@@ -19,9 +19,8 @@ use super::numbers::{
 use crate::CastRange;
 use crate::imported_facts;
 use crate::item_data::str_eq;
-use crate::unit::{BARE_UNIT, NO_GROWTH};
 use crate::{
-    AbilityData, AbilityDef, Behavior, BlockTiming, GoldRange, Growth, HERO, HeroDef, Pierces,
+    AbilityData, AbilityDef, Behavior, BlockTiming, Growth, HERO, HeroDef, NO_GROWTH, Pierces,
     Talent, TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
 };
 
@@ -33,17 +32,18 @@ pub const CRYSTAL_MAIDEN: UnitDef = hero_body!(
     CRYSTAL_MAIDEN_TURN_RATE_BRADS,
 );
 
-/// Attackable, spell-targetable frozen clone statue spawned by Aghanim's Shard Crystal Clone.
-pub static CRYSTAL_CLONE_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_hero_crystal_maiden"),
-    kind: UnitKind::CreepMelee,
-    max_hp: CRYSTAL_CLONE_HEALTH,
-    collision: 24,
-    bound: 24,
-    forced_move_immune: true,
-    bounty_gold: GoldRange::ZERO,
-    ..BARE_UNIT
-};
+/// Attackable, spell-targetable frozen clone statue spawned by Aghanim's Shard Crystal Clone
+/// (non-VPK unit — no `npc_units.txt` block exists; explicitly allowlisted in
+/// `tools/no_hand_unitdefs.py`, using `HERO` hull `(27, 24)` verified live on build 7029).
+pub static CRYSTAL_CLONE_UNIT: UnitDef = crate::unit::BARE_UNIT
+    .with_template(crate::Template::Unit("npc_dota_hero_crystal_maiden"))
+    .with_kind(UnitKind::CreepMelee)
+    .with_max_hp(CRYSTAL_CLONE_HEALTH)
+    .with_hull(
+        crate::engine_constants::HULL_HERO.0,
+        crate::engine_constants::HULL_HERO.1,
+    )
+    .with_forced_move_immune(true);
 
 const _: () = assert!(!DATA.melee, "Crystal Maiden is ranged");
 

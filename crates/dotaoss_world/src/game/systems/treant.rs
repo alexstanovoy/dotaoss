@@ -29,14 +29,27 @@ const MAX_VINE_PER_CAST: usize = 10;
 const MAX_ENCHANTED_TREES: usize = 16;
 const MAX_LIVING_ARMORS: usize = 32;
 const MAX_LEECH_PULSES: usize = 512;
-const FOREST_EYE: dotaoss_core::UnitDef = dotaoss_core::UnitDef {
-    template: dotaoss_core::Template::Unit("npc_dota_treant_eyes"),
-    day_vision: 0,
-    night_vision: 0,
-    bounty_gold: dotaoss_core::GoldRange { min: 50, max: 50 },
-    hit_count: Some(dotaoss_core::HitCount::pips(false)),
-    ..dotaoss_core::OBSERVER_WARD
-};
+/// Enchanted tree Eye unit (`npc_dota_treant_eyes`): HP comes from
+/// `treant_eyes_in_the_forest.hits_to_kill` (`2` hero attacks = `8` quarter-pips); `collision` is
+/// zeroed because the host tree already occupies ground collision, while VPK `bound` (`16`) is
+/// preserved directly from `TREANT_EYES_DEF`.
+const FOREST_EYE: dotaoss_core::UnitDef = dotaoss_core::unit_data::TREANT_EYES_DEF
+    .with_facing_class(Some(dotaoss_core::UnitFacingClass::ObserverWard))
+    .with_neutral_ward_target(true)
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(
+        dotaoss_core::heroes::treant::data::TREANT_EYES_IN_THE_FOREST_V
+            .hits_to_kill
+            .first()
+            .int()
+            * dotaoss_core::QUARTERS_A_PIP,
+    )
+    .with_hit_count(Some(dotaoss_core::HitCount::pips(false)))
+    .with_vision(0, 0)
+    .with_collision(0)
+    .with_hides(true);
+
+const _: () = assert!(FOREST_EYE.bound == dotaoss_core::unit_data::TREANT_EYES_DEF.bound);
 
 /// One cast's vine positions and snapshot of the spell values.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]

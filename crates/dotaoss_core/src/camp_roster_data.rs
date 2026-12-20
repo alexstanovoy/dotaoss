@@ -1,54 +1,58 @@
 //! Ordered camp compositions by size and spawn type.
 //! These rosters are held until maps use the matching spawn ranges and all roster kinds can be offered.
 
-use crate::{NEUTRALS, NeutralKind};
+use crate::NeutralKind as K;
+use crate::NeutralKind;
 
 /// Each size's rows in spawn type order, including flooded rows and empty rows.
 pub const PATCH_CAMP_ROSTERS: [&[&[NeutralKind]]; 4] = [
     &[
+        &[K::Kobold, K::Kobold, K::KoboldTunneler, K::KoboldTaskmaster],
         &[
-            NEUTRALS[0].kind,
-            NEUTRALS[0].kind,
-            NEUTRALS[1].kind,
-            NEUTRALS[2].kind,
+            K::ForestTrollBerserker,
+            K::ForestTrollBerserker,
+            K::KoboldTaskmaster,
         ],
-        &[NEUTRALS[3].kind, NEUTRALS[3].kind, NEUTRALS[2].kind],
-        &[NEUTRALS[3].kind, NEUTRALS[3].kind, NEUTRALS[4].kind],
-        &[NEUTRALS[5].kind, NEUTRALS[5].kind, NEUTRALS[5].kind],
-        &[NEUTRALS[6].kind, NEUTRALS[6].kind, NEUTRALS[7].kind],
-        &[NEUTRALS[8].kind, NEUTRALS[8].kind, NEUTRALS[9].kind],
-        &[NEUTRALS[38].kind, NEUTRALS[38].kind, NEUTRALS[38].kind],
-    ],
-    &[
-        &[NEUTRALS[17].kind, NEUTRALS[17].kind, NEUTRALS[18].kind],
-        &[NEUTRALS[12].kind, NEUTRALS[12].kind, NEUTRALS[13].kind],
-        &[NEUTRALS[48].kind, NEUTRALS[48].kind],
         &[
-            NEUTRALS[14].kind,
-            NEUTRALS[14].kind,
-            NEUTRALS[15].kind,
-            NEUTRALS[15].kind,
+            K::ForestTrollBerserker,
+            K::ForestTrollBerserker,
+            K::ForestTrollHighPriest,
         ],
-        &[NEUTRALS[19].kind, NEUTRALS[19].kind],
-        &[NEUTRALS[49].kind, NEUTRALS[49].kind, NEUTRALS[50].kind],
-        &[NEUTRALS[42].kind, NEUTRALS[39].kind, NEUTRALS[39].kind],
+        &[K::GnollAssassin, K::GnollAssassin, K::GnollAssassin],
+        &[K::FelBeast, K::FelBeast, K::Ghost],
+        &[K::HarpyScout, K::HarpyScout, K::HarpyStorm],
+        &[K::Tadpole, K::Tadpole, K::Tadpole],
     ],
     &[
-        &[NEUTRALS[10].kind, NEUTRALS[11].kind, NEUTRALS[10].kind],
-        &[NEUTRALS[52].kind, NEUTRALS[51].kind],
-        &[NEUTRALS[23].kind, NEUTRALS[23].kind, NEUTRALS[24].kind],
-        &[NEUTRALS[21].kind, NEUTRALS[22].kind],
-        &[NEUTRALS[15].kind, NEUTRALS[15].kind, NEUTRALS[16].kind],
-        &[NEUTRALS[25].kind, NEUTRALS[25].kind, NEUTRALS[26].kind],
-        &[NEUTRALS[43].kind, NEUTRALS[40].kind, NEUTRALS[40].kind],
+        &[K::OgreMauler, K::OgreMauler, K::OgreMagi],
+        &[K::GiantWolf, K::GiantWolf, K::AlphaWolf],
+        &[K::Radigull, K::Radigull],
+        &[
+            K::SatyrTrickster,
+            K::SatyrTrickster,
+            K::SatyrSoulstealer,
+            K::SatyrSoulstealer,
+        ],
+        &[K::MudGolem, K::MudGolem],
+        &[K::OdobenusFootman, K::OdobenusFootman, K::OdobenusFrostmage],
+        &[K::FrogletMage, K::Froglet, K::Froglet],
     ],
     &[
-        &[NEUTRALS[30].kind, NEUTRALS[30].kind, NEUTRALS[31].kind],
-        &[NEUTRALS[54].kind, NEUTRALS[54].kind, NEUTRALS[53].kind],
-        &[NEUTRALS[34].kind, NEUTRALS[34].kind, NEUTRALS[35].kind],
-        &[NEUTRALS[28].kind, NEUTRALS[28].kind, NEUTRALS[29].kind],
-        &[NEUTRALS[36].kind, NEUTRALS[36].kind, NEUTRALS[37].kind],
+        &[K::CentaurOutrunner, K::CentaurKhan, K::CentaurOutrunner],
+        &[K::EimermoleForeman, K::Eimermole],
+        &[K::Wildkin, K::Wildkin, K::EnragedWildkin],
+        &[K::PolarFurbolgChampion, K::PolarFurbolgUrsaWarrior],
+        &[K::SatyrSoulstealer, K::SatyrSoulstealer, K::SatyrHellcaller],
+        &[K::DarkTroll, K::DarkTroll, K::DarkTrollWarlord],
+        &[K::GrownFrogMage, K::GrownFrog, K::GrownFrog],
+    ],
+    &[
+        &[K::RockGolem, K::RockGolem, K::GraniteGolem],
+        &[K::OgreSealPup, K::OgreSealPup, K::OgreSeal],
+        &[K::FrostbittenGolem, K::FrostbittenGolem, K::IceShaman],
+        &[K::BlackDrake, K::BlackDrake, K::BlackDragon],
+        &[K::ProwlerAcolyte, K::ProwlerAcolyte, K::ProwlerShaman],
         &[],
-        &[NEUTRALS[44].kind, NEUTRALS[41].kind, NEUTRALS[41].kind],
+        &[K::AncientFrogMage, K::AncientFrog, K::AncientFrog],
     ],
 ];

@@ -1,32 +1,16 @@
 unit!(850);
 
-/// Destroyable Ignis Fatuus beacon summoned by Aghanim's Scepter Will-O-Wisp.
-pub const WILL_O_WISP_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_ignis_fatuus"),
-    kind: UnitKind::Ward,
-    max_hp: 8,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    attack_time: 0,
-    attack_speed: 0,
-    attack_point: 0,
-    attack_backswing: 0,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 1800,
-    night_vision: 800,
-    collision: crate::rules::HERO_COLLISION,
-    bound: crate::rules::HERO_BOUND,
-    bounty_gold: GoldRange::exactly(100),
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+/// Destroyable Ignis Fatuus beacon (`npc_dota_ignis_fatuus`) summoned by Aghanim's Scepter
+/// Will-O-Wisp, with hit count and gold bounty from `keeper_of_the_light_will_o_wisp`.
+pub const WILL_O_WISP_UNIT: UnitDef = crate::unit_data::IGNIS_FATUUS_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(data::KEEPER_OF_THE_LIGHT_WILL_O_WISP_V.hit_count.first().int())
+    .with_attack_speed(0)
+    .with_turn_rate(crate::rules::TURN_RATE_BRADS)
+    .with_bounty_gold(GoldRange::exactly(
+        data::KEEPER_OF_THE_LIGHT_WILL_O_WISP_V.bounty.first().int(),
+    ))
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(
     imported,

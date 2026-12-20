@@ -1,7 +1,6 @@
 # Values of imported abilities no rule reads yet, one line a row: the baseline the
 # coverage gate holds them to. It may only shrink; rewrite it with
 # `UNWIRED_BASELINE=write cargo test --release --manifest-path tools/import_items/Cargo.toml unwired`.
-ABYSSAL_UNDERLORD_DARK_PORTAL_V: hull_radius
 ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V: brew_time max_damage min_stun
 ANTIMAGE_COUNTERSPELL_V: does_reflect
 AXE_BATTLE_HUNGER_V: should_stack
@@ -14,8 +13,7 @@ BEASTMASTER_SUMMON_RAZORBACK_V: boar_bonus_damage
 BEASTMASTER_SUMMON_THUNDERHIDE_V: thunderhide_bonus_damage
 BLOODSEEKER_THIRST_V: invis_threshold_pct
 BOUNTY_HUNTER_SHURIKEN_TOSS_V: cast_range
-BRISTLEBACK_BRISTLEBACK_V: activation_angle activation_disable_turning activation_ignore_cast_angle activation_turn_rate activation_turn_rate_pct back_angle side_angle
-BRISTLEBACK_PRICKLY_V: angle
+BRISTLEBACK_BRISTLEBACK_V: activation_disable_turning activation_ignore_cast_angle activation_turn_rate activation_turn_rate_pct
 BRISTLEBACK_QUILL_SPRAY_V: projectile_speed
 BRISTLEBACK_VISCOUS_NASAL_GOO_V: base_armor
 CENTAUR_MOUNT_V: air_duration
@@ -23,7 +21,7 @@ CENTAUR_WORK_HORSE_V: melee_attack_range
 CHAOS_KNIGHT_ARMAGEDDON_V: attack_while_charging charge_decel_time formation_width jump_distance think_interval turn_rate windup_turn_rate
 CHAOS_KNIGHT_CHAOS_BOLT_V: ability_cast_range
 CLINKZ_SEARING_ARROWS_V: ability_cast_range
-CLINKZ_WIND_WALK_V: attack_rate skeleton_offset_min
+CLINKZ_WIND_WALK_V: skeleton_offset_min
 CRYSTAL_MAIDEN_FREEZING_FIELD_V: ability_duration can_move
 DARK_WILLOW_BEDLAM_V: travel_speed
 DARK_WILLOW_BRAMBLE_MAZE_V: latch_creation_delay latch_creation_interval
@@ -35,7 +33,7 @@ DAZZLE_NOTHL_PROJECTION_V: leash_increase
 DAZZLE_SHADOW_WAVE_V: scepter_heal_pct
 DEATH_PROPHET_EXORCISM_V: ghost_spawn_rate
 DEATH_PROPHET_WITCHCRAFT_V: movement_speed_pct
-DISRUPTOR_GLIMPSE_V: backtrack_time cast_range
+DISRUPTOR_GLIMPSE_V: cast_range
 DISRUPTOR_KINETIC_FIELD_V: wall_thickness
 DRAGON_KNIGHT_DRAGON_TAIL_V: dragon_cast_range
 DROW_RANGER_GLACIER_V: end_height hilltop_offset shard_angle_step shard_count
@@ -47,10 +45,9 @@ EARTH_SPIRIT_STONE_CALLER_V: rolling_offset_distance
 ELDER_TITAN_ANCESTRAL_SPIRIT_V: controllable
 EMBER_SPIRIT_FIRE_REMNANT_V: apply_immolation_to_remnant damage radius
 ENIGMA_BLACK_HOLE_V: duration pull_rotate_speed scepter_pull_rotate_speed
-ENIGMA_DEMONIC_CONVERSION_V: eidolon_gold_bounty_max eidolon_gold_bounty_min eidolon_xp_bounty
 ENIGMA_EVENT_HORIZON_V: vision_cone
 FACELESS_VOID_TIME_LOCK_V: duration_creep
-FURION_FORCE_OF_NATURE_V: treant_vision_day treant_vision_night treewalking
+FURION_FORCE_OF_NATURE_V: treewalking
 GRIMSTROKE_INK_CREATURE_V: latched_unit_offset latched_unit_offset_short
 GRIMSTROKE_INK_TRAIL_V: damage_reduction
 GRIMSTROKE_SOUL_CHAIN_V: leash_limit_multiplier leash_radius_buffer
@@ -59,7 +56,6 @@ HOODWINK_DECOY_V: projectile_speed
 HOODWINK_SHARPSHOOTER_V: turn_rate
 JUGGERNAUT_BLADE_FURY_V: immunity_resist
 JUGGERNAUT_HEALING_WARD_V: healing_ward_bonus_health
-KEEPER_OF_THE_LIGHT_WILL_O_WISP_V: bounty
 LARGO_SONG_DOUBLE_TIME_V: double_song radius
 LARGO_SONG_FIGHT_SONG_V: double_song radius
 LARGO_SONG_GOOD_VIBRATIONS_V: double_song radius
@@ -78,9 +74,6 @@ MAGNATAUR_EMPOWER_V: always_on
 MARCI_BODYGUARD_V: creep_lifesteal_reduction_pct
 MARCI_COMPANION_RUN_V: can_jump_off_allies impact_position_offset
 MARS_ARENA_OF_BLOOD_V: allied_reduction_pct width
-MARS_BULWARK_V: forward_angle side_angle
-MARS_GODS_REBUKE_V: angle
-MEDUSA_STONE_GAZE_V: vision_cone
 MIRANA_STARFALL_V: secondary_targets
 MONKEY_KING_TREE_DANCE_V: give_up_distance range
 MUERTA_DEAD_SHOT_V: radius
@@ -124,7 +117,7 @@ SANDKING_SCORPION_STRIKE_V: potency
 SHADOW_DEMON_DISRUPTION_V: illusion_bounty_growth
 SHADOW_SHAMAN_MASS_SERPENT_WARD_V: mega_ward_multiplier_health
 SHADOW_SHAMAN_SHACKLES_V: ally_break_range alt_cast_on_allies
-SKELETON_KING_BONE_GUARD_V: gold_bounty skeleton_building_damage_reduction skeleton_charges_per_hero_multiplier spawn_interval xp_bounty
+SKELETON_KING_BONE_GUARD_V: skeleton_building_damage_reduction skeleton_charges_per_hero_multiplier spawn_interval
 SKYWRATH_MAGE_ARCANE_BOLT_V: secondary_bolt_interval
 SLARK_DARK_PACT_V: pulse_duration
 SNAPFIRE_FIRESNAP_COOKIE_V: self_cast_delay
@@ -139,7 +132,7 @@ SPECTRE_SHADOW_STEP_V: illusion_damage_incoming move_speed
 SPIRIT_BREAKER_GREATER_BASH_V: cascading_bashes_nether_strike_additional_cooldown
 STORM_SPIRIT_STATIC_REMNANT_V: is_point_targeted
 SVEN_WARCRY_V: undispellable
-TEMPLAR_ASSASSIN_PSIONIC_TRAP_V: extra_damage trap_health
+TEMPLAR_ASSASSIN_PSIONIC_TRAP_V: extra_damage
 TIDEHUNTER_ANCHOR_SMASH_V: targets_buildings
 TINKER_DEPLOY_TURRETS_V: drop_count
 TINY_AVALANCHE_V: total_duration
@@ -154,13 +147,11 @@ UNDYING_BITE_V: bonus_attack_range miss_distance zombie_bonus_damage
 UNDYING_FLESH_GOLEM_V: zombie_spawn_padding
 VENGEFULSPIRIT_COMMAND_AURA_V: scepter_illusion_effectiveness
 VENOMANCER_NOXIOUS_PLAGUE_V: debuff_time_transfer
-VENOMANCER_PLAGUE_WARD_V: ward_damage_spread
 VENOMANCER_VENOMOUS_GALE_V: ward_hp_dmg_pct
 VIPER_NOSE_DIVE_V: duration
 VIPER_VIPER_STRIKE_V: does_break
 VISAGE_STONE_FORM_SELF_CAST_V: hp_regen stone_duration stun_damage stun_delay stun_duration stun_radius
 VISAGE_SUMMON_FAMILIARS_V: recall_duration
-WARLOCK_RAIN_OF_CHAOS_V: golem_gold_bounty_scepter
 WARLOCK_SHADOW_WORD_V: tick_interval
 WARLOCK_UPHEAVAL_V: minor_imp_duration
 WINDRUNNER_FOCUSFIRE_V: focusfire_fire_on_the_move process_procs

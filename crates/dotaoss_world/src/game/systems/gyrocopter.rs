@@ -170,6 +170,7 @@ impl World {
             srad = self.widened_units_of(src, r::HOMING_MISSILE_SHARD_RADIUS);
         }
         let entity = self.spawn_body(&dotaoss_core::HOMING_MISSILE_UNIT, side, from);
+        self.give_hull(entity, &dotaoss_core::HOMING_MISSILE_UNIT);
         if let Some(slot) = self.owner.get(src).copied() {
             self.owner.insert(entity, slot);
         }

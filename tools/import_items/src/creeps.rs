@@ -1,8 +1,7 @@
 //! Lane creep numeric rows from the same installed scripts as the item catalogue.
-use std::path::Path;
+use crate::install::MainPackage;
 
-pub fn table(dota: Option<&Path>) -> Result<String, String> {
-    let package = crate::install::MainPackage::open(dota)?;
+pub fn table(package: &MainPackage) -> Result<String, String> {
     let parsed = package.kv("scripts/npc/npc_units.txt")?;
     let units = parsed.get("DOTAUnits").ok_or("no unit scripts")?;
     let mut out = format!(

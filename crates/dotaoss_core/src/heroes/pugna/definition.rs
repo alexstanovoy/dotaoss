@@ -1,33 +1,11 @@
 unit!(500);
 
-/// Immobile Nether Ward summoned by `pugna_nether_ward`.
-pub const NETHER_WARD_UNIT: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_pugna_nether_ward"),
-    kind: UnitKind::Ward,
-    max_hp: 3,
-    max_mana: 0,
-    damage: 0,
-    damage_spread: 0,
-    attack_range: 0,
-    acquisition: 0,
-    attack_time: 1000,
-    attack_speed: 100,
-    attack_point: 0,
-    attack_backswing: 0,
-    projectile_speed: None,
-    armor: 0,
-    magic_resist_pct: 0,
-    move_speed: 0,
-    turn_rate: crate::rules::TURN_RATE_BRADS,
-    day_vision: 600,
-    night_vision: 600,
-    collision: crate::rules::COURIER_COLLISION,
-    bound: crate::rules::COURIER_BOUND,
-    bounty_gold: GoldRange { min: 20, max: 20 },
-    bounty_xp: 0,
-    hit_count: Some(HitCount::pips(false)),
-    ..crate::unit::BARE_UNIT
-};
+/// Immobile Nether Ward (`npc_dota_pugna_nether_ward`) summoned by `pugna_nether_ward`.
+pub const NETHER_WARD_UNIT: UnitDef = crate::unit_data::PUGNA_NETHER_WARD_DEF
+    .with_kind(UnitKind::Ward)
+    .with_max_hp(data::PUGNA_NETHER_WARD_V.attacks_to_destroy.first().int())
+    .with_turn_rate(crate::rules::TURN_RATE_BRADS)
+    .with_hit_count(Some(HitCount::pips(false)));
 
 abilities!(NETHER_BLAST);
 

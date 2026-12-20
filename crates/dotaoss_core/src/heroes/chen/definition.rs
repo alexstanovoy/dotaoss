@@ -2,39 +2,12 @@ unit!(510);
 
 /// Chen's starting melee lane creep Zealot (`npc_dota_chen_zealot` from `npc_units.txt`).
 /// Creep-hero status is granted dynamically while anointed (lost if Chen anoints another unit).
-pub const CHEN_ZEALOT_UNIT: UnitDef = {
-    let row = crate::unit_data::CHEN_ZEALOT_UNIT;
-    UnitDef {
-        template: crate::Template::Unit(row.key),
-        kind: UnitKind::CreepMelee,
-        base_level: row.first("Level").int() as u8,
-        max_hp: row.first("StatusHealth").int(),
-        hp_regen: per_tick_of(row.first("StatusHealthRegen")),
-        damage: row.first("AttackDamageMin").int(),
-        damage_spread: row.first("AttackDamageMax").int() - row.first("AttackDamageMin").int(),
-        attack_range: row.first("AttackRange").int(),
-        acquisition: row.first("AttackAcquisitionRange").int(),
-        attack_time: row.first("AttackRate").0 as u32,
-        attack_speed: 100,
-        attack_point: row.first("AttackAnimationPoint").0 as u32,
-        attack_backswing: row.first("AttackRate").0 as u32
-            - row.first("AttackAnimationPoint").0 as u32,
-        armor: row.first("ArmorPhysical").int(),
-        magic_resist_pct: row.first("MagicalResistance").int(),
-        move_speed: row.first("MovementSpeed").int(),
-        turn_rate: turn_rate_brads(row.first("MovementTurnRate")),
-        day_vision: row.first("VisionDaytimeRange").int(),
-        night_vision: row.first("VisionNighttimeRange").int(),
-        collision: rules::MELEE_CREEP_COLLISION,
-        bound: rules::MELEE_CREEP_BOUND,
-        bounty_gold: GoldRange::new(
-            row.first("BountyGoldMin").int(),
-            row.first("BountyGoldMax").int(),
-        ),
-        bounty_xp: row.first("BountyXP").int(),
-        ..crate::unit::BARE_UNIT
-    }
-};
+pub const CHEN_ZEALOT_UNIT: UnitDef = crate::unit_data::CHEN_ZEALOT_DEF
+    .with_kind(UnitKind::CreepMelee)
+    .with_attack_backswing(
+        crate::unit_data::CHEN_ZEALOT_DEF.attack_time
+            - crate::unit_data::CHEN_ZEALOT_DEF.attack_point,
+    );
 
 abilities!(PENITENCE.with_block(BlockTiming::Impact),);
 

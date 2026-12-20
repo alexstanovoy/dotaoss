@@ -44,12 +44,6 @@ const MAX_WAVE_HITS: usize = 64;
 const MAX_GRASP_VICTIMS: usize = 32;
 const MAX_ENGORGE_VICTIMS: usize = 32;
 const TPS: i64 = rules::TICKS_PER_SECOND as i64;
-/// Howling Mass tentacle-pull timing & spring force from Dota 7.42a build 7029 KV
-/// (`tentacle_pull_delay = 0.2s`, `tentacle_strength_ramp_time = 0.4s`,
-/// `tentacle_spring_k (5) * tentacle_max_distance (800) * (1 - 0.25) = 3000`).
-const MASS_PULL_DELAY_TICKS: u16 = 6;
-const MASS_PULL_RAMP_TICKS: u16 = 12;
-const MASS_TENTACLE_SPRING_FORCE: i64 = 3000;
 
 fn deg_angle(deg: i32) -> Angle {
     Angle {
@@ -2136,12 +2130,24 @@ impl World {
                     m.drive_facing = dir;
                 }
                 m.drive_age = m.drive_age.saturating_add(1);
-                let spring = if m.drive_age <= MASS_PULL_DELAY_TICKS {
+                let pull_delay = self
+                    .lv_ticks(m.caster, &MASS.tentacle_pull_delay, m.lvl)
+                    .min(u32::from(u16::MAX)) as u16;
+                let pull_ramp = self
+                    .lv_ticks(m.caster, &MASS.tentacle_strength_ramp_time, m.lvl)
+                    .clamp(1, u32::from(u16::MAX)) as u16;
+                let spring_k = i64::from(self.lv(m.caster, &MASS.tentacle_spring_k, m.lvl).0);
+                let max_dist = i64::from(self.lv_int(m.caster, &MASS.tentacle_max_distance, m.lvl));
+                let rest_mult = i64::from(
+                    self.lv(m.caster, &MASS.tentacle_initial_rest_length_mult, m.lvl)
+                        .0,
+                );
+                let spring_force = spring_k * max_dist * (1000 - rest_mult) / 1_000_000;
+                let spring = if m.drive_age <= pull_delay {
                     0
                 } else {
-                    MASS_TENTACLE_SPRING_FORCE
-                        * i64::from((m.drive_age - MASS_PULL_DELAY_TICKS).min(MASS_PULL_RAMP_TICKS))
-                        / i64::from(MASS_PULL_RAMP_TICKS)
+                    spring_force * i64::from((m.drive_age - pull_delay).min(pull_ramp))
+                        / i64::from(pull_ramp)
                 };
                 return (dx, dy, d, base_force + spring);
             }

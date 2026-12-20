@@ -323,14 +323,14 @@ impl World {
             .retain(|(viewer, _)| viewer.until > self.tick && self.fow_viewers.contains(viewer));
     }
 
-    /// Seats whose active Gem scan reveals a ward at this position to their side
-    /// (matching [`crate::game::systems::visibility::SightViewer::detects`] with `WARD_TRUE_SIGHT_BOUND`).
+    /// Seats whose active Gem scan reveals a target with `bound` at this position to their side
+    /// (matching [`crate::game::systems::visibility::SightViewer::detects`]).
     pub(in crate::game::systems) fn gem_scan_providers(
         &self,
         side: Team,
         at: Vec2,
+        bound: dotaoss_proto::Fixed,
     ) -> impl Iterator<Item = SlotId> + '_ {
-        let bound = rules::units(rules::WARD_TRUE_SIGHT_BOUND);
         self.item_wave_c
             .gem_scans
             .iter()

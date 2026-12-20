@@ -47,6 +47,7 @@ pub fn table(source: &Source, registered: &[Registered]) -> Result<String, Strin
         if listed.is_none() {
             row.purchasable = false;
         }
+        derive_ward_dispenser(items, &mut row)?;
         overrides::apply(&mut row)?;
         rows.push(row);
     }
@@ -64,6 +65,47 @@ pub fn table(source: &Source, registered: &[Registered]) -> Result<String, Strin
         write_row(&mut out, entry, row, &builds);
     }
     Ok(out)
+}
+
+/// Derives `item_ward_dispenser` ward costs and sentry tooltip duration directly from
+/// `item_ward_observer` and `item_ward_sentry` in `items.txt` rather than keeping stale hardcodes
+/// or Class-A overrides.
+fn derive_ward_dispenser(items: &Kv, row: &mut Item) -> Result<(), String> {
+    if row.key != "item_ward_dispenser" {
+        return Ok(());
+    }
+    let observer_block = items
+        .get("item_ward_observer")
+        .ok_or("items.txt: item_ward_dispenser requires item_ward_observer")?;
+    let sentry_block = items
+        .get("item_ward_sentry")
+        .ok_or("items.txt: item_ward_dispenser requires item_ward_sentry")?;
+    let observer = item::read("item_ward_observer", observer_block)?;
+    let sentry = item::read("item_ward_sentry", sentry_block)?;
+    let set_value =
+        |values: &mut Vec<(String, Vec<Milli>)>, key: &str, val: Milli| -> Result<(), String> {
+            let Some((_, slot)) = values.iter_mut().find(|(k, _)| k == key) else {
+                return Err(format!(
+                    "items.txt: item_ward_dispenser missing expected AbilityValues key {key:?}"
+                ));
+            };
+            *slot = vec![val];
+            Ok(())
+        };
+    set_value(&mut row.values, "observer_cost", observer.cost * 1000)?;
+    set_value(&mut row.values, "sentry_cost", sentry.cost * 1000)?;
+    let secs_milli = sentry
+        .values
+        .iter()
+        .find(|(k, _)| k == "lifetime")
+        .and_then(|(_, lifetime)| lifetime.first().copied())
+        .ok_or("items.txt: item_ward_sentry missing AbilityValues.lifetime")?;
+    set_value(
+        &mut row.values,
+        "sentry_duration_minutes_tooltip",
+        secs_milli / 60,
+    )?;
+    Ok(())
 }
 
 fn header(build: &str) -> String {
@@ -485,38 +527,6 @@ pub(crate) fn script_row(
     script_row_with(out, constant, key, block, &[])
 }
 
-/// Emits a `ScriptData` row merging `chain` from base to derived (`include_keys_from` order):
-/// later blocks override earlier numeric fields in place while preserving field order.
-pub(crate) fn script_row_chain(
-    out: &mut String,
-    constant: &str,
-    key: &str,
-    chain: &[&Kv],
-) -> Result<(), String> {
-    let mut fields: Vec<(String, Vec<Milli>)> = Vec::new();
-    for block in chain {
-        for (field, value) in block.block().ok_or("not a block")? {
-            if let Kv::Text(text) = value
-                && let Ok(values) = crate::dec::levels(text)
-            {
-                if let Some((_, held)) = fields.iter_mut().find(|(name, _)| name == field) {
-                    *held = values;
-                } else {
-                    fields.push((field.clone(), values));
-                }
-            }
-        }
-        for (field, values) in crate::item::values(block)? {
-            if let Some((_, held)) = fields.iter_mut().find(|(name, _)| name == &field) {
-                *held = values;
-            } else {
-                fields.push((field, values));
-            }
-        }
-    }
-    write_script_row(out, constant, key, &fields)
-}
-
 /// As [`script_row`], with `extra` numbers (a name and its levels as a script writes them) that
 /// the script does not hold: none may be one it holds.
 pub(crate) fn script_row_with(
@@ -584,7 +594,7 @@ mod tests {
             r#""DOTAAbilities" {
                 "item_kept" { "ItemCost" "50" }
                 "item_ward_observer" { "ItemCost" "0" "AbilityCooldown" "1.0" }
-                "item_ward_sentry" { "ItemCost" "50" "AbilityCooldown" "1.0" }
+                "item_ward_sentry" { "ItemCost" "50" "AbilityCooldown" "1.0" "AbilityValues" { "lifetime" "420" } }
                 "item_ward_dispenser" {
                     "ItemCost" "0"
                     "AbilityCooldown" "0"
@@ -664,5 +674,33 @@ mod tests {
             "its id stays live"
         );
         assert!(row("item_gone").contains("..ItemData::DEFAULT"));
+    }
+
+    #[test]
+    fn derive_ward_dispenser_fails_fast_when_expected_key_is_missing() {
+        let source = Source::new(
+            "fixture".into(),
+            r#""DOTAAbilities" {
+                "item_ward_observer" { "ItemCost" "0" "AbilityCooldown" "1.0" }
+                "item_ward_sentry" { "ItemCost" "50" "AbilityCooldown" "1.0" "AbilityValues" { "lifetime" "420" } }
+                "item_ward_dispenser" {
+                    "ItemCost" "0"
+                    "AbilityCooldown" "0"
+                    "AbilityValues" {
+                        "observer_cost" "75"
+                    }
+                }
+            }"#,
+        )
+        .expect("KV");
+        let items = source.items();
+        let mut dispenser = crate::item::read(
+            "item_ward_dispenser",
+            items.get("item_ward_dispenser").expect("block"),
+        )
+        .expect("read");
+        let err = super::derive_ward_dispenser(items, &mut dispenser)
+            .expect_err("must reject missing sentry_cost");
+        assert!(err.contains("sentry_cost"), "{err}");
     }
 }

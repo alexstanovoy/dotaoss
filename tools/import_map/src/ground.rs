@@ -6,7 +6,6 @@ use heatel::physics::Mesh;
 
 use crate::frame::{CELL, CELLS, HALF, Shifted};
 use crate::install::Map;
-use crate::overrides::CellOverride;
 
 /// Bit of a cell's byte: the navigation grid calls it walkable.
 pub const WALKABLE: u8 = 0x80;
@@ -24,7 +23,7 @@ const ON_TRIANGLE: f64 = 0.01;
 
 /// Every cell of the ground, row-major from the map's south-west corner: [`WALKABLE`],
 /// [`WATER`] and the height step ([`TIER`]).
-pub fn cells(map: &Map, overrides: &[CellOverride]) -> Result<Vec<u8>, String> {
+pub fn cells(map: &Map) -> Result<Vec<u8>, String> {
     let (step, lowest) = height_steps(map)?;
     if map.nav.edge != CELL as f32 {
         return Err(format!(
@@ -71,22 +70,6 @@ pub fn cells(map: &Map, overrides: &[CellOverride]) -> Result<Vec<u8>, String> {
             | if walkable { WALKABLE } else { 0 }
             | if wet[index].is_some() { WATER } else { 0 }
             | if flight_blocked { FLIGHT_BLOCKED } else { 0 };
-    }
-    for o in overrides {
-        let (column, row) = o.cell;
-        let cell = out
-            .get_mut(usize::from(row) * CELLS + usize::from(column))
-            .filter(|_| usize::from(column) < CELLS)
-            .ok_or(format!(
-                "an override names cell ({column}, {row}), off the map"
-            ))?;
-        let made = (*cell & !o.bits) | (o.value & o.bits);
-        if made == *cell {
-            return Err(format!(
-                "the override of cell ({column}, {row}) is what the map gives: remove it"
-            ));
-        }
-        *cell = made;
     }
     Ok(out)
 }

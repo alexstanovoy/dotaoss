@@ -111,12 +111,16 @@ impl MainPackage {
         &self.vpk
     }
 
+    /// Reads raw bytes of a file at `path` inside the package.
+    pub fn bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.vpk
+            .read_file(&self.source, path)
+            .map_err(|e| format!("{path}: {e}"))
+    }
+
     /// Reads and decodes a UTF-8/UTF-16 text file at `path` inside the package.
     pub fn text(&self, path: &str) -> Result<String, String> {
-        let bytes = self
-            .vpk
-            .read_file(&self.source, path)
-            .map_err(|e| format!("{path}: {e}"))?;
+        let bytes = self.bytes(path)?;
         Ok(text(&bytes).map_err(|e| format!("{path}: {e}"))?.to_owned())
     }
 

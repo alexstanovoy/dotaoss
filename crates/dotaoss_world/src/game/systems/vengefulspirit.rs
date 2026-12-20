@@ -11,6 +11,7 @@ use dotaoss_core::heroes::vengefulspirit::data::{
 };
 use dotaoss_core::{
     BarrierKind, Dispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk, isqrt64, point_ahead,
+    rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -22,9 +23,6 @@ use crate::game::{Hit, Prefer, TrackingPayload, TrackingProjectile, UnitOrder, W
 
 /// Tree destruction radius at Nether Swap destinations (matches Dota 7.42).
 const NETHER_SWAP_TREE_RADIUS: i32 = 300;
-
-/// Aura linger duration for Vengeance Aura (0.5s = 15 ticks).
-const VENGEANCE_AURA_LINGER_TICKS: u32 = 15;
 
 impl World {
     /// Returns `true` if `entity` is a Vengeance Aura Scepter Strong Illusion.
@@ -341,7 +339,7 @@ impl World {
                     Mk::stat_mod(Ef::VENGEANCE_AURA, bonus, ModFlags::NONE),
                     Some(carrier),
                     Ab::VENGEANCE_AURA,
-                    Some(VENGEANCE_AURA_LINGER_TICKS),
+                    Some(rules::AURA_LINGER_TICKS),
                 );
             }
         }

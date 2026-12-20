@@ -207,11 +207,9 @@ const NEUTRAL_GROWTH: Growth = Growth {
 };
 
 /// What every neutral shares, so an entry names only its own numbers.
-const NEUTRAL_BASE: UnitDef = UnitDef {
-    kind: UnitKind::CreepNeutral,
-    per_upgrade: NEUTRAL_GROWTH,
-    ..BARE_UNIT
-};
+const NEUTRAL_BASE: UnitDef = BARE_UNIT
+    .with_kind(UnitKind::CreepNeutral)
+    .with_per_upgrade(NEUTRAL_GROWTH);
 
 /// How a unit attacks: its `AttackCapabilities`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -424,7 +424,7 @@ impl SightCx<'_> {
                 }),
                 cone: scroll_sights.cones.get(&entity).copied(),
                 true_sight: stats.map_or(Fixed::ZERO, |s| s.true_sight),
-                bound: true_sight_bound(hull.get(entity), entity_kind),
+                bound: true_sight_bound(hull.get(entity)),
                 kind: entity_kind,
                 hides: stats.is_some_and(|s| s.hides),
                 true_sight_immune: stats.is_some_and(|s| s.true_sight_immune),
@@ -905,18 +905,9 @@ fn reveal(side: Team, at: Vec2, radius: i32, flying: bool, ground: &Ground) -> S
 }
 
 /// Target bound radius added to True Sight aura checks (live Dota 7.42:
-/// `dist(center, center) <= true_sight + target_bound`, with 8u for hull-less wards).
-fn true_sight_bound(hull: Option<&Hull>, kind: Option<UnitKind>) -> Fixed {
-    hull.map_or_else(
-        || {
-            if kind == Some(UnitKind::Ward) {
-                rules::units(rules::WARD_TRUE_SIGHT_BOUND)
-            } else {
-                Fixed::ZERO
-            }
-        },
-        |h| h.bound,
-    )
+/// `dist(center, center) <= true_sight + target_bound`).
+fn true_sight_bound(hull: Option<&Hull>) -> Fixed {
+    hull.map_or(Fixed::ZERO, |h| h.bound)
 }
 
 impl World {
@@ -1068,7 +1059,7 @@ impl World {
         killer_side: Team,
         killer: Option<Entity>,
     ) -> Option<Entity> {
-        let bound = true_sight_bound(self.hull.get(ward), self.kind.get(ward).copied());
+        let bound = true_sight_bound(self.hull.get(ward));
         let graph = self.sight_scratch.true_viewers.iter().filter_map(|viewer| {
             let provider = viewer.provider?;
             (viewer.side == killer_side
@@ -1090,7 +1081,7 @@ impl World {
                 .then_some(e.provider)
                 .flatten()
         });
-        let scanners = self.gem_scan_providers(killer_side, at);
+        let scanners = self.gem_scan_providers(killer_side, at, bound);
         graph
             .chain(dust)
             .chain(lingers)
@@ -1432,7 +1423,7 @@ impl World {
             vision: Fixed::ZERO,
             cone: None,
             true_sight: Fixed::ZERO,
-            bound: true_sight_bound(self.hull.get(entity), entity_kind),
+            bound: true_sight_bound(self.hull.get(entity)),
             kind: entity_kind,
             hides: stats.is_some_and(|stats| stats.hides),
             true_sight_immune: stats.is_some_and(|stats| stats.true_sight_immune),
