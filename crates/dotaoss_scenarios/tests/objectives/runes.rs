@@ -1332,9 +1332,9 @@ fn a_cheat_rune_is_refused_on_a_map_without_rune_spots() {
         .build();
     s.hero(rad)
         .try_order(Order::cheat(Cheat::SpawnRune {
-                kind: RuneKind::Haste,
-                at: pt(9000, 9000),
-            }))
+            kind: RuneKind::Haste,
+            at: pt(9000, 9000),
+        }))
         .expect_rejected(RejectReason::BadCheat);
 }
 

@@ -471,10 +471,7 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
             assert!(fixture.world.despawn(owner));
         } else {
             fixture.world.cheats = true;
-            fixture.order(
-                0,
-                Order::cheat(Cheat::ResetHero),
-            );
+            fixture.order(0, Order::cheat(Cheat::ResetHero));
             assert!(fixture.world.alive(owner));
         }
         assert!(fixture.world.owned_effects.records.blood_rites.is_empty());

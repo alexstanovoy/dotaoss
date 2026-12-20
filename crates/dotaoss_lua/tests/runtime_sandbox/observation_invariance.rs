@@ -62,9 +62,9 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         commands[enemy].push(crate::support::issue(
             &mut sessions[enemy],
             IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
-                    enemy: false,
-                    at: spot,
-                })),
+                enemy: false,
+                at: spot,
+            })),
         ));
         step(&mut base, &mut sessions, &commands);
         let mut a = base.clone();

@@ -160,13 +160,13 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
     let frail = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
-                target: Target::None,
-                spec: ModifierSpec {
-                    max_hp: ModifierSpec::MIN_SCALE,
-                    ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(1000),
-            })),
+            target: Target::None,
+            spec: ModifierSpec {
+                max_hp: ModifierSpec::MIN_SCALE,
+                ..ModifierSpec::NOMINAL
+            },
+            ticks: dotaoss_proto::Ticks::new(1000),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp, frail], &[]]);
     for _ in 0..180 {

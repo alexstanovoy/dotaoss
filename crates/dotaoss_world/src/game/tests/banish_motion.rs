@@ -121,7 +121,12 @@ fn free_pathing_fallback_never_writes_blocked_fountain_point() {
 
     fx.world.put_modifier(
         fx.hero,
-        Modifier::from_delta(ModifierKind::stat_mod(EffectId::ARCTIC_BURN_FLIGHT, StatDelta::ZERO, ModFlags::FLIES),
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId::ARCTIC_BURN_FLIGHT,
+                StatDelta::ZERO,
+                ModFlags::FLIES,
+            ),
             Some(fx.hero),
             None,
             Some(30),

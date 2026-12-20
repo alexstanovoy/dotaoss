@@ -40,9 +40,19 @@ impl World {
         let stun = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_stun_duration, lvl) as u16;
         let dot_ticks = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_dot_duration, lvl);
         let dot_dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_dot_damage, lvl);
-        let dot_mod = Mk::periodic(Ef::WRAITHFIRE_BLAST_DOT, rules::TICKS_PER_SECOND as u16, dot_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+        let dot_mod = Mk::periodic(
+            Ef::WRAITHFIRE_BLAST_DOT,
+            rules::TICKS_PER_SECOND as u16,
+            dot_dmg,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(
                 self.laid_stat(Ef::WRAITHFIRE_BLAST_DOT, wk, lvl).delta,
-            ), ModFlags::NONE);
+            ),
+            ModFlags::NONE,
+        );
         self.spawn_spell_projectile(
             wk,
             on,
@@ -135,7 +145,13 @@ impl World {
             });
             return;
         }
-        let kind = Mk::stacks_mod(Ef::BONE_GUARD, CoreDispel::No, charges, half_creep.max(1), StatDelta::ZERO);
+        let kind = Mk::stacks_mod(
+            Ef::BONE_GUARD,
+            CoreDispel::No,
+            charges,
+            half_creep.max(1),
+            StatDelta::ZERO,
+        );
         self.apply_ability_mod(wk, kind, Some(wk), Ab::BONE_GUARD, None);
     }
 
@@ -332,7 +348,17 @@ impl World {
             let curse_dmg = blow.health_lost.scale_pct(dmg_pct).max(Fixed::ONE);
             let (curse_dmg, fraction) =
                 crate::game::Modifier::split_damage_amount(dotaoss_core::Damage::fixed(curse_dmg));
-            let curse = Mk::periodic(Ef::MORTAL_STRIKE_CURSE, delay_ticks.min(u32::from(u16::MAX)) as u16, curse_dmg, Dk::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+            let curse = Mk::periodic(
+                Ef::MORTAL_STRIKE_CURSE,
+                delay_ticks.min(u32::from(u16::MAX)) as u16,
+                curse_dmg,
+                Dk::Pure,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            );
             self.put_modifier(
                 on,
                 crate::game::Modifier::from_delta(
@@ -380,7 +406,13 @@ impl World {
                         return None;
                     };
                     let dot_ticks = dot.ticks_left.get()?;
-                    Some((*dot, self.modifiers.delta(dot), stun_ticks, dot_ticks, interval_ticks))
+                    Some((
+                        *dot,
+                        self.modifiers.delta(dot),
+                        stun_ticks,
+                        dot_ticks,
+                        interval_ticks,
+                    ))
                 });
                 if let Some((dot, dot_delta, stun_ticks, dot_ticks, interval_ticks)) = staged
                     && stun_ticks > 0

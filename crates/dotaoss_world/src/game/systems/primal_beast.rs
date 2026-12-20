@@ -422,7 +422,13 @@ impl World {
         });
         self.apply_ability_mod(
             unit,
-            Mk::stacks_mod(Ef::UPROAR_STACKS, CoreDispel::No, next, max_stacks, StatDelta::ZERO),
+            Mk::stacks_mod(
+                Ef::UPROAR_STACKS,
+                CoreDispel::No,
+                next,
+                max_stacks,
+                StatDelta::ZERO,
+            ),
             Some(unit),
             Ab::UPROAR,
             Some(dur),
@@ -1090,7 +1096,13 @@ impl World {
             };
             self.apply_ability_mod(
                 unit,
-                Mk::stacks_mod(Ef::COLOSSAL, CoreDispel::No, stacks, u16::MAX, StatDelta::ZERO),
+                Mk::stacks_mod(
+                    Ef::COLOSSAL,
+                    CoreDispel::No,
+                    stacks,
+                    u16::MAX,
+                    StatDelta::ZERO,
+                ),
                 Some(unit),
                 Ab::COLOSSAL,
                 Some(2),

@@ -664,8 +664,8 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let buy = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::cheat(Cheat::Item {
-                    item: dotaoss_core::SCEPTER_ITEM,
-                })),
+                item: dotaoss_core::SCEPTER_ITEM,
+            })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -801,8 +801,8 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let scepter = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::cheat(Cheat::Item {
-                    item: dotaoss_core::SCEPTER_ITEM,
-                })),
+                item: dotaoss_core::SCEPTER_ITEM,
+            })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);

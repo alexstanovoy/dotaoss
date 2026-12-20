@@ -68,13 +68,13 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
     let frail = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
-                target: Target::None,
-                spec: ModifierSpec {
-                    max_hp: ModifierSpec::MIN_SCALE,
-                    ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(1000),
-            })),
+            target: Target::None,
+            spec: ModifierSpec {
+                max_hp: ModifierSpec::MIN_SCALE,
+                ..ModifierSpec::NOMINAL
+            },
+            ticks: dotaoss_proto::Ticks::new(1000),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls, tp0, frail], &[]]);
     for _ in 0..180 {
@@ -367,8 +367,8 @@ fn windranger_focusfire_cancel_stays_hidden_during_focusfire() {
     let d_tp = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: at + Vec2::from_ints(350, 0),
-            })),
+            at: at + Vec2::from_ints(350, 0),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&r_orders, &[d_tp]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -692,8 +692,8 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
         IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 2 })),
         IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: at + Vec2::from_ints(350, 0),
-            })),
+            at: at + Vec2::from_ints(350, 0),
+        })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))

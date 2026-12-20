@@ -296,7 +296,10 @@ mod reconcile_tests {
                 &mut (),
             )
             .unwrap();
-        assert_eq!(reconcile_directive(&session, order.clone()), Some(order.clone()));
+        assert_eq!(
+            reconcile_directive(&session, order.clone()),
+            Some(order.clone())
+        );
 
         // Enemy walks into fog on tick 2: standing attack turns into last-seen position.
         session

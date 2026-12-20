@@ -559,7 +559,17 @@ impl World {
         };
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::periodic(EffectId::RINGMASTER_IMPALEMENT_BLEED, interval, tick_dmg.max(1), DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+            ModifierKind::periodic(
+                EffectId::RINGMASTER_IMPALEMENT_BLEED,
+                interval,
+                tick_dmg.max(1),
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::IMPALEMENT_ARTS,
             Some(bleed_dur),
@@ -949,7 +959,13 @@ impl World {
         if charges > 0 {
             self.apply_ability_mod(
                 unit,
-                ModifierKind::stacks_mod(EffectId::RINGMASTER_SOUVENIR_CHARGES, Dispel::No, u16::from(charges), 99, StatDelta::ZERO),
+                ModifierKind::stacks_mod(
+                    EffectId::RINGMASTER_SOUVENIR_CHARGES,
+                    Dispel::No,
+                    u16::from(charges),
+                    99,
+                    StatDelta::ZERO,
+                ),
                 Some(unit),
                 AbilityId::DARK_CARNIVAL_SOUVENIRS,
                 None,
@@ -1625,7 +1641,8 @@ impl World {
         if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
             self.put_modifier(
                 enemy,
-                crate::game::Modifier::from_delta(ModifierKind::stat_mod(
+                crate::game::Modifier::from_delta(
+                    ModifierKind::stat_mod(
                         EffectId::RINGMASTER_WHEEL_SLOW,
                         aura_slow,
                         ModFlags::NONE,
@@ -1689,7 +1706,12 @@ impl World {
             let rem = *w.detonate_ticks_left.get_or_insert(wheel_stun);
             self.put_modifier(
                 enemy,
-                crate::game::Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::RINGMASTER_WHEEL_MESMERIZE, StatDelta::ZERO, ModFlags::NONE),
+                crate::game::Modifier::from_delta(
+                    ModifierKind::stat_mod_stackable(
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE,
+                        StatDelta::ZERO,
+                        ModFlags::NONE,
+                    ),
                     Some(w.caster),
                     Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
                     Some(u32::from(rem).max(1)),

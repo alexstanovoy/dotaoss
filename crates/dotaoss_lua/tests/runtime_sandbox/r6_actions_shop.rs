@@ -96,8 +96,8 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     let away = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: support::OPEN_MID,
-            })),
+            at: support::OPEN_MID,
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[buy, away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);

@@ -1291,11 +1291,7 @@ fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending
                 10,
                 Order::cheat(Cheat::SetGameTime { seconds: 900 }),
             ),
-            seat_order(
-                &local,
-                11,
-                Order::cheat(Cheat::Madstone { amount: 16 }),
-            ),
+            seat_order(&local, 11, Order::cheat(Cheat::Madstone { amount: 16 })),
         ];
         local.step(&[&setup, &[], &[]]).expect("setup");
         if dead {
@@ -1359,11 +1355,7 @@ fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
             10,
             Order::cheat(Cheat::SetGameTime { seconds: 900 }),
         ),
-        seat_order(
-            &local,
-            11,
-            Order::cheat(Cheat::Madstone { amount: 16 }),
-        ),
+        seat_order(&local, 11, Order::cheat(Cheat::Madstone { amount: 16 })),
     ];
     local.step(&[&setup, &[], &[]]).expect("setup");
     let craft = Order::CraftNeutral {
@@ -1524,11 +1516,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     },
                     false,
                 ),
-                (
-                    None,
-                    Order::cheat(Cheat::Gold { amount: 100 }),
-                    false,
-                ),
+                (None, Order::cheat(Cheat::Gold { amount: 100 }), false),
                 (None, Order::DebugPause, false),
                 (rad_courier, Order::DebugPause, false),
                 (None, Order::EjectFromStash { slot: ItemSlot(9) }, false),

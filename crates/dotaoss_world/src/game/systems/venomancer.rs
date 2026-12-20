@@ -122,7 +122,17 @@ impl World {
         if self.alive(on) {
             self.apply_ability_stat_mod(
                 on,
-                Mk::periodic(Ef::VENOMANCER_SNAKEBITE, interval, beat_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE.when(undispellable)),
+                Mk::periodic(
+                    Ef::VENOMANCER_SNAKEBITE,
+                    interval,
+                    beat_dmg,
+                    Dk::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    ModFlags::UNDISPELLABLE.when(undispellable),
+                ),
                 Some(caster),
                 Ab::SNAKEBITE,
                 Some(dur),
@@ -286,7 +296,17 @@ impl World {
         };
         self.apply_ability_stat_mod(
             on,
-            Mk::periodic(effect, rules::TICKS_PER_SECOND as u16, dps, Dk::Magical, false, !from_ward, self.tick, dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta), ModFlags::NONE),
+            Mk::periodic(
+                effect,
+                rules::TICKS_PER_SECOND as u16,
+                dps,
+                Dk::Magical,
+                false,
+                !from_ward,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta),
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::POISON_STING,
             Some(dur),
@@ -375,10 +395,20 @@ impl World {
             spreads_left: self.lv_int(caster, &data.spread_count, lvl).clamp(0, 8) as u8,
             impact_damage: (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100) as i32,
             damage_amp_bp: amp,
-            dot: Mk::periodic(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, interval_ticks, self.lv_int(caster, &data.damage_per_second, lvl), Dk::Magical, false, false, self.tick, dotaoss_core::PeriodicStats::of(
+            dot: Mk::periodic(
+                Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
+                interval_ticks,
+                self.lv_int(caster, &data.damage_per_second, lvl),
+                Dk::Magical,
+                false,
+                false,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, caster, lvl)
                         .delta,
-                ), ModFlags::UNDISPELLABLE),
+                ),
+                ModFlags::UNDISPELLABLE,
+            ),
             infected: vec![victim],
         });
     }
@@ -484,13 +514,23 @@ impl World {
                 if self.alive(other) {
                     self.apply_ability_mod(
                         other,
-                        Mk::periodic(Ef::VENOMANCER_VENOMOUS_GALE, wave.tick_interval, wave.tick_damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+                        Mk::periodic(
+                            Ef::VENOMANCER_VENOMOUS_GALE,
+                            wave.tick_interval,
+                            wave.tick_damage,
+                            Dk::Magical,
+                            false,
+                            true,
+                            self.tick,
+                            dotaoss_core::PeriodicStats::of(
                                 Self::effect_stat(
                                     Ef::VENOMANCER_VENOMOUS_GALE,
                                     &Laying::unbonused(0).with_kept(&[i32::from(wave.slow_pct)]),
                                 )
                                 .delta,
-                            ), ModFlags::NONE),
+                            ),
+                            ModFlags::NONE,
+                        ),
                         Some(wave.owner),
                         Ab::VENOMOUS_GALE,
                         Some(wave.duration),

@@ -402,7 +402,8 @@ impl World {
         {
             self.put_stat_modifier(
                 cast.caster,
-                Modifier::from_delta(ModifierKind::stat_mod(
+                Modifier::from_delta(
+                    ModifierKind::stat_mod(
                         EffectId::HARPY_TAKE_OFF,
                         Self::neutral_stat(
                             EffectId::HARPY_TAKE_OFF,

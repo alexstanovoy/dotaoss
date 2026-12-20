@@ -624,7 +624,18 @@ impl World {
             if self.controls_unit(holder, unit) {
                 self.put_independent_modifier(
                     unit,
-                    Modifier::from_delta(ModifierKind::periodic(EffectId::SPIDERS_MILK_HEAL, interval, amount, DamageKind::Magical, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+                    Modifier::from_delta(
+                        ModifierKind::periodic(
+                            EffectId::SPIDERS_MILK_HEAL,
+                            interval,
+                            amount,
+                            DamageKind::Magical,
+                            true,
+                            false,
+                            self.tick,
+                            dotaoss_core::PeriodicStats::ZERO,
+                            ModFlags::NONE,
+                        ),
                         Some(holder),
                         Some(Inflictor::Ability(AbilityId::SPIDERS_MILK)),
                         Some(duration),
@@ -858,7 +869,17 @@ impl World {
     fn apply_snare(&mut self, snare: &StickySnareWire, victim: Entity) {
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::periodic(EffectId::STICKY_SNARE_ROOT, rules::TICKS_PER_SECOND as u16, snare.dps, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+            ModifierKind::periodic(
+                EffectId::STICKY_SNARE_ROOT,
+                rules::TICKS_PER_SECOND as u16,
+                snare.dps,
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             Some(snare.owner),
             AbilityId::STICKY_SNARE,
             Some(snare.root_ticks),

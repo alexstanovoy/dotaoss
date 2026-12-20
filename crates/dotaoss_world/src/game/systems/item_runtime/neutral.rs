@@ -968,7 +968,12 @@ impl World {
                     .with_wearer_attributes(stats.attributes, stats.primary);
                 self.put_stat_modifier(
                     on,
-                    Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::FORAGERS_KIT, Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta, dotaoss_core::ModFlags::UNDISPELLABLE),
+                    Modifier::from_delta(
+                        ModifierKind::stat_mod_stackable(
+                            EffectId::FORAGERS_KIT,
+                            Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
+                            dotaoss_core::ModFlags::UNDISPELLABLE,
+                        ),
                         Some(user),
                         with,
                         None,

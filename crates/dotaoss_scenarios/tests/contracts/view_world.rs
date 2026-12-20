@@ -1695,11 +1695,11 @@ fn summon_lifetimes_serpent_wards_and_leviathans_catch() {
     let (mut s, [th, foe]) = summon_arena(HeroId::TIDEHUNTER, false);
     let foe_id = s.entity_of(th, foe).unwrap();
     let destroy = IssuedOrder::hero(Order::cheat(Cheat::Destroy {
-            target: Target::Unit(foe_id),
-        }));
+        target: Target::Unit(foe_id),
+    }));
     let tp = IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-            at: offset(ARENA_WEST, -600, 0),
-        }));
+        at: offset(ARENA_WEST, -600, 0),
+    }));
     s.step_seat_orders(&[(th, destroy), (th, tp)]);
     assert_summon_expiry(&mut s, th, foe, Ab::LEVIATHANS_CATCH, 900, 1);
 }

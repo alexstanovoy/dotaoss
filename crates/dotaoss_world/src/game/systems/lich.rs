@@ -178,10 +178,20 @@ impl World {
             .lv_ticks(caster, &LICH_FROST_SHIELD_V.interval, lvl)
             .max(1) as u16;
         let dur = self.lv_ticks(caster, &LICH_FROST_SHIELD_V.duration, lvl);
-        let kind = ModifierKind::periodic(EffectId::LICH_FROST_SHIELD, interval, pulse_dmg, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+        let kind = ModifierKind::periodic(
+            EffectId::LICH_FROST_SHIELD,
+            interval,
+            pulse_dmg,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(
                 self.laid_stat(EffectId::LICH_FROST_SHIELD, caster, lvl)
                     .delta,
-            ), ModFlags::NONE);
+            ),
+            ModFlags::NONE,
+        );
         let shield = Modifier::from_delta(
             kind,
             Some(caster),
@@ -399,7 +409,17 @@ impl World {
                 ..Default::default()
             },
         );
-        let kind = ModifierKind::periodic(EffectId::LICH_ICE_SPIRE, 1, rad, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+        let kind = ModifierKind::periodic(
+            EffectId::LICH_ICE_SPIRE,
+            1,
+            rad,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(spire, kind, Some(caster), AbilityId::ICE_SPIRE, None);
         self.pulse_ice_spire(spire, Some(caster), rad);
         true

@@ -418,9 +418,19 @@ impl World {
             .max(1) as i32;
             self.apply_ability_stat_mod(
                 victim,
-                Mk::periodic(Ef::LIQUID_FIRE_BURN, interval, per_beat, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+                Mk::periodic(
+                    Ef::LIQUID_FIRE_BURN,
+                    interval,
+                    per_beat,
+                    Dk::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::of(
                         self.laid_stat(Ef::LIQUID_FIRE_BURN, caster, level).delta,
-                    ), ModFlags::NONE),
+                    ),
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::LIQUID_FIRE,
                 Some(dur_ticks),
@@ -482,9 +492,19 @@ impl World {
             Modifier::split_damage_amount(dotaoss_core::Damage::fixed(instance));
         let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
-        let kind = Mk::periodic(Ef::LIQUID_ICE_DEBUFF, interval, amount, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+        let kind = Mk::periodic(
+            Ef::LIQUID_ICE_DEBUFF,
+            interval,
+            amount,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(
                 self.laid_stat(Ef::LIQUID_ICE_DEBUFF, caster, level).delta,
-            ), ModFlags::NONE);
+            ),
+            ModFlags::NONE,
+        );
         self.put_stat_modifier(
             target,
             Modifier::from_delta(
@@ -660,7 +680,17 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(f.owner), Dk::Magical);
         let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, amp);
         spell.modifier = Some((
-            Mk::periodic(Ef::DUAL_BREATH_BURN, 15, tick_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+            Mk::periodic(
+                Ef::DUAL_BREATH_BURN,
+                15,
+                tick_dmg,
+                Dk::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             f.duration_ticks,
         ));
         self.spawn_spell_wave(
@@ -839,7 +869,17 @@ impl World {
         });
         self.apply_ability_mod(
             enemy,
-            Mk::periodic(Ef::MACROPYRE_BURN, zone.burn_interval, zone.tick_damage, zone.damage_kind, false, true, since.unwrap_or(self.tick), dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+            Mk::periodic(
+                Ef::MACROPYRE_BURN,
+                zone.burn_interval,
+                zone.tick_damage,
+                zone.damage_kind,
+                false,
+                true,
+                since.unwrap_or(self.tick),
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             Some(zone.owner),
             Ab::MACROPYRE,
             Some(zone.linger_ticks),

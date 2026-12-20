@@ -51,10 +51,10 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
         let order = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::cheat(Cheat::Control {
-                    target: Target::None,
-                    control,
-                    ticks: dotaoss_proto::Ticks::new(3),
-                })),
+                target: Target::None,
+                control,
+                ticks: dotaoss_proto::Ticks::new(3),
+            })),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(
@@ -97,10 +97,10 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
         let order = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::cheat(Cheat::Control {
-                    target: Target::None,
-                    control: ControlKind::Silence,
-                    ticks: dotaoss_proto::Ticks::new(ticks),
-                })),
+                target: Target::None,
+                control: ControlKind::Silence,
+                ticks: dotaoss_proto::Ticks::new(ticks),
+            })),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(streams[0].iter().any(|message|matches!(message,dotaoss_proto::ServerMsg::OrderRejected {reason:got,..} if *got==reason)),"{streams:?}");
@@ -207,10 +207,10 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
             hidden[enemy].push(crate::support::issue(
                 &mut sb[enemy],
                 IssuedOrder::hero(Order::cheat(Cheat::Control {
-                        target: Target::None,
-                        control,
-                        ticks: dotaoss_proto::Ticks::new(300),
-                    })),
+                    target: Target::None,
+                    control,
+                    ticks: dotaoss_proto::Ticks::new(300),
+                })),
             ));
         }
         step(&mut a, &mut sa, &[vec![], vec![]]);
@@ -238,8 +238,8 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
     let give = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::Item {
-                item: ItemId::GHOST_SCEPTER,
-            })),
+            item: ItemId::GHOST_SCEPTER,
+        })),
     );
     step(&mut local, &mut sessions, &[vec![give], vec![]]);
     let cast = crate::support::issue(

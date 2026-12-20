@@ -4036,13 +4036,13 @@ fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into
         }),
         None
     );
-    let Some(ServerMsg::Tick(side)) =
-        projector.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
+    let Some(ServerMsg::Tick(side)) = projector.project_record(&ReplayRecord::Msg(
+        ServerMsg::Spectate(Box::new(FullRecord {
             tick: raw.tick,
             view: raw,
             events: Vec::new(),
-        }))))
-    else {
+        })),
+    )) else {
         panic!("a spectate record projects to a team tick");
     };
     assert_eq!(axe_owners(&side.view), [SlotId(2), SlotId(3), SlotId(3)]);

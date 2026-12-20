@@ -1125,7 +1125,8 @@ impl World {
         let level = usize::from(run.level);
         let effect = EffectId::LONE_DRUID_TRUE_FORM;
         let stat = self.laid_stat(effect, druid, level);
-        let form = crate::game::Modifier::from_delta(ModifierKind::stat_mod(effect, stat.delta, ModFlags::NONE),
+        let form = crate::game::Modifier::from_delta(
+            ModifierKind::stat_mod(effect, stat.delta, ModFlags::NONE),
             Some(druid),
             Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
             Some(run.ends_at.saturating_sub(self.tick)),

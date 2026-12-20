@@ -233,7 +233,13 @@ impl World {
             let per_stack = self.laid_stat(Ef::BLADEFORM, u, 0).delta;
             self.apply_ability_stat_mod(
                 u,
-                Mk::stacks_mod(Ef::BLADEFORM_LINGER, CoreDispel::No, stacks, stacks, per_stack),
+                Mk::stacks_mod(
+                    Ef::BLADEFORM_LINGER,
+                    CoreDispel::No,
+                    stacks,
+                    stacks,
+                    per_stack,
+                ),
                 Some(u),
                 Ab::BLADEFORM,
                 Some(dur),

@@ -291,7 +291,8 @@ impl World {
 
         self.put_modifier_allegiant(
             on,
-            Modifier::from_delta(ModifierKind::stat_mod(EffectId::ASTRAL_IMPRISONMENT_PRISON, prison_stat, flags),
+            Modifier::from_delta(
+                ModifierKind::stat_mod(EffectId::ASTRAL_IMPRISONMENT_PRISON, prison_stat, flags),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),

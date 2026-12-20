@@ -31,8 +31,14 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
         target: Target::Unit(foe_id),
     };
 
-    assert_eq!(s.hero(pudge).assert_exact_parity(hook.clone()), Verdict::Legal);
-    assert_eq!(s.hero(pudge).assert_exact_parity(dagon.clone()), Verdict::Legal);
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(hook.clone()),
+        Verdict::Legal
+    );
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(dagon.clone()),
+        Verdict::Legal
+    );
 
     // Zero mana refuses Hook & Dagon with NotEnoughMana on both client and server.
     s.hero(pudge).set_pools(100, 0);
@@ -56,7 +62,10 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
     ] {
         s.hero(foe).control(pudge, ctrl, 1.5.s());
         assert_eq!(s.hero(pudge).assert_exact_parity(hook.clone()), expect_cast);
-        assert_eq!(s.hero(pudge).assert_exact_parity(dagon.clone()), expect_item);
+        assert_eq!(
+            s.hero(pudge).assert_exact_parity(dagon.clone()),
+            expect_item
+        );
         s.advance(1.7.s());
     }
 
@@ -213,7 +222,10 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
         },
         Order::LearnAttributeBonus,
     ] {
-        assert_eq!(s.hero(rad).assert_exact_parity(order.clone()), Verdict::Legal);
+        assert_eq!(
+            s.hero(rad).assert_exact_parity(order.clone()),
+            Verdict::Legal
+        );
         s.hero(rad).order(order);
     }
     s.hero(rad).buyback().suicide();
@@ -229,7 +241,10 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
     let take_rune = Order::Take {
         target: Target::Unit(rune_id),
     };
-    assert_eq!(s.hero(rad).assert_exact_parity(take_rune.clone()), Verdict::Legal);
+    assert_eq!(
+        s.hero(rad).assert_exact_parity(take_rune.clone()),
+        Verdict::Legal
+    );
     assert_eq!(
         s.unit(courier).assert_exact_parity(take_rune),
         Verdict::Illegal(RejectReason::WrongTargetKind)
@@ -277,7 +292,10 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
         let ord = Order::Move {
             target: Target::Pos(arena_east(500 + (i as i32) * 10)),
         };
-        assert_eq!(s.assert_exact_parity(rad, None, ord.clone(), true), Verdict::Legal);
+        assert_eq!(
+            s.assert_exact_parity(rad, None, ord.clone(), true),
+            Verdict::Legal
+        );
         s.hero(rad).order_queued(ord);
     }
     let overflow = Order::Move {
@@ -444,8 +462,7 @@ fn order_legality_hero_demo_free_buy_created_hero_and_dead_panel_cheats() {
         Cheat::UnlearnAbilities,
     ] {
         assert_eq!(
-            s.hero(demo_hero)
-                .assert_exact_parity(Order::cheat(cheat)),
+            s.hero(demo_hero).assert_exact_parity(Order::cheat(cheat)),
             Verdict::Illegal(RejectReason::HeroDead)
         );
     }

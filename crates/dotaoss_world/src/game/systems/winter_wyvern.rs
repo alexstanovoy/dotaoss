@@ -152,9 +152,19 @@ impl World {
         // while Magical periodic ticks still deal BKB-mitigated damage.
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::periodic(EffectId::ARCTIC_BURN_SLOW, tick_rate, pct_dmg, DamageKind::Magical, false, false, self.tick, dotaoss_core::PeriodicStats::of(
+            ModifierKind::periodic(
+                EffectId::ARCTIC_BURN_SLOW,
+                tick_rate,
+                pct_dmg,
+                DamageKind::Magical,
+                false,
+                false,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
                     self.laid_stat(EffectId::ARCTIC_BURN_SLOW, by, idx).delta,
-                ), ModFlags::NONE),
+                ),
+                ModFlags::NONE,
+            ),
             Some(by),
             AbilityId::ARCTIC_BURN,
             Some(dur),
@@ -395,7 +405,17 @@ impl World {
             + max_hp.mul_ratio(heal_pct_milli, 100_000);
         let pulse = heal_per_sec.mul_ratio(interval_ms as i32, 1_000);
         let (amount, fraction) = Modifier::split_damage_amount(dotaoss_core::Damage::fixed(pulse));
-        let kind = ModifierKind::periodic(EffectId::COLD_EMBRACE, self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16, amount, DamageKind::Magical, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::STUNNED);
+        let kind = ModifierKind::periodic(
+            EffectId::COLD_EMBRACE,
+            self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16,
+            amount,
+            DamageKind::Magical,
+            true,
+            false,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::STUNNED,
+        );
         self.cancel_action(on);
         self.put_stat_modifier(
             on,
@@ -578,7 +598,8 @@ impl World {
             }
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
-                Modifier::from_delta(ModifierKind::stat_mod(EffectId::WINTERS_CURSE_TAUNT, taunt, ModFlags::TAUNTED),
+                Modifier::from_delta(
+                    ModifierKind::stat_mod(EffectId::WINTERS_CURSE_TAUNT, taunt, ModFlags::TAUNTED),
                     Some(cursed),
                     Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
                     Some(3),

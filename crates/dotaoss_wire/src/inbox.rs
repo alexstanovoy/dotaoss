@@ -576,7 +576,9 @@ mod tests {
                 at: None,
                 target: None,
             });
-            inbox.push(ServerMsg::Tick(Box::new(rec))).expect("radiant tick");
+            inbox
+                .push(ServerMsg::Tick(Box::new(rec)))
+                .expect("radiant tick");
         }
         let switch_tick = u32::try_from(FOLD_FROM).expect("small") + 1;
         let mut rec = dotaoss_proto::SideRecord::empty(Team::Dire);
@@ -589,7 +591,9 @@ mod tests {
             at: None,
             target: None,
         });
-        inbox.push(ServerMsg::Tick(Box::new(rec))).expect("dire tick");
+        inbox
+            .push(ServerMsg::Tick(Box::new(rec)))
+            .expect("dire tick");
 
         let taken = inbox.take_all();
         let views = snapshots(&taken);
@@ -628,7 +632,9 @@ mod tests {
         paused.view.tick = Tick::new(70);
         paused.view.viewer = Some(Team::Radiant);
         paused.view.pause = Some(pause);
-        inbox.push(ServerMsg::Tick(Box::new(paused))).expect("pause frame");
+        inbox
+            .push(ServerMsg::Tick(Box::new(paused)))
+            .expect("pause frame");
 
         let mut next = dotaoss_proto::SideRecord::empty(Team::Radiant);
         next.tick = Tick::new(71);
@@ -640,7 +646,9 @@ mod tests {
             at: None,
             target: None,
         });
-        inbox.push(ServerMsg::Tick(Box::new(next))).expect("tick 71");
+        inbox
+            .push(ServerMsg::Tick(Box::new(next)))
+            .expect("tick 71");
 
         let taken = inbox.take_all();
         let views = snapshots(&taken);
@@ -689,7 +697,9 @@ mod tests {
                 },
                 Vec::new(),
             );
-            inbox.push(ServerMsg::Spectate(Box::new(paused))).expect("pause");
+            inbox
+                .push(ServerMsg::Spectate(Box::new(paused)))
+                .expect("pause");
         }
         inbox.push(tick_msg(71, 1)).expect("tick 71");
         let taken = inbox.take_all();
@@ -720,7 +730,9 @@ mod tests {
             },
             Vec::new(),
         );
-        inbox.push(ServerMsg::Spectate(Box::new(paused))).expect("pause 71");
+        inbox
+            .push(ServerMsg::Spectate(Box::new(paused)))
+            .expect("pause 71");
         inbox.push(tick_msg(72, 1)).expect("tick 72");
         let taken2 = inbox.take_all();
         let views2 = snapshots(&taken2);

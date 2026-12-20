@@ -957,14 +957,17 @@ impl World {
         else {
             return;
         };
-        let old_slot_uids = bank.items().map_or([0; CARRIED_STRIKE_SLOTS], |m| m.slot_uids);
+        let old_slot_uids = bank
+            .items()
+            .map_or([0; CARRIED_STRIKE_SLOTS], |m| m.slot_uids);
         for (slot, old_uid) in old_slot_uids.into_iter().enumerate() {
             if old_uid == 0 {
                 continue;
             }
             let base = ITEM_PLACE + slot * MAX_ITEM_STRIKES;
-            let crits =
-                std::array::from_fn(|i| bank.replace_prd(PrdSlotKey::Crit((base + i) as u16), None));
+            let crits = std::array::from_fn(|i| {
+                bank.replace_prd(PrdSlotKey::Crit((base + i) as u16), None)
+            });
             let pierce = bank.replace_prd(PrdSlotKey::Pierce(slot as u16), None);
             if crits.iter().any(Option::is_some) || pierce.is_some() {
                 let detached = &mut bank.items_mut().detached_items;

@@ -37,7 +37,9 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(dotaoss_proto::Cheat::StartGame))],
+        &[IssuedOrder::hero(Order::cheat(
+            dotaoss_proto::Cheat::StartGame,
+        ))],
     );
     let mut lua = host();
     lua.add_script(

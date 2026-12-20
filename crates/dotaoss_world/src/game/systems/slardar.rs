@@ -284,7 +284,13 @@ impl World {
             .unwrap_or(0);
         if current < required {
             let next = current.saturating_add(1);
-            let counter = Mk::stacks_mod(Ef::SLARDAR_BASH_COUNTER, CoreDispel::No, next, required, StatDelta::ZERO);
+            let counter = Mk::stacks_mod(
+                Ef::SLARDAR_BASH_COUNTER,
+                CoreDispel::No,
+                next,
+                required,
+                StatDelta::ZERO,
+            );
             self.apply_ability_mod(by, counter, Some(by), Ab::BASH_OF_THE_DEEP, None);
             return;
         }
@@ -365,7 +371,11 @@ impl World {
             let active = !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water(pos));
             if active {
                 let river = self.laid_stat(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, u, 0);
-                let buff = Mk::stat_mod(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, river.delta, ModFlags::NONE);
+                let buff = Mk::stat_mod(
+                    Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
+                    river.delta,
+                    ModFlags::NONE,
+                );
                 let modifier = Modifier::from_delta(
                     buff,
                     Some(u),

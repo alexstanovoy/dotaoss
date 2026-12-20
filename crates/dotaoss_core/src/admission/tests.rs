@@ -963,7 +963,10 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     );
-    assert_eq!(admit(&with_scan, None, scan_order.clone(), false), Verdict::Legal);
+    assert_eq!(
+        admit(&with_scan, None, scan_order.clone(), false),
+        Verdict::Legal
+    );
 
     view.scans = vec![ScanView {
         team: Team::Radiant,
@@ -1415,7 +1418,10 @@ fn purchase_access_follows_the_current_rules() {
     let home_item = Order::Buy {
         item: ItemId::CIRCLET,
     };
-    assert_eq!(admit(&range_facts, None, home_item.clone(), false), Verdict::Legal);
+    assert_eq!(
+        admit(&range_facts, None, home_item.clone(), false),
+        Verdict::Legal
+    );
     wide_rules.shop_range = 100;
     let narrow_facts = Facts::new(
         &far_from_fountain,

@@ -79,7 +79,8 @@ impl World {
             }
         }
 
-        let charge_mod = Modifier::from_delta(ModifierKind::stat_mod(
+        let charge_mod = Modifier::from_delta(
+            ModifierKind::stat_mod(
                 EffectId::CHARGE_OF_DARKNESS,
                 self.charge_stat(caster, level, 0),
                 ModFlags::FREE_PATHING.and(ModFlags::UNBOUNDED_SPEED),
@@ -452,7 +453,12 @@ impl World {
             }
             self.put_stat_modifier(
                 caster,
-                Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::BULL_RUSH, speed, ModFlags::UNBOUNDED_SPEED),
+                Modifier::from_delta(
+                    ModifierKind::stat_mod_stackable(
+                        EffectId::BULL_RUSH,
+                        speed,
+                        ModFlags::UNBOUNDED_SPEED,
+                    ),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::BULL_RUSH)),
                     Some(dur),
@@ -488,7 +494,8 @@ impl World {
 
         self.put_modifier(
             caster,
-            Modifier::from_delta(ModifierKind::stat_mod(
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
                     EffectId::PLANAR_POCKET,
                     self.laid_stat(EffectId::PLANAR_POCKET, caster, 0).delta,
                     ModFlags::NONE,

@@ -1326,8 +1326,10 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
                 {
                     return_casts += 1;
                 }
-                all_orders[seat_idx]
-                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
+                all_orders[seat_idx].push(crate::support::issue(
+                    &mut sessions[seat_idx],
+                    issued.clone(),
+                ));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1580,8 +1582,10 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
                 {
                     hero_structure_attacks += 1;
                 }
-                all_orders[seat_idx]
-                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
+                all_orders[seat_idx].push(crate::support::issue(
+                    &mut sessions[seat_idx],
+                    issued.clone(),
+                ));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1655,8 +1659,10 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
             for issued in &bot.orders {
-                all_orders[seat_idx]
-                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
+                all_orders[seat_idx].push(crate::support::issue(
+                    &mut sessions[seat_idx],
+                    issued.clone(),
+                ));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =

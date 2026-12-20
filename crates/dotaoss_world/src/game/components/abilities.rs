@@ -950,7 +950,9 @@ impl crate::game::World {
                 | Order::ConsumeEdda { .. }
         );
         if is_ability_order {
-            self.abilities.get(unit).map_or(0, AbilityBook::layout_epoch)
+            self.abilities
+                .get(unit)
+                .map_or(0, AbilityBook::layout_epoch)
         } else {
             0
         }

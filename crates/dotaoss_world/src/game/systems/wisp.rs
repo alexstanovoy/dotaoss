@@ -282,7 +282,8 @@ impl World {
             );
         self.put_modifier(
             caster,
-            Modifier::from_delta(ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
+            Modifier::from_delta(
+                ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
                 None,
@@ -567,7 +568,8 @@ impl World {
         };
         self.put_stat_modifier(
             caster,
-            Modifier::from_delta(ModifierKind::stat_mod(
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
                     EffectId::WISP_OVERCHARGE,
                     self.laid_stat(EffectId::WISP_OVERCHARGE, caster, idx).delta,
                     flags,

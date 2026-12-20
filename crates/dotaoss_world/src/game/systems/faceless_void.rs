@@ -319,7 +319,17 @@ impl World {
         params: TimeDilationParams,
     ) -> i32 {
         let stacks = self.time_dilation_stacks(target);
-        let debuff = Mk::periodic(Ef::TIME_DILATION_SLOW, r::TICKS_PER_SECOND as u16, params.dps_per * stacks, Dk::Magical, false, true, self.tick, params.delta(stacks), ModFlags::NONE);
+        let debuff = Mk::periodic(
+            Ef::TIME_DILATION_SLOW,
+            r::TICKS_PER_SECOND as u16,
+            params.dps_per * stacks,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            params.delta(stacks),
+            ModFlags::NONE,
+        );
         self.put_modifier(
             target,
             Modifier::from_delta(
@@ -532,9 +542,10 @@ impl World {
         let odds = Odds::percent(chance);
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
-        let prd = bank.get_or_insert_prd(crate::game::PrdSlotKey::Crit(TIME_LOCK_PRD_PLACE as u16), || {
-            PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(by), 242))
-        });
+        let prd = bank.get_or_insert_prd(
+            crate::game::PrdSlotKey::Crit(TIME_LOCK_PRD_PLACE as u16),
+            || PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(by), 242)),
+        );
         if prd.roll(odds) {
             self.trigger_time_lock(by, on, idx, depth);
         }

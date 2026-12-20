@@ -480,7 +480,13 @@ fn corrosive_weaponry_rank_changes_update_a_creep_that_keeps_its_stacks() {
     let mut fixture = HeroTestFixture::new(HeroId::ALCHEMIST, 400);
     let world = &mut fixture.world;
     let creep = plain_creep(world);
-    let stacks = ModifierKind::stacks_mod(EffectId::CORROSIVE_WEAPONRY, Dispel::Basic, 5, 5, StatDelta::ZERO);
+    let stacks = ModifierKind::stacks_mod(
+        EffectId::CORROSIVE_WEAPONRY,
+        Dispel::Basic,
+        5,
+        5,
+        StatDelta::ZERO,
+    );
     world.put_modifier(
         creep,
         Modifier::from_delta(
@@ -646,11 +652,7 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
     }
 }
 
-fn assert_countdown_changes_stats(
-    kind: dotaoss_core::DeltaModifier,
-    duration: u32,
-    changes: u8,
-) {
+fn assert_countdown_changes_stats(kind: dotaoss_core::DeltaModifier, duration: u32, changes: u8) {
     let mut world = World::new();
     let creep = plain_creep(&mut world);
     let modifier = Modifier::from_delta(kind, None, None, Some(duration));

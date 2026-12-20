@@ -280,12 +280,20 @@ impl OrderLedger {
             .bodies
             .iter()
             .filter(|(key, body)| key.is_none() && !body.queued.any())
-            .filter_map(|(_, body)| body.current.as_ref().map(|standing| standing.issued.clone()));
+            .filter_map(|(_, body)| {
+                body.current
+                    .as_ref()
+                    .map(|standing| standing.issued.clone())
+            });
         let rest = self
             .bodies
             .iter()
             .filter(|(key, body)| key.is_some() && !body.queued.any())
-            .filter_map(|(_, body)| body.current.as_ref().map(|standing| standing.issued.clone()));
+            .filter_map(|(_, body)| {
+                body.current
+                    .as_ref()
+                    .map(|standing| standing.issued.clone())
+            });
         hero.chain(rest).collect()
     }
 

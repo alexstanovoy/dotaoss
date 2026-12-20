@@ -336,9 +336,17 @@ impl World {
             burn = burn.max(amount);
             true
         });
-        let kind = Mk::periodic(Ef::OGRE_IGNITE, rules::TICKS_PER_SECOND as u16, burn, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
-                self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta,
-            ), ModFlags::NONE);
+        let kind = Mk::periodic(
+            Ef::OGRE_IGNITE,
+            rules::TICKS_PER_SECOND as u16,
+            burn,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta),
+            ModFlags::NONE,
+        );
         let added = self.resisted_ticks_on(target, Some(owner), kind.kind, dur);
         let mut ignite = crate::game::Modifier::from_delta(
             kind,
@@ -411,7 +419,13 @@ impl World {
         }
         let attacks = self.lv_int(caster, &SHIELD_V.attacks, 0).max(1) as u16;
         let dur = self.lv_ticks(caster, &SHIELD_V.duration, 0);
-        let shield = Mk::stacks_mod(Ef::FIRE_SHIELD, Dispel::Basic, attacks, attacks, StatDelta::ZERO);
+        let shield = Mk::stacks_mod(
+            Ef::FIRE_SHIELD,
+            Dispel::Basic,
+            attacks,
+            attacks,
+            StatDelta::ZERO,
+        );
         self.apply_ability_stat_mod(on, shield, Some(caster), Ab::FIRE_SHIELD, Some(dur));
     }
 

@@ -36,14 +36,10 @@ fn scroll_near_field(centre: Vec2, vertical: bool, owner: Team, flight_expires: 
         &mut world,
         seat,
         Order::cheat(Cheat::Item {
-                item: ItemId::TOWN_PORTAL_SCROLL,
-            }),
+            item: ItemId::TOWN_PORTAL_SCROLL,
+        }),
     );
-    issue(
-        &mut world,
-        seat,
-        Order::cheat(Cheat::Refresh),
-    );
+    issue(&mut world, seat, Order::cheat(Cheat::Refresh));
     issue(
         &mut world,
         seat,
@@ -166,15 +162,15 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
         &mut world,
         caster_seat,
         Order::cheat(Cheat::Teleport {
-                at: centre + perpendicular(vertical, 100),
-            }),
+            at: centre + perpendicular(vertical, 100),
+        }),
     );
     issue(
         &mut world,
         victim_seat,
         Order::cheat(Cheat::Teleport {
-                at: centre - perpendicular(vertical, 70),
-            }),
+            at: centre - perpendicular(vertical, 70),
+        }),
     );
     issue(
         &mut world,
@@ -188,11 +184,7 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
             ticks: dotaoss_proto::Ticks::new(600),
         }),
     );
-    issue(
-        &mut world,
-        caster_seat,
-        Order::cheat(Cheat::Refresh),
-    );
+    issue(&mut world, caster_seat, Order::cheat(Cheat::Refresh));
     issue(
         &mut world,
         caster_seat,

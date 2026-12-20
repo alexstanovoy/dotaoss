@@ -101,7 +101,13 @@ impl World {
         let dur = self.lv_ticks(caster, &URSA_OVERPOWER_V.ability_duration, lvl);
         self.apply_ability_stat_mod(
             caster,
-            Mk::stacks_mod(Ef::OVERPOWER, CoreDispel::Basic, max_attacks, max_attacks, StatDelta::ZERO),
+            Mk::stacks_mod(
+                Ef::OVERPOWER,
+                CoreDispel::Basic,
+                max_attacks,
+                max_attacks,
+                StatDelta::ZERO,
+            ),
             Some(caster),
             Ab::OVERPOWER,
             Some(dur),
@@ -216,7 +222,13 @@ impl World {
         let next = prev.saturating_add(add);
         self.apply_ability_mod(
             target,
-            Mk::stacks_mod(Ef::FURY_SWIPES, CoreDispel::No, next, u16::MAX, StatDelta::ZERO),
+            Mk::stacks_mod(
+                Ef::FURY_SWIPES,
+                CoreDispel::No,
+                next,
+                u16::MAX,
+                StatDelta::ZERO,
+            ),
             Some(caster),
             Ab::FURY_SWIPES,
             Some(dur.max(1)),

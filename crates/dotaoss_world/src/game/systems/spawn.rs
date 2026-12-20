@@ -81,7 +81,8 @@ impl World {
             pos
         };
         let entity = self.spawn();
-        self.def.insert(entity, Def::placed(self.map, def, team, pos));
+        self.def
+            .insert(entity, Def::placed(self.map, def, team, pos));
         self.kind.insert(entity, def.kind);
         if let Some(tier @ (CreepTier::Super | CreepTier::Mega)) = def.tier {
             assert!(dotaoss_core::kind_def(def.kind).lane_creep);

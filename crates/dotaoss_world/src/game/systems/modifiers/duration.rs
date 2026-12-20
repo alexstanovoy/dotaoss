@@ -131,9 +131,12 @@ impl World {
             return;
         };
         if modifier.is_hostile() {
-            modifier.ticks_left = crate::game::OptTicks::some(
-                self.resisted_ticks_on(on, modifier.source, modifier.kind, ticks),
-            );
+            modifier.ticks_left = crate::game::OptTicks::some(self.resisted_ticks_on(
+                on,
+                modifier.source,
+                modifier.kind,
+                ticks,
+            ));
             return;
         }
         if let Some(src) = modifier.source
@@ -144,7 +147,8 @@ impl World {
                 let amplify =
                     |ticks: u32| ((u64::from(ticks) * (100 + amp_pct as u64)) / 100).max(1) as u32;
                 modifier.ticks_left = crate::game::OptTicks::some(amplify(ticks));
-                modifier.ticks_total = crate::game::OptTicks::from_option(modifier.ticks_total.map(amplify));
+                modifier.ticks_total =
+                    crate::game::OptTicks::from_option(modifier.ticks_total.map(amplify));
             }
         }
     }

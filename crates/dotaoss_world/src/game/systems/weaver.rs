@@ -817,7 +817,8 @@ impl World {
             self.remove_fate_thread(old, RemovalReason::Replaced);
             self.ensure_stats(old.caster);
         }
-        let setup_left = self.fate_thread_ticks(caster, &WEAVER_THREADS_OF_FATE_V.thread_setup_time);
+        let setup_left =
+            self.fate_thread_ticks(caster, &WEAVER_THREADS_OF_FATE_V.thread_setup_time);
         self.weaver.threads.push(FateThread {
             caster,
             target,

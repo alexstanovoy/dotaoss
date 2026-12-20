@@ -538,7 +538,13 @@ impl World {
             )
             .magic_resist_bp
         };
-        let kind = Mk::stacks_mod(Ef::BEX_MADNESS_TRACKER, CoreDispel::Strong, stacks, 100, StatDelta::ZERO);
+        let kind = Mk::stacks_mod(
+            Ef::BEX_MADNESS_TRACKER,
+            CoreDispel::Strong,
+            stacks,
+            100,
+            StatDelta::ZERO,
+        );
         let held = Modifier::from_delta(
             kind,
             Some(c),
@@ -1018,7 +1024,8 @@ impl World {
             Ef::BEX_HOWLING_MASS_TRANSFORM,
             Some(u32::from(xf)),
         );
-        let m_mod = Modifier::from_delta(Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
+        let m_mod = Modifier::from_delta(
+            Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
             Some(c),
             Some(Inflictor::Ability(Ab::BEX_HOWLING_MASS)),
             Some(u32::from(total)),
@@ -1156,7 +1163,9 @@ impl World {
                 ) && let Some(left) = h.ticks_left.get().as_mut()
                 {
                     *left = left.saturating_add(u32::from(extra));
-                    h.ticks_total = crate::game::OptTicks::from_option(h.ticks_total.map(|t| t.saturating_add(u32::from(extra))));
+                    h.ticks_total = crate::game::OptTicks::from_option(
+                        h.ticks_total.map(|t| t.saturating_add(u32::from(extra))),
+                    );
                 }
             }
         }

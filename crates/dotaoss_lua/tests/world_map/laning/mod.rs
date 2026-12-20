@@ -67,7 +67,9 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: OPEN_MID }))],
+            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+                at: OPEN_MID,
+            }))],
         );
         assert!(
             sessions[seat].current().expect("view").game_tick().index()
@@ -198,8 +200,8 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
-                which: dotaoss_proto::CreepSide::All,
-            }))],
+            which: dotaoss_proto::CreepSide::All,
+        }))],
     );
     assert!(
         !sessions[0]
@@ -244,9 +246,9 @@ fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback(
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
-                enemy: false,
-                at: Vec2::from_ints(7000, 7000),
-            }))],
+            enemy: false,
+            at: Vec2::from_ints(7000, 7000),
+        }))],
     );
     assert!(
         sessions[0]
@@ -279,17 +281,17 @@ fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
             &mut sessions,
             seat,
             &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
-                    enemy: false,
-                    at: Vec2::from_ints(7000, 7000),
-                }))],
+                enemy: false,
+                at: Vec2::from_ints(7000, 7000),
+            }))],
         );
         advance(
             &mut local,
             &mut sessions,
             seat,
             &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
-                    which: dotaoss_proto::CreepSide::All,
-                }))],
+                which: dotaoss_proto::CreepSide::All,
+            }))],
         );
         assert!(
             !sessions[seat]
@@ -328,7 +330,9 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
             &mut local,
             &mut sessions,
             0,
-            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: OPEN_MID }))],
+            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+                at: OPEN_MID,
+            }))],
         );
         assert_eq!(
             orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]),

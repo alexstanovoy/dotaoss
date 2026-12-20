@@ -18,14 +18,14 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
         0,
         &[
             IssuedOrder::hero(Order::cheat(Cheat::Item {
-                    item: ItemId::OBSERVER_WARD,
-                })),
+                item: ItemId::OBSERVER_WARD,
+            })),
             IssuedOrder::hero(Order::cheat(Cheat::Item {
-                    item: ItemId::SENTRY_WARD,
-                })),
+                item: ItemId::SENTRY_WARD,
+            })),
             IssuedOrder::hero(Order::cheat(Cheat::Item {
-                    item: ItemId::SENTRY_WARD,
-                })),
+                item: ItemId::SENTRY_WARD,
+            })),
         ],
     );
 

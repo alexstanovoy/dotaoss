@@ -2,9 +2,9 @@
 
 use std::ops::{Deref, DerefMut};
 
-use crate::engine::{Fnv, StateHash};
 #[cfg(test)]
 use crate::engine::Specimen;
+use crate::engine::{Fnv, StateHash};
 
 /// Provides a shared read-only default instance for [`LazyBox::deref`] without allocating.
 pub trait LazyDefault: Default + Sync + 'static {

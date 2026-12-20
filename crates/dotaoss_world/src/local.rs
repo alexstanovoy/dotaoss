@@ -711,11 +711,13 @@ impl LocalMatch {
             if !rec.side_facts.is_empty() {
                 tape.push(ReplayRecord::SideFacts(rec.side_facts.clone()));
             }
-            tape.push(ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
-                tick: Tick::new(tick),
-                view: rec.view.clone(),
-                events: rec.events.clone(),
-            }))));
+            tape.push(ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+                FullRecord {
+                    tick: Tick::new(tick),
+                    view: rec.view.clone(),
+                    events: rec.events.clone(),
+                },
+            ))));
             tape.extend(
                 workshop
                     .into_iter()
@@ -1057,7 +1059,8 @@ mod tests {
         };
         let gold = game.world().seats[0].gold;
         let seen = game.tick();
-        game.machine.give_and_advance_for_test(purchase.clone(), seen);
+        game.machine
+            .give_and_advance_for_test(purchase.clone(), seen);
         assert!(game.machine.last_refused().is_empty());
         assert!(
             game.world().seats[0].gold < gold,

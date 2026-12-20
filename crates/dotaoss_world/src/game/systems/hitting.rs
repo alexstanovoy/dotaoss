@@ -3879,13 +3879,16 @@ pub(crate) fn roll_damage_block(
             })
         } else {
             let stream_id = 130u8.saturating_add((idx - 1) as u8);
-            bank.get_or_insert_prd(crate::game::PrdSlotKey::ExtraBlock((idx - 1) as u16), || {
-                PseudoRandom::new(rng.for_unit(
-                    Purpose::ItemProc,
-                    wire_id(target_entity),
-                    stream_id,
-                ))
-            })
+            bank.get_or_insert_prd(
+                crate::game::PrdSlotKey::ExtraBlock((idx - 1) as u16),
+                || {
+                    PseudoRandom::new(rng.for_unit(
+                        Purpose::ItemProc,
+                        wire_id(target_entity),
+                        stream_id,
+                    ))
+                },
+            )
         };
         if source.roll(block.chance) {
             return block.amount.max(0).saturating_add(catch_block_bonus);
@@ -4150,14 +4153,13 @@ fn stack_wild_axes(
         && let Some(mods) = modifiers.get_mut(blow.target)
     {
         let mut modifier = super::beastmaster::wild_axes_stack(mods, source, amp, duration);
-        modifier.modifier.ticks_left = crate::game::OptTicks::some(
-            super::modifiers::resisted_with_amp(
+        modifier.modifier.ticks_left =
+            crate::game::OptTicks::some(super::modifiers::resisted_with_amp(
                 Some(stat),
                 modifier.modifier.kind,
                 duration,
                 attacker_amp,
-            ),
-        );
+            ));
         modifiers.put_raw(blow.target, modifier);
     }
 }

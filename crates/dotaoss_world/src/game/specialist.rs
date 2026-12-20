@@ -1967,10 +1967,9 @@ impl World {
         specialist.prd_items.retain(|&(_, holder)| holder != unit);
         specialist.prd.retain(|roll| match roll.key.scope {
             PrdScope::Entity(body) => body != unit,
-            PrdScope::LinkedGroup(id) => specialist
-                .death_groups
-                .iter()
-                .any(|&(held, _)| held == id),
+            PrdScope::LinkedGroup(id) => {
+                specialist.death_groups.iter().any(|&(held, _)| held == id)
+            }
             PrdScope::ItemInstance(id) => specialist
                 .prd_items
                 .binary_search_by_key(&id, |binding| binding.0)

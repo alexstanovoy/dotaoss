@@ -157,13 +157,8 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
 
     s.hero(rad).item(SEN);
     let can_tp = |s: &TestServer, at: Vec2| {
-        s.server_admission(
-            rad,
-            None,
-            Order::cheat(Cheat::Teleport { at }),
-            false,
-        )
-        .is_ok()
+        s.server_admission(rad, None, Order::cheat(Cheat::Teleport { at }), false)
+            .is_ok()
     };
     let (stand, wall) = (0..180)
         .flat_map(|x| (0..180).map(move |y| Vec2::from_ints(x * 100, y * 100)))
@@ -554,7 +549,9 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
         .try_order(bp_ord.clone())
         .expect_rejected(Rj::NotCastable);
     s.hero(rad).destroy(illu).stun(rad, 0.3.s());
-    s.hero(rad).try_order(bp_ord.clone()).expect_rejected(Rj::Disabled);
+    s.hero(rad)
+        .try_order(bp_ord.clone())
+        .expect_rejected(Rj::Disabled);
     s.wait_status_end(rad, Sf::STUNNED);
 
     assert_eq!(

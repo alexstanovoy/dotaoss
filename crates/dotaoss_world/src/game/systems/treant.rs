@@ -685,7 +685,17 @@ impl World {
         let data = &TREANT_OVERGROWTH_V;
         let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
         let radius = self.lv_int(caster, &data.radius, lvl);
-        let debuff = Mk::periodic(Ef::OVERGROWTH, r::TICKS_PER_SECOND as u16, self.lv_int(caster, &data.damage, lvl), Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::REVEALED);
+        let debuff = Mk::periodic(
+            Ef::OVERGROWTH,
+            r::TICKS_PER_SECOND as u16,
+            self.lv_int(caster, &data.damage, lvl),
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::REVEALED,
+        );
         for victim in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true)
         {
             self.apply_ability_stat_mod(

@@ -12,7 +12,11 @@ use crate::{UseSpec, ability_def, item_def};
 /// where it lands. A cast at oneself, any other item use and the orders that do not move the
 /// body (learning, buying, swapping, ...) leave it walking on.
 #[inline]
-pub fn ends_standing_order(order: &Order, ability: Option<AbilityId>, item: Option<ItemId>) -> bool {
+pub fn ends_standing_order(
+    order: &Order,
+    ability: Option<AbilityId>,
+    item: Option<ItemId>,
+) -> bool {
     match order {
         Order::Cast { .. } => ability
             .and_then(ability_def)

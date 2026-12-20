@@ -503,7 +503,11 @@ impl World {
         });
         // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
         // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
-        let rollup_mod = Mk::stat_mod(Ef::ROLLUP, self.laid_stat(Ef::ROLLUP, u, 0).delta, ModFlags::NONE);
+        let rollup_mod = Mk::stat_mod(
+            Ef::ROLLUP,
+            self.laid_stat(Ef::ROLLUP, u, 0).delta,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
         self.forget_walk(u);
         self.ensure_stats(u);

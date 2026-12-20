@@ -2048,10 +2048,7 @@ pub(crate) mod tests {
         rad_paused.viewer = Some(Team::Radiant);
         rad_paused.pause = Some(pause);
         assert_eq!(
-            spec.ingest(
-                ServerMsg::Tick(Box::new(side_record(rad_paused))),
-                &mut (),
-            )
+            spec.ingest(ServerMsg::Tick(Box::new(side_record(rad_paused))), &mut (),)
                 .expect("ViewAs during pause must succeed for open spectator"),
             Ingested::Paused {
                 tick: Tick::new(1),

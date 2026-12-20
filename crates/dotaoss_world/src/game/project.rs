@@ -1046,10 +1046,7 @@ impl World {
     pub fn shows_as(&self, entity: Entity) -> Entity {
         if self.modifiers.get(entity).is_some_and(|modifiers| {
             modifiers.active().any(|held| {
-                dotaoss_core::disclosure::public_illusion_effect(
-                    held.effect_id(),
-                    held.inflictor,
-                )
+                dotaoss_core::disclosure::public_illusion_effect(held.effect_id(), held.inflictor)
             })
         }) {
             return entity;
@@ -1590,9 +1587,9 @@ impl World {
         view.queue.clear();
         if own_side && let Some(queue) = self.queue.get(entity) {
             view.queue.extend(
-                queue
-                    .iter()
-                    .filter_map(|queued| self.map_ability_order(entity, queued.order.clone(), false)),
+                queue.iter().filter_map(|queued| {
+                    self.map_ability_order(entity, queued.order.clone(), false)
+                }),
             );
         }
     }

@@ -242,7 +242,17 @@ impl World {
             }
         }
 
-        let mod_kind = ModifierKind::periodic(EffectId::POISON_TOUCH, rules::TICKS_PER_SECOND as u16, dps, DamageKind::Physical, false, true, self.tick, dotaoss_core::PeriodicStats::of(slow), ModFlags::UNDISPELLABLE.when(undispellable));
+        let mod_kind = ModifierKind::periodic(
+            EffectId::POISON_TOUCH,
+            rules::TICKS_PER_SECOND as u16,
+            dps,
+            DamageKind::Physical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(slow),
+            ModFlags::UNDISPELLABLE.when(undispellable),
+        );
 
         // The poison deals its damage on its one-second beats alone; the projectile strikes
         // with nothing of its own.
@@ -390,7 +400,8 @@ impl World {
         let amp = self.shallow_grave_amp(caster, level, on);
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
 
-        let grave = Modifier::from_delta(ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
+        let grave = Modifier::from_delta(
+            ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SHALLOW_GRAVE)),
             Some(dur),

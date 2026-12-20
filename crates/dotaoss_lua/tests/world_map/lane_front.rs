@@ -44,9 +44,9 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
         let command = crate::support::issue(
             &mut sessions[index],
             IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
-                    enemy: false,
-                    at: Vec2::from_ints(9216, 9216),
-                })),
+                enemy: false,
+                at: Vec2::from_ints(9216, 9216),
+            })),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(command);

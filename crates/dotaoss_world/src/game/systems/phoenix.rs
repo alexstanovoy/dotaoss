@@ -832,9 +832,19 @@ impl World {
                 continue;
             }
             self.phoenix.dives[i].hit.push(v);
-            let burn = Mk::periodic(Ef::ICARUS_DIVE_BURN, tick_iv, per_beat.max(1), Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+            let burn = Mk::periodic(
+                Ef::ICARUS_DIVE_BURN,
+                tick_iv,
+                per_beat.max(1),
+                Dk::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::ICARUS_DIVE_BURN, caster, lvl).delta,
-                ), ModFlags::NONE);
+                ),
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(v, burn, Some(caster), Ab::ICARUS_DIVE, Some(burn_dur));
         }
     }
@@ -905,9 +915,19 @@ impl World {
         let enemies =
             self.enemy_area_targets(p.caster, p.target, crate::game::Radius::aoe(radius), true);
         for v in enemies {
-            let burn = Mk::periodic(Ef::FIRE_SPIRIT_BURN, tick_iv, per_beat.max(1), Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+            let burn = Mk::periodic(
+                Ef::FIRE_SPIRIT_BURN,
+                tick_iv,
+                per_beat.max(1),
+                Dk::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::FIRE_SPIRIT_BURN, p.caster, p.lvl).delta,
-                ), ModFlags::NONE);
+                ),
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(v, burn, Some(p.caster), Ab::FIRE_SPIRITS, Some(dur));
         }
     }

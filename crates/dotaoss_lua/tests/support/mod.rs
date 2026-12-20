@@ -776,7 +776,9 @@ pub fn teleport_courier(
 #[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
 pub fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     let orders = [
-        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(dotaoss_proto::Cheat::Teleport { at })),
+        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(
+            dotaoss_proto::Cheat::Teleport { at },
+        )),
         dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
             target: dotaoss_proto::Target::None,
         }),

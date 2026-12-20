@@ -577,7 +577,13 @@ impl World {
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::stacks_mod(Ef::MAGNATAUR_RP_STATS, CoreDispel::Basic, heroes_hit, 10, per_stack),
+            Mk::stacks_mod(
+                Ef::MAGNATAUR_RP_STATS,
+                CoreDispel::Basic,
+                heroes_hit,
+                10,
+                per_stack,
+            ),
             Some(caster),
             Ab::REVERSE_POLARITY,
             Some(duration),

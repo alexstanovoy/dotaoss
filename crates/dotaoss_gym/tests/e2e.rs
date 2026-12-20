@@ -423,7 +423,10 @@ fn a_cut_player_game_reports_no_result_and_no_metadata() {
     let mut env =
         SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let finished = loop {
-        if let Some(finished) = env.step(&config, [const { None }; MAX_SEATS]).expect("a step") {
+        if let Some(finished) = env
+            .step(&config, [const { None }; MAX_SEATS])
+            .expect("a step")
+        {
             break finished;
         }
     };

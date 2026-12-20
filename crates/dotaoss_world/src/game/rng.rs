@@ -524,7 +524,8 @@ impl PrdBank {
         let idx = match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
             Ok(idx) => idx,
             Err(idx) => {
-                self.entries.insert(idx, (key, PrdValue::Prd(Box::new(open()))));
+                self.entries
+                    .insert(idx, (key, PrdValue::Prd(Box::new(open()))));
                 idx
             }
         };
@@ -554,13 +555,14 @@ impl PrdBank {
             Some(prd) => {
                 self.bump_len(key);
                 match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
-                    Ok(idx) => match std::mem::replace(&mut self.entries[idx].1, PrdValue::Prd(prd))
-                    {
-                        PrdValue::Prd(prev) => Some(prev),
-                        PrdValue::Stream(_) => {
-                            panic!("PrdSlotKey {key:?} stored as Stream instead of Prd")
+                    Ok(idx) => {
+                        match std::mem::replace(&mut self.entries[idx].1, PrdValue::Prd(prd)) {
+                            PrdValue::Prd(prev) => Some(prev),
+                            PrdValue::Stream(_) => {
+                                panic!("PrdSlotKey {key:?} stored as Stream instead of Prd")
+                            }
                         }
-                    },
+                    }
                     Err(idx) => {
                         self.entries.insert(idx, (key, PrdValue::Prd(prd)));
                         None
@@ -570,7 +572,9 @@ impl PrdBank {
             None => match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
                 Ok(idx) => match self.entries.remove(idx).1 {
                     PrdValue::Prd(prev) => Some(prev),
-                    PrdValue::Stream(_) => panic!("PrdSlotKey {key:?} stored as Stream instead of Prd"),
+                    PrdValue::Stream(_) => {
+                        panic!("PrdSlotKey {key:?} stored as Stream instead of Prd")
+                    }
                 },
                 Err(_) => None,
             },

@@ -422,7 +422,11 @@ impl World {
             true,
         );
         let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
-        let buff = Mk::stat_mod(Ef::DEMON_ZEAL, self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta, ModFlags::NONE);
+        let buff = Mk::stat_mod(
+            Ef::DEMON_ZEAL,
+            self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
         self.pulse_demon_zeal(caster);
         true

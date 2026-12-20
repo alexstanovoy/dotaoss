@@ -104,7 +104,10 @@ fn invoker_legacy_alacrity_on_forged_spirit_order_parity() {
         slot: s.view(inv).ability_slot(Ab::ALACRITY),
         target: Target::Unit(spirit.id()),
     };
-    assert_eq!(s.assert_order_parity(inv, None, alac_order.clone()), Verdict::Legal);
+    assert_eq!(
+        s.assert_order_parity(inv, None, alac_order.clone()),
+        Verdict::Legal
+    );
     s.hero(inv).order(alac_order);
     s.advance(150.ms());
     assert_eq!(s.unit_view(spirit).attack_speed - spirit_as0, 82);
@@ -144,7 +147,10 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
     s.hero(inv).buy(SHARD_ITEM);
     assert!(s.view(inv).has_item(SHARD_ITEM) && !s.player(inv).upgrades.unwrap().shard);
     assert_eq!(s.player(inv).upgrades.unwrap().shard_option, 0);
-    assert_eq!(s.assert_order_parity(inv, None, choose_sh1.clone()), Verdict::Legal);
+    assert_eq!(
+        s.assert_order_parity(inv, None, choose_sh1.clone()),
+        Verdict::Legal
+    );
     assert_eq!(
         s.assert_order_parity(inv, None, Order::Buy { item: SHARD_ITEM }),
         Verdict::Illegal(RejectReason::ItemRestricted)

@@ -374,11 +374,21 @@ impl World {
         let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::periodic(EffectId::ORACLE_PURIFYING_FLAMES, interval as u16, Fixed::from_ratio(
+            ModifierKind::periodic(
+                EffectId::ORACLE_PURIFYING_FLAMES,
+                interval as u16,
+                Fixed::from_ratio(
                     heal_per_sec * interval as i32,
                     rules::TICKS_PER_SECOND as i32,
                 )
-                .raw, DamageKind::Magical, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+                .raw,
+                DamageKind::Magical,
+                true,
+                false,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::PURIFYING_FLAMES,
             Some(dur),
@@ -493,7 +503,8 @@ impl World {
         ledger.healing_bonus_pct = heal_amp_pct;
         self.put_modifier(
             on,
-            Modifier::from_delta(ModifierKind::stat_mod(
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
                     EffectId::ORACLE_FALSE_PROMISE,
                     self.laid_stat(EffectId::ORACLE_FALSE_PROMISE, caster, idx)
                         .delta,

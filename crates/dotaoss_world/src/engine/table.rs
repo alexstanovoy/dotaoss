@@ -334,7 +334,9 @@ impl<T> SparseTable<T> {
 
     #[inline]
     pub fn insert(&mut self, entity: Entity, value: T) -> Option<T> {
-        self.0.get_or_insert_with(Box::default).insert(entity, value)
+        self.0
+            .get_or_insert_with(Box::default)
+            .insert(entity, value)
     }
 
     #[inline]
@@ -361,7 +363,9 @@ impl<T> SparseTable<T> {
 
     #[inline]
     pub fn contains(&self, entity: Entity) -> bool {
-        self.0.as_deref().is_some_and(|table| table.contains(entity))
+        self.0
+            .as_deref()
+            .is_some_and(|table| table.contains(entity))
     }
 
     #[inline]

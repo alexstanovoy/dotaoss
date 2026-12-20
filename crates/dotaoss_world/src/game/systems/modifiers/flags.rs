@@ -303,11 +303,7 @@ impl World {
         self.taunted_by_in(on_it, cache.debuff_immune)
     }
 
-    fn taunted_by_in(
-        &self,
-        on_it: &crate::game::Modifiers,
-        immune: bool,
-    ) -> Option<Entity> {
+    fn taunted_by_in(&self, on_it: &crate::game::Modifiers, immune: bool) -> Option<Entity> {
         on_it
             .active()
             .find_map(|held| self.taunt_source(held, immune))

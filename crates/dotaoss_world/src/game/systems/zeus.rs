@@ -350,7 +350,17 @@ impl World {
             Some(hits),
             0,
         );
-        let kind = ModifierKind::periodic(EffectId::ZEUS_CLOUD, interval, rad, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+        let kind = ModifierKind::periodic(
+            EffectId::ZEUS_CLOUD,
+            interval,
+            rad,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(cloud, kind, Some(caster), AbilityId::NIMBUS, None);
         self.pulse_nimbus(cloud, Some(caster), rad);
         true

@@ -672,8 +672,8 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
     let give_armlet = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::Item {
-                item: item("item_armlet"),
-            })),
+            item: item("item_armlet"),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[give_armlet], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -1013,13 +1013,13 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
     let kill_sven: Vec<_> = [
         IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
-                target: Target::None,
-                spec: ModifierSpec {
-                    max_hp: ModifierSpec::MIN_SCALE,
-                    ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(1000),
-            })),
+            target: Target::None,
+            spec: ModifierSpec {
+                max_hp: ModifierSpec::MIN_SCALE,
+                ..ModifierSpec::NOMINAL
+            },
+            ticks: dotaoss_proto::Ticks::new(1000),
+        })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -1120,8 +1120,8 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
     );
     let setup1: Vec<_> = [
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: at + Vec2::from_ints(350, 0),
-            })),
+            at: at + Vec2::from_ints(350, 0),
+        })),
         IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     ]
     .into_iter()
@@ -1130,8 +1130,8 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
     let setup2 = crate::support::issue(
         &mut sessions[2],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: at + Vec2::from_ints(350, 120),
-            })),
+            at: at + Vec2::from_ints(350, 120),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[setup0], &setup1, &[setup2]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -1209,8 +1209,8 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     let tp = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: rune_pos + Vec2::from_ints(300, 0),
-            })),
+            at: rune_pos + Vec2::from_ints(300, 0),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);

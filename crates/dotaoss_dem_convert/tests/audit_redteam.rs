@@ -1358,16 +1358,13 @@ fn red_doom_and_duel_must_not_reveal_invisible_enemies_without_true_sight() {
         );
         let seen_by_rad = wr.seen_by.expect("seen_by present").radiant;
         let mut rad_proj = SideProjector::for_replay(Team::Radiant);
-        let projected = match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(
-            Box::new(dotaoss_proto::FullRecord::new(
-                view.tick,
-                view.clone(),
-                Vec::new(),
-            )),
-        ))) {
-            Some(ServerMsg::Tick(record)) => record.view,
-            other => panic!("expected Tick, got {other:?}"),
-        };
+        let projected =
+            match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+                dotaoss_proto::FullRecord::new(view.tick, view.clone(), Vec::new()),
+            )))) {
+                Some(ServerMsg::Tick(record)) => record.view,
+                other => panic!("expected Tick, got {other:?}"),
+            };
         let proj_sees = projected
             .units
             .iter()

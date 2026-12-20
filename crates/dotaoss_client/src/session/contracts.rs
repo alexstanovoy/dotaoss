@@ -649,10 +649,13 @@ fn session_tracks_seat_identity() {
         team: Team::Dire,
         hero: dotaoss_proto::HeroId::SHADOW_FIEND,
     });
-    seat.ingest(ServerMsg::MatchStart {
+    seat.ingest(
+        ServerMsg::MatchStart {
             info: Box::new(info.clone()),
-        }, &mut ())
-        .unwrap();
+        },
+        &mut (),
+    )
+    .unwrap();
     let session = seat.session_mut().unwrap();
     assert_eq!(
         session.seat_identity(SlotId(0)),
@@ -758,9 +761,12 @@ fn session_tracks_seat_identity() {
         .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
         .unwrap();
     seated_stream
-        .ingest(ServerMsg::MatchStart {
-            info: Box::new(info.clone()),
-        }, &mut ())
+        .ingest(
+            ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            },
+            &mut (),
+        )
         .unwrap();
     assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
 
@@ -789,9 +795,12 @@ fn session_tracks_seat_identity() {
         .unwrap();
     assert!(matches!(
         seated_stream
-            .ingest(ServerMsg::MatchStart {
-                info: Box::new(info),
-            }, &mut ())
+            .ingest(
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                &mut ()
+            )
             .unwrap(),
         crate::Ingested::Resumed { .. }
     ));

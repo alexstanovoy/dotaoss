@@ -71,10 +71,10 @@ fn sample_spec() -> ModifierSpec {
 
 fn apply_mod(target: Target, spec: ModifierSpec, ticks: u32) -> Order {
     Order::cheat(Cheat::ApplyModifier {
-            target,
-            spec,
-            ticks: dotaoss_proto::Ticks::new(ticks),
-        })
+        target,
+        spec,
+        ticks: dotaoss_proto::Ticks::new(ticks),
+    })
 }
 
 fn expect_cheat_rejected(s: &mut TestServer, seat: SeatHandle, ord: Order, want: Rj) {
@@ -443,16 +443,16 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
             Rj::BadCheat,
         );
         let stun = Order::cheat(Cheat::Stun {
-                target: Target::None,
-                ticks: dotaoss_proto::Ticks::new(ticks),
-            });
+            target: Target::None,
+            ticks: dotaoss_proto::Ticks::new(ticks),
+        });
         expect_cheat_rejected(&mut s, rad, stun, Rj::BadCheat);
     }
     let max_mod = apply_mod(Target::None, sample_spec(), MAX_MODIFIER_TICKS);
     let max_stun = Order::cheat(Cheat::Stun {
-            target: Target::None,
-            ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
-        });
+        target: Target::None,
+        ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
+    });
     assert!(s.server_admission(rad, None, max_mod, false).is_ok());
     assert!(s.server_admission(rad, None, max_stun, false).is_ok());
 

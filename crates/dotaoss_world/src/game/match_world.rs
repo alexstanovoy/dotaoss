@@ -363,8 +363,7 @@ impl World {
         }
         // An order to the body given unqueued replaces the queue; what goes
         // off beside the body, and what needs no body, leaves it be.
-        if dotaoss_core::order_queues(&cmd.order)
-            && self.immediate_cast(unit, &cmd.order).is_none()
+        if dotaoss_core::order_queues(&cmd.order) && self.immediate_cast(unit, &cmd.order).is_none()
         {
             self.queue.remove(unit);
         }

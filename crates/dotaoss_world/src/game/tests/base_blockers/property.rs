@@ -69,8 +69,8 @@ fn random_orders(
         &mut world,
         seat,
         Order::cheat(Cheat::KillCreeps {
-                which: dotaoss_proto::CreepSide::All,
-            }),
+            which: dotaoss_proto::CreepSide::All,
+        }),
     );
     issue(
         &mut world,
@@ -143,8 +143,8 @@ fn random_orders(
                 &mut world,
                 other,
                 Order::cheat(Cheat::Teleport {
-                        at: centre + offset(state, 450),
-                    }),
+                    at: centre + offset(state, 450),
+                }),
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
             issue(

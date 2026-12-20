@@ -528,7 +528,9 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
         once: false,
         effect: Some(BotActionEffect::Ability(Ab::RAZE_MID)),
     };
-    actions.request(queued.clone(), BotActionMode::Queue).unwrap();
+    actions
+        .request(queued.clone(), BotActionMode::Queue)
+        .unwrap();
     let bot = BotSession::new(s.session(sf).clone());
     assert_eq!(actions.update(&bot), Some(queued.order));
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
@@ -981,11 +983,9 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
             tick,
             orders: vec![move_ord.clone(), buy.clone()],
         },
-        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
-            tick,
-            spec,
-            Vec::new(),
-        )))),
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            dotaoss_proto::FullRecord::new(tick, spec, Vec::new()),
+        ))),
     ] {
         projector.project_record_into(&rec, &mut out);
     }
@@ -1524,7 +1524,11 @@ fn client_session_ledger_standing_orders_and_tp_events() {
     };
     s.hero(rad).order(dir_move.clone());
     assert_eq!(standing_order(&s, rad), Some(dir_move));
-    assert!(!s.session(rad).ledger().repeats(IssuedOrder::hero(walk.clone())));
+    assert!(
+        !s.session(rad)
+            .ledger()
+            .repeats(IssuedOrder::hero(walk.clone()))
+    );
 
     // Cancelled TP emits Teleported(landed=false); completed TP emits Teleported(landed=true) & clears ledger.
     let tp_ev = |want| move |ev: &EventKind| matches!(ev, EventKind::Teleported { slot: SlotId(0), landed } if *landed == want);

@@ -1135,7 +1135,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_insurmountable(&mut self) {
-        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::tiny::HERO.kit_mask()) {
+        if !self
+            .cx
+            .active_heroes
+            .may_have(dotaoss_core::heroes::tiny::HERO.kit_mask())
+        {
             return;
         }
         if !self.broken
@@ -1204,7 +1208,17 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_defense_and_lifesteal_passives(&mut self) {
-        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::viper::HERO, &dotaoss_core::heroes::tinker::HERO, &dotaoss_core::heroes::wraith_king::HERO, &dotaoss_core::heroes::marci::HERO, &dotaoss_core::heroes::antimage::HERO, &dotaoss_core::heroes::dark_seer::HERO, &dotaoss_core::heroes::phantom_assassin::HERO, &dotaoss_core::heroes::leshrac::HERO, &dotaoss_core::heroes::dragon_knight::HERO]);
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[
+            &dotaoss_core::heroes::viper::HERO,
+            &dotaoss_core::heroes::tinker::HERO,
+            &dotaoss_core::heroes::wraith_king::HERO,
+            &dotaoss_core::heroes::marci::HERO,
+            &dotaoss_core::heroes::antimage::HERO,
+            &dotaoss_core::heroes::dark_seer::HERO,
+            &dotaoss_core::heroes::phantom_assassin::HERO,
+            &dotaoss_core::heroes::leshrac::HERO,
+            &dotaoss_core::heroes::dragon_knight::HERO,
+        ]);
         apply_shrink_ray_to_pool(&mut self.now, &self.working);
         if !self.cx.active_heroes.may_have(HERO_MASK) {
             return;
@@ -1363,7 +1377,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_berserkers_blood(&mut self) {
-        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::huskar::HERO.kit_mask()) {
+        if !self
+            .cx
+            .active_heroes
+            .may_have(dotaoss_core::heroes::huskar::HERO.kit_mask())
+        {
             self.intermediate.berserkers_hp_regen_per_tick = Fixed::ZERO;
             return;
         }
@@ -1422,7 +1440,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_golem_neutrals_and_summons(&mut self) {
-        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::beastmaster::HERO, &dotaoss_core::heroes::broodmother::HERO, &dotaoss_core::heroes::visage::HERO, &dotaoss_core::heroes::earth_spirit::HERO]);
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[
+            &dotaoss_core::heroes::beastmaster::HERO,
+            &dotaoss_core::heroes::broodmother::HERO,
+            &dotaoss_core::heroes::visage::HERO,
+            &dotaoss_core::heroes::earth_spirit::HERO,
+        ]);
         if !self.cx.active_heroes.may_have(HERO_MASK) {
             return;
         }
@@ -1464,7 +1487,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_hunter_and_fiery_soul(&mut self) {
-        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::night_stalker::HERO, &dotaoss_core::heroes::drow_ranger::HERO, &dotaoss_core::heroes::lina::HERO, &dotaoss_core::heroes::clinkz::HERO]);
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[
+            &dotaoss_core::heroes::night_stalker::HERO,
+            &dotaoss_core::heroes::drow_ranger::HERO,
+            &dotaoss_core::heroes::lina::HERO,
+            &dotaoss_core::heroes::clinkz::HERO,
+        ]);
         if !self.cx.active_heroes.may_have(HERO_MASK) {
             return;
         }
@@ -1601,7 +1629,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_combat_passives(&mut self) {
-        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::templar_assassin::HERO, &dotaoss_core::heroes::enchantress::HERO, &dotaoss_core::heroes::troll_warlord::HERO]);
+        const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[
+            &dotaoss_core::heroes::templar_assassin::HERO,
+            &dotaoss_core::heroes::enchantress::HERO,
+            &dotaoss_core::heroes::troll_warlord::HERO,
+        ]);
         if !self.cx.active_heroes.may_have(HERO_MASK) {
             return;
         }
@@ -1662,7 +1694,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
     }
 
     fn apply_equilibrium(&mut self) {
-        if !self.cx.active_heroes.may_have(dotaoss_core::heroes::wisp::HERO.kit_mask()) {
+        if !self
+            .cx
+            .active_heroes
+            .may_have(dotaoss_core::heroes::wisp::HERO.kit_mask())
+        {
             self.intermediate.equilibrium_heal_amp_bp = 0;
             return;
         }
@@ -1731,7 +1767,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo.
         if !wearer.broken
             && !wearer.illusion
-            && self.cx.active_heroes.may_have(dotaoss_core::heroes::axe::HERO.kit_mask())
+            && self
+                .cx
+                .active_heroes
+                .may_have(dotaoss_core::heroes::axe::HERO.kit_mask())
         {
             let bonus_str = self
                 .working
@@ -1768,7 +1807,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         // Tiny's Grow passive: armor, damage, move speed, and percentage attack speed reduction (-35%).
         // Grow is not breakable in Dota 7.42a (no IsBreakable flag in KV).
-        if self.cx.active_heroes.may_have(dotaoss_core::heroes::tiny::HERO.kit_mask()) {
+        if self
+            .cx
+            .active_heroes
+            .may_have(dotaoss_core::heroes::tiny::HERO.kit_mask())
+        {
             if let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW) {
                 let idx = usize::from(slot.level - 1).min(2);
                 let grow = &TINY_GROW_V;

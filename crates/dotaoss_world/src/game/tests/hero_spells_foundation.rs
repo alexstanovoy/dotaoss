@@ -357,7 +357,17 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     // 2. AoE splash (`aoe_radius = 250`) + `ModifierKind::Periodic` attachment.
     let foe_pos = f.pos(f.foe);
     let nearby_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(120, 0));
-    let dot_mod = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 15, 40, DamageKind::Pure, false, true, 0, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+    let dot_mod = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        15,
+        40,
+        DamageKind::Pure,
+        false,
+        true,
+        0,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::NONE,
+    );
     f.world.spawn_spell_projectile(
         f.hero,
         f.foe,
@@ -708,10 +718,7 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     );
 
     f.world.cheats = true;
-    f.order(
-        0,
-        Order::cheat(Cheat::ResetHero),
-    );
+    f.order(0, Order::cheat(Cheat::ResetHero));
     assert!(
         f.world.owned_effects.records.ground_zones.is_empty(),
         "ResetHero must clean up all GroundZones owned by the hero"
@@ -829,10 +836,7 @@ fn assert_ground_wave_cap_and_reset(f: &mut HeroTestFixture) {
     assert_eq!(f.world.ground_wave.iter().count(), MAX_GROUND_WAVES);
 
     f.world.cheats = true;
-    f.order(
-        0,
-        Order::cheat(Cheat::ResetHero),
-    );
+    f.order(0, Order::cheat(Cheat::ResetHero));
     assert!(
         f.world.ground_wave.is_empty(),
         "ResetHero must clean up all active GroundWaves owned by the hero"
@@ -942,10 +946,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
 
     // 4. `ChainLife::Outlives` continues bouncing even after source dies.
     f.world.cheats = true;
-    f.order(
-        0,
-        Order::cheat(Cheat::Respawn),
-    );
+    f.order(0, Order::cheat(Cheat::Respawn));
     assert!(f.world.alive(f.hero));
     assert!(f.world.spawn_chain_cast(
         f.hero,
@@ -1084,10 +1085,7 @@ fn spawn_timed_summon_owner_cap_fifo_eviction_hit_count_health_timed_life_and_re
     );
     assert!(f.world.alive(s4));
     f.world.cheats = true;
-    f.order(
-        0,
-        Order::cheat(Cheat::ResetHero),
-    );
+    f.order(0, Order::cheat(Cheat::ResetHero));
     assert!(
         !f.world.alive(s4) && f.world.timed_summons.is_empty(),
         "ResetHero must despawn all active timed summons of the reset hero"

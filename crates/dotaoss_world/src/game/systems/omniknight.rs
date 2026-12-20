@@ -311,7 +311,18 @@ impl World {
         let (amount, fraction) = Modifier::split_damage_amount(pulse);
         self.put_modifier(
             caster,
-            Modifier::from_delta(ModifierKind::periodic(EffectId::HAMMER_OF_PURITY_HEAL, (heal_dur / total_ticks as u32).max(1) as u16, amount, DamageKind::Pure, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    EffectId::HAMMER_OF_PURITY_HEAL,
+                    (heal_dur / total_ticks as u32).max(1) as u16,
+                    amount,
+                    DamageKind::Pure,
+                    true,
+                    false,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
                 Some(heal_dur),

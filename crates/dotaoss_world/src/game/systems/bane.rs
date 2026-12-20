@@ -162,9 +162,19 @@ impl World {
         let duration = self.lv_ticks(caster, &BANE_ENFEEBLE_V.duration, lvl).max(1);
         self.apply_ability_stat_mod(
             victim,
-            Mk::periodic(Ef::BANE_ENFEEBLE, interval, tick_dmg, Dk::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::of(
+            Mk::periodic(
+                Ef::BANE_ENFEEBLE,
+                interval,
+                tick_dmg,
+                Dk::Pure,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::BANE_ENFEEBLE, caster, lvl).delta,
-                ), ModFlags::NONE),
+                ),
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::ENFEEBLE,
             Some(duration),

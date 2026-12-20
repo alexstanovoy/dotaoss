@@ -701,27 +701,23 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
     world.all_vision = true;
     let hero = world.seats[0].unit.unwrap();
     world.level.insert(hero, Level(30));
-    order_for(
-        &mut world,
-        0,
-        Order::cheat(Cheat::MaxAbilities),
-    );
+    order_for(&mut world, 0, Order::cheat(Cheat::MaxAbilities));
     for slot in 0..=1_u8 {
         order_for(
             &mut world,
             slot,
             Order::cheat(Cheat::Teleport {
-                    at: Vec2::from_ints(9000 + 300 * i32::from(slot), 9000),
-                }),
+                at: Vec2::from_ints(9000 + 300 * i32::from(slot), 9000),
+            }),
         );
     }
     order_for(
         &mut world,
         0,
         Order::cheat(Cheat::RefreshHero {
-                spells: true,
-                health: true,
-            }),
+            spells: true,
+            health: true,
+        }),
     );
     (world, cfg)
 }

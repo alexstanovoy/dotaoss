@@ -400,7 +400,18 @@ impl World {
                 }
                 self.put_modifier(
                     blow.target,
-                    crate::game::Modifier::from_delta(ModifierKind::periodic(EffectId::LINA_SLOW_BURN, rules::TICKS_PER_SECOND as u16, per_tick, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+                    crate::game::Modifier::from_delta(
+                        ModifierKind::periodic(
+                            EffectId::LINA_SLOW_BURN,
+                            rules::TICKS_PER_SECOND as u16,
+                            per_tick,
+                            DamageKind::Magical,
+                            false,
+                            true,
+                            self.tick,
+                            dotaoss_core::PeriodicStats::ZERO,
+                            ModFlags::NONE,
+                        ),
                         Some(by),
                         Some(Inflictor::Ability(AbilityId::SLOW_BURN)),
                         Some(burn_ticks),

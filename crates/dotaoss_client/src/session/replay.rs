@@ -82,11 +82,8 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     for tick in 1..=3 {
         let mut view = view_at(tick, vec![hero.clone()]);
         view.viewer = None;
-        let message = ServerMsg::Spectate(Box::new(FullRecord::new(
-            Tick::new(tick),
-            view,
-            Vec::new(),
-        )));
+        let message =
+            ServerMsg::Spectate(Box::new(FullRecord::new(Tick::new(tick), view, Vec::new())));
         let projected = projector
             .project_record(&ReplayRecord::Msg(message))
             .expect("projected message");

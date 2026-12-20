@@ -320,7 +320,14 @@ impl World {
             if !self.is_non_illusion_hero(ally) {
                 continue;
             }
-            let m = Modifier::from_delta(ModifierKind::stacks_mod(EffectId::ELECTRIC_RAVE, CoreDispel::Basic, charges, charges, StatDelta::ZERO),
+            let m = Modifier::from_delta(
+                ModifierKind::stacks_mod(
+                    EffectId::ELECTRIC_RAVE,
+                    CoreDispel::Basic,
+                    charges,
+                    charges,
+                    StatDelta::ZERO,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::OVERLOAD)),
                 Some(dur),
@@ -702,7 +709,8 @@ impl World {
             Self::effect_stat(EffectId::GALVANIZED, &laying).delta
         };
 
-        let mut m = Modifier::from_delta(ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
+        let mut m = Modifier::from_delta(
+            ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
             Some(unit),
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,

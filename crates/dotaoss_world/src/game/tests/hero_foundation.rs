@@ -180,7 +180,9 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
     let base = stats_of(&f.world, f.hero);
 
-    let buff = ModifierKind::stat_mod(EffectId::WARCRY, StatDelta {
+    let buff = ModifierKind::stat_mod(
+        EffectId::WARCRY,
+        StatDelta {
             move_speed: 25,
             move_speed_pct: 10,
             attack_speed: 40,
@@ -208,9 +210,11 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             hp_regen_amp_pct: 0,
             move_speed_bp: 0,
             total_armor_pct: 0,
-        }, ModFlags::PHASED
+        },
+        ModFlags::PHASED
             .and(ModFlags::UNSLOWABLE)
-            .and(ModFlags::TRUE_STRIKE));
+            .and(ModFlags::TRUE_STRIKE),
+    );
 
     f.world.put_modifier(
         f.hero,
@@ -411,7 +415,8 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     );
     f.world.refresh_stats();
     assert_ne!(
-        dot.kind.statuses() & (dotaoss_proto::StatusFlags::DOT | dotaoss_proto::StatusFlags::SLOWED),
+        dot.kind.statuses()
+            & (dotaoss_proto::StatusFlags::DOT | dotaoss_proto::StatusFlags::SLOWED),
         0
     );
 
@@ -421,7 +426,17 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
 
     // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
     low_hp_without_regen(&mut f);
-    let non_lethal = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 200, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
+    let non_lethal = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        10,
+        200,
+        DamageKind::Pure,
+        false,
+        false,
+        f.world.tick,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::UNDISPELLABLE,
+    );
     f.world.put_modifier(
         f.foe,
         Modifier::from_delta(non_lethal, Some(f.hero), None, Some(30)),
@@ -437,7 +452,17 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
 
     // 3. Periodic Heal (`is_heal: true`): 3 beats of 80 HP every 15 ticks over 45 ticks = +240 HP.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
-    let hot = ModifierKind::periodic(EffectId::VOODOO_RESTORATION_HEAL, 15, 80, DamageKind::Magical, true, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+    let hot = ModifierKind::periodic(
+        EffectId::VOODOO_RESTORATION_HEAL,
+        15,
+        80,
+        DamageKind::Magical,
+        true,
+        false,
+        f.world.tick,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::NONE,
+    );
     f.world.put_modifier(
         f.hero,
         Modifier::from_delta(
@@ -483,7 +508,17 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     assert!(stats_of(&f.world, f.foe).spell_immune);
 
     low_hp_without_regen(&mut f);
-    let piercing_non_lethal = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 200, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
+    let piercing_non_lethal = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        10,
+        200,
+        DamageKind::Pure,
+        false,
+        false,
+        f.world.tick,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::UNDISPELLABLE,
+    );
     f.world.put_modifier(
         f.foe,
         Modifier::from_delta(
@@ -540,7 +575,17 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     let total_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
     assert_eq!(total_amp_pct, base_amp_pct + 25);
 
-    let amp_beat = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 100, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
+    let amp_beat = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        10,
+        100,
+        DamageKind::Pure,
+        false,
+        false,
+        f.world.tick,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::UNDISPELLABLE,
+    );
     f.world.put_modifier(
         f.foe,
         Modifier::from_delta(
@@ -734,7 +779,17 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
         },
         ModFlags::PHASED,
     );
-    let periodic = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 30, 50, DamageKind::Magical, false, true, 0, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+    let periodic = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        30,
+        50,
+        DamageKind::Magical,
+        false,
+        true,
+        0,
+        dotaoss_core::PeriodicStats::ZERO,
+        ModFlags::NONE,
+    );
     let stacks = ModifierKind::stacks_mod(
         EffectId::WARCRY,
         CoreDispel::Basic,

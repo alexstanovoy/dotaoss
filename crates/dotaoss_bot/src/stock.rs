@@ -795,7 +795,8 @@ impl crate::Bot for StockBot {
                 seat.bot.pending_once = None;
             }
             for order in orders.iter() {
-                out.push(slot, order.clone()).map_err(crate::BotError::new)?;
+                out.push(slot, order.clone())
+                    .map_err(crate::BotError::new)?;
             }
         }
         Ok(())

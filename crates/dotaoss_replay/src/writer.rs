@@ -1033,16 +1033,15 @@ mod tests {
             let match_start = ReplayRecord::Msg(ServerMsg::MatchStart {
                 info: Box::new(match_info()),
             });
-            let snapshot = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
-                dotaoss_proto::FullRecord {
+            let snapshot =
+                ReplayRecord::Msg(ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord {
                     tick: Tick::new(5400),
                     view: WorldView {
                         tick: Tick::new(5400),
                         ..Default::default()
                     },
                     events: Vec::new(),
-                },
-            )));
+                })));
             for writer in [&mut file, &mut buffer] {
                 writer.record(&match_start);
                 writer.record(&snapshot);

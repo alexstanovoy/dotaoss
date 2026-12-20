@@ -203,7 +203,11 @@ impl World {
                 let delta = self.whirling_death_stat_delta(caster, level, enemy);
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::stat_mod_stackable(EffectId::WHIRLING_DEATH_DEBUFF, delta, ModFlags::NONE),
+                    ModifierKind::stat_mod_stackable(
+                        EffectId::WHIRLING_DEATH_DEBUFF,
+                        delta,
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     AbilityId::WHIRLING_DEATH,
                     Some(dur_ticks),
@@ -888,10 +892,20 @@ impl World {
         }
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::periodic(EffectId::FLAMETHROWER_DAMAGE, 15, cone.dps / 2, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats {
+            ModifierKind::periodic(
+                EffectId::FLAMETHROWER_DAMAGE,
+                15,
+                cone.dps / 2,
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats {
                     move_speed_pct: -(cone.slow_pct as i16),
                     ..dotaoss_core::PeriodicStats::ZERO
-                }, ModFlags::NONE),
+                },
+                ModFlags::NONE,
+            ),
             Some(cone.caster),
             AbilityId::FLAMETHROWER,
             Some(cone.linger_ticks),

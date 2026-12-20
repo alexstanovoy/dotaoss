@@ -590,7 +590,8 @@ impl World {
                     continue;
                 }
                 let bonus = if u == luna { own_bonus } else { ally_bonus };
-                let fresh = Modifier::from_delta(ModifierKind::stat_mod(EffectId::LUNAR_BLESSING, bonus, ModFlags::NONE),
+                let fresh = Modifier::from_delta(
+                    ModifierKind::stat_mod(EffectId::LUNAR_BLESSING, bonus, ModFlags::NONE),
                     Some(luna),
                     Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
                     Some(rules::AURA_LINGER_TICKS),

@@ -160,8 +160,8 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
     let return_actor = support::issue(
         &mut sessions[actor],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: actual_actor_pos,
-            })),
+            at: actual_actor_pos,
+        })),
     );
     let mut commands = [Vec::new(), Vec::new()];
     commands[observer].extend([retreat, stop, fog_on]);
@@ -359,8 +359,8 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
         let return_order = support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                    at: observed_position,
-                })),
+                at: observed_position,
+            })),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(return_order);

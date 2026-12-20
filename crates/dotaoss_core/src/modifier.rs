@@ -2110,7 +2110,10 @@ impl ModifierKind {
                 is_heal,
                 slows,
                 ..
-            } => status_if(slows, StatusFlags::SLOWED) | status_if(!is_heal && amount > 0, StatusFlags::DOT),
+            } => {
+                status_if(slows, StatusFlags::SLOWED)
+                    | status_if(!is_heal && amount > 0, StatusFlags::DOT)
+            }
             ModifierKind::Stacks { stacks, slows, .. } => {
                 status_if(stacks > 0 && slows, StatusFlags::SLOWED)
             }

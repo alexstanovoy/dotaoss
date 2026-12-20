@@ -160,7 +160,13 @@ impl World {
     }
 
     fn keep_curiosity(&mut self, unit: Entity, stacks: u16) {
-        let kind = (stacks > 0).then_some(ModifierKind::stacks_mod(Ef::CURIOSITY, Dispel::No, stacks, u16::MAX, StatDelta::ZERO));
+        let kind = (stacks > 0).then_some(ModifierKind::stacks_mod(
+            Ef::CURIOSITY,
+            Dispel::No,
+            stacks,
+            u16::MAX,
+            StatDelta::ZERO,
+        ));
         let held = self.modifiers.get(unit).and_then(|on_it| {
             on_it
                 .active()

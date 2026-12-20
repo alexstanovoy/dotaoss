@@ -212,10 +212,7 @@ impl World {
         if !self.can_emit_aura(carrier) {
             return;
         }
-        let own: &'static [Aura] = self
-            .def
-            .get(carrier)
-            .map_or(&[], |Def(def, _)| def.auras);
+        let own: &'static [Aura] = self.def.get(carrier).map_or(&[], |Def(def, _)| def.auras);
         for aura in own {
             into.push(Source {
                 carrier,

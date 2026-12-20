@@ -238,7 +238,10 @@ impl OptTicks {
 
     #[inline]
     pub const fn some(ticks: u32) -> Self {
-        debug_assert!(ticks < u32::MAX, "modifier tick count overflowed OptTicks sentinel");
+        debug_assert!(
+            ticks < u32::MAX,
+            "modifier tick count overflowed OptTicks sentinel"
+        );
         Self(ticks)
     }
 
@@ -883,10 +886,7 @@ impl Modifier {
             ModifierFlags::PIERCES_IMMUNITY,
             default_pierces_immunity(kind, cached_effect, inflictor, item_mod),
         );
-        flags.set(
-            ModifierFlags::LEASHED,
-            kind_leashes(kind, cached_effect),
-        );
+        flags.set(ModifierFlags::LEASHED, kind_leashes(kind, cached_effect));
         let ticks_left = OptTicks::from_option(ticks_left);
         Modifier {
             kind,
@@ -1489,8 +1489,9 @@ impl Modifiers {
         else {
             return false;
         };
-        self.active()
-            .any(|held| stack_policy(held.kind, held.effect_id()) == StackPolicy::LockoutFamily(family))
+        self.active().any(|held| {
+            stack_policy(held.kind, held.effect_id()) == StackPolicy::LockoutFamily(family)
+        })
     }
 
     /// Every active modifier whose source's Break permits it to act.
@@ -1940,7 +1941,10 @@ mod size_tests {
     fn modifier_size_fits_budget() {
         let size = std::mem::size_of::<Modifier>();
         let kind_size = std::mem::size_of::<ModifierKind>();
-        assert!(kind_size <= 24, "ModifierKind grew beyond 24 B: {kind_size}");
+        assert!(
+            kind_size <= 24,
+            "ModifierKind grew beyond 24 B: {kind_size}"
+        );
         assert!(size <= 56, "Modifier grew beyond 56 B: {size}");
     }
 

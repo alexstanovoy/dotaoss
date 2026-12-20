@@ -233,7 +233,17 @@ impl World {
                 let tick_dmg = ((i64::from(max_hp) * i64::from(burn_milli)) / 100_000) as i32;
                 if tick_dmg > 0 {
                     let since = self.firestorm_burn_since(owner, enemy);
-                    let burn = Mk::periodic(Ef::FIRESTORM_BURN, burn_interval, tick_dmg, Dk::Magical, false, true, since, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+                    let burn = Mk::periodic(
+                        Ef::FIRESTORM_BURN,
+                        burn_interval,
+                        tick_dmg,
+                        Dk::Magical,
+                        false,
+                        true,
+                        since,
+                        dotaoss_core::PeriodicStats::ZERO,
+                        ModFlags::NONE,
+                    );
                     self.apply_ability_mod(enemy, burn, Some(owner), Ab::FIRESTORM, Some(burn_dur));
                 }
             }

@@ -856,7 +856,17 @@ impl World {
                 })
             })
             .unwrap_or(self.tick);
-        let hot = Mk::periodic(Ef::TINKER_REPAIR_BOTS, rules::TICKS_PER_SECOND as u16, bot.heal_per_sec, Dk::Magical, true, false, since, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+        let hot = Mk::periodic(
+            Ef::TINKER_REPAIR_BOTS,
+            rules::TICKS_PER_SECOND as u16,
+            bot.heal_per_sec,
+            Dk::Magical,
+            true,
+            false,
+            since,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(
             ally,
             hot,

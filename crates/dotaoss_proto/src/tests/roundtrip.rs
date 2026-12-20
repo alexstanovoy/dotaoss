@@ -231,7 +231,7 @@ fn secret_shop_sequences_are_bounded_before_decoding() {
         let bytes = encode_frame_to_vec(&ServerMsg::MatchStart {
             info: Box::new(info),
         })
-            .expect("encode invalid server data");
+        .expect("encode invalid server data");
         let mut reader = FrameReader::new();
         reader.push(&bytes).expect("push");
         assert!(

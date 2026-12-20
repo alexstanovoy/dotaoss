@@ -259,8 +259,7 @@ fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
         for team in [Team::Radiant, Team::Dire] {
             let record = Arc::new(team_record(&statics, team, tick));
             let shared = SharedTeamView::new(&statics, record.clone()).unwrap();
-            let bytes =
-                encode_frame_to_vec(&ServerMsg::Tick(Box::new((*record).clone()))).unwrap();
+            let bytes = encode_frame_to_vec(&ServerMsg::Tick(Box::new((*record).clone()))).unwrap();
             for (local, wire) in local
                 .iter_mut()
                 .zip(&mut wire)

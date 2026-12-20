@@ -632,7 +632,17 @@ impl World {
         let beats = (dot_duration / u32::from(dot_interval)).max(1);
         let dot_damage = (i64::from(consumed_hp.unwrap_or(0)) * i64::from(dot_pct)
             / (100 * i64::from(beats))) as i32;
-        let burn = Mk::periodic(Ef::INFEST_DOT, dot_interval, dot_damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+        let burn = Mk::periodic(
+            Ef::INFEST_DOT,
+            dot_interval,
+            dot_damage,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
 
         for enemy in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);

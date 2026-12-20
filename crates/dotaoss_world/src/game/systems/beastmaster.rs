@@ -1108,7 +1108,14 @@ pub(super) fn wild_axes_stack(
             _ => None,
         })
         .unwrap_or(0);
-    Modifier::from_delta(ModifierKind::stacks_mod(EffectId::WILD_AXES_AMP, Dispel::Basic, stacks.saturating_add(1).min(MAX_AXES_AMP), MAX_AXES_AMP, StatDelta::ZERO),
+    Modifier::from_delta(
+        ModifierKind::stacks_mod(
+            EffectId::WILD_AXES_AMP,
+            Dispel::Basic,
+            stacks.saturating_add(1).min(MAX_AXES_AMP),
+            MAX_AXES_AMP,
+            StatDelta::ZERO,
+        ),
         Some(caster),
         Some(Inflictor::Ability(AbilityId::WILD_AXES)),
         Some(duration),
@@ -1122,7 +1129,14 @@ fn add_drum_stack(hide: &mut ThunderhideClock, tick: u32) {
 }
 
 pub(super) fn drum_modifier(source: Entity, stacks: u16) -> crate::game::ModifierWithExtra {
-    Modifier::from_delta(ModifierKind::stacks_mod(EffectId::THUNDERHIDE_DRUM, Dispel::No, stacks, DRUM_MAX_STACKS, World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta),
+    Modifier::from_delta(
+        ModifierKind::stacks_mod(
+            EffectId::THUNDERHIDE_DRUM,
+            Dispel::No,
+            stacks,
+            DRUM_MAX_STACKS,
+            World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta,
+        ),
         Some(source),
         Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),
         Some(rules::TICKS_PER_SECOND),

@@ -571,7 +571,8 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 target: Target::Pos(Vec2::from_ints(9218, 9316))
             })]
         );
-        let movement = crate::support::issue(&mut sessions[observer], turn.bots[0].orders[0].clone());
+        let movement =
+            crate::support::issue(&mut sessions[observer], turn.bots[0].orders[0].clone());
         let mut commands = [Vec::new(), Vec::new()];
         commands[observer].push(movement);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

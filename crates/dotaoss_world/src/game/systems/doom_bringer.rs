@@ -290,7 +290,8 @@ impl World {
         } else {
             Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
-        let m = Modifier::from_delta(ModifierKind::stat_mod(
+        let m = Modifier::from_delta(
+            ModifierKind::stat_mod(
                 EffectId::SCORCHED_EARTH,
                 self.laid_stat(EffectId::SCORCHED_EARTH, caster, idx).delta,
                 ModFlags::NONE,
@@ -439,7 +440,17 @@ impl World {
             let burn_dur = self.lv_ticks(by, &data.burn_duration, idx).max(1);
             self.apply_ability_stat_mod(
                 on,
-                ModifierKind::periodic(EffectId::INFERNAL_BLADE_BURN, rules::TICKS_PER_SECOND as u16, flat_dps + pct_dps, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
+                ModifierKind::periodic(
+                    EffectId::INFERNAL_BLADE_BURN,
+                    rules::TICKS_PER_SECOND as u16,
+                    flat_dps + pct_dps,
+                    DamageKind::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    ModFlags::NONE,
+                ),
                 Some(by),
                 AbilityId::INFERNAL_BLADE,
                 Some(burn_dur),
@@ -655,7 +666,17 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::periodic(EffectId::DOOM, rules::TICKS_PER_SECOND as u16, dps, DamageKind::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, flags),
+            ModifierKind::periodic(
+                EffectId::DOOM,
+                rules::TICKS_PER_SECOND as u16,
+                dps,
+                DamageKind::Pure,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                flags,
+            ),
             Some(caster),
             AbilityId::DOOM,
             Some(dur),

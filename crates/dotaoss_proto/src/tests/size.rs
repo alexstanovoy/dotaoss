@@ -204,7 +204,10 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     let tick_bytes = encode_frame_to_vec(&tick_msg).expect("encode tick");
     let tick_direct = ServerMsg::encode_tick_without_orders_frame(&side).expect("encode tick ref");
     assert_eq!(tick_bytes, tick_direct);
-    assert_eq!((tick_bytes.len(), fnv64(&tick_bytes)), (38, 0x55d0_4898_8e41_7de6));
+    assert_eq!(
+        (tick_bytes.len(), fnv64(&tick_bytes)),
+        (38, 0x55d0_4898_8e41_7de6)
+    );
 
     let full = FullRecord {
         tick: Tick::new(5400),
@@ -216,21 +219,33 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
     let spec_direct =
         ServerMsg::encode_spectate_frame(full.tick, &full.view, &full.events).expect("spec ref");
     assert_eq!(spec_bytes, spec_direct);
-    assert_eq!((spec_bytes.len(), fnv64(&spec_bytes)), (36, 0x1aec_5492_1bc7_ba73));
+    assert_eq!(
+        (spec_bytes.len(), fnv64(&spec_bytes)),
+        (36, 0x1aec_5492_1bc7_ba73)
+    );
 
     let start_msg = ServerMsg::MatchStart {
         info: Box::new(match_info()),
     };
     let start_bytes = encode_frame_to_vec(&start_msg).expect("encode match_start");
-    assert_eq!((start_bytes.len(), fnv64(&start_bytes)), (121, 0x9735_cb0e_3e3a_440a));
+    assert_eq!(
+        (start_bytes.len(), fnv64(&start_bytes)),
+        (121, 0x9735_cb0e_3e3a_440a)
+    );
 
     let replay_msg = ReplayRecord::Msg(tick_msg);
     let replay_bytes = encode_frame_to_vec(&replay_msg).expect("encode replay_msg");
-    assert_eq!((replay_bytes.len(), fnv64(&replay_bytes)), (39, 0xee31_6c9e_20f1_43eb));
+    assert_eq!(
+        (replay_bytes.len(), fnv64(&replay_bytes)),
+        (39, 0xee31_6c9e_20f1_43eb)
+    );
 
     let cheat_order = Order::cheat(modifier_cheat());
     let cheat_bytes = encode_frame_to_vec(&cheat_order).expect("encode cheat");
-    assert_eq!((cheat_bytes.len(), fnv64(&cheat_bytes)), (42, 0xd557_e495_3e4a_6341));
+    assert_eq!(
+        (cheat_bytes.len(), fnv64(&cheat_bytes)),
+        (42, 0xd557_e495_3e4a_6341)
+    );
 
     assert!(
         std::mem::size_of::<ServerMsg>() <= 72,

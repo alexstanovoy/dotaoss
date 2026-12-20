@@ -34,15 +34,15 @@ fn creep_encounter() -> (LocalMatch, Vec<BotSession>) {
         Order::cheat(Cheat::StartGame),
         Order::cheat(Cheat::Teleport { at }),
         Order::cheat(Cheat::ClearModifiers {
-                target: Target::None,
-            }),
+            target: Target::None,
+        }),
         Order::Move {
             target: Target::Pos(at),
         },
         Order::cheat(Cheat::CreateCreeps {
-                enemy: true,
-                at: at + Vec2::from_ints(80, 0),
-            }),
+            enemy: true,
+            at: at + Vec2::from_ints(80, 0),
+        }),
     ] {
         commands[0].push(crate::support::issue(
             &mut sessions[0],

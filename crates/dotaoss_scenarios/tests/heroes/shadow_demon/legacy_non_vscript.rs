@@ -298,7 +298,9 @@ fn shadow_poison_wave_grants_moving_vision_to_caster_team_only() {
         let cand = witness_pos + pt(dx, dy);
         let ord = s.issue(
             sd,
-            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(dotaoss_proto::Cheat::Teleport { at: cand })),
+            dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(
+                dotaoss_proto::Cheat::Teleport { at: cand },
+            )),
         );
         let rej = s.step_orders_raw(&[&[ord], &[]]);
         (rej[0].is_empty() && s.view(sd).pos.within(cand, fx(80))).then_some(())

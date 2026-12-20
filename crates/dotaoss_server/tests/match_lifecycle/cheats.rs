@@ -165,7 +165,9 @@ fn send_order(
     let mut ready = session.seated().expect("seated");
     let seen = ready.latest();
     ready
-        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.clone().message()))
+        .issue_unchecked(issued, seen, |outgoing| {
+            link.send(&outgoing.clone().message())
+        })
         .expect("issued and sent");
 }
 
@@ -221,7 +223,9 @@ fn probe_departed_hero_orders(
                     let mut ready = session.seated().expect("seated");
                     let seen = ready.latest();
                     if ready
-                        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.clone().message()))
+                        .issue_unchecked(issued, seen, |outgoing| {
+                            link.send(&outgoing.clone().message())
+                        })
                         .is_ok()
                     {
                         sent += 1;
@@ -372,7 +376,12 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                         departed_tx.send(()).expect("notify enemy probe thread");
                         forwarded = true;
                     }
-                    send_order(&mut link, session, Some(departed_hero), orders[sent].clone());
+                    send_order(
+                        &mut link,
+                        session,
+                        Some(departed_hero),
+                        orders[sent].clone(),
+                    );
                     sent += 1;
                     waiting = true;
                 }

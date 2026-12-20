@@ -746,7 +746,18 @@ impl World {
         let duration = dur_secs as u32 * rules::TICKS_PER_SECOND;
         self.put_modifier(
             victim,
-            Modifier::from_delta(ModifierKind::periodic(EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF, rules::TICKS_PER_SECOND as u16, per_sec, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, Default::default()),
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
+                    rules::TICKS_PER_SECOND as u16,
+                    per_sec,
+                    DamageKind::Magical,
+                    false,
+                    true,
+                    self.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    Default::default(),
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(duration),
@@ -834,7 +845,13 @@ impl World {
         let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::stacks_mod(EffectId::LARGO_GROOVIN, Dispel::No, stacks.min(max_stacks.max(1)), max_stacks.max(1), self.laid_stat(EffectId::LARGO_GROOVIN, caster, level).delta),
+            ModifierKind::stacks_mod(
+                EffectId::LARGO_GROOVIN,
+                Dispel::No,
+                stacks.min(max_stacks.max(1)),
+                max_stacks.max(1),
+                self.laid_stat(EffectId::LARGO_GROOVIN, caster, level).delta,
+            ),
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
             Some(linger),
@@ -915,7 +932,8 @@ impl World {
             }
             self.put_stat_modifier(
                 ally,
-                Modifier::from_delta(ModifierKind::stat_mod(
+                Modifier::from_delta(
+                    ModifierKind::stat_mod(
                         EffectId::LARGO_FIGHT_SONG_BUFF,
                         spell_amp,
                         Default::default(),

@@ -97,7 +97,10 @@ mod tests {
         uses.reject(9, RejectReason::Disabled);
         assert_eq!(uses.refusals(), [None, None]);
         uses.reject(10, RejectReason::OnCooldown);
-        assert_eq!(uses.refusals()[0].as_ref().unwrap().reason, RejectReason::OnCooldown);
+        assert_eq!(
+            uses.refusals()[0].as_ref().unwrap().reason,
+            RejectReason::OnCooldown
+        );
         assert_eq!(uses.refusals()[1], None);
         uses.record(12, 21, issued(None), hero);
         uses.reject(10, RejectReason::EmptySlot);

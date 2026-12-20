@@ -21,8 +21,8 @@ fn rune_copies_spawn_with_clear_hulls_beside_every_enemy_base_field() {
                 &mut world,
                 seat,
                 Order::cheat(Cheat::Teleport {
-                        at: centre + perpendicular(vertical, 60 * approach),
-                    }),
+                    at: centre + perpendicular(vertical, 60 * approach),
+                }),
             );
             world.make_rune_illusions(hero);
             let copies: Vec<_> = world
@@ -69,10 +69,10 @@ fn created_heroes_start_with_clear_hulls_beside_every_enemy_base_field() {
             &mut world,
             seat,
             Order::cheat(Cheat::CreateHero {
-                    hero: HeroId::SHADOW_FIEND,
-                    enemy: false,
-                    at: centre,
-                }),
+                hero: HeroId::SHADOW_FIEND,
+                enemy: false,
+                at: centre,
+            }),
         );
         let unit = world
             .seats

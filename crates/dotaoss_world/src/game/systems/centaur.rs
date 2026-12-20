@@ -218,7 +218,13 @@ impl World {
             };
             self.apply_ability_stat_mod(
                 caster,
-                Mk::stacks_mod(Ef::DOUBLE_EDGE_BUFF, CoreDispel::No, new_stacks, shard_max_stacks, each),
+                Mk::stacks_mod(
+                    Ef::DOUBLE_EDGE_BUFF,
+                    CoreDispel::No,
+                    new_stacks,
+                    shard_max_stacks,
+                    each,
+                ),
                 Some(caster),
                 Ab::DOUBLE_EDGE,
                 Some(shard_str_ticks),

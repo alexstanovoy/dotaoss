@@ -515,7 +515,7 @@ mod tests {
         let outcome = play_seat(&mut transport, seated, &mut (), |_| {
             [illegal.clone(), legal.clone()]
         })
-            .expect("refused order must not abort play");
+        .expect("refused order must not abort play");
         assert_eq!(outcome.winner, Team::Radiant);
         assert_eq!(outcome.rejections, 1);
         assert_eq!(

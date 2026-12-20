@@ -138,9 +138,9 @@ fn mango_passive_regeneration_does_not_repeat_its_consumption_event() {
 
 #[test]
 fn modifier_state_cache_matches_full_recomputation_across_transitions() {
+    use crate::game::{Modifier, Modifiers, OptTicks, has_break};
     use dotaoss_core::{ModFlags, ModifierKind, State};
     use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Team, Vec2};
-    use crate::game::{Modifier, Modifiers, OptTicks, has_break};
 
     let mut world = crate::game::World::new();
     let unit = world.spawn();
@@ -224,7 +224,9 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
     assert_synced(&world);
     assert!(world.taunted(unit));
     assert!(world.unit_states(unit).contains(State::TAUNTED));
-    world.health.insert(taunter, crate::game::Health { hp: Fixed::ZERO });
+    world
+        .health
+        .insert(taunter, crate::game::Health { hp: Fixed::ZERO });
     assert_synced(&world);
     assert!(!world.taunted(unit));
     assert!(!world.unit_states(unit).contains(State::TAUNTED));
@@ -251,7 +253,11 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
         *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
     }
     assert_synced(&world);
-    assert!(world.unit_states(unit).contains(State::INVISIBLE | State::PHASED));
+    assert!(
+        world
+            .unit_states(unit)
+            .contains(State::INVISIBLE | State::PHASED)
+    );
     if let Some(mods) = world.modifiers.get_mut_untracked(unit) {
         mods.0[0].ticks_left = OptTicks::some(0);
     }

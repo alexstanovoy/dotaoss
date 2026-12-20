@@ -311,8 +311,8 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
             item: ItemId::MANGO,
         },
         Order::cheat(Cheat::Item {
-                item: ItemId::RAPIER,
-            }),
+            item: ItemId::RAPIER,
+        }),
     ]
     .into_iter()
     .map(|order| crate::support::issue(&mut sessions[0], IssuedOrder::hero(order)))
@@ -407,8 +407,8 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     let away = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: support::OPEN_MID,
-            })),
+            at: support::OPEN_MID,
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);

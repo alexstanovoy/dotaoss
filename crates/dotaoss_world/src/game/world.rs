@@ -1267,9 +1267,10 @@ impl World {
         self.teardown_active_combat_effects(entity, reason, full, reset, is_hero_like);
         self.teardown_hero_runtime(entity, full, reset);
         if is_hero_like
-            && self.active_heroes.may_have(
-                dotaoss_core::KitMask::of_all(&[&dotaoss_core::heroes::enchantress::HERO, &dotaoss_core::heroes::abyssal_underlord::HERO]),
-            )
+            && self.active_heroes.may_have(dotaoss_core::KitMask::of_all(&[
+                &dotaoss_core::heroes::enchantress::HERO,
+                &dotaoss_core::heroes::abyssal_underlord::HERO,
+            ]))
         {
             self.clear_wave_hero_modifiers(entity, full);
         }
@@ -1287,10 +1288,18 @@ impl World {
         if !self.item_wave_c.grapple_pulls.is_empty() {
             self.item_wave_c.grapple_pulls.retain(|p| p.owner != entity);
         }
-        if !self.ember_spirit.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::ember_spirit::HERO.kit_mask()) {
+        if !self.ember_spirit.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ember_spirit::HERO.kit_mask())
+        {
             self.teardown_ember_spirit(entity, full);
         }
-        if !self.void_spirit.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::void_spirit::HERO.kit_mask()) {
+        if !self.void_spirit.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::void_spirit::HERO.kit_mask())
+        {
             self.teardown_void_spirit(entity, full);
         }
         if full && !self.death_prophet.charges.is_empty() {
@@ -1301,34 +1310,74 @@ impl World {
                 .0
                 .retain(|entry| entry.entity != entity);
         }
-        if !self.phoenix.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::phoenix::HERO.kit_mask()) {
+        if !self.phoenix.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::phoenix::HERO.kit_mask())
+        {
             self.teardown_phoenix(entity, full);
         }
-        if !self.pangolier.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::pangolier::HERO.kit_mask()) {
+        if !self.pangolier.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::pangolier::HERO.kit_mask())
+        {
             self.teardown_pangolier(entity, full);
         }
-        if !self.marci.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::marci::HERO.kit_mask()) {
+        if !self.marci.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::marci::HERO.kit_mask())
+        {
             self.teardown_marci(entity, full);
         }
-        if !self.grimstroke.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::grimstroke::HERO.kit_mask()) {
+        if !self.grimstroke.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::grimstroke::HERO.kit_mask())
+        {
             self.teardown_grimstroke(entity, full);
         }
-        if !self.monkey_king.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::monkey_king::HERO.kit_mask()) {
+        if !self.monkey_king.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::monkey_king::HERO.kit_mask())
+        {
             self.cleanup_monkey_king(entity, full);
         }
-        if !self.troll_warlord.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::troll_warlord::HERO.kit_mask()) {
+        if !self.troll_warlord.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::troll_warlord::HERO.kit_mask())
+        {
             self.cleanup_troll_warlord(entity, full);
         }
-        if !self.phantom_lancer.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::phantom_lancer::HERO.kit_mask()) {
+        if !self.phantom_lancer.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::phantom_lancer::HERO.kit_mask())
+        {
             self.teardown_phantom_lancer(entity);
         }
-        if !self.terrorblade.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::terrorblade::HERO.kit_mask()) {
+        if !self.terrorblade.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::terrorblade::HERO.kit_mask())
+        {
             self.teardown_terrorblade(entity, full);
         }
-        if !self.earth_spirit.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::earth_spirit::HERO.kit_mask()) {
+        if !self.earth_spirit.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::earth_spirit::HERO.kit_mask())
+        {
             self.teardown_earth_spirit(entity, full);
         }
-        if !self.visage.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::visage::HERO.kit_mask()) {
+        if !self.visage.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::visage::HERO.kit_mask())
+        {
             self.teardown_visage(entity, full);
         }
         if self.kind.get(entity) == Some(&UnitKind::Tormentor) || !self.tormentor.is_idle() {
@@ -1372,19 +1421,36 @@ impl World {
             self.rot_goes_out(entity);
             self.voodoo_restoration_off(entity);
             self.unholy_strength_off_on_death(entity);
-            if !self.witch_doctor.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::witch_doctor::HERO.kit_mask()) {
+            if !self.witch_doctor.is_idle()
+                || self
+                    .active_heroes
+                    .may_have(dotaoss_core::heroes::witch_doctor::HERO.kit_mask())
+            {
                 self.clear_death_wards(entity, true);
             }
-            if !self.death_prophet.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask()) {
+            if !self.death_prophet.is_idle()
+                || self
+                    .active_heroes
+                    .may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask())
+            {
                 self.on_death_death_prophet(entity);
             }
-            if self.active_heroes.may_have(dotaoss_core::heroes::crystal_maiden::HERO.kit_mask()) {
+            if self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::crystal_maiden::HERO.kit_mask())
+            {
                 self.freezing_field_ends(entity, dotaoss_proto::Target::None);
             }
-            if self.active_heroes.may_have(dotaoss_core::heroes::lion::HERO.kit_mask()) {
+            if self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::lion::HERO.kit_mask())
+            {
                 self.mana_drain_ends(entity, dotaoss_proto::Target::None);
             }
-            if self.active_heroes.may_have(dotaoss_core::heroes::warlock::HERO.kit_mask()) {
+            if self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::warlock::HERO.kit_mask())
+            {
                 self.upheaval_ends(entity, dotaoss_proto::Target::None);
             }
         }
@@ -1394,53 +1460,108 @@ impl World {
                 .retain(|d| d.caster != entity && d.target != entity);
             self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
         }
-        if !self.naga_siren.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::naga_siren::HERO.kit_mask()) {
+        if !self.naga_siren.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::naga_siren::HERO.kit_mask())
+        {
             self.clear_naga_siren_state(entity, full);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::lycan::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::lycan::HERO.kit_mask())
+        {
             self.clear_lycan_state(entity, full);
         }
-        if !self.beastmaster.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::beastmaster::HERO.kit_mask()) {
+        if !self.beastmaster.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::beastmaster::HERO.kit_mask())
+        {
             self.clear_beastmaster_state(entity, full);
         }
-        if !self.broodmother.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::broodmother::HERO.kit_mask()) {
+        if !self.broodmother.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::broodmother::HERO.kit_mask())
+        {
             self.clear_broodmother_state(entity, full);
         }
-        if !self.techies.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::techies::HERO.kit_mask()) {
+        if !self.techies.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::techies::HERO.kit_mask())
+        {
             if matches!(reason, TeardownReason::Death) {
                 self.on_death_techies(entity);
             }
             self.teardown_techies(entity, full);
         }
-        if !self.bex.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bex::HERO.kit_mask()) {
+        if !self.bex.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bex::HERO.kit_mask())
+        {
             if matches!(reason, TeardownReason::Death) {
                 self.on_death_bex(entity);
             }
             self.teardown_bex(entity, full);
         }
-        if !self.tinker.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::tinker::HERO.kit_mask()) {
+        if !self.tinker.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::tinker::HERO.kit_mask())
+        {
             self.teardown_tinker(entity, full);
         }
-        if !self.kotl.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::keeper_of_the_light::HERO.kit_mask()) {
+        if !self.kotl.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::keeper_of_the_light::HERO.kit_mask())
+        {
             self.cleanup_kotl_entity(entity, full);
         }
-        if !self.elder_titan.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::elder_titan::HERO.kit_mask()) {
+        if !self.elder_titan.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::elder_titan::HERO.kit_mask())
+        {
             self.cleanup_elder_titan_entity(entity, full);
         }
-        if !self.ringmaster.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::ringmaster::HERO.kit_mask()) {
+        if !self.ringmaster.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ringmaster::HERO.kit_mask())
+        {
             self.teardown_ringmaster(entity, full);
         }
-        if !self.largo.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::largo::HERO.kit_mask()) {
+        if !self.largo.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::largo::HERO.kit_mask())
+        {
             self.teardown_largo(entity, full);
         }
-        if !self.oracle.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::oracle::HERO.kit_mask()) {
+        if !self.oracle.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::oracle::HERO.kit_mask())
+        {
             self.teardown_oracle(entity, full);
         }
-        if !self.wisp.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::wisp::HERO.kit_mask()) {
+        if !self.wisp.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::wisp::HERO.kit_mask())
+        {
             self.teardown_wisp(entity, full);
         }
         if is_hero_like {
-            if !self.riki.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::riki::HERO.kit_mask()) {
+            if !self.riki.is_idle()
+                || self
+                    .active_heroes
+                    .may_have(dotaoss_core::heroes::riki::HERO.kit_mask())
+            {
                 self.teardown_tricks(entity);
             }
             if !self.item_wave_e.is_idle() {
@@ -1475,204 +1596,444 @@ impl World {
 
     #[inline(never)]
     fn teardown_hero_runtime(&mut self, entity: Entity, full: bool, reset: bool) {
-        if !self.razor.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::razor::HERO.kit_mask()) {
+        if !self.razor.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::razor::HERO.kit_mask())
+        {
             self.teardown_static_links(entity, full);
         }
-        if !self.shadow_shaman.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::shadow_shaman::HERO.kit_mask()) {
+        if !self.shadow_shaman.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::shadow_shaman::HERO.kit_mask())
+        {
             self.teardown_shadow_shaman(entity, full);
         }
-        if !self.mars.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::mars::HERO.kit_mask()) {
+        if !self.mars.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::mars::HERO.kit_mask())
+        {
             self.teardown_mars(entity, full);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::spirit_breaker::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::spirit_breaker::HERO.kit_mask())
+        {
             self.teardown_spirit_breaker(entity, full);
         }
-        if !self.dazzle.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::dazzle::HERO.kit_mask()) {
+        if !self.dazzle.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::dazzle::HERO.kit_mask())
+        {
             self.teardown_dazzle(entity, full);
         }
         if !self.wave5a.is_idle() {
             self.wave5a.clear_for(entity);
         }
-        if !self.bounty_hunter.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bounty_hunter::HERO.kit_mask()) {
+        if !self.bounty_hunter.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bounty_hunter::HERO.kit_mask())
+        {
             self.teardown_bounty_hunter(entity, full, reset);
         }
-        if !self.abaddon.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::abaddon::HERO.kit_mask()) {
+        if !self.abaddon.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::abaddon::HERO.kit_mask())
+        {
             self.teardown_abaddon(entity, full);
         }
-        if !self.drow_ranger.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::drow_ranger::HERO.kit_mask()) {
+        if !self.drow_ranger.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::drow_ranger::HERO.kit_mask())
+        {
             self.teardown_drow_ranger(entity, full);
         }
-        if !self.lina.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::lina::HERO.kit_mask()) {
+        if !self.lina.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::lina::HERO.kit_mask())
+        {
             self.teardown_lina(entity, full);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::lich::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::lich::HERO.kit_mask())
+        {
             self.detach_chain_frost_lingers_on(entity);
         }
-        if !self.omniknight.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::omniknight::HERO.kit_mask()) {
+        if !self.omniknight.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::omniknight::HERO.kit_mask())
+        {
             self.teardown_omniknight(entity, full);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::vengefulspirit::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::vengefulspirit::HERO.kit_mask())
+        {
             self.teardown_vengefulspirit(entity, full);
         }
-        if !self.jakiro.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::jakiro::HERO.kit_mask()) {
+        if !self.jakiro.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::jakiro::HERO.kit_mask())
+        {
             self.teardown_jakiro(entity, full);
         }
-        if !self.tusk.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::tusk::HERO.kit_mask()) {
+        if !self.tusk.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::tusk::HERO.kit_mask())
+        {
             self.teardown_tusk(entity, full);
         }
-        if !self.snapfire.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::snapfire::HERO.kit_mask()) {
+        if !self.snapfire.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::snapfire::HERO.kit_mask())
+        {
             self.teardown_snapfire(entity, full);
         }
-        if !self.dawnbreaker.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::dawnbreaker::HERO.kit_mask()) {
+        if !self.dawnbreaker.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::dawnbreaker::HERO.kit_mask())
+        {
             self.teardown_dawnbreaker(entity, full);
         }
-        if !self.primal_beast.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::primal_beast::HERO.kit_mask()) {
+        if !self.primal_beast.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::primal_beast::HERO.kit_mask())
+        {
             self.teardown_primal_beast(entity, full);
         }
-        if !self.dark_seer.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::dark_seer::HERO.kit_mask()) {
+        if !self.dark_seer.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::dark_seer::HERO.kit_mask())
+        {
             self.teardown_dark_seer(entity, full);
         }
-        if !self.huskar.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::huskar::HERO.kit_mask()) {
+        if !self.huskar.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::huskar::HERO.kit_mask())
+        {
             self.teardown_huskar(entity, full);
         }
-        if !self.medusa.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::medusa::HERO.kit_mask()) {
+        if !self.medusa.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::medusa::HERO.kit_mask())
+        {
             self.teardown_medusa(entity, full);
         }
-        if !self.centaur.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::centaur::HERO.kit_mask()) {
+        if !self.centaur.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::centaur::HERO.kit_mask())
+        {
             self.teardown_centaur(entity, full);
         }
-        if !self.bloodseeker.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bloodseeker::HERO.kit_mask()) {
+        if !self.bloodseeker.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bloodseeker::HERO.kit_mask())
+        {
             self.teardown_bloodseeker(entity, full);
         }
-        if !self.slardar.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::slardar::HERO.kit_mask()) {
+        if !self.slardar.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::slardar::HERO.kit_mask())
+        {
             self.teardown_slardar(entity, full);
         }
-        if !self.leshrac.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::leshrac::HERO.kit_mask()) {
+        if !self.leshrac.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::leshrac::HERO.kit_mask())
+        {
             self.teardown_leshrac(entity, full);
         }
-        if !self.bristleback.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bristleback::HERO.kit_mask()) {
+        if !self.bristleback.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bristleback::HERO.kit_mask())
+        {
             self.teardown_bristleback(entity, full);
         }
-        if !self.muerta.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::muerta::HERO.kit_mask()) {
+        if !self.muerta.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::muerta::HERO.kit_mask())
+        {
             self.teardown_muerta(entity, full, reset);
         }
         if !self.phantom_assassin.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::phantom_assassin::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::phantom_assassin::HERO.kit_mask())
         {
             self.teardown_phantom_assassin(entity, full);
         }
-        if !self.alchemist.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::alchemist::HERO.kit_mask()) {
+        if !self.alchemist.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::alchemist::HERO.kit_mask())
+        {
             self.teardown_alchemist(entity, full);
         }
-        if !self.windrunner.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::windrunner::HERO.kit_mask()) {
+        if !self.windrunner.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::windrunner::HERO.kit_mask())
+        {
             self.teardown_windrunner(entity, full);
         }
-        if !self.life_stealer.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::life_stealer::HERO.kit_mask()) {
+        if !self.life_stealer.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::life_stealer::HERO.kit_mask())
+        {
             self.teardown_life_stealer(entity, full);
         }
-        if !self.magnataur.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::magnataur::HERO.kit_mask()) {
+        if !self.magnataur.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::magnataur::HERO.kit_mask())
+        {
             self.teardown_magnataur(entity, full);
         }
-        if !self.nyx.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::nyx_assassin::HERO.kit_mask()) {
+        if !self.nyx.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::nyx_assassin::HERO.kit_mask())
+        {
             self.teardown_nyx_assassin(entity, full);
         }
         if !self.ancient_apparition.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::ancient_apparition::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ancient_apparition::HERO.kit_mask())
         {
             self.teardown_ancient_apparition(entity, full);
         }
-        if !self.disruptor.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::disruptor::HERO.kit_mask()) {
+        if !self.disruptor.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::disruptor::HERO.kit_mask())
+        {
             self.teardown_disruptor(entity, full);
         }
-        if !self.tiny.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::tiny::HERO.kit_mask()) {
+        if !self.tiny.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::tiny::HERO.kit_mask())
+        {
             self.teardown_tiny(entity, full);
         }
-        if !self.hoodwink.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::hoodwink::HERO.kit_mask()) {
+        if !self.hoodwink.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::hoodwink::HERO.kit_mask())
+        {
             self.teardown_hoodwink(entity, full);
         }
-        if !self.kunkka.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::kunkka::HERO.kit_mask()) {
+        if !self.kunkka.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::kunkka::HERO.kit_mask())
+        {
             self.teardown_kunkka(entity, full);
         }
-        if !self.sand_king.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::sand_king::HERO.kit_mask()) {
+        if !self.sand_king.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::sand_king::HERO.kit_mask())
+        {
             self.teardown_sand_king(entity, full);
         }
-        if !self.pugna.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::pugna::HERO.kit_mask()) {
+        if !self.pugna.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::pugna::HERO.kit_mask())
+        {
             self.teardown_pugna(entity, full);
         }
-        if !self.dark_willow.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::dark_willow::HERO.kit_mask()) {
+        if !self.dark_willow.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::dark_willow::HERO.kit_mask())
+        {
             self.teardown_dark_willow(entity, full);
         }
-        if !self.storm_spirit.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::storm_spirit::HERO.kit_mask()) {
+        if !self.storm_spirit.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::storm_spirit::HERO.kit_mask())
+        {
             self.teardown_storm_spirit(entity, full);
         }
-        if !self.doom_bringer.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::doom_bringer::HERO.kit_mask()) {
+        if !self.doom_bringer.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::doom_bringer::HERO.kit_mask())
+        {
             self.teardown_doom_bringer(entity, full);
         }
-        if !self.mirana.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::mirana::HERO.kit_mask()) {
+        if !self.mirana.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::mirana::HERO.kit_mask())
+        {
             self.teardown_mirana(entity, full);
         }
-        if !self.enigma.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::enigma::HERO.kit_mask()) {
+        if !self.enigma.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::enigma::HERO.kit_mask())
+        {
             self.teardown_enigma(entity, full);
         }
-        if !self.shredder.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::shredder::HERO.kit_mask()) {
+        if !self.shredder.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::shredder::HERO.kit_mask())
+        {
             self.teardown_shredder(entity, full);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::silencer::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::silencer::HERO.kit_mask())
+        {
             self.teardown_silencer(entity, full);
         }
         if !self.obsidian_destroyer.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::obsidian_destroyer::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::obsidian_destroyer::HERO.kit_mask())
         {
             self.teardown_obsidian_destroyer(entity, full);
         }
-        if !self.winter_wyvern.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::winter_wyvern::HERO.kit_mask()) {
+        if !self.winter_wyvern.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::winter_wyvern::HERO.kit_mask())
+        {
             self.teardown_winter_wyvern(entity, full);
         }
-        if !self.weaver.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::weaver::HERO.kit_mask()) {
+        if !self.weaver.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::weaver::HERO.kit_mask())
+        {
             self.teardown_weaver(entity, full);
         }
-        if !self.shadow_demon.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::shadow_demon::HERO.kit_mask()) {
+        if !self.shadow_demon.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::shadow_demon::HERO.kit_mask())
+        {
             self.teardown_shadow_demon(entity, full);
         }
-        if !self.faceless_void.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::faceless_void::HERO.kit_mask()) {
+        if !self.faceless_void.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::faceless_void::HERO.kit_mask())
+        {
             self.teardown_faceless_void(entity);
         }
-        if !self.furion.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::furion::HERO.kit_mask()) {
+        if !self.furion.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::furion::HERO.kit_mask())
+        {
             self.teardown_furion(entity, full);
         }
-        if !self.clinkz.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::clinkz::HERO.kit_mask()) {
+        if !self.clinkz.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::clinkz::HERO.kit_mask())
+        {
             self.teardown_clinkz(entity, full);
         }
-        if !self.rattletrap.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::rattletrap::HERO.kit_mask()) {
+        if !self.rattletrap.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::rattletrap::HERO.kit_mask())
+        {
             self.teardown_rattletrap(entity, full);
         }
-        if !self.bane.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bane::HERO.kit_mask()) {
+        if !self.bane.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bane::HERO.kit_mask())
+        {
             self.teardown_bane(entity, full);
         }
-        if !self.spectre.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::spectre::HERO.kit_mask()) {
+        if !self.spectre.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::spectre::HERO.kit_mask())
+        {
             self.teardown_spectre(entity, full);
         }
         if !self.templar_assassin.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::templar_assassin::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::templar_assassin::HERO.kit_mask())
         {
             self.teardown_templar_assassin(entity, full);
         }
-        if !self.puck.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::puck::HERO.kit_mask()) {
+        if !self.puck.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::puck::HERO.kit_mask())
+        {
             self.teardown_puck(entity, full);
         }
-        if !self.juggernaut.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::juggernaut::HERO.kit_mask()) {
+        if !self.juggernaut.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::juggernaut::HERO.kit_mask())
+        {
             self.teardown_juggernaut(entity);
         }
-        if !self.batrider.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::batrider::HERO.kit_mask()) {
+        if !self.batrider.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::batrider::HERO.kit_mask())
+        {
             self.teardown_batrider(entity, full);
         }
-        if !self.treant.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::treant::HERO.kit_mask()) {
+        if !self.treant.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::treant::HERO.kit_mask())
+        {
             self.teardown_treant(entity, full);
         }
-        if !self.enchantress.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::enchantress::HERO.kit_mask()) {
+        if !self.enchantress.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::enchantress::HERO.kit_mask())
+        {
             self.teardown_enchantress(entity, full);
         }
-        if !self.underlord.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::abyssal_underlord::HERO.kit_mask()) {
+        if !self.underlord.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::abyssal_underlord::HERO.kit_mask())
+        {
             self.teardown_underlord(entity, full);
         }
     }
@@ -2726,15 +3087,27 @@ impl World {
     /// into the tick's events with the rest.
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         self.sync_active_heroes();
-        if !self.oracle.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::oracle::HERO.kit_mask()) {
+        if !self.oracle.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::oracle::HERO.kit_mask())
+        {
             self.settle_false_promises();
         }
-        if !self.kez.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::kez::HERO.kit_mask()) {
+        if !self.kez.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::kez::HERO.kit_mask())
+        {
             self.parry_incoming_attacks();
         }
         let mut felt = std::mem::take(&mut self.felt_scratch);
         self.drain_damage_waves_into(&mut felt);
-        if !self.dazzle.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::dazzle::HERO.kit_mask()) {
+        if !self.dazzle.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::dazzle::HERO.kit_mask())
+        {
             self.on_damage_dazzle(&mut felt);
         }
         self.note_hurt(&felt);
@@ -2797,56 +3170,104 @@ impl World {
     }
 
     fn react_to_damage_wave(&mut self, felt: &[Landed]) {
-        if !self.bane.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bane::HERO.kit_mask()) {
+        if !self.bane.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bane::HERO.kit_mask())
+        {
             self.react_to_nightmare_hits(felt);
         }
         // What the blows that landed set off (a splash, a poison's first
         // beat) is felt in the same tick.
-        if !self.doom_bringer.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::doom_bringer::HERO.kit_mask()) {
+        if !self.doom_bringer.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::doom_bringer::HERO.kit_mask())
+        {
             self.record_lvl_pain_damage(felt);
         }
         self.land_strikes(felt);
-        if !self.batrider.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::batrider::HERO.kit_mask()) {
+        if !self.batrider.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::batrider::HERO.kit_mask())
+        {
             self.run_damage_bonus(felt, Self::on_damage_batrider);
         }
-        if !self.treant.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::treant::HERO.kit_mask()) {
+        if !self.treant.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::treant::HERO.kit_mask())
+        {
             self.on_damage_treant(felt);
         }
         self.return_active_damage(felt);
         self.on_damage_tormentor(felt);
         self.on_damage_static_charge(felt);
-        if self.active_heroes.may_have(dotaoss_core::heroes::tidehunter::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::tidehunter::HERO.kit_mask())
+        {
             self.on_damage_kraken_shell(felt);
         }
-        if !self.bristleback.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bristleback::HERO.kit_mask()) {
+        if !self.bristleback.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bristleback::HERO.kit_mask())
+        {
             self.on_damage_bristleback(felt);
         }
         self.on_damage_landed_neutral(felt);
-        if self.active_heroes.may_have(dotaoss_core::heroes::warlock::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::warlock::HERO.kit_mask())
+        {
             self.on_damage_warlock(felt);
         }
-        if !self.ringmaster.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::ringmaster::HERO.kit_mask()) {
+        if !self.ringmaster.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ringmaster::HERO.kit_mask())
+        {
             for blow in felt {
                 if !blow.removal && !blow.reflected && blow.amount > 0 {
                     self.on_damage_ringmaster(blow.target, blow.source, blow.amount);
                 }
             }
         }
-        if !self.monkey_king.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::monkey_king::HERO.kit_mask()) {
+        if !self.monkey_king.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::monkey_king::HERO.kit_mask())
+        {
             self.on_damage_monkey_king(felt);
         }
         if !self.ancient_apparition.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::ancient_apparition::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ancient_apparition::HERO.kit_mask())
         {
             self.on_damage_ancient_apparition(felt);
         }
-        if !self.disruptor.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::disruptor::HERO.kit_mask()) {
+        if !self.disruptor.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::disruptor::HERO.kit_mask())
+        {
             self.on_damage_disruptor(felt);
         }
-        if !self.spectre.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::spectre::HERO.kit_mask()) {
+        if !self.spectre.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::spectre::HERO.kit_mask())
+        {
             self.on_damage_spectre(felt);
         }
-        if !self.shadow_demon.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::shadow_demon::HERO.kit_mask()) {
+        if !self.shadow_demon.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::shadow_demon::HERO.kit_mask())
+        {
             self.on_damage_shadow_demon(felt);
         }
         self.react_to_kit_damage(felt);
@@ -2880,120 +3301,249 @@ impl World {
     /// What each kit does about the blows felt this tick, in its fixed order.
     #[inline(never)]
     fn react_to_kit_damage(&mut self, felt: &[Landed]) {
-        if !self.weaver.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::weaver::HERO.kit_mask()) {
+        if !self.weaver.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::weaver::HERO.kit_mask())
+        {
             self.on_damage_weaver(felt);
         }
-        if !self.treant.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::treant::HERO.kit_mask()) {
+        if !self.treant.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::treant::HERO.kit_mask())
+        {
             self.remove_exhausted_living_armor();
         }
-        if !self.pangolier.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::pangolier::HERO.kit_mask()) {
+        if !self.pangolier.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::pangolier::HERO.kit_mask())
+        {
             self.on_damage_pangolier(felt);
         }
-        if !self.grimstroke.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::grimstroke::HERO.kit_mask()) {
+        if !self.grimstroke.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::grimstroke::HERO.kit_mask())
+        {
             for blow in felt.iter() {
                 self.on_damage_grimstroke(blow);
             }
         }
-        if !self.elder_titan.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::elder_titan::HERO.kit_mask()) {
+        if !self.elder_titan.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::elder_titan::HERO.kit_mask())
+        {
             self.on_damage_elder_titan(felt);
         }
-        if !self.largo.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::largo::HERO.kit_mask()) {
+        if !self.largo.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::largo::HERO.kit_mask())
+        {
             self.on_damage_largo(felt);
         }
-        if !self.bex.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bex::HERO.kit_mask()) {
+        if !self.bex.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bex::HERO.kit_mask())
+        {
             self.on_damage_bex(felt);
         }
-        if !self.oracle.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::oracle::HERO.kit_mask()) {
+        if !self.oracle.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::oracle::HERO.kit_mask())
+        {
             self.on_damage_oracle(felt);
         }
-        if !self.wisp.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::wisp::HERO.kit_mask()) {
+        if !self.wisp.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::wisp::HERO.kit_mask())
+        {
             self.on_damage_wisp(felt);
         }
-        if !self.visage.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::visage::HERO.kit_mask()) {
+        if !self.visage.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::visage::HERO.kit_mask())
+        {
             self.on_damage_visage(felt);
         }
-        if !self.invoker.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::invoker::HERO.kit_mask()) {
+        if !self.invoker.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::invoker::HERO.kit_mask())
+        {
             self.on_damage_invoker(felt);
         }
-        if !self.kez.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::kez::HERO.kit_mask()) {
+        if !self.kez.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::kez::HERO.kit_mask())
+        {
             self.on_damage_kez(felt);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::viper::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::viper::HERO.kit_mask())
+        {
             self.on_damage_corrosive_skin(felt);
         }
         self.steal_spell_life(felt);
         self.break_on_blows(felt);
         if !self.templar_assassin.is_idle()
-            || self.active_heroes.may_have(dotaoss_core::heroes::templar_assassin::HERO.kit_mask())
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::templar_assassin::HERO.kit_mask())
         {
             for blow in felt.iter().filter(|blow| blow.amount > 0 && !blow.removal) {
                 self.reset_inner_peace(blow.target);
             }
         }
-        if !self.slark.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::slark::HERO.kit_mask()) {
+        if !self.slark.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::slark::HERO.kit_mask())
+        {
             self.on_neutral_damage_slark(felt);
         }
         self.damp_rune_regeneration(felt);
         self.rouse_camps(felt);
         self.owe_backdoor(felt);
         self.credit_damage(felt);
-        if self.active_heroes.may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask())
+        {
             self.record_exorcism_damage(felt);
         }
         self.note_thunderhide_damage(felt);
-        if !self.gyrocopter.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::gyrocopter::HERO.kit_mask()) {
+        if !self.gyrocopter.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::gyrocopter::HERO.kit_mask())
+        {
             self.on_damage_gyrocopter(felt);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::skywrath_mage::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::skywrath_mage::HERO.kit_mask())
+        {
             self.on_damage_skywrath_mage(felt);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::wraith_king::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::wraith_king::HERO.kit_mask())
+        {
             self.on_damage_wraith_king(felt);
         }
-        if !self.juggernaut.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::juggernaut::HERO.kit_mask()) {
+        if !self.juggernaut.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::juggernaut::HERO.kit_mask())
+        {
             self.on_damage_juggernaut(felt);
         }
-        if !self.shadow_shaman.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::shadow_shaman::HERO.kit_mask()) {
+        if !self.shadow_shaman.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::shadow_shaman::HERO.kit_mask())
+        {
             self.on_damage_shadow_shaman(felt);
         }
-        if self.active_heroes.may_have(dotaoss_core::heroes::undying::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::undying::HERO.kit_mask())
+        {
             self.on_damage_undying_bite(felt);
         }
         self.apply_dominate_damage_cooldown(felt);
-        if !self.wave5a.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::ogre_magi::HERO.kit_mask()) {
+        if !self.wave5a.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::ogre_magi::HERO.kit_mask())
+        {
             self.on_damage_ogre_magi(felt);
         }
-        if !self.abaddon.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::abaddon::HERO.kit_mask()) {
+        if !self.abaddon.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::abaddon::HERO.kit_mask())
+        {
             self.on_damage_abaddon(felt);
         }
-        if !self.lina.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::lina::HERO.kit_mask()) {
+        if !self.lina.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::lina::HERO.kit_mask())
+        {
             self.on_damage_lina(felt);
         }
-        if !self.jakiro.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::jakiro::HERO.kit_mask()) {
+        if !self.jakiro.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::jakiro::HERO.kit_mask())
+        {
             self.run_damage_bonus(felt, Self::on_damage_jakiro);
         }
-        if !self.primal_beast.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::primal_beast::HERO.kit_mask()) {
+        if !self.primal_beast.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::primal_beast::HERO.kit_mask())
+        {
             self.on_damage_primal_beast(felt);
         }
-        if !self.nyx.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::nyx_assassin::HERO.kit_mask()) {
+        if !self.nyx.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::nyx_assassin::HERO.kit_mask())
+        {
             self.on_damage_nyx_assassin(felt);
         }
-        if !self.hoodwink.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::hoodwink::HERO.kit_mask()) {
+        if !self.hoodwink.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::hoodwink::HERO.kit_mask())
+        {
             self.on_damage_hoodwink(felt);
         }
-        if !self.kunkka.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::kunkka::HERO.kit_mask()) {
+        if !self.kunkka.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::kunkka::HERO.kit_mask())
+        {
             self.on_damage_kunkka(felt);
         }
-        if !self.pugna.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::pugna::HERO.kit_mask()) {
+        if !self.pugna.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::pugna::HERO.kit_mask())
+        {
             self.on_damage_pugna(felt);
         }
-        if !self.faceless_void.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::faceless_void::HERO.kit_mask()) {
+        if !self.faceless_void.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::faceless_void::HERO.kit_mask())
+        {
             self.on_damage_faceless_void(felt);
         }
-        if !self.bane.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::bane::HERO.kit_mask()) {
+        if !self.bane.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bane::HERO.kit_mask())
+        {
             self.on_damage_bane(felt);
         }
-        if !self.chen.is_idle() || self.active_heroes.may_have(dotaoss_core::heroes::chen::HERO.kit_mask()) {
+        if !self.chen.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::chen::HERO.kit_mask())
+        {
             self.on_damage_chen_recall(felt);
         }
         self.on_damage_specialists(felt);
@@ -3007,11 +3557,18 @@ impl World {
         let mut missed = std::mem::take(&mut self.missed_scratch);
         missed.clear();
         missed.extend(self.missed.drain(..));
-        if self.active_heroes.may_have(dotaoss_core::heroes::ursa::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::ursa::HERO.kit_mask())
+        {
             self.on_attack_missed_ursa(&missed);
         }
-        let check_shredder = self.active_heroes.may_have(dotaoss_core::heroes::shredder::HERO.kit_mask());
-        let check_axe = self.active_heroes.may_have(dotaoss_core::heroes::axe::HERO.kit_mask());
+        let check_shredder = self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::shredder::HERO.kit_mask());
+        let check_axe = self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::axe::HERO.kit_mask());
         if check_shredder || check_axe {
             for miss in &missed {
                 if let Some(attacker) = miss.source {
@@ -3052,7 +3609,10 @@ impl World {
     /// outgoing amplifications decided by the dealer's state.
     fn prepare_hits(&mut self) {
         self.filter_mistwoods_wayfarer_hits();
-        if self.active_heroes.may_have(dotaoss_core::heroes::silencer::HERO.kit_mask()) {
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::silencer::HERO.kit_mask())
+        {
             self.amplify_silenced_damage();
         }
         self.amplify_partisans_brand();
@@ -3329,16 +3889,56 @@ mod size_tests {
 
     #[test]
     fn hot_struct_size_ceilings() {
-        assert!(std::mem::size_of::<World>() <= 6144, "World = {} B", std::mem::size_of::<World>());
-        assert!(std::mem::size_of::<Table<u8>>() <= 40, "Table = {} B", std::mem::size_of::<Table<u8>>());
-        assert!(std::mem::size_of::<crate::game::MatchRng>() <= 48, "MatchRng = {} B", std::mem::size_of::<crate::game::MatchRng>());
-        assert!(std::mem::size_of::<crate::game::Planner>() <= 40, "Planner = {} B", std::mem::size_of::<crate::game::Planner>());
-        assert!(std::mem::size_of::<crate::game::PrdBank>() <= 48, "PrdBank = {} B", std::mem::size_of::<crate::game::PrdBank>());
-        assert!(std::mem::size_of::<Modifier>() <= 56, "Modifier = {} B", std::mem::size_of::<Modifier>());
-        assert!(std::mem::size_of::<dotaoss_core::ModifierKind>() <= 24, "ModifierKind = {} B", std::mem::size_of::<dotaoss_core::ModifierKind>());
-        assert!(std::mem::size_of::<dotaoss_proto::ServerMsg>() <= 72, "ServerMsg = {} B", std::mem::size_of::<dotaoss_proto::ServerMsg>());
-        assert!(std::mem::size_of::<dotaoss_proto::ReplayRecord>() <= 72, "ReplayRecord = {} B", std::mem::size_of::<dotaoss_proto::ReplayRecord>());
-        assert!(std::mem::size_of::<dotaoss_proto::Order>() <= 24, "Order = {} B", std::mem::size_of::<dotaoss_proto::Order>());
+        assert!(
+            std::mem::size_of::<World>() <= 6144,
+            "World = {} B",
+            std::mem::size_of::<World>()
+        );
+        assert!(
+            std::mem::size_of::<Table<u8>>() <= 40,
+            "Table = {} B",
+            std::mem::size_of::<Table<u8>>()
+        );
+        assert!(
+            std::mem::size_of::<crate::game::MatchRng>() <= 48,
+            "MatchRng = {} B",
+            std::mem::size_of::<crate::game::MatchRng>()
+        );
+        assert!(
+            std::mem::size_of::<crate::game::Planner>() <= 40,
+            "Planner = {} B",
+            std::mem::size_of::<crate::game::Planner>()
+        );
+        assert!(
+            std::mem::size_of::<crate::game::PrdBank>() <= 48,
+            "PrdBank = {} B",
+            std::mem::size_of::<crate::game::PrdBank>()
+        );
+        assert!(
+            std::mem::size_of::<Modifier>() <= 56,
+            "Modifier = {} B",
+            std::mem::size_of::<Modifier>()
+        );
+        assert!(
+            std::mem::size_of::<dotaoss_core::ModifierKind>() <= 24,
+            "ModifierKind = {} B",
+            std::mem::size_of::<dotaoss_core::ModifierKind>()
+        );
+        assert!(
+            std::mem::size_of::<dotaoss_proto::ServerMsg>() <= 72,
+            "ServerMsg = {} B",
+            std::mem::size_of::<dotaoss_proto::ServerMsg>()
+        );
+        assert!(
+            std::mem::size_of::<dotaoss_proto::ReplayRecord>() <= 72,
+            "ReplayRecord = {} B",
+            std::mem::size_of::<dotaoss_proto::ReplayRecord>()
+        );
+        assert!(
+            std::mem::size_of::<dotaoss_proto::Order>() <= 24,
+            "Order = {} B",
+            std::mem::size_of::<dotaoss_proto::Order>()
+        );
     }
 
     #[test]

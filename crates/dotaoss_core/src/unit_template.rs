@@ -149,8 +149,7 @@ pub fn unit_template_key(
 }
 
 fn resolve_key(key: &str) -> UnitTemplateId {
-    UnitTemplateId::of_key(key)
-        .unwrap_or_else(|| panic!("the unit registry has no template {key}"))
+    UnitTemplateId::of_key(key).unwrap_or_else(|| panic!("the unit registry has no template {key}"))
 }
 
 fn tower_templates() -> &'static ([[[UnitTemplateId; 3]; 3]; 2], [UnitTemplateId; 2]) {

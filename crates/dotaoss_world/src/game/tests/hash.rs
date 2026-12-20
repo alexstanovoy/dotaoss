@@ -116,8 +116,8 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::cheat(Cheat::Item {
-                            item: ItemId::CRYSTALYS,
-                        }),
+                        item: ItemId::CRYSTALYS,
+                    }),
                     queue: false,
                 },
             ];
@@ -145,8 +145,8 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 seen: dotaoss_proto::Tick::new(m.tick()),
                 unit: None,
                 order: Order::cheat(Cheat::Teleport {
-                        at: WEST + Vec2::from_ints(120, 0),
-                    }),
+                    at: WEST + Vec2::from_ints(120, 0),
+                }),
                 queue: false,
             }];
             let _ = m.step(&[&[], &tp]).unwrap();

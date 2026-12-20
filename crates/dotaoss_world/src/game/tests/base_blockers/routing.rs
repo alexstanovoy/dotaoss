@@ -19,15 +19,15 @@ fn a_plan_to_a_blocked_field_centre_ends_outside_the_field_and_stays_stopped() {
                 &mut world,
                 seat,
                 Order::cheat(Cheat::KillCreeps {
-                        which: dotaoss_proto::CreepSide::All,
-                    }),
+                    which: dotaoss_proto::CreepSide::All,
+                }),
             );
             issue(
                 &mut world,
                 seat,
                 Order::cheat(Cheat::Teleport {
-                        at: centre + perpendicular(vertical, approach * 200),
-                    }),
+                    at: centre + perpendicular(vertical, approach * 200),
+                }),
             );
             let from = at(&world, unit);
             let radius = collision_radius(&world, unit);

@@ -825,7 +825,8 @@ impl World {
         let max_dur = self.lv_ticks(by, &data.max_duration, idx).max(1);
         self.put_stat_modifier(
             by,
-            Modifier::from_delta(ModifierKind::stat_mod(
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
                     EffectId::JINGU_MASTERY_BUFF,
                     self.laid_stat(EffectId::JINGU_MASTERY_BUFF, by, idx).delta,
                     ModFlags::UNDISPELLABLE

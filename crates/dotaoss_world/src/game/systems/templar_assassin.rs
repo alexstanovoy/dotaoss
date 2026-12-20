@@ -184,7 +184,13 @@ impl World {
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::stacks_mod(Ef::REFRACTION_DAMAGE, CoreDispel::No, stacks, stacks, StatDelta::ZERO),
+            Mk::stacks_mod(
+                Ef::REFRACTION_DAMAGE,
+                CoreDispel::No,
+                stacks,
+                stacks,
+                StatDelta::ZERO,
+            ),
             Some(caster),
             Ab::REFRACTION,
             Some(dur),
@@ -465,7 +471,17 @@ impl World {
         let min_silence = self.lv_ticks(owner, &d.min_silence_duration, lvl);
         let max_silence = self.lv_ticks(owner, &d.max_silence_duration, lvl);
         let silence = min_silence + max_silence.saturating_sub(min_silence) * charge / max_charge;
-        let slow_dot = Mk::periodic(Ef::PSIONIC_TRAP_SLOW, interval as u16, damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(slow), ModFlags::NONE);
+        let slow_dot = Mk::periodic(
+            Ef::PSIONIC_TRAP_SLOW,
+            interval as u16,
+            damage,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::of(slow),
+            ModFlags::NONE,
+        );
         (slow_dot, duration, silence)
     }
 
@@ -868,5 +884,9 @@ impl World {
 pub(super) fn meld_armor(reduction: i16) -> dotaoss_core::DeltaModifier {
     let kept = [i32::from(reduction)];
     let laying = Laying::unbonused(0).with_kept(&kept);
-    Mk::stat_mod_stackable(Ef::MELD_ARMOR, World::effect_stat(Ef::MELD_ARMOR, &laying).delta, ModFlags::NONE)
+    Mk::stat_mod_stackable(
+        Ef::MELD_ARMOR,
+        World::effect_stat(Ef::MELD_ARMOR, &laying).delta,
+        ModFlags::NONE,
+    )
 }

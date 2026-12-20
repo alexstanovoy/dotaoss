@@ -54,10 +54,10 @@ impl Pair {
             1,
             None,
             Order::cheat(Cheat::CreateHero {
-                    hero: HeroId::PUDGE,
-                    enemy: false,
-                    at: rules::DEMO_LANE_CORNERS[2],
-                }),
+                hero: HeroId::PUDGE,
+                enemy: false,
+                at: rules::DEMO_LANE_CORNERS[2],
+            }),
         );
         assert_eq!(self.rejected[1], []);
         let row = self.view(1).players.last().expect("the created seat");
@@ -67,11 +67,7 @@ impl Pair {
 
     /// Reveals the last created hero to seat 0 and returns seat 0's wire handle for it.
     fn seat0_handle_of_last(&mut self) -> EntityId {
-        self.give(
-            0,
-            None,
-            Order::cheat(Cheat::AllVision { on: true }),
-        );
+        self.give(0, None, Order::cheat(Cheat::AllVision { on: true }));
         self.view(0)
             .players
             .last()

@@ -512,7 +512,9 @@ impl World {
                 {
                     continue;
                 }
-                held.ticks_left = crate::game::OptTicks::from_option(held.ticks_left.map(|left| left.saturating_sub(1)));
+                held.ticks_left = crate::game::OptTicks::from_option(
+                    held.ticks_left.map(|left| left.saturating_sub(1)),
+                );
                 stats_changed |= held.ticks_left.is_some() && held.clock_affects_stats();
                 if held.ticks_left == Some(0) {
                     if let ModifierKind::DelayedSpell { ability, level } = held.kind {

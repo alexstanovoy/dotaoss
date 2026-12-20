@@ -166,7 +166,10 @@ fn move_to_tight_body_clearance_spot_retries_at_collision_radius() {
     // Target node sits 29u from a circle's edge: fits collision (27u) but not plan_radius (32u).
     let target = Vec2::from_ints(3232, 3200);
     let obstacle = target + Vec2::from_ints(29 + 32, 0);
-    world.clearance = Box::new(Clearance::build(CellGrid::open(), vec![(obstacle, Fixed::from_int(32))]));
+    world.clearance = Box::new(Clearance::build(
+        CellGrid::open(),
+        vec![(obstacle, Fixed::from_int(32))],
+    ));
     assert!(world.clearance.fits_at(target, body));
     assert!(!world.clearance.fits_at(target, plan_radius(body)));
     let path = find_path(&world.clearance, start, target, body);

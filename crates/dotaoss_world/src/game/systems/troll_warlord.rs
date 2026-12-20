@@ -291,7 +291,8 @@ impl World {
         } else {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
-        Modifier::from_delta(ModifierKind::stat_mod(
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
                 effect,
                 self.laid_stat(effect, caster, index).delta,
                 Default::default(),

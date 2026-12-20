@@ -932,7 +932,18 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
         world.settle();
         world.put_modifier(
             victim,
-            Modifier::from_delta(ModifierKind::periodic(dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE, 30, 50, dotaoss_proto::DamageKind::Pure, false, true, world.tick, dotaoss_core::PeriodicStats::ZERO, dotaoss_core::ModFlags::NONE),
+            Modifier::from_delta(
+                ModifierKind::periodic(
+                    dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
+                    30,
+                    50,
+                    dotaoss_proto::DamageKind::Pure,
+                    false,
+                    true,
+                    world.tick,
+                    dotaoss_core::PeriodicStats::ZERO,
+                    dotaoss_core::ModFlags::NONE,
+                ),
                 Some(caster),
                 None,
                 Some(120),

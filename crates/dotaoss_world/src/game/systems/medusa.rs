@@ -628,7 +628,17 @@ impl World {
                 if self.alive(enemy) {
                     self.apply_ability_mod(
                         enemy,
-                        Mk::periodic(Ef::GORGON_GRASP_ROOT, g.damage_interval, g.tick_damage, Dk::Magical, false, true, now_tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::ROOTED.and(ModFlags::REVEALED)),
+                        Mk::periodic(
+                            Ef::GORGON_GRASP_ROOT,
+                            g.damage_interval,
+                            g.tick_damage,
+                            Dk::Magical,
+                            false,
+                            true,
+                            now_tick,
+                            dotaoss_core::PeriodicStats::ZERO,
+                            ModFlags::ROOTED.and(ModFlags::REVEALED),
+                        ),
                         Some(g.owner),
                         Ab::GORGON_GRASP,
                         Some(g.root_ticks),

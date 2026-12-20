@@ -1001,7 +1001,17 @@ impl World {
     }
 
     fn hand_of_god_hot(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {
-        ModifierKind::periodic(EffectId::HAND_OF_GOD, rules::TICKS_PER_SECOND as u16, self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level), DamageKind::Pure, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE)
+        ModifierKind::periodic(
+            EffectId::HAND_OF_GOD,
+            rules::TICKS_PER_SECOND as u16,
+            self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level),
+            DamageKind::Pure,
+            true,
+            false,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        )
     }
 
     /// Allied heroes anywhere, then Chen and his converts, each once, with whether it is his own.

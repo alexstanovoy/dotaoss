@@ -685,9 +685,9 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let command = crate::test_support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::cheat(dotaoss_proto::Cheat::CreateCreeps {
-                enemy: false,
-                at: position,
-            })),
+            enemy: false,
+            at: position,
+        })),
     );
     for (session, stream) in sessions
         .iter_mut()

@@ -19,7 +19,9 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: arena }))],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            at: arena,
+        }))],
     );
     support::step_issued(
         &mut local,
