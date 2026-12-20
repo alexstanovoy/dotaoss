@@ -1,12 +1,19 @@
-//! Writes seed inputs for `server_session`, whose pieces are client messages:
+//! Writes deterministic, compact seed inputs for all 8 fuzz targets under both `fuzz/corpus/`
+//! and `fuzz/seeds/`:
 //! `cargo run --manifest-path fuzz/Cargo.toml --example seeds`.
 
 use std::path::Path;
 
 use dotaoss_proto::{
-    Cheat, ClientMsg, DraftAction, EntityId, Fixed, HeroId, ItemSlot, Order, ReplayRecord, Role,
-    SeatKey, SlotId, SlotOrder, Target, Tick, Ticks, Vec2, encode_frame_to_vec,
+    AbilitySlot, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction, EntityId,
+    EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MatchAction,
+    MatchInfo, MatchReport, MatchStats, Order, Pick, PickPhase, PlayerId, RejectReason,
+    ReplayRecord, Role, RulePreset, SeatIdentity, SeatKey, ServerMsg, ShopEntry, SideRecord,
+    SkippedTick, SlotId, SlotOrder, Target, Team, Tick, TickMode, Ticks, Vec2, WorldView,
+    encode_frame_to_vec, encode_match_report,
 };
+
+const MAX_COMMITTED_SEED_BYTES: usize = 4 * 1024;
 
 /// One piece: the connection, then the message's payload.
 fn piece(conn: u8, msg: &ClientMsg) -> Vec<u8> {
@@ -20,6 +27,33 @@ fn piece(conn: u8, msg: &ClientMsg) -> Vec<u8> {
     out
 }
 
+fn u16_frame(payload: &[u8]) -> Vec<u8> {
+    let mut out = u16::try_from(payload.len())
+        .expect("u16 frame")
+        .to_le_bytes()
+        .to_vec();
+    out.extend_from_slice(payload);
+    out
+}
+
+fn payload_of<T: serde::Serialize>(value: &T) -> Vec<u8> {
+    encode_frame_to_vec(value).expect("encodes")[4..].to_vec()
+}
+
+fn write_seed(target: &str, name: &str, bytes: &[u8]) {
+    assert!(
+        bytes.len() <= MAX_COMMITTED_SEED_BYTES,
+        "committed seed {target}/{name} is {} bytes (> {MAX_COMMITTED_SEED_BYTES})",
+        bytes.len()
+    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for bucket in ["corpus", "seeds"] {
+        let dir = root.join(bucket).join(target);
+        std::fs::create_dir_all(&dir).expect("seed dir");
+        std::fs::write(dir.join(name), bytes).expect("write seed");
+    }
+}
+
 fn order(seq: u32, order: Order) -> ClientMsg {
     ClientMsg::Order {
         seq,
@@ -31,11 +65,301 @@ fn order(seq: u32, order: Order) -> ClientMsg {
     }
 }
 
+fn compact_match_info() -> MatchInfo {
+    let rules = dotaoss_core::rules_for(dotaoss_core::DEMO_ID, RulePreset::HeroDemo);
+    MatchInfo {
+        match_id: 1,
+        map: dotaoss_core::DEMO_ID,
+        tick_rate: 30,
+        trees: vec![Vec2::from_ints(1000, 1000), Vec2::from_ints(1200, 1000)],
+        terrain_cells: 4,
+        terrain_rle: vec![(16, 0x80)],
+        opaque_cells: Vec::new(),
+        mode: TickMode::Lockstep,
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ],
+        shop: vec![ShopEntry {
+            id: ItemId::BOOTS,
+            cost: 500,
+            components: Vec::new(),
+            alternatives: Vec::new(),
+            secret_shop: false,
+        }],
+        fountains: [Vec2::from_ints(500, 500), Vec2::from_ints(3500, 3500)],
+        cheats: true,
+        catalogue: dotaoss_core::Catalogue::FULL.items() as u16,
+        secret_shops: Vec::new(),
+        neutral_items: true,
+        rules,
+    }
+}
+
+fn compact_lobby_state() -> ServerMsg {
+    ServerMsg::LobbyState {
+        slots: vec![
+            LobbySlot {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: Some(HeroId::SHADOW_FIEND),
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId(1),
+                team: Team::Dire,
+                name: "BotOne".into(),
+                role: Some(Role::Bot),
+                hero: Some(HeroId::PUDGE),
+                ready: true,
+            },
+        ],
+        same_heroes: false,
+        pick: Box::new(PickPhase::Waiting),
+        heroes: Vec::new(),
+    }
+}
+
+fn compact_match_stats() -> MatchStats {
+    MatchStats {
+        duration: Ticks::new(30),
+        slots: Vec::new(),
+        leaves: Vec::new(),
+    }
+}
+
 fn main() {
+    proto_decode_seeds();
+    client_stream_seeds();
+    client_replay_seeds();
     profile_seeds();
     neutral_order_seeds();
+    server_session_seeds();
     session_ingest_seeds();
     preamble_decode_seeds();
+}
+
+fn proto_decode_seeds() {
+    let cases: [(&str, Vec<u8>); 10] = [
+        (
+            "seed-client-hello",
+            payload_of(&ClientMsg::hello_with_agent(
+                Role::Bot,
+                "engine",
+                None,
+                Some("v1.0".into()),
+            )),
+        ),
+        (
+            "seed-client-order",
+            payload_of(&ClientMsg::Order {
+                seq: 1,
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(7000, 7000)),
+                },
+                seen: Some(Tick::new(10)),
+                queue: true,
+            }),
+        ),
+        (
+            "seed-client-say",
+            payload_of(&ClientMsg::Say(Line {
+                to: Audience::All,
+                body: Body::Text("glhf".into()),
+            })),
+        ),
+        (
+            "seed-server-welcome",
+            payload_of(&ServerMsg::Welcome {
+                player_id: PlayerId(1),
+                slot: Some(SlotId(0)),
+                tick_rate: 30,
+                mode: TickMode::Lockstep,
+                rejoin: SeatKey([3; 32]),
+            }),
+        ),
+        ("seed-server-lobby", payload_of(&compact_lobby_state())),
+        (
+            "seed-server-spectate",
+            payload_of(&ServerMsg::Spectate(Box::new(FullRecord {
+                tick: Tick::new(2),
+                view: WorldView {
+                    tick: Tick::new(2),
+                    skipped_ticks: vec![SkippedTick {
+                        tick: Tick::new(1),
+                        events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+                    }],
+                    ..WorldView::default()
+                },
+                events: vec![EventKind::MegaCreeps {
+                    team: Team::Radiant,
+                }],
+            }))),
+        ),
+        (
+            "seed-replay-orders",
+            payload_of(&ReplayRecord::Orders {
+                tick: Tick::new(5),
+                orders: vec![SlotOrder {
+                    slot: SlotId(0),
+                    unit: None,
+                    order: Order::Glyph,
+                    queue: false,
+                }],
+            }),
+        ),
+        (
+            "seed-seat-identity",
+            payload_of(&SeatIdentity {
+                slot: SlotId(0),
+                name: "engine".into(),
+                bot: true,
+                version: Some("v1.0".into()),
+            }),
+        ),
+        (
+            "seed-match-report",
+            encode_match_report(&MatchReport {
+                picks: compact_match_info().picks,
+                stats: compact_match_stats(),
+            })
+            .expect("encode report"),
+        ),
+        (
+            "seed-framed-ping",
+            u16_frame(&encode_frame_to_vec(&ServerMsg::Ping).expect("ping frame")),
+        ),
+    ];
+    for (name, bytes) in cases {
+        write_seed("proto_decode", name, &bytes);
+    }
+}
+
+fn client_stream_seeds() {
+    let lobby = compact_lobby_state();
+    let ident = ServerMsg::SeatIdentity(SeatIdentity {
+        slot: SlotId(0),
+        name: "Alice".into(),
+        bot: false,
+        version: None,
+    });
+    let start = ServerMsg::MatchStart {
+        info: Box::new(compact_match_info()),
+    };
+    let over = ServerMsg::MatchOver {
+        winner: Team::Radiant,
+        stats: compact_match_stats(),
+    };
+
+    let spectate_msgs = [
+        lobby.clone(),
+        ident.clone(),
+        start.clone(),
+        ServerMsg::Spectate(Box::new(FullRecord {
+            tick: Tick::new(1),
+            view: WorldView {
+                tick: Tick::new(1),
+                ..WorldView::default()
+            },
+            events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+        })),
+        over.clone(),
+    ];
+    let mut spectator_seed = vec![0x00u8];
+    for msg in &spectate_msgs {
+        spectator_seed.extend_from_slice(&u16_frame(&payload_of(msg)));
+    }
+    write_seed("client_stream", "seed-spectator", &spectator_seed);
+
+    let mut side_rec = SideRecord::empty(Team::Radiant);
+    side_rec.tick = Tick::new(1);
+    side_rec.view.tick = Tick::new(1);
+    side_rec.view.viewer = Some(Team::Radiant);
+    let seat_msgs = [
+        lobby,
+        ident,
+        start,
+        ServerMsg::Tick(Box::new(side_rec)),
+        ServerMsg::OrderRejected {
+            seq: 1,
+            reason: RejectReason::NotReady,
+        },
+        over,
+    ];
+    let mut seat_seed = vec![0x90u8];
+    for msg in &seat_msgs {
+        seat_seed.extend_from_slice(&u16_frame(&payload_of(msg)));
+    }
+    write_seed("client_stream", "seed-seat", &seat_seed);
+}
+
+fn client_replay_seeds() {
+    let records = [
+        ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(compact_match_info()),
+        }),
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
+            tick: Tick::new(1),
+            view: WorldView {
+                tick: Tick::new(1),
+                ..WorldView::default()
+            },
+            events: Vec::new(),
+        }))),
+        ReplayRecord::Orders {
+            tick: Tick::new(1),
+            orders: vec![SlotOrder {
+                slot: SlotId(0),
+                unit: None,
+                order: Order::Move {
+                    target: Target::Pos(Vec2::from_ints(1500, 1500)),
+                },
+                queue: false,
+            }],
+        },
+        ReplayRecord::Msg(ServerMsg::MatchOver {
+            winner: Team::Radiant,
+            stats: compact_match_stats(),
+        }),
+    ];
+    let mut plain_frames = Vec::new();
+    for rec in &records {
+        plain_frames.extend_from_slice(&encode_frame_to_vec(rec).expect("encode record"));
+    }
+
+    // Mode 0: uncompressed framed replay records after the target's preamble.
+    let mut mode0 = vec![0x00u8];
+    mode0.extend_from_slice(&plain_frames);
+    write_seed("client_replay", "seed-plain", &mode0);
+
+    // Mode 1: Zstd stored block payload (after the target's preamble + ZSTD_MAGIC).
+    let mut mode1 = vec![0x01u8, 0x00, 7 << 3];
+    let block = 1u32 | ((plain_frames.len() as u32) << 3);
+    mode1.extend_from_slice(&block.to_le_bytes()[..3]);
+    mode1.extend_from_slice(&plain_frames);
+    write_seed("client_replay", "seed-zstd-stored", &mode1);
+
+    // Mode 2: trailing data after the target's stored Ping stream.
+    let mut mode2 = vec![0x02u8];
+    mode2.extend_from_slice(
+        &encode_frame_to_vec(&ReplayRecord::Msg(ServerMsg::Ping)).expect("ping"),
+    );
+    write_seed("client_replay", "seed-zstd-ping-tail", &mode2);
+}
+
+fn server_session_seeds() {
     let at = |x: i32, y: i32| {
         Target::Pos(Vec2 {
             x: Fixed { raw: x << 16 },
@@ -133,21 +457,60 @@ fn main() {
         .iter()
         .flat_map(|(conn, msg)| piece(*conn, msg))
         .collect();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/server_session");
-    std::fs::create_dir_all(&dir).expect("corpus");
-    std::fs::write(dir.join("seed-match"), &input).expect("seed");
-    std::fs::write(dir.join("seed-truncated"), &input[..input.len() / 2]).expect("seed");
+    write_seed("server_session", "seed-match", &input);
+    write_seed(
+        "server_session",
+        "seed-truncated",
+        &input[..input.len() / 2],
+    );
     let lobby: Vec<u8> = script
         .iter()
         .take_while(|(_, msg)| !matches!(msg, ClientMsg::Draft(DraftAction::SetReady(_))))
         .flat_map(|(conn, msg)| piece(*conn, msg))
         .collect();
-    std::fs::write(dir.join("seed-lobby"), lobby).expect("seed");
+    write_seed("server_session", "seed-lobby", &lobby);
+
+    let control_script = [
+        (0, ClientMsg::hello(Role::Player, "one", None)),
+        (1, ClientMsg::hello(Role::Bot, "two", None)),
+        (0, ClientMsg::Compress(Codec::Deflate)),
+        (0, ClientMsg::Probe { id: 1 }),
+        (
+            0,
+            ClientMsg::Say(Line {
+                to: Audience::All,
+                body: Body::Text("hi".into()),
+            }),
+        ),
+        (
+            0,
+            ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+        ),
+        (1, ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE))),
+        (0x08, ClientMsg::Draft(DraftAction::SetReady(true))),
+        (0x09, ClientMsg::Draft(DraftAction::SetReady(true))),
+        (
+            0,
+            ClientMsg::Camera(CameraTarget {
+                position: Vec2::from_ints(7000, 7000),
+                height: Fixed::from_int(128),
+                distance: Fixed::from_int(1134),
+            }),
+        ),
+        (0, ClientMsg::Match(MatchAction::Pause)),
+        (0, ClientMsg::Match(MatchAction::Unpause)),
+        (0, ClientMsg::Match(MatchAction::Leave)),
+    ];
+    let control_input: Vec<u8> = control_script
+        .iter()
+        .flat_map(|(conn, msg)| piece(*conn, msg))
+        .collect();
+    write_seed("server_session", "seed-chat-pause-leave", &control_input);
 }
 
 /// Seeds for `server_orders` that start past pregame, grant Madstone, craft a Tier 1 neutral
 /// artifact, and exercise `Order::Use` on `ItemSlot::NEUTRAL` and an invalid slot byte — both
-/// with `neutral_items` enabled (`0x12`) and disabled (`0x02`).
+/// with `neutral_items` enabled (`0x12`) and disabled (`0x02`) — plus combat/shop/delay orders.
 fn neutral_order_seeds() {
     let slot_order = |order| SlotOrder {
         slot: SlotId(0),
@@ -202,14 +565,82 @@ fn neutral_order_seeds() {
         ),
     ]
     .concat();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/server_orders");
-    std::fs::create_dir_all(&dir).expect("corpus");
     for (name, knobs) in [("seed-neutral-on", 0x12_u8), ("seed-neutral-off", 0x02_u8)] {
         let mut bytes = Vec::with_capacity(1 + payload.len());
         bytes.push(knobs);
         bytes.extend_from_slice(&payload);
-        std::fs::write(dir.join(name), &bytes).expect("seed");
+        write_seed("server_orders", name, &bytes);
     }
+
+    let combat_payload: Vec<u8> = [
+        frame(
+            1,
+            vec![
+                slot_order(Order::Learn {
+                    slot: AbilitySlot(0),
+                }),
+                slot_order(Order::Buy {
+                    item: ItemId::BOOTS,
+                }),
+                slot_order(Order::Move {
+                    target: Target::Pos(Vec2::from_ints(7000, 7000)),
+                }),
+            ],
+        ),
+        frame(
+            3,
+            vec![
+                slot_order(Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::None,
+                }),
+                slot_order(Order::Glyph),
+                slot_order(Order::Scan {
+                    at: Vec2::from_ints(8000, 8000),
+                }),
+            ],
+        ),
+    ]
+    .concat();
+    let mut combat = Vec::with_capacity(1 + combat_payload.len());
+    combat.push(0x04);
+    combat.extend_from_slice(&combat_payload);
+    write_seed("server_orders", "seed-combat-cheats-off", &combat);
+
+    let delayed_payload: Vec<u8> = [
+        frame(
+            1,
+            vec![
+                slot_order(Order::Cheat {
+                    cheat: Box::new(Cheat::StartGame),
+                }),
+                slot_order(Order::Cheat {
+                    cheat: Box::new(Cheat::Gold { amount: 2000 }),
+                }),
+                slot_order(Order::Cheat {
+                    cheat: Box::new(Cheat::Levels { count: 5 }),
+                }),
+            ],
+        ),
+        frame(
+            4,
+            vec![
+                slot_order(Order::Buy {
+                    item: ItemId::BOOTS,
+                }),
+                slot_order(Order::Swap {
+                    from: ItemSlot(0),
+                    to: ItemSlot(1),
+                }),
+                slot_order(Order::Buyback),
+            ],
+        ),
+    ]
+    .concat();
+    let mut delayed = Vec::with_capacity(1 + delayed_payload.len());
+    delayed.push(0x4b);
+    delayed.extend_from_slice(&delayed_payload);
+    write_seed("server_orders", "seed-default-rules-delayed", &delayed);
 }
 
 fn profile_seeds() {
@@ -232,8 +663,6 @@ fn profile_seeds() {
         seats: vec![(0, Some(42)), (1, None)],
     })
     .expect("profile");
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/replay_meta");
-    std::fs::create_dir_all(&dir).expect("corpus");
     for (name, tail) in [
         ("profiles", profile.clone()),
         (
@@ -244,7 +673,7 @@ fn profile_seeds() {
         (
             "profiles_future",
             [
-                profile,
+                profile.clone(),
                 encode_frame_to_vec(&(200_u32, 17_u64)).expect("future"),
             ]
             .concat(),
@@ -281,8 +710,44 @@ fn profile_seeds() {
                 .expect("oversize"),
         ),
     ] {
-        std::fs::write(dir.join(name), [vec![0], head.clone(), tail].concat()).expect("seed");
+        write_seed("replay_meta", name, &[vec![0], head.clone(), tail].concat());
     }
+
+    // Mode 1: embedded metadata trailer (exercising `meta_in_replay`).
+    let meta_bytes = [head, profile].concat();
+    let trailer = dotaoss_replay::trailer::frame(&meta_bytes).expect("trailer");
+    let mut mode1 = vec![0x01u8];
+    mode1.extend_from_slice(&trailer);
+    write_seed("replay_meta", "seed-trailer", &mode1);
+
+    // Mode 2: plain replay records after the target's preamble (exercising `meta_of_replay`).
+    let mut mode2 = vec![0x02u8];
+    for rec in [
+        ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(compact_match_info()),
+        }),
+        ReplayRecord::Msg(ServerMsg::SeatIdentity(SeatIdentity {
+            slot: SlotId(0),
+            name: "Alice".into(),
+            bot: false,
+            version: None,
+        })),
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
+            tick: Tick::new(1),
+            view: WorldView {
+                tick: Tick::new(1),
+                ..WorldView::default()
+            },
+            events: Vec::new(),
+        }))),
+        ReplayRecord::Msg(ServerMsg::MatchOver {
+            winner: Team::Radiant,
+            stats: compact_match_stats(),
+        }),
+    ] {
+        mode2.extend_from_slice(&encode_frame_to_vec(&rec).expect("encode rec"));
+    }
+    write_seed("replay_meta", "seed-records", &mode2);
 }
 
 /// Seat-projected stream seeds for `session_ingest` produced from a real `LocalMatch` so
