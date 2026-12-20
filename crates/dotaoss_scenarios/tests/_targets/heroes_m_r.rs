@@ -1,7 +1,5 @@
 //! Hero scenario shard M–R (`m`..=`r`).
 
-#![expect(clippy::unwrap_used, reason = "integration test helpers")]
-
 #[path = "../heroes/magnataur/mod.rs"]
 mod magnataur;
 #[path = "../heroes/marci/mod.rs"]

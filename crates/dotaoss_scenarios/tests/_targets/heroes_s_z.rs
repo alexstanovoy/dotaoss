@@ -1,7 +1,5 @@
 //! Hero scenario shard S–Z (`s`..=`z`).
 
-#![expect(clippy::unwrap_used, reason = "integration test helpers")]
-
 #[path = "../heroes/sand_king/mod.rs"]
 mod sand_king;
 #[path = "../heroes/shadow_demon/mod.rs"]

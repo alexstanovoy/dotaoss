@@ -101,7 +101,7 @@ fn dark_seer_surge_alt_cast_order_parity_and_trail_disable() {
         slot: AbilitySlot(slot),
     };
     assert_eq!(
-        s.hero(d).assert_exact_parity(toggle.clone()),
+        s.hero(d).assert_exact_parity(toggle),
         Verdict::Illegal(RejectReason::NotCastable)
     );
     s.hero(d).shard();

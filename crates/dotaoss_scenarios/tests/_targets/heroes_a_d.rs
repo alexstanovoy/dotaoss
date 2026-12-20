@@ -1,7 +1,5 @@
 //! Hero scenario shard A–D (`a`..=`d`).
 
-#![expect(clippy::unwrap_used, reason = "integration test helpers")]
-
 #[path = "../heroes/abaddon/mod.rs"]
 mod abaddon;
 #[path = "../heroes/abyssal_underlord/mod.rs"]

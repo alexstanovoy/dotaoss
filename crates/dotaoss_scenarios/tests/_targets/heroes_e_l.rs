@@ -1,7 +1,5 @@
 //! Hero scenario shard E–L (`e`..=`l`).
 
-#![expect(clippy::unwrap_used, reason = "integration test helpers")]
-
 #[path = "../heroes/earth_spirit/mod.rs"]
 mod earth_spirit;
 #[path = "../heroes/earthshaker.rs"]
