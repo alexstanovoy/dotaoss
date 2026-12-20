@@ -1,7 +1,7 @@
 //! Derived membership of allocated entities in runtime ability and effect systems.
 
 use dotaoss_core::{KitMask, ability_kit_mask};
-use dotaoss_proto::{AbilityId, EffectId, HeroId};
+use dotaoss_proto::{AbilityId, EffectId};
 
 use crate::engine::{INITIAL_SLOT_CAPACITY, Index, SlotBits, Table};
 use crate::game::{Entity, World};
@@ -12,12 +12,12 @@ const FOREIGN_KIT_MASK: KitMask = KitMask::of_all(&[
     &dotaoss_core::heroes::morphling::HERO,
 ]);
 
-/// 128-bit active-kit presence bitset (`[u64; 2]`) maintained on [`World`].
+/// 128-bit monotone active-kit presence bitset (`[u64; 2]`) maintained on [`World`].
 ///
-/// Tracks every hero kit present in the match (via `World::hero`, `World::seats`, and carried
-/// abilities) so hero step dispatchers, teardown paths, and passive stat derivation skip the
-/// ~118 absent kits in O(1). Falls back conservatively (`foreign_kits = true`) when Rubick,
-/// Morphling, Ability Draft, or synthetic hero-less worlds are active.
+/// Monotonically records every hero kit ever seen in the match (via `World::hero`, `World::seats`,
+/// and carried abilities) so hero step dispatchers, teardown paths, and passive stat derivation
+/// skip absent kits in O(1) while effects outliving a demo-swapped or despawned hero remain active.
+/// Falls back conservatively when Rubick, Morphling, Ability Draft, or hero-less worlds are active.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeroBitset {
     bits: KitMask,
@@ -34,15 +34,6 @@ impl HeroBitset {
     }
 
     #[inline]
-    pub fn record_hero(&mut self, hero: HeroId) {
-        let mask = KitMask::of_hero_id(hero);
-        self.bits.insert(mask);
-        if mask.intersects(FOREIGN_KIT_MASK) {
-            self.foreign_kits = true;
-        }
-    }
-
-    #[inline]
     pub fn record_mask(&mut self, mask: KitMask) {
         self.bits.insert(mask);
         if mask.intersects(FOREIGN_KIT_MASK) {
@@ -50,10 +41,13 @@ impl HeroBitset {
         }
     }
 
-    /// True if any kit in `mask` is present in the match or cross-hero kits may be active.
+    /// True if any kit in `mask` has been present in the match or cross-hero kits may be active.
     #[inline]
     pub const fn may_have(self, mask: KitMask) -> bool {
-        !self.initialized || self.foreign_kits || self.bits.intersects(mask)
+        !self.initialized
+            || self.foreign_kits
+            || (self.bits.0[0] == 0 && self.bits.0[1] == 0)
+            || self.bits.intersects(mask)
     }
 
     /// Raw `[u64; 2]` presence bits (ignoring `foreign_kits`).
@@ -150,14 +144,13 @@ impl World {
             .filter_map(|slot| self.entities.at_slot(slot))
     }
 
-    /// Refreshes the 128-bit active-kit presence bitset whenever hero or ability membership changed.
+    /// Refreshes the monotone 128-bit active-kit presence bitset whenever hero or ability
+    /// membership changed.
     #[inline]
     pub(crate) fn sync_active_heroes(&mut self) {
         if self.active_heroes.initialized
             && !self.hero.has_changes()
-            && !self.hero.has_stat_changes()
             && !self.abilities.has_changes()
-            && self.entities.freed_slots().next().is_none()
             && self.active_heroes.seats_len == self.seats.len()
             && self.active_heroes.drafted == self.drafted_kits.enabled
         {
@@ -166,9 +159,8 @@ impl World {
         self.rebuild_active_heroes();
     }
 
-    #[inline(never)]
-    fn rebuild_active_heroes(&mut self) {
-        let mut next = HeroBitset {
+    fn expected_bitset(&self) -> HeroBitset {
+        let mut expected = HeroBitset {
             bits: KitMask::EMPTY,
             foreign_kits: self.drafted_kits.enabled,
             seats_len: self.seats.len(),
@@ -176,24 +168,31 @@ impl World {
             initialized: true,
         };
         for seat in &self.seats {
-            next.record_hero(seat.hero);
+            expected.record_mask(KitMask::of_hero_id(seat.hero));
         }
         for (entity, &hero) in self.hero.iter() {
             if self.entities.contains(entity) {
-                next.record_hero(hero);
+                expected.record_mask(KitMask::of_hero_id(hero));
             }
         }
         for (entity, book) in self.abilities.iter() {
             if self.entities.contains(entity) {
                 for slot in &book.slots {
-                    next.record_mask(ability_kit_mask(slot.id));
+                    expected.record_mask(ability_kit_mask(slot.id));
                 }
             }
         }
-        if next.bits == KitMask::EMPTY {
-            next.foreign_kits = true;
-        }
-        self.active_heroes = next;
+        expected
+    }
+
+    #[inline(never)]
+    fn rebuild_active_heroes(&mut self) {
+        let expected = self.expected_bitset();
+        self.active_heroes.bits.insert(expected.bits);
+        self.active_heroes.foreign_kits |= expected.foreign_kits;
+        self.active_heroes.seats_len = expected.seats_len;
+        self.active_heroes.drafted = expected.drafted;
+        self.active_heroes.initialized = true;
     }
 
     /// Fold writes made through the component tables before a consumer reads the index.
@@ -324,26 +323,12 @@ impl World {
             talent_count,
             "talent carriers"
         );
-        let mut expected_heroes = HeroBitset::default();
-        for seat in &self.seats {
-            expected_heroes.record_hero(seat.hero);
-        }
-        for (entity, &hero) in self.hero.iter() {
-            if self.entities.contains(entity) {
-                expected_heroes.record_hero(hero);
-            }
-        }
-        for (entity, book) in self.abilities.iter() {
-            if self.entities.contains(entity) {
-                for slot in &book.slots {
-                    expected_heroes.record_mask(ability_kit_mask(slot.id));
-                }
-            }
-        }
-        assert_eq!(
-            self.active_heroes.raw_bits(),
-            expected_heroes.raw_bits(),
-            "active hero bitset"
+        let expected_heroes = self.expected_bitset();
+        let actual = self.active_heroes.raw_bits();
+        let expected = expected_heroes.raw_bits();
+        assert!(
+            (expected[0] & !actual[0]) == 0 && (expected[1] & !actual[1]) == 0,
+            "active hero bitset missing expected kits: expected={expected:x?} actual={actual:x?}"
         );
     }
 }

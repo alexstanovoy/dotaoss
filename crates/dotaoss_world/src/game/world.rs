@@ -1428,19 +1428,29 @@ impl World {
             {
                 self.clear_death_wards(entity, true);
             }
-            if !self.death_prophet.is_idle()
-                || self
-                    .active_heroes
-                    .may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask())
-            {
-                self.on_death_death_prophet(entity);
-            }
-            if self
+        }
+        // Keyed on victims as well as casters: siphoned creeps must clear links at death.
+        if !self.death_prophet.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::death_prophet::HERO.kit_mask())
+        {
+            self.on_death_death_prophet(entity);
+        }
+        if is_hero_like
+            && self
                 .active_heroes
                 .may_have(dotaoss_core::heroes::crystal_maiden::HERO.kit_mask())
-            {
-                self.freezing_field_ends(entity, dotaoss_proto::Target::None);
-            }
+        {
+            self.freezing_field_ends(entity, dotaoss_proto::Target::None);
+        }
+        if !self.crystal_maiden.is_idle() {
+            self.crystal_maiden
+                .freezing_field_dwell
+                .retain(|d| d.caster != entity && d.target != entity);
+            self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
+        }
+        if is_hero_like {
             if self
                 .active_heroes
                 .may_have(dotaoss_core::heroes::lion::HERO.kit_mask())
@@ -1453,12 +1463,6 @@ impl World {
             {
                 self.upheaval_ends(entity, dotaoss_proto::Target::None);
             }
-        }
-        if !self.crystal_maiden.is_idle() {
-            self.crystal_maiden
-                .freezing_field_dwell
-                .retain(|d| d.caster != entity && d.target != entity);
-            self.crystal_maiden.clone_hops.retain(|h| h.unit != entity);
         }
         if !self.naga_siren.is_idle()
             || self
@@ -1487,25 +1491,28 @@ impl World {
         {
             self.clear_broodmother_state(entity, full);
         }
+        if matches!(reason, TeardownReason::Death) {
+            if !self.techies.is_idle()
+                || self
+                    .active_heroes
+                    .may_have(dotaoss_core::heroes::techies::HERO.kit_mask())
+            {
+                self.on_death_techies(entity);
+            }
+            if !self.bex.is_idle()
+                || self
+                    .active_heroes
+                    .may_have(dotaoss_core::heroes::bex::HERO.kit_mask())
+            {
+                self.on_death_bex(entity);
+            }
+        }
         if !self.techies.is_idle()
             || self
                 .active_heroes
                 .may_have(dotaoss_core::heroes::techies::HERO.kit_mask())
         {
-            if matches!(reason, TeardownReason::Death) {
-                self.on_death_techies(entity);
-            }
             self.teardown_techies(entity, full);
-        }
-        if !self.bex.is_idle()
-            || self
-                .active_heroes
-                .may_have(dotaoss_core::heroes::bex::HERO.kit_mask())
-        {
-            if matches!(reason, TeardownReason::Death) {
-                self.on_death_bex(entity);
-            }
-            self.teardown_bex(entity, full);
         }
         if !self.tinker.is_idle()
             || self
@@ -1542,6 +1549,13 @@ impl World {
         {
             self.teardown_largo(entity, full);
         }
+        if !self.bex.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::bex::HERO.kit_mask())
+        {
+            self.teardown_bex(entity, full);
+        }
         if !self.oracle.is_idle()
             || self
                 .active_heroes
@@ -1556,14 +1570,15 @@ impl World {
         {
             self.teardown_wisp(entity, full);
         }
+        // Keyed on allied hosts too: creep hosts must end Riki's Tricks channel immediately.
+        if !self.riki.is_idle()
+            || self
+                .active_heroes
+                .may_have(dotaoss_core::heroes::riki::HERO.kit_mask())
+        {
+            self.teardown_tricks(entity);
+        }
         if is_hero_like {
-            if !self.riki.is_idle()
-                || self
-                    .active_heroes
-                    .may_have(dotaoss_core::heroes::riki::HERO.kit_mask())
-            {
-                self.teardown_tricks(entity);
-            }
             if !self.item_wave_e.is_idle() {
                 self.break_meteor(entity);
                 self.item_wave_e.manta_splits.retain(|s| s.hero != entity);

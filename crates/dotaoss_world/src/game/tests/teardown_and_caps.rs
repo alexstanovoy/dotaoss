@@ -1278,3 +1278,141 @@ fn despawn_clears_concoction_and_releases_infest_passengers() {
     assert!(fx.world.despawn(fx.hero));
     assert!(fx.world.alchemist.is_idle());
 }
+
+#[test]
+fn despawning_a_tricks_creep_host_ends_rikis_channel_immediately() {
+    let mut fx = HeroTestFixture::new(HeroId::RIKI, 700);
+    let creep = super::support::spawn_creep(
+        &mut fx.world,
+        Team::Radiant,
+        fx.mid + Vec2::from_ints(100, 0),
+    );
+    fx.world.refresh_stats();
+    fx.world.riki.tricks.push(crate::game::TricksChannel {
+        caster: fx.hero,
+        ally: Some(creep),
+        ..Specimen::high()
+    });
+    super::support::put_on(
+        &mut fx.world,
+        fx.hero,
+        ModifierKind::TricksOfTheTradePhase,
+        100,
+    );
+    assert!(fx.world.despawn(creep));
+    assert!(fx.world.riki.tricks.is_empty());
+    assert!(!fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
+}
+
+#[test]
+fn killing_a_siphoned_creep_clears_the_link_and_resyncs_the_buff_at_death() {
+    let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
+    fx.set_level_and_skills(fx.hero, 7, [0, 0, 4, 0]);
+    give_item_slot(&mut fx, dotaoss_core::SCEPTER_ITEM);
+    let creep =
+        super::support::spawn_creep(&mut fx.world, Team::Dire, fx.mid + Vec2::from_ints(150, 0));
+    fx.world.refresh_stats();
+    assert!(
+        fx.world
+            .cast_spirit_siphon(fx.hero, 3, Target::Unit(wire_id(fx.foe)))
+            .is_some()
+    );
+    assert!(
+        fx.world
+            .cast_spirit_siphon(fx.hero, 3, Target::Unit(wire_id(creep)))
+            .is_some()
+    );
+    assert!(fx.world.death_prophet.has_siphon(fx.hero, creep));
+    assert!(fx.world.death_prophet.has_siphon(fx.hero, fx.foe));
+
+    // Lay a marker modifier after SPIRIT_SIPHON so resyncing (strip + re-apply) moves SPIRIT_SIPHON
+    // past the marker in DP's modifier row.
+    super::support::put_on(
+        &mut fx.world,
+        fx.hero,
+        ModifierKind::state(EffectId::HASTENED, dotaoss_core::ModFlags::NONE),
+        100,
+    );
+    let order_before: Vec<_> = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .expect("DP has modifiers")
+        .active()
+        .filter(|h| matches!(h.effect_id(), EffectId::SPIRIT_SIPHON | EffectId::HASTENED))
+        .map(|h| h.effect_id())
+        .collect();
+    assert_eq!(
+        order_before,
+        vec![EffectId::SPIRIT_SIPHON, EffectId::HASTENED]
+    );
+
+    // Kill the siphoned creep inside the tick's Damage phase (which runs after Effects).
+    fx.world.push_hit(
+        Some(fx.hero),
+        creep,
+        10_000,
+        dotaoss_proto::DamageKind::Pure,
+        None,
+    );
+    let _ = fx.world.step();
+    assert!(
+        !fx.world.death_prophet.has_siphon(fx.hero, creep),
+        "killing a siphoned creep must clear its siphon link immediately at death"
+    );
+    assert!(fx.world.death_prophet.has_siphon(fx.hero, fx.foe));
+    let order_after: Vec<_> = fx
+        .world
+        .modifiers
+        .get(fx.hero)
+        .expect("DP has modifiers")
+        .active()
+        .filter(|h| matches!(h.effect_id(), EffectId::SPIRIT_SIPHON | EffectId::HASTENED))
+        .map(|h| h.effect_id())
+        .collect();
+    assert_eq!(
+        order_after,
+        vec![EffectId::HASTENED, EffectId::SPIRIT_SIPHON],
+        "sync_siphon_buff must run at creep death, stripping and re-applying SPIRIT_SIPHON"
+    );
+}
+
+#[test]
+fn demo_swap_tinker_keeps_warp_grenade_stats_active_on_enemy() {
+    let mut fx = HeroTestFixture::new(HeroId::TINKER, 400);
+    fx.world.cheats = true;
+    // Use a ranged enemy hero not in the same stats hero gate as Tinker so attack_range cut is clear.
+    let foe = fx.spawn_seated(2, Team::Dire, HeroId::SHADOW_FIEND, (250, 0));
+    fx.world.settle();
+    fx.world.put_modifier(
+        foe,
+        crate::game::Modifier::new(
+            ModifierKind::state(EffectId::TINKER_WARP_GRENADE, dotaoss_core::ModFlags::NONE),
+            Some(fx.hero),
+            Some(dotaoss_proto::Inflictor::Ability(AbilityId::WARP_GRENADE)),
+            Some(90),
+        ),
+    );
+    fx.world.refresh_stats();
+
+    let mut unswapped = fx.world.clone();
+    let mut swapped = fx.world.clone();
+    swapped.cheat(
+        SlotId(0),
+        None,
+        dotaoss_proto::Cheat::DemoChangeHero { hero: HeroId::AXE },
+        &mut Vec::new(),
+    );
+    assert_eq!(swapped.seats[0].hero, HeroId::AXE, "demo swap took effect");
+    // Force full stats recomputation on the enemy in both worlds.
+    unswapped.modifiers.mark_changed(foe);
+    swapped.modifiers.mark_changed(foe);
+    unswapped.refresh_stats();
+    swapped.refresh_stats();
+
+    assert_eq!(
+        swapped.stats.get(foe),
+        unswapped.stats.get(foe),
+        "enemy affected by Tinker Warp Grenade must keep its stat debuff after Tinker demo-swaps away"
+    );
+}
