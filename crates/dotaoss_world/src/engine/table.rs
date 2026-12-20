@@ -316,7 +316,7 @@ impl<T: super::StateHash> Table<T> {
 #[derive(Clone)]
 pub struct SparseTable<T>(Option<Box<Table<T>>>);
 
-const _: () = assert!(std::mem::size_of::<SparseTable<u8>>() == 8);
+const _: () = assert!(std::mem::size_of::<SparseTable<u8>>() == std::mem::size_of::<usize>());
 
 impl<T> Default for SparseTable<T> {
     #[inline]

@@ -23,7 +23,7 @@ pub trait LazyDefault: Default + Sync + 'static {
 #[derive(Clone, Debug)]
 pub struct LazyBox<T>(Option<Box<T>>);
 
-const _: () = assert!(std::mem::size_of::<LazyBox<[u64; 32]>>() == 8);
+const _: () = assert!(std::mem::size_of::<LazyBox<[u64; 32]>>() == std::mem::size_of::<usize>());
 
 impl<T> Default for LazyBox<T> {
     #[inline]
