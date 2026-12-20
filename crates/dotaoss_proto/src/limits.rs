@@ -137,7 +137,15 @@ limits! {
     MAX_NEUTRAL_ENCHANTMENTS: usize = crate::game_limits::MAX_NEUTRAL_ENCHANTMENTS;
     /// Most ground zones one view lists.
     MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "compile-time const asserted <= u16::MAX below"
+    )]
     PAUSE_RESUME_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_RESUME).count() as u16;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "compile-time const asserted <= u16::MAX below"
+    )]
     PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_UNPAUSE_LOCK).count() as u16;
     /// Most illusions one tick's replay side facts name the hero of: any unit of a view may be one.
     MAX_SIDE_IMAGES: usize = crate::game_limits::MAX_VIEW_UNITS;
@@ -234,4 +242,11 @@ const _: () = {
     assert!(TOWN_PORTAL_SLOT == INVENTORY_SLOTS + BACKPACK_SLOTS + STASH_SLOTS);
     assert!(TOWN_PORTAL_SLOT == crate::ItemSlot::TOWN_PORTAL.0 as usize);
     assert!(crate::game_limits::NEUTRAL_SLOT == crate::ItemSlot::NEUTRAL.0 as usize);
+    assert!(crate::TickRate::DOTA.ticks(crate::PAUSE_RESUME).count() <= u16::MAX as u32);
+    assert!(
+        crate::TickRate::DOTA
+            .ticks(crate::PAUSE_UNPAUSE_LOCK)
+            .count()
+            <= u16::MAX as u32
+    );
 };

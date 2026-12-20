@@ -60,8 +60,10 @@ pub fn encode_frame<T: Serialize + ?Sized>(msg: &T, out: &mut Vec<u8>) -> Result
     if payload.len() > MAX_PAYLOAD_LEN {
         return Err(CodecError::TooLarge { len: payload.len() });
     }
-    out.reserve(LEN_PREFIX + payload.len());
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    let len_u32 =
+        u32::try_from(payload.len()).map_err(|_| CodecError::TooLarge { len: payload.len() })?;
+    out.reserve(LEN_PREFIX.saturating_add(payload.len()));
+    out.extend_from_slice(&len_u32.to_le_bytes());
     out.extend_from_slice(&payload);
     Ok(())
 }
@@ -154,9 +156,14 @@ impl FrameReader {
         LEN_PREFIX.saturating_add(self.max_payload)
     }
 
+    /// Unread slice within the internal buffer, clamped to empty if `start` reached the end.
+    fn unread(&self) -> &[u8] {
+        self.buf.get(self.start..).unwrap_or_default()
+    }
+
     /// Unread bytes currently held in the buffer.
     pub fn buffered_len(&self) -> usize {
-        self.buf.len() - self.start
+        self.unread().len()
     }
 
     /// Remaining room before [`Self::push`] refuses more bytes without draining.
@@ -184,17 +191,19 @@ impl FrameReader {
     /// stream cannot make the moving quadratic, and `buf` never grows past
     /// `LEN_PREFIX + max_payload`.
     fn compact(&mut self, incoming: usize) {
-        if self.start == self.buf.len() {
+        let unread_len = self.unread().len();
+        if unread_len == 0 {
             self.buf.clear();
             self.start = 0;
-        } else if self.start >= self.buf.len() - self.start
+        } else if self.start >= unread_len
             || self.buf.len().saturating_add(incoming) > self.max_buffered()
         {
             #[cfg(test)]
             {
-                self.moved += self.buf.len() - self.start;
+                self.moved = self.moved.saturating_add(unread_len);
             }
-            self.buf.drain(..self.start);
+            let cut = self.start.min(self.buf.len());
+            self.buf.drain(..cut);
             self.start = 0;
         }
     }
@@ -207,14 +216,17 @@ impl FrameReader {
         let Some(end) = self.frame_end()? else {
             return Ok(None);
         };
-        let msg = decode_payload(&self.buf[self.start + LEN_PREFIX..self.start + end])?;
-        self.start += end;
+        let Some(payload) = self.unread().get(LEN_PREFIX..end) else {
+            return Ok(None);
+        };
+        let msg = decode_payload(payload)?;
+        self.start = self.start.saturating_add(end);
         Ok(Some(msg))
     }
 
     /// Whether no byte waits: every byte pushed belonged to a frame taken.
     pub fn is_empty(&self) -> bool {
-        self.start == self.buf.len()
+        self.unread().is_empty()
     }
 
     /// Take the next complete frame whole, length prefix included and payload
@@ -224,22 +236,28 @@ impl FrameReader {
         let Some(end) = self.frame_end()? else {
             return Ok(None);
         };
-        let frame = self.buf[self.start..self.start + end].to_vec();
-        self.start += end;
+        let Some(frame) = self.unread().get(..end).map(<[u8]>::to_vec) else {
+            return Ok(None);
+        };
+        self.start = self.start.saturating_add(end);
         Ok(Some(frame))
     }
 
     /// Where the frame at the front ends, once all of it has arrived. Its
     /// length is checked as soon as the prefix is in.
     fn frame_end(&self) -> Result<Option<usize>, CodecError> {
-        let Some(prefix) = self.buf[self.start..].first_chunk::<LEN_PREFIX>() else {
+        let unread = self.unread();
+        let Some(prefix) = unread.first_chunk::<LEN_PREFIX>() else {
             return Ok(None);
         };
-        let len = u32::from_le_bytes(*prefix) as usize;
+        let len = usize::try_from(u32::from_le_bytes(*prefix))
+            .map_err(|_| CodecError::TooLarge { len: usize::MAX })?;
         if len > self.max_payload {
             return Err(CodecError::TooLarge { len });
         }
-        let end = LEN_PREFIX + len;
-        Ok((self.buf.len() - self.start >= end).then_some(end))
+        let end = LEN_PREFIX
+            .checked_add(len)
+            .ok_or(CodecError::TooLarge { len })?;
+        Ok((unread.len() >= end).then_some(end))
     }
 }

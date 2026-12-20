@@ -34,6 +34,8 @@ pub(crate) const MAX_INBOX: usize = 1024;
 /// Bytes held for the app at most, counted by the larger of wire payload length and decoded heap
 /// weight, past which the link closes as well.
 pub(crate) const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
+/// Half of [`MAX_INBOX_BYTES`], where folding begins before the byte cap is reached.
+const FOLD_BYTES: usize = MAX_INBOX_BYTES >> 1;
 /// Messages held from which a new snapshot takes the previous one in. A page that draws every
 /// frame never holds this many, so its ticks arrive whole as they were sent.
 const FOLD_FROM: usize = 64;
@@ -55,7 +57,7 @@ struct Entry {
 
 impl Entry {
     fn size(&self) -> usize {
-        self.own + self.carried
+        self.own.saturating_add(self.carried)
     }
 }
 
@@ -125,18 +127,17 @@ impl Inbox {
             }
         }
         let size = entry.size();
-        if self.entries.len() < MAX_INBOX
-            && size <= MAX_INBOX_BYTES
-            && self.held + size > MAX_INBOX_BYTES
+        let projected = self.held.saturating_add(size);
+        if self.entries.len() < MAX_INBOX && size <= MAX_INBOX_BYTES && projected > MAX_INBOX_BYTES
         {
-            self.shed_skipped(self.held + size - MAX_INBOX_BYTES);
+            self.shed_skipped(projected.saturating_sub(MAX_INBOX_BYTES));
         }
-        if self.entries.len() >= MAX_INBOX || self.held + size > MAX_INBOX_BYTES {
+        if self.entries.len() >= MAX_INBOX || self.held.saturating_add(size) > MAX_INBOX_BYTES {
             return Err(InboxOverflow);
         }
         self.last_tick = next_last_tick;
-        self.held += size;
-        self.received += 1;
+        self.held = self.held.saturating_add(size);
+        self.received = self.received.saturating_add(1);
         self.entries.push_back(entry);
         Ok(())
     }
@@ -158,7 +159,7 @@ impl Inbox {
     }
 
     fn is_filling(&self) -> bool {
-        self.entries.len() >= FOLD_FROM || self.held >= MAX_INBOX_BYTES / 2
+        self.entries.len() >= FOLD_FROM || self.held >= FOLD_BYTES
     }
 
     /// Takes the latest held atomic tick out and folds it into `newer`'s skipped ticks,
@@ -176,7 +177,11 @@ impl Inbox {
         }) else {
             return 0;
         };
-        let same_tick_pause = match tick_view_ref(&self.entries[at].message) {
+        let same_tick_pause = match self
+            .entries
+            .get(at)
+            .and_then(|entry| tick_view_ref(&entry.message))
+        {
             Some((view, _)) if view.viewer == newer.viewer && view.tick < newer.tick => false,
             Some((view, events))
                 if view.viewer == newer.viewer
@@ -213,14 +218,20 @@ impl Inbox {
             });
         }
         let arrived = std::mem::take(&mut newer.skipped_ticks);
-        let mut cost: usize = folded.iter().map(skipped_cost).sum();
-        let mut dropped = 0;
-        while dropped < folded.len()
-            && (folded.len() - dropped + arrived.len() > MAX_SKIPPED_TICKS
-                || self.held + own + cost > MAX_INBOX_BYTES)
-        {
-            cost -= skipped_cost(&folded[dropped]);
-            dropped += 1;
+        let mut cost: usize = folded
+            .iter()
+            .map(skipped_cost)
+            .fold(0usize, usize::saturating_add);
+        let mut dropped = 0usize;
+        while let Some(oldest) = folded.get(dropped) {
+            let remaining = folded.len().saturating_sub(dropped);
+            let total_ticks = remaining.saturating_add(arrived.len());
+            let total_bytes = self.held.saturating_add(own).saturating_add(cost);
+            if total_ticks <= MAX_SKIPPED_TICKS && total_bytes <= MAX_INBOX_BYTES {
+                break;
+            }
+            cost = cost.saturating_sub(skipped_cost(oldest));
+            dropped = dropped.saturating_add(1);
         }
         folded.drain(..dropped);
         folded.extend(arrived);
@@ -240,19 +251,22 @@ impl Inbox {
             let Some((view, _)) = tick_view_mut(&mut entry.message) else {
                 continue;
             };
-            let mut dropped = 0;
-            let mut freed = 0;
-            while dropped < view.skipped_ticks.len() && freed < needed {
-                let cost = skipped_cost(&view.skipped_ticks[dropped]);
-                if cost > entry.carried - freed {
+            let mut dropped = 0usize;
+            let mut freed = 0usize;
+            while let Some(skipped) = view.skipped_ticks.get(dropped) {
+                if freed >= needed {
                     break;
                 }
-                freed += cost;
-                dropped += 1;
+                let cost = skipped_cost(skipped);
+                if cost > entry.carried.saturating_sub(freed) {
+                    break;
+                }
+                freed = freed.saturating_add(cost);
+                dropped = dropped.saturating_add(1);
             }
             if dropped > 0 {
                 view.skipped_ticks.drain(..dropped);
-                entry.carried -= freed;
+                entry.carried = entry.carried.saturating_sub(freed);
                 self.held = self.held.saturating_sub(freed);
                 needed = needed.saturating_sub(freed);
             }

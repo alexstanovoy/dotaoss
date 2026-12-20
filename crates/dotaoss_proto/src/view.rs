@@ -1339,10 +1339,11 @@ impl PlayerView {
 impl WorldView {
     /// A projectile by its stable handle.
     pub fn projectile(&self, id: EntityId) -> Option<&ProjectileView> {
-        self.projectiles
+        let index = self
+            .projectiles
             .binary_search_by_key(&id, |projectile| projectile.id)
-            .ok()
-            .map(|index| &self.projectiles[index])
+            .ok()?;
+        self.projectiles.get(index)
     }
 
     /// The tick of the game clock: the view's tick, moved on by

@@ -4,6 +4,7 @@
 //! free to convert to `f32`.
 
 use core::fmt;
+use core::num::NonZeroI32;
 use core::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 use serde::{Deserialize, Serialize};
@@ -86,10 +87,22 @@ impl Fixed {
         }
     }
 
+    /// The value times `num / den` rounded toward zero, or `None` when the quotient does not fit.
+    pub const fn checked_mul_ratio(self, num: i32, den: NonZeroI32) -> Option<Fixed> {
+        match self.wide_ratio(num, den.get()) {
+            Some(wide) => Self::checked_from_i64(wide),
+            None => None,
+        }
+    }
+
     pub const fn try_scale_pct(self, pct: i32) -> Result<Self, NumberError> {
         self.try_mul_ratio(pct, 100)
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: two i32 operands widened to i64 cannot overflow (|product| <= 2^62 < i64::MAX)"
+    )]
     const fn wide_ratio(self, num: i32, den: i32) -> Option<i64> {
         // Two i32 factors cannot produce i64::MIN, so only a zero divisor fails.
         (self.raw as i64 * num as i64).checked_div(den as i64)
@@ -103,6 +116,11 @@ impl Fixed {
     /// A ratio of two integers, such as `Fixed::from_ratio(3, 10)` for `0.3`.
     ///
     /// Panics when `den` is zero.
+    #[track_caller]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+    )]
     pub const fn from_ratio(num: i32, den: i32) -> Fixed {
         Self::ONE.mul_ratio(num, den)
     }
@@ -112,6 +130,11 @@ impl Fixed {
     /// The product is taken whole before the division, so only the result has to fit: a
     /// 2000 hit point pool's 20% is 400, where `pool * Fixed::from_int(20)` would already have
     /// overflowed on its way there.
+    #[track_caller]
+    #[expect(
+        clippy::expect_used,
+        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+    )]
     pub const fn mul_ratio(self, num: i32, den: i32) -> Fixed {
         Self::from_i64(
             self.wide_ratio(num, den)
@@ -120,6 +143,11 @@ impl Fixed {
     }
 
     /// `pct` percent of the value, rounded towards zero: [`Fixed::mul_ratio`] over 100.
+    #[track_caller]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+    )]
     pub const fn scale_pct(self, pct: i32) -> Fixed {
         self.mul_ratio(pct, 100)
     }
@@ -139,6 +167,10 @@ impl Fixed {
 
     /// The value squared, as a raw Q32.32 integer: the units of
     /// [`Vec2::distance_squared`].
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: i32 squared in i64 cannot overflow (<= 2^62 < i64::MAX)"
+    )]
     pub const fn squared_raw(self) -> i64 {
         (self.raw as i64) * (self.raw as i64)
     }
@@ -153,16 +185,28 @@ impl Fixed {
     }
 
     /// The sum, or `None` when it does not fit.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: sum of two i32 values widened to i64 cannot overflow"
+    )]
     pub const fn checked_add(self, rhs: Fixed) -> Option<Fixed> {
         Fixed::checked_from_i64(self.raw as i64 + rhs.raw as i64)
     }
 
     /// The difference, or `None` when it does not fit.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: difference of two i32 values widened to i64 cannot overflow"
+    )]
     pub const fn checked_sub(self, rhs: Fixed) -> Option<Fixed> {
         Fixed::checked_from_i64(self.raw as i64 - rhs.raw as i64)
     }
 
     /// The product, or `None` when it does not fit.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: product of two i32 values widened to i64 cannot overflow"
+    )]
     pub const fn checked_mul(self, rhs: Fixed) -> Option<Fixed> {
         let wide = (self.raw as i64) * (rhs.raw as i64);
         Fixed::checked_from_i64(wide >> Self::FRAC_BITS)
@@ -188,6 +232,10 @@ impl Fixed {
     }
 
     /// Narrows a wide intermediate, saturating past the ends of the range.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P9: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
+    )]
     const fn from_i64(wide: i64) -> Fixed {
         if wide < i32::MIN as i64 {
             Fixed::MIN
@@ -199,6 +247,10 @@ impl Fixed {
     }
 
     /// Narrows a wide intermediate, or `None` past the ends of the range.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P9: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
+    )]
     const fn checked_from_i64(wide: i64) -> Option<Fixed> {
         if wide < i32::MIN as i64 || wide > i32::MAX as i64 {
             None
@@ -210,6 +262,10 @@ impl Fixed {
 
 impl Add for Fixed {
     type Output = Fixed;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: sum of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+    )]
     fn add(self, rhs: Fixed) -> Fixed {
         Fixed::from_i64(self.raw as i64 + rhs.raw as i64)
     }
@@ -217,6 +273,10 @@ impl Add for Fixed {
 
 impl Sub for Fixed {
     type Output = Fixed;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: difference of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+    )]
     fn sub(self, rhs: Fixed) -> Fixed {
         Fixed::from_i64(self.raw as i64 - rhs.raw as i64)
     }
@@ -224,6 +284,10 @@ impl Sub for Fixed {
 
 impl Neg for Fixed {
     type Output = Fixed;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: negation of i32 widened to i64 cannot overflow; from_i64 saturates"
+    )]
     fn neg(self) -> Fixed {
         Fixed::from_i64(-(self.raw as i64))
     }
@@ -232,6 +296,10 @@ impl Neg for Fixed {
 /// Rounds towards negative infinity.
 impl Mul for Fixed {
     type Output = Fixed;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: product of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+    )]
     fn mul(self, rhs: Fixed) -> Fixed {
         let wide = (self.raw as i64) * (rhs.raw as i64);
         Fixed::from_i64(wide >> Fixed::FRAC_BITS)
@@ -242,18 +310,31 @@ impl Mul for Fixed {
 /// minus one), unlike the product. Panics when `rhs` is zero.
 impl Div for Fixed {
     type Output = Fixed;
+    #[track_caller]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+    )]
     fn div(self, rhs: Fixed) -> Fixed {
         self.mul_ratio(Self::ONE.raw, rhs.raw)
     }
 }
 
 impl AddAssign for Fixed {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::add saturates via from_i64"
+    )]
     fn add_assign(&mut self, rhs: Fixed) {
         *self = *self + rhs;
     }
 }
 
 impl SubAssign for Fixed {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::sub saturates via from_i64"
+    )]
     fn sub_assign(&mut self, rhs: Fixed) {
         *self = *self - rhs;
     }
@@ -261,13 +342,14 @@ impl SubAssign for Fixed {
 
 impl fmt::Display for Fixed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const FRAC_MASK: u64 = (1u64 << Fixed::FRAC_BITS) - 1;
         let wide = self.raw as i64;
         let sign = if wide < 0 { "-" } else { "" };
         let magnitude = wide.unsigned_abs();
         let whole = magnitude >> Fixed::FRAC_BITS;
-        let frac = magnitude & ((1 << Fixed::FRAC_BITS) - 1);
+        let frac = magnitude & FRAC_MASK;
         // Five digits resolve 1/65536 without inventing precision.
-        let decimals = (frac * 100_000) >> Fixed::FRAC_BITS;
+        let decimals = frac.saturating_mul(100_000) >> Fixed::FRAC_BITS;
         write!(f, "{sign}{whole}.{decimals:05}")
     }
 }
@@ -334,6 +416,10 @@ impl Vec2 {
     /// [`Fixed::squared_raw`]. Total: past `i64::MAX`, which only spots far
     /// off the map reach, it saturates, and a squared length is compared and
     /// never stored, so it still reads as farther than any radius.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P10: i32 operands widened to i128 cannot overflow (sum of squares <= 2^63 << i128::MAX)"
+    )]
     pub const fn length_squared(self) -> i64 {
         let (x, y) = (self.x.raw as i128, self.y.raw as i128);
         saturate(x * x + y * y)
@@ -341,6 +427,10 @@ impl Vec2 {
 
     /// The squared distance to another position, in the units of
     /// [`length_squared`](Vec2::length_squared), and total in the same way.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P10: i32 differences widened to i128 cannot overflow (sum of squares <= 2^65 << i128::MAX)"
+    )]
     pub const fn distance_squared(self, other: Vec2) -> i64 {
         let dx = (self.x.raw as i128) - (other.x.raw as i128);
         let dy = (self.y.raw as i128) - (other.y.raw as i128);
@@ -357,8 +447,14 @@ impl Vec2 {
 }
 
 /// A wide sum of squares as the `i64` the distance functions answer, saturating.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "P10: wide is clamped to 0..=i64::MAX before cast"
+)]
 const fn saturate(wide: i128) -> i64 {
-    if wide > i64::MAX as i128 {
+    if wide <= 0 {
+        0
+    } else if wide > i64::MAX as i128 {
         i64::MAX
     } else {
         wide as i64
@@ -367,6 +463,10 @@ const fn saturate(wide: i128) -> i64 {
 
 impl Add for Vec2 {
     type Output = Vec2;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::add saturates via from_i64"
+    )]
     fn add(self, rhs: Vec2) -> Vec2 {
         Vec2 {
             x: self.x + rhs.x,
@@ -377,6 +477,10 @@ impl Add for Vec2 {
 
 impl Sub for Vec2 {
     type Output = Vec2;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::sub saturates via from_i64"
+    )]
     fn sub(self, rhs: Vec2) -> Vec2 {
         Vec2 {
             x: self.x - rhs.x,
@@ -387,6 +491,10 @@ impl Sub for Vec2 {
 
 impl Neg for Vec2 {
     type Output = Vec2;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::neg saturates via from_i64"
+    )]
     fn neg(self) -> Vec2 {
         Vec2 {
             x: -self.x,
@@ -397,6 +505,10 @@ impl Neg for Vec2 {
 
 impl Mul<Fixed> for Vec2 {
     type Output = Vec2;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::mul saturates via from_i64"
+    )]
     fn mul(self, rhs: Fixed) -> Vec2 {
         Vec2 {
             x: self.x * rhs,
@@ -406,12 +518,20 @@ impl Mul<Fixed> for Vec2 {
 }
 
 impl AddAssign for Vec2 {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Vec2::add delegates to saturating Fixed::add"
+    )]
     fn add_assign(&mut self, rhs: Vec2) {
         *self = *self + rhs;
     }
 }
 
 impl SubAssign for Vec2 {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Vec2::sub delegates to saturating Fixed::sub"
+    )]
     fn sub_assign(&mut self, rhs: Vec2) {
         *self = *self - rhs;
     }
@@ -447,6 +567,32 @@ mod contracts {
         assert_eq!(Fixed::MAX.try_scale_pct(101), Err(NumberError::Overflow));
         assert_eq!(Fixed::MIN.try_mul_ratio(i32::MIN, i32::MIN), Ok(Fixed::MIN));
         assert_eq!(Fixed::try_from_ratio(1, -3).unwrap().to_raw(), -21845);
+    }
+
+    #[test]
+    fn checked_mul_ratio_and_checked_div_are_total() {
+        let two = NonZeroI32::new(2).expect("nonzero");
+        let neg_one = NonZeroI32::new(-1).expect("nonzero");
+        let neg_three = NonZeroI32::new(-3).expect("nonzero");
+        assert_eq!(
+            Fixed::from_int(10).checked_mul_ratio(3, two),
+            Some(Fixed::from_int(15))
+        );
+        assert_eq!(
+            Fixed::ONE.checked_mul_ratio(1, neg_three),
+            Some(Fixed::from_raw(-21845))
+        );
+        assert_eq!(Fixed::MIN.checked_mul_ratio(1, neg_one), None);
+        assert_eq!(
+            Fixed::MAX.checked_mul_ratio(2, NonZeroI32::new(1).expect("nonzero")),
+            None
+        );
+        assert_eq!(Fixed::ONE.checked_div(Fixed::ZERO), None);
+        assert_eq!(Fixed::MIN.checked_div(Fixed::from_raw(-1)), None);
+        assert_eq!(
+            Fixed::from_int(-5).checked_div(Fixed::from_int(2)),
+            Some(Fixed::from_raw(-163_840))
+        );
     }
 
     #[test]

@@ -169,7 +169,10 @@ impl World {
         else {
             return false;
         };
-        held.talents = held.talents.with(slot);
+        let Some(talents) = held.talents.with(slot) else {
+            return false;
+        };
+        held.talents = talents;
         let learned = held.talents;
         let book = self.abilities.get_mut(bear);
         let worn = book.is_some_and(|book| {

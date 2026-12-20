@@ -555,7 +555,9 @@ mod tests {
         assert!(m10.has(TalentSlot(0)) && m10.has(TalentSlot(1)));
         assert!(!m10.has(TalentSlot(2)));
 
-        let learned0 = Talents::default().with(TalentSlot(0));
+        let learned0 = Talents::default()
+            .with(TalentSlot(0))
+            .expect("valid talent slot");
         let (m10_after, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 10, 1, true);
         assert_eq!(m10_after, Talents::default());
 

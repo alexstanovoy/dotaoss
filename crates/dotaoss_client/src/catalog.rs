@@ -24,7 +24,7 @@ pub fn talent_levels(slot: TalentSlot) -> (u8, u8) {
     let none = Talents::default();
     (
         talent_floor(slot, none),
-        talent_floor(slot, none.with(slot.other())),
+        talent_floor(slot, none.with(slot.other()).unwrap_or(none)),
     )
 }
 

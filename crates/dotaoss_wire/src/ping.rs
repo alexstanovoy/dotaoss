@@ -70,7 +70,17 @@ impl PingMeter {
 pub(crate) fn smooth(average: Option<Duration>, sample: Duration) -> Duration {
     match average {
         None => sample,
-        Some(average) if sample >= average => average + (sample - average) / SMOOTHING,
-        Some(average) => average - (average - sample) / SMOOTHING,
+        Some(average) if sample >= average => average.saturating_add(
+            sample
+                .saturating_sub(average)
+                .checked_div(SMOOTHING)
+                .unwrap_or(Duration::ZERO),
+        ),
+        Some(average) => average.saturating_sub(
+            average
+                .saturating_sub(sample)
+                .checked_div(SMOOTHING)
+                .unwrap_or(Duration::ZERO),
+        ),
     }
 }

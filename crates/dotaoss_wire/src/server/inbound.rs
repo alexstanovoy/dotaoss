@@ -21,8 +21,8 @@ use dotaoss_proto::limits::MAX_SEATS;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// Reserve the worst-case wire payload per message; decoded object overhead is count-bounded too.
-/// This is the queue of the peers that hold no seat.
-pub const MAX_QUEUED_CLIENT_MESSAGES: usize = (1 << 20) / dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN;
+/// This is the queue of the peers that hold no seat (`1 MiB / MAX_CLIENT_PAYLOAD_LEN = 1024`).
+pub const MAX_QUEUED_CLIENT_MESSAGES: usize = 1024;
 pub const MAX_QUEUED_MESSAGES_PER_PEER: usize = 64;
 /// Headroom in the seats' share for kicked or reconnecting seats whose prior connection still
 /// holds unconsumed messages in the channel while the replacement takes the seat.
@@ -35,6 +35,7 @@ pub const MAX_QUEUED_SEATED_MESSAGES: usize =
 /// even when the connection's idle timeout is disabled or longer.
 pub const MAX_INBOUND_WAIT: Duration = Duration::from_secs(30);
 const _: () = {
+    assert!(MAX_QUEUED_CLIENT_MESSAGES * dotaoss_proto::MAX_CLIENT_PAYLOAD_LEN == (1 << 20));
     assert!(MAX_QUEUED_CLIENT_MESSAGES >= MAX_QUEUED_MESSAGES_PER_PEER);
     assert!(MAX_QUEUED_SEATED_MESSAGES >= (MAX_SEATS + 1) * MAX_QUEUED_MESSAGES_PER_PEER);
 };
@@ -51,12 +52,34 @@ pub enum Standing {
     Seated = 2,
 }
 
+/// Invalid discriminant encountered while decoding [`Standing`] from an atomic byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownStanding(pub u8);
+
+impl TryFrom<u8> for Standing {
+    type Error = UnknownStanding;
+
+    fn try_from(raw: u8) -> Result<Self, Self::Error> {
+        match raw {
+            0 => Ok(Self::Handshake),
+            1 => Ok(Self::Unseated),
+            2 => Ok(Self::Seated),
+            other => Err(UnknownStanding(other)),
+        }
+    }
+}
+
 impl Standing {
     fn from_u8(raw: u8) -> Self {
-        match raw {
-            0 => Self::Handshake,
-            1 => Self::Unseated,
-            _ => Self::Seated,
+        match Self::try_from(raw) {
+            Ok(standing) => standing,
+            Err(UnknownStanding(invalid)) => {
+                tracing::error!(
+                    raw = invalid,
+                    "unknown Standing discriminant; failing closed to Handshake"
+                );
+                Self::Handshake
+            }
         }
     }
 }
@@ -331,8 +354,11 @@ impl PeerBudget {
     }
 
     async fn acquire_slot_async(&self) -> Result<Option<OwnedSemaphorePermit>, Refused> {
-        let deadline =
-            (!self.wait_limit.is_zero()).then(|| tokio::time::Instant::now() + self.wait_limit);
+        let deadline = if self.wait_limit.is_zero() {
+            None
+        } else {
+            tokio::time::Instant::now().checked_add(self.wait_limit)
+        };
         let mut state_rx = self.state_tx.subscribe();
         loop {
             let (standing, closed) = *state_rx.borrow_and_update();
@@ -485,7 +511,7 @@ enum WaitOutcome {
 fn reserve(count: &AtomicUsize, limit: usize) -> bool {
     count
         .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-            (held < limit).then_some(held + 1)
+            (held < limit).then_some(held.saturating_add(1))
         })
         .is_ok()
 }
@@ -516,5 +542,28 @@ impl Drop for Reservation {
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
             .is_err();
         debug_assert!(!queued_underflow, "peer inbound reservation underflow");
+    }
+}
+
+#[cfg(test)]
+mod standing_tests {
+    use super::*;
+
+    #[test]
+    fn standing_from_u8_fails_closed_for_unknown_discriminants() {
+        assert_eq!(Standing::try_from(0), Ok(Standing::Handshake));
+        assert_eq!(Standing::try_from(1), Ok(Standing::Unseated));
+        assert_eq!(Standing::try_from(2), Ok(Standing::Seated));
+        assert_eq!(Standing::from_u8(0), Standing::Handshake);
+        assert_eq!(Standing::from_u8(1), Standing::Unseated);
+        assert_eq!(Standing::from_u8(2), Standing::Seated);
+        for raw in 3..=u8::MAX {
+            assert_eq!(Standing::try_from(raw), Err(UnknownStanding(raw)));
+            assert_eq!(
+                Standing::from_u8(raw),
+                Standing::Handshake,
+                "unknown standing discriminant {raw} must fail closed to Handshake, never Seated"
+            );
+        }
     }
 }

@@ -1802,8 +1802,9 @@ impl Converter {
                 if read_u32(ability, paths.level.as_ref()).unwrap_or(0) > 0
                     && let Some(key) = crate::kit::resolve_ability_key(ability, paths, env.tables)
                     && let Some(slot) = bear_talents.iter().position(|&talent| talent == key)
+                    && let Some(updated) = learned.with(TalentSlot(slot as u8))
                 {
-                    learned = learned.with(TalentSlot(slot as u8));
+                    learned = updated;
                 }
             }
             hero_learned_talents = Some(learned);

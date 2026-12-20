@@ -46,6 +46,10 @@ const IDS: &str = include_str!("../registry/ids.txt");
 ///
 /// On a malformed line; the crate's own tests keep the committed registry
 /// well-formed.
+#[expect(
+    clippy::panic,
+    reason = "static committed registry/ids.txt validated by every_id_space_is_numbered_densely_once"
+)]
 pub fn registered(space: IdSpace) -> impl Iterator<Item = RegisteredId> {
     IDS.lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))

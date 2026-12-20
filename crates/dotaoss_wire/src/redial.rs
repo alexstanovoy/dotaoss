@@ -222,7 +222,7 @@ pub fn redial<S, T>(
     let mut last = None;
     while *spent < policy.attempts {
         wait(policy.wait(*spent));
-        *spent += 1;
+        *spent = spent.saturating_add(1);
         match dial().and_then(&mut adopt) {
             Ok(adopted) => return Ok(adopted),
             Err(error) if crate::build_mismatch(&error).is_some() => return Err(error),

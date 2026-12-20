@@ -586,7 +586,7 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
         });
     assert_eq!(recorded, Some(identity));
 
-    // 2. Service VersionSource::Fixed overrides any claimed version/name.
+    // 2. Service VersionSource::Fixed overrides any valid claimed version/name.
     let key = SeatKey([79; 32]);
     let mut fo = opts(310);
     fo.players = 1;
@@ -606,7 +606,7 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
             Role::Bot,
             "spoofed",
             Some(key),
-            Some("bad\nclaim".into()),
+            Some("v0 (spoofed)".into()),
         ))
         .expect("hello");
     }
@@ -621,7 +621,7 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
     assert_eq!(fid.name, "engine");
     assert_eq!(fid.version.as_deref(), Some("v1 (official)"));
 
-    // 3. Invalid bot versions -> RejectReason::BadVersion; human version -> VersionNotAllowed.
+    // 3. Invalid bot versions fail wire decode (no Welcome/Refused); human version -> VersionNotAllowed.
     for bad in ["", " v1", "v1 ", "v1\nline", "v1\u{200b}"] {
         let mut bh = MemoryHost::new(opts(311)).expect("bh");
         let p = bh.connect().expect("p");
@@ -636,8 +636,14 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
             ))
             .expect("hello");
         }
-        bh.pump_all(p);
-        assert_refused(&mut bh, p, RejectReason::BadVersion);
+        assert!(
+            !bh.pump_all(p),
+            "invalid Hello.agent {bad:?} must breach at wire decode"
+        );
+        assert!(
+            drain_replies(&mut bh, p).is_empty(),
+            "wire-decode breach for {bad:?} sends no Welcome or Refused"
+        );
     }
     let mut hh = MemoryHost::new(opts(312)).expect("hh");
     let hp = hh.connect().expect("hp");

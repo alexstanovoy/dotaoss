@@ -2524,7 +2524,10 @@ impl World {
         let Some(book) = self.abilities.get_mut(entity) else {
             return false;
         };
-        book.talents = book.talents.with(slot);
+        let Some(talents) = book.talents.with(slot) else {
+            return false;
+        };
+        book.talents = talents;
         if self.drafted_kits.enabled
             && let Some(hero) = self.hero.get(entity).copied()
         {

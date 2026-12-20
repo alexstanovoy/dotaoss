@@ -84,6 +84,9 @@ tracing = { version = "0.1.44", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter"] }
 zstd = { version = "0.14.3", default-features = false }
 
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(fuzzing)"] }
+
 [workspace.lints.clippy]
 float_arithmetic = "deny"
 let_underscore_must_use = "deny"

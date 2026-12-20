@@ -79,7 +79,12 @@ slot!(ItemSlot, crate::NEUTRAL_SLOT + 1);
 slot!(TalentSlot, TalentSlot::COUNT as usize);
 
 impl SlotId {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P11: MAX_SEATS = 10 <= u8::MAX (compile-time constant)"
+    )]
     pub fn all() -> impl Iterator<Item = Self> {
+        const _: () = assert!(crate::MAX_SEATS <= u8::MAX as usize);
         (0..crate::MAX_SEATS as u8).map(Self)
     }
 }
@@ -198,9 +203,8 @@ macro_rules! registered_id {
 
             pub fn from_key(key: &str) -> Option<Self> {
                 let keys = &Self::registry().by_key;
-                keys.binary_search_by(|&(held, _)| held.cmp(key))
-                    .ok()
-                    .map(|at| Self(keys[at].1))
+                let at = keys.binary_search_by(|&(held, _)| held.cmp(key)).ok()?;
+                keys.get(at).map(|&(_, id)| Self(id))
             }
 
             pub fn key(self) -> Option<&'static str> {
@@ -335,7 +339,7 @@ impl TalentSlot {
 
     /// Which tier it belongs to, from zero for the level-10 tier.
     pub const fn tier(self) -> u8 {
-        self.0 / 2
+        self.0 >> 1
     }
 
     /// The other talent of its tier.
@@ -355,9 +359,17 @@ pub struct ItemSlot(pub u8);
 impl ItemSlot {
     /// Dota's dedicated town portal slot beside the inventory: scrolls work
     /// from it and never leave it but to be read.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P11: TOWN_PORTAL_SLOT = 15 <= u8::MAX (verified by const assert in limits.rs)"
+    )]
     pub const TOWN_PORTAL: ItemSlot = ItemSlot(crate::TOWN_PORTAL_SLOT as u8);
     /// Dota's dedicated neutral item slot: holds the hero's crafted neutral
     /// artifact and enchantment, never dropped, sold, or backpacked.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P11: NEUTRAL_SLOT = 16 <= u8::MAX (verified by const assert in limits.rs)"
+    )]
     pub const NEUTRAL: ItemSlot = ItemSlot(crate::NEUTRAL_SLOT as u8);
 }
 

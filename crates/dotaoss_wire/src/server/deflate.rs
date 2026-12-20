@@ -49,15 +49,12 @@ impl Deflater {
         let mut cursor = plain;
         while !cursor.is_empty() {
             let prefix = cursor.first_chunk::<LEN_PREFIX>()?;
-            let payload_len = u32::from_le_bytes(*prefix) as usize;
+            let payload_len = usize::try_from(u32::from_le_bytes(*prefix)).ok()?;
             if payload_len > MAX_PAYLOAD_LEN {
                 return None;
             }
             let frame_len = LEN_PREFIX.checked_add(payload_len)?;
-            if frame_len > cursor.len() {
-                return None;
-            }
-            let (frame, tail) = cursor.split_at(frame_len);
+            let (frame, tail) = cursor.split_at_checked(frame_len)?;
             cursor = tail;
             let compressed = self.compress_one(frame)?;
             encode_frame(&ServerMsg::Compressed(compressed), &mut frames).ok()?;
@@ -74,8 +71,8 @@ impl Deflater {
             if status != TDEFLStatus::Okay {
                 return None;
             }
-            rest = &rest[used..];
-            compressed.extend_from_slice(&self.part[..written]);
+            rest = rest.get(used..)?;
+            compressed.extend_from_slice(self.part.get(..written)?);
             if compressed.len() > MAX_PAYLOAD_LEN {
                 return None;
             }

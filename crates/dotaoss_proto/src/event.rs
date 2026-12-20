@@ -508,7 +508,9 @@ pub enum RelocationCause {
 
 /// The seats a [`EventKind::Died`] names as assisting, in seat order.
 pub fn assisting_seats(bits: u16) -> impl Iterator<Item = SlotId> {
-    (0..u16::BITS as u8)
+    const SEAT_BITS: u8 = 16;
+    const _: () = assert!(SEAT_BITS as u32 == u16::BITS);
+    (0..SEAT_BITS)
         .filter(move |seat| bits & (1 << seat) != 0)
         .map(SlotId)
 }

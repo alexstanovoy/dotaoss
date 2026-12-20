@@ -946,8 +946,11 @@ pub(crate) fn compute_talent_eligibility(
     let mut may_learn = Talents::default();
     for idx in 0..TalentSlot::COUNT {
         let ts = TalentSlot(idx);
-        if !learned.has(ts) && hero_level >= dotaoss_core::talent_floor(ts, learned) {
-            may_learn = may_learn.with(ts);
+        if !learned.has(ts)
+            && hero_level >= dotaoss_core::talent_floor(ts, learned)
+            && let Some(updated) = may_learn.with(ts)
+        {
+            may_learn = updated;
         }
     }
     let may_learn_attr = attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
@@ -1055,8 +1058,9 @@ pub(crate) fn read_hero_kit(
             if level > 0
                 && let Some(keys) = talent_keys
                 && let Some(idx) = keys.iter().position(|&tk| tk == key)
+                && let Some(updated) = learned_talents.with(TalentSlot(idx as u8))
             {
-                learned_talents = learned_talents.with(TalentSlot(idx as u8));
+                learned_talents = updated;
             }
             continue;
         }
@@ -4949,9 +4953,13 @@ mod tests {
         // At level 27 with one talent taken in each tier, the second tier-1 talent opens with 0 pts.
         let one_per_tier = Talents::default()
             .with(TalentSlot(0))
+            .expect("valid talent slot")
             .with(TalentSlot(2))
+            .expect("valid talent slot")
             .with(TalentSlot(4))
-            .with(TalentSlot(6));
+            .expect("valid talent slot")
+            .with(TalentSlot(6))
+            .expect("valid talent slot");
         let (may_learn_27, _) =
             compute_talent_eligibility(HeroId::PUDGE, one_per_tier, 7, 27, 0, true);
         assert!(
@@ -5162,7 +5170,13 @@ mod tests {
         let control = compute_derived_stats(inputs(), &[]);
         let trained = compute_derived_stats(
             StatInputs {
-                talents: Some(Talents::default().with(TalentSlot(1)).with(TalentSlot(2))),
+                talents: Some(
+                    Talents::default()
+                        .with(TalentSlot(1))
+                        .expect("valid talent slot")
+                        .with(TalentSlot(2))
+                        .expect("valid talent slot"),
+                ),
                 ..inputs()
             },
             &[],
@@ -5348,7 +5362,11 @@ mod tests {
             .iter()
             .position(|key| *key == "special_bonus_attack_range_75")
             .unwrap();
-        inputs.talents = Some(Talents::default().with(TalentSlot(index as u8)));
+        inputs.talents = Some(
+            Talents::default()
+                .with(TalentSlot(index as u8))
+                .expect("valid talent slot"),
+        );
         inputs.is_ranged = true;
         inputs.base_range = Fixed::from_int(625);
         let derived = compute_derived_stats(inputs, &[]);
@@ -5503,7 +5521,11 @@ mod tests {
     #[test]
     fn hidden_equilibrium_uses_the_mana_talent_while_its_carrier_is_present() {
         let inputs = || StatInputs {
-            talents: Some(Talents::default().with(TalentSlot(2))),
+            talents: Some(
+                Talents::default()
+                    .with(TalentSlot(2))
+                    .expect("valid talent slot"),
+            ),
             source: SourceStatFacts {
                 current_mana: Fixed::from_int(3_456),
                 ..SourceStatFacts::default()

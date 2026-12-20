@@ -86,8 +86,8 @@ fn host_ticks_duration(ticks: u64) -> Duration {
 /// WebSocket control replies count as traffic even while the client app is busy.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-use dotaoss_wire::Greeting;
 pub use dotaoss_wire::server::HELLO_DEADLINE;
+use dotaoss_wire::{Greeting, NonHello};
 
 /// The share of [`ServerOpts::max_connections`] that connections which have not said Hello may
 /// hold at most, so that the rest is always room for those that did. One source holds at most
@@ -2400,8 +2400,7 @@ impl Server {
             }
         };
         match msg {
-            ClientMsg::Hello { .. } => unreachable!(),
-            ClientMsg::Draft(action) => {
+            NonHello::Draft(action) => {
                 let ticked = self.advance_draft_clock(self.clock.now());
                 let changed = if let Some(slot) = self.roster.seat_of(id).map(|seat| seat.slot)
                     && let Some(game) = self.draft_match.as_mut()
@@ -2417,11 +2416,11 @@ impl Server {
                     self.broadcast_lobby();
                 }
             }
-            ClientMsg::Say(line) => self.say(id, line, None),
-            ClientMsg::Compress(_) => self.compress(id),
+            NonHello::Say(line) => self.say(id, line, None),
+            NonHello::Compress(_) => self.compress(id),
             // A seat left for good before the match begins: nobody plays it, as Dota cancels a
             // match abandoned during hero selection.
-            ClientMsg::Match(MatchAction::Leave) => {
+            NonHello::Match(MatchAction::Leave) => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let slot = seat.slot;
                     if self.depart(slot, 0)
@@ -2433,13 +2432,13 @@ impl Server {
                     }
                 }
             }
-            ClientMsg::Order { .. }
-            | ClientMsg::Ack { .. }
-            | ClientMsg::ViewAs { .. }
-            | ClientMsg::Camera(_)
-            | ClientMsg::Pong
-            | ClientMsg::Probe { .. }
-            | ClientMsg::Match(MatchAction::Pause | MatchAction::Unpause) => {}
+            NonHello::Order { .. }
+            | NonHello::Ack { .. }
+            | NonHello::ViewAs { .. }
+            | NonHello::Camera(_)
+            | NonHello::Pong
+            | NonHello::Probe { .. }
+            | NonHello::Match(MatchAction::Pause | MatchAction::Unpause) => {}
         }
     }
 
@@ -3419,8 +3418,7 @@ impl Server {
         };
         let tick = sim_tick(game);
         match msg {
-            ClientMsg::Hello { .. } => unreachable!(),
-            ClientMsg::Order {
+            NonHello::Order {
                 seq,
                 unit,
                 order,
@@ -3429,12 +3427,12 @@ impl Server {
             } => {
                 self.receive_order(id, (seq, unit, order, queue), seen, game);
             }
-            ClientMsg::Ack { tick } => {
+            NonHello::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let _ = inbox.acks.record(seat.slot, tick.index());
                 }
             }
-            ClientMsg::Camera(camera) => {
+            NonHello::Camera(camera) => {
                 if let Some(seat) = self.roster.seat_of(id)
                     && !self.has_left(seat.slot)
                     && camera.distance.raw > 0
@@ -3449,7 +3447,7 @@ impl Server {
                     });
                 }
             }
-            ClientMsg::ViewAs { seat } => {
+            NonHello::ViewAs { seat } => {
                 // Public spectators may choose the team view of any match seat, including
                 // one that departed. Its key-locked access is revoked separately.
                 let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
@@ -3460,9 +3458,9 @@ impl Server {
                     *chosen = eyes;
                 }
             }
-            ClientMsg::Say(line) => self.say(id, line, Some(game)),
-            ClientMsg::Compress(_) => self.compress(id),
-            ClientMsg::Match(MatchAction::Leave) => {
+            NonHello::Say(line) => self.say(id, line, Some(game)),
+            NonHello::Compress(_) => self.compress(id),
+            NonHello::Match(MatchAction::Leave) => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let slot = seat.slot;
                     if self.depart(slot, tick) {
@@ -3472,10 +3470,10 @@ impl Server {
                     }
                 }
             }
-            ClientMsg::Draft(_)
-            | ClientMsg::Pong
-            | ClientMsg::Probe { .. }
-            | ClientMsg::Match(MatchAction::Pause | MatchAction::Unpause) => {}
+            NonHello::Draft(_)
+            | NonHello::Pong
+            | NonHello::Probe { .. }
+            | NonHello::Match(MatchAction::Pause | MatchAction::Unpause) => {}
         }
     }
 

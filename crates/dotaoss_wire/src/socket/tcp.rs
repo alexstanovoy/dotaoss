@@ -4,7 +4,9 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use dotaoss_proto::{FrameReader, PREAMBLE_LEN, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_preamble};
+use dotaoss_proto::{
+    FrameReader, PreambleAccumulator, PreambleStep, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_preamble,
+};
 
 use super::frames::{FrameSink, FrameSource, FrameStream, io_context, undecodable};
 
@@ -18,10 +20,7 @@ pub(crate) struct TcpFrames {
     reader: FrameReader,
     buffer: Box<[u8]>,
     wait: Duration,
-    expected_build_id: [u8; 32],
-    preamble_buf: [u8; PREAMBLE_LEN],
-    preamble_len: usize,
-    preamble_ok: bool,
+    preamble: PreambleAccumulator,
 }
 
 impl TcpFrames {
@@ -44,10 +43,7 @@ impl TcpFrames {
             reader: FrameReader::new(),
             buffer: vec![0; READ_BUFFER_LEN].into_boxed_slice(),
             wait: Duration::ZERO,
-            expected_build_id,
-            preamble_buf: [0; PREAMBLE_LEN],
-            preamble_len: 0,
-            preamble_ok: false,
+            preamble: PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, expected_build_id),
         }
     }
 }
@@ -55,22 +51,25 @@ impl TcpFrames {
 impl FrameSource for TcpFrames {
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
         loop {
-            if self.preamble_ok
+            if self.preamble.is_complete()
                 && let Some(message) = self.reader.next_message().map_err(undecodable)?
             {
                 return Ok(Some(message));
             }
-            let limit = if self.preamble_ok {
+            let limit = if self.preamble.is_complete() {
                 READ_BUFFER_LEN.min(self.reader.remaining_room())
             } else {
                 READ_BUFFER_LEN
             };
+            let Some(buf) = self.buffer.get_mut(..limit) else {
+                return Ok(None);
+            };
             let started = Instant::now();
-            let read = self.stream.read(&mut self.buffer[..limit]);
+            let read = self.stream.read(buf);
             self.wait = self.wait.saturating_add(started.elapsed());
             let read = match read {
                 Ok(0) => {
-                    if !self.preamble_ok && self.preamble_len > 0 {
+                    if self.preamble.has_partial() {
                         return Err(std::io::Error::new(
                             ErrorKind::UnexpectedEof,
                             "server closed before sending full build preamble",
@@ -82,26 +81,21 @@ impl FrameSource for TcpFrames {
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => return Err(io_context("failed to read server message", error)),
             };
-            if !self.preamble_ok {
-                let need = PREAMBLE_LEN - self.preamble_len;
-                let take = need.min(read);
-                self.preamble_buf[self.preamble_len..self.preamble_len + take]
-                    .copy_from_slice(&self.buffer[..take]);
-                self.preamble_len += take;
-                if self.preamble_len < PREAMBLE_LEN {
-                    continue;
+            let Some(mut incoming) = self.buffer.get(..read) else {
+                return Ok(None);
+            };
+            if !self.preamble.is_complete() {
+                match self
+                    .preamble
+                    .feed(&mut incoming)
+                    .map_err(crate::client::preamble_error_to_io)?
+                {
+                    PreambleStep::NeedMore => continue,
+                    PreambleStep::Complete => {}
                 }
-                crate::client::verify_server_preamble(&self.preamble_buf, self.expected_build_id)?;
-                self.preamble_ok = true;
-                if take < read {
-                    self.reader
-                        .push(&self.buffer[take..read])
-                        .map_err(undecodable)?;
-                }
-            } else {
-                self.reader
-                    .push(&self.buffer[..read])
-                    .map_err(undecodable)?;
+            }
+            if !incoming.is_empty() {
+                self.reader.push(incoming).map_err(undecodable)?;
             }
         }
     }
@@ -150,10 +144,7 @@ impl FrameStream for TcpFrames {
             reader: self.reader,
             buffer: self.buffer,
             wait: self.wait,
-            expected_build_id: self.expected_build_id,
-            preamble_buf: self.preamble_buf,
-            preamble_len: self.preamble_len,
-            preamble_ok: self.preamble_ok,
+            preamble: self.preamble,
         };
         Ok((Box::new(reader), Box::new(self.stream)))
     }

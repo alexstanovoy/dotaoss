@@ -762,7 +762,11 @@ mod tests {
 
         let cm_keys = hero_talent_keys(HeroId::CRYSTAL_MAIDEN).expect("CM talent keys");
         assert_eq!(cm_keys[0], "special_bonus_intelligence_12");
-        let learned = Talents::default().with(TalentSlot(0)).with(TalentSlot(6));
+        let learned = Talents::default()
+            .with(TalentSlot(0))
+            .expect("valid talent slot")
+            .with(TalentSlot(6))
+            .expect("valid talent slot");
         assert!(has_talent_key_of(
             HeroId::CRYSTAL_MAIDEN,
             learned,

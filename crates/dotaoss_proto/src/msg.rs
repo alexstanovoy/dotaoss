@@ -635,9 +635,7 @@ pub enum ClientMsg {
         /// rejoin key returned in [`ServerMsg::Welcome::rejoin`].
         key: Option<SeatKey>,
         /// Optional opaque agent version string (bots and custom clients).
-        #[serde(
-            deserialize_with = "crate::bounded::option_string::<_, { crate::MAX_VERSION_LEN }>"
-        )]
+        #[serde(deserialize_with = "crate::identity::version")]
         agent: Option<String>,
     },
     /// Interactive draft action (All Pick, Captains Mode, or Ability Draft).

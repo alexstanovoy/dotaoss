@@ -764,7 +764,7 @@ fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
                 unit: entity(10),
                 end: Vec2::ZERO,
             },
-            _ => unreachable!(),
+            other => panic!("unexpected vector target {other:?}"),
         };
         assert_eq!(
             order,
@@ -852,4 +852,20 @@ fn hello_fields_and_compressed_payload_enforce_wire_decode_bounds() {
         Err(CodecError::Malformed),
         "ServerMsg::Compressed above MAX_PAYLOAD_LEN must be rejected on decode"
     );
+}
+
+#[test]
+fn hello_agent_rejects_invalid_version_at_decode() {
+    for bad in ["", " v1", "v1 ", "v1\nline", "v1\u{200b}", "v1\0"] {
+        let msg = ClientMsg::hello_with_agent(Role::Bot, "engine", None, Some(bad.into()));
+        let bytes = postcard::to_allocvec(&msg).expect("encode invalid Hello.agent");
+        assert_eq!(
+            decode_payload::<ClientMsg>(&bytes),
+            Err(CodecError::Malformed),
+            "invalid Hello.agent {bad:?} must be rejected at decode"
+        );
+    }
+    let valid =
+        ClientMsg::hello_with_agent(Role::Bot, "engine", None, Some("v1.0.0 (sample)".into()));
+    assert_eq!(roundtrip(&valid), valid);
 }

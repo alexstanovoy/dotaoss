@@ -7,7 +7,6 @@
 //! which any peer could forge: behind a reverse proxy every peer counts as the proxy's address in
 //! the bounds per source.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, TcpStream as StdTcpStream};
@@ -19,8 +18,8 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError,
-    WIRE_PREAMBLE_MAGIC, check_preamble, encode_preamble,
+    LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId,
+    PreambleAccumulator, PreambleError, PreambleStep, WIRE_PREAMBLE_MAGIC, encode_preamble,
 };
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
@@ -42,8 +41,8 @@ use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 use super::conn::{Receiver, wait_true};
 use super::outbox::{Write, Writer};
 use crate::server::{
-    ACCEPT_RETRY, Allowance, Breach, FrameStream, Group, NetEvent, Outbox, OutboxReader, Parting,
-    ReadEnd, SEND_BUFFER_BYTES, SpawnContext,
+    ACCEPT_RETRY, Allowance, Breach, FrameStream, Group, Groups, NetEvent, Outbox, OutboxReader,
+    Parting, ReadEnd, ReservedGroups, SEND_BUFFER_BYTES, SpawnContext,
 };
 use crate::time::WallClock;
 
@@ -60,6 +59,9 @@ const MAX_HANDSHAKES: usize = 64;
 const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
 /// Concurrent pre-auth handshakes one IPv6 /48 may hold.
 const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
+/// Distinct address groups [`HandshakeTable`] tracks at most (two per active handshake).
+const MAX_HANDSHAKE_GROUPS: usize = 2 * MAX_HANDSHAKES;
+
 /// Control frames (`Ping`, `Pong`, raw `Frame`) a WebSocket peer may send per second
 /// before tripping [`Breach::Flood`]; comfortably above the 10 ms heartbeat floor.
 const MAX_CONTROL_FRAMES_PER_SEC: NonZeroU32 = NonZeroU32::new(128).expect("nonzero");
@@ -163,63 +165,109 @@ impl WsListener {
     }
 }
 
-fn handshake_groups(ip: IpAddr) -> Vec<(Group, usize)> {
-    let mut groups = super::groups(ip);
-    for (index, (_, bound)) in groups.iter_mut().enumerate() {
-        *bound = if index == 0 {
-            MAX_HANDSHAKES_PER_SOURCE
-        } else {
-            MAX_HANDSHAKES_PER_IPV6_48
-        };
+fn handshake_groups(ip: IpAddr) -> Groups {
+    let base = super::groups(ip);
+    Groups {
+        narrow: (base.narrow.0, MAX_HANDSHAKES_PER_SOURCE),
+        wide: base
+            .wide
+            .map(|(group, _)| (group, MAX_HANDSHAKES_PER_IPV6_48)),
     }
-    groups
 }
 
 struct ActiveHandshake {
     id: u64,
     source: Group,
-    groups: Vec<Group>,
+    groups: ReservedGroups,
     abort: Option<AbortHandle>,
 }
 
-/// Handshake admission table owned directly by [`accept_all`] (zero locks).
-#[derive(Default)]
+/// Handshake admission table owned directly by [`accept_all`] (zero locks, bounded fixed arrays).
 struct HandshakeTable {
     next_id: u64,
-    active: Vec<ActiveHandshake>,
-    by_group: HashMap<Group, usize>,
+    active: [Option<ActiveHandshake>; MAX_HANDSHAKES],
+    by_group: [Option<(Group, u16)>; MAX_HANDSHAKE_GROUPS],
+}
+
+impl Default for HandshakeTable {
+    fn default() -> Self {
+        Self {
+            next_id: 0,
+            active: std::array::from_fn(|_| None),
+            by_group: [None; MAX_HANDSHAKE_GROUPS],
+        }
+    }
 }
 
 impl HandshakeTable {
+    fn group_count(&self, group: &Group) -> u16 {
+        self.by_group
+            .iter()
+            .find_map(|slot| {
+                slot.filter(|(held, _)| held == group)
+                    .map(|(_, count)| count)
+            })
+            .unwrap_or(0)
+    }
+
     fn reserve(&mut self, ip: IpAddr) -> Option<u64> {
         let groups = handshake_groups(ip);
-        let source = groups[0].0;
+        let source = groups.narrow.0;
         if groups
             .iter()
-            .any(|(group, bound)| self.by_group.get(group).is_some_and(|count| count >= bound))
+            .any(|(group, bound)| usize::from(self.group_count(&group)) >= bound)
         {
             return None;
         }
-        if self.active.len() >= MAX_HANDSHAKES && !self.evict_for(source) {
+        if self.active.iter().all(Option::is_some) && !self.evict_for(source) {
             return None;
         }
+        let mut needed_group_slots: usize = 0;
+        for (group, _) in groups.iter() {
+            let count = self.group_count(&group);
+            if count == 0 {
+                needed_group_slots = needed_group_slots.saturating_add(1);
+            } else if count.checked_add(1).is_none() {
+                return None;
+            }
+        }
+        let free_group_slots = self.by_group.iter().filter(|slot| slot.is_none()).count();
+        if free_group_slots < needed_group_slots {
+            return None;
+        }
+        let active_slot = self.active.iter_mut().find(|slot| slot.is_none())?;
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        let group_keys: Vec<_> = groups.into_iter().map(|(group, _)| group).collect();
-        for group in &group_keys {
-            *self.by_group.entry(*group).or_insert(0) += 1;
-        }
-        self.active.push(ActiveHandshake {
+        let group_keys = groups.keys();
+        *active_slot = Some(ActiveHandshake {
             id,
             source,
             groups: group_keys,
             abort: None,
         });
+        for &group in group_keys.as_slice() {
+            if let Some(slot) = self
+                .by_group
+                .iter_mut()
+                .find(|slot| matches!(slot, Some((held, _)) if *held == group))
+            {
+                if let Some((_, count)) = slot {
+                    *count = count.saturating_add(1);
+                }
+            } else if let Some(empty) = self.by_group.iter_mut().find(|slot| slot.is_none()) {
+                *empty = Some((group, 1));
+            }
+        }
         Some(id)
     }
 
     fn attach_abort(&mut self, id: u64, abort: AbortHandle) {
-        if let Some(entry) = self.active.iter_mut().find(|entry| entry.id == id) {
+        if let Some(entry) = self
+            .active
+            .iter_mut()
+            .flatten()
+            .find(|entry| entry.id == id)
+        {
             entry.abort = Some(abort);
         }
     }
@@ -229,8 +277,9 @@ impl HandshakeTable {
             .active
             .iter()
             .enumerate()
+            .filter_map(|(index, slot)| slot.as_ref().map(|entry| (index, entry)))
             .max_by_key(|(_, entry)| {
-                let count = self.by_group.get(&entry.source).copied().unwrap_or(0);
+                let count = self.group_count(&entry.source);
                 let other = entry.source != newcomer;
                 (count, other, std::cmp::Reverse(entry.id))
             })
@@ -241,7 +290,9 @@ impl HandshakeTable {
         if source == newcomer {
             return false;
         }
-        let evicted = self.active.swap_remove(index);
+        let Some(evicted) = self.active.get_mut(index).and_then(Option::take) else {
+            return false;
+        };
         self.decrement(&evicted.groups);
         if let Some(abort) = evicted.abort {
             abort.abort();
@@ -251,18 +302,27 @@ impl HandshakeTable {
 
     fn decrement(&mut self, groups: &[Group]) {
         for group in groups {
-            if let Some(count) = self.by_group.get_mut(group) {
-                *count -= 1;
-                if *count == 0 {
-                    self.by_group.remove(group);
+            if let Some(slot) = self
+                .by_group
+                .iter_mut()
+                .find(|slot| matches!(slot, Some((held, _)) if held == group))
+                && let Some((_, count)) = slot
+            {
+                match count.checked_sub(1) {
+                    Some(0) | None => *slot = None,
+                    Some(next) => *count = next,
                 }
             }
         }
     }
 
     fn release(&mut self, id: u64) {
-        if let Some(index) = self.active.iter().position(|entry| entry.id == id) {
-            let entry = self.active.swap_remove(index);
+        if let Some(slot) = self
+            .active
+            .iter_mut()
+            .find(|slot| matches!(slot, Some(entry) if entry.id == id))
+            && let Some(entry) = slot.take()
+        {
             self.decrement(&entry.groups);
         }
     }
@@ -593,7 +653,7 @@ async fn ws_read_task<S>(
         Arc::new(AtomicU32::new(0)),
         WallClock::now(),
     );
-    let mut preamble_seen = false;
+    let mut preamble = PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, expected_build_id);
     let mut listening = true;
 
     let end = loop {
@@ -637,7 +697,7 @@ async fn ws_read_task<S>(
             .await;
             break ReadEnd::Gone;
         }
-        let frame = match frame_of(next, &log, !preamble_seen) {
+        let frame = match frame_of(next, &log, !preamble.is_complete()) {
             Ok(None) => {
                 if control_allowance.take(WallClock::now()) {
                     continue;
@@ -647,20 +707,16 @@ async fn ws_read_task<S>(
             Ok(Some(frame)) => frame,
             Err(end) => break end,
         };
-        if !preamble_seen {
-            let Ok(raw) = <[u8; PREAMBLE_LEN]>::try_from(frame.as_slice()) else {
-                break ReadEnd::Breach(Breach::Unframed);
-            };
-            match check_preamble(&raw, WIRE_PREAMBLE_MAGIC, expected_build_id) {
-                Ok(()) => {
-                    preamble_seen = true;
-                    continue;
+        if !preamble.is_complete() {
+            let mut slice = frame.as_slice();
+            match preamble.feed(&mut slice) {
+                Ok(PreambleStep::Complete) if slice.is_empty() => continue,
+                Ok(PreambleStep::Complete | PreambleStep::NeedMore)
+                | Err(PreambleError::BadMagic(_)) => {
+                    break ReadEnd::Breach(Breach::Unframed);
                 }
                 Err(PreambleError::BuildMismatch { theirs, .. }) => {
                     break ReadEnd::Breach(Breach::BuildMismatch { theirs });
-                }
-                Err(PreambleError::BadMagic(_)) => {
-                    break ReadEnd::Breach(Breach::Unframed);
                 }
             }
         }
@@ -774,8 +830,13 @@ async fn ws_write_task<S>(
         return;
     }
 
-    let heartbeat_period = idle_timeout.map(|timeout| (timeout / 3).max(Duration::from_millis(10)));
-    let mut heartbeat_due = heartbeat_period.map(|period| WallClock::now() + period);
+    let heartbeat_period = idle_timeout.map(|timeout| {
+        timeout
+            .checked_div(3)
+            .unwrap_or(Duration::ZERO)
+            .max(Duration::from_millis(10))
+    });
+    let mut heartbeat_due = heartbeat_period.map(|period| WallClock::now().saturating_add(period));
     let mut writer = Writer::new(WallClock::now());
 
     loop {
@@ -813,7 +874,7 @@ async fn ws_write_task<S>(
             {
                 break;
             }
-            heartbeat_due = Some(WallClock::now() + period);
+            heartbeat_due = Some(WallClock::now().saturating_add(period));
         }
         match writer.poll(&mut outbox, WallClock::now()) {
             Write::Bytes(bytes) => {
@@ -1427,4 +1488,119 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     );
     drop(conn);
     drop(deadlines);
+}
+
+#[cfg(test)]
+mod handshake_table_tests {
+    use super::*;
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().expect("valid test IP")
+    }
+
+    #[test]
+    fn handshake_table_enforces_source_and_ipv6_48_bounds_and_releases_cleanly() {
+        let mut table = HandshakeTable::default();
+        let src = ip("198.51.100.1");
+        let ids: Vec<u64> = (0..MAX_HANDSHAKES_PER_SOURCE)
+            .map(|_| table.reserve(src).expect("within per-source cap"))
+            .collect();
+        assert!(table.reserve(src).is_none(), "past per-source cap");
+        table.release(ids[0]);
+        // Double release must be a harmless no-op.
+        table.release(ids[0]);
+        let replacement = table.reserve(src).expect("slot freed on release");
+        for id in ids.into_iter().skip(1).chain([replacement]) {
+            table.release(id);
+        }
+        assert!(table.active.iter().all(Option::is_none));
+        assert!(table.by_group.iter().all(Option::is_none));
+
+        // Fill one IPv6 /48 across distinct /64s up to MAX_HANDSHAKES_PER_IPV6_48.
+        let v6_ids: Vec<u64> = (0..MAX_HANDSHAKES_PER_IPV6_48)
+            .map(|n| {
+                table
+                    .reserve(ip(&format!("2001:db8:7:{n:x}::1")))
+                    .expect("within /48 cap")
+            })
+            .collect();
+        assert!(
+            table.reserve(ip("2001:db8:7:ffff::1")).is_none(),
+            "/48 cap enforced"
+        );
+        for id in v6_ids {
+            table.release(id);
+        }
+        assert!(table.active.iter().all(Option::is_none));
+        assert!(table.by_group.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn handshake_table_evicts_oldest_of_busiest_other_source_at_global_cap() {
+        let mut table = HandshakeTable::default();
+        // Saturate MAX_HANDSHAKES with 16 distinct IPv4 sources holding 4 each (= 64),
+        // except make source 0 hold 4, source 1..=15 hold 4 each (total 64).
+        let busy_ip = ip("203.0.113.0");
+        let first_busy_id = table.reserve(busy_ip).expect("busy 0");
+        for _ in 1..MAX_HANDSHAKES_PER_SOURCE {
+            table.reserve(busy_ip).expect("busy");
+        }
+        for host in 1..=(MAX_HANDSHAKES / MAX_HANDSHAKES_PER_SOURCE - 1) {
+            let addr = ip(&format!("203.0.113.{host}"));
+            for _ in 0..MAX_HANDSHAKES_PER_SOURCE {
+                table.reserve(addr).expect("fill table");
+            }
+        }
+        assert_eq!(table.active.iter().flatten().count(), MAX_HANDSHAKES);
+        // A brand-new IP arrives: should evict the oldest entry of a busiest source (first_busy_id).
+        let newcomer_ip = ip("192.0.2.99");
+        let newcomer_id = table.reserve(newcomer_ip).expect("evicts busiest oldest");
+        assert_eq!(table.active.iter().flatten().count(), MAX_HANDSHAKES);
+        assert!(
+            !table
+                .active
+                .iter()
+                .flatten()
+                .any(|entry| entry.id == first_busy_id),
+            "oldest handshake of busiest source must be evicted"
+        );
+        assert!(
+            table
+                .active
+                .iter()
+                .flatten()
+                .any(|entry| entry.id == newcomer_id)
+        );
+        assert_eq!(
+            table.group_count(&super::super::source(busy_ip)),
+            (MAX_HANDSHAKES_PER_SOURCE - 1) as u16
+        );
+        assert_eq!(table.group_count(&super::super::source(newcomer_ip)), 1);
+
+        // Also test full 64-slot distinct IPv6 /48 saturation (128 distinct groups).
+        let mut v6_table = HandshakeTable::default();
+        for i in 0..MAX_HANDSHAKES {
+            v6_table
+                .reserve(ip(&format!("2001:db8:{i:x}:1::1")))
+                .expect("64 distinct /48s fit 128 group slots");
+        }
+        assert_eq!(
+            v6_table.by_group.iter().flatten().count(),
+            MAX_HANDSHAKE_GROUPS
+        );
+        let evicted_for = v6_table
+            .reserve(ip("2001:db8:ffff:1::1"))
+            .expect("eviction frees 2 group slots for newcomer /64+/48");
+        assert!(
+            v6_table
+                .active
+                .iter()
+                .flatten()
+                .any(|entry| entry.id == evicted_for)
+        );
+        assert_eq!(
+            v6_table.by_group.iter().flatten().count(),
+            MAX_HANDSHAKE_GROUPS
+        );
+    }
 }

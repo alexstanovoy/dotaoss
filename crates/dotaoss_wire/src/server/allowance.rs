@@ -44,7 +44,9 @@ impl Allowance {
     pub fn new(per_sec: NonZeroU32, sent: Arc<AtomicU32>, now: MonoTime) -> Allowance {
         let credited = sent.load(Ordering::Relaxed);
         Allowance {
-            spacing: Duration::from_secs(1) / per_sec.get(),
+            spacing: Duration::from_secs(1)
+                .checked_div(per_sec.get())
+                .unwrap_or(Duration::ZERO),
             paid_until: now,
             sent,
             credited,

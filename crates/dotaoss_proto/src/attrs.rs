@@ -54,6 +54,10 @@ impl Attributes {
     }
 
     /// Every one of them taken `times` times over.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::mul saturates via from_i64"
+    )]
     pub fn scaled(self, times: Fixed) -> Attributes {
         Attributes {
             strength: self.strength * times,
@@ -65,6 +69,10 @@ impl Attributes {
 
 impl Add for Attributes {
     type Output = Attributes;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Fixed::add saturates via from_i64"
+    )]
     fn add(self, rhs: Attributes) -> Attributes {
         Attributes {
             strength: self.strength + rhs.strength,
@@ -75,6 +83,10 @@ impl Add for Attributes {
 }
 
 impl AddAssign for Attributes {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "P9: Attributes::add delegates to saturating Fixed::add"
+    )]
     fn add_assign(&mut self, rhs: Attributes) {
         *self = *self + rhs;
     }

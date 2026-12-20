@@ -12,17 +12,45 @@ pub struct Talents {
     pub bits: u8,
 }
 
+const _: () = assert!(TalentSlot::COUNT as u32 == u8::BITS);
+
 impl Talents {
     /// Whether the set holds a slot.
     pub const fn has(self, slot: TalentSlot) -> bool {
-        slot.0 < TalentSlot::COUNT && self.bits & (1 << slot.0) != 0
+        match 1u8.checked_shl(slot.0 as u32) {
+            Some(mask) => self.bits & mask != 0,
+            None => false,
+        }
     }
 
-    /// The set with a slot added.
-    pub const fn with(self, slot: TalentSlot) -> Talents {
-        assert!(slot.0 < TalentSlot::COUNT);
-        Talents {
-            bits: self.bits | (1 << slot.0),
+    /// The set with a slot added, or `None` when `slot` is past [`TalentSlot::COUNT`].
+    pub const fn with(self, slot: TalentSlot) -> Option<Talents> {
+        match 1u8.checked_shl(slot.0 as u32) {
+            Some(mask) => Some(Talents {
+                bits: self.bits | mask,
+            }),
+            None => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn talents_with_is_total_over_all_u8_slots() {
+        let empty = Talents::default();
+        for index in 0..TalentSlot::COUNT {
+            let slot = TalentSlot(index);
+            let added = empty.with(slot).expect("in-range talent slot");
+            assert!(added.has(slot));
+            assert_eq!(added.bits, 1u8 << index);
+        }
+        for index in TalentSlot::COUNT..=u8::MAX {
+            let slot = TalentSlot(index);
+            assert_eq!(empty.with(slot), None);
+            assert!(!Talents { bits: u8::MAX }.has(slot));
         }
     }
 }

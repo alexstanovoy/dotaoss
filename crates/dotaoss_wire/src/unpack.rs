@@ -91,18 +91,19 @@ impl Unpacker {
             }
             let out_len = self.step.len().min(room);
             let state = self.state.as_mut().ok_or(CodecError::Malformed)?;
-            let result = inflate(
-                state,
-                &self.part[self.used..],
-                &mut self.step[..out_len],
-                MZFlush::None,
-            );
-            self.used += result.bytes_consumed;
-            self.unpacked += result.bytes_written;
+            let src = self.part.get(self.used..).ok_or(CodecError::Malformed)?;
+            let dst = self.step.get_mut(..out_len).ok_or(CodecError::Malformed)?;
+            let result = inflate(state, src, dst, MZFlush::None);
+            self.used = self.used.saturating_add(result.bytes_consumed);
+            self.unpacked = self.unpacked.saturating_add(result.bytes_written);
             if self.unpacked > MAX_UNPACKED_PART_LEN {
                 return Err(CodecError::Unpacked { len: self.unpacked });
             }
-            self.frames.push(&self.step[..result.bytes_written])?;
+            let written = self
+                .step
+                .get(..result.bytes_written)
+                .ok_or(CodecError::Malformed)?;
+            self.frames.push(written)?;
             let stuck = result.bytes_written == 0 && result.bytes_consumed == 0;
             self.pending = self.used < self.part.len() || result.bytes_written == out_len;
             // The server's stream never ends, and it flushes at the end of

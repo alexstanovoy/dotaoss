@@ -5,6 +5,9 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(panic = "abort")]
+compile_error!("per-match isolation requires panic = \"unwind\"");
+
 pub use dotaoss_world::{MatchConfig, MatchSecrets, OrderDelay, chat, lobby, local, profile};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod game_loop;

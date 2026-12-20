@@ -154,11 +154,23 @@ impl TickRate {
     }
 
     const fn rounded_ticks(self, millis: u64) -> u64 {
-        (millis * self.per_second() as u64 + 500) / 1000
+        let scaled = millis
+            .saturating_mul(self.per_second() as u64)
+            .saturating_add(500);
+        match scaled.checked_div(1000) {
+            Some(ticks) => ticks,
+            None => 0,
+        }
     }
 
     /// Nearest tick, half up. Since MAX is below 1000, every GameSpan fits.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P16: MAX=240 < 1000 ensures rounded_ticks(u32::MAX) <= u32::MAX (asserted at compile time)"
+    )]
     pub const fn ticks(self, span: GameSpan) -> Ticks {
+        const _: () =
+            assert!(u32::MAX as u64 * TickRate::MAX as u64 + 500 <= u32::MAX as u64 * 1000);
         Ticks(self.rounded_ticks(span.0 as u64) as u32)
     }
 
@@ -173,18 +185,32 @@ impl TickRate {
     }
 
     /// First tick at or after a deadline, for waits that must never finish early.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P16: MAX=240 < 1000 ensures div_ceil(u32::MAX * MAX, 1000) <= u32::MAX (asserted at compile time)"
+    )]
     pub const fn ticks_ceil(self, span: GameSpan) -> Ticks {
-        Ticks((span.0 as u64 * self.per_second() as u64).div_ceil(1000) as u32)
+        const _: () =
+            assert!((u32::MAX as u64 * TickRate::MAX as u64).div_ceil(1000) <= u32::MAX as u64);
+        Ticks(
+            (span.0 as u64)
+                .saturating_mul(self.per_second() as u64)
+                .div_ceil(1000) as u32,
+        )
     }
 
     /// Quantize each periodic deadline from its cause. Equal instants retain occurrence order.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P16: offset is explicitly checked <= u32::MAX before cast"
+    )]
     pub const fn deadline(self, cause: Tick, period: GameSpan, occurrence: u32) -> Option<Tick> {
         if period.0 == 0 {
             return None;
         }
-        let ms = period.0 as u64 * occurrence as u64;
+        let ms = (period.0 as u64).saturating_mul(occurrence as u64);
         // Larger offsets cannot fit even at one tick per second.
-        if ms > u32::MAX as u64 * 1000 {
+        if ms > (u32::MAX as u64).saturating_mul(1000) {
             return None;
         }
         let offset = self.rounded_ticks(ms);
@@ -195,8 +221,16 @@ impl TickRate {
     }
 
     /// Elapsed game time rounded down to the last complete millisecond.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P16: ms is explicitly checked <= u32::MAX before cast"
+    )]
     pub const fn span(self, ticks: Ticks) -> Result<GameSpan, NumberError> {
-        let ms = ticks.0 as u64 * 1000 / self.per_second() as u64;
+        let scaled = (ticks.0 as u64).saturating_mul(1000);
+        let ms = match scaled.checked_div(self.per_second() as u64) {
+            Some(ms) => ms,
+            None => return Err(NumberError::ZeroDenominator),
+        };
         if ms > u32::MAX as u64 {
             return Err(NumberError::Overflow);
         }
@@ -237,7 +271,10 @@ impl crate::WorldView {
     pub fn game_time(&self, pregame: Ticks) -> Result<GameTick, NumberError> {
         let shift = self.clock.map_or(Ticks::ZERO, |clock| clock.game);
         let instant = self.tick.after(shift).ok_or(NumberError::Overflow)?;
-        i32::try_from(i64::from(instant.index()) - i64::from(pregame.count()))
+        let diff = i64::from(instant.index())
+            .checked_sub(i64::from(pregame.count()))
+            .ok_or(NumberError::Overflow)?;
+        i32::try_from(diff)
             .map(GameTick)
             .map_err(|_| NumberError::Overflow)
     }

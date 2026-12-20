@@ -562,7 +562,7 @@ fn learn_stat_test_talent(world: &mut World, hero: crate::game::Entity, key: &st
         .map(TalentSlot)
         .find(|&slot| book.talent_key(slot) == Some(key))
         .expect("talent in current ability book");
-    book.talents = book.talents.with(talent);
+    book.talents = book.talents.with(talent).expect("valid talent slot");
 }
 
 fn timer_stat_mod(effect: dotaoss_proto::EffectId) -> dotaoss_core::DeltaModifier {

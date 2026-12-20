@@ -33,8 +33,8 @@ impl std::error::Error for MatchReportError {}
 /// Encodes a report with its magic and version, within the frame payload limit.
 pub fn encode_match_report(report: &MatchReport) -> Result<Vec<u8>, CodecError> {
     let frame = encode_frame_to_vec(report)?;
-    let payload = &frame[LEN_PREFIX..];
-    let len = HEADER_LEN + payload.len();
+    let payload = frame.get(LEN_PREFIX..).ok_or(CodecError::Malformed)?;
+    let len = HEADER_LEN.saturating_add(payload.len());
     if len > MAX_PAYLOAD_LEN {
         return Err(CodecError::TooLarge { len });
     }
@@ -60,7 +60,10 @@ pub fn decode_match_report(bytes: &[u8]) -> Result<MatchReport, MatchReportError
     if version != MATCH_REPORT_VERSION {
         return Err(MatchReportError::UnsupportedVersion(version));
     }
-    decode_payload(&bytes[HEADER_LEN..]).map_err(MatchReportError::Payload)
+    let payload = bytes
+        .get(HEADER_LEN..)
+        .ok_or(MatchReportError::MissingHeader)?;
+    decode_payload(payload).map_err(MatchReportError::Payload)
 }
 
 #[cfg(test)]

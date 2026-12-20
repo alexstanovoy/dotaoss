@@ -37,10 +37,16 @@ macro_rules! fixed {
 /// indicating non-zero truncated decimal digits beyond `frac_den`.
 const fn round_mag_to_q16(whole: u128, frac_num: u128, frac_den: u128, sticky: bool) -> u128 {
     let scaled = frac_num << Fixed::FRAC_BITS;
-    let q = scaled / frac_den;
-    let rem = scaled % frac_den;
+    let q = match scaled.checked_div(frac_den) {
+        Some(q) => q,
+        None => 0,
+    };
+    let rem = match scaled.checked_rem(frac_den) {
+        Some(rem) => rem,
+        None => 0,
+    };
     let twice_rem = rem << 1;
-    let base = (whole << Fixed::FRAC_BITS) + q;
+    let base = (whole << Fixed::FRAC_BITS).saturating_add(q);
     let round_up = if twice_rem > frac_den {
         true
     } else if twice_rem < frac_den {
@@ -48,7 +54,7 @@ const fn round_mag_to_q16(whole: u128, frac_num: u128, frac_den: u128, sticky: b
     } else {
         sticky || ((base & 1) == 1)
     };
-    base + if round_up { 1 } else { 0 }
+    base.saturating_add(if round_up { 1 } else { 0 })
 }
 
 impl Fixed {
@@ -57,6 +63,13 @@ impl Fixed {
     /// Called exclusively by [`fixed!`].
     #[doc(hidden)]
     #[must_use]
+    #[expect(
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        reason = "compile-time only via fixed! macro const block; out-of-range literals fail compilation"
+    )]
     pub const fn __from_decimal_literal(neg: bool, literal: &str) -> Fixed {
         // 10^24 is divisible by 2^17 = 131_072 (exact Q16.16 midpoint denominator), and
         // 10^24 * 65536 * 2 = 1.31e29 << u128::MAX (~3.4e38), so rounding is exact for
@@ -166,11 +179,18 @@ pub struct ShortestFixed(Fixed);
 
 impl ShortestFixed {
     /// Returns `(sign_negative, whole, frac_digits_opt: Option<(value, width)>)`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "P9: cand < scale <= 100_000 guarantees cand fits u32"
+    )]
     const fn parts(self) -> (bool, u64, Option<(u32, usize)>) {
+        const FRAC_MASK: u64 = (1u64 << Fixed::FRAC_BITS) - 1;
+        const HALF_UNIT: u64 = 1u64 << (Fixed::FRAC_BITS - 1);
+
         let neg = self.0.raw < 0;
         let mag = self.0.raw.unsigned_abs() as u64;
         let whole = mag >> Fixed::FRAC_BITS;
-        let frac = mag & ((1 << Fixed::FRAC_BITS) - 1);
+        let frac = mag & FRAC_MASK;
         if frac == 0 {
             return (neg, whole, None);
         }
@@ -178,9 +198,10 @@ impl ShortestFixed {
         // Since 1/65536 > 10^-5, at most 5 decimal digits are ever needed for exact round-trip.
         let mut scale: u64 = 10;
         let mut width: usize = 1;
+        let mut last_cand: u32 = 0;
         while width <= 5 {
-            let scaled = frac * scale;
-            let cand = (scaled + (1 << (Fixed::FRAC_BITS - 1))) >> Fixed::FRAC_BITS;
+            let scaled = frac.saturating_mul(scale);
+            let cand = scaled.saturating_add(HALF_UNIT) >> Fixed::FRAC_BITS;
             if cand > 0
                 && cand < scale
                 && round_mag_to_q16(whole as u128, cand as u128, scale as u128, false)
@@ -188,17 +209,20 @@ impl ShortestFixed {
             {
                 return (neg, whole, Some((cand as u32, width)));
             }
+            let prev = cand.saturating_sub(1);
             if cand > 1
-                && (cand - 1) < scale
-                && round_mag_to_q16(whole as u128, (cand - 1) as u128, scale as u128, false)
+                && prev < scale
+                && round_mag_to_q16(whole as u128, prev as u128, scale as u128, false)
                     == mag as u128
             {
-                return (neg, whole, Some(((cand - 1) as u32, width)));
+                return (neg, whole, Some((prev as u32, width)));
             }
-            scale *= 10;
-            width += 1;
+            let max_digit = scale.saturating_sub(1);
+            last_cand = (if cand < max_digit { cand } else { max_digit }) as u32;
+            scale = scale.saturating_mul(10);
+            width = width.saturating_add(1);
         }
-        panic!("1/65536 > 1e-5 guarantees a <=5-digit exact decimal exists")
+        (neg, whole, Some((last_cand, 5)))
     }
 }
 

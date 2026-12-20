@@ -51,7 +51,7 @@ impl Link {
         while let Some(mut bytes) = self.server.poll_transmit(now)? {
             let offered = bytes.len();
             let message = self.client.next(&mut bytes)?;
-            let taken = offered - bytes.len();
+            let taken = offered.saturating_sub(bytes.len());
             self.server.written(taken)?;
             if message.is_some() {
                 return Ok(message);
@@ -198,9 +198,9 @@ impl FaultPipe {
         let limit = self
             .up_max_chunk
             .map_or(self.up_buf.len(), |n| n.min(self.up_buf.len()));
-        let mut slice = &self.up_buf[..limit];
+        let mut slice = self.up_buf.get(..limit).unwrap_or_default();
         let event = self.link.server.receive(now, &mut slice);
-        let consumed = limit - slice.len();
+        let consumed = limit.saturating_sub(slice.len());
         self.up_buf.drain(..consumed);
         if self.link.server.is_closed() {
             self.up_buf.clear();
@@ -223,7 +223,7 @@ impl FaultPipe {
             if !self.down_buf.is_empty() {
                 let mut slice = self.down_buf.as_slice();
                 let decoded = self.link.client.next(&mut slice)?;
-                let consumed = self.down_buf.len() - slice.len();
+                let consumed = self.down_buf.len().saturating_sub(slice.len());
                 self.down_buf.drain(..consumed);
                 if decoded.is_some() {
                     return Ok(decoded);
@@ -237,7 +237,9 @@ impl FaultPipe {
             let take = self
                 .down_max_chunk
                 .map_or(bytes.len(), |n| n.min(bytes.len()));
-            self.down_buf.extend_from_slice(&bytes[..take]);
+            if let Some(chunk) = bytes.get(..take) {
+                self.down_buf.extend_from_slice(chunk);
+            }
             self.link.server.written(take)?;
         }
     }

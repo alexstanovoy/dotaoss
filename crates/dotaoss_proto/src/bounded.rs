@@ -49,11 +49,11 @@ pub(crate) fn bytes<'de, D: Deserializer<'de>, const MAX: usize>(
             let mut out = Vec::with_capacity(declared.unwrap_or(0).min(RESERVE_BYTES));
             while let Some(byte) = seq.next_element::<u8>()? {
                 if out.len() == MAX {
-                    return Err(A::Error::invalid_length(MAX + 1, &self));
+                    return Err(A::Error::invalid_length(MAX.saturating_add(1), &self));
                 }
                 if out.len() == out.capacity() {
                     let room = out.capacity().max(1).saturating_mul(2).min(MAX);
-                    out.reserve_exact(room - out.len());
+                    out.reserve_exact(room.saturating_sub(out.len()));
                 }
                 out.push(byte);
             }
@@ -83,19 +83,6 @@ pub(crate) fn string<'de, D: Deserializer<'de>, const MAX: usize>(
     deserializer.deserialize_str(Bounded::<MAX>)
 }
 
-/// Reads an optional UTF-8 string of at most `MAX` bytes.
-pub(crate) fn option_string<'de, D: Deserializer<'de>, const MAX: usize>(
-    deserializer: D,
-) -> Result<Option<String>, D::Error> {
-    struct CappedStr<const MAX: usize>(String);
-    impl<'de, const MAX: usize> Deserialize<'de> for CappedStr<MAX> {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            string::<D, MAX>(deserializer).map(Self)
-        }
-    }
-    Option::<CappedStr<MAX>>::deserialize(deserializer).map(|opt| opt.map(|capped| capped.0))
-}
-
 /// Reads a public seat name, rejecting an oversized borrowed string before copying it.
 pub fn seat_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     string::<D, { crate::MAX_SHOWN_NAME_BYTES }>(deserializer)
@@ -121,15 +108,17 @@ impl<'de, T: Deserialize<'de>, const MAX: usize> Deserialize<'de> for Capped<T, 
                 if let Some(len) = declared.filter(|len| *len > MAX) {
                     return Err(A::Error::invalid_length(len, &self));
                 }
-                let room = RESERVE_BYTES / size_of::<T>().max(1);
+                let room = RESERVE_BYTES
+                    .checked_div(size_of::<T>().max(1))
+                    .unwrap_or(0);
                 let mut items = Vec::with_capacity(declared.unwrap_or(0).min(room));
                 while let Some(item) = seq.next_element()? {
                     if items.len() == MAX {
-                        return Err(A::Error::invalid_length(MAX + 1, &self));
+                        return Err(A::Error::invalid_length(MAX.saturating_add(1), &self));
                     }
                     if items.len() == items.capacity() {
                         let room = items.capacity().max(1).saturating_mul(2).min(MAX);
-                        items.reserve_exact(room - items.len());
+                        items.reserve_exact(room.saturating_sub(items.len()));
                     }
                     items.push(item);
                 }
@@ -221,17 +210,18 @@ fn event_heap_bytes(event: &crate::EventKind) -> usize {
                 size_of::<Vec<GoldAward>>()
                     .saturating_add(vec.capacity().saturating_mul(size_of::<GoldAward>()))
             });
-            let hero_bytes = usize::from(credited_hero.is_some()) * size_of::<EntityId>();
+            let hero_bytes =
+                usize::from(credited_hero.is_some()).saturating_mul(size_of::<EntityId>());
             awards_bytes.saturating_add(hero_bytes)
         }
         EventKind::AbilityCast { target, .. } => {
-            usize::from(target.is_some()) * size_of::<EntityId>()
+            usize::from(target.is_some()).saturating_mul(size_of::<EntityId>())
         }
-        EventKind::ProjectileLaunched { source, target, .. } => {
-            (usize::from(source.is_some()) + usize::from(target.is_some())) * size_of::<EntityId>()
-        }
+        EventKind::ProjectileLaunched { source, target, .. } => usize::from(source.is_some())
+            .saturating_add(usize::from(target.is_some()))
+            .saturating_mul(size_of::<EntityId>()),
         EventKind::UnitSpawned { source, .. } => {
-            usize::from(source.is_some()) * size_of::<EntityId>()
+            usize::from(source.is_some()).saturating_mul(size_of::<EntityId>())
         }
         EventKind::Damaged { .. }
         | EventKind::Missed { .. }
@@ -300,7 +290,7 @@ impl SkippedTicksBudget {
         let elem_bytes = size_of::<T>().max(1);
         let max_by_bytes = items
             .capacity()
-            .saturating_add(self.remaining_bytes / elem_bytes);
+            .saturating_add(self.remaining_bytes.checked_div(elem_bytes).unwrap_or(0));
         let hard_cap = hard_limit.min(max_by_bytes);
         if hard_cap <= items.len() {
             return Err(E::custom("skipped_ticks exceeds decoded byte budget"));
@@ -311,13 +301,13 @@ impl SkippedTicksBudget {
         {
             target = target.min(len);
         }
-        target = target.max(items.len() + 1);
+        target = target.max(items.len().saturating_add(1));
         let prev_cap = items.capacity();
-        self.charge_bytes::<E>((target - prev_cap) * elem_bytes)?;
-        items.reserve_exact(target - items.len());
+        self.charge_bytes::<E>(target.saturating_sub(prev_cap).saturating_mul(elem_bytes))?;
+        items.reserve_exact(target.saturating_sub(items.len()));
         let extra_cap = items.capacity().saturating_sub(target);
         if extra_cap > 0 {
-            self.charge_bytes::<E>(extra_cap * elem_bytes)?;
+            self.charge_bytes::<E>(extra_cap.saturating_mul(elem_bytes))?;
         }
         Ok(())
     }
@@ -359,22 +349,29 @@ impl<'de> DeserializeSeed<'de> for SkippedEventsSeed<'_> {
                         ));
                     }
                 }
-                let room = (RESERVE_BYTES / elem_bytes)
+                let room = RESERVE_BYTES
+                    .checked_div(elem_bytes)
+                    .unwrap_or(0)
                     .min(self.budget.remaining_events)
-                    .min(self.budget.remaining_bytes / elem_bytes);
+                    .min(
+                        self.budget
+                            .remaining_bytes
+                            .checked_div(elem_bytes)
+                            .unwrap_or(0),
+                    );
                 let init_cap = declared.unwrap_or(0).min(room);
                 self.budget
-                    .charge_bytes::<A::Error>(init_cap * elem_bytes)?;
+                    .charge_bytes::<A::Error>(init_cap.saturating_mul(elem_bytes))?;
                 let mut events = Vec::with_capacity(init_cap);
                 let extra_init = events.capacity().saturating_sub(init_cap);
                 if extra_init > 0 {
                     self.budget
-                        .charge_bytes::<A::Error>(extra_init * elem_bytes)?;
+                        .charge_bytes::<A::Error>(extra_init.saturating_mul(elem_bytes))?;
                 }
                 while let Some(event) = seq.next_element::<crate::EventKind>()? {
                     let Some(next_remaining) = self.budget.remaining_events.checked_sub(1) else {
                         return Err(A::Error::invalid_length(
-                            crate::limits::MAX_EVENTS_PER_BATCH + 1,
+                            crate::limits::MAX_EVENTS_PER_BATCH.saturating_add(1),
                             &self,
                         ));
                     };
@@ -541,19 +538,22 @@ where
                     "skipped_ticks exceeds decoded byte budget",
                 ));
             }
-            let room = (RESERVE_BYTES / elem_bytes).min(budget.remaining_bytes / elem_bytes);
+            let room = RESERVE_BYTES
+                .checked_div(elem_bytes)
+                .unwrap_or(0)
+                .min(budget.remaining_bytes.checked_div(elem_bytes).unwrap_or(0));
             let init_cap = declared.unwrap_or(0).min(room);
-            budget.charge_bytes::<A::Error>(init_cap * elem_bytes)?;
+            budget.charge_bytes::<A::Error>(init_cap.saturating_mul(elem_bytes))?;
             let mut ticks = Vec::with_capacity(init_cap);
             let extra_init = ticks.capacity().saturating_sub(init_cap);
             if extra_init > 0 {
-                budget.charge_bytes::<A::Error>(extra_init * elem_bytes)?;
+                budget.charge_bytes::<A::Error>(extra_init.saturating_mul(elem_bytes))?;
             }
             while let Some(tick) = seq.next_element_seed(SkippedTickSeed {
                 budget: &mut budget,
             })? {
                 if ticks.len() == max_ticks {
-                    return Err(A::Error::invalid_length(max_ticks + 1, &self));
+                    return Err(A::Error::invalid_length(max_ticks.saturating_add(1), &self));
                 }
                 if ticks.len() == ticks.capacity() {
                     budget.grow_vec::<_, A::Error>(&mut ticks, max_ticks, declared)?;

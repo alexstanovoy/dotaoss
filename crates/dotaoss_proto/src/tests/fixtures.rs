@@ -415,9 +415,17 @@ pub fn world_view(creeps: u32) -> WorldView {
         stock: vec![stock_view()],
         talents: vec![TalentView {
             slot: SlotId(0),
-            learned: Talents::default().with(TalentSlot(1)),
+            learned: Talents::default()
+                .with(TalentSlot(1))
+                .expect("valid talent slot"),
             attribute_bonus: 2,
-            may_learn: Some(Talents::default().with(TalentSlot(2)).with(TalentSlot(3))),
+            may_learn: Some(
+                Talents::default()
+                    .with(TalentSlot(2))
+                    .expect("valid talent slot")
+                    .with(TalentSlot(3))
+                    .expect("valid talent slot"),
+            ),
             may_learn_attribute_bonus: Some(true),
         }],
         teleports: vec![TeleportView {

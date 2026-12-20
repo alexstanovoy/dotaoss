@@ -886,7 +886,10 @@ pub(crate) fn grant_talent(world: &mut World, hero: Entity, talent: Talent) {
         .iter()
         .position(|&t| t == talent)
         .expect("talent in hero tree");
-    book.talents = book.talents.with(TalentSlot(idx as u8));
+    book.talents = book
+        .talents
+        .with(TalentSlot(idx as u8))
+        .expect("valid talent slot");
     world.refresh_stats();
 }
 

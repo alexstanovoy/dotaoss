@@ -5,7 +5,34 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::get_unwrap,
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    clippy::unchecked_time_subtraction,
+    clippy::panic_in_result_fn,
+    clippy::allow_attributes_without_reason,
+    clippy::disallowed_methods
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        clippy::unchecked_time_subtraction,
+        clippy::panic_in_result_fn,
+        reason = "tests assert by panicking",
+    )
 )]
 
 #[cfg(all(feature = "server", target_arch = "wasm32"))]

@@ -11,9 +11,9 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleError,
-    ServerMsg, WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload, encode_frame_to_vec,
-    encode_preamble,
+    ClientMsg, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId, PreambleAccumulator,
+    PreambleError, PreambleStep, ServerMsg, WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload,
+    encode_frame_to_vec, encode_preamble,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -89,7 +89,7 @@ impl LiveConnections {
     fn hold(&self) -> std::io::Result<Hold> {
         self.ungreeted
             .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < MAX_UNGREETED).then_some(count + 1)
+                (count < MAX_UNGREETED).then_some(count.saturating_add(1))
             })
             .map_err(|_| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
         self.total.fetch_add(1, Ordering::AcqRel);
@@ -279,10 +279,7 @@ impl Connection {
             outbox_reader,
             writer: Writer::new(now),
             decoder: Decoder::default(),
-            build_id: terms.build_id,
-            preamble: [0; PREAMBLE_LEN],
-            preamble_len: 0,
-            preamble_ok: false,
+            preamble: PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, terms.build_id),
             idle_timeout: terms.idle_timeout,
             last_read: now,
             now,
@@ -728,15 +725,11 @@ async fn read_tcp_frame(
     read_exact_guarded(reader, &mut prefix, idle_timeout, shut_read, abort_rx).await?;
     let len = crate::frame::length::<MAX_CLIENT_PAYLOAD_LEN>(&prefix)?;
     let mut frame = vec![0u8; len];
-    frame[..LEN_PREFIX].copy_from_slice(&prefix);
-    read_exact_guarded(
-        reader,
-        &mut frame[LEN_PREFIX..],
-        idle_timeout,
-        shut_read,
-        abort_rx,
-    )
-    .await?;
+    let Some((head, body)) = frame.split_at_mut_checked(LEN_PREFIX) else {
+        return Err(ReadEnd::Breach(Breach::Unframed));
+    };
+    head.copy_from_slice(&prefix);
+    read_exact_guarded(reader, body, idle_timeout, shut_read, abort_rx).await?;
     Ok(frame)
 }
 
@@ -872,7 +865,10 @@ async fn write_bytes_tcp(
     let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
     tokio::pin!(timeout);
     let mut written = 0usize;
-    while written < bytes.len() {
+    while let Some(remaining) = bytes.get(written..) {
+        if remaining.is_empty() {
+            break;
+        }
         tokio::select! {
             biased;
             _ = wait_true(abort_rx) => {
@@ -890,16 +886,18 @@ async fn write_bytes_tcp(
                     None => *rx_open = false,
                 }
             }
-            res = write_half.write(&bytes[written..]) => {
+            res = write_half.write(remaining) => {
                 match res {
                     Ok(0) | Err(_) => {
                         outbox.set_aborted();
                         return false;
                     }
                     Ok(n) => {
-                        written += n;
-                        if let Some(idle) = idle_timeout {
-                            timeout.as_mut().reset(tokio::time::Instant::now() + idle);
+                        written = written.saturating_add(n);
+                        if let Some(idle) = idle_timeout
+                            && let Some(next_due) = tokio::time::Instant::now().checked_add(idle)
+                        {
+                            timeout.as_mut().reset(next_due);
                         }
                     }
                 }
@@ -1028,10 +1026,7 @@ pub struct Conn {
     outbox_reader: OutboxReader,
     writer: Writer,
     decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
-    build_id: [u8; 32],
-    preamble: [u8; PREAMBLE_LEN],
-    preamble_len: usize,
-    preamble_ok: bool,
+    preamble: PreambleAccumulator,
     idle_timeout: Option<Duration>,
     last_read: MonoTime,
     now: MonoTime,
@@ -1057,18 +1052,10 @@ impl Conn {
             return None;
         }
         self.last_read = now;
-        if !self.preamble_ok {
-            let need = PREAMBLE_LEN - self.preamble_len;
-            let take = need.min(bytes.len());
-            self.preamble[self.preamble_len..self.preamble_len + take]
-                .copy_from_slice(&bytes[..take]);
-            self.preamble_len += take;
-            *bytes = &bytes[take..];
-            if self.preamble_len < PREAMBLE_LEN {
-                return None;
-            }
-            match check_preamble(&self.preamble, WIRE_PREAMBLE_MAGIC, self.build_id) {
-                Ok(()) => self.preamble_ok = true,
+        if !self.preamble.is_complete() {
+            match self.preamble.feed(bytes) {
+                Ok(PreambleStep::NeedMore) => return None,
+                Ok(PreambleStep::Complete) => {}
                 Err(PreambleError::BuildMismatch { theirs, .. }) => {
                     return self.end(ReadEnd::Breach(Breach::BuildMismatch { theirs }));
                 }
@@ -1166,17 +1153,17 @@ impl Conn {
                 }
             }
         }
-        Ok(Some(&self.bytes[self.written..]))
+        Ok(self.bytes.get(self.written..))
     }
 
     pub fn written(&mut self, count: usize) -> io::Result<()> {
-        if count > self.bytes.len() - self.written {
+        if count > self.bytes.len().saturating_sub(self.written) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "acknowledged more bytes than offered",
             ));
         }
-        self.written += count;
+        self.written = self.written.saturating_add(count);
         Ok(())
     }
 
@@ -1354,7 +1341,7 @@ impl FrameStream for ControlledStream {
                         }
                     }
                     Some(ControlledRead::Advance(by, advanced)) => {
-                        silent_for += by;
+                        silent_for = silent_for.saturating_add(by);
                         #[expect(
                             clippy::let_underscore_must_use,
                             reason = "test driver may have dropped the notification channel on teardown"

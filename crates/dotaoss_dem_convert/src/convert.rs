@@ -5948,7 +5948,10 @@ mod tests {
             may_learn_attribute_bonus: Some(true),
         };
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
-        talents.learned = talents.learned.with(TalentSlot(0));
+        talents.learned = talents
+            .learned
+            .with(TalentSlot(0))
+            .expect("valid talent slot");
         talents.attribute_bonus = 2;
         talents.may_learn_attribute_bonus = Some(false);
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));

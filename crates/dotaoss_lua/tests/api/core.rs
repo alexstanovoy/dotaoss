@@ -384,8 +384,11 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
             .iter_mut()
             .find(|talent| talent.slot == SlotId(0))
             .expect("talent view");
-        talent.may_learn =
-            Some(dotaoss_proto::Talents::default().with(dotaoss_proto::TalentSlot(0)));
+        talent.may_learn = Some(
+            dotaoss_proto::Talents::default()
+                .with(dotaoss_proto::TalentSlot(0))
+                .expect("valid talent slot"),
+        );
     });
     let mut source = String::from("function Think() local b=GetBot()\n");
     for (index, talent) in dotaoss_core::SHADOW_FIEND_TALENTS.iter().enumerate() {

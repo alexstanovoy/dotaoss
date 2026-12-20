@@ -603,7 +603,9 @@ impl World {
             let learnable = (0..TalentSlot::COUNT)
                 .map(TalentSlot)
                 .filter(|slot| self.can_learn_talent(source, *slot))
-                .fold(Talents::default(), Talents::with);
+                .fold(Talents::default(), |acc, slot| {
+                    acc.with(slot).unwrap_or(acc)
+                });
             Some(TalentView {
                 slot: seat.slot,
                 learned: book.talents,

@@ -66,7 +66,7 @@ fn special_values_include_the_owners_learned_talents() {
     support::advance(&mut sessions[0], |view| {
         let own = view.talents.iter_mut().find(|row| row.slot == SlotId(0));
         let own = own.expect("own talents");
-        own.learned = own.learned.with(TalentSlot(1));
+        own.learned = own.learned.with(TalentSlot(1)).expect("valid talent slot");
     });
     run(
         &sessions[0],

@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
-use super::{FrameStream, Group, NetEvent, Places, ReadEnd, SpawnContext};
+use super::{FrameStream, NetEvent, Places, ReadEnd, ReservedGroups, SpawnContext};
 use crate::MonoTime;
 use crate::time::Clock;
 
@@ -47,7 +47,7 @@ enum PendingCmd {
 
 struct PendingEntry {
     stream: Option<Box<dyn FrameStream>>,
-    groups: Vec<Group>,
+    groups: ReservedGroups,
     due: MonoTime,
     expire_abort: Option<tokio::task::AbortHandle>,
 }

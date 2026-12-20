@@ -45,6 +45,6 @@ impl OrderLatency {
 
     /// Ticks from a snapshot to the tick an order given on it takes effect.
     pub const fn lands(self) -> u32 {
-        1 + self.delay
+        1u32.saturating_add(self.delay)
     }
 }

@@ -5,18 +5,24 @@ use dotaoss_proto::LEN_PREFIX;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameError {
     Oversized {
-        #[cfg_attr(not(feature = "server"), allow(dead_code))]
+        #[cfg_attr(
+            not(feature = "server"),
+            allow(dead_code, reason = "only server breach diagnostics inspect len")
+        )]
         len: usize,
     },
     Unframed,
 }
 
 pub(crate) fn length<const LIMIT: usize>(prefix: &[u8; LEN_PREFIX]) -> Result<usize, FrameError> {
-    let len = u32::from_le_bytes(*prefix) as usize;
+    let len = usize::try_from(u32::from_le_bytes(*prefix))
+        .map_err(|_| FrameError::Oversized { len: usize::MAX })?;
     if len > LIMIT {
         return Err(FrameError::Oversized { len });
     }
-    Ok(LEN_PREFIX + len)
+    LEN_PREFIX
+        .checked_add(len)
+        .ok_or(FrameError::Oversized { len })
 }
 
 /// One binary carrier message must contain exactly one frame.
@@ -47,7 +53,9 @@ impl<const LIMIT: usize> Decoder<LIMIT> {
 
     fn fill(&mut self, input: &mut &[u8], end: usize) {
         let n = end.saturating_sub(self.0.len()).min(input.len());
-        self.0.extend_from_slice(&input[..n]);
-        *input = &input[n..];
+        if let Some((head, tail)) = input.split_at_checked(n) {
+            self.0.extend_from_slice(head);
+            *input = tail;
+        }
     }
 }

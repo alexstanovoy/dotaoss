@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use crate::Unpacker;
 use dotaoss_proto::{
-    ClientMsg, CodecError, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PREAMBLE_LEN,
-    PreambleError, ServerMsg, WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload,
-    encode_frame_to_vec,
+    ClientMsg, CodecError, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN,
+    PreambleAccumulator, PreambleError, PreambleStep, ServerMsg, WIRE_PREAMBLE_MAGIC,
+    decode_payload, encode_frame_to_vec,
 };
 
 use crate::frame::payload;
@@ -64,12 +64,12 @@ impl Conn {
 pub fn encode(message: &ClientMsg) -> io::Result<Vec<u8>> {
     let frame = encode_frame_to_vec(message)
         .map_err(|error| io::Error::other(format!("failed to encode client message: {error}")))?;
-    if frame.len() > LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN {
+    if frame.len() > LEN_PREFIX.saturating_add(MAX_CLIENT_PAYLOAD_LEN) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
                 "client message of {} bytes is over the limit",
-                frame.len() - LEN_PREFIX
+                frame.len().saturating_sub(LEN_PREFIX)
             ),
         ));
     }
@@ -102,30 +102,33 @@ pub fn decode(frame: &[u8]) -> io::Result<ServerMsg> {
     decode_payload(bytes).map_err(undecodable)
 }
 
-/// Validates a raw 40-byte server build preamble against `expected_build_id`.
-pub(crate) fn verify_server_preamble(raw: &[u8], expected_build_id: [u8; 32]) -> io::Result<()> {
+pub(crate) fn preamble_error_to_io(error: PreambleError) -> io::Error {
     const BAD_PREAMBLE: &str =
         "invalid server build preamble (pre-preamble DotaOSS build, or not a DotaOSS server)";
-    let Ok(bytes): Result<&[u8; PREAMBLE_LEN], _> = raw.try_into() else {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, BAD_PREAMBLE));
-    };
-    match check_preamble(bytes, WIRE_PREAMBLE_MAGIC, expected_build_id) {
-        Ok(()) => Ok(()),
-        Err(PreambleError::BuildMismatch { ours, theirs }) => Err(build_mismatch_io(ours, theirs)),
-        Err(PreambleError::BadMagic(_)) => {
-            Err(io::Error::new(io::ErrorKind::InvalidData, BAD_PREAMBLE))
-        }
+    match error {
+        PreambleError::BuildMismatch { ours, theirs } => build_mismatch_io(ours, theirs),
+        PreambleError::BadMagic(_) => io::Error::new(io::ErrorKind::InvalidData, BAD_PREAMBLE),
     }
+}
+
+/// Validates a raw 40-byte server build preamble against `expected_build_id`.
+#[cfg(any(
+    all(feature = "websocket", not(target_arch = "wasm32")),
+    all(feature = "web", target_arch = "wasm32"),
+))]
+pub(crate) fn verify_server_preamble(raw: &[u8], expected_build_id: [u8; 32]) -> io::Result<()> {
+    let Ok(bytes): Result<&[u8; dotaoss_proto::PREAMBLE_LEN], _> = raw.try_into() else {
+        return Err(preamble_error_to_io(PreambleError::BadMagic([0; 8])));
+    };
+    dotaoss_proto::check_preamble(bytes, WIRE_PREAMBLE_MAGIC, expected_build_id)
+        .map_err(preamble_error_to_io)
 }
 
 /// A byte-stream adapter. One decoder per connection, including a fresh
 /// preamble check and compression window after reconnect. Drain until None
 /// even with empty input.
 pub struct Stream {
-    expected_build_id: [u8; 32],
-    preamble_buf: [u8; PREAMBLE_LEN],
-    preamble_len: usize,
-    preamble_ok: bool,
+    preamble: PreambleAccumulator,
     decoder: dotaoss_proto::FrameReader,
     unpacker: Unpacker,
 }
@@ -133,10 +136,7 @@ pub struct Stream {
 impl Stream {
     pub fn new(expected_build_id: [u8; 32]) -> Self {
         Self {
-            expected_build_id,
-            preamble_buf: [0; PREAMBLE_LEN],
-            preamble_len: 0,
-            preamble_ok: false,
+            preamble: PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, expected_build_id),
             decoder: dotaoss_proto::FrameReader::new(),
             unpacker: Unpacker::new(),
         }
@@ -144,22 +144,15 @@ impl Stream {
 
     #[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]
     pub(crate) fn has_partial_preamble(&self) -> bool {
-        !self.preamble_ok && self.preamble_len > 0
+        self.preamble.has_partial()
     }
 
     pub fn next(&mut self, input: &mut &[u8]) -> io::Result<Option<ServerMsg>> {
-        if !self.preamble_ok {
-            let need = PREAMBLE_LEN - self.preamble_len;
-            let take = need.min(input.len());
-            self.preamble_buf[self.preamble_len..self.preamble_len + take]
-                .copy_from_slice(&input[..take]);
-            self.preamble_len += take;
-            *input = &input[take..];
-            if self.preamble_len < PREAMBLE_LEN {
-                return Ok(None);
+        if !self.preamble.is_complete() {
+            match self.preamble.feed(input).map_err(preamble_error_to_io)? {
+                PreambleStep::NeedMore => return Ok(None),
+                PreambleStep::Complete => {}
             }
-            verify_server_preamble(&self.preamble_buf, self.expected_build_id)?;
-            self.preamble_ok = true;
         }
         unpack(&mut self.unpacker, || {
             loop {
@@ -171,8 +164,11 @@ impl Stream {
                     .len()
                     .min(64 * 1024)
                     .min(self.decoder.remaining_room());
-                self.decoder.push(&input[..n]).map_err(undecodable)?;
-                *input = &input[n..];
+                let Some((chunk, rest)) = input.split_at_checked(n) else {
+                    return Ok(None);
+                };
+                self.decoder.push(chunk).map_err(undecodable)?;
+                *input = rest;
             }
         })
     }

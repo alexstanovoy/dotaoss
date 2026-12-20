@@ -2,7 +2,10 @@
 //! threaded [`Net`] whose poll never blocks the caller. Both answer the
 //! server's pings themselves and dial the server again after the connection
 //! breaks, by a [`Redial`] policy.
-#![allow(clippy::disallowed_types)] // the connect deadline and receive timing read the clock
+#![allow(
+    clippy::disallowed_types,
+    reason = "the connect deadline and receive timing read the clock"
+)]
 
 mod frames;
 mod tcp;
@@ -398,9 +401,9 @@ impl Shared {
                 .held
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if *held == 0 || *held + bytes <= MAX_INBOX_BYTES {
+            if *held == 0 || held.saturating_add(bytes) <= MAX_INBOX_BYTES {
                 // Counted before it can be taken, so that the caller's release never runs ahead.
-                *held += bytes;
+                *held = held.saturating_add(bytes);
                 match tx.try_send((Ok(msg), bytes)) {
                     Ok(()) => {
                         drop(held);
@@ -409,11 +412,11 @@ impl Shared {
                     }
                     Err(TrySendError::Disconnected(_)) => return false,
                     Err(TrySendError::Full((Ok(kept), _))) => {
-                        *held -= bytes;
+                        *held = held.saturating_sub(bytes);
                         msg = kept;
                     }
                     Err(TrySendError::Full((Err(_), _))) => {
-                        *held -= bytes;
+                        *held = held.saturating_sub(bytes);
                         return false;
                     }
                 }
@@ -465,10 +468,12 @@ impl Shared {
     /// The caller took messages of `bytes` payload bytes out of the inbox.
     fn release(&self, bytes: usize) {
         if bytes > 0 {
-            *self
+            let mut held = self
                 .held
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) -= bytes;
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *held = held.saturating_sub(bytes);
+            drop(held);
             self.taken.notify_one();
         }
     }

@@ -96,13 +96,18 @@ impl AsyncLink {
             self.write_pos = 0;
             return Ok(());
         }
-        let deadline = tokio::time::Instant::now() + self.timeout;
-        while self.write_pos < self.write_buf.len() {
-            let step = tokio::time::timeout_at(
-                deadline,
-                self.stream.write(&self.write_buf[self.write_pos..]),
-            )
-            .await;
+        let Some(deadline) = tokio::time::Instant::now().checked_add(self.timeout) else {
+            self.poisoned = true;
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "write timeout overflow",
+            ));
+        };
+        while let Some(remaining) = self.write_buf.get(self.write_pos..) {
+            if remaining.is_empty() {
+                break;
+            }
+            let step = tokio::time::timeout_at(deadline, self.stream.write(remaining)).await;
             match step {
                 Ok(Ok(0)) => {
                     self.poisoned = true;
@@ -112,7 +117,7 @@ impl AsyncLink {
                     ));
                 }
                 Ok(Ok(n)) => {
-                    self.write_pos += n;
+                    self.write_pos = self.write_pos.saturating_add(n);
                 }
                 Ok(Err(err)) => {
                     self.poisoned = true;
@@ -148,9 +153,12 @@ impl AsyncLink {
         self.ensure_healthy()?;
         self.flush_write().await?;
         loop {
-            let mut slice = &self.read_buf[self.read_pos..self.read_len];
+            let mut slice = self
+                .read_buf
+                .get(self.read_pos..self.read_len)
+                .unwrap_or_default();
             let next = self.decoder.next(&mut slice);
-            self.read_pos = self.read_len - slice.len();
+            self.read_pos = self.read_len.saturating_sub(slice.len());
             if let Some(message) = next? {
                 if matches!(message, ServerMsg::Ping) {
                     self.write_buf = crate::client::encode(&ClientMsg::Pong)?;

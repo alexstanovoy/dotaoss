@@ -88,7 +88,10 @@ fn the_process_procs_talent_makes_waveform_attack_what_it_passes() {
     let mut talented = morphling(400);
     let book = talented.world.abilities.get_mut(talented.hero).unwrap();
     book.talent_keys = Some(&KEYS);
-    book.talents = book.talents.with(dotaoss_proto::TalentSlot(0));
+    book.talents = book
+        .talents
+        .with(dotaoss_proto::TalentSlot(0))
+        .expect("valid talent slot");
     let lost = |fx: &mut HeroTestFixture| {
         let disarm = ModifierKind::Disarmed;
         fx.world

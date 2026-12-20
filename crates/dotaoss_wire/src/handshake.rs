@@ -8,8 +8,8 @@ use std::fmt;
 use std::io;
 
 use dotaoss_proto::{
-    ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, TickMode,
-    build_id_short_hex,
+    CameraTarget, ClientMsg, Codec, DraftAction, EntityId, HeroId, Line, MatchAction, Order,
+    PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, Tick, TickMode, build_id_short_hex,
 };
 
 use crate::Transport;
@@ -52,6 +52,33 @@ pub(crate) fn build_mismatch_io(ours: [u8; 32], theirs: [u8; 32]) -> io::Error {
     )
 }
 
+/// Any [`ClientMsg`] variant other than [`ClientMsg::Hello`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NonHello {
+    Draft(DraftAction),
+    Match(MatchAction),
+    Order {
+        seq: u32,
+        unit: Option<EntityId>,
+        order: Order,
+        seen: Option<Tick>,
+        queue: bool,
+    },
+    Ack {
+        tick: Tick,
+    },
+    ViewAs {
+        seat: Option<SlotId>,
+    },
+    Pong,
+    Say(Line),
+    Compress(Codec),
+    Probe {
+        id: u32,
+    },
+    Camera(CameraTarget),
+}
+
 /// The fields of [`ClientMsg::Hello`].
 pub struct Greeting {
     pub role: Role,
@@ -61,7 +88,7 @@ pub struct Greeting {
 }
 
 impl Greeting {
-    pub fn from_message(message: ClientMsg) -> Result<Self, ClientMsg> {
+    pub fn from_message(message: ClientMsg) -> Result<Self, NonHello> {
         match message {
             ClientMsg::Hello {
                 role,
@@ -74,7 +101,28 @@ impl Greeting {
                 key,
                 agent,
             }),
-            other => Err(other),
+            ClientMsg::Draft(action) => Err(NonHello::Draft(action)),
+            ClientMsg::Match(action) => Err(NonHello::Match(action)),
+            ClientMsg::Order {
+                seq,
+                unit,
+                order,
+                seen,
+                queue,
+            } => Err(NonHello::Order {
+                seq,
+                unit,
+                order,
+                seen,
+                queue,
+            }),
+            ClientMsg::Ack { tick } => Err(NonHello::Ack { tick }),
+            ClientMsg::ViewAs { seat } => Err(NonHello::ViewAs { seat }),
+            ClientMsg::Pong => Err(NonHello::Pong),
+            ClientMsg::Say(line) => Err(NonHello::Say(line)),
+            ClientMsg::Compress(codec) => Err(NonHello::Compress(codec)),
+            ClientMsg::Probe { id } => Err(NonHello::Probe { id }),
+            ClientMsg::Camera(camera) => Err(NonHello::Camera(camera)),
         }
     }
 
@@ -212,3 +260,31 @@ impl ClientConfig {
 }
 
 pub use dotaoss_proto::Seated;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{DraftAction, MatchAction};
+
+    #[test]
+    fn greeting_from_message_splits_hello_and_non_hello() {
+        let hello = ClientMsg::hello_with_agent(Role::Bot, "bot", None, Some("v1".into()));
+        let greeting = Greeting::from_message(hello).expect("Hello yields Greeting");
+        assert_eq!(greeting.role, Role::Bot);
+        assert_eq!(greeting.name, "bot");
+        assert_eq!(greeting.agent.as_deref(), Some("v1"));
+
+        assert_eq!(
+            Greeting::from_message(ClientMsg::Pong).err(),
+            Some(NonHello::Pong)
+        );
+        assert_eq!(
+            Greeting::from_message(ClientMsg::Draft(DraftAction::SetReady(true))).err(),
+            Some(NonHello::Draft(DraftAction::SetReady(true)))
+        );
+        assert_eq!(
+            Greeting::from_message(ClientMsg::Match(MatchAction::Leave)).err(),
+            Some(NonHello::Match(MatchAction::Leave))
+        );
+    }
+}
