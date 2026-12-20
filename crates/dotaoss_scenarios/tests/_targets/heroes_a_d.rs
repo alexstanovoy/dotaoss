@@ -22,7 +22,7 @@ mod bane;
 mod batrider;
 #[path = "../heroes/beastmaster.rs"]
 mod beastmaster;
-#[path = "../heroes/bex.rs"]
+#[path = "../heroes/bex/mod.rs"]
 mod bex;
 #[path = "../heroes/bloodseeker/mod.rs"]
 mod bloodseeker;
@@ -50,11 +50,11 @@ mod dark_seer;
 mod dark_willow;
 #[path = "../heroes/dawnbreaker/mod.rs"]
 mod dawnbreaker;
-#[path = "../heroes/dazzle.rs"]
+#[path = "../heroes/dazzle/mod.rs"]
 mod dazzle;
 #[path = "../heroes/death_prophet.rs"]
 mod death_prophet;
-#[path = "../heroes/disruptor.rs"]
+#[path = "../heroes/disruptor/mod.rs"]
 mod disruptor;
 #[path = "../heroes/doom_bringer.rs"]
 mod doom_bringer;

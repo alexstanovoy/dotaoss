@@ -50,13 +50,13 @@ mod treant;
 mod troll_warlord;
 #[path = "../heroes/tusk/mod.rs"]
 mod tusk;
-#[path = "../heroes/undying.rs"]
+#[path = "../heroes/undying/mod.rs"]
 mod undying;
 #[path = "../heroes/ursa/mod.rs"]
 mod ursa;
 #[path = "../heroes/vengefulspirit.rs"]
 mod vengefulspirit;
-#[path = "../heroes/venomancer.rs"]
+#[path = "../heroes/venomancer/mod.rs"]
 mod venomancer;
 #[path = "../heroes/viper.rs"]
 mod viper;

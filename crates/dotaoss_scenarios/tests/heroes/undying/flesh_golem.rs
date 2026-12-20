@@ -1,0 +1,185 @@
+//! Flesh Golem (R) scenarios for Undying.
+
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
+};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn undying_flesh_golem_all_ranks_str_pct_ms_plague_amp_dispel_decay_and_l25r() {
+    // Flesh Golem R1..R3:
+    // cd: 140s, mana: 100/125/150, duration: 40s, undispellable (survives enemy Eul's Cyclone!),
+    // str_percentage: +40/50/60% (+50% L25R TalentSlot(7) -> +110%), movement_bonus: +25 (295 -> 320),
+    // Plague attack: slow -30/35/40%, damage_amp +20/25/30% (100 Pure -> 120/125/130!), Basic Dispel removes plague!
+    let (mut s, [u, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING).level(25).learn(Ab::DECAY, 4),
+        Seat::dire(HeroId::AXE)
+            .east(130)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_cyclone"),
+    ])
+    .passive()
+    .build();
+
+    // L25 Undying: STR 22 + 24*2.4 = 79.6 -> 79 (max_hp = 200 + 79*20 = 1780).
+    // Axe has Eul's (+20 MS -> 335 base MS): R1 -30% = 234.5 MS!
+    s.observe(u).max_hp.assert_eq(1780);
+    s.observe(u).move_speed.assert_eq(fx(295));
+
+    // 1. R1 Flesh Golem (+40% STR -> 2420, +25 MS -> 320, 140s CD, -30% slow -> 234.5, +20% amp -> 120,
+    //    Basic Dispel removes plague, enemy Cyclone does NOT dispel Flesh Golem, expires after 40s)!
+    s.hero(u)
+        .learn(Ab::FLESH_GOLEM, 1)
+        .cast(Ab::FLESH_GOLEM)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(u)
+        .ability(Ab::FLESH_GOLEM)
+        .cooldown
+        .assert_in(Interval::data("Flesh Golem 140s CD", 139.5.s()..=140.0.s()));
+    s.observe(u).has_effect(Ef::FLESH_GOLEM).assert_true();
+    s.observe(u).move_speed.assert_eq(fx(320));
+    s.observe(u).max_hp.assert_in(Interval::data(
+        "Flesh Golem R1 +40% STR max_hp (2420)",
+        2400..=2440,
+    ));
+
+    s.hero(u).attack(foe).until_hit_on(foe);
+    s.hero(u).stop();
+    s.observe(foe)
+        .has_effect(Ef::FLESH_GOLEM_PLAGUE)
+        .assert_true();
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "Flesh Golem R1 Plague -30% slow (335 * 0.70 = 234.5)",
+        fx(234)..=fx(235),
+    ));
+    let m_r1 = s.checkpoint();
+    s.hit(u, foe, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_r1, foe)
+        .total()
+        .assert_in(Interval::data("Flesh Golem R1 +20% amp (120)", 119..=121));
+
+    // Basic Dispel removes Flesh Golem Plague; enemy Cyclone does NOT remove Flesh Golem buff!
+    s.hero(foe).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::FLESH_GOLEM_PLAGUE)
+        .assert_false();
+    s.hero(foe).use_item_on("item_cyclone", u).until_cast();
+    s.advance(2.7.s());
+    s.observe(u).has_effect(Ef::FLESH_GOLEM).assert_true();
+
+    // Wait out 40s R1 Flesh Golem -> expires back to 1780 max_hp, 295 MS!
+    s.advance(38.0.s());
+    s.observe(u).has_effect(Ef::FLESH_GOLEM).assert_false();
+    s.observe(u).max_hp.assert_eq(1780);
+    s.observe(u).move_speed.assert_eq(fx(295));
+
+    // 2. Fresh R3 Flesh Golem (+60% STR -> 2740, +30% amp -> 130)!
+    s.hero(u)
+        .learn(Ab::FLESH_GOLEM, 2)
+        .refresh_hero(true, true)
+        .cast(Ab::FLESH_GOLEM)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(u).max_hp.assert_in(Interval::data(
+        "Flesh Golem R3 +60% STR max_hp (2740)",
+        2720..=2760,
+    ));
+    s.hero(foe).set_pools(100, 100);
+    s.hero(u).attack(foe).until_hit_on(foe);
+    s.hero(u).stop();
+    let m_r3 = s.checkpoint();
+    s.hit(u, foe, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_r3, foe)
+        .total()
+        .assert_in(Interval::data("Flesh Golem R3 +30% amp (130)", 129..=131));
+
+    // 3. Wait out 40s R3 Flesh Golem, learn L25R (+50% -> +110% STR -> ~3540), then Decay (+4 STR -> ~3700)!
+    s.advance(40.5.s());
+    s.observe(u).has_effect(Ef::FLESH_GOLEM).assert_false();
+    s.hero(u)
+        .talent(TalentSlot(7))
+        .refresh_hero(true, true)
+        .cast(Ab::FLESH_GOLEM)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(u).max_hp.assert_in(Interval::data(
+        "L25R +110% Flesh Golem STR max_hp (~3520..3560)",
+        3500..=3580,
+    ));
+    s.hero(u).cast_on(Ab::DECAY, arena_east(130)).until_cast();
+    s.advance(100.ms());
+    s.observe(u).max_hp.assert_in(Interval::data(
+        "L25R Flesh Golem multiplies Decay +4 STR (+8.4 STR -> ~3680..3720)",
+        3660..=3740,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL IMMEDIATE Flesh Golem mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 136.4s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 138.8s left)"]
+fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
+    // Flesh Golem is NO_TARGET | IMMEDIATE WITHOUT IGNORE_CHANNEL!
+    // Control: bare TP Scroll completes (>800u from ARENA_WEST).
+    // Test: ordering Flesh Golem mid-TP Scroll keeps TP channeling on live vs cancels TP in dotaoss!
+    let (mut s, [u, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(6)
+            .learn(Ab::FLESH_GOLEM, 1)
+            .item("item_tpscroll"),
+        Seat::dire(HeroId::AXE).east(800).level(1),
+    ])
+    .passive()
+    .build();
+
+    // Control: bare TP Scroll completes!
+    s.hero(u).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(u)
+        .use_item_on("item_tpscroll", arena_east(-1800))
+        .until_cast();
+    s.advance(3.6.s());
+    s.observe(u).pos.assert_outside(ARENA_WEST, fx(800));
+
+    // Return to ARENA_WEST, 2nd TP Scroll to Radiant fountain (2200,2200), order Flesh Golem mid-TP!
+    s.hero(u)
+        .at(ARENA_WEST)
+        .hold()
+        .item("item_tpscroll")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(u)
+        .use_item_on("item_tpscroll", Vec2::from_ints(2200, 2200))
+        .until_cast();
+    s.advance(0.6.s());
+    s.hero(u).try_cast(Ab::FLESH_GOLEM).allow_rejected();
+    s.advance(3.6.s());
+    s.observe(u).pos.assert_outside(ARENA_WEST, fx(800));
+    // Live defers the order: the ability casts right after the 3.0s TP completes (140 - 1.1 = 138.8s left at +3.6s),
+    // whereas dotaoss casts it at the order and cancels the TP (136.4s left).
+    s.observe(u)
+        .ability(Ab::FLESH_GOLEM)
+        .cooldown
+        .assert_in(Interval::data(
+            "Flesh Golem deferred until the TP completes: 140s CD cast ~3.1s after the TP order (live act 138.8s/138.9s in 2 runs)",
+            138700.ms()..=139000.ms(),
+        ));
+
+    // Positive control (same order outside a channel): it casts and enters its 140s cooldown in BOTH engines.
+    s.hero(u).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(u).cast(Ab::FLESH_GOLEM).until_cast();
+    s.observe(u)
+        .ability(Ab::FLESH_GOLEM)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control: R1 Flesh Golem 140s CD right after the cast",
+            139800.ms()..=140000.ms(),
+        ));
+}

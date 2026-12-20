@@ -42,13 +42,13 @@ mod kunkka;
 mod largo;
 #[path = "../heroes/legion_commander.rs"]
 mod legion_commander;
-#[path = "../heroes/leshrac.rs"]
+#[path = "../heroes/leshrac/mod.rs"]
 mod leshrac;
 #[path = "../heroes/lich/mod.rs"]
 mod lich;
 #[path = "../heroes/life_stealer.rs"]
 mod life_stealer;
-#[path = "../heroes/lina.rs"]
+#[path = "../heroes/lina/mod.rs"]
 mod lina;
 #[path = "../heroes/lion.rs"]
 mod lion;

@@ -12,7 +12,7 @@ mod mars;
 mod medusa;
 #[path = "../heroes/meepo/mod.rs"]
 mod meepo;
-#[path = "../heroes/mirana.rs"]
+#[path = "../heroes/mirana/mod.rs"]
 mod mirana;
 #[path = "../heroes/monkey_king/mod.rs"]
 mod monkey_king;
@@ -28,7 +28,7 @@ mod necrophos;
 mod night_stalker;
 #[path = "../heroes/nyx_assassin/mod.rs"]
 mod nyx_assassin;
-#[path = "../heroes/obsidian_destroyer.rs"]
+#[path = "../heroes/obsidian_destroyer/mod.rs"]
 mod obsidian_destroyer;
 #[path = "../heroes/ogre_magi.rs"]
 mod ogre_magi;
@@ -40,7 +40,7 @@ mod oracle;
 mod pangolier;
 #[path = "../heroes/phantom_assassin/mod.rs"]
 mod phantom_assassin;
-#[path = "../heroes/phantom_lancer.rs"]
+#[path = "../heroes/phantom_lancer/mod.rs"]
 mod phantom_lancer;
 #[path = "../heroes/phoenix.rs"]
 mod phoenix;
