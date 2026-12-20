@@ -524,23 +524,28 @@ impl World {
                 if w.fade_left <= 1 {
                     w.fade_left = 0;
                     w.faded = true;
-                    if let Some(mods) = self.modifiers.get_mut(w.unit) {
-                        for m in &mut mods.0 {
-                            if matches!(m.kind, Mk::StatMod { effect, .. }
-                                if effect == Ef::BOUNTY_HUNTER_WIND_WALK)
-                            {
-                                m.kind = Mk::stat_mod(
-                                    Ef::BOUNTY_HUNTER_WIND_WALK,
-                                    StatDelta {
-                                        move_speed_pct: w.move_speed_pct,
-                                        incoming_damage_pct: -w.damage_reduction_pct,
-                                        ..StatDelta::ZERO
-                                    },
-                                    ModFlags::INVISIBLE.and(ModFlags::PHASED),
-                                );
-                            }
-                        }
-                    }
+                    let wind_walk = Mk::stat_mod(
+                        Ef::BOUNTY_HUNTER_WIND_WALK,
+                        StatDelta {
+                            move_speed_pct: w.move_speed_pct,
+                            incoming_damage_pct: -w.damage_reduction_pct,
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::INVISIBLE.and(ModFlags::PHASED),
+                    );
+                    self.modifiers.edit_matching_with_delta(
+                        w.unit,
+                        |m| {
+                            matches!(
+                                m.kind,
+                                Mk::StatMod { effect, .. } if effect == Ef::BOUNTY_HUNTER_WIND_WALK
+                            )
+                        },
+                        |m, _extra, delta| {
+                            m.kind = wind_walk.kind;
+                            *delta = wind_walk.delta;
+                        },
+                    );
                     self.ensure_stats(w.unit);
                 } else {
                     w.fade_left -= 1;

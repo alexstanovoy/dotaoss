@@ -39,12 +39,7 @@ impl World {
         };
         let radius = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.damage, level);
-        let slow = ModifierKind::StatMod {
-            effect: EffectId::THUNDER_CLAP,
-            delta: self.laid_stat(EffectId::THUNDER_CLAP, caster, level).delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let slow = ModifierKind::stat_mod(EffectId::THUNDER_CLAP, self.laid_stat(EffectId::THUNDER_CLAP, caster, level).delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &BREWMASTER_THUNDER_CLAP_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims =
@@ -154,12 +149,7 @@ impl World {
     fn douse_with_cinder_brew(&mut self, caster: Entity, victim: Entity, level: usize) {
         let data = &BREWMASTER_CINDER_BREW_V;
         let duration = self.lv_ticks(caster, &data.duration, level);
-        let doused = ModifierKind::StatMod {
-            effect: EffectId::CINDER_BREW,
-            delta: self.laid_stat(EffectId::CINDER_BREW, caster, level).delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let doused = ModifierKind::stat_mod(EffectId::CINDER_BREW, self.laid_stat(EffectId::CINDER_BREW, caster, level).delta, ModFlags::NONE);
         self.apply_ability_mod(
             victim,
             doused,
@@ -178,7 +168,7 @@ impl World {
                 && held.source == Some(brewer)
         })?;
         douse.prolong(ticks);
-        douse.ticks_left
+        douse.ticks_left.get()
     }
 
     /// Magical or pure damage from the brewer's team ignites the douse, extending its clock.
@@ -214,20 +204,10 @@ impl World {
             return;
         };
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
-        let burn = ModifierKind::Periodic {
-            effect: EffectId::CINDER_BREW_IGNITE,
-            interval_ticks: 8,
-            amount: total,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let burn = ModifierKind::periodic(EffectId::CINDER_BREW_IGNITE, 8, total, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(blow.target),
-            Modifier::new(
+            Modifier::from_delta(
                 burn,
                 Some(brewer),
                 Some(Inflictor::Ability(AbilityId::CINDER_BREW)),
@@ -365,10 +345,10 @@ impl World {
         let wanted = self.brawler_delta(unit);
         let held = self.modifiers.get(unit).and_then(|held| {
             held.active().find_map(|held| match held.kind {
-                ModifierKind::StatMod { effect, delta, .. }
+                ModifierKind::StatMod { effect, .. }
                     if effect == EffectId::DRUNKEN_BRAWLER =>
                 {
-                    Some(delta)
+                    Some(self.modifiers.delta(held))
                 }
                 _ => None,
             })
@@ -384,7 +364,7 @@ impl World {
             let inflictor = Some(Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
-                Modifier::new(kind, Some(unit), inflictor, None),
+                Modifier::from_delta(kind, Some(unit), inflictor, None),
             );
         }
         self.ensure_stats(unit);
@@ -488,7 +468,7 @@ impl World {
     /// What Liquid Courage puts on a unit: the caster's status resistance (it grows with the
     /// caster's level) and the speed bonus that toggles every second, and with the Shard's
     /// drink the regeneration of a share of the unit's maximum health.
-    fn courage_window(&self, caster: Entity, drunk: bool) -> ModifierKind {
+    fn courage_window(&self, caster: Entity, drunk: bool) -> dotaoss_core::DeltaModifier {
         let values = self.caster_values(caster);
         let form = if drunk {
             LiquidCourageForm::Drunk
@@ -496,12 +476,7 @@ impl World {
             LiquidCourageForm::Triggered
         };
         let laying = Laying::new(0, &values).with_form(form);
-        ModifierKind::StatMod {
-            effect: EffectId::LIQUID_COURAGE,
-            delta: Self::effect_stat(EffectId::LIQUID_COURAGE, &laying).delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        }
+        ModifierKind::stat_mod(EffectId::LIQUID_COURAGE, Self::effect_stat(EffectId::LIQUID_COURAGE, &laying).delta, ModFlags::NONE)
     }
 
     /// Puts the window on `on` for `ticks`. A unit holds one window, whoever opened it: a new
@@ -511,7 +486,7 @@ impl World {
         &mut self,
         on: Entity,
         source: Entity,
-        window: ModifierKind,
+        window: dotaoss_core::DeltaModifier,
         ticks: u32,
     ) {
         let is_window = |held: &Modifier| held.kind.effect_id() == EffectId::LIQUID_COURAGE;
@@ -536,7 +511,7 @@ impl World {
                 .get_mut(on)
                 .and_then(|held| held.0.iter_mut().find(|held| is_window(held)))
         {
-            held.ticks_total = held.ticks_left.map(|left| left.saturating_add(elapsed));
+            held.ticks_total = crate::game::OptTicks::from_option(held.ticks_left.map(|left| left.saturating_add(elapsed)));
         }
         self.ensure_stats(on);
     }

@@ -237,8 +237,7 @@ impl World {
         }
         self.put_modifier(
             uc.target,
-            Modifier::new(
-                Mk::stat_mod(
+            Modifier::from_delta(Mk::stat_mod(
                     Ef::REACTIVE_TAZER,
                     self.laid_stat(Ef::REACTIVE_TAZER, caster, level).delta,
                     ModFlags::NONE,

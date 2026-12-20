@@ -815,7 +815,7 @@ impl World {
             let kind = ModifierKind::stat_mod(EffectId::INNER_BEAST, speed, ModFlags::NONE);
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
-                Modifier::new(
+                Modifier::from_delta(
                     kind,
                     Some(bearer),
                     Some(Inflictor::Ability(AbilityId::INNER_BEAST)),
@@ -1108,14 +1108,7 @@ pub(super) fn wild_axes_stack(
             _ => None,
         })
         .unwrap_or(0);
-    Modifier::new(
-        ModifierKind::Stacks {
-            effect: EffectId::WILD_AXES_AMP,
-            dispel: Dispel::Basic,
-            stacks: stacks.saturating_add(1).min(MAX_AXES_AMP),
-            max_stacks: MAX_AXES_AMP,
-            per_stack: StatDelta::ZERO,
-        },
+    Modifier::from_delta(ModifierKind::stacks_mod(EffectId::WILD_AXES_AMP, Dispel::Basic, stacks.saturating_add(1).min(MAX_AXES_AMP), MAX_AXES_AMP, StatDelta::ZERO),
         Some(caster),
         Some(Inflictor::Ability(AbilityId::WILD_AXES)),
         Some(duration),
@@ -1128,15 +1121,8 @@ fn add_drum_stack(hide: &mut ThunderhideClock, tick: u32) {
     hide.stacks = (hide.stacks + 1).min(DRUM_MAX_STACKS);
 }
 
-pub(super) fn drum_modifier(source: Entity, stacks: u16) -> Modifier {
-    Modifier::new(
-        ModifierKind::Stacks {
-            effect: EffectId::THUNDERHIDE_DRUM,
-            dispel: Dispel::No,
-            stacks,
-            max_stacks: DRUM_MAX_STACKS,
-            per_stack: World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta,
-        },
+pub(super) fn drum_modifier(source: Entity, stacks: u16) -> crate::game::ModifierWithExtra {
+    Modifier::from_delta(ModifierKind::stacks_mod(EffectId::THUNDERHIDE_DRUM, Dispel::No, stacks, DRUM_MAX_STACKS, World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta),
         Some(source),
         Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),
         Some(rules::TICKS_PER_SECOND),

@@ -889,7 +889,7 @@ impl World {
         );
         self.put_stat_modifier(
             u,
-            Modifier::new(
+            Modifier::from_delta(
                 boost,
                 Some(owner),
                 Some(Inflictor::Ability(Ab::PHANTOM_RUSH)),

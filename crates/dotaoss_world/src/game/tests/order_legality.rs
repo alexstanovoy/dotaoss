@@ -554,12 +554,7 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
         ModifierKind::Taunted {
             effect: EffectId::HUSKAR_LIFE_BREAK_TAUNT,
         },
-        ModifierKind::StatMod {
-            effect: EffectId::POUNCE_LEASH,
-            stackable: false,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::LEASHED,
-        },
+        ModifierKind::state(EffectId::POUNCE_LEASH, dotaoss_core::ModFlags::LEASHED),
     ];
     for modifier in std::iter::once(None).chain(visible.into_iter().map(Some)) {
         let mut local = local.clone();

@@ -279,7 +279,7 @@ impl World {
                 .modifiers
                 .get(victim)
                 .and_then(|mods| mods.active().find(|held| held.kind == vortex_kind))
-                .and_then(|held| held.ticks_left)
+                .and_then(|held| held.ticks_left.get())
                 .unwrap_or(base_dur);
             let step = (pull_dist.max(1) as u32).div_ceil(duration.max(1)) as i32;
             self.storm_spirit.pulls.push(ElectricVortexPull {
@@ -320,14 +320,7 @@ impl World {
             if !self.is_non_illusion_hero(ally) {
                 continue;
             }
-            let m = Modifier::new(
-                ModifierKind::Stacks {
-                    effect: EffectId::ELECTRIC_RAVE,
-                    dispel: CoreDispel::Basic,
-                    stacks: charges,
-                    max_stacks: charges,
-                    per_stack: StatDelta::ZERO,
-                },
+            let m = Modifier::from_delta(ModifierKind::stacks_mod(EffectId::ELECTRIC_RAVE, CoreDispel::Basic, charges, charges, StatDelta::ZERO),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::OVERLOAD)),
                 Some(dur),
@@ -709,8 +702,7 @@ impl World {
             Self::effect_stat(EffectId::GALVANIZED, &laying).delta
         };
 
-        let mut m = Modifier::new(
-            ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
+        let mut m = Modifier::from_delta(ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
             Some(unit),
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,

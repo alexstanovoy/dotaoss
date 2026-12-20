@@ -109,23 +109,17 @@ impl World {
         delta: StatDelta,
         ticks: u32,
     ) {
-        let kind = Mk::StatMod {
-            effect,
-            stackable: true,
-            delta,
-            flags: ModFlags::NONE,
-        };
+        let kind = Mk::stat_mod_stackable(effect, delta, ModFlags::NONE);
         let decay = Some(Inflictor::Ability(Ab::DECAY));
-        let steal = Modifier::new(kind, Some(undying), decay, Some(ticks));
+        let steal = Modifier::from_delta(kind, Some(undying), decay, Some(ticks));
         self.put_stat_modifier(unit, steal);
     }
 
     /// Each independent steal contributes its Strength to one visible Decay counter.
-    pub(crate) fn decay_counter_strength(kind: Mk) -> Option<u32> {
+    pub(crate) fn decay_counter_strength(kind: Mk, delta: StatDelta) -> Option<u32> {
         match kind {
             Mk::StatMod {
                 effect: Ef::DECAY_BUFF | Ef::DECAY_DEBUFF,
-                delta,
                 ..
             } => Some(u32::from(delta.str_tenths.unsigned_abs()) / 10),
             _ => None,
@@ -271,7 +265,7 @@ impl World {
             .and_then(|m| {
                 m.active()
                     .find(|h| h.kind == Mk::TimedLife)
-                    .and_then(|h| h.ticks_left)
+                    .and_then(|h| h.ticks_left.get())
             })
             .unwrap_or(450);
         let enemies = self.enemy_area_targets(u, center, crate::game::Radius::aoe(radius), true);

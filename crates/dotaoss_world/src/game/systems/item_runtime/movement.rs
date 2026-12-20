@@ -476,7 +476,7 @@ impl World {
                 {
                     *attacks_left -= 1;
                     if *attacks_left == 0 {
-                        m.ticks_left = Some(0);
+                        m.ticks_left = crate::game::OptTicks::some(0);
                     }
                     changed = true;
                     break;

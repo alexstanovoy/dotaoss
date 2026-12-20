@@ -184,13 +184,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::Stacks {
-                effect: Ef::REFRACTION_DAMAGE,
-                dispel: CoreDispel::No,
-                stacks,
-                max_stacks: stacks,
-                per_stack: StatDelta::ZERO,
-            },
+            Mk::stacks_mod(Ef::REFRACTION_DAMAGE, CoreDispel::No, stacks, stacks, StatDelta::ZERO),
             Some(caster),
             Ab::REFRACTION,
             Some(dur),
@@ -445,7 +439,7 @@ impl World {
         trap: PsionicTrapEntry,
         lvl: usize,
         projection: bool,
-    ) -> (Mk, u32, u32) {
+    ) -> (dotaoss_core::DeltaModifier, u32, u32) {
         let owner = trap.owner;
         let d = &TEMPLAR_ASSASSIN_PSIONIC_TRAP_V;
         let duration = self.lv_ticks(owner, &d.trap_duration, lvl).max(1);
@@ -471,17 +465,7 @@ impl World {
         let min_silence = self.lv_ticks(owner, &d.min_silence_duration, lvl);
         let max_silence = self.lv_ticks(owner, &d.max_silence_duration, lvl);
         let silence = min_silence + max_silence.saturating_sub(min_silence) * charge / max_charge;
-        let slow_dot = Mk::Periodic {
-            effect: Ef::PSIONIC_TRAP_SLOW,
-            interval_ticks: interval as u16,
-            amount: damage,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(slow),
-            flags: ModFlags::NONE,
-        };
+        let slow_dot = Mk::periodic(Ef::PSIONIC_TRAP_SLOW, interval as u16, damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(slow), ModFlags::NONE);
         (slow_dot, duration, silence)
     }
 
@@ -591,7 +575,7 @@ impl World {
             {
                 *stacks -= 1;
                 if *stacks == 0 {
-                    held.ticks_left = Some(0);
+                    held.ticks_left = crate::game::OptTicks::some(0);
                 }
                 self.ensure_stats(unit);
                 return;
@@ -809,9 +793,12 @@ impl World {
         // The regen is the same tick after tick once ramped: putting it on
         // again would only re-derive the meditating unit.
         let held = self.modifiers.get(unit).is_some_and(|on_it| {
-            on_it
-                .active()
-                .any(|h| h.kind == peace && h.source == Some(unit) && h.ticks_left.is_none())
+            on_it.active().any(|h| {
+                h.kind == peace.kind
+                    && self.modifiers.delta(h) == peace.delta
+                    && h.source == Some(unit)
+                    && h.ticks_left.is_none()
+            })
         });
         if !held {
             self.apply_ability_mod(unit, peace, Some(unit), Ab::INNER_PEACE, None);
@@ -878,13 +865,8 @@ impl World {
     }
 }
 
-pub(super) fn meld_armor(reduction: i16) -> Mk {
+pub(super) fn meld_armor(reduction: i16) -> dotaoss_core::DeltaModifier {
     let kept = [i32::from(reduction)];
     let laying = Laying::unbonused(0).with_kept(&kept);
-    Mk::StatMod {
-        effect: Ef::MELD_ARMOR,
-        stackable: true,
-        delta: World::effect_stat(Ef::MELD_ARMOR, &laying).delta,
-        flags: ModFlags::NONE,
-    }
+    Mk::stat_mod_stackable(Ef::MELD_ARMOR, World::effect_stat(Ef::MELD_ARMOR, &laying).delta, ModFlags::NONE)
 }

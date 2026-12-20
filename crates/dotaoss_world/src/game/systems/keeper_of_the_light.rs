@@ -623,7 +623,7 @@ impl World {
         self.kotl.solar_binds.retain(|track| track.victim != victim);
         if self.kotl.solar_binds.len() >= MAX_KOTL_RECORDS {
             let old = self.kotl.solar_binds.remove(0);
-            self.take_modifier(old.victim, bind, Some(old.caster));
+            self.take_modifier(old.victim, bind.kind, Some(old.caster));
             self.ensure_stats(old.victim);
         }
         self.apply_ability_stat_mod(

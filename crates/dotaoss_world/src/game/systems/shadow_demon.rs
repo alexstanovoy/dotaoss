@@ -97,7 +97,7 @@ impl DemonicPurgeEntry {
         }
     }
 
-    fn modifier(self, delta: StatDelta) -> Mk {
+    fn modifier(self, delta: StatDelta) -> dotaoss_core::DeltaModifier {
         Mk::stat_mod(
             self.effect(),
             delta,
@@ -555,7 +555,7 @@ impl World {
             + i32::from(self.item_wave_c.reflect_debuff_amp_pct);
         let resisted = super::modifiers::resisted_with_amp(
             self.stats.get(on),
-            purge.modifier(self.purge_delta(purge, (0, 0))),
+            purge.modifier(self.purge_delta(purge, (0, 0))).kind,
             duration,
             amp,
         )

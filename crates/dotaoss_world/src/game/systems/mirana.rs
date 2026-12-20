@@ -599,17 +599,12 @@ impl World {
         };
         self.apply_ability_stat_mod(
             buff.unit,
-            Mk::StatMod {
-                effect: Ef::MOONLIGHT_SHADOW,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(Ef::MOONLIGHT_SHADOW, StatDelta {
                     move_speed_pct: if invisible { buff.move_pct } else { 0 },
                     evasion_pct: buff.evasion_pct,
                     outgoing_damage_pct: buff.outgoing_dmg_pct,
                     ..StatDelta::ZERO
-                },
-                flags,
-            },
+                }, flags),
             Some(buff.caster),
             Ab::MOONLIGHT_SHADOW,
             Some(u32::from(buff.remaining).max(1)),

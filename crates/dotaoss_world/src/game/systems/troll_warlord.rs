@@ -3,7 +3,7 @@
 //! and Battle Trance.
 
 use dotaoss_core::{
-    Dispel, Lv, ModFlags, ModifierKind, facing_towards, per_tick, point_ahead, rules,
+    Dispel, Lv, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, rules,
     segment_distance_squared,
 };
 use dotaoss_proto::{
@@ -49,6 +49,7 @@ pub struct WhirlingAxes {
     damage: i32,
     damage_amp_bp: i32,
     debuff: Modifier,
+    debuff_delta: StatDelta,
     dispel_enemy: bool,
     hit: Vec<Entity>,
 }
@@ -198,6 +199,13 @@ impl World {
         let distance = rules::units(self.lv_int(caster, &data.axe_range, index));
         let speed = per_tick(rules::units(self.lv_int(caster, &data.axe_speed, index)));
         let duration = ((distance.raw + speed.raw - 1) / speed.raw) as u16;
+        let debuff = self.whirling_axes_debuff(
+            caster,
+            ability,
+            index,
+            EffectId::WHIRLING_AXES_SLOW,
+            &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.axe_slow_duration,
+        );
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
             team,
@@ -212,13 +220,8 @@ impl World {
             width: self.lv_aoe(caster, &data.axe_width, index),
             damage: self.lv_int(caster, &data.axe_damage, index),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            debuff: self.whirling_axes_debuff(
-                caster,
-                ability,
-                index,
-                EffectId::WHIRLING_AXES_SLOW,
-                &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.axe_slow_duration,
-            ),
+            debuff: debuff.modifier,
+            debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: self.has_scepter(caster),
             hit: Vec::new(),
         });
@@ -242,6 +245,13 @@ impl World {
         let data = &TROLL_WARLORD_WHIRLING_AXES_MELEE_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_MELEE;
+        let debuff = self.whirling_axes_debuff(
+            caster,
+            ability,
+            index,
+            EffectId::WHIRLING_AXES_BLIND,
+            &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.blind_duration,
+        );
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
             team,
@@ -260,13 +270,8 @@ impl World {
             ))),
             damage: self.lv_int(caster, &data.damage, index),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            debuff: self.whirling_axes_debuff(
-                caster,
-                ability,
-                index,
-                EffectId::WHIRLING_AXES_BLIND,
-                &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.blind_duration,
-            ),
+            debuff: debuff.modifier,
+            debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: false,
             hit: Vec::new(),
         });
@@ -280,14 +285,13 @@ impl World {
         index: usize,
         effect: EffectId,
         duration: &Lv,
-    ) -> Modifier {
+    ) -> crate::game::ModifierWithExtra {
         let pierces = if ability == AbilityId::WHIRLING_AXES_MELEE {
             &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.pierces_magic_immunity
         } else {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
-        Modifier::new(
-            ModifierKind::stat_mod(
+        Modifier::from_delta(ModifierKind::stat_mod(
                 effect,
                 self.laid_stat(effect, caster, index).delta,
                 Default::default(),
@@ -361,7 +365,10 @@ impl World {
         )
         .with_pierces_immunity(cast.debuff.pierces_immunity());
         self.hits.push_back(hit);
-        self.put_stat_modifier(enemy, cast.debuff);
+        self.put_stat_modifier(
+            enemy,
+            crate::game::ModifierWithExtra::from(cast.debuff).with_delta(cast.debuff_delta),
+        );
     }
 
     fn proc_berserkers_rage(&mut self, by: Entity, on: Entity, idx: usize) {

@@ -848,9 +848,8 @@ impl World {
                 m.active().find_map(|h| match h.kind {
                     Mk::StatMod {
                         effect: Ef::PRECISION_AURA_BUFF,
-                        delta,
                         ..
-                    } => Some(i32::from(delta.agi_tenths) / 10),
+                    } => Some(i32::from(self.modifiers.delta(h).agi_tenths) / 10),
                     _ => None,
                 })
             })

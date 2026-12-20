@@ -330,7 +330,10 @@ impl World {
             on_it
                 .active()
                 .find(|held| held.kind.effect_id() == effect)
-                .map(|held| held.kind)
+                .map(|held| dotaoss_core::DeltaModifier {
+                    kind: held.kind,
+                    delta: self.modifiers.delta(held),
+                })
         });
         if held == kind {
             return;

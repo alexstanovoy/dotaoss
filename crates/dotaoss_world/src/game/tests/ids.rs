@@ -501,49 +501,25 @@ fn every_modifier() -> Vec<ModifierKind> {
             radius: 425,
             frostbite_level: 0,
         },
-        ModifierKind::StatMod {
-            effect: EffectId::CONCUSSIVE_SHOT_SLOW,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-            stackable: false,
-        },
-        ModifierKind::StatMod {
-            effect: EffectId::ANCIENT_SEAL,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::SILENCED,
-            stackable: false,
-        },
+        ModifierKind::state(EffectId::CONCUSSIVE_SHOT_SLOW, dotaoss_core::ModFlags::NONE),
+        ModifierKind::state(EffectId::ANCIENT_SEAL, dotaoss_core::ModFlags::SILENCED),
         ModifierKind::Barrier {
             effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
             dispel: dotaoss_core::Dispel::Basic,
             kind: dotaoss_core::BarrierKind::Magical,
             remaining: 50,
         },
-        ModifierKind::Stacks {
-            effect: EffectId::SHIELD_OF_THE_SCION_STACK,
-            dispel: dotaoss_core::Dispel::No,
-            stacks: 1,
-            max_stacks: 255,
-            per_stack: dotaoss_core::StatDelta::ZERO,
-        },
-        ModifierKind::StatMod {
-            effect: EffectId::LUNAR_ORBIT,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-            stackable: false,
-        },
-        ModifierKind::StatMod {
-            effect: EffectId::LUNAR_BLESSING,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-            stackable: false,
-        },
-        ModifierKind::StatMod {
-            effect: EffectId::ECLIPSE,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-            stackable: false,
-        },
+        ModifierKind::stacks_mod(
+            EffectId::SHIELD_OF_THE_SCION_STACK,
+            dotaoss_core::Dispel::No,
+            1,
+            255,
+            dotaoss_core::StatDelta::ZERO,
+        )
+        .kind,
+        ModifierKind::state(EffectId::LUNAR_ORBIT, dotaoss_core::ModFlags::NONE),
+        ModifierKind::state(EffectId::LUNAR_BLESSING, dotaoss_core::ModFlags::NONE),
+        ModifierKind::state(EffectId::ECLIPSE, dotaoss_core::ModFlags::NONE),
         ModifierKind::BoneGuardSummon {
             can_respawn: true,
             respawn_ticks: 0,
@@ -587,8 +563,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             slow_pct: 0,
         },
         ModifierKind::ColdFeet {
-            origin_x: 0,
-            origin_y: 0,
             break_dist: 725,
             dps: 25,
             slow_pct: 4,
@@ -1142,12 +1116,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BEX_TENDRIL_SLOW,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::StatMod {
-            effect,
-            stackable: false,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-        }),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
     );
     every.extend(
         [
@@ -1215,12 +1184,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LICH_ICE_SPIRE_DEBUFF,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::StatMod {
-            effect,
-            stackable: false,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-        }),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
     );
     every.extend(
         [
@@ -1229,16 +1193,19 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LICH_ICE_SPIRE,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::Periodic {
-            effect,
-            interval_ticks: 30,
-            amount: 10,
-            kind: dotaoss_proto::DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: 1,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
+        .map(|effect| {
+            ModifierKind::periodic(
+                effect,
+                30,
+                10,
+                dotaoss_proto::DamageKind::Magical,
+                false,
+                true,
+                1,
+                dotaoss_core::PeriodicStats::ZERO,
+                dotaoss_core::ModFlags::NONE,
+            )
+            .kind
         }),
     );
     every.extend(
@@ -1513,12 +1480,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CREEP_HASTE,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::StatMod {
-            effect,
-            stackable: false,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-        }),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
     );
     every.push(ModifierKind::Barrier {
         effect: EffectId::MINIBOSS_UNYIELDING_SHIELD,
@@ -1725,12 +1687,7 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::GEOSTRIKE_DEBUFF,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::StatMod {
-            effect,
-            stackable: false,
-            delta: dotaoss_core::StatDelta::ZERO,
-            flags: dotaoss_core::ModFlags::NONE,
-        }),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
     );
     every.extend(invoker_modifiers());
     every
@@ -1739,30 +1696,32 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
 /// Invoker's modifiers that are no stat change: Chaos Meteor's burn, Tornado's lift and
 /// Melting Strike's stacks.
 fn invoker_modifiers() -> [ModifierKind; 3] {
-    let burn = ModifierKind::Periodic {
-        effect: EffectId::CHAOS_METEOR_BURN,
-        interval_ticks: 30,
-        amount: 10,
-        kind: dotaoss_proto::DamageKind::Magical,
-        is_heal: false,
-        lethal: true,
-        since: 1,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: dotaoss_core::ModFlags::NONE,
-    };
+    let burn = ModifierKind::periodic(
+        EffectId::CHAOS_METEOR_BURN,
+        30,
+        10,
+        dotaoss_proto::DamageKind::Magical,
+        false,
+        true,
+        1,
+        dotaoss_core::PeriodicStats::ZERO,
+        dotaoss_core::ModFlags::NONE,
+    )
+    .kind;
     let lift = ModifierKind::Cyclone {
         effect: EffectId::INVOKER_TORNADO,
         drop_damage: 50,
         movable_speed: 0,
         damage_amp_bp: 10_000,
     };
-    let stacks = ModifierKind::Stacks {
-        effect: EffectId::MELTING_STRIKE,
-        dispel: dotaoss_core::Dispel::No,
-        stacks: 1,
-        max_stacks: 20,
-        per_stack: dotaoss_core::StatDelta::ZERO,
-    };
+    let stacks = ModifierKind::stacks_mod(
+        EffectId::MELTING_STRIKE,
+        dotaoss_core::Dispel::No,
+        1,
+        20,
+        dotaoss_core::StatDelta::ZERO,
+    )
+    .kind;
     [burn, lift, stacks]
 }
 
@@ -2162,7 +2121,7 @@ fn every_effect_is_shown_under_its_registered_id() {
     shown_neutral_effects(&mut shown);
     shown.extend(dotaoss_core::NECRONOMICON_ARCHER.auras.iter().map(|aura| {
         let kind = aura.modifier.modifier(1, |_| false, 0);
-        shown_effect(&kind)
+        shown_effect(&kind.kind)
     }));
     let registry: Vec<RegisteredId> = registered(IdSpace::Effect).collect();
     for (id, name) in &shown {

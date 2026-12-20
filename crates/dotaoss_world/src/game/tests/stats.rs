@@ -480,16 +480,10 @@ fn corrosive_weaponry_rank_changes_update_a_creep_that_keeps_its_stacks() {
     let mut fixture = HeroTestFixture::new(HeroId::ALCHEMIST, 400);
     let world = &mut fixture.world;
     let creep = plain_creep(world);
-    let stacks = ModifierKind::Stacks {
-        effect: EffectId::CORROSIVE_WEAPONRY,
-        max_stacks: 5,
-        stacks: 5,
-        per_stack: StatDelta::ZERO,
-        dispel: Dispel::Basic,
-    };
+    let stacks = ModifierKind::stacks_mod(EffectId::CORROSIVE_WEAPONRY, Dispel::Basic, 5, 5, StatDelta::ZERO);
     world.put_modifier(
         creep,
-        Modifier::new(
+        Modifier::from_delta(
             stacks,
             Some(fixture.hero),
             Some(Inflictor::Ability(AbilityId::CORROSIVE_WEAPONRY)),
@@ -565,11 +559,10 @@ fn learn_stat_test_talent(world: &mut World, hero: crate::game::Entity, key: &st
     book.talents = book.talents.with(talent);
 }
 
-fn timer_stat_mod(effect: dotaoss_proto::EffectId) -> ModifierKind {
-    ModifierKind::StatMod {
+fn timer_stat_mod(effect: dotaoss_proto::EffectId) -> dotaoss_core::DeltaModifier {
+    ModifierKind::stat_mod(
         effect,
-        stackable: false,
-        delta: dotaoss_core::StatDelta {
+        dotaoss_core::StatDelta {
             move_speed_pct: if effect == dotaoss_proto::EffectId::FIREFLY {
                 50
             } else {
@@ -582,8 +575,8 @@ fn timer_stat_mod(effect: dotaoss_proto::EffectId) -> ModifierKind {
             },
             ..dotaoss_core::StatDelta::ZERO
         },
-        flags: dotaoss_core::ModFlags::NONE,
-    }
+        dotaoss_core::ModFlags::NONE,
+    )
 }
 
 #[test]
@@ -591,18 +584,19 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
     use ModifierKind::*;
     use dotaoss_proto::EffectId;
 
-    let cases = [
-        (PurgeSlow { rate: 6 }, 6, 3),
+    let cases: [(dotaoss_core::DeltaModifier, u32, u8); 8] = [
+        (PurgeSlow { rate: 6 }.into(), 6, 3),
         (
             SuppressBuff {
                 speed_pct: 50,
                 rate: 6,
-            },
+            }
+            .into(),
             6,
             3,
         ),
         (
-            ModifierKind::RuneInvisibility,
+            ModifierKind::RuneInvisibility.into(),
             dotaoss_core::INVISIBILITY_FADE_TICKS + 6,
             1,
         ),
@@ -614,7 +608,8 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 since: 0,
                 scepter_scream: false,
                 damage_amp_bp: 0,
-            },
+            }
+            .into(),
             90,
             1,
         ),
@@ -626,7 +621,8 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 dps: 0,
                 since: 0,
                 damage_amp_bp: 0,
-            },
+            }
+            .into(),
             6,
             3,
         ),
@@ -637,7 +633,8 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 attack_slow: 60,
                 since: 0,
                 damage_amp_bp: 0,
-            },
+            }
+            .into(),
             6,
             3,
         ),
@@ -649,22 +646,33 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
     }
 }
 
-fn assert_countdown_changes_stats(kind: ModifierKind, duration: u32, changes: u8) {
+fn assert_countdown_changes_stats(
+    kind: dotaoss_core::DeltaModifier,
+    duration: u32,
+    changes: u8,
+) {
     let mut world = World::new();
     let creep = plain_creep(&mut world);
-    let mut modifier = Modifier::new(kind, None, None, Some(duration));
-    assert!(modifier.clock_affects_stats(), "{kind:?}");
-    if kind == ModifierKind::RuneInvisibility {
+    let modifier = Modifier::from_delta(kind, None, None, Some(duration));
+    assert!(modifier.modifier.clock_affects_stats(), "{kind:?}");
+    world.modifiers.put_raw(creep, modifier);
+    let pushed = world
+        .modifiers
+        .get_mut(creep)
+        .unwrap()
+        .0
+        .last_mut()
+        .unwrap();
+    if kind.kind == ModifierKind::RuneInvisibility {
         // Begin one tick before the fade threshold.
-        modifier.ticks_left = Some(7);
-    } else if matches!(kind, ModifierKind::PurgeSlow { .. }) {
+        pushed.ticks_left = crate::game::OptTicks::some(7);
+    } else if matches!(kind.kind, ModifierKind::PurgeSlow { .. }) {
         // Skip the opening buckets where the movement floor masks changes.
-        modifier.ticks_left = Some(4);
-    } else if matches!(kind, ModifierKind::ShadowStrike { .. }) {
+        pushed.ticks_left = crate::game::OptTicks::some(4);
+    } else if matches!(kind.kind, ModifierKind::ShadowStrike { .. }) {
         // Begin one tick before the first 1.0s (30-tick) slow decay step.
-        modifier.ticks_left = Some(61);
+        pushed.ticks_left = crate::game::OptTicks::some(61);
     }
-    world.modifiers.get_mut(creep).unwrap().0.push(modifier);
     world.flush_dirty_stats();
     for _ in 0..changes {
         let before = *world.stats.get(creep).unwrap();
@@ -806,16 +814,15 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     let base_regen = fx.world.stats.get(fx.hero).unwrap().hp_regen;
     fx.world.put_modifier(
         fx.hero,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId(2),
-                stackable: false,
-                delta: StatDelta {
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId(2),
+                StatDelta {
                     hp_regen_tenths: 100,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(fx.hero),
             None,
             Some(120),
@@ -834,16 +841,15 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     assert_eq!(fx.world.stats.get(fx.hero).unwrap().slow_resist_bp, 3000);
     fx.world.put_modifier(
         fx.hero,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId(1),
-                stackable: false,
-                delta: StatDelta {
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId(1),
+                StatDelta {
                     move_speed: -100,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(fx.foe),
             None,
             Some(120),
@@ -861,16 +867,15 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     for id in [EffectId(3), EffectId(4)] {
         fx.world.put_modifier(
             fx.hero,
-            Modifier::new(
-                ModifierKind::StatMod {
-                    effect: id,
-                    stackable: true,
-                    delta: StatDelta {
+            Modifier::from_delta(
+                ModifierKind::stat_mod_stackable(
+                    id,
+                    StatDelta {
                         incoming_damage_pct: -30,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(fx.hero),
                 None,
                 Some(120),

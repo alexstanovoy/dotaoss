@@ -179,8 +179,8 @@ impl World {
                 .iter_mut()
                 .filter(|held| held.source == Some(caster) && held.inflictor == spell)
             {
-                held.ticks_left = Some(clock);
-                held.ticks_total = Some(clock);
+                held.ticks_left = crate::game::OptTicks::some(clock);
+                held.ticks_total = crate::game::OptTicks::some(clock);
             }
         }
     }

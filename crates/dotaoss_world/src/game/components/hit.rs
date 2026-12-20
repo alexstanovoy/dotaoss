@@ -963,7 +963,7 @@ impl StateHash for HitEffect {
 pub struct AttackProc {
     pub inflictor: Inflictor,
     pub bonus_damage: i32,
-    pub modifier: Option<dotaoss_core::ModifierKind>,
+    pub modifier: Option<dotaoss_core::DeltaModifier>,
     pub ticks: u32,
     /// Modifier immunity policy; unrelated to an attack's cannot-miss flag.
     pub pierces: dotaoss_core::Pierces,

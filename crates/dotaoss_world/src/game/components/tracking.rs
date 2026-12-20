@@ -162,7 +162,7 @@ pub enum TrackingPayload {
         damage_kind: dotaoss_proto::DamageKind,
         damage_amp_bp: i32,
         stun_ticks: u16,
-        modifier: Option<dotaoss_core::ModifierKind>,
+        modifier: Option<dotaoss_core::DeltaModifier>,
         modifier_ticks: u32,
         aoe_radius: i32,
         pierces_bkb: bool,

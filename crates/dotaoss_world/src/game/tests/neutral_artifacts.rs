@@ -291,6 +291,7 @@ fn mind_breaker_silence_ticks(
         .find(|m| m.inflictor == Some(Inflictor::Item(item)))
         .unwrap()
         .ticks_total
+        .get()
 }
 
 #[test]

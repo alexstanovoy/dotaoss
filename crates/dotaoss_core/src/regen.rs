@@ -52,6 +52,7 @@ fn hundredths_per_tick(rate: TickRate, amount: i32) -> Fixed {
 fn from_modifier(
     kind: ModifierKind,
     buff: Option<(crate::Buff, u8)>,
+    delta: crate::StatDelta,
     max: Regen,
     rate: TickRate,
 ) -> Regen {
@@ -121,11 +122,10 @@ fn from_modifier(
                 hundredths_per_tick(rate, i32::try_from(count).unwrap_or(i32::MAX) * 100);
             (per_tick, per_tick)
         }
-        ModifierKind::StatMod { delta, .. } => stat_regen(delta, max.hp, rate),
-        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta(), max.hp, rate),
-        ModifierKind::Stacks {
-            stacks, per_stack, ..
-        } => stat_regen(per_stack.scaled(stacks), max.hp, rate),
+        ModifierKind::StatMod { .. } | ModifierKind::Periodic { .. } => {
+            stat_regen(delta, max.hp, rate)
+        }
+        ModifierKind::Stacks { stacks, .. } => stat_regen(delta.scaled(stacks), max.hp, rate),
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }
@@ -172,17 +172,17 @@ pub fn regen(
         carried,
         attributes,
         max,
-        modifiers.map(|kind| (kind, kind.stat_buff())),
+        modifiers.map(|kind| (kind, kind.stat_buff(), crate::StatDelta::ZERO)),
     )
 }
 
-/// Regeneration from modifier kinds and their resolved buff payloads.
+/// Regeneration from modifier kinds and their resolved buff and stat-delta payloads.
 pub fn regen_with_buffs(
     base: Regen,
     carried: Regen,
     attributes: Attributes,
     max: Regen,
-    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>)>,
+    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>, crate::StatDelta)>,
 ) -> Regen {
     regen_with_buffs_at(base, carried, attributes, max, modifiers, TickRate::DOTA)
 }
@@ -193,7 +193,7 @@ pub fn regen_with_buffs_at(
     carried: Regen,
     attributes: Attributes,
     max: Regen,
-    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>)>,
+    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>, crate::StatDelta)>,
     rate: TickRate,
 ) -> Regen {
     let paid = attribute_regen_at(attributes, rate);
@@ -202,8 +202,8 @@ pub fn regen_with_buffs_at(
         mana: base.mana + carried.mana + paid.mana,
     };
     let mut cut_pct = 0;
-    for (kind, buff) in modifiers {
-        let added = from_modifier(kind, buff, max, rate);
+    for (kind, buff, delta) in modifiers {
+        let added = from_modifier(kind, buff, delta, max, rate);
         total.hp += added.hp;
         total.mana += added.mana;
         if let Some((buff, level)) = buff {

@@ -210,7 +210,7 @@ impl World {
             0,
             DamageKind::Magical,
             0,
-            Some(ensnare_mod),
+            Some(ensnare_mod.into()),
             dur,
             0,
             pierces_bkb,
@@ -234,7 +234,7 @@ impl World {
         &mut self,
         caster: Entity,
         victim: Entity,
-        ensnare_mod: ModifierKind,
+        ensnare_mod: dotaoss_core::DeltaModifier,
         dur: u32,
     ) {
         if !self.alive(victim) || self.ensnare_excludes_target(victim) {
@@ -719,7 +719,7 @@ impl World {
     pub(super) fn tick_song(&mut self, caster: Entity, aura: &Modifier, level: usize) {
         if self.is_swallowed(caster) {
             self.cast_song_of_the_siren_cancel(caster);
-        } else if let (Some(left), Some(total)) = (aura.ticks_left, aura.ticks_total) {
+        } else if let (Some(left), Some(total)) = (aura.ticks_left.get(), aura.ticks_total.get()) {
             let elapsed = total.saturating_sub(left);
             self.pulse_song_of_the_siren(caster, level, song_heals_at(elapsed));
         }

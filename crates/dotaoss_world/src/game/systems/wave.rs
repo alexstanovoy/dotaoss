@@ -117,7 +117,7 @@ impl World {
         plan: &WavePlan,
         flag_slot: u32,
         tiers: [CreepTier; 3],
-        early_speed: Option<ModifierKind>,
+        early_speed: Option<dotaoss_core::DeltaModifier>,
         first_wave: bool,
     ) {
         let at = creep_spawn_pos(self.map, team, lane);
@@ -141,7 +141,7 @@ impl World {
             if let Some(kind) = early_speed {
                 self.put_modifier(
                     creep,
-                    Modifier::new(kind, None, None, Some(rules::EARLY_CREEP_SPEED_TICKS)),
+                    Modifier::from_delta(kind, None, None, Some(rules::EARLY_CREEP_SPEED_TICKS)),
                 );
             }
         }
@@ -429,7 +429,7 @@ impl World {
 /// Early-game side-lane move speed modifier for waves 1..=16 (0:00 through 7:30):
 /// safe lanes (Radiant Bot, Dire Top) get +30% haste; offlanes (Radiant Top, Dire Bot)
 /// get -35% slow; mid lane and waves from 8:00 on get none.
-fn early_creep_speed_modifier(wave: u32, team: Team, lane: u8) -> Option<ModifierKind> {
+fn early_creep_speed_modifier(wave: u32, team: Team, lane: u8) -> Option<dotaoss_core::DeltaModifier> {
     if wave > rules::EARLY_CREEP_SPEED_LAST_WAVE {
         return None;
     }

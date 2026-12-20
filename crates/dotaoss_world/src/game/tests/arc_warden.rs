@@ -1,7 +1,7 @@
 //! Internal engine unit tests for Arc Warden (`KEPT_INTERNAL`: white-box kit-gate, state hash,
 //! and forced-bag copy guards). Behavioral tests live in `crates/dotaoss_scenarios/tests/heroes_a_d/arc_warden.rs`.
 
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, rules};
+use dotaoss_core::{ModFlags, ModifierKind, rules};
 use dotaoss_proto::{AbilitySlot, EffectId, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::engine::Entity;
@@ -23,12 +23,10 @@ fn fixture(flux: u8, field: u8, wraith: u8, double: u8) -> HeroTestFixture {
 }
 
 fn disarm(fx: &mut HeroTestFixture, entity: Entity) {
-    let disarmed = ModifierKind::StatMod {
-        effect: EffectId::GRAVE_CHILL_DEBUFF,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::DISARMED.and(ModFlags::UNDISPELLABLE),
-        stackable: false,
-    };
+    let disarmed = ModifierKind::state(
+        EffectId::GRAVE_CHILL_DEBUFF,
+        ModFlags::DISARMED.and(ModFlags::UNDISPELLABLE),
+    );
     fx.world
         .put_modifier(entity, Modifier::new(disarmed, None, None, None));
     fx.world.refresh_stats();

@@ -494,20 +494,10 @@ impl World {
                     let pulse_dmg = (i64::from(sp.shard_dps) * i64::from(sp.shard_interval)
                         / i64::from(rules::TICKS_PER_SECOND))
                     .max(1) as i32;
-                    let burn = Mk::Periodic {
-                        effect: Ef::MARS_SPEAR_BURN,
-                        interval_ticks: sp.shard_interval.max(1),
-                        amount: pulse_dmg,
-                        kind: Dk::Magical,
-                        is_heal: false,
-                        lethal: true,
-                        since: self.tick,
-                        delta: dotaoss_core::PeriodicStats {
+                    let burn = Mk::periodic(Ef::MARS_SPEAR_BURN, sp.shard_interval.max(1), pulse_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats {
                             move_speed_pct: -sp.shard_slow_pct,
                             ..dotaoss_core::PeriodicStats::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                    };
+                        }, ModFlags::NONE);
                     self.spawn_ground_zone(GroundZone {
                         interval_ticks: 1,
                         damage: 0,
@@ -982,15 +972,10 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ally,
-            Mk::StatMod {
-                effect: Ef::MARS_ARENA_KILL_BUFF,
-                stackable: true,
-                delta: StatDelta {
+            Mk::stat_mod_stackable(Ef::MARS_ARENA_KILL_BUFF, StatDelta {
                     damage_pct: dmg_pct,
                     ..StatDelta::ZERO
-                },
-                flags: ModFlags::NONE,
-            },
+                }, ModFlags::NONE),
             Some(owner),
             Ab::ARENA_OF_BLOOD,
             Some(ticks),

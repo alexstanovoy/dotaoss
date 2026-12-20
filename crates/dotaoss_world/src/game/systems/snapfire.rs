@@ -571,16 +571,10 @@ impl World {
         let next_stacks = prev.saturating_add(1).min(20);
         self.apply_ability_stat_mod(
             on,
-            Mk::Stacks {
-                effect: Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF,
-                dispel: CoreDispel::Basic,
-                stacks: next_stacks,
-                max_stacks: 20,
-                per_stack: StatDelta {
+            Mk::stacks_mod(Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF, CoreDispel::Basic, next_stacks, 20, StatDelta {
                     armor_tenths,
                     ..StatDelta::ZERO
-                },
-            },
+                }),
             Some(by),
             Ab::LIL_SHREDDER,
             Some(armor_ticks),

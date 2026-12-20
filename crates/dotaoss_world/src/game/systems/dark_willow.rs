@@ -649,17 +649,7 @@ impl World {
         for (caster, victim, latch_ticks, dmg_per_tick) in bramble_hits {
             self.apply_ability_stat_mod(
                 victim,
-                ModifierKind::Periodic {
-                    effect: EffectId::BRAMBLE_MAZE_ROOT,
-                    interval_ticks: bramble_interval,
-                    amount: dmg_per_tick,
-                    kind: DamageKind::Magical,
-                    is_heal: false,
-                    lethal: true,
-                    since: self.tick,
-                    delta: dotaoss_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::periodic(EffectId::BRAMBLE_MAZE_ROOT, bramble_interval, dmg_per_tick, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
                 Some(caster),
                 AbilityId::BRAMBLE_MAZE,
                 Some(u32::from(latch_ticks)),

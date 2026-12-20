@@ -268,7 +268,8 @@ impl World {
             };
             for held in mods.active() {
                 if held.kind.effect_id() == EffectId::CRIPPLING_FEAR_AURA
-                    && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
+                    && let (Some(left), Some(total)) =
+                        (held.ticks_left.get(), held.ticks_total.get())
                 {
                     let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
                     active.push((e, lvl, total.saturating_sub(left)));

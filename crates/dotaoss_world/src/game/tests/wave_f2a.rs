@@ -561,7 +561,7 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
         .unwrap()
         .active()
         .find(|m| m.kind == ModifierKind::Stunned)
-        .and_then(|m| m.ticks_total);
+        .and_then(|m| m.ticks_total.get());
     assert_eq!(
         stun_ticks,
         Some(126),
@@ -588,7 +588,7 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
         .unwrap()
         .active()
         .find(|m| matches!(m.kind, ModifierKind::Laid { .. }))
-        .and_then(|m| m.ticks_total);
+        .and_then(|m| m.ticks_total.get());
     assert_eq!(
         deso_ticks,
         Some(126),
@@ -616,7 +616,7 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
         .unwrap()
         .active()
         .find(|m| matches!(m.kind, ModifierKind::Rotting { .. }))
-        .and_then(|m| m.ticks_total);
+        .and_then(|m| m.ticks_total.get());
     assert_eq!(
         rot_ticks,
         Some(15),
@@ -669,7 +669,7 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
         },
         dotaoss_core::ModFlags::NONE,
     );
-    put_from(&mut world, hero, slow, foe, 90);
+    world.put_modifier(hero, Modifier::from_delta(slow, Some(foe), None, Some(90)));
     put_from(&mut world, hero, ModifierKind::Feared, foe, 90);
     world.put_modifier(
         hero,
@@ -797,7 +797,7 @@ fn hitting_direct_debuffs_apply_status_resist_and_debuff_amp() {
         .unwrap()
         .active()
         .find(|m| m.kind == ModifierKind::Stunned)
-        .and_then(|m| m.ticks_total);
+        .and_then(|m| m.ticks_total.get());
     assert_eq!(
         stun_total,
         Some(90),
@@ -932,18 +932,7 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
         world.settle();
         world.put_modifier(
             victim,
-            Modifier::new(
-                ModifierKind::Periodic {
-                    effect: dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
-                    interval_ticks: 30,
-                    amount: 50,
-                    kind: dotaoss_proto::DamageKind::Pure,
-                    is_heal: false,
-                    lethal: true,
-                    since: world.tick,
-                    delta: dotaoss_core::PeriodicStats::ZERO,
-                    flags: dotaoss_core::ModFlags::NONE,
-                },
+            Modifier::from_delta(ModifierKind::periodic(dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE, 30, 50, dotaoss_proto::DamageKind::Pure, false, true, world.tick, dotaoss_core::PeriodicStats::ZERO, dotaoss_core::ModFlags::NONE),
                 Some(caster),
                 None,
                 Some(120),

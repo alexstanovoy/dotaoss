@@ -162,19 +162,9 @@ impl World {
         let duration = self.lv_ticks(caster, &BANE_ENFEEBLE_V.duration, lvl).max(1);
         self.apply_ability_stat_mod(
             victim,
-            Mk::Periodic {
-                effect: Ef::BANE_ENFEEBLE,
-                interval_ticks: interval,
-                amount: tick_dmg,
-                kind: Dk::Pure,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::of(
+            Mk::periodic(Ef::BANE_ENFEEBLE, interval, tick_dmg, Dk::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::BANE_ENFEEBLE, caster, lvl).delta,
-                ),
-                flags: ModFlags::NONE,
-            },
+                ), ModFlags::NONE),
             Some(caster),
             Ab::ENFEEBLE,
             Some(duration),
@@ -489,6 +479,7 @@ impl World {
                 held.source == Some(caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP
             })?
             .ticks_left
+            .get()
     }
 
     fn spawn_fiends_grip_illusions(
@@ -696,9 +687,9 @@ impl World {
                         self.lv_ticks(caster, &BANE_NIGHTMARE_V.ability_duration, lvl)
                             .max(1)
                     })
-                    .or(held.ticks_total);
-                transferred.modifier.ticks_left = base_ticks;
-                transferred.modifier.ticks_total = base_ticks;
+                    .or_else(|| held.ticks_total.get());
+                transferred.modifier.ticks_left = crate::game::OptTicks::from_option(base_ticks);
+                transferred.modifier.ticks_total = crate::game::OptTicks::from_option(base_ticks);
                 transferred.modifier = transferred
                     .modifier
                     .with_allegiance(self.spell_target_allegiance(caster, attacker));

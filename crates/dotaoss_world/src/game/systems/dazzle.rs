@@ -242,18 +242,7 @@ impl World {
             }
         }
 
-        let mod_kind = ModifierKind::Periodic {
-            effect: EffectId::POISON_TOUCH,
-
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: dps,
-            kind: DamageKind::Physical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(slow),
-            flags: ModFlags::UNDISPELLABLE.when(undispellable),
-        };
+        let mod_kind = ModifierKind::periodic(EffectId::POISON_TOUCH, rules::TICKS_PER_SECOND as u16, dps, DamageKind::Physical, false, true, self.tick, dotaoss_core::PeriodicStats::of(slow), ModFlags::UNDISPELLABLE.when(undispellable));
 
         // The poison deals its damage on its one-second beats alone; the projectile strikes
         // with nothing of its own.
@@ -325,28 +314,29 @@ impl World {
             .0
             .min(-1000);
         let mut refreshed = false;
-        self.modifiers.edit_matching(
+        self.modifiers.edit_matching_with_delta(
             def,
-            |_| true,
-            |h, extra| {
-                if h.ticks_left != Some(0)
+            |h| {
+                h.ticks_left != Some(0)
                     && h.source == Some(atk)
-                    && let ModifierKind::Periodic {
-                        effect: EffectId::POISON_TOUCH,
-                        ref mut delta,
-                        ..
-                    } = h.kind
-                {
-                    h.ticks_left = h.ticks_total;
-                    let acc_milli = extra
-                        .cached_radius
-                        .unwrap_or(0)
-                        .saturating_add(bonus_slow_milli);
-                    extra.cached_radius = Some(acc_milli);
-                    let total_bonus_pct = (acc_milli / 1000) as i16;
-                    delta.move_speed_pct = base_slow.saturating_add(total_bonus_pct).max(-100);
-                    refreshed = true;
-                }
+                    && matches!(
+                        h.kind,
+                        ModifierKind::Periodic {
+                            effect: EffectId::POISON_TOUCH,
+                            ..
+                        }
+                    )
+            },
+            |h, extra, delta| {
+                h.ticks_left = h.ticks_total;
+                let acc_milli = extra
+                    .cached_radius
+                    .unwrap_or(0)
+                    .saturating_add(bonus_slow_milli);
+                extra.cached_radius = Some(acc_milli);
+                let total_bonus_pct = (acc_milli / 1000) as i16;
+                delta.move_speed_pct = base_slow.saturating_add(total_bonus_pct).max(-100);
+                refreshed = true;
             },
         );
         if refreshed {
@@ -400,8 +390,7 @@ impl World {
         let amp = self.shallow_grave_amp(caster, level, on);
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
 
-        let grave = Modifier::new(
-            ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
+        let grave = Modifier::from_delta(ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SHALLOW_GRAVE)),
             Some(dur),
@@ -997,9 +986,8 @@ impl World {
             m.active().find_map(|held| match held.kind {
                 ModifierKind::StatMod {
                     effect: EffectId::SHALLOW_GRAVE,
-                    delta,
                     ..
-                } => Some((held.source?, delta.heal_amp_pct)),
+                } => Some((held.source?, self.modifiers.delta(held).heal_amp_pct)),
                 _ => None,
             })
         }) else {
@@ -1010,16 +998,29 @@ impl World {
         let new_amp = self
             .shallow_grave_amp(caster, usize::from(lvl - 1), unit)
             .heal_amp_pct;
-        if old_amp != new_amp
-            && let Some(mods) = self.modifiers.get_mut(unit)
-            && let Some(h) = mods
-                .0
-                .iter_mut()
-                .find(|h| h.kind.effect_id() == EffectId::SHALLOW_GRAVE)
-            && let ModifierKind::StatMod { ref mut delta, .. } = h.kind
-        {
-            delta.heal_amp_pct = new_amp;
-            self.ensure_stats(unit);
+        if old_amp != new_amp {
+            let mut updated = false;
+            self.modifiers.edit_matching_with_delta(
+                unit,
+                |h| {
+                    matches!(
+                        h.kind,
+                        ModifierKind::StatMod {
+                            effect: EffectId::SHALLOW_GRAVE,
+                            ..
+                        }
+                    )
+                },
+                |_h, _extra, delta| {
+                    if !updated {
+                        delta.heal_amp_pct = new_amp;
+                        updated = true;
+                    }
+                },
+            );
+            if updated {
+                self.ensure_stats(unit);
+            }
         }
     }
 
@@ -1117,7 +1118,7 @@ impl World {
                 .and_then(|m| {
                     m.active()
                         .find(|h| h.kind.effect_id() == EffectId::NOTHL_PROJECTION_SOUL)
-                        .and_then(|h| h.ticks_left)
+                        .and_then(|h| h.ticks_left.get())
                 })
                 .unwrap_or(0);
 

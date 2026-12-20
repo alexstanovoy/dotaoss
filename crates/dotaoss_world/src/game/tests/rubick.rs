@@ -1,7 +1,7 @@
 //! Internal Spell Steal bookkeeping, carrier index, kit-tick gate, and despawn invariants.
 //! Behavioral hero tests live in `crates/dotaoss_scenarios/tests/heroes_o_s/rubick.rs`.
 
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, rules};
+use dotaoss_core::{ModFlags, ModifierKind, rules};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, HeroId, SlotId, Target, Team, Vec2,
 };
@@ -312,12 +312,7 @@ fn reset_hero_clears_rubick_kill_stacks() {
 fn a_replaced_steal_takes_its_timerless_modifiers_with_it() {
     let mut f = rubick(2500);
     assert!(f.world.grant_stolen_spell(f.hero, Ab::WARCRY, 1, [0; 3]));
-    let laid = |effect| ModifierKind::StatMod {
-        effect,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::NONE,
-    };
+    let laid = |effect| ModifierKind::state(effect, ModFlags::NONE);
     let (kit, timed) = (Ef::WARCRY, Ef::BATTLE_HUNGER);
     f.world
         .apply_ability_mod(f.hero, laid(kit), Some(f.hero), Ab::WARCRY, None);

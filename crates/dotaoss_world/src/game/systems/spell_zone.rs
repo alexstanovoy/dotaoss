@@ -210,7 +210,7 @@ impl World {
         }
 
         if let Some(mut mod_kind) = zone.modifier {
-            if let ModifierKind::Periodic { ref mut since, .. } = mod_kind {
+            if let ModifierKind::Periodic { ref mut since, .. } = mod_kind.kind {
                 *since = self.tick;
             }
             let dur = (zone.modifier_ticks > 0).then_some(zone.modifier_ticks);

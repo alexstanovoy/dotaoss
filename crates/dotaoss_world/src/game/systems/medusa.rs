@@ -97,8 +97,11 @@ impl World {
             ModFlags::NONE,
         );
         if self.modifiers.get(attacker).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT && h.kind != expected_mod)
+            m.active().any(|h| {
+                h.kind.effect_id() == Ef::MEDUSA_SPLIT_SHOT
+                    && (h.kind != expected_mod.kind
+                        || self.modifiers.delta(h) != expected_mod.delta)
+            })
         }) {
             self.apply_ability_stat_mod(
                 attacker,
@@ -625,17 +628,7 @@ impl World {
                 if self.alive(enemy) {
                     self.apply_ability_mod(
                         enemy,
-                        Mk::Periodic {
-                            effect: Ef::GORGON_GRASP_ROOT,
-                            interval_ticks: g.damage_interval,
-                            amount: g.tick_damage,
-                            kind: Dk::Magical,
-                            is_heal: false,
-                            lethal: true,
-                            since: now_tick,
-                            delta: dotaoss_core::PeriodicStats::ZERO,
-                            flags: ModFlags::ROOTED.and(ModFlags::REVEALED),
-                        },
+                        Mk::periodic(Ef::GORGON_GRASP_ROOT, g.damage_interval, g.tick_damage, Dk::Magical, false, true, now_tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::ROOTED.and(ModFlags::REVEALED)),
                         Some(g.owner),
                         Ab::GORGON_GRASP,
                         Some(g.root_ticks),

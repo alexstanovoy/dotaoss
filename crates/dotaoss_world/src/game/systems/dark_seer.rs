@@ -128,17 +128,7 @@ impl World {
             .max(1) as i32;
         self.apply_ability_stat_mod(
             uc.target,
-            Mk::Periodic {
-                effect: Ef::DARK_SEER_ION_SHELL,
-                interval_ticks: interval,
-                amount: pulse_dmg,
-                kind: Dk::Magical,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::periodic(Ef::DARK_SEER_ION_SHELL, interval, pulse_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
             Some(caster),
             Ab::ION_SHELL,
             Some(dur),
@@ -573,20 +563,10 @@ impl World {
                 tr.dist_accum += moved;
                 if tr.dist_accum >= step_thresh {
                     tr.dist_accum = Fixed::ZERO;
-                    let trail_debuff = Mk::Periodic {
-                        effect: Ef::DARK_SEER_SURGE_TRAIL,
-                        interval_ticks: tr.trail_interval,
-                        amount: tr.trail_pulse_dmg,
-                        kind: Dk::Magical,
-                        is_heal: false,
-                        lethal: true,
-                        since: self.tick,
-                        delta: dotaoss_core::PeriodicStats {
+                    let trail_debuff = Mk::periodic(Ef::DARK_SEER_SURGE_TRAIL, tr.trail_interval, tr.trail_pulse_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats {
                             move_speed_pct: -tr.trail_slow_pct,
                             ..dotaoss_core::PeriodicStats::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                    };
+                        }, ModFlags::NONE);
                     self.spawn_ground_zone(GroundZone {
                         interval_ticks: 3,
                         damage: 0,

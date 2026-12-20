@@ -546,17 +546,7 @@ impl World {
                 })
             })
             .unwrap_or(self.tick);
-        let curse = Mk::Periodic {
-            effect: Ef::CURSE_OF_THE_FOREST,
-            interval_ticks: r::TICKS_PER_SECOND as u16,
-            amount: dps,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since,
-            delta: dotaoss_core::PeriodicStats::of(slow),
-            flags: ModFlags::NONE,
-        };
+        let curse = Mk::periodic(Ef::CURSE_OF_THE_FOREST, r::TICKS_PER_SECOND as u16, dps, Dk::Magical, false, true, since, dotaoss_core::PeriodicStats::of(slow), ModFlags::NONE);
         self.apply_ability_stat_mod(
             target,
             curse,

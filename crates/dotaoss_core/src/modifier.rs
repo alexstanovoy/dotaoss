@@ -185,6 +185,12 @@ impl StatDelta {
         move_speed_bp: 0,
     };
 
+    /// Whether this delta applies a movement speed slow.
+    #[inline]
+    pub const fn is_slow(self) -> bool {
+        self.move_speed < 0 || self.move_speed_pct < 0
+    }
+
     /// Scales every field by `stacks`, saturating at `i16` bounds.
     #[must_use]
     pub const fn scaled(self, stacks: u16) -> Self {
@@ -271,6 +277,12 @@ impl PeriodicStats {
             "a periodic effect holds no such stat change"
         );
         stats
+    }
+
+    /// Whether this periodic stat delta applies a movement speed slow.
+    #[inline]
+    pub const fn is_slow(self) -> bool {
+        self.move_speed_pct < 0
     }
 
     pub const fn delta(self) -> StatDelta {
@@ -693,7 +705,7 @@ macro_rules! with_modifier_kinds {
             99 =>
             /// Witch Doctor's Maledict curse (`modifier_maledict`).
             Maledict {
-                dps: i32,
+                dps: i16,
                 burst_pct: u8,
                 start_hp: i32,
                 burst_interval: u16,
@@ -702,7 +714,7 @@ macro_rules! with_modifier_kinds {
                 since: u32,
                 damage_amp_bp: i32,
                 spread_pct: u8,
-                spread_radius: i32,
+                spread_radius: u16,
             },
             101 =>
             /// Witch Doctor's Gris-Gris gold accumulator (`modifier_item_grisgris_counter`).
@@ -1116,16 +1128,16 @@ macro_rules! with_modifier_kinds {
             },
             256 =>
             /// Declarative stat and control modifier parameterized by [`EffectId`],
-            /// [`StatDelta`], and [`ModFlags`].
+            /// out-of-line [`StatDelta`], and [`ModFlags`].
             StatMod {
                 effect: EffectId,
                 stackable: bool,
-                delta: $crate::StatDelta,
+                slows: bool,
                 flags: $crate::ModFlags,
             },
             257 =>
             /// Declarative periodic damage-over-time or heal-over-time modifier with optional
-            /// [`StatDelta`] and [`ModFlags`].
+            /// out-of-line [`PeriodicStats`] and [`ModFlags`].
             Periodic {
                 effect: EffectId,
                 interval_ticks: u16,
@@ -1133,18 +1145,20 @@ macro_rules! with_modifier_kinds {
                 kind: DamageKind,
                 is_heal: bool,
                 lethal: bool,
+                slows: bool,
                 since: u32,
-                delta: $crate::PeriodicStats,
                 flags: $crate::ModFlags,
             },
             258 =>
-            /// Declarative stacking stat modifier scaling `per_stack` by `stacks` (up to `max_stacks`).
+            /// Declarative stacking stat modifier scaling out-of-line `per_stack` [`StatDelta`]
+            /// by `stacks` (up to `max_stacks`).
             Stacks {
                 effect: EffectId,
                 dispel: $crate::Dispel,
                 stacks: u16,
                 max_stacks: u16,
-                per_stack: $crate::StatDelta,
+                slows: bool,
+                harmful: bool,
             },
             259 =>
             /// Wraith King's Bone Guard skeleton summon (`modifier_skeleton_king_bone_guard_summon`):
@@ -1219,9 +1233,8 @@ macro_rules! with_modifier_kinds {
             266 =>
             /// Ancient Apparition's Cold Feet countdown debuff (`modifier_cold_feet`): deals
             /// periodic Magical damage, slows, optionally leashes, and freezes if unbroken.
+            /// The cast-time origin position is stored out-of-line in modifier runtime state.
             ColdFeet {
-                origin_x: i32,
-                origin_y: i32,
                 break_dist: u16,
                 dps: u16,
                 slow_pct: u8,
@@ -1441,20 +1454,115 @@ modifier_markers! {
     UnstableCurrent => (EffectId::UNSTABLE_CURRENT, 164);
 }
 
+/// Compact [`ModifierKind`] paired with an out-of-line [`StatDelta`] payload for
+/// declarative stat, stacking, and periodic modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeltaModifier {
+    pub kind: ModifierKind,
+    pub delta: StatDelta,
+}
+
+impl From<ModifierKind> for DeltaModifier {
+    #[inline]
+    fn from(kind: ModifierKind) -> Self {
+        Self {
+            kind,
+            delta: StatDelta::ZERO,
+        }
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<ModifierKind>() <= 24);
+
 impl ModifierKind {
     /// An ordinary stat modifier with one instance per stacking identity.
-    pub const fn stat_mod(effect: EffectId, delta: StatDelta, flags: ModFlags) -> Self {
-        Self::StatMod {
-            effect,
-            stackable: false,
+    pub const fn stat_mod(effect: EffectId, delta: StatDelta, flags: ModFlags) -> DeltaModifier {
+        DeltaModifier {
+            kind: Self::StatMod {
+                effect,
+                stackable: false,
+                slows: delta.is_slow(),
+                flags,
+            },
             delta,
-            flags,
+        }
+    }
+
+    /// A stackable stat modifier whose instances coexist independently.
+    pub const fn stat_mod_stackable(
+        effect: EffectId,
+        delta: StatDelta,
+        flags: ModFlags,
+    ) -> DeltaModifier {
+        DeltaModifier {
+            kind: Self::StatMod {
+                effect,
+                stackable: true,
+                slows: delta.is_slow(),
+                flags,
+            },
+            delta,
+        }
+    }
+
+    /// A declarative stacking stat modifier scaling `per_stack` by `stacks`.
+    pub const fn stacks_mod(
+        effect: EffectId,
+        dispel: crate::Dispel,
+        stacks: u16,
+        max_stacks: u16,
+        per_stack: StatDelta,
+    ) -> DeltaModifier {
+        DeltaModifier {
+            kind: Self::Stacks {
+                effect,
+                dispel,
+                stacks,
+                max_stacks,
+                slows: per_stack.is_slow(),
+                harmful: per_stack.armor_tenths < 0,
+            },
+            delta: per_stack,
+        }
+    }
+
+    /// A declarative periodic damage- or heal-over-time modifier with optional stat changes.
+    #[allow(clippy::too_many_arguments)]
+    pub const fn periodic(
+        effect: EffectId,
+        interval_ticks: u16,
+        amount: i32,
+        kind: DamageKind,
+        is_heal: bool,
+        lethal: bool,
+        since: u32,
+        delta: PeriodicStats,
+        flags: ModFlags,
+    ) -> DeltaModifier {
+        DeltaModifier {
+            kind: Self::Periodic {
+                effect,
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                slows: delta.is_slow(),
+                since,
+                flags,
+            },
+            delta: delta.delta(),
         }
     }
 
     /// A state-only modifier with no numeric stat deltas.
     pub const fn state(effect: EffectId, flags: ModFlags) -> Self {
-        Self::stat_mod(effect, StatDelta::ZERO, flags)
+        Self::StatMod {
+            effect,
+            stackable: false,
+            slows: false,
+            flags,
+        }
     }
 
     /// Type identity used when parameter values are irrelevant.
@@ -1996,25 +2104,16 @@ impl ModifierKind {
     pub fn wears_down(self) -> u32 {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
-            ModifierKind::StatMod { delta, .. } => status_if(
-                delta.move_speed < 0 || delta.move_speed_pct < 0,
-                StatusFlags::SLOWED,
-            ),
+            ModifierKind::StatMod { slows, .. } => status_if(slows, StatusFlags::SLOWED),
             ModifierKind::Periodic {
                 amount,
                 is_heal,
-                delta,
+                slows,
                 ..
-            } => {
-                status_if(delta.move_speed_pct < 0, StatusFlags::SLOWED)
-                    | status_if(!is_heal && amount > 0, StatusFlags::DOT)
+            } => status_if(slows, StatusFlags::SLOWED) | status_if(!is_heal && amount > 0, StatusFlags::DOT),
+            ModifierKind::Stacks { stacks, slows, .. } => {
+                status_if(stacks > 0 && slows, StatusFlags::SLOWED)
             }
-            ModifierKind::Stacks {
-                stacks, per_stack, ..
-            } => status_if(
-                stacks > 0 && (per_stack.move_speed < 0 || per_stack.move_speed_pct < 0),
-                StatusFlags::SLOWED,
-            ),
             ModifierKind::ManaDrain { ally: false, .. }
             | ModifierKind::DustRevealed { .. }
             | ModifierKind::CaduceusSlow { .. }

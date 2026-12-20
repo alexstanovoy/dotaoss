@@ -460,7 +460,7 @@ impl World {
                         ability, amount, ..
                     },
                     Some(left),
-                ) = (&mut held.kind, held.ticks_left)
+                ) = (&mut held.kind, held.ticks_left.get())
                 else {
                     continue;
                 };

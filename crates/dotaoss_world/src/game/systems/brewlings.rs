@@ -33,7 +33,7 @@ impl World {
         let stat = self.laid_stat(effect, unit, 0);
         let kind = ModifierKind::stat_mod(effect, stat.delta, flags);
         let inflictor = Some(Inflictor::Ability(ability));
-        let modifier = Modifier::new(kind, Some(unit), inflictor, None).with_extra(ModifierExtra {
+        let modifier = Modifier::from_delta(kind, Some(unit), inflictor, None).with_extra(ModifierExtra {
             slow_resist_bp: stat.slow_resist_bp as i16,
             ..ModifierExtra::default()
         });

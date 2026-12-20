@@ -162,12 +162,7 @@ impl World {
             return false;
         };
         let data = &d::INVOKER_ALACRITY_V;
-        let buff = ModifierKind::StatMod {
-            effect: Ef::ALACRITY,
-            stackable: false,
-            delta: self.invoked_stat(Ef::ALACRITY, caster).delta,
-            flags: ModFlags::NONE,
-        };
+        let buff = ModifierKind::stat_mod(Ef::ALACRITY, self.invoked_stat(Ef::ALACRITY, caster).delta, ModFlags::NONE);
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(uc.target, buff, Some(caster), Ab::ALACRITY, Some(duration));
         self.ensure_stats(uc.target);

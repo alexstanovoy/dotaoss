@@ -52,7 +52,8 @@ fn apply_faded_invis(world: &mut World, unit: crate::game::Entity) {
     );
     for held in &mut world.modifiers.get_mut(unit).expect("mods").0 {
         if held.kind == ModifierKind::RuneInvisibility {
-            held.ticks_left = Some(300 - dotaoss_core::INVISIBILITY_FADE_TICKS);
+            held.ticks_left =
+                crate::game::OptTicks::some(300 - dotaoss_core::INVISIBILITY_FADE_TICKS);
         }
     }
 }
@@ -101,7 +102,7 @@ fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
 
 #[test]
 fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_first_pass() {
-    use dotaoss_core::{ModFlags, ModifierKind, StatDelta};
+    use dotaoss_core::{ModFlags, ModifierKind};
     use dotaoss_proto::{EffectId, HeroId, SlotId};
 
     let mut world = World::new();
@@ -111,12 +112,7 @@ fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_firs
     let slardar = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::SLARDAR);
     let neutral = world.spawn_unit(&dotaoss_core::MELEE_CREEP, Team::Neutral, creep_pos);
     let bystander = world.spawn_unit(&dotaoss_core::MELEE_CREEP, Team::Neutral, probe_pos);
-    let haze = ModifierKind::StatMod {
-        effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::NONE,
-    };
+    let haze = ModifierKind::state(EffectId::SLARDAR_AMPLIFY_DAMAGE, ModFlags::NONE);
     world.put_modifier(
         neutral,
         crate::game::Modifier::new(haze, Some(slardar), None, Some(300)),

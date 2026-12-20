@@ -2162,7 +2162,7 @@ impl World {
                 .filter(|m| {
                     m.source == Some(caster) && m.inflictor == Some(Inflictor::Ability(def.id))
                 })
-                .filter_map(|m| m.ticks_total)
+                .filter_map(|m| m.ticks_total.get())
                 .max()
         }) {
             return total;

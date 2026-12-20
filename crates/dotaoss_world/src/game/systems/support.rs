@@ -567,7 +567,7 @@ impl World {
             *amount = count;
             *since = self.tick;
         }
-        fresh.ticks_left = Some(template.ticks);
+        fresh.ticks_left = crate::game::OptTicks::some(template.ticks);
         self.put_modifier(target, fresh);
     }
 

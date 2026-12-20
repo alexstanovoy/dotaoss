@@ -342,8 +342,7 @@ impl World {
             level,
         );
         if shard_dur > 0 {
-            let fast = Modifier::new(
-                Mk::stat_mod(
+            let fast = Modifier::from_delta(Mk::stat_mod(
                     Ef::NYX_VENDETTA_FAST,
                     self.laid_stat(Ef::NYX_VENDETTA_FAST, caster, level).delta,
                     ModFlags::FREE_PATHING,

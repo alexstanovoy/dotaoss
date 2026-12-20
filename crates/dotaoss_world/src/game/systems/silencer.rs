@@ -121,19 +121,9 @@ impl World {
         }
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::Periodic {
-                effect: EffectId::ARCANE_CURSE,
-                interval_ticks: rules::TICKS_PER_SECOND as u16,
-                amount: dps,
-                kind: DamageKind::Magical,
-                is_heal: false,
-                lethal: true,
-                delta: dotaoss_core::PeriodicStats::of(
+            ModifierKind::periodic(EffectId::ARCANE_CURSE, rules::TICKS_PER_SECOND as u16, dps, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                     self.laid_stat(EffectId::ARCANE_CURSE, caster, level).delta,
-                ),
-                flags: ModFlags::NONE,
-                since: self.tick,
-            },
+                ), ModFlags::NONE),
             Some(caster),
             origin,
             Some(dur_ticks),

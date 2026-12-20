@@ -1162,11 +1162,11 @@ const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
     breakable: true,
     invulnerable: false,
     water: false,
-    modifier: AuraModifier::Kind(ModifierKind::stat_mod(
-        dotaoss_proto::EffectId::NECRONOMICON_ARCHER_AURA,
-        necronomicon_archer_aura(3),
-        crate::ModFlags::NONE,
-    )),
+    modifier: AuraModifier::StatMod {
+        effect: dotaoss_proto::EffectId::NECRONOMICON_ARCHER_AURA,
+        delta: necronomicon_archer_aura(3),
+        flags: crate::ModFlags::NONE,
+    },
 }];
 
 /// A Demonic Archer (`npc_dota_necronomicon_archer_3`).

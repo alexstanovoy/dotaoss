@@ -193,9 +193,11 @@ impl World {
                         Mk::Stacks {
                             effect: Ef::DOUBLE_EDGE_BUFF,
                             stacks,
-                            per_stack,
                             ..
-                        } => Some((stacks, i32::from(stacks) * i32::from(per_stack.str_tenths))),
+                        } => Some((
+                            stacks,
+                            i32::from(stacks) * i32::from(self.modifiers.delta(h).str_tenths),
+                        )),
                         _ => None,
                     })
                 })
@@ -216,13 +218,7 @@ impl World {
             };
             self.apply_ability_stat_mod(
                 caster,
-                Mk::Stacks {
-                    effect: Ef::DOUBLE_EDGE_BUFF,
-                    dispel: CoreDispel::No,
-                    stacks: new_stacks,
-                    max_stacks: shard_max_stacks,
-                    per_stack: each,
-                },
+                Mk::stacks_mod(Ef::DOUBLE_EDGE_BUFF, CoreDispel::No, new_stacks, shard_max_stacks, each),
                 Some(caster),
                 Ab::DOUBLE_EDGE,
                 Some(shard_str_ticks),

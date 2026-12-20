@@ -533,14 +533,7 @@ impl World {
         });
         self.put_stat_modifier(
             caster,
-            Modifier::new(
-                Mk::Stacks {
-                    effect: Ef::TINY_TREE_GRAB,
-                    dispel: CoreDispel::No,
-                    stacks: count,
-                    max_stacks: 20,
-                    per_stack: StatDelta::ZERO,
-                },
+            Modifier::from_delta(Mk::stacks_mod(Ef::TINY_TREE_GRAB, CoreDispel::No, count, 20, StatDelta::ZERO),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
                 None,

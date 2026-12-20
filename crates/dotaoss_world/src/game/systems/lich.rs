@@ -178,21 +178,11 @@ impl World {
             .lv_ticks(caster, &LICH_FROST_SHIELD_V.interval, lvl)
             .max(1) as u16;
         let dur = self.lv_ticks(caster, &LICH_FROST_SHIELD_V.duration, lvl);
-        let kind = ModifierKind::Periodic {
-            effect: EffectId::LICH_FROST_SHIELD,
-            interval_ticks: interval,
-            amount: pulse_dmg,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(
+        let kind = ModifierKind::periodic(EffectId::LICH_FROST_SHIELD, interval, pulse_dmg, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                 self.laid_stat(EffectId::LICH_FROST_SHIELD, caster, lvl)
                     .delta,
-            ),
-            flags: ModFlags::NONE,
-        };
-        let shield = Modifier::new(
+            ), ModFlags::NONE);
+        let shield = Modifier::from_delta(
             kind,
             Some(caster),
             Some(Inflictor::Ability(AbilityId::FROST_SHIELD)),
@@ -331,7 +321,7 @@ impl World {
             let Some((pull_speed, total)) = self.modifiers.get(v).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE && h.source == Some(caster))
-                        .then(|| Some((self.modifiers.cached_radius(h)?, h.ticks_total?)))
+                        .then(|| Some((self.modifiers.cached_radius(h)?, h.ticks_total.get()?)))
                         .flatten()
                 })
             }) else {
@@ -409,17 +399,7 @@ impl World {
                 ..Default::default()
             },
         );
-        let kind = ModifierKind::Periodic {
-            effect: EffectId::LICH_ICE_SPIRE,
-            interval_ticks: 1,
-            amount: rad,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let kind = ModifierKind::periodic(EffectId::LICH_ICE_SPIRE, 1, rad, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
         self.apply_ability_mod(spire, kind, Some(caster), AbilityId::ICE_SPIRE, None);
         self.pulse_ice_spire(spire, Some(caster), rad);
         true

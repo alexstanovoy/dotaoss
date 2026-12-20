@@ -338,8 +338,8 @@ impl World {
         );
         spell.modifier = Some((
             match afflicts {
-                Afflicts::Stun => ModifierKind::Stunned,
-                Afflicts::Break => ModifierKind::Broken,
+                Afflicts::Stun => ModifierKind::Stunned.into(),
+                Afflicts::Break => ModifierKind::Broken.into(),
             },
             ticks_of_ms(at_level(&ms, cast.level)),
         ));

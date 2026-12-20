@@ -422,13 +422,7 @@ impl World {
         });
         self.apply_ability_mod(
             unit,
-            Mk::Stacks {
-                effect: Ef::UPROAR_STACKS,
-                dispel: CoreDispel::No,
-                stacks: next,
-                max_stacks,
-                per_stack: StatDelta::ZERO,
-            },
+            Mk::stacks_mod(Ef::UPROAR_STACKS, CoreDispel::No, next, max_stacks, StatDelta::ZERO),
             Some(unit),
             Ab::UPROAR,
             Some(dur),
@@ -931,7 +925,7 @@ impl World {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);
                         let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage, w.damage_amp_bp);
-                        spell.modifier = Some((break_mod, w.break_ticks));
+                        spell.modifier = Some((break_mod.into(), w.break_ticks));
                         let first_dist = if can_split {
                             split_dist
                         } else {
@@ -1096,13 +1090,7 @@ impl World {
             };
             self.apply_ability_mod(
                 unit,
-                Mk::Stacks {
-                    effect: Ef::COLOSSAL,
-                    dispel: CoreDispel::No,
-                    stacks,
-                    max_stacks: u16::MAX,
-                    per_stack: StatDelta::ZERO,
-                },
+                Mk::stacks_mod(Ef::COLOSSAL, CoreDispel::No, stacks, u16::MAX, StatDelta::ZERO),
                 Some(unit),
                 Ab::COLOSSAL,
                 Some(2),

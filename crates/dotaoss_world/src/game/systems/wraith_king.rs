@@ -40,19 +40,9 @@ impl World {
         let stun = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_stun_duration, lvl) as u16;
         let dot_ticks = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_dot_duration, lvl);
         let dot_dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_dot_damage, lvl);
-        let dot_mod = Mk::Periodic {
-            effect: Ef::WRAITHFIRE_BLAST_DOT,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: dot_dmg,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(
+        let dot_mod = Mk::periodic(Ef::WRAITHFIRE_BLAST_DOT, rules::TICKS_PER_SECOND as u16, dot_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                 self.laid_stat(Ef::WRAITHFIRE_BLAST_DOT, wk, lvl).delta,
-            ),
-            flags: ModFlags::NONE,
-        };
+            ), ModFlags::NONE);
         self.spawn_spell_projectile(
             wk,
             on,
@@ -145,13 +135,7 @@ impl World {
             });
             return;
         }
-        let kind = Mk::Stacks {
-            effect: Ef::BONE_GUARD,
-            dispel: CoreDispel::No,
-            stacks: charges,
-            max_stacks: half_creep.max(1),
-            per_stack: StatDelta::ZERO,
-        };
+        let kind = Mk::stacks_mod(Ef::BONE_GUARD, CoreDispel::No, charges, half_creep.max(1), StatDelta::ZERO);
         self.apply_ability_mod(wk, kind, Some(wk), Ab::BONE_GUARD, None);
     }
 
@@ -348,20 +332,10 @@ impl World {
             let curse_dmg = blow.health_lost.scale_pct(dmg_pct).max(Fixed::ONE);
             let (curse_dmg, fraction) =
                 crate::game::Modifier::split_damage_amount(dotaoss_core::Damage::fixed(curse_dmg));
-            let curse = Mk::Periodic {
-                effect: Ef::MORTAL_STRIKE_CURSE,
-                interval_ticks: delay_ticks.min(u32::from(u16::MAX)) as u16,
-                amount: curse_dmg,
-                kind: Dk::Pure,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let curse = Mk::periodic(Ef::MORTAL_STRIKE_CURSE, delay_ticks.min(u32::from(u16::MAX)) as u16, curse_dmg, Dk::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
             self.put_modifier(
                 on,
-                crate::game::Modifier::new(
+                crate::game::Modifier::from_delta(
                     curse,
                     Some(wk),
                     Some(Inflictor::Ability(Ab::MORTAL_STRIKE)),
@@ -395,7 +369,7 @@ impl World {
                     let stun_ticks = mods.active().find_map(|h| {
                         (h.kind == Mk::Stunned
                             && h.inflictor == Some(Inflictor::Ability(Ab::WRAITHFIRE_BLAST)))
-                        .then_some(h.ticks_left)
+                        .then_some(h.ticks_left.get())
                         .flatten()
                     })?;
                     let dot = mods.active().find(|h| {
@@ -405,23 +379,30 @@ impl World {
                     let Mk::Periodic { interval_ticks, .. } = dot.kind else {
                         return None;
                     };
-                    let dot_ticks = dot.ticks_left?;
-                    Some((*dot, stun_ticks, dot_ticks, interval_ticks))
+                    let dot_ticks = dot.ticks_left.get()?;
+                    Some((*dot, self.modifiers.delta(dot), stun_ticks, dot_ticks, interval_ticks))
                 });
-                if let Some((dot, stun_ticks, dot_ticks, interval_ticks)) = staged
+                if let Some((dot, dot_delta, stun_ticks, dot_ticks, interval_ticks)) = staged
                     && stun_ticks > 0
                 {
                     let total_ticks = stun_ticks.saturating_add(dot_ticks);
                     let first_beat = stun_ticks
                         .saturating_add(u32::from(interval_ticks.max(1)))
                         .min(u32::from(u16::MAX)) as u16;
-                    let delayed =
-                        Modifier::new(dot.kind, dot.source, dot.inflictor, Some(total_ticks))
-                            .with_allegiance(ModifierAllegiance::Hostile)
-                            .with_extra(ModifierExtra {
-                                periodic_first_beat: first_beat,
-                                ..ModifierExtra::default()
-                            });
+                    let delayed = Modifier::from_delta(
+                        dotaoss_core::DeltaModifier {
+                            kind: dot.kind,
+                            delta: dot_delta,
+                        },
+                        dot.source,
+                        dot.inflictor,
+                        Some(total_ticks),
+                    )
+                    .with_allegiance(ModifierAllegiance::Hostile)
+                    .with_extra(ModifierExtra {
+                        periodic_first_beat: first_beat,
+                        ..ModifierExtra::default()
+                    });
                     // Both timers were resisted when the blast landed: they are the ticks it is staged for.
                     self.apply_modifier(ApplyCtx::fixed(blow.target), delayed);
                     self.ensure_stats(blow.target);

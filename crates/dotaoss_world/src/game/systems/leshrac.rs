@@ -93,12 +93,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::LESHRAC_DIABOLIC_EDICT,
-                stackable: true,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::stat_mod_stackable(Ef::LESHRAC_DIABOLIC_EDICT, StatDelta::ZERO, ModFlags::NONE),
             Some(caster),
             Ab::DIABOLIC_EDICT,
             Some(total_ticks),
@@ -270,7 +265,7 @@ impl World {
     }
 
     /// Pulse Nova's damage resistance at `level` with the talents `caster` holds now.
-    fn pulse_nova_resistance(&self, caster: Entity, level: usize) -> Mk {
+    fn pulse_nova_resistance(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {
         Mk::stat_mod(
             Ef::LESHRAC_PULSE_NOVA,
             self.laid_stat(Ef::LESHRAC_PULSE_NOVA, caster, level).delta,
@@ -283,8 +278,11 @@ impl World {
     fn refresh_pulse_nova_resistance(&mut self, caster: Entity, level: usize) {
         let resistance = self.pulse_nova_resistance(caster, level);
         let current = self.modifiers.get(caster).is_some_and(|on| {
-            on.active()
-                .any(|h| h.kind == resistance && h.source == Some(caster))
+            on.active().any(|h| {
+                h.kind == resistance.kind
+                    && self.modifiers.delta(h) == resistance.delta
+                    && h.source == Some(caster)
+            })
         });
         if !current {
             self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);

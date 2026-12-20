@@ -101,8 +101,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        let modifier = Modifier::new(
-            ModifierKind::stat_mod(
+        let modifier = Modifier::from_delta(ModifierKind::stat_mod(
                 EffectId::FLUX_DEBUFF,
                 StatDelta {
                     move_speed_pct: -slow,
@@ -588,13 +587,7 @@ impl World {
         };
         self.put_modifier(
             body,
-            Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::RUNIC_INFUSION_STACKS,
-                    delta: attributes.delta,
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+            Modifier::from_delta(ModifierKind::stat_mod(EffectId::RUNIC_INFUSION_STACKS, attributes.delta, ModFlags::NONE),
                 Some(body),
                 Some(Inflictor::Ability(AbilityId::RUNIC_INFUSION)),
                 None,
@@ -774,8 +767,7 @@ impl World {
         };
         // The slow rides on the modifier's extra state, as the stat sums read it there.
         let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
-        let penalty = Modifier::new(
-            ModifierKind::stat_mod(EffectId::TEMPEST_DOUBLE_PENALTY, delta, ModFlags::NONE),
+        let penalty = Modifier::from_delta(ModifierKind::stat_mod(EffectId::TEMPEST_DOUBLE_PENALTY, delta, ModFlags::NONE),
             None,
             Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
             None,
@@ -913,7 +905,7 @@ impl World {
         let field_ticks = |source| {
             self.modifiers.get(unit)?.active().find_map(|held| {
                 (is_field(held) && held.source == Some(source))
-                    .then_some(held.ticks_left)
+                    .then_some(held.ticks_left.get())
                     .flatten()
             })
         };

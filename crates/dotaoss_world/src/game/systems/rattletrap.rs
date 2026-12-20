@@ -397,7 +397,7 @@ impl World {
         true
     }
 
-    fn jetpack_modifier(&self, unit: Entity, flying: bool) -> Mk {
+    fn jetpack_modifier(&self, unit: Entity, flying: bool) -> dotaoss_core::DeltaModifier {
         let delta = if flying {
             let values = self.caster_values(unit);
             let laying = Laying::new(0, &values).with_form(if self.has_overclocking(unit) {
@@ -433,11 +433,18 @@ impl World {
         };
         let flying = matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES));
         let kind = self.jetpack_modifier(unit, !flying);
-        if let Some(mods) = self.modifiers.get_mut(unit)
-            && let Some(active) = mods.0.iter_mut().find(|active| **active == held)
-        {
-            active.kind = kind;
-        }
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
+            unit,
+            |active| *active == held,
+            |active, _extra, delta| {
+                if !updated {
+                    active.kind = kind.kind;
+                    *delta = kind.delta;
+                    updated = true;
+                }
+            },
+        );
         self.land_jetpack(unit, &held);
         true
     }

@@ -13,7 +13,7 @@ use crate::game::{
 };
 
 /// A debuff of Kez's that a basic dispel removes.
-fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
+fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> dotaoss_core::DeltaModifier {
     ModifierKind::stat_mod(effect, delta, flags)
 }
 

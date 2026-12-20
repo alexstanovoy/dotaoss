@@ -248,13 +248,7 @@ impl World {
         self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
             m.kind.effect_id() == Ef::MELTING_STRIKE
         });
-        let kind = ModifierKind::Stacks {
-            effect: Ef::MELTING_STRIKE,
-            dispel: Dispel::No,
-            stacks: stacks.map_or(1, |held| (held + 1).min(max_stacks)),
-            max_stacks,
-            per_stack: self.laid_stat(Ef::MELTING_STRIKE, owner, rank).delta,
-        };
+        let kind = ModifierKind::stacks_mod(Ef::MELTING_STRIKE, Dispel::No, stacks.map_or(1, |held| (held + 1).min(max_stacks)), max_stacks, self.laid_stat(Ef::MELTING_STRIKE, owner, rank).delta);
         self.apply_ability_mod(
             target,
             kind,
@@ -515,17 +509,7 @@ impl World {
             false,
         );
         let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
-        let burn = ModifierKind::Periodic {
-            effect: Ef::CHAOS_METEOR_BURN,
-            interval_ticks: u16::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
-            amount: front.secondary,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let burn = ModifierKind::periodic(Ef::CHAOS_METEOR_BURN, u16::try_from(rules::TICKS_PER_SECOND).unwrap_or(30), front.secondary, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
         for &victim in victims.iter() {
             let (owner, damage) = (Some(front.owner), front.damage);
             self.push_spell_hit(
@@ -538,7 +522,7 @@ impl World {
             );
             self.put_independent_modifier(
                 victim,
-                Modifier::new(
+                Modifier::from_delta(
                     burn,
                     Some(front.owner),
                     Some(Inflictor::Ability(Ab::CHAOS_METEOR)),

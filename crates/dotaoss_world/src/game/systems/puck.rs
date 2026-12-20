@@ -424,12 +424,7 @@ impl World {
         }
         self.apply_ability_mod(
             coil.target,
-            Mk::StatMod {
-                effect: Ef::DREAM_COIL,
-                stackable: true,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::stat_mod_stackable(Ef::DREAM_COIL, StatDelta::ZERO, ModFlags::NONE),
             Some(coil.owner),
             Ab::DREAM_COIL,
             Some(duration),

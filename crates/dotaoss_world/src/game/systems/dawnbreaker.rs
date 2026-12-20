@@ -410,13 +410,7 @@ impl World {
             });
             self.apply_ability_mod(
                 attacker,
-                Mk::Stacks {
-                    effect: Ef::LUMINOSITY_BUFF,
-                    dispel: CoreDispel::No,
-                    stacks: next,
-                    max_stacks: needed,
-                    per_stack: StatDelta::ZERO,
-                },
+                Mk::stacks_mod(Ef::LUMINOSITY_BUFF, CoreDispel::No, next, needed, StatDelta::ZERO),
                 Some(attacker),
                 Ab::LUMINOSITY,
                 None,
@@ -841,8 +835,7 @@ impl World {
             if self.alive(victim) {
                 self.put_stat_modifier(
                     victim,
-                    Modifier::new(
-                        Mk::stat_mod(Ef::STARBREAKER_SLOW, slow, ModFlags::NONE),
+                    Modifier::from_delta(Mk::stat_mod(Ef::STARBREAKER_SLOW, slow, ModFlags::NONE),
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(slow_ticks),
@@ -1024,20 +1017,10 @@ impl World {
         let pulse_dmg = (i64::from(h.burn_dps) * i64::from(h.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let burn_debuff = Mk::Periodic {
-            effect: Ef::CELESTIAL_HAMMER_BURN,
-            interval_ticks: h.burn_interval,
-            amount: pulse_dmg,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats {
+        let burn_debuff = Mk::periodic(Ef::CELESTIAL_HAMMER_BURN, h.burn_interval, pulse_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats {
                 move_speed_pct: -h.move_slow_pct,
                 ..dotaoss_core::PeriodicStats::ZERO
-            },
-            flags: ModFlags::NONE,
-        };
+            }, ModFlags::NONE);
         self.spawn_ground_zone(GroundZone {
             interval_ticks: 3,
             damage: 0,
@@ -1161,9 +1144,8 @@ impl World {
                 m.active().find_map(|h| match h.kind {
                     Mk::StatMod {
                         effect: Ef::BREAK_OF_DAWN,
-                        delta,
                         ..
-                    } => Some(delta.damage_pct),
+                    } => Some(self.modifiers.delta(h).damage_pct),
                     _ => None,
                 })
             });

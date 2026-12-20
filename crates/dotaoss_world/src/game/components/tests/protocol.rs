@@ -135,3 +135,155 @@ fn mango_passive_regeneration_does_not_repeat_its_consumption_event() {
     );
     assert_eq!(held(&world, hero, 0).charges, 2);
 }
+
+#[test]
+fn modifier_state_cache_matches_full_recomputation_across_transitions() {
+    use dotaoss_core::{ModFlags, ModifierKind, State};
+    use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Team, Vec2};
+    use crate::game::{Modifier, Modifiers, OptTicks, has_break};
+
+    let mut world = crate::game::World::new();
+    let unit = world.spawn();
+    let taunter = world.spawn();
+    world.team.insert(unit, Team::Radiant);
+    world.team.insert(taunter, Team::Dire);
+    world.health.insert(
+        unit,
+        crate::game::Health {
+            hp: Fixed::from_int(500),
+        },
+    );
+    world.health.insert(
+        taunter,
+        crate::game::Health {
+            hp: Fixed::from_int(500),
+        },
+    );
+    world.modifiers.insert(unit, Modifiers::default());
+    world.modifiers.insert(taunter, Modifiers::default());
+
+    let assert_synced = |w: &crate::game::World| {
+        let mods = w.modifiers.get(unit).expect("unit modifiers");
+        let _ = w.is_debuff_immune(unit);
+        let _ = w.unit_states(unit);
+        let _ = w.public_unit_states(unit);
+        let _ = has_break(mods);
+    };
+
+    assert_synced(&world);
+    assert_eq!(world.unit_states(unit), State::NONE);
+    assert!(!world.is_debuff_immune(unit));
+    assert!(!world.has_forced_motion(unit));
+
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(ModifierKind::Stunned, Some(taunter), None, Some(10)),
+    );
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(
+            ModifierKind::Control {
+                control: dotaoss_core::Control::Silence,
+                effect: EffectId::SILENCED,
+            },
+            Some(taunter),
+            None,
+            Some(10),
+        ),
+    );
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(ModifierKind::SilverEdgeBreak, Some(taunter), None, Some(10)),
+    );
+    assert_synced(&world);
+    assert!(world.held(unit));
+    assert!(world.silenced(unit));
+    assert!(world.broken(unit));
+
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(ModifierKind::SpellImmunity, Some(unit), None, Some(10)),
+    );
+    assert_synced(&world);
+    assert!(world.is_debuff_immune(unit));
+    assert!(!world.held(unit));
+    assert!(!world.silenced(unit));
+    assert!(!world.broken(unit));
+
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(
+            ModifierKind::Taunted {
+                effect: EffectId::BERSERKERS_CALL,
+            },
+            Some(taunter),
+            None,
+            Some(10),
+        ),
+    );
+    assert_synced(&world);
+    assert!(world.taunted(unit));
+    assert!(world.unit_states(unit).contains(State::TAUNTED));
+    world.health.insert(taunter, crate::game::Health { hp: Fixed::ZERO });
+    assert_synced(&world);
+    assert!(!world.taunted(unit));
+    assert!(!world.unit_states(unit).contains(State::TAUNTED));
+
+    world.modifiers.remove(unit);
+    world.modifiers.insert(unit, Modifiers::default());
+    assert_synced(&world);
+    assert!(!world.is_debuff_immune(unit));
+    assert_eq!(world.unit_states(unit), State::NONE);
+
+    world.modifiers.put_raw(
+        unit,
+        Modifier::new(
+            ModifierKind::state(EffectId::CLINKZ_WIND_WALK, ModFlags::NONE),
+            Some(unit),
+            None,
+            Some(5),
+        ),
+    );
+    assert!(!world.unit_states(unit).contains(State::INVISIBLE));
+    if let Some(mods) = world.modifiers.get_mut(unit)
+        && let ModifierKind::StatMod { flags, .. } = &mut mods.0[0].kind
+    {
+        *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
+    }
+    assert_synced(&world);
+    assert!(world.unit_states(unit).contains(State::INVISIBLE | State::PHASED));
+    if let Some(mods) = world.modifiers.get_mut_untracked(unit) {
+        mods.0[0].ticks_left = OptTicks::some(0);
+    }
+    assert_synced(&world);
+    assert_eq!(world.unit_states(unit), State::NONE);
+
+    let push = crate::game::Push {
+        source: taunter,
+        inflictor: Inflictor::Ability(AbilityId::NYX_IMPALE),
+        team: Team::Dire,
+        aim: Vec2::from_ints(100, 0),
+        speed: Fixed::from_int(300),
+        clear: Vec2::ZERO,
+        effect: None,
+        phase: crate::game::PushPhase::Arc {
+            from: Vec2::ZERO,
+            started: 0,
+            duration: 10,
+            height: 300,
+            tree_radius: 0,
+            landing: None,
+        },
+        kind: crate::game::PushKind::Carry,
+    };
+    let push_states = push.states();
+    assert!(!push_states.is_empty());
+    world.push.insert(unit, push);
+    assert!(world.has_forced_motion(unit));
+    assert_eq!(world.unit_states(unit), push_states);
+    assert_synced(&world);
+    world.push.remove(unit);
+    assert!(!world.has_forced_motion(unit));
+    assert_eq!(world.unit_states(unit), State::NONE);
+    assert_synced(&world);
+}

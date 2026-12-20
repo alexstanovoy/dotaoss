@@ -119,11 +119,11 @@ impl World {
                     breakable: false,
                     invulnerable: false,
                     water: false,
-                    modifier: AuraModifier::Kind(ModifierKind::stat_mod(
-                        EffectId::HEALING_WARD_HEAL,
-                        regen,
-                        dotaoss_core::ModFlags::NONE,
-                    )),
+                    modifier: AuraModifier::StatMod {
+                        effect: EffectId::HEALING_WARD_HEAL,
+                        delta: regen,
+                        flags: dotaoss_core::ModFlags::NONE,
+                    },
                 },
                 inflictor: Some(Inflictor::Ability(AbilityId::HEALING_WARD)),
                 level,
@@ -407,22 +407,21 @@ impl World {
         &mut self,
         source: Source,
         target: Entity,
-        kind: dotaoss_core::ModifierKind,
+        kind: dotaoss_core::DeltaModifier,
     ) {
-        let fresh = Modifier::new(
+        let fresh = Modifier::from_delta(
             kind,
             Some(source.carrier),
             source.inflictor,
             Some(source.aura.linger),
         )
         .with_breakable(source.aura.breakable);
-        let outranked = self
-            .modifiers
-            .get(target)
-            .is_some_and(|on_it| on_it.outranks(&fresh, |held| disabled_in(&self.modifiers, held)));
+        let outranked = self.modifiers.get(target).is_some_and(|on_it| {
+            on_it.outranks(&fresh.modifier, |held| disabled_in(&self.modifiers, held))
+        });
         if !outranked {
             let ctx = super::modifiers::ApplyCtx::fixed(target);
-            if !self.renew_held_modifier(ctx, fresh) {
+            if !self.renew_modifier_input(ctx, &fresh) {
                 self.apply_modifier(ctx, fresh);
             }
         }

@@ -1,6 +1,5 @@
 //! Generic bounded ground zones and timed-summon tracking for hero spells.
 
-use dotaoss_core::ModifierKind;
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -32,7 +31,7 @@ pub struct GroundZone {
     pub affect_allies: bool,
     pub pierces_bkb: bool,
     pub heroes_only: bool,
-    pub modifier: Option<ModifierKind>,
+    pub modifier: Option<dotaoss_core::DeltaModifier>,
     pub modifier_ticks: u32,
     pub vision_radius: i32,
     #[state_hash(ext = 0x99)]

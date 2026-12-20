@@ -689,6 +689,7 @@ impl World {
                     && held.source == Some(caster)
             })?
             .ticks_left
+            .get()
     }
 
     pub(super) fn end_aether_pull(&mut self, victim: Entity, caster: Entity) {

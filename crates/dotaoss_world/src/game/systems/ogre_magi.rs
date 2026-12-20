@@ -336,27 +336,18 @@ impl World {
             burn = burn.max(amount);
             true
         });
-        let kind = Mk::Periodic {
-            effect: Ef::OGRE_IGNITE,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: burn,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(
+        let kind = Mk::periodic(Ef::OGRE_IGNITE, rules::TICKS_PER_SECOND as u16, burn, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                 self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta,
-            ),
-            flags: ModFlags::NONE,
-        };
-        let added = self.resisted_ticks_on(target, Some(owner), kind, dur);
-        let mut ignite = crate::game::Modifier::new(
+            ), ModFlags::NONE);
+        let added = self.resisted_ticks_on(target, Some(owner), kind.kind, dur);
+        let mut ignite = crate::game::Modifier::from_delta(
             kind,
             Some(owner),
             Some(dotaoss_proto::Inflictor::Ability(Ab::IGNITE)),
             Some(remaining.saturating_add(added)),
         );
-        ignite.flags = ignite
+        ignite.modifier.flags = ignite
+            .modifier
             .flags
             .with_tick_schedule(dotaoss_core::TickSchedule::ImmediateAndFinal);
         self.apply_modifier(super::modifiers::ApplyCtx::fixed(target), ignite);
@@ -420,13 +411,7 @@ impl World {
         }
         let attacks = self.lv_int(caster, &SHIELD_V.attacks, 0).max(1) as u16;
         let dur = self.lv_ticks(caster, &SHIELD_V.duration, 0);
-        let shield = Mk::Stacks {
-            effect: Ef::FIRE_SHIELD,
-            dispel: Dispel::Basic,
-            stacks: attacks,
-            max_stacks: attacks,
-            per_stack: StatDelta::ZERO,
-        };
+        let shield = Mk::stacks_mod(Ef::FIRE_SHIELD, Dispel::Basic, attacks, attacks, StatDelta::ZERO);
         self.apply_ability_stat_mod(on, shield, Some(caster), Ab::FIRE_SHIELD, Some(dur));
     }
 

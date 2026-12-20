@@ -592,13 +592,7 @@ impl World {
         let next_stacks = cur_stacks.saturating_add(1).min(MAX_TAILWIND_STACKS);
         self.apply_ability_stat_mod(
             caster,
-            Mk::Stacks {
-                effect: Ef::TAILWIND,
-                dispel,
-                stacks: next_stacks,
-                max_stacks: MAX_TAILWIND_STACKS,
-                per_stack: self.laid_stat(Ef::TAILWIND, caster, 0).delta,
-            },
+            Mk::stacks_mod(Ef::TAILWIND, dispel, next_stacks, MAX_TAILWIND_STACKS, self.laid_stat(Ef::TAILWIND, caster, 0).delta),
             Some(caster),
             Ab::TAILWIND,
             Some(dur),

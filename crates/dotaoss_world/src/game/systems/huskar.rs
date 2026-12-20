@@ -265,13 +265,7 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::Stacks {
-                effect: Ef::HUSKAR_BURNING_SPEAR,
-                dispel: CoreDispel::No,
-                stacks: count,
-                max_stacks: MAX_BURNING_SPEARS as u16,
-                per_stack: StatDelta::ZERO,
-            },
+            Mk::stacks_mod(Ef::HUSKAR_BURNING_SPEAR, CoreDispel::No, count, MAX_BURNING_SPEARS as u16, StatDelta::ZERO),
             src,
             Ab::BURNING_SPEAR,
             Some(u32::from(max_rem)),

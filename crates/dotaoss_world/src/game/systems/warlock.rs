@@ -201,20 +201,10 @@ impl World {
             Self::effect_stat(EffectId::SHADOW_WORD, &laying).delta
         };
         let interval = rules::TICKS_PER_SECOND as u16 / 2;
-        let kind = ModifierKind::Periodic {
-            effect: EffectId::SHADOW_WORD,
-            interval_ticks: interval,
-            amount: dps,
-            kind: DamageKind::Magical,
-            is_heal: ally,
-            lethal: !ally,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::of(word),
-            flags: ModFlags::NONE,
-        };
+        let kind = ModifierKind::periodic(EffectId::SHADOW_WORD, interval, dps, DamageKind::Magical, ally, !ally, self.tick, dotaoss_core::PeriodicStats::of(word), ModFlags::NONE);
         self.put_stat_modifier(
             on,
-            Modifier::new(
+            Modifier::from_delta(
                 kind,
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SHADOW_WORD)),
@@ -229,12 +219,12 @@ impl World {
         let ModifierKind::Periodic {
             interval_ticks,
             amount: dps,
-            delta,
             ..
         } = word.kind
         else {
             return;
         };
+        let delta = self.modifiers.delta(word);
         let (Some(caster), Some(center), Some(radius)) = (
             word.source,
             self.pos(carrier),
@@ -450,8 +440,7 @@ impl World {
         );
         self.put_stat_modifier(
             golem,
-            Modifier::new(
-                ModifierKind::stat_mod(
+            Modifier::from_delta(ModifierKind::stat_mod(
                     EffectId::WARLOCK_GOLEM_IMMOLATION,
                     self.laid_stat(EffectId::WARLOCK_GOLEM_IMMOLATION, owner, lvl)
                         .delta,

@@ -283,7 +283,7 @@ impl World {
             let debuff = Mk::stat_mod(Ef::REALITY_RIFT_DEBUFF, delta, ModFlags::NONE);
             self.put_stat_modifier(
                 on,
-                Modifier::new(
+                Modifier::from_delta(
                     debuff,
                     Some(caster),
                     Some(Inflictor::Ability(Ab::REALITY_RIFT)),
@@ -841,7 +841,7 @@ impl World {
             if entry.bonus_steps != previous {
                 if entry.bonus_steps > 0 {
                     let kind = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, StatDelta::ZERO, ModFlags::NONE);
-                    let modifier = Modifier::new(
+                    let modifier = Modifier::from_delta(
                         kind,
                         Some(unit),
                         Some(Inflictor::Ability(Ab::ARMAGEDDON)),

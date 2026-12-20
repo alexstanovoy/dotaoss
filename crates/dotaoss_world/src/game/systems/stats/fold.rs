@@ -222,12 +222,8 @@ fn fold_modifier(
         ModifierKind::Track { damage_amp_pct, .. } => {
             sums.incoming_damage_bp += i32::from(damage_amp_pct) * 100;
         }
-        ModifierKind::StatMod {
-            effect,
-            mut delta,
-            flags,
-            ..
-        } => {
+        ModifierKind::StatMod { effect, flags, .. } => {
+            let mut delta = modifiers.delta(held);
             if effect == EffectId::WITHERING_MIST
                 && let Some(most) = modifiers.cached_radius(held)
             {
@@ -241,12 +237,8 @@ fn fold_modifier(
             }
             fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer);
         }
-        ModifierKind::Periodic {
-            effect,
-            mut delta,
-            flags,
-            ..
-        } => {
+        ModifierKind::Periodic { effect, flags, .. } => {
+            let mut delta = modifiers.delta(held);
             if effect == EffectId::LICH_FROST_SHIELD {
                 delta.incoming_damage_pct = 0;
             }
@@ -265,7 +257,7 @@ fn fold_modifier(
             add_stat_delta(
                 now,
                 sums,
-                delta.delta(),
+                delta,
                 flags,
                 held.kind
                     .held_states()
@@ -273,12 +265,8 @@ fn fold_modifier(
                 wearer,
             );
         }
-        ModifierKind::Stacks {
-            effect,
-            stacks,
-            per_stack,
-            ..
-        } => {
+        ModifierKind::Stacks { effect, stacks, .. } => {
+            let per_stack = modifiers.delta(held);
             if !(wearer.broken
                 && dotaoss_core::effect_def(effect).is_some_and(|row| {
                     row.break_policy == dotaoss_core::BreakPolicy::SuppressEffect
@@ -466,8 +454,8 @@ fn fold_modifier(
             let pct = super::super::item_runtime::decaying_step_pct(
                 100,
                 rate,
-                held.ticks_left,
-                held.ticks_total,
+                held.ticks_left.get(),
+                held.ticks_total.get(),
             );
             sums.pace.change(-pct.clamp(0, 100));
         }
@@ -476,8 +464,8 @@ fn fold_modifier(
             let pct = super::super::item_runtime::decaying_step_pct(
                 speed_pct,
                 rate,
-                held.ticks_left,
-                held.ticks_total,
+                held.ticks_left.get(),
+                held.ticks_total.get(),
             );
             sums.pace.change(pct.max(0));
         }
@@ -911,7 +899,7 @@ fn fold_stat_mod(
             delta = crate::game::World::effect_stat(effect, &laying).delta;
         }
         EffectId::FIREFLY => {
-            if let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total) {
+            if let (Some(left), Some(total)) = (held.ticks_left.get(), held.ticks_total.get()) {
                 let kept = [i32::from(delta.move_speed_pct)];
                 let laying = dotaoss_core::Laying::unbonused(0)
                     .with_kept(&kept)

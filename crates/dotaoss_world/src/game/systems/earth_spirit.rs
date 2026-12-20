@@ -551,9 +551,10 @@ impl World {
         caster: Entity,
         victim: Entity,
         ability: AbilityId,
-        kind: ModifierKind,
+        kind: impl Into<dotaoss_core::DeltaModifier>,
         ticks: u32,
     ) {
+        let kind = kind.into();
         if !self.is_magnetized_by(victim, caster) {
             return;
         }
@@ -1397,7 +1398,7 @@ impl World {
     fn magnetize_ticks_left(&self, unit: Entity, source: Entity, effect: EffectId) -> Option<u32> {
         self.modifiers.get(unit)?.active().find_map(|held| {
             (held.kind.effect_id() == effect && held.source == Some(source))
-                .then_some(held.ticks_left)
+                .then_some(held.ticks_left.get())
                 .flatten()
         })
     }

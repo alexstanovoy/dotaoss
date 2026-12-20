@@ -46,11 +46,14 @@ impl World {
         };
         let val = |v| self.talented(caster, v, lvl).trunc();
         let zone = GroundZone {
-            modifier: Some(Mk::SmokeScreen {
-                miss_pct: dotaoss_core::ability_rank_value(&SMOKE_SCREEN_MISS_PCT, lvl) as u8,
-                armor_reduction: val(SMOKE_SCREEN_ARMOR_REDUCTION_VALUE).max(0) as u8,
-                block_targeting: val(SMOKE_SCREEN_BLOCK_TARGETING_VALUE) > 0,
-            }),
+            modifier: Some(
+                Mk::SmokeScreen {
+                    miss_pct: dotaoss_core::ability_rank_value(&SMOKE_SCREEN_MISS_PCT, lvl) as u8,
+                    armor_reduction: val(SMOKE_SCREEN_ARMOR_REDUCTION_VALUE).max(0) as u8,
+                    block_targeting: val(SMOKE_SCREEN_BLOCK_TARGETING_VALUE) > 0,
+                }
+                .into(),
+            ),
             modifier_ticks: SMOKE_SCREEN_LINGER_TICKS,
             ..GroundZone::new(
                 caster,

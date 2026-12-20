@@ -414,7 +414,7 @@ impl World {
         );
         self.put_stat_modifier(
             on,
-            Modifier::new(
+            Modifier::from_delta(
                 kind,
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::INCAPACITATING_BITE)),
@@ -624,18 +624,7 @@ impl World {
             if self.controls_unit(holder, unit) {
                 self.put_independent_modifier(
                     unit,
-                    Modifier::new(
-                        ModifierKind::Periodic {
-                            effect: EffectId::SPIDERS_MILK_HEAL,
-                            interval_ticks: interval,
-                            amount,
-                            kind: DamageKind::Magical,
-                            is_heal: true,
-                            lethal: false,
-                            since: self.tick,
-                            delta: dotaoss_core::PeriodicStats::ZERO,
-                            flags: ModFlags::NONE,
-                        },
+                    Modifier::from_delta(ModifierKind::periodic(EffectId::SPIDERS_MILK_HEAL, interval, amount, DamageKind::Magical, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
                         Some(holder),
                         Some(Inflictor::Ability(AbilityId::SPIDERS_MILK)),
                         Some(duration),
@@ -769,9 +758,10 @@ impl World {
         else {
             return false;
         };
-        let ModifierKind::StatMod { delta, .. } = held.kind else {
+        let ModifierKind::StatMod { .. } = held.kind else {
             return false;
         };
+        let delta = self.modifiers.delta(&held);
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
         let interval = self.lv_ticks(caster, &data.shard_damage_tick_interval, level);
         let step = self.lv_int(caster, &data.shard_damage_per_tick, level) as i16;
@@ -782,9 +772,11 @@ impl World {
             && (self.tick - clock.started).is_multiple_of(interval)
         {
             let damage_pct = delta.damage_pct.saturating_add(step);
+            let next = hunger_kind(damage_pct);
             let mut modifier = held;
-            modifier.kind = hunger_kind(damage_pct);
-            self.modifiers.put_raw(caster, modifier.with_extra(extra));
+            modifier.kind = next.kind;
+            self.modifiers
+                .put_raw(caster, modifier.with_extra(extra).with_delta(next.delta));
             self.ensure_stats(caster);
         }
         self.share_hunger_with_spiders(caster, level, lifesteal);
@@ -866,17 +858,7 @@ impl World {
     fn apply_snare(&mut self, snare: &StickySnareWire, victim: Entity) {
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::Periodic {
-                effect: EffectId::STICKY_SNARE_ROOT,
-                interval_ticks: rules::TICKS_PER_SECOND as u16,
-                amount: snare.dps,
-                kind: DamageKind::Magical,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::periodic(EffectId::STICKY_SNARE_ROOT, rules::TICKS_PER_SECOND as u16, snare.dps, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
             Some(snare.owner),
             AbilityId::STICKY_SNARE,
             Some(snare.root_ticks),
@@ -982,11 +964,11 @@ impl World {
     }
 }
 
-fn brood_debuff(effect: EffectId, delta: StatDelta) -> ModifierKind {
+fn brood_debuff(effect: EffectId, delta: StatDelta) -> dotaoss_core::DeltaModifier {
     ModifierKind::stat_mod(effect, delta, ModFlags::NONE)
 }
 
-fn hunger_kind(damage_pct: i16) -> ModifierKind {
+fn hunger_kind(damage_pct: i16) -> dotaoss_core::DeltaModifier {
     ModifierKind::stat_mod(
         EffectId::INSATIABLE_HUNGER,
         StatDelta {
@@ -1004,7 +986,7 @@ fn hunger_modifier(
     bat_cut_ms: u32,
     duration: u32,
 ) -> crate::game::ModifierWithExtra {
-    Modifier::new(
+    Modifier::from_delta(
         hunger_kind(damage_pct),
         Some(owner),
         Some(Inflictor::Ability(AbilityId::INSATIABLE_HUNGER)),
@@ -1106,11 +1088,15 @@ impl BroodmotherState {
         }
         if modifiers.contains(blow.target) {
             let kind = brood_debuff(EffectId::SPAWN_SPIDERITE_DEBUFF, StatDelta::ZERO);
-            let duration =
-                super::modifiers::resisted_with_amp(Some(stats), kind, SPIDERITE_DEBUFF_TICKS, 0);
+            let duration = super::modifiers::resisted_with_amp(
+                Some(stats),
+                kind.kind,
+                SPIDERITE_DEBUFF_TICKS,
+                0,
+            );
             modifiers.put_raw(
                 blow.target,
-                Modifier::new(
+                Modifier::from_delta(
                     kind,
                     Some(spider.owner),
                     Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),

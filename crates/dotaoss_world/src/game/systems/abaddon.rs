@@ -450,17 +450,7 @@ impl World {
                     _ => None,
                 })
             });
-            let kind = Mk::Periodic {
-                effect: Ef::CURSE_OF_AVERNUS_DEBUFF,
-                interval_ticks: interval,
-                amount: beat_dmg,
-                kind: Dk::Magical,
-                is_heal: false,
-                lethal: true,
-                since: prev_since.unwrap_or(self.tick),
-                delta: dotaoss_core::PeriodicStats::of(slow.delta),
-                flags: ModFlags::NONE,
-            };
+            let kind = Mk::periodic(Ef::CURSE_OF_AVERNUS_DEBUFF, interval, beat_dmg, Dk::Magical, false, true, prev_since.unwrap_or(self.tick), dotaoss_core::PeriodicStats::of(slow.delta), ModFlags::NONE);
             self.apply_ability_stat_mod(on, kind, Some(by), Ab::CURSE_OF_AVERNUS, Some(dur + 1));
         }
 
@@ -486,7 +476,7 @@ impl World {
             };
             if haste.attack_speed > Fixed::ZERO {
                 let kind = Mk::stat_mod(Ef::CURSE_OF_AVERNUS_BUFF, haste.delta, ModFlags::NONE);
-                let modifier = Modifier::new(
+                let modifier = Modifier::from_delta(
                     kind,
                     Some(owner),
                     Some(Inflictor::Ability(Ab::CURSE_OF_AVERNUS)),
@@ -542,8 +532,7 @@ impl World {
             let dur = self.lv_ticks(by, &WITHERING_MIST_V.duration, 0).max(1);
             self.put_stat_modifier(
                 blow.target,
-                crate::game::Modifier::new(
-                    Mk::stat_mod(
+                crate::game::Modifier::from_delta(Mk::stat_mod(
                         Ef::WITHERING_MIST,
                         StatDelta {
                             heal_amp_pct: -(least as i16),

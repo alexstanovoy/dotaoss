@@ -125,20 +125,10 @@ impl World {
             candidates.swap(i, pick);
         }
         for &victim in &candidates[..count] {
-            let mod_kind = ModifierKind::Periodic {
-                effect: EffectId::SEARING_CHAINS,
-                interval_ticks: interval as u16,
-                amount: beat_dmg,
-                kind: DamageKind::Magical,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let mod_kind = ModifierKind::periodic(EffectId::SEARING_CHAINS, interval as u16, beat_dmg, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
             self.put_stat_modifier(
                 victim,
-                Modifier::new(
+                Modifier::from_delta(
                     mod_kind,
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::SEARING_CHAINS)),

@@ -208,7 +208,8 @@ impl World {
         }) else {
             return;
         };
-        if let (Mk::StatMod { delta, .. }, Some(duration)) = (buff.kind, buff.ticks_left) {
+        if let (Mk::StatMod { .. }, Some(duration)) = (buff.kind, buff.ticks_left.get()) {
+            let delta = self.modifiers.delta(buff);
             let share = {
                 let values = self.caster_values(owner);
                 let laying = Laying::new(0, &values)

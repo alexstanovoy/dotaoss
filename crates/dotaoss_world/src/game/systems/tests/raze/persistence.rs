@@ -57,7 +57,7 @@ fn mechanics_hash_includes_caster_generation_stack_count_and_ticks() {
             slow_pct: 0,
         };
         held.source = Some(from);
-        held.ticks_left = Some(ticks);
+        held.ticks_left = crate::game::OptTicks::some(ticks);
         let after = world.hash();
         assert_ne!(after, before);
         before = after;

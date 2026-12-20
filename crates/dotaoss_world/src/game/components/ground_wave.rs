@@ -1,4 +1,3 @@
-use dotaoss_core::ModifierKind;
 use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -107,7 +106,7 @@ pub struct WaveSpell {
     pub damage: i32,
     pub damage_kind: DamageKind,
     pub damage_amp_bp: i32,
-    pub modifier: Option<(ModifierKind, u32)>,
+    pub modifier: Option<(dotaoss_core::DeltaModifier, u32)>,
     pub level: u8,
     pub scepter: bool,
 }

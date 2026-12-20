@@ -133,7 +133,7 @@ impl World {
         flags: ModFlags,
     ) {
         let kind = ModifierKind::stat_mod(effect, delta, flags);
-        let held = Modifier::new(
+        let held = Modifier::from_delta(
             kind,
             Some(caster),
             Some(Inflictor::Ability(ability)),
@@ -415,7 +415,7 @@ impl World {
         let inflictor = Some(Inflictor::Ability(AbilityId::ZEALOT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(creep),
-            Modifier::new(kind, Some(caster), inflictor, None),
+            Modifier::from_delta(kind, Some(caster), inflictor, None),
         );
         self.ensure_stats(creep);
     }
@@ -435,9 +435,10 @@ impl World {
             let Some(caster) = blessing.source else {
                 continue;
             };
-            let ModifierKind::StatMod { delta, .. } = blessing.kind else {
+            let ModifierKind::StatMod { .. } = blessing.kind else {
                 continue;
             };
+            let delta = self.modifiers.delta(&blessing);
             let anointed = self.is_anointed_zealot(unit);
             let wanted = self.zealot_delta(caster, anointed);
             let hp = self.zealot_health_for(caster, unit, anointed);
@@ -999,18 +1000,8 @@ impl World {
         Some(CooldownAdjust::None)
     }
 
-    fn hand_of_god_hot(&self, caster: Entity, level: usize) -> ModifierKind {
-        ModifierKind::Periodic {
-            effect: EffectId::HAND_OF_GOD,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level),
-            kind: DamageKind::Pure,
-            is_heal: true,
-            lethal: false,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        }
+    fn hand_of_god_hot(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {
+        ModifierKind::periodic(EffectId::HAND_OF_GOD, rules::TICKS_PER_SECOND as u16, self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level), DamageKind::Pure, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE)
     }
 
     /// Allied heroes anywhere, then Chen and his converts, each once, with whether it is his own.

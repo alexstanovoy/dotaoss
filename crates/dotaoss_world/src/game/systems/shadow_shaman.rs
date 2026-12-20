@@ -453,7 +453,12 @@ impl World {
 
     /// The chickens besides Shadow Shaman's own: images of him, as hexed and as fast, that last
     /// as long and take `ally_chicken_images_take_damage_percent` of what is dealt to them.
-    fn raise_fowl_play_images(&mut self, hero: Entity, chicken: Mk, ticks: u32) {
+    fn raise_fowl_play_images(
+        &mut self,
+        hero: Entity,
+        chicken: dotaoss_core::DeltaModifier,
+        ticks: u32,
+    ) {
         let Some(from) = self.transform.get(hero).copied() else {
             return;
         };

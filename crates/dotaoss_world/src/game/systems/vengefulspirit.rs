@@ -172,12 +172,7 @@ impl World {
         let range = self.reach_of(caster, base_range);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let debuff = Mk::StatMod {
-            effect: Ef::WAVE_OF_TERROR,
-            stackable: false,
-            delta: self.laid_stat(Ef::WAVE_OF_TERROR, caster, level).delta,
-            flags: ModFlags::NONE,
-        };
+        let debuff = Mk::stat_mod(Ef::WAVE_OF_TERROR, self.laid_stat(Ef::WAVE_OF_TERROR, caster, level).delta, ModFlags::NONE);
         let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage, amp);
         spell.modifier = Some((debuff, dur_ticks));
         let radius = self.widened_units_of(caster, width);

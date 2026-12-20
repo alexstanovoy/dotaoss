@@ -546,7 +546,7 @@ impl World {
             ModifierKind::stat_mod(EffectId::ANCESTRAL_SPIRIT_BUFF, delta, ModFlags::NONE);
         self.put_modifier(
             sp.caster,
-            Modifier::new(
+            Modifier::from_delta(
                 buff_mod,
                 Some(sp.caster),
                 Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT)),

@@ -4,7 +4,7 @@
 
 use dotaoss_core::{
     CellGrid, LAMP_CHANNEL_TICKS, MAPS, MELEE_CREEP, ModFlags, ModifierKind,
-    OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD, SENTRY_WARD, StatDelta, map_of, rules,
+    OBJECTIVES_OPEN_AFTER_HORN, OBSERVER_WARD, SENTRY_WARD, map_of, rules,
 };
 use dotaoss_proto::{
     EffectId, HeroId, Inflictor, ItemId, MapId, Order, Pick, SlotId, Target, Team, UnitKind, Vec2,
@@ -62,12 +62,7 @@ fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> VisionCreditSource {
 }
 
 fn hidden_by(world: &mut World, hero: Entity, flags: ModFlags) {
-    let cloak = ModifierKind::StatMod {
-        effect: EffectId::SHADOW_DANCE,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags,
-    };
+    let cloak = ModifierKind::state(EffectId::SHADOW_DANCE, flags);
     world.put_modifier(hero, Modifier::new(cloak, None, None, Some(3000)));
 }
 

@@ -727,13 +727,7 @@ impl World {
         let next = prev.saturating_add(1).min(max_stacks);
         self.apply_ability_stat_mod(
             bearer,
-            Mk::Stacks {
-                effect: Ef::SUPERNATURAL_STACKS,
-                dispel: CoreDispel::No,
-                stacks: next,
-                max_stacks,
-                per_stack: self.laid_stat(Ef::SUPERNATURAL_STACKS, bearer, 0).delta,
-            },
+            Mk::stacks_mod(Ef::SUPERNATURAL_STACKS, CoreDispel::No, next, max_stacks, self.laid_stat(Ef::SUPERNATURAL_STACKS, bearer, 0).delta),
             Some(bearer),
             Ab::SUPERNATURAL,
             None,
@@ -765,7 +759,7 @@ impl World {
                             ..
                         }
                     )
-                    .then_some(held.ticks_left)
+                    .then_some(held.ticks_left.get())
                     .flatten()
                 })
             });

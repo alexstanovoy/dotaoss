@@ -632,17 +632,7 @@ impl World {
         let beats = (dot_duration / u32::from(dot_interval)).max(1);
         let dot_damage = (i64::from(consumed_hp.unwrap_or(0)) * i64::from(dot_pct)
             / (100 * i64::from(beats))) as i32;
-        let burn = Mk::Periodic {
-            effect: Ef::INFEST_DOT,
-            interval_ticks: dot_interval,
-            amount: dot_damage,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let burn = Mk::periodic(Ef::INFEST_DOT, dot_interval, dot_damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
 
         for enemy in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);
@@ -755,15 +745,19 @@ impl World {
         let entities = self.snapshot_carrier(Carrier::Effect(Ef::OPEN_WOUNDS), false);
         for entity in entities.iter().copied() {
             let mut changed = false;
-            if let Some(mods) = self.modifiers.get_mut_untracked(entity) {
-                for held in &mut mods.0 {
-                    if let Mk::StatMod {
-                        effect: Ef::OPEN_WOUNDS,
-                        delta,
-                        ..
-                    } = &mut held.kind
-                        && let Some(left) = held.ticks_left
-                    {
+            self.modifiers.edit_matching_with_delta(
+                entity,
+                |held| {
+                    matches!(
+                        held.kind,
+                        Mk::StatMod {
+                            effect: Ef::OPEN_WOUNDS,
+                            ..
+                        }
+                    ) && held.ticks_left.is_some()
+                },
+                |held, _extra, delta| {
+                    if let Some(left) = held.ticks_left.get() {
                         // Time since it was put on: the length it was admitted
                         // for already counts status resistance and debuff amp.
                         let elapsed = held.ticks_total.unwrap_or(left).saturating_sub(left);
@@ -774,8 +768,8 @@ impl World {
                             changed = true;
                         }
                     }
-                }
-            }
+                },
+            );
             if changed {
                 self.modifiers.mark_changed(entity);
                 self.ensure_stats(entity);

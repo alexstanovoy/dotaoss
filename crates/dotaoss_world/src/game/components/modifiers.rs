@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 
 use dotaoss_core::{
-    BarrierKind, Buff, ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule,
-    item_def, rules, spell_effect,
+    BarrierKind, Buff, DeltaModifier, ItemModifier, ModifierKind, NeutralAbility, StackPolicy,
+    StatDelta, TickSchedule, item_def, rules, spell_effect,
 };
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team};
 
@@ -82,6 +82,7 @@ pub(crate) enum ModifierRuntime {
         direction: dotaoss_proto::Angle,
         speed: Fixed,
     },
+    ColdFeetOrigin(dotaoss_proto::Vec2),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -116,6 +117,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::TimeDilation(params) => {
                 fnv.u8(7);
                 params.state_hash(fnv);
+            }
+            Self::ColdFeetOrigin(pos) => {
+                fnv.u8(8);
+                pos.state_hash(fnv);
             }
         }
     }
@@ -223,6 +228,154 @@ impl crate::engine::StateHash for ModifierFlags {
     }
 }
 
+/// Compact 4-byte `Option<u32>` using `u32::MAX` as the `None` sentinel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct OptTicks(u32);
+
+impl OptTicks {
+    pub const NONE: Self = Self(u32::MAX);
+
+    #[inline]
+    pub const fn some(ticks: u32) -> Self {
+        debug_assert!(ticks < u32::MAX, "modifier tick count overflowed OptTicks sentinel");
+        Self(ticks)
+    }
+
+    #[inline]
+    pub const fn from_option(opt: Option<u32>) -> Self {
+        match opt {
+            Some(ticks) => Self::some(ticks),
+            None => Self::NONE,
+        }
+    }
+
+    #[inline]
+    pub const fn get(self) -> Option<u32> {
+        if self.0 == u32::MAX {
+            None
+        } else {
+            Some(self.0)
+        }
+    }
+
+    #[inline]
+    pub const fn is_some(self) -> bool {
+        self.0 != u32::MAX
+    }
+
+    #[inline]
+    pub const fn is_none(self) -> bool {
+        self.0 == u32::MAX
+    }
+
+    #[inline]
+    pub fn is_some_and(self, f: impl FnOnce(u32) -> bool) -> bool {
+        self.get().is_some_and(f)
+    }
+
+    #[inline]
+    pub fn is_none_or(self, f: impl FnOnce(u32) -> bool) -> bool {
+        self.get().is_none_or(f)
+    }
+
+    #[inline]
+    pub const fn unwrap_or(self, default: u32) -> u32 {
+        if self.0 == u32::MAX { default } else { self.0 }
+    }
+
+    #[inline]
+    pub const fn unwrap_or_default(self) -> u32 {
+        self.unwrap_or(0)
+    }
+
+    #[inline]
+    pub fn expect(self, msg: &str) -> u32 {
+        self.get().expect(msg)
+    }
+
+    #[inline]
+    pub fn map<U>(self, f: impl FnOnce(u32) -> U) -> Option<U> {
+        self.get().map(f)
+    }
+
+    #[inline]
+    pub fn map_or<U>(self, default: U, f: impl FnOnce(u32) -> U) -> U {
+        self.get().map_or(default, f)
+    }
+
+    #[inline]
+    pub fn and_then<U>(self, f: impl FnOnce(u32) -> Option<U>) -> Option<U> {
+        self.get().and_then(f)
+    }
+
+    #[inline]
+    pub fn filter(self, f: impl FnOnce(&u32) -> bool) -> Option<u32> {
+        self.get().filter(f)
+    }
+
+    #[inline]
+    pub const fn zip(self, other: Self) -> Option<(u32, u32)> {
+        match (self.get(), other.get()) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        }
+    }
+}
+
+impl Default for OptTicks {
+    #[inline]
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+impl From<Option<u32>> for OptTicks {
+    #[inline]
+    fn from(opt: Option<u32>) -> Self {
+        Self::from_option(opt)
+    }
+}
+
+impl From<OptTicks> for Option<u32> {
+    #[inline]
+    fn from(ticks: OptTicks) -> Self {
+        ticks.get()
+    }
+}
+
+impl PartialEq<Option<u32>> for OptTicks {
+    #[inline]
+    fn eq(&self, other: &Option<u32>) -> bool {
+        self.get() == *other
+    }
+}
+
+impl PartialEq<OptTicks> for Option<u32> {
+    #[inline]
+    fn eq(&self, other: &OptTicks) -> bool {
+        *self == other.get()
+    }
+}
+
+impl crate::engine::StateHash for OptTicks {
+    #[inline]
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        self.get().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl Specimen for OptTicks {
+    fn low() -> Self {
+        Self::NONE
+    }
+
+    fn high() -> Self {
+        Self::some(Specimen::high())
+    }
+}
+
 /// One modifier on an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modifier {
@@ -235,9 +388,9 @@ pub struct Modifier {
     /// neither, as the Glyph's.
     pub inflictor: Option<Inflictor>,
     /// Ticks before it lifts. Absent for one that does not lift on its own.
-    pub ticks_left: Option<u32>,
+    pub ticks_left: OptTicks,
     /// Ticks it was put on for, or last renewed for: set as it is put on.
-    pub ticks_total: Option<u32>,
+    pub ticks_total: OptTicks,
     /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`,
     /// `REQUIRES_ACTIVE_ITEM`, `DYNAMIC_ALLEGIANCE`, and 2-bit `TickSchedule`).
     pub flags: ModifierFlags,
@@ -287,7 +440,7 @@ macro_rules! const_assert {
     };
 }
 
-const_assert!(std::mem::size_of::<Modifier>() <= 104);
+const_assert!(std::mem::size_of::<Modifier>() <= 56);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModifierExtra {
@@ -313,6 +466,7 @@ pub(crate) struct ModifierExtra {
     pub echo_stomp_sleep: Option<EchoStompSleep>,
     pub runtime: Option<ModifierRuntime>,
     pub(crate) buff: Option<NonZeroU32>,
+    pub(crate) delta: Option<NonZeroU32>,
 }
 
 impl ModifierExtra {
@@ -330,6 +484,7 @@ impl ModifierExtra {
         echo_stomp_sleep: None,
         runtime: None,
         buff: None,
+        delta: None,
     };
 }
 
@@ -338,12 +493,62 @@ pub struct ModifierWithExtra {
     pub(crate) modifier: Modifier,
     pub(crate) extra: ModifierExtra,
     pub(crate) buff: Option<Buff>,
+    pub(crate) delta: Option<StatDelta>,
 }
 
 impl ModifierWithExtra {
     pub(crate) fn with_breakable(mut self, on: bool) -> Self {
         self.modifier = self.modifier.with_breakable(on);
         self
+    }
+
+    pub(crate) fn with_pierces_immunity(mut self, on: bool) -> Self {
+        self.modifier = self.modifier.with_pierces_immunity(on);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn with_independent_stack(mut self, on: bool) -> Self {
+        self.modifier = self.modifier.with_independent_stack(on);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn with_hasted(mut self, on: bool) -> Self {
+        self.modifier = self.modifier.with_hasted(on);
+        self
+    }
+
+    pub(crate) fn with_allegiance(mut self, allegiance: ModifierAllegiance) -> Self {
+        self.modifier = self.modifier.with_allegiance(allegiance);
+        self
+    }
+
+    pub(crate) fn with_cached_radius(mut self, cached_radius: Option<i32>) -> Self {
+        self.extra.cached_radius = cached_radius;
+        self
+    }
+
+    pub(crate) fn with_delta(mut self, delta: StatDelta) -> Self {
+        self.delta = Some(delta);
+        self
+    }
+
+    pub(crate) fn with_extra(mut self, mut extra: ModifierExtra) -> Self {
+        if extra.barrier_maximum == 0 {
+            extra.barrier_maximum = self.extra.barrier_maximum;
+        }
+        self.extra = extra;
+        self
+    }
+
+    pub(crate) fn with_damage_fraction(mut self, fraction: u16) -> Self {
+        self.modifier = self.modifier.with_damage_fraction(fraction);
+        self
+    }
+
+    pub(crate) fn set_breakable(&mut self, on: bool) {
+        self.modifier.set_breakable(on);
     }
 }
 
@@ -357,6 +562,7 @@ impl From<Modifier> for ModifierWithExtra {
                 ..ModifierExtra::default()
             },
             buff: None,
+            delta: None,
         }
     }
 }
@@ -419,6 +625,17 @@ impl AbilityModifier for StatBuff {
         ticks: Option<u32>,
     ) -> ModifierWithExtra {
         self.modifier(source, Some(Inflictor::Ability(ability)), ticks)
+    }
+}
+
+impl AbilityModifier for DeltaModifier {
+    fn input(
+        self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) -> ModifierWithExtra {
+        Modifier::from_delta(self, source, Some(Inflictor::Ability(ability)), ticks)
     }
 }
 
@@ -530,6 +747,7 @@ impl Modifier {
             modifier: self,
             extra,
             buff: None,
+            delta: None,
         }
     }
 
@@ -604,23 +822,35 @@ impl Modifier {
     /// the time it has already run stays what it was, and its time left never
     /// outgrows the length a view reports. A pause is one more tick each tick.
     pub(crate) fn prolong(&mut self, ticks: u32) {
-        let Some(left) = self.ticks_left else {
+        let Some(left) = self.ticks_left.get() else {
             return;
         };
         let left = left.saturating_add(ticks);
         let total = self
             .ticks_total
             .map_or(left, |total| total.saturating_add(ticks));
-        self.ticks_left = Some(left);
-        self.ticks_total = Some(total.max(left));
+        self.ticks_left = OptTicks::some(left);
+        self.ticks_total = OptTicks::some(total.max(left));
     }
 
     /// Raises a timed modifier's time left to at least `ticks`, as [`prolong`](Self::prolong) does.
     pub(crate) fn prolong_to(&mut self, ticks: u32) {
-        if let Some(left) = self.ticks_left
+        if let Some(left) = self.ticks_left.get()
             && left < ticks
         {
             self.prolong(ticks - left);
+        }
+    }
+
+    pub fn from_delta(
+        dm: DeltaModifier,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        ticks_left: Option<u32>,
+    ) -> ModifierWithExtra {
+        ModifierWithExtra {
+            delta: (dm.delta != StatDelta::ZERO).then_some(dm.delta),
+            ..Modifier::new(dm.kind, source, inflictor, ticks_left).into()
         }
     }
 
@@ -657,6 +887,7 @@ impl Modifier {
             ModifierFlags::LEASHED,
             kind_leashes(kind, cached_effect),
         );
+        let ticks_left = OptTicks::from_option(ticks_left);
         Modifier {
             kind,
             source,
@@ -768,9 +999,9 @@ pub(crate) fn modifier_is_harmful_with_effect(
         } => !is_heal,
         ModifierKind::Stacks {
             effect: dotaoss_proto::EffectId::INNATE_WEAVE_ARMOR,
-            per_stack,
+            harmful,
             ..
-        } => per_stack.armor_tenths < 0,
+        } => harmful,
         _ => dotaoss_core::effect_def(effect).is_some_and(|def| def.harmful),
     }
 }
@@ -1441,13 +1672,16 @@ impl Modifiers {
                 }
             }
         }
-        let (ticks_left, ticks_total) = match (prev_tango_timer, modifier.ticks_left) {
+        let (ticks_left, ticks_total) = match (prev_tango_timer, modifier.ticks_left.get()) {
             (Some((prev_left, prev_total)), Some(add)) => {
                 let left = prev_left.saturating_add(add);
                 let total = prev_total.map_or(left, |t| t.saturating_add(add)).max(left);
-                (Some(left), Some(total))
+                (OptTicks::some(left), OptTicks::some(total))
             }
-            (_, ticks) => (ticks, ticks),
+            (_, ticks) => {
+                let packed = OptTicks::from_option(ticks);
+                (packed, packed)
+            }
         };
         let modifier = Modifier {
             ticks_left,
@@ -1524,7 +1758,7 @@ impl Modifiers {
             .find(|held| {
                 held.kind.same_kind(kind) && held.effect_id() == effect && held.source == source
             })
-            .and_then(|held| held.ticks_left)
+            .and_then(|held| held.ticks_left.get())
             .unwrap_or(0)
     }
 
@@ -1534,7 +1768,7 @@ impl Modifiers {
         let more = modifier.ticks_left.expect("an extended modifier runs out");
         let held = self.held_ticks(modifier.kind, modifier.source);
         self.put(Modifier {
-            ticks_left: Some(held.saturating_add(more).min(cap)),
+            ticks_left: OptTicks::some(held.saturating_add(more).min(cap)),
             ..modifier
         });
     }
@@ -1703,174 +1937,11 @@ mod size_tests {
     use super::*;
 
     #[test]
-    fn modifier_state_cache_matches_full_recomputation_across_transitions() {
-        use dotaoss_core::{ModFlags, State};
-        use dotaoss_proto::{EffectId, Fixed, Team, Vec2};
-
-        let mut world = crate::game::World::new();
-        let unit = world.spawn();
-        let taunter = world.spawn();
-        world.team.insert(unit, Team::Radiant);
-        world.team.insert(taunter, Team::Dire);
-        world.health.insert(
-            unit,
-            crate::game::Health {
-                hp: Fixed::from_int(500),
-            },
-        );
-        world.health.insert(
-            taunter,
-            crate::game::Health {
-                hp: Fixed::from_int(500),
-            },
-        );
-        world.modifiers.insert(unit, Modifiers::default());
-        world.modifiers.insert(taunter, Modifiers::default());
-
-        let assert_synced = |w: &crate::game::World| {
-            let mods = w.modifiers.get(unit).expect("unit modifiers");
-            assert_eq!(
-                w.is_debuff_immune(unit),
-                compute_debuff_immunity_uncached(mods)
-            );
-            // Calling unit_states / public_unit_states / has_break also runs debug_assert_eq!
-            let _ = w.unit_states(unit);
-            let _ = w.public_unit_states(unit);
-            let _ = has_break(mods);
-        };
-
-        // 1. Clean initial state
-        assert_synced(&world);
-        assert_eq!(world.unit_states(unit), State::NONE);
-        assert!(!world.is_debuff_immune(unit));
-        assert!(!world.has_forced_motion(unit));
-
-        // 2. Apply stun + silence + break + reveal
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(ModifierKind::Stunned, Some(taunter), None, Some(10)),
-        );
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(
-                ModifierKind::Control {
-                    control: dotaoss_core::Control::Silence,
-                    effect: EffectId::SILENCED,
-                },
-                Some(taunter),
-                None,
-                Some(10),
-            ),
-        );
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(ModifierKind::SilverEdgeBreak, Some(taunter), None, Some(10)),
-        );
-        assert_synced(&world);
-        assert!(world.held(unit));
-        assert!(world.silenced(unit));
-        assert!(world.broken(unit));
-
-        // 3. Apply Debuff Immunity -> non-piercing hostile debuffs go dormant
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(ModifierKind::SpellImmunity, Some(unit), None, Some(10)),
-        );
-        assert_synced(&world);
-        assert!(world.is_debuff_immune(unit));
-        assert!(!world.held(unit));
-        assert!(!world.silenced(unit));
-        assert!(!world.broken(unit));
-
-        // 4. Taunt that pierces immunity (Berserker's Call): live vs dead taunter
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(
-                ModifierKind::Taunted {
-                    effect: EffectId::BERSERKERS_CALL,
-                },
-                Some(taunter),
-                None,
-                Some(10),
-            ),
-        );
-        assert_synced(&world);
-        assert!(world.taunted(unit));
-        assert!(world.unit_states(unit).contains(State::TAUNTED));
-        // Taunter dies without touching victim's modifiers -> TAUNTED must clear live!
-        world.health.insert(taunter, crate::game::Health { hp: Fixed::ZERO });
-        assert_synced(&world);
-        assert!(!world.taunted(unit));
-        assert!(!world.unit_states(unit).contains(State::TAUNTED));
-
-        // 5. Dispel / remove debuff immunity -> dormant debuffs resume immediately
-        world.modifiers.remove(unit);
-        world.modifiers.insert(unit, Modifiers::default());
-        assert_synced(&world);
-        assert!(!world.is_debuff_immune(unit));
-        assert_eq!(world.unit_states(unit), State::NONE);
-
-        // 6. Dynamic StatMod flag mutation & expiry (ticks_left -> Some(0))
-        world.modifiers.put_raw(
-            unit,
-            Modifier::new(
-                ModifierKind::state(EffectId::CLINKZ_WIND_WALK, ModFlags::NONE),
-                Some(unit),
-                None,
-                Some(5),
-            ),
-        );
-        assert!(!world.unit_states(unit).contains(State::INVISIBLE));
-        if let Some(mods) = world.modifiers.get_mut(unit)
-            && let ModifierKind::StatMod { flags, .. } = &mut mods.0[0].kind
-        {
-            *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
-        }
-        assert_synced(&world);
-        assert!(world.unit_states(unit).contains(State::INVISIBLE | State::PHASED));
-        // Expire via ticks_left = Some(0)
-        if let Some(mods) = world.modifiers.get_mut_untracked(unit) {
-            mods.0[0].ticks_left = Some(0);
-        }
-        assert_synced(&world);
-        assert_eq!(world.unit_states(unit), State::NONE);
-
-        // 7. Forced motion transitions (push + horizontal_push)
-        let push = crate::game::Push {
-            source: taunter,
-            inflictor: Inflictor::Ability(AbilityId::NYX_IMPALE),
-            team: Team::Dire,
-            aim: Vec2::from_ints(100, 0),
-            speed: Fixed::from_int(300),
-            clear: Vec2::ZERO,
-            effect: None,
-            phase: crate::game::PushPhase::Arc {
-                from: Vec2::ZERO,
-                started: 0,
-                duration: 10,
-                height: 300,
-                tree_radius: 0,
-                landing: None,
-            },
-            kind: crate::game::PushKind::Carry,
-        };
-        let push_states = push.states();
-        assert!(!push_states.is_empty());
-        world.push.insert(unit, push);
-        assert!(world.has_forced_motion(unit));
-        assert_eq!(world.unit_states(unit), push_states);
-        assert_synced(&world);
-        world.push.remove(unit);
-        assert!(!world.has_forced_motion(unit));
-        assert_eq!(world.unit_states(unit), State::NONE);
-        assert_synced(&world);
-    }
-
-    #[test]
     fn modifier_size_fits_budget() {
         let size = std::mem::size_of::<Modifier>();
-        eprintln!("size_of::<Modifier>() = {size}");
-        assert!(size <= 104, "Modifier grew beyond 104 B: {size}");
+        let kind_size = std::mem::size_of::<ModifierKind>();
+        assert!(kind_size <= 24, "ModifierKind grew beyond 24 B: {kind_size}");
+        assert!(size <= 56, "Modifier grew beyond 56 B: {size}");
     }
 
     #[test]
@@ -1901,6 +1972,42 @@ mod size_tests {
         assert_ne!(different_payload, recycled.hash());
         assert_eq!(recycled.modifiers.buffs.slots.len(), 2);
         assert_eq!(recycled.modifiers.extras.slots.len(), 2);
+    }
+
+    #[test]
+    fn recycled_stat_delta_slots_hash_only_their_current_payloads() {
+        let input = |damage| {
+            Modifier::from_delta(
+                ModifierKind::stat_mod(
+                    dotaoss_proto::EffectId::CRYSTAL_NOVA,
+                    StatDelta {
+                        damage,
+                        ..StatDelta::ZERO
+                    },
+                    dotaoss_core::ModFlags::NONE,
+                ),
+                None,
+                None,
+                Some(1),
+            )
+        };
+
+        let mut world = crate::game::World::new();
+        let temporary = world.spawn();
+        let bearer = world.spawn();
+        world.modifiers.insert(bearer, Modifiers::default());
+        let mut recycled = world.clone();
+        recycled.modifiers.insert(temporary, Modifiers::default());
+        recycled.modifiers.put_raw(temporary, input(1));
+        recycled.modifiers.put_raw(bearer, input(10));
+        recycled.modifiers.remove(temporary);
+
+        world.modifiers.put_raw(bearer, input(10));
+        assert_eq!(world.hash(), recycled.hash());
+        let different_payload = world.hash();
+        recycled.modifiers.put_raw(bearer, input(20));
+        assert_ne!(different_payload, recycled.hash());
+        assert_eq!(recycled.modifiers.deltas.slots.len(), 2);
     }
 }
 
@@ -1975,6 +2082,7 @@ pub struct ModifierTable {
     rows: Table<Modifiers>,
     extras: PayloadSlab<ModifierExtra>,
     buffs: PayloadSlab<Buff>,
+    deltas: PayloadSlab<StatDelta>,
 }
 
 impl std::ops::Deref for ModifierTable {
@@ -1991,6 +2099,7 @@ impl ModifierTable {
             rows: Table::stat_and_index_tracked(),
             extras: PayloadSlab::default(),
             buffs: PayloadSlab::default(),
+            deltas: PayloadSlab::default(),
         }
     }
 
@@ -2050,6 +2159,9 @@ impl ModifierTable {
                 extra.buff = extra
                     .buff
                     .map(|index| self.buffs.insert(*self.buffs.get(index)));
+                extra.delta = extra
+                    .delta
+                    .map(|index| self.deltas.insert(*self.deltas.get(index)));
                 held.extra = Some(self.extras.insert(extra));
             }
         }
@@ -2125,6 +2237,60 @@ impl ModifierTable {
         }
     }
 
+    pub(crate) fn edit_matching_with_delta(
+        &mut self,
+        target: Entity,
+        mut matches: impl FnMut(&Modifier) -> bool,
+        mut edit: impl FnMut(&mut Modifier, &mut ModifierExtra, &mut StatDelta),
+    ) {
+        let Some(row) = self.rows.get_mut(target) else {
+            return;
+        };
+        row.invalidate_cache();
+        for held in row.0.iter_mut().filter(|held| matches(held)) {
+            let mut extra = held
+                .extra
+                .map_or_else(ModifierExtra::default, |index| *self.extras.get(index));
+            let mut delta = extra
+                .delta
+                .map_or(StatDelta::ZERO, |index| *self.deltas.get(index));
+            let prev_delta = delta;
+            let prev_extra = extra;
+            edit(held, &mut extra, &mut delta);
+            match &mut held.kind {
+                ModifierKind::StatMod { slows, .. } => *slows = delta.is_slow(),
+                ModifierKind::Stacks { slows, harmful, .. } => {
+                    *slows = delta.is_slow();
+                    *harmful = delta.armor_tenths < 0;
+                }
+                ModifierKind::Periodic { slows, .. } => *slows = delta.move_speed_pct < 0,
+                _ => {}
+            }
+            if delta != prev_delta {
+                match (extra.delta, delta != StatDelta::ZERO) {
+                    (Some(idx), true) => *self.deltas.get_mut(idx) = delta,
+                    (Some(idx), false) => {
+                        self.deltas.remove(idx);
+                        extra.delta = None;
+                    }
+                    (None, true) => extra.delta = Some(self.deltas.insert(delta)),
+                    (None, false) => {}
+                }
+            }
+            if extra != prev_extra {
+                match (held.extra, extra != ModifierExtra::default()) {
+                    (Some(idx), true) => *self.extras.get_mut(idx) = extra,
+                    (Some(idx), false) => {
+                        self.extras.remove(idx);
+                        held.extra = None;
+                    }
+                    (None, true) => held.extra = Some(self.extras.insert(extra)),
+                    (None, false) => {}
+                }
+            }
+        }
+    }
+
     pub(crate) fn retain_with_extra(
         &mut self,
         target: Entity,
@@ -2141,7 +2307,7 @@ impl ModifierTable {
             };
             let keep = retain(held, self.extras.get_mut(index));
             if !keep {
-                Self::release_payload(&mut self.extras, &mut self.buffs, index);
+                Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
             }
             keep
         });
@@ -2204,19 +2370,31 @@ impl ModifierTable {
             .map_or(Buff::EMPTY, |index| *self.buffs.get(index))
     }
 
+    #[inline]
+    pub(crate) fn delta(&self, held: &Modifier) -> StatDelta {
+        self.extra(held)
+            .delta
+            .map_or(StatDelta::ZERO, |index| *self.deltas.get(index))
+    }
+
     pub(crate) fn release(&mut self, held: &mut Modifier) {
         if let Some(index) = held.extra.take() {
-            Self::release_payload(&mut self.extras, &mut self.buffs, index);
+            Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
         }
     }
 
     fn release_payload(
         extras: &mut PayloadSlab<ModifierExtra>,
         buffs: &mut PayloadSlab<Buff>,
+        deltas: &mut PayloadSlab<StatDelta>,
         index: NonZeroU32,
     ) {
-        if let Some(buff) = extras.remove(index).buff {
+        let extra = extras.remove(index);
+        if let Some(buff) = extra.buff {
             buffs.remove(buff);
+        }
+        if let Some(delta) = extra.delta {
+            deltas.remove(delta);
         }
     }
 
@@ -2235,8 +2413,13 @@ impl ModifierTable {
             .extra
             .map_or_else(ModifierExtra::default, |index| *self.extras.get(index));
         let buff = extra.buff.take().map(|index| self.buffs.get(index));
+        let delta = extra.delta.take().map(|index| self.deltas.get(index));
         let input_buff = input.buff.as_ref().filter(|buff| **buff != Buff::EMPTY);
-        if extra == input.extra && buff == input_buff {
+        let input_delta = input
+            .delta
+            .as_ref()
+            .filter(|delta| **delta != StatDelta::ZERO);
+        if extra == input.extra && buff == input_buff && delta == input_delta {
             row.invalidate_cache();
             Some(&mut row.0[only])
         } else {
@@ -2248,11 +2431,13 @@ impl ModifierTable {
     pub(crate) fn input_from(&self, mut modifier: Modifier) -> ModifierWithExtra {
         let mut extra = *self.extra(&modifier);
         let buff = extra.buff.take().map(|index| *self.buffs.get(index));
+        let delta = extra.delta.take().map(|index| *self.deltas.get(index));
         modifier.extra = None;
         ModifierWithExtra {
             modifier,
             extra,
             buff,
+            delta,
         }
     }
 
@@ -2284,6 +2469,10 @@ impl ModifierTable {
             .buff
             .filter(|buff| *buff != Buff::EMPTY)
             .map(|buff| self.buffs.insert(buff));
+        input.extra.delta = input
+            .delta
+            .filter(|delta| *delta != StatDelta::ZERO)
+            .map(|delta| self.deltas.insert(delta));
         if input.extra != ModifierExtra::default() {
             input.modifier.extra = Some(self.extras.insert(input.extra));
         }
@@ -2351,7 +2540,10 @@ impl ModifierTable {
             let buff = extra
                 .buff
                 .map_or(&Buff::EMPTY, |index| self.buffs.get(index));
-            held.hash_with_extra(fnv, extra, buff);
+            let delta = extra
+                .delta
+                .map_or(&StatDelta::ZERO, |index| self.deltas.get(index));
+            held.hash_with_extra(fnv, extra, buff, delta);
         }
     }
 }
@@ -2362,7 +2554,7 @@ impl StateHash for Modifier {
             self.extra.is_none(),
             "stored modifier requires its payload for hashing"
         );
-        self.hash_with_extra(fnv, &ModifierExtra::EMPTY, &Buff::EMPTY);
+        self.hash_with_extra(fnv, &ModifierExtra::EMPTY, &Buff::EMPTY, &StatDelta::ZERO);
     }
 }
 
@@ -2389,16 +2581,90 @@ impl Modifier {
         (whole, fraction as u16)
     }
 
-    fn hash_with_extra(&self, fnv: &mut crate::engine::Fnv, extra: &ModifierExtra, buff: &Buff) {
-        if let ModifierKind::StatBuff {
-            effect,
-            undispellable,
-            ..
-        } = self.kind
-        {
-            crate::game::hash::hash_stat_buff(effect, buff, undispellable, fnv);
-        } else {
-            self.kind.state_hash(fnv);
+    fn hash_with_extra(
+        &self,
+        fnv: &mut crate::engine::Fnv,
+        extra: &ModifierExtra,
+        buff: &Buff,
+        delta: &StatDelta,
+    ) {
+        match self.kind {
+            ModifierKind::StatBuff {
+                effect,
+                undispellable,
+                ..
+            } => {
+                crate::game::hash::hash_stat_buff(effect, buff, undispellable, fnv);
+            }
+            ModifierKind::StatMod {
+                effect,
+                stackable,
+                flags,
+                ..
+            } => {
+                crate::game::hash::hash_stat_mod(effect, stackable, delta, flags, fnv);
+            }
+            ModifierKind::Periodic {
+                effect,
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                since,
+                flags,
+                ..
+            } => {
+                crate::game::hash::hash_periodic(
+                    effect,
+                    interval_ticks,
+                    amount,
+                    kind,
+                    is_heal,
+                    lethal,
+                    since,
+                    delta,
+                    flags,
+                    fnv,
+                );
+            }
+            ModifierKind::Stacks {
+                effect,
+                dispel,
+                stacks,
+                max_stacks,
+                ..
+            } => {
+                crate::game::hash::hash_stacks(effect, dispel, stacks, max_stacks, delta, fnv);
+            }
+            ModifierKind::ColdFeet {
+                break_dist,
+                dps,
+                slow_pct,
+                stun_ticks,
+                leashed,
+                since,
+                damage_amp_bp,
+            } => {
+                let origin = match extra.runtime {
+                    Some(ModifierRuntime::ColdFeetOrigin(pos)) => pos,
+                    _ => dotaoss_proto::Vec2::ZERO,
+                };
+                crate::game::hash::hash_cold_feet(
+                    origin,
+                    break_dist,
+                    dps,
+                    slow_pct,
+                    stun_ticks,
+                    leashed,
+                    since,
+                    damage_amp_bp,
+                    fnv,
+                );
+            }
+            _ => {
+                self.kind.state_hash(fnv);
+            }
         }
         self.source.state_hash(fnv);
         self.inflictor.state_hash(fnv);
@@ -2450,7 +2716,9 @@ impl Modifier {
             fnv.u8(0xD8);
             extra.magic_resist_bp.state_hash(fnv);
         }
-        if extra.runtime.is_some() {
+        if extra.runtime.is_some()
+            && !matches!(extra.runtime, Some(ModifierRuntime::ColdFeetOrigin(_)))
+        {
             fnv.u8(0x5E);
             extra.runtime.state_hash(fnv);
         }

@@ -3336,7 +3336,7 @@ impl World {
             barriers.extend(self.barrier_of(entity, held));
             let count = match held.kind {
                 dotaoss_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
-                kind => Self::decay_counter_strength(kind),
+                kind => Self::decay_counter_strength(kind, self.modifiers.delta(held)),
             };
             if let Some(strength) = count {
                 effect.stacks = Some(strength);
@@ -3768,7 +3768,7 @@ fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) 
         "{:?} has more time left than its full length: {held:?}",
         held.effect_id(),
     );
-    let Some(left) = held.ticks_left else {
+    let Some(left) = held.ticks_left.get() else {
         return (None, None);
     };
     (

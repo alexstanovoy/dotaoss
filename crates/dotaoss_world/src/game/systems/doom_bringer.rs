@@ -171,12 +171,7 @@ impl World {
         let bonus_gold = self.lv_int(caster, &DOOM_BRINGER_DEVOUR_V.bonus_gold, idx);
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::DEVOUR,
-                stackable: true,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::stat_mod_stackable(EffectId::DEVOUR, StatDelta::ZERO, ModFlags::NONE),
             Some(caster),
             AbilityId::DEVOUR,
             Some(digest_ticks),
@@ -295,8 +290,7 @@ impl World {
         } else {
             Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
-        let m = Modifier::new(
-            ModifierKind::stat_mod(
+        let m = Modifier::from_delta(ModifierKind::stat_mod(
                 EffectId::SCORCHED_EARTH,
                 self.laid_stat(EffectId::SCORCHED_EARTH, caster, idx).delta,
                 ModFlags::NONE,
@@ -445,17 +439,7 @@ impl World {
             let burn_dur = self.lv_ticks(by, &data.burn_duration, idx).max(1);
             self.apply_ability_stat_mod(
                 on,
-                ModifierKind::Periodic {
-                    effect: EffectId::INFERNAL_BLADE_BURN,
-                    interval_ticks: rules::TICKS_PER_SECOND as u16,
-                    amount: flat_dps + pct_dps,
-                    kind: DamageKind::Magical,
-                    is_heal: false,
-                    lethal: true,
-                    since: self.tick,
-                    delta: dotaoss_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::periodic(EffectId::INFERNAL_BLADE_BURN, rules::TICKS_PER_SECOND as u16, flat_dps + pct_dps, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
                 Some(by),
                 AbilityId::INFERNAL_BLADE,
                 Some(burn_dur),
@@ -671,17 +655,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::Periodic {
-                effect: EffectId::DOOM,
-                interval_ticks: rules::TICKS_PER_SECOND as u16,
-                amount: dps,
-                kind: DamageKind::Pure,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags,
-            },
+            ModifierKind::periodic(EffectId::DOOM, rules::TICKS_PER_SECOND as u16, dps, DamageKind::Pure, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, flags),
             Some(caster),
             AbilityId::DOOM,
             Some(dur),

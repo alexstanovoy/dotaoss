@@ -319,20 +319,10 @@ impl World {
         params: TimeDilationParams,
     ) -> i32 {
         let stacks = self.time_dilation_stacks(target);
-        let debuff = Mk::Periodic {
-            effect: Ef::TIME_DILATION_SLOW,
-            interval_ticks: r::TICKS_PER_SECOND as u16,
-            amount: params.dps_per * stacks,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: params.delta(stacks),
-            flags: ModFlags::NONE,
-        };
+        let debuff = Mk::periodic(Ef::TIME_DILATION_SLOW, r::TICKS_PER_SECOND as u16, params.dps_per * stacks, Dk::Magical, false, true, self.tick, params.delta(stacks), ModFlags::NONE);
         self.put_modifier(
             target,
-            Modifier::new(
+            Modifier::from_delta(
                 debuff,
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TIME_DILATION)),
@@ -410,19 +400,19 @@ impl World {
                 return false;
             }
             let stacks = self.time_dilation_stacks(unit);
-            self.modifiers.edit_matching(
+            self.modifiers.edit_matching_with_delta(
                 unit,
                 |held| {
                     held.ticks_left != Some(0) && held.kind.effect_id() == Ef::TIME_DILATION_SLOW
                 },
-                |held, extra| {
+                |held, extra, delta| {
                     if let (
-                        Mk::Periodic { amount, delta, .. },
+                        Mk::Periodic { amount, .. },
                         Some(ModifierRuntime::TimeDilation(params)),
                     ) = (&mut held.kind, extra.runtime)
                     {
                         *amount = params.dps_per * stacks;
-                        *delta = params.delta(stacks);
+                        *delta = params.delta(stacks).delta();
                     }
                 },
             );
@@ -498,7 +488,7 @@ impl World {
             } else if self.carried_level(u, Ab::DISTORTION_FIELD) > 0 {
                 continue;
             } else {
-                freeze
+                freeze.into()
             };
             self.apply_ability_stat_mod(u, kind, Some(zone.owner), Ab::CHRONOSPHERE, Some(2));
         }

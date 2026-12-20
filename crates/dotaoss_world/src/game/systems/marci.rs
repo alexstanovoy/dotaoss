@@ -538,7 +538,7 @@ impl World {
                 Default::default(),
             )
         } else {
-            Mk::Stunned
+            Mk::Stunned.into()
         };
         let mut targets =
             self.enemy_area_targets(push.source, landing, crate::game::Radius::aoe(radius), true);
@@ -604,7 +604,7 @@ impl World {
                 modifiers
                     .active()
                     .find(|held| held.kind.effect_id() == Ef::MARCI_UNLEASH)
-                    .and_then(|held| held.ticks_left)
+                    .and_then(|held| held.ticks_left.get())
             })
             .unwrap_or(0);
         if !self.alive(state.unit) || remaining == 0 {

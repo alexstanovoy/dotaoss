@@ -160,18 +160,15 @@ impl World {
     }
 
     fn keep_curiosity(&mut self, unit: Entity, stacks: u16) {
-        let kind = (stacks > 0).then_some(ModifierKind::Stacks {
-            effect: Ef::CURIOSITY,
-            dispel: Dispel::No,
-            stacks,
-            max_stacks: u16::MAX,
-            per_stack: StatDelta::ZERO,
-        });
+        let kind = (stacks > 0).then_some(ModifierKind::stacks_mod(Ef::CURIOSITY, Dispel::No, stacks, u16::MAX, StatDelta::ZERO));
         let held = self.modifiers.get(unit).and_then(|on_it| {
             on_it
                 .active()
                 .find(|held| held.kind.effect_id() == Ef::CURIOSITY)
-                .map(|held| held.kind)
+                .map(|held| dotaoss_core::DeltaModifier {
+                    kind: held.kind,
+                    delta: self.modifiers.delta(held),
+                })
         });
         if held == kind {
             return;

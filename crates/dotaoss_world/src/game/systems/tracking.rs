@@ -585,7 +585,7 @@ impl World {
     fn strongman_tonic_lands(
         &mut self,
         projectile: TrackingProjectile,
-        buff: dotaoss_core::ModifierKind,
+        buff: dotaoss_core::DeltaModifier,
         duration: u32,
         side: dotaoss_proto::Team,
     ) {
@@ -616,7 +616,7 @@ impl World {
         damage: i32,
         damage_kind: dotaoss_proto::DamageKind,
         stun_ticks: u16,
-        modifier: Option<dotaoss_core::ModifierKind>,
+        modifier: Option<dotaoss_core::DeltaModifier>,
         modifier_ticks: u32,
         aoe_radius: i32,
         pierces_bkb: bool,
@@ -859,7 +859,7 @@ impl World {
                             );
                         } else {
                             if let dotaoss_core::ModifierKind::Periodic { ref mut since, .. } =
-                                mod_kind
+                                mod_kind.kind
                             {
                                 *since = self.tick;
                             }

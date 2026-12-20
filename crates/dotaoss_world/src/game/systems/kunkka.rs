@@ -643,17 +643,24 @@ impl World {
             return;
         }
         let mut remaining = duration_ticks;
-        if let Some(rum) = self.modifiers.get_mut(target).and_then(|mods| {
-            mods.0.iter_mut().find(|held| {
-                held.ticks_left != Some(0)
-                    && held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB
+        let prev_absorb = self.modifiers.get(target).and_then(|mods| {
+            mods.active()
+                .find(|held| held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB)
+                .map(|rum| -self.modifiers.delta(rum).incoming_damage_pct)
+        });
+        if let Some(prev_absorb) = prev_absorb
+            && let Some(rum) = self.modifiers.get_mut(target).and_then(|mods| {
+                mods.0.iter_mut().find(|held| {
+                    held.ticks_left != Some(0)
+                        && held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB
+                })
             })
-        }) && let ModifierKind::StatMod { delta, .. } = rum.kind
         {
             remaining = remaining.max(rum.ticks_left.unwrap_or(0));
-            if -delta.incoming_damage_pct > absorb_pct {
-                rum.ticks_left = Some(remaining);
-                rum.ticks_total = Some(remaining.max(rum.ticks_total.unwrap_or(0)));
+            if prev_absorb > absorb_pct {
+                rum.ticks_left = crate::game::OptTicks::some(remaining);
+                rum.ticks_total =
+                    crate::game::OptTicks::some(remaining.max(rum.ticks_total.unwrap_or(0)));
                 return;
             }
         }

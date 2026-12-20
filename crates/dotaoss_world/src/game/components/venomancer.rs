@@ -49,7 +49,7 @@ pub struct PlagueSpread {
     pub spreads_left: u8,
     pub impact_damage: i32,
     pub damage_amp_bp: i32,
-    pub dot: dotaoss_core::ModifierKind,
+    pub dot: dotaoss_core::DeltaModifier,
     pub infected: Vec<Entity>,
 }
 

@@ -512,19 +512,9 @@ impl World {
         if !prd.roll(Odds::percent(chance)) {
             return;
         }
-        let kind = ModifierKind::Periodic {
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: data.maim_damage.first().int(),
-            kind: DamageKind::Physical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            effect: EffectId::LYCAN_WOLF_CRIPPLE,
-            delta: dotaoss_core::PeriodicStats::of(
+        let kind = ModifierKind::periodic(EffectId::LYCAN_WOLF_CRIPPLE, rules::TICKS_PER_SECOND as u16, data.maim_damage.first().int(), DamageKind::Physical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                 self.laid_stat(EffectId::LYCAN_WOLF_CRIPPLE, owner, 0).delta,
-            ),
-            flags: ModFlags::NONE,
-        };
+            ), ModFlags::NONE);
         self.apply_ability_stat_mod(
             on,
             kind,

@@ -264,12 +264,7 @@ impl World {
             &LEGION_COMMANDER_PRESS_THE_ATTACK_V.immunity_duration,
             lvl,
         );
-        let buff = Mk::StatMod {
-            effect: Ef::PRESS_THE_ATTACK,
-            stackable: true,
-            delta: self.laid_stat(Ef::PRESS_THE_ATTACK, caster, lvl).delta,
-            flags: ModFlags::NONE,
-        };
+        let buff = Mk::stat_mod_stackable(Ef::PRESS_THE_ATTACK, self.laid_stat(Ef::PRESS_THE_ATTACK, caster, lvl).delta, ModFlags::NONE);
         let immunity_mod = (immunity_dur > 0).then_some(Mk::stat_mod(
             Ef::PRESS_THE_ATTACK_IMMUNITY,
             self.laid_stat(Ef::PRESS_THE_ATTACK_IMMUNITY, caster, lvl)
@@ -334,12 +329,7 @@ impl World {
             }
             self.apply_ability_stat_mod(
                 caster,
-                Mk::StatMod {
-                    effect: Ef::OUTFIGHT_THEM_BUFF,
-                    stackable: true,
-                    delta: armor.delta,
-                    flags: ModFlags::NONE,
-                },
+                Mk::stat_mod_stackable(Ef::OUTFIGHT_THEM_BUFF, armor.delta, ModFlags::NONE),
                 Some(bearer),
                 Ab::OUTFIGHT_THEM,
                 Some(dur),
@@ -462,13 +452,7 @@ impl World {
         if next < trigger {
             self.apply_ability_mod(
                 defender,
-                Mk::Stacks {
-                    effect: Ef::MOMENT_OF_COURAGE,
-                    dispel: CoreDispel::No,
-                    stacks: next,
-                    max_stacks: trigger,
-                    per_stack: StatDelta::ZERO,
-                },
+                Mk::stacks_mod(Ef::MOMENT_OF_COURAGE, CoreDispel::No, next, trigger, StatDelta::ZERO),
                 Some(defender),
                 Ab::MOMENT_OF_COURAGE,
                 None,

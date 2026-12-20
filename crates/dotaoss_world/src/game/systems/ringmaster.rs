@@ -558,17 +558,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::Periodic {
-                effect: EffectId::RINGMASTER_IMPALEMENT_BLEED,
-                interval_ticks: interval,
-                amount: tick_dmg.max(1),
-                kind: DamageKind::Magical,
-                is_heal: false,
-                lethal: true,
-                since: self.tick,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::periodic(EffectId::RINGMASTER_IMPALEMENT_BLEED, interval, tick_dmg.max(1), DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
             Some(caster),
             AbilityId::IMPALEMENT_ARTS,
             Some(bleed_dur),
@@ -958,13 +948,7 @@ impl World {
         if charges > 0 {
             self.apply_ability_mod(
                 unit,
-                ModifierKind::Stacks {
-                    effect: EffectId::RINGMASTER_SOUVENIR_CHARGES,
-                    dispel: Dispel::No,
-                    stacks: u16::from(charges),
-                    max_stacks: 99,
-                    per_stack: StatDelta::ZERO,
-                },
+                ModifierKind::stacks_mod(EffectId::RINGMASTER_SOUVENIR_CHARGES, Dispel::No, u16::from(charges), 99, StatDelta::ZERO),
                 Some(unit),
                 AbilityId::DARK_CARNIVAL_SOUVENIRS,
                 None,
@@ -1109,10 +1093,16 @@ impl World {
         true
     }
 
-    pub(super) fn track_strongman_tonic(&mut self, source: Entity, on: Entity, buff: ModifierKind) {
-        let ModifierKind::StatMod { delta, .. } = buff else {
+    pub(super) fn track_strongman_tonic(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        buff: dotaoss_core::DeltaModifier,
+    ) {
+        let ModifierKind::StatMod { .. } = buff.kind else {
             return;
         };
+        let delta = buff.delta;
         let full = self.lv_ticks(
             source,
             &RINGMASTER_STRONGMAN_TONIC_V.effect_strength_max_duration,
@@ -1135,25 +1125,29 @@ impl World {
     fn tick_strongman_tonics(&mut self) {
         let mut tonics = std::mem::take(&mut self.ringmaster.tonics);
         tonics.retain(|dose| {
-            let Some(modifiers) = self.modifiers.get_mut(dose.target) else {
-                return false;
-            };
-            let Some(held) = modifiers
-                .0
-                .iter_mut()
-                .find(|held| strongman_held(held, dose.source))
-            else {
-                return false;
-            };
-            let (Some(ticks), ModifierKind::StatMod { delta, .. }) =
-                (held.ticks_left, &mut held.kind)
-            else {
-                return false;
-            };
-            let left = i64::from(ticks.min(dose.decay_ticks));
-            delta.str_tenths =
-                (i64::from(dose.strength) * left / i64::from(dose.decay_ticks)) as i16;
-            ticks > 0
+            let mut keep = false;
+            let mut updated = false;
+            self.modifiers.edit_matching_with_delta(
+                dose.target,
+                |held| {
+                    strongman_held(held, dose.source)
+                        && matches!(held.kind, ModifierKind::StatMod { .. })
+                },
+                |held, _extra, delta| {
+                    if updated {
+                        return;
+                    }
+                    updated = true;
+                    let Some(ticks) = held.ticks_left.get() else {
+                        return;
+                    };
+                    let left = i64::from(ticks.min(dose.decay_ticks));
+                    delta.str_tenths =
+                        (i64::from(dose.strength) * left / i64::from(dose.decay_ticks)) as i16;
+                    keep = ticks > 0;
+                },
+            );
+            keep
         });
         self.ringmaster.tonics = tonics;
     }
@@ -1348,15 +1342,25 @@ impl World {
         let elapsed = (self.tick - ride.mounted_tick) as i32;
         let speed = (acceleration * elapsed / rules::TICKS_PER_SECOND as i32)
             .min((maximum - ride.base_speed).max(0));
-        if let Some(modifiers) = self.modifiers.get_mut(ride.unit)
-            && let Some(held) = modifiers
-                .0
-                .iter_mut()
-                .find(|held| held.kind.effect_id() == EffectId::RINGMASTER_UNICYCLE)
-            && let ModifierKind::StatMod { ref mut delta, .. } = held.kind
-        {
-            delta.move_speed = speed as i16;
-        }
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
+            ride.unit,
+            |held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::StatMod {
+                        effect: EffectId::RINGMASTER_UNICYCLE,
+                        ..
+                    }
+                )
+            },
+            |_held, _extra, delta| {
+                if !updated {
+                    delta.move_speed = speed as i16;
+                    updated = true;
+                }
+            },
+        );
     }
 
     fn tick_ringmaster_boxes(&mut self) {
@@ -1620,8 +1624,7 @@ impl World {
         if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
             self.put_modifier(
                 enemy,
-                crate::game::Modifier::new(
-                    ModifierKind::stat_mod(
+                crate::game::Modifier::from_delta(ModifierKind::stat_mod(
                         EffectId::RINGMASTER_WHEEL_SLOW,
                         aura_slow,
                         ModFlags::NONE,
@@ -1685,13 +1688,7 @@ impl World {
             let rem = *w.detonate_ticks_left.get_or_insert(wheel_stun);
             self.put_modifier(
                 enemy,
-                crate::game::Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::RINGMASTER_WHEEL_MESMERIZE,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: true,
-                    },
+                crate::game::Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::RINGMASTER_WHEEL_MESMERIZE, StatDelta::ZERO, ModFlags::NONE),
                     Some(w.caster),
                     Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
                     Some(u32::from(rem).max(1)),

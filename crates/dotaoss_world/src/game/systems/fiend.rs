@@ -15,7 +15,7 @@ use crate::engine::Entity;
 impl World {
     /// What a line of Requiem of `level` lays on whoever it burns: the slow of its table, with
     /// the resistance the line tears (`tear`), and the fear.
-    pub(crate) fn requiem_holds(level: usize, tear: i32) -> [ModifierKind; 2] {
+    pub(crate) fn requiem_holds(level: usize, tear: i32) -> [dotaoss_core::DeltaModifier; 2] {
         let torn = [tear];
         let slow = Self::effect_stat(
             EffectId::REQUIEM_SLOW,
@@ -23,7 +23,7 @@ impl World {
         );
         [
             ModifierKind::stat_mod(EffectId::REQUIEM_SLOW, slow.delta, ModFlags::NONE),
-            ModifierKind::Feared,
+            ModifierKind::Feared.into(),
         ]
     }
 

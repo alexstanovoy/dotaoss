@@ -313,17 +313,7 @@ impl World {
                 );
             }
             if burn_dur > 0 && (dps > 0 || slow.move_speed_pct < 0) {
-                let burn = Mk::Periodic {
-                    effect: Ef::FLAMEBREAK_BURN,
-                    interval_ticks: r::TICKS_PER_SECOND as u16,
-                    amount: dps,
-                    kind: Dk::Magical,
-                    is_heal: false,
-                    lethal: true,
-                    since: self.tick,
-                    delta: dotaoss_core::PeriodicStats::of(slow),
-                    flags: ModFlags::NONE,
-                };
+                let burn = Mk::periodic(Ef::FLAMEBREAK_BURN, r::TICKS_PER_SECOND as u16, dps, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(slow), ModFlags::NONE);
                 self.apply_ability_mod(v, burn, Some(caster), Ab::FLAMEBREAK, Some(burn_dur));
             }
             self.apply_flamebreak_knockback(caster, side, at, lvl, v);
@@ -578,20 +568,10 @@ impl World {
                 .percent(self.lv_int(by, &d.tick_attack_damage_pct, 0));
             if tick_dmg > dotaoss_core::Damage::ZERO {
                 let (tick_dmg, fraction) = crate::game::Modifier::split_damage_amount(tick_dmg);
-                let burn = Mk::Periodic {
-                    effect: Ef::SMOLDERING_RESIN,
-                    interval_ticks: tick_rate as u16,
-                    amount: tick_dmg,
-                    kind: Dk::Physical,
-                    is_heal: false,
-                    lethal: true,
-                    since: self.tick,
-                    delta: dotaoss_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
-                };
+                let burn = Mk::periodic(Ef::SMOLDERING_RESIN, tick_rate as u16, tick_dmg, Dk::Physical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
                 self.put_modifier(
                     on,
-                    crate::game::Modifier::new(
+                    crate::game::Modifier::from_delta(
                         burn,
                         Some(by),
                         Some(Inflictor::Ability(Ab::SMOLDERING_RESIN)),

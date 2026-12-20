@@ -1527,10 +1527,13 @@ impl World {
         Some(crate::game::AttackProc {
             inflictor: source.origin.inflictor(),
             bonus_damage: at_level(&damage, level),
-            modifier: Some(ModifierKind::Control {
-                control: dotaoss_core::Control::Stun,
-                effect,
-            }),
+            modifier: Some(
+                ModifierKind::Control {
+                    control: dotaoss_core::Control::Stun,
+                    effect,
+                }
+                .into(),
+            ),
             ticks: ticks_of_ms(at_level(&stun_ms, level)),
             pierces,
         })

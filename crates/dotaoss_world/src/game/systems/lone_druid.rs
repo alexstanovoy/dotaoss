@@ -869,18 +869,18 @@ impl World {
         let duration = self.lv_ticks(druid, &data.entangle_duration, level);
         let per_second = self.lv_int(druid, &data.damage, level);
         let beat = per_second * ROOT_BEAT_TICKS as i32 / rules::TICKS_PER_SECOND as i32;
-        let kind = ModifierKind::Periodic {
-            effect: EffectId::LONE_DRUID_ENTANGLED,
-            interval_ticks: ROOT_BEAT_TICKS as u16,
-            amount: beat,
-            kind: DamageKind::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
+        let kind = ModifierKind::periodic(
+            EffectId::LONE_DRUID_ENTANGLED,
+            ROOT_BEAT_TICKS as u16,
+            beat,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
             // Rooted and revealed, as Ensnare and Entangling Claws are (Naga Siren, Treant).
-            flags: ModFlags::REVEALED,
-        };
+            ModFlags::REVEALED,
+        );
         let ability = if source == druid {
             AbilityId::LONE_DRUID_ENTANGLE
         } else {
@@ -1125,8 +1125,7 @@ impl World {
         let level = usize::from(run.level);
         let effect = EffectId::LONE_DRUID_TRUE_FORM;
         let stat = self.laid_stat(effect, druid, level);
-        let form = crate::game::Modifier::new(
-            ModifierKind::stat_mod(effect, stat.delta, ModFlags::NONE),
+        let form = crate::game::Modifier::from_delta(ModifierKind::stat_mod(effect, stat.delta, ModFlags::NONE),
             Some(druid),
             Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
             Some(run.ends_at.saturating_sub(self.tick)),
@@ -1628,9 +1627,8 @@ impl World {
             on_it.active().find_map(|held| match held.kind {
                 ModifierKind::StatMod {
                     effect: EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
-                    delta,
                     ..
-                } => Some(delta.move_speed),
+                } => Some(self.modifiers.delta(held).move_speed),
                 _ => None,
             })
         });

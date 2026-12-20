@@ -682,7 +682,7 @@ impl World {
             let duration = self.modifiers.get(cast.caster).and_then(|mods| {
                 mods.active()
                     .find(|held| held.kind.effect_id() == Ef::WEAVER_SHUKUCHI)
-                    .and_then(|held| held.ticks_left)
+                    .and_then(|held| held.ticks_left.get())
             });
             let Some(duration) = duration.filter(|_| self.alive(cast.caster)) else {
                 let expired = self.alive(cast.caster);

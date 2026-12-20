@@ -122,18 +122,7 @@ impl World {
         if self.alive(on) {
             self.apply_ability_stat_mod(
                 on,
-                Mk::Periodic {
-                    effect: Ef::VENOMANCER_SNAKEBITE,
-
-                    interval_ticks: interval,
-                    amount: beat_dmg,
-                    kind: Dk::Magical,
-                    is_heal: false,
-                    lethal: true,
-                    delta: dotaoss_core::PeriodicStats::ZERO,
-                    flags: ModFlags::UNDISPELLABLE.when(undispellable),
-                    since: self.tick,
-                },
+                Mk::periodic(Ef::VENOMANCER_SNAKEBITE, interval, beat_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE.when(undispellable)),
                 Some(caster),
                 Ab::SNAKEBITE,
                 Some(dur),
@@ -297,17 +286,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             on,
-            Mk::Periodic {
-                effect,
-                interval_ticks: rules::TICKS_PER_SECOND as u16,
-                amount: dps,
-                kind: Dk::Magical,
-                is_heal: false,
-                lethal: !from_ward,
-                delta: dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta),
-                flags: ModFlags::NONE,
-                since: self.tick,
-            },
+            Mk::periodic(effect, rules::TICKS_PER_SECOND as u16, dps, Dk::Magical, false, !from_ward, self.tick, dotaoss_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta), ModFlags::NONE),
             Some(owner),
             Ab::POISON_STING,
             Some(dur),
@@ -396,20 +375,10 @@ impl World {
             spreads_left: self.lv_int(caster, &data.spread_count, lvl).clamp(0, 8) as u8,
             impact_damage: (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100) as i32,
             damage_amp_bp: amp,
-            dot: Mk::Periodic {
-                effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
-                interval_ticks,
-                amount: self.lv_int(caster, &data.damage_per_second, lvl),
-                kind: Dk::Magical,
-                is_heal: false,
-                lethal: false,
-                delta: dotaoss_core::PeriodicStats::of(
+            dot: Mk::periodic(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, interval_ticks, self.lv_int(caster, &data.damage_per_second, lvl), Dk::Magical, false, false, self.tick, dotaoss_core::PeriodicStats::of(
                     self.laid_stat(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, caster, lvl)
                         .delta,
-                ),
-                flags: ModFlags::UNDISPELLABLE,
-                since: self.tick,
-            },
+                ), ModFlags::UNDISPELLABLE),
             infected: vec![victim],
         });
     }
@@ -425,7 +394,7 @@ impl World {
                             | Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
                     )
                 })
-                .and_then(|held| held.ticks_left)
+                .and_then(|held| held.ticks_left.get())
         });
         let duration = existing_remaining.unwrap_or(spread.duration).max(1);
         spread.duration = duration;
@@ -439,12 +408,14 @@ impl World {
                 held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
             });
         }
-        if let Mk::Periodic { ref mut since, .. } = spread.dot {
+        if let Mk::Periodic { ref mut since, .. } = spread.dot.kind {
             *since = self.tick;
         }
         let ctx = super::modifiers::ApplyCtx::fixed(victim);
         let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
-        let dot = crate::game::Modifier::new(spread.dot, Some(owner), inflictor, Some(duration));
+        let dot =
+            crate::game::Modifier::from_delta(spread.dot, Some(owner), inflictor, Some(duration));
+        let dot_mod = dot.modifier;
         self.apply_modifier(ctx, dot);
         self.apply_modifier(
             ctx,
@@ -456,7 +427,7 @@ impl World {
             ),
         );
         self.ensure_stats(victim);
-        self.fire_periodic_beat(victim, &dot);
+        self.fire_periodic_beat(victim, &dot_mod);
         self.venomancer.plagues.push(spread);
     }
 
@@ -513,23 +484,13 @@ impl World {
                 if self.alive(other) {
                     self.apply_ability_mod(
                         other,
-                        Mk::Periodic {
-                            effect: Ef::VENOMANCER_VENOMOUS_GALE,
-                            interval_ticks: wave.tick_interval,
-                            amount: wave.tick_damage,
-                            kind: Dk::Magical,
-                            is_heal: false,
-                            lethal: true,
-                            delta: dotaoss_core::PeriodicStats::of(
+                        Mk::periodic(Ef::VENOMANCER_VENOMOUS_GALE, wave.tick_interval, wave.tick_damage, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::of(
                                 Self::effect_stat(
                                     Ef::VENOMANCER_VENOMOUS_GALE,
                                     &Laying::unbonused(0).with_kept(&[i32::from(wave.slow_pct)]),
                                 )
                                 .delta,
-                            ),
-                            flags: ModFlags::NONE,
-                            since: self.tick,
-                        },
+                            ), ModFlags::NONE),
                         Some(wave.owner),
                         Ab::VENOMOUS_GALE,
                         Some(wave.duration),
@@ -626,12 +587,13 @@ impl World {
                 hit.spares = true;
                 self.hits.push_back(hit);
             }
-            for mut debuff in carried.iter().copied() {
-                if let Mk::Periodic { ref mut since, .. } = debuff.kind {
+            for held in carried.iter().copied() {
+                let mut debuff = self.modifiers.input_from(held);
+                if let Mk::Periodic { ref mut since, .. } = debuff.modifier.kind {
                     *since = self.tick;
                 }
-                if let Some(full) = debuff.ticks_total {
-                    debuff.ticks_left = Some(full);
+                if let Some(full) = debuff.modifier.ticks_total.get() {
+                    debuff.modifier.ticks_left = crate::game::OptTicks::some(full);
                 }
                 self.apply_modifier(super::modifiers::ApplyCtx::fixed(enemy), debuff);
             }

@@ -85,10 +85,11 @@ impl World {
     pub(crate) fn put_independent_modifier(
         &mut self,
         unit: Entity,
-        modifier: Modifier,
+        modifier: impl Into<crate::game::ModifierWithExtra>,
         max_instances: usize,
     ) {
-        let effect = modifier.effect_id();
+        let input = modifier.into();
+        let effect = input.modifier.effect_id();
         let limit = max_instances.max(1);
         let existing = self.modifiers.get(unit).map_or(0, |mods| {
             mods.active()
@@ -106,7 +107,7 @@ impl World {
                 }
             });
         }
-        self.put_modifier(unit, modifier.with_independent_stack(true));
+        self.put_modifier(unit, input.with_independent_stack(true));
     }
 
     /// Single removal funnel for modifiers on `unit`.
@@ -145,7 +146,11 @@ impl World {
         for held in &removed {
             changes.note(held.kind);
             if live_removal
-                && modifies_health_or_temp_mana(held.kind, self.modifiers.stat_buff(held))
+                && modifies_health_or_temp_mana(
+                    held.kind,
+                    self.modifiers.stat_buff(held),
+                    self.modifiers.delta(held),
+                )
             {
                 health_or_temp_mana = true;
             }
@@ -930,10 +935,10 @@ impl World {
     pub fn put_modifier_allegiant(
         &mut self,
         target: Entity,
-        modifier: Modifier,
+        modifier: impl Into<crate::game::ModifierWithExtra>,
         allegiance: crate::game::ModifierAllegiance,
     ) {
-        self.put_modifier(target, modifier.with_allegiance(allegiance));
+        self.put_modifier(target, modifier.into().with_allegiance(allegiance));
     }
 
     /// Active modifiers on `entity` not currently suppressed by its Debuff Immunity.
@@ -1010,11 +1015,14 @@ impl World {
         self.set_target(victim, taunter);
     }
 
-    /// Whether an entity wears an active modifier of exactly this kind.
-    pub(crate) fn wears(&self, entity: Entity, kind: ModifierKind) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(|on_it| on_it.active().any(|held| held.kind == kind))
+    /// Whether an entity wears an active modifier of exactly this kind and stat delta.
+    pub(crate) fn wears(&self, entity: Entity, kind: impl Into<dotaoss_core::DeltaModifier>) -> bool {
+        let dm = kind.into();
+        self.modifiers.get(entity).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|held| held.kind == dm.kind && self.modifiers.delta(held) == dm.delta)
+        })
     }
 
     /// Puts a modifier on and settles the recipient for consumers in the current phase.
@@ -1077,8 +1085,8 @@ impl World {
             let origin = self.cast_origin_for(modifier.source, Some(ability));
             let scale =
                 |ticks: u32| origin.scale(i64::from(ticks)).max(i64::from(ticks > 0)) as u32;
-            modifier.ticks_left = modifier.ticks_left.map(scale);
-            modifier.ticks_total = modifier.ticks_total.map(scale);
+            modifier.ticks_left = crate::game::OptTicks::from_option(modifier.ticks_left.map(scale));
+            modifier.ticks_total = crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
         }
         if matches!(ctx.resistance, SrRule::Apply) {
             self.adjust_modifier_duration(on, modifier);
@@ -1108,7 +1116,7 @@ impl World {
         self.renew_modifier_input(ctx, &fresh.into())
     }
 
-    fn renew_modifier_input(
+    pub(super) fn renew_modifier_input(
         &mut self,
         ctx: ApplyCtx,
         input: &crate::game::ModifierWithExtra,
@@ -1336,14 +1344,11 @@ impl World {
             })
             .unwrap_or(0);
         let new_stacks = existing.saturating_add(add).min(cap);
-        let kind = ModifierKind::Stacks {
-            effect,
-            dispel,
-            stacks: new_stacks,
-            max_stacks: cap,
-            per_stack,
-        };
-        self.put_stat_modifier(unit, Modifier::new(kind, source, inflictor, duration_ticks));
+        let dm = ModifierKind::stacks_mod(effect, dispel, new_stacks, cap, per_stack);
+        self.put_stat_modifier(
+            unit,
+            Modifier::from_delta(dm, source, inflictor, duration_ticks),
+        );
         new_stacks
     }
 
@@ -2441,6 +2446,7 @@ impl World {
 fn modifies_health_or_temp_mana(
     kind: ModifierKind,
     buff: Option<(dotaoss_core::Buff, u8)>,
+    delta: dotaoss_core::StatDelta,
 ) -> bool {
     matches!(
         kind,
@@ -2452,7 +2458,7 @@ fn modifies_health_or_temp_mana(
                 effect: dotaoss_proto::EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
                 ..
             }
-    ) || matches!(kind, ModifierKind::StatMod { delta, .. } if delta.str_tenths != 0)
+    ) || matches!(kind, ModifierKind::StatMod { .. } if delta.str_tenths != 0)
         || matches!(
                 kind,
                 ModifierKind::StatMod { effect, .. } | ModifierKind::Periodic { effect, .. }
@@ -2463,11 +2469,7 @@ fn modifies_health_or_temp_mana(
                             | dotaoss_proto::EffectId::WOLF_BITE
                     )
         )
-        || matches!(
-            kind,
-            ModifierKind::Stacks { per_stack, .. }
-                if per_stack.str_tenths != 0
-        )
+        || matches!(kind, ModifierKind::Stacks { .. } if delta.str_tenths != 0)
         || buff.is_some_and(|(buff, level)| buff.get(dotaoss_core::Stat::MaxHpPct, level) != 0)
         || checked_item_modifier(kind).is_some_and(|template| template.temp_mana > 0)
 }

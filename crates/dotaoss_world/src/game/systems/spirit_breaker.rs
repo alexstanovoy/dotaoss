@@ -79,8 +79,7 @@ impl World {
             }
         }
 
-        let charge_mod = Modifier::new(
-            ModifierKind::stat_mod(
+        let charge_mod = Modifier::from_delta(ModifierKind::stat_mod(
                 EffectId::CHARGE_OF_DARKNESS,
                 self.charge_stat(caster, level, 0),
                 ModFlags::FREE_PATHING.and(ModFlags::UNBOUNDED_SPEED),
@@ -131,10 +130,10 @@ impl World {
             if let Some(mods) = self.modifiers.get_mut(caster) {
                 for h in &mut mods.0 {
                     if h.kind.effect_id() == EffectId::BULL_RUSH
-                        && let Some(ref mut left) = h.ticks_left
-                        && *left > 1
+                        && let Some(left) = h.ticks_left.get()
+                        && left > 1
                     {
-                        *left -= 1;
+                        h.ticks_left = crate::game::OptTicks::some(left - 1);
                     }
                 }
             }
@@ -453,13 +452,7 @@ impl World {
             }
             self.put_stat_modifier(
                 caster,
-                Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::BULL_RUSH,
-                        stackable: true,
-                        delta: speed,
-                        flags: ModFlags::UNBOUNDED_SPEED,
-                    },
+                Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::BULL_RUSH, speed, ModFlags::UNBOUNDED_SPEED),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::BULL_RUSH)),
                     Some(dur),
@@ -495,8 +488,7 @@ impl World {
 
         self.put_modifier(
             caster,
-            Modifier::new(
-                ModifierKind::stat_mod(
+            Modifier::from_delta(ModifierKind::stat_mod(
                     EffectId::PLANAR_POCKET,
                     self.laid_stat(EffectId::PLANAR_POCKET, caster, 0).delta,
                     ModFlags::NONE,
@@ -822,15 +814,25 @@ impl World {
         let idx = usize::from(lvl - 1);
         let charge = self.charge_stat(caster, idx, self.tick.saturating_sub(start_tick));
 
-        if let Some(mods) = self.modifiers.get_mut(caster)
-            && let Some(h) = mods
-                .0
-                .iter_mut()
-                .find(|h| h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS)
-            && let ModifierKind::StatMod { ref mut delta, .. } = h.kind
-        {
-            *delta = charge;
-        }
+        let mut updated = false;
+        self.modifiers.edit_matching_with_delta(
+            caster,
+            |h| {
+                matches!(
+                    h.kind,
+                    ModifierKind::StatMod {
+                        effect: EffectId::CHARGE_OF_DARKNESS,
+                        ..
+                    }
+                )
+            },
+            |_h, _extra, delta| {
+                if !updated {
+                    *delta = charge;
+                    updated = true;
+                }
+            },
+        );
         self.ensure_stats(caster);
         idx
     }

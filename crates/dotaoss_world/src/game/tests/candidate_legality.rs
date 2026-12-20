@@ -4,7 +4,7 @@ use super::candidate_table::{
     BodyVerb, CandidateOrder, CandidateTarget, OrderLegality, SeatCandidateTable,
 };
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
-use dotaoss_core::{Control, HEROES, ModFlags, ModifierKind, StatDelta};
+use dotaoss_core::{Control, HEROES, ModFlags, ModifierKind};
 use dotaoss_proto::{
     AbilityId, Angle, Cheat, EffectId, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order,
     OutgoingOrder, ServerMsg, SlotId, Team, UnitKind, Vec2,
@@ -653,12 +653,7 @@ fn stand_in_secret_shop(world: &mut World, hero: Entity) {
 
 fn combat_modifier(state: State, pos: Vec2) -> ModifierKind {
     let control = |control, effect| ModifierKind::Control { control, effect };
-    let stat = |effect, flags| ModifierKind::StatMod {
-        effect,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags,
-    };
+    let stat = |effect, flags| ModifierKind::state(effect, flags);
     match state {
         State::Stunned => ModifierKind::Stunned,
         State::Silenced => control(Control::Silence, EffectId::SILENCED),

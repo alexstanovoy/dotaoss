@@ -374,21 +374,11 @@ impl World {
         let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::Periodic {
-                effect: EffectId::ORACLE_PURIFYING_FLAMES,
-                flags: ModFlags::NONE,
-                interval_ticks: interval as u16,
-                amount: Fixed::from_ratio(
+            ModifierKind::periodic(EffectId::ORACLE_PURIFYING_FLAMES, interval as u16, Fixed::from_ratio(
                     heal_per_sec * interval as i32,
                     rules::TICKS_PER_SECOND as i32,
                 )
-                .raw,
-                kind: DamageKind::Magical,
-                is_heal: true,
-                delta: dotaoss_core::PeriodicStats::ZERO,
-                lethal: false,
-                since: self.tick,
-            },
+                .raw, DamageKind::Magical, true, false, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE),
             Some(caster),
             AbilityId::PURIFYING_FLAMES,
             Some(dur),
@@ -503,8 +493,7 @@ impl World {
         ledger.healing_bonus_pct = heal_amp_pct;
         self.put_modifier(
             on,
-            Modifier::new(
-                ModifierKind::stat_mod(
+            Modifier::from_delta(ModifierKind::stat_mod(
                     EffectId::ORACLE_FALSE_PROMISE,
                     self.laid_stat(EffectId::ORACLE_FALSE_PROMISE, caster, idx)
                         .delta,
@@ -661,8 +650,12 @@ impl World {
                 self.laid_stat(EffectId::ORACLE_DECK_DEATH, unit, 0).delta,
                 ModFlags::NONE,
             ),
-            CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
-            CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
+            CARD_THE_FOOL => {
+                ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE).into()
+            }
+            CARD_THE_WORLD => {
+                ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE).into()
+            }
             CARD_THE_LOVERS => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_THE_LOVERS,
                 self.laid_stat(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0)
@@ -677,6 +670,7 @@ impl World {
                     dispel: CoreDispel::No,
                     remaining: barrier,
                 }
+                .into()
             }
         };
         self.apply_ability_stat_mod(

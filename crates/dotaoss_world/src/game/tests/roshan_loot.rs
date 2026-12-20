@@ -98,7 +98,7 @@ fn physical_inventory_copied_sale_marks_never_pay_gold_including_on_the_illusion
         if expires_now {
             for modifier in &mut world.modifiers.get_mut(copy).expect("modifiers").0 {
                 if modifier.kind == ModifierKind::Illusion {
-                    modifier.ticks_left = Some(1);
+                    modifier.ticks_left = crate::game::OptTicks::some(1);
                 }
             }
         }

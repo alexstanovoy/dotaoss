@@ -1656,7 +1656,7 @@ impl World {
         );
         self.put_modifier(
             user,
-            Modifier::new(kind, Some(user), Some(with), Some(ticks)),
+            Modifier::from_delta(kind, Some(user), Some(with), Some(ticks)),
         );
         true
     }

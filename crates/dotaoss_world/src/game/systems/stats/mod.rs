@@ -894,7 +894,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 {
                     own_share = Some(share);
                 }
-                ModifierKind::StatMod { effect, delta, .. } => {
+                ModifierKind::StatMod { effect, .. } => {
+                    let delta = self.cx.modifiers.delta(m);
                     add_attributes(&mut self.now.attributes, delta);
                     if effect == dotaoss_proto::EffectId::BREAK_OF_DAWN && !self.cx.night {
                         let max_pct = dotaoss_core::heroes::dawnbreaker::BREAK_OF_DAWN_DATA
@@ -920,12 +921,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     }
                 }
 
-                ModifierKind::Stacks {
-                    effect,
-                    stacks,
-                    per_stack,
-                    ..
-                } => {
+                ModifierKind::Stacks { effect, stacks, .. } => {
+                    let per_stack = self.cx.modifiers.delta(m);
                     stacked_attributes(
                         &mut self.now,
                         &mut self.sums,
@@ -2344,9 +2341,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 ..self.now.attributes
             },
             max,
-            self.working
-                .iter()
-                .map(|held| (held.kind, self.cx.modifiers.stat_buff(held))),
+            self.working.iter().map(|held| {
+                (
+                    held.kind,
+                    self.cx.modifiers.stat_buff(held),
+                    self.cx.modifiers.delta(held),
+                )
+            }),
             self.sums.mana_regen_amp_pct + extra_mana_regen_amp_pct,
         );
         self.intermediate.extra_mana_regen_amp_pct = extra_mana_regen_amp_pct;
@@ -3037,7 +3038,7 @@ fn settled_regen(
     extra_hp_regen: Fixed,
     attributes: Attributes,
     max: Regen,
-    working: impl Iterator<Item = (ModifierKind, Option<(Buff, u8)>)>,
+    working: impl Iterator<Item = (ModifierKind, Option<(Buff, u8)>, dotaoss_core::StatDelta)>,
     extra_mana_regen_amp_pct: i32,
 ) -> Regen {
     let mut extra = carried.map_or(Regen::NONE, |carried| Regen {
@@ -3996,7 +3997,8 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
             0,
             0,
         ],
-        ModifierKind::StatMod { effect, delta, .. } => {
+        ModifierKind::StatMod { effect, .. } => {
+            let delta = modifiers.delta(held);
             let slow = match effect {
                 EffectId::LARGO_DOUBLE_TIME_SLOWRES => LARGO_SONG_DOUBLE_TIME_V
                     .slow_resistance
@@ -4009,12 +4011,8 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
             };
             [slow * 100, i32::from(delta.status_resist_pct) * 100, 0]
         }
-        ModifierKind::Stacks {
-            effect,
-            stacks,
-            per_stack,
-            ..
-        } => {
+        ModifierKind::Stacks { effect, stacks, .. } => {
+            let per_stack = modifiers.delta(held);
             let slow_bp = if effect == EffectId::OVERPOWER {
                 crate::game::World::effect_stat(
                     effect,

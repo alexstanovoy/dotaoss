@@ -469,18 +469,14 @@ impl World {
                     .find(|h| h.kind.effect_id() == Ef::BLURRED)
             {
                 if near && b.ticks_left.is_none() {
-                    b.ticks_left = Some(fade);
-                    b.ticks_total = Some(fade);
-                    b.kind = Mk::stat_mod(Ef::BLURRED, Sd::ZERO, Fl::UNTARGETABLE);
+                    b.ticks_left = crate::game::OptTicks::some(fade);
+                    b.ticks_total = crate::game::OptTicks::some(fade);
+                    b.kind = Mk::state(Ef::BLURRED, Fl::UNTARGETABLE);
                     changed = true;
                 } else if !near && b.ticks_left.is_some() {
-                    b.ticks_left = None;
-                    b.ticks_total = None;
-                    b.kind = Mk::stat_mod(
-                        Ef::BLURRED,
-                        Sd::ZERO,
-                        Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
-                    );
+                    b.ticks_left = crate::game::OptTicks::NONE;
+                    b.ticks_total = crate::game::OptTicks::NONE;
+                    b.kind = Mk::state(Ef::BLURRED, Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE));
                     changed = true;
                 }
             }

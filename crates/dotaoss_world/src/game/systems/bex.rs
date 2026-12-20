@@ -411,9 +411,17 @@ impl World {
         );
     }
 
-    fn put_resisted(&mut self, on: Entity, by: Entity, ab: Ab, kind: Mk, base: u32) -> u32 {
-        let dur = self.resisted_ticks_on(on, Some(by), kind, base);
-        self.apply_ability_stat_mod(on, kind, Some(by), ab, Some(dur));
+    fn put_resisted(
+        &mut self,
+        on: Entity,
+        by: Entity,
+        ab: Ab,
+        kind: impl Into<dotaoss_core::DeltaModifier>,
+        base: u32,
+    ) -> u32 {
+        let dm = kind.into();
+        let dur = self.resisted_ticks_on(on, Some(by), dm.kind, base);
+        self.apply_ability_stat_mod(on, dm, Some(by), ab, Some(dur));
         dur
     }
 
@@ -530,14 +538,8 @@ impl World {
             )
             .magic_resist_bp
         };
-        let kind = Mk::Stacks {
-            effect: Ef::BEX_MADNESS_TRACKER,
-            stacks,
-            max_stacks: 100,
-            per_stack: StatDelta::ZERO,
-            dispel: CoreDispel::Strong,
-        };
-        let held = Modifier::new(
+        let kind = Mk::stacks_mod(Ef::BEX_MADNESS_TRACKER, CoreDispel::Strong, stacks, 100, StatDelta::ZERO);
+        let held = Modifier::from_delta(
             kind,
             Some(c),
             Some(Inflictor::Ability(Ab::BEX_MADNESS)),
@@ -849,7 +851,7 @@ impl World {
         }
         let rem = self
             .timed_life(fallen)
-            .and_then(|m| m.ticks_left)
+            .and_then(|m| m.ticks_left.get())
             .unwrap_or(1)
             .max(1) as u16;
         let origin = self.pos(fallen).unwrap_or(Vec2::ZERO);
@@ -1016,8 +1018,7 @@ impl World {
             Ef::BEX_HOWLING_MASS_TRANSFORM,
             Some(u32::from(xf)),
         );
-        let m_mod = Modifier::new(
-            Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
+        let m_mod = Modifier::from_delta(Mk::stat_mod(Ef::BEX_HOWLING_MASS, stat.delta, ModFlags::NONE),
             Some(c),
             Some(Inflictor::Ability(Ab::BEX_HOWLING_MASS)),
             Some(u32::from(total)),
@@ -1152,10 +1153,10 @@ impl World {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::BEX_HOWLING_MASS | Ef::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER
-                ) && let Some(left) = h.ticks_left.as_mut()
+                ) && let Some(left) = h.ticks_left.get().as_mut()
                 {
                     *left = left.saturating_add(u32::from(extra));
-                    h.ticks_total = h.ticks_total.map(|t| t.saturating_add(u32::from(extra)));
+                    h.ticks_total = crate::game::OptTicks::from_option(h.ticks_total.map(|t| t.saturating_add(u32::from(extra))));
                 }
             }
         }
@@ -2283,7 +2284,7 @@ impl World {
                     if let Some(mods) = self.modifiers.get_mut(v) {
                         for h in &mut mods.0 {
                             if h.kind.effect_id() == Ef::BEX_MADNESS_DEBUFF
-                                && let Some(left) = h.ticks_left.as_mut()
+                                && let Some(left) = h.ticks_left.get().as_mut()
                             {
                                 *left = left.saturating_add(1);
                             }

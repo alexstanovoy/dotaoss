@@ -193,7 +193,7 @@ impl World {
             damage,
             Dk::Physical,
             stun_ticks.clamp(0, u32::from(u16::MAX)) as u16,
-            modifier,
+            modifier.map(Into::into),
             ticks,
             radius,
             false,
@@ -215,7 +215,11 @@ impl World {
         (damage, stun)
     }
 
-    fn concoction_corrosion(&self, caster: Entity, brew: ConcoctionBrew) -> (Option<Mk>, u32) {
+    fn concoction_corrosion(
+        &self,
+        caster: Entity,
+        brew: ConcoctionBrew,
+    ) -> (Option<dotaoss_core::DeltaModifier>, u32) {
         let stacks = u32::from(brew.elapsed_ticks.min(brew.brew_time_ticks))
             .div_ceil(rules::TICKS_PER_SECOND)
             .max(1);
@@ -401,7 +405,7 @@ impl World {
         }
     }
 
-    fn corrosive_weaponry(&self, caster: Entity, stacks: u16) -> Option<(Mk, u32)> {
+    fn corrosive_weaponry(&self, caster: Entity, stacks: u16) -> Option<(dotaoss_core::DeltaModifier, u32)> {
         if self.broken(caster) {
             return None;
         }
@@ -415,13 +419,7 @@ impl World {
             .clamp(1, i32::from(u16::MAX)) as u16;
         (stacks > 0).then(|| {
             (
-                Mk::Stacks {
-                    effect: Ef::CORROSIVE_WEAPONRY,
-                    dispel: CoreDispel::Basic,
-                    stacks,
-                    max_stacks,
-                    per_stack: StatDelta::ZERO,
-                },
+                Mk::stacks_mod(Ef::CORROSIVE_WEAPONRY, CoreDispel::Basic, stacks, max_stacks, StatDelta::ZERO),
                 self.lv_ticks(caster, &data.debuff_duration, rank),
             )
         })
@@ -431,7 +429,7 @@ impl World {
         &mut self,
         attacker: Entity,
         target: Entity,
-        mut kind: Mk,
+        mut kind: dotaoss_core::DeltaModifier,
         ticks: u32,
     ) {
         if self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY) == 0
@@ -448,7 +446,7 @@ impl World {
             ref mut stacks,
             max_stacks,
             ..
-        } = kind
+        } = kind.kind
         else {
             return;
         };
@@ -499,12 +497,7 @@ impl World {
         }
         let speed = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.projectile_speed, 0);
         let dur = self.lv_ticks(caster, &ALCHEMIST_BERSERK_POTION_V.duration, 0);
-        let buff = Mk::StatMod {
-            effect: Ef::BERSERK_POTION,
-            stackable: false,
-            delta: self.laid_stat(Ef::BERSERK_POTION, caster, 0).delta,
-            flags: ModFlags::NONE,
-        };
+        let buff = Mk::stat_mod(Ef::BERSERK_POTION, self.laid_stat(Ef::BERSERK_POTION, caster, 0).delta, ModFlags::NONE);
         self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -672,13 +665,7 @@ impl World {
         let next_stacks = prev_stacks.saturating_add(1).min(max_stacks);
         self.apply_ability_stat_mod(
             killer,
-            Mk::Stacks {
-                effect: Ef::GOBLINS_GREED,
-                dispel: CoreDispel::No,
-                stacks: next_stacks,
-                max_stacks,
-                per_stack: self.laid_stat(Ef::GOBLINS_GREED, killer, 0).delta,
-            },
+            Mk::stacks_mod(Ef::GOBLINS_GREED, CoreDispel::No, next_stacks, max_stacks, self.laid_stat(Ef::GOBLINS_GREED, killer, 0).delta),
             Some(killer),
             Ab::GOBLINS_GREED,
             Some(dur),

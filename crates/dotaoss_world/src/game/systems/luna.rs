@@ -526,7 +526,8 @@ impl World {
             };
             for held in mods.active() {
                 if held.kind.effect_id() == EffectId::LUNAR_ORBIT
-                    && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
+                    && let (Some(left), Some(total)) =
+                        (held.ticks_left.get(), held.ticks_total.get())
                 {
                     let lvl = usize::from(self.carried_level(e, AbilityId::LUNAR_ORBIT).max(1) - 1);
                     let count = self
@@ -544,7 +545,7 @@ impl World {
                 }
                 if held.kind.effect_id() == EffectId::ECLIPSE
                     && let (Some(caster), Some(left), Some(total)) =
-                        (held.source, held.ticks_left, held.ticks_total)
+                        (held.source, held.ticks_left.get(), held.ticks_total.get())
                 {
                     let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
                     let interval = self
@@ -589,8 +590,7 @@ impl World {
                     continue;
                 }
                 let bonus = if u == luna { own_bonus } else { ally_bonus };
-                let fresh = Modifier::new(
-                    ModifierKind::stat_mod(EffectId::LUNAR_BLESSING, bonus, ModFlags::NONE),
+                let fresh = Modifier::from_delta(ModifierKind::stat_mod(EffectId::LUNAR_BLESSING, bonus, ModFlags::NONE),
                     Some(luna),
                     Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
                     Some(rules::AURA_LINGER_TICKS),

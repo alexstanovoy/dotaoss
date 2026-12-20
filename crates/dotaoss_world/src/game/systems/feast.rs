@@ -50,7 +50,7 @@ impl World {
             .get(entity)?
             .active()
             .find_map(|held| match held.kind {
-                ModifierKind::Feasting { level, .. } => Some((level, held.ticks_left?)),
+                ModifierKind::Feasting { level, .. } => Some((level, held.ticks_left.get()?)),
                 _ => None,
             })
     }

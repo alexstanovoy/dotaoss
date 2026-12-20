@@ -2094,7 +2094,7 @@ impl World {
                     .iter_mut()
                     .find(|held| held.kind == dotaoss_core::ModifierKind::TimedLife)
             }) {
-                held.ticks_left = Some(1);
+                held.ticks_left = crate::game::OptTicks::some(1);
             }
         }
         true

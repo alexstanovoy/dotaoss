@@ -634,7 +634,7 @@ impl World {
                 && !self.wears_illusion(victim)
             {
                 let kind = ModifierKind::Maledict {
-                    dps,
+                    dps: dps as i16,
                     burst_pct: dotaoss_core::ability_rank_value(&rules::MALEDICT_BURST_PCT, level)
                         as u8,
                     start_hp: self.health.get(victim).map_or(0, |h| h.hp.to_int()),
@@ -644,7 +644,7 @@ impl World {
                     since: self.tick,
                     damage_amp_bp: amp,
                     spread_pct,
-                    spread_radius,
+                    spread_radius: spread_radius as u16,
                 };
                 self.apply_ability_mod(
                     victim,
@@ -692,13 +692,13 @@ impl World {
         if elapsed > 0
             && elapsed.is_multiple_of(rules::MALEDICT_DOT_INTERVAL_TICKS)
             && !self.is_spell_blocked(entity, false)
-            && dps / 2 > 0
+            && i32::from(dps) / 2 > 0
         {
             self.push_spell_hit(
                 modifier.source,
                 ab,
                 entity,
-                dps / 2,
+                i32::from(dps) / 2,
                 DamageKind::Magical,
                 damage_amp_bp,
             );
@@ -731,7 +731,7 @@ impl World {
                         for target in self.area_targets(AreaQuery::enemies(
                             side,
                             from,
-                            rules::units(spread_radius),
+                            rules::units(i32::from(spread_radius)),
                             Pierce::NoBkb,
                         )) {
                             if target != entity

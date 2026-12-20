@@ -396,7 +396,8 @@ mod terrorblade {
         fx.world.flush_dirty_stats();
 
         // Unchanged but for its timer: only the timer is renewed.
-        let fresh = held;
+        let fresh = fx.world.modifiers.input_from(held);
+        let mut delta = fx.world.modifiers.delta(&held);
         fx.world
             .modifiers
             .get_mut_untracked(ill)
@@ -404,7 +405,7 @@ mod terrorblade {
             .0
             .iter_mut()
             .filter(|on| on.kind.effect_id() == EffectId::DARK_UNITY)
-            .for_each(|on| on.ticks_left = Some(1));
+            .for_each(|on| on.ticks_left = crate::game::OptTicks::some(1));
         fx.world.renew_or_put_stat_modifier(ill, fresh);
         assert!(
             !fx.world.modifiers.stat_changed(ill.index()),
@@ -427,25 +428,12 @@ mod terrorblade {
         assert_eq!(renewed[0].ticks_total, Some(full));
 
         // A changed bonus is put on again and re-derived.
-        let ModifierKind::StatMod {
-            effect,
-            stackable,
-            mut delta,
-            flags,
-        } = held.kind
-        else {
-            panic!("Dark Unity is a stat modifier");
-        };
+        assert!(
+            matches!(held.kind, ModifierKind::StatMod { .. }),
+            "Dark Unity is a stat modifier"
+        );
         delta.outgoing_damage_pct = 0;
-        let weaker = crate::game::Modifier {
-            kind: ModifierKind::StatMod {
-                effect,
-                stackable,
-                delta,
-                flags,
-            },
-            ..held
-        };
+        let weaker = crate::game::ModifierWithExtra::from(held).with_delta(delta);
         fx.world.renew_or_put_stat_modifier(ill, weaker);
         assert_eq!(stats_of(&fx.world, ill).damage * 160 / 100, damage);
     }

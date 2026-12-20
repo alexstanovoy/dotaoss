@@ -493,7 +493,7 @@ impl World {
             self.hits.push_back(hit);
         }
         if let Some((mut modifier, duration)) = spell.modifier {
-            if let ModifierKind::Periodic { ref mut since, .. } = modifier {
+            if let ModifierKind::Periodic { ref mut since, .. } = modifier.kind {
                 *since = self.tick;
             }
             self.apply_ability_mod(

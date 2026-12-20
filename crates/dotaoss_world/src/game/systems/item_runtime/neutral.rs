@@ -968,13 +968,7 @@ impl World {
                     .with_wearer_attributes(stats.attributes, stats.primary);
                 self.put_stat_modifier(
                     on,
-                    Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::FORAGERS_KIT,
-                            stackable: true,
-                            delta: Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
-                            flags: dotaoss_core::ModFlags::UNDISPELLABLE,
-                        },
+                    Modifier::from_delta(ModifierKind::stat_mod_stackable(EffectId::FORAGERS_KIT, Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta, dotaoss_core::ModFlags::UNDISPELLABLE),
                         Some(user),
                         with,
                         None,
@@ -1018,11 +1012,14 @@ impl World {
         self.spawn_ground_zone(crate::game::GroundZone {
             affect_allies: true,
             pierces_bkb: true,
-            modifier: Some(ModifierKind::Mending {
-                effect: EffectId::SEEDS_OF_SERENITY_AURA,
-                per_tick: total.mul_ratio(1, rules::TICKS_PER_SECOND as i32),
-                breaks: false,
-            }),
+            modifier: Some(
+                ModifierKind::Mending {
+                    effect: EffectId::SEEDS_OF_SERENITY_AURA,
+                    per_tick: total.mul_ratio(1, rules::TICKS_PER_SECOND as i32),
+                    breaks: false,
+                }
+                .into(),
+            ),
             modifier_ticks: rules::TICKS_PER_SECOND / 2,
             ..crate::game::GroundZone::new(
                 user,

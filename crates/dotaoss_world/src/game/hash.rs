@@ -308,11 +308,158 @@ impl StateHash for dotaoss_core::PeriodicStats {
     }
 }
 
+impl StateHash for dotaoss_core::DeltaModifier {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self.kind {
+            ModifierKind::StatMod {
+                effect,
+                stackable,
+                flags,
+                ..
+            } => hash_stat_mod(effect, stackable, &self.delta, flags, fnv),
+            ModifierKind::Periodic {
+                effect,
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                since,
+                flags,
+                ..
+            } => hash_periodic(
+                effect,
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                since,
+                &self.delta,
+                flags,
+                fnv,
+            ),
+            ModifierKind::Stacks {
+                effect,
+                dispel,
+                stacks,
+                max_stacks,
+                ..
+            } => hash_stacks(effect, dispel, stacks, max_stacks, &self.delta, fnv),
+            _ => self.kind.state_hash(fnv),
+        }
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for dotaoss_core::DeltaModifier {
+    fn low() -> Self {
+        Self {
+            kind: ModifierKind::Phased,
+            delta: dotaoss_core::StatDelta::ZERO,
+        }
+    }
+
+    fn high() -> Self {
+        Self {
+            kind: ModifierKind::Stunned,
+            delta: dotaoss_core::StatDelta::ZERO,
+        }
+    }
+}
+
 pub(super) fn hash_stat_buff(effect: EffectId, buff: &Buff, undispellable: bool, fnv: &mut Fnv) {
     fnv.u8(102);
     effect.state_hash(fnv);
     buff.state_hash(fnv);
     undispellable.state_hash(fnv);
+}
+
+pub(super) fn hash_stat_mod(
+    effect: EffectId,
+    stackable: bool,
+    delta: &dotaoss_core::StatDelta,
+    flags: dotaoss_core::ModFlags,
+    fnv: &mut Fnv,
+) {
+    fnv.u8(0);
+    fnv.u8(1);
+    fnv.u8(0);
+    effect.state_hash(fnv);
+    stackable.state_hash(fnv);
+    delta.state_hash(fnv);
+    flags.state_hash(fnv);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hash_periodic(
+    effect: EffectId,
+    interval_ticks: u16,
+    amount: i32,
+    kind: dotaoss_proto::DamageKind,
+    is_heal: bool,
+    lethal: bool,
+    since: u32,
+    delta: &dotaoss_core::StatDelta,
+    flags: dotaoss_core::ModFlags,
+    fnv: &mut Fnv,
+) {
+    fnv.u8(0);
+    fnv.u8(1);
+    fnv.u8(1);
+    effect.state_hash(fnv);
+    interval_ticks.state_hash(fnv);
+    amount.state_hash(fnv);
+    kind.state_hash(fnv);
+    is_heal.state_hash(fnv);
+    lethal.state_hash(fnv);
+    since.state_hash(fnv);
+    delta.state_hash(fnv);
+    flags.state_hash(fnv);
+}
+
+pub(super) fn hash_stacks(
+    effect: EffectId,
+    dispel: dotaoss_core::Dispel,
+    stacks: u16,
+    max_stacks: u16,
+    per_stack: &dotaoss_core::StatDelta,
+    fnv: &mut Fnv,
+) {
+    fnv.u8(0);
+    fnv.u8(1);
+    fnv.u8(2);
+    effect.state_hash(fnv);
+    dispel.state_hash(fnv);
+    stacks.state_hash(fnv);
+    max_stacks.state_hash(fnv);
+    per_stack.state_hash(fnv);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hash_cold_feet(
+    origin: dotaoss_proto::Vec2,
+    break_dist: u16,
+    dps: u16,
+    slow_pct: u8,
+    stun_ticks: u16,
+    leashed: bool,
+    since: u32,
+    damage_amp_bp: i32,
+    fnv: &mut Fnv,
+) {
+    fnv.u8(0);
+    fnv.u8(1);
+    fnv.u8(10);
+    origin.x.raw.state_hash(fnv);
+    origin.y.raw.state_hash(fnv);
+    break_dist.state_hash(fnv);
+    dps.state_hash(fnv);
+    slow_pct.state_hash(fnv);
+    stun_ticks.state_hash(fnv);
+    leashed.state_hash(fnv);
+    since.state_hash(fnv);
+    damage_amp_bp.state_hash(fnv);
 }
 
 macro_rules! impl_modifier_state_hash {
@@ -344,6 +491,98 @@ macro_rules! impl_modifier_state_hash {
                 // Legacy pin-preserving encodings for pre-existing variants whose bytes widen
                 // u16/i16 or skip default extension fields.
                 match *self {
+                    ModifierKind::StatMod {
+                        effect,
+                        stackable,
+                        flags,
+                        ..
+                    } => {
+                        effect.state_hash(fnv);
+                        stackable.state_hash(fnv);
+                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
+                        flags.state_hash(fnv);
+                        return;
+                    }
+                    ModifierKind::Periodic {
+                        effect,
+                        interval_ticks,
+                        amount,
+                        kind,
+                        is_heal,
+                        lethal,
+                        since,
+                        flags,
+                        ..
+                    } => {
+                        effect.state_hash(fnv);
+                        interval_ticks.state_hash(fnv);
+                        amount.state_hash(fnv);
+                        kind.state_hash(fnv);
+                        is_heal.state_hash(fnv);
+                        lethal.state_hash(fnv);
+                        since.state_hash(fnv);
+                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
+                        flags.state_hash(fnv);
+                        return;
+                    }
+                    ModifierKind::Stacks {
+                        effect,
+                        dispel,
+                        stacks,
+                        max_stacks,
+                        ..
+                    } => {
+                        effect.state_hash(fnv);
+                        dispel.state_hash(fnv);
+                        stacks.state_hash(fnv);
+                        max_stacks.state_hash(fnv);
+                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
+                        return;
+                    }
+                    ModifierKind::Maledict {
+                        dps,
+                        burst_pct,
+                        start_hp,
+                        burst_interval,
+                        bursts_done,
+                        total_bursts,
+                        since,
+                        damage_amp_bp,
+                        spread_pct,
+                        spread_radius,
+                    } => {
+                        i32::from(dps).state_hash(fnv);
+                        burst_pct.state_hash(fnv);
+                        start_hp.state_hash(fnv);
+                        burst_interval.state_hash(fnv);
+                        bursts_done.state_hash(fnv);
+                        total_bursts.state_hash(fnv);
+                        since.state_hash(fnv);
+                        damage_amp_bp.state_hash(fnv);
+                        spread_pct.state_hash(fnv);
+                        i32::from(spread_radius).state_hash(fnv);
+                        return;
+                    }
+                    ModifierKind::ColdFeet {
+                        break_dist,
+                        dps,
+                        slow_pct,
+                        stun_ticks,
+                        leashed,
+                        since,
+                        damage_amp_bp,
+                    } => {
+                        0i32.state_hash(fnv);
+                        0i32.state_hash(fnv);
+                        break_dist.state_hash(fnv);
+                        dps.state_hash(fnv);
+                        slow_pct.state_hash(fnv);
+                        stun_ticks.state_hash(fnv);
+                        leashed.state_hash(fnv);
+                        since.state_hash(fnv);
+                        damage_amp_bp.state_hash(fnv);
+                        return;
+                    }
                     ModifierKind::Laid { item, since, potency } => {
                         fnv.i32(i32::from(item.0));
                         fnv.i32(since as i32);

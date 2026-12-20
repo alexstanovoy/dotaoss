@@ -825,8 +825,7 @@ impl World {
         let max_dur = self.lv_ticks(by, &data.max_duration, idx).max(1);
         self.put_stat_modifier(
             by,
-            Modifier::new(
-                ModifierKind::stat_mod(
+            Modifier::from_delta(ModifierKind::stat_mod(
                     EffectId::JINGU_MASTERY_BUFF,
                     self.laid_stat(EffectId::JINGU_MASTERY_BUFF, by, idx).delta,
                     ModFlags::UNDISPELLABLE
@@ -1106,9 +1105,8 @@ impl World {
                 mods.active().find_map(|held| match held.kind {
                     ModifierKind::StatMod {
                         effect: EffectId::JINGU_MASTERY_BUFF,
-                        delta,
                         ..
-                    } => Some(i32::from(delta.damage)),
+                    } => Some(i32::from(self.modifiers.delta(held).damage)),
                     _ => None,
                 })
             })

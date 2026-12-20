@@ -148,17 +148,7 @@ impl World {
             .records
             .ground_zones
             .trim_matches(3, |zone| zone.owner == dk && zone.ability == Ab::FIREBALL);
-        let burn = Mk::Periodic {
-            effect: Ef::FIREBALL_BURN,
-            interval_ticks: interval as u16,
-            amount: tick_dmg,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let burn = Mk::periodic(Ef::FIREBALL_BURN, interval as u16, tick_dmg, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
         self.spawn_ground_zone(GroundZone {
             interval_ticks: interval as u16,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
@@ -185,12 +175,7 @@ impl World {
         } else {
             ModFlags::NONE
         };
-        let form = Mk::StatMod {
-            effect: Ef::ELDER_DRAGON_FORM,
-            stackable: false,
-            delta: self.laid_stat(Ef::ELDER_DRAGON_FORM, dk, eff_lvl).delta,
-            flags,
-        };
+        let form = Mk::stat_mod(Ef::ELDER_DRAGON_FORM, self.laid_stat(Ef::ELDER_DRAGON_FORM, dk, eff_lvl).delta, flags);
         self.apply_ability_stat_mod(dk, form, Some(dk), Ab::ELDER_DRAGON_FORM, Some(dur));
         true
     }
@@ -280,17 +265,7 @@ impl World {
         let frost_slow = self.laid_stat(Ef::FROST_BREATH_SLOW, by, eff_lvl).delta;
         let frost_dur = self.lv_ticks(by, &d.frost_duration, eff_lvl);
 
-        let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::Periodic {
-            effect: Ef::CORROSIVE_BREATH_DOT,
-            interval_ticks: r::TICKS_PER_SECOND as u16,
-            amount: corrosive_dps,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::NONE,
-        });
+        let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::periodic(Ef::CORROSIVE_BREATH_DOT, r::TICKS_PER_SECOND as u16, corrosive_dps, Dk::Magical, false, true, self.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE));
         let frost = ((frost_slow.move_speed_pct < 0 || frost_slow.attack_speed < 0)
             && frost_dur > 0)
             .then_some(Mk::stat_mod(

@@ -51,6 +51,12 @@ pub enum AuraModifier {
     /// This modifier, grown by the upgrade intervals its carrier spawned
     /// after ([`ModifierKind::grown`]).
     Kind(ModifierKind),
+    /// A declarative stat modifier with its out-of-line [`StatDelta`] payload.
+    StatMod {
+        effect: dotaoss_proto::EffectId,
+        delta: crate::StatDelta,
+        flags: crate::ModFlags,
+    },
     /// The armor and magic resistance the presence tears at the level its carrier holds it,
     /// the talent tearing more: [`presence_armor`], [`presence_magic_pct`].
     ArmorBroken,
@@ -68,7 +74,7 @@ impl AuraModifier {
         level: u8,
         talented: impl Fn(Talent) -> bool,
         steps: u32,
-    ) -> ModifierKind {
+    ) -> crate::DeltaModifier {
         match self {
             AuraModifier::ArmorGrowth {
                 hundredths_per_step,
@@ -80,17 +86,25 @@ impl AuraModifier {
                     100,
                 ),
                 effect,
-            },
-            AuraModifier::Kind(kind) => kind.grown(steps),
+            }
+            .into(),
+            AuraModifier::Kind(kind) => kind.grown(steps).into(),
+            AuraModifier::StatMod {
+                effect,
+                delta,
+                flags,
+            } => ModifierKind::stat_mod(effect, delta, flags),
             AuraModifier::ArmorBroken => ModifierKind::ArmorBroken {
                 armor: presence_armor(level, talented(Talent::PresenceArmor)),
                 magic_pct: presence_magic_pct(level, talented(Talent::PresenceArmor)),
-            },
+            }
+            .into(),
             AuraModifier::Spell(ability) => ModifierKind::Spell {
                 ability,
                 level,
                 amount: 0,
-            },
+            }
+            .into(),
         }
     }
 }

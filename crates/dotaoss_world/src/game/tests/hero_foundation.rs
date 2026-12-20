@@ -180,10 +180,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
     let base = stats_of(&f.world, f.hero);
 
-    let buff = ModifierKind::StatMod {
-        effect: EffectId::WARCRY,
-        stackable: false,
-        delta: StatDelta {
+    let buff = ModifierKind::stat_mod(EffectId::WARCRY, StatDelta {
             move_speed: 25,
             move_speed_pct: 10,
             attack_speed: 40,
@@ -211,15 +208,13 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             hp_regen_amp_pct: 0,
             move_speed_bp: 0,
             total_armor_pct: 0,
-        },
-        flags: ModFlags::PHASED
+        }, ModFlags::PHASED
             .and(ModFlags::UNSLOWABLE)
-            .and(ModFlags::TRUE_STRIKE),
-    };
+            .and(ModFlags::TRUE_STRIKE));
 
     f.world.put_modifier(
         f.hero,
-        Modifier::new(
+        Modifier::from_delta(
             buff,
             Some(f.hero),
             Some(Inflictor::Ability(AbilityId::WARCRY)),
@@ -288,16 +283,15 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     let ms_unslowable = boosted.move_speed;
     f.world.put_modifier(
         f.hero,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::CRYSTAL_NOVA,
-                stackable: false,
-                delta: StatDelta {
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId::CRYSTAL_NOVA,
+                StatDelta {
                     move_speed_pct: -50,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(f.foe),
             None,
             Some(90),
@@ -312,15 +306,14 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     assert!(!f.has_modifier(f.hero, |m| m.kind.effect_id() == EffectId::WARCRY));
 
     // Control flags on a harmful StatMod (STUNNED | SILENCED | MUTED | DISARMED | BROKEN | ROOTED | FEARED | LEASHED).
-    let disable = ModifierKind::StatMod {
-        effect: EffectId::STUNNED,
-        stackable: false,
-        delta: StatDelta {
+    let disable = ModifierKind::stat_mod(
+        EffectId::STUNNED,
+        StatDelta {
             evasion_pct: -40, // 40% blind
             magic_resist_pct: -20,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::STUNNED
+        ModFlags::STUNNED
             .and(ModFlags::ROOTED)
             .and(ModFlags::SILENCED)
             .and(ModFlags::MUTED)
@@ -329,9 +322,11 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             .and(ModFlags::FEARED)
             .and(ModFlags::LEASHED)
             .and(ModFlags::REVEALED),
-    };
-    f.world
-        .put_modifier(f.foe, Modifier::new(disable, Some(f.hero), None, Some(120)));
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::from_delta(disable, Some(f.hero), None, Some(120)),
+    );
     f.world.refresh_stats();
     assert!(f.world.held(f.foe));
     assert!(f.world.rooted(f.foe));
@@ -358,16 +353,15 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
 fn low_hp_without_regen(f: &mut HeroTestFixture) {
     f.world.put_modifier(
         f.foe,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::WARCRY,
-                delta: StatDelta {
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId::WARCRY,
+                StatDelta {
                     hp_regen_amp_pct: -100,
                     ..StatDelta::ZERO
                 },
-                stackable: false,
-                flags: ModFlags::UNDISPELLABLE,
-            },
+                ModFlags::UNDISPELLABLE,
+            ),
             None,
             None,
             Some(40),
@@ -392,23 +386,23 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     f.world.refresh_stats();
 
     // 1. Periodic Pure DoT: 30 ticks (1.0s) interval for 90 ticks (3.0s) -> 3 beats of 100 Pure damage.
-    let dot = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 30,
-        amount: 100,
-        kind: DamageKind::Pure,
-        is_heal: false,
-        lethal: true,
-        since: f.world.tick,
-        delta: dotaoss_core::PeriodicStats {
+    let dot = ModifierKind::periodic(
+        EffectId::BATTLE_HUNGER,
+        30,
+        100,
+        DamageKind::Pure,
+        false,
+        true,
+        f.world.tick,
+        dotaoss_core::PeriodicStats {
             move_speed_pct: -20,
             ..dotaoss_core::PeriodicStats::ZERO
         },
-        flags: ModFlags::NONE,
-    };
+        ModFlags::NONE,
+    );
     f.world.put_modifier(
         f.foe,
-        Modifier::new(
+        Modifier::from_delta(
             dot,
             Some(f.hero),
             Some(Inflictor::Ability(AbilityId::CRYSTAL_NOVA)),
@@ -417,7 +411,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     );
     f.world.refresh_stats();
     assert_ne!(
-        dot.statuses() & (dotaoss_proto::StatusFlags::DOT | dotaoss_proto::StatusFlags::SLOWED),
+        dot.kind.statuses() & (dotaoss_proto::StatusFlags::DOT | dotaoss_proto::StatusFlags::SLOWED),
         0
     );
 
@@ -427,20 +421,10 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
 
     // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
     low_hp_without_regen(&mut f);
-    let non_lethal = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 10,
-        amount: 200,
-        kind: DamageKind::Pure,
-        is_heal: false,
-        lethal: false,
-        since: f.world.tick,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::UNDISPELLABLE,
-    };
+    let non_lethal = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 200, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
     f.world.put_modifier(
         f.foe,
-        Modifier::new(non_lethal, Some(f.hero), None, Some(30)),
+        Modifier::from_delta(non_lethal, Some(f.hero), None, Some(30)),
     );
     let events = run(&mut f, 32);
     assert!(
@@ -453,20 +437,10 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
 
     // 3. Periodic Heal (`is_heal: true`): 3 beats of 80 HP every 15 ticks over 45 ticks = +240 HP.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
-    let hot = ModifierKind::Periodic {
-        effect: EffectId::VOODOO_RESTORATION_HEAL,
-        interval_ticks: 15,
-        amount: 80,
-        kind: DamageKind::Magical,
-        is_heal: true,
-        lethal: false,
-        since: f.world.tick,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
-    };
+    let hot = ModifierKind::periodic(EffectId::VOODOO_RESTORATION_HEAL, 15, 80, DamageKind::Magical, true, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
     f.world.put_modifier(
         f.hero,
-        Modifier::new(
+        Modifier::from_delta(
             hot,
             Some(f.hero),
             Some(Inflictor::Ability(AbilityId::BRILLIANCE_AURA)),
@@ -509,20 +483,10 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     assert!(stats_of(&f.world, f.foe).spell_immune);
 
     low_hp_without_regen(&mut f);
-    let piercing_non_lethal = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 10,
-        amount: 200,
-        kind: DamageKind::Pure,
-        is_heal: false,
-        lethal: false,
-        since: f.world.tick,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::UNDISPELLABLE,
-    };
+    let piercing_non_lethal = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 200, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
     f.world.put_modifier(
         f.foe,
-        Modifier::new(
+        Modifier::from_delta(
             piercing_non_lethal,
             Some(f.hero),
             Some(Inflictor::Ability(AbilityId::DISMEMBER)),
@@ -544,16 +508,15 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     let base_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
     f.world.put_modifier(
         f.hero,
-        Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::WARCRY,
-                stackable: false,
-                delta: StatDelta {
+        Modifier::from_delta(
+            ModifierKind::stat_mod(
+                EffectId::WARCRY,
+                StatDelta {
                     spell_amp_pct: 25,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::UNDISPELLABLE,
-            },
+                ModFlags::UNDISPELLABLE,
+            ),
             Some(f.hero),
             None,
             Some(200),
@@ -577,20 +540,10 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     let total_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
     assert_eq!(total_amp_pct, base_amp_pct + 25);
 
-    let amp_beat = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 10,
-        amount: 100,
-        kind: DamageKind::Pure,
-        is_heal: false,
-        lethal: false,
-        since: f.world.tick,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::UNDISPELLABLE,
-    };
+    let amp_beat = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 10, 100, DamageKind::Pure, false, false, f.world.tick, dotaoss_core::PeriodicStats::ZERO, ModFlags::UNDISPELLABLE);
     f.world.put_modifier(
         f.foe,
-        Modifier::new(
+        Modifier::from_delta(
             amp_beat,
             Some(f.hero),
             Some(Inflictor::Ability(AbilityId::DISMEMBER)),
@@ -773,58 +726,49 @@ fn stacks_modifier_and_add_modifier_stacks_scale_and_clamp() {
 #[test]
 fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
-    let stat_mod = ModifierKind::StatMod {
-        effect: EffectId::WARCRY,
-        stackable: false,
-        delta: StatDelta {
+    let stat_mod = ModifierKind::stat_mod(
+        EffectId::WARCRY,
+        StatDelta {
             damage: 25,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::PHASED,
-    };
-    let periodic = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 30,
-        amount: 50,
-        kind: DamageKind::Magical,
-        is_heal: false,
-        lethal: true,
-        since: 0,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
-    };
-    let stacks = ModifierKind::Stacks {
-        effect: EffectId::WARCRY,
-        dispel: CoreDispel::Basic,
-        stacks: 3,
-        max_stacks: 5,
-        per_stack: StatDelta {
+        ModFlags::PHASED,
+    );
+    let periodic = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 30, 50, DamageKind::Magical, false, true, 0, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
+    let stacks = ModifierKind::stacks_mod(
+        EffectId::WARCRY,
+        CoreDispel::Basic,
+        3,
+        5,
+        StatDelta {
             attack_speed: 10,
             ..StatDelta::ZERO
         },
-    };
+    );
 
-    assert_eq!(stat_mod.hash_tag(), 256);
-    assert_eq!(periodic.hash_tag(), 257);
-    assert_eq!(stacks.hash_tag(), 258);
+    assert_eq!(stat_mod.kind.hash_tag(), 256);
+    assert_eq!(periodic.kind.hash_tag(), 257);
+    assert_eq!(stacks.kind.hash_tag(), 258);
 
     let h0 = f.world.hash();
     f.world.put_modifier(
         f.hero,
-        Modifier::new(stat_mod, Some(f.hero), None, Some(90)),
+        Modifier::from_delta(stat_mod, Some(f.hero), None, Some(90)),
     );
     let h1 = f.world.hash();
     assert_ne!(h0, h1);
 
     f.world.put_modifier(
         f.hero,
-        Modifier::new(periodic, Some(f.hero), None, Some(90)),
+        Modifier::from_delta(periodic, Some(f.hero), None, Some(90)),
     );
     let h2 = f.world.hash();
     assert_ne!(h1, h2);
 
-    f.world
-        .put_modifier(f.hero, Modifier::new(stacks, Some(f.hero), None, Some(90)));
+    f.world.put_modifier(
+        f.hero,
+        Modifier::from_delta(stacks, Some(f.hero), None, Some(90)),
+    );
     let h3 = f.world.hash();
     assert_ne!(h2, h3);
 

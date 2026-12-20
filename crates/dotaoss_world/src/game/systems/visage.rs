@@ -115,7 +115,7 @@ impl World {
         &mut self,
         caster: Entity,
         unit: Entity,
-        buff: ModifierKind,
+        buff: dotaoss_core::DeltaModifier,
         duration: u32,
     ) {
         self.apply_ability_stat_mod(
@@ -320,7 +320,12 @@ impl World {
         true
     }
 
-    fn apply_silent_as_the_grave(&mut self, caster: Entity, kind: ModifierKind, duration: u32) {
+    fn apply_silent_as_the_grave(
+        &mut self,
+        caster: Entity,
+        kind: dotaoss_core::DeltaModifier,
+        duration: u32,
+    ) {
         for unit in std::iter::once(caster).chain(self.visage_familiars_of(caster)) {
             self.apply_ability_stat_mod(
                 unit,
@@ -793,15 +798,9 @@ impl World {
             .unwrap_or(0);
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::Stacks {
-                effect: EffectId::VISAGE_ARMOR_REDUCTION,
-                dispel: Dispel::Basic,
-                stacks: cur.saturating_add(1).min(20),
-                max_stacks: 20,
-                per_stack: self
+            ModifierKind::stacks_mod(EffectId::VISAGE_ARMOR_REDUCTION, Dispel::Basic, cur.saturating_add(1).min(20), 20, self
                     .laid_stat(EffectId::VISAGE_ARMOR_REDUCTION, owner, lvl)
-                    .delta,
-            },
+                    .delta),
             Some(owner),
             AbilityId::SUMMON_FAMILIARS,
             Some(dur),
@@ -918,8 +917,7 @@ impl World {
         if layers > 0 && cur_cached != Some(desired) {
             self.put_stat_modifier(
                 owner,
-                Modifier::new(
-                    ModifierKind::stat_mod(
+                Modifier::from_delta(ModifierKind::stat_mod(
                         EffectId::GRAVEKEEPERS_CLOAK,
                         protection,
                         ModFlags::NONE,
@@ -960,8 +958,7 @@ impl World {
     fn apply_familiar_cloak(&mut self, familiar: Entity, owner: Entity, aura: StatDelta) {
         self.put_stat_modifier(
             familiar,
-            Modifier::new(
-                ModifierKind::stat_mod(EffectId::GRAVEKEEPERS_CLOAK_AURA, aura, ModFlags::NONE),
+            Modifier::from_delta(ModifierKind::stat_mod(EffectId::GRAVEKEEPERS_CLOAK_AURA, aura, ModFlags::NONE),
                 Some(owner),
                 Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                 None,

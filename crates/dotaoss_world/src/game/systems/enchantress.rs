@@ -406,12 +406,7 @@ impl World {
             creep,
             bonus_hp,
         });
-        let buff = Mk::StatMod {
-            effect: Ef::ENCHANT_DOMINATE,
-            stackable: false,
-            delta: self.laid_stat(Ef::ENCHANT_DOMINATE, c, lvl).delta,
-            flags: ModFlags::NONE,
-        };
+        let buff = Mk::stat_mod(Ef::ENCHANT_DOMINATE, self.laid_stat(Ef::ENCHANT_DOMINATE, c, lvl).delta, ModFlags::NONE);
         self.apply_ability_mod(creep, buff, Some(c), Ab::ENCHANT, Some(dom_dur));
         self.apply_ability_stat_mod(creep, Mk::TimedLife, Some(c), Ab::ENCHANT, Some(dom_dur));
         if let (Some(h), Some(s)) = (self.health.get_mut(creep), self.stats.get(creep)) {

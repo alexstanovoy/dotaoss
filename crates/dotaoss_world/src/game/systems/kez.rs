@@ -118,7 +118,7 @@ fn in_sai(modifiers: &Table<Modifiers>, entity: Entity) -> bool {
 }
 
 /// A permanent or timed self modifier of Kez's.
-fn kez_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
+fn kez_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> dotaoss_core::DeltaModifier {
     ModifierKind::stat_mod(effect, delta, flags)
 }
 
@@ -705,12 +705,12 @@ impl World {
         let stat = self.laid_stat(Ef::FALCON_RUSH, caster, level);
         let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, stat.delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.duration, level);
-        let mut input = crate::game::ModifierWithExtra::from(crate::game::Modifier::new(
+        let mut input = crate::game::Modifier::from_delta(
             rush,
             Some(caster),
             Some(Inflictor::Ability(Ab::FALCON_RUSH)),
             Some(duration.max(1)),
-        ));
+        );
         input.extra.slow_resist_bp = i16::try_from(stat.slow_resist_bp).unwrap_or(0);
         self.put_modifier(caster, input);
         self.ensure_stats(caster);
@@ -737,7 +737,7 @@ impl World {
             self.lv_int(caster, &data.damage, level),
             DamageKind::Physical,
             0,
-            Some(silence),
+            Some(silence.into()),
             self.lv_ticks(caster, &data.silence_duration, level),
             // The projectile widens its radius itself.
             self.lv_int(caster, &data.radius, level),

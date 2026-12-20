@@ -259,12 +259,7 @@ impl World {
 
         self.apply_ability_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::BRISTLEBACK_QUILL_SPRAY,
-                stackable: true,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::stat_mod_stackable(Ef::BRISTLEBACK_QUILL_SPRAY, StatDelta::ZERO, ModFlags::NONE),
             Some(caster),
             Ab::QUILL_SPRAY,
             Some(stack_ticks),

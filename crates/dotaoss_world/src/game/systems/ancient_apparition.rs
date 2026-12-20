@@ -255,22 +255,26 @@ impl World {
             let Some(vpos) = self.pos(victim) else {
                 continue;
             };
-            self.apply_ability_stat_mod(
+            self.put_stat_modifier(
                 victim,
-                Mk::ColdFeet {
-                    origin_x: vpos.x.raw,
-                    origin_y: vpos.y.raw,
-                    break_dist,
-                    dps,
-                    slow_pct,
-                    stun_ticks,
-                    leashed,
-                    since: self.tick,
-                    damage_amp_bp: amp,
-                },
-                Some(caster),
-                Ab::COLD_FEET,
-                Some(duration),
+                Modifier::new(
+                    Mk::ColdFeet {
+                        break_dist,
+                        dps,
+                        slow_pct,
+                        stun_ticks,
+                        leashed,
+                        since: self.tick,
+                        damage_amp_bp: amp,
+                    },
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::COLD_FEET)),
+                    Some(duration),
+                )
+                .with_extra(crate::game::ModifierExtra {
+                    runtime: Some(crate::game::ModifierRuntime::ColdFeetOrigin(vpos)),
+                    ..Default::default()
+                }),
             );
             if dps > 0 && self.has_cold_feet(victim) {
                 self.hits.push_back(Hit::spell(
@@ -814,8 +818,6 @@ impl World {
     ) {
         match held.kind {
             Mk::ColdFeet {
-                origin_x,
-                origin_y,
                 break_dist,
                 dps,
                 stun_ticks,
@@ -823,9 +825,9 @@ impl World {
                 damage_amp_bp,
                 ..
             } => {
-                let origin = Vec2 {
-                    x: Fixed { raw: origin_x },
-                    y: Fixed { raw: origin_y },
+                let origin = match self.modifiers.runtime(held) {
+                    Some(crate::game::ModifierRuntime::ColdFeetOrigin(origin)) => origin,
+                    _ => Vec2::ZERO,
                 };
                 if pos.is_some_and(|at| !at.within(origin, rules::units(i32::from(break_dist)))) {
                     ticks.broken_cold_feet.push(target);

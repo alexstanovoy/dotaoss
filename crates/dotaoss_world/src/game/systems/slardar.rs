@@ -201,26 +201,26 @@ impl World {
                 .delta,
             ModFlags::UNDISPELLABLE.when(undispellable),
         );
-        let mut incoming = Modifier::new(
+        let mut incoming = Modifier::from_delta(
             debuff,
             Some(caster),
             Some(Inflictor::Ability(Ab::CORROSIVE_HAZE)),
             Some(duration),
         );
-        self.adjust_modifier_duration(on, &mut incoming);
+        self.adjust_modifier_duration(on, &mut incoming.modifier);
         let existing_left = self
             .modifiers
             .get(on)
             .and_then(|mods| {
                 mods.active()
                     .filter(|h| h.kind.effect_id() == Ef::SLARDAR_AMPLIFY_DAMAGE)
-                    .filter_map(|h| h.ticks_left)
+                    .filter_map(|h| h.ticks_left.get())
                     .max()
             })
             .unwrap_or(0);
-        if existing_left > incoming.ticks_left.unwrap_or(0) {
-            incoming.ticks_left = Some(existing_left);
-            incoming.ticks_total = Some(existing_left);
+        if existing_left > incoming.modifier.ticks_left.unwrap_or(0) {
+            incoming.modifier.ticks_left = crate::game::OptTicks::some(existing_left);
+            incoming.modifier.ticks_total = crate::game::OptTicks::some(existing_left);
         }
         // Resisted above, where it is compared with what the target already wears.
         self.apply_modifier(ApplyCtx::fixed(on), incoming);
@@ -284,13 +284,7 @@ impl World {
             .unwrap_or(0);
         if current < required {
             let next = current.saturating_add(1);
-            let counter = Mk::Stacks {
-                effect: Ef::SLARDAR_BASH_COUNTER,
-                dispel: CoreDispel::No,
-                stacks: next,
-                max_stacks: required,
-                per_stack: StatDelta::ZERO,
-            };
+            let counter = Mk::stacks_mod(Ef::SLARDAR_BASH_COUNTER, CoreDispel::No, next, required, StatDelta::ZERO);
             self.apply_ability_mod(by, counter, Some(by), Ab::BASH_OF_THE_DEEP, None);
             return;
         }
@@ -371,13 +365,8 @@ impl World {
             let active = !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water(pos));
             if active {
                 let river = self.laid_stat(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, u, 0);
-                let buff = Mk::StatMod {
-                    effect: Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
-                    stackable: false,
-                    delta: river.delta,
-                    flags: ModFlags::NONE,
-                };
-                let modifier = Modifier::new(
+                let buff = Mk::stat_mod(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, river.delta, ModFlags::NONE);
+                let modifier = Modifier::from_delta(
                     buff,
                     Some(u),
                     Some(Inflictor::Ability(Ab::SEABORN_SENTINEL)),

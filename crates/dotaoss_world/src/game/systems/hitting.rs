@@ -1063,7 +1063,7 @@ impl HitCx<'_> {
                 .iter_mut()
                 .find(|held| held.kind == ModifierKind::SpellBlock && held.ticks_left != Some(0))
             {
-                block.ticks_left = Some(0);
+                block.ticks_left = crate::game::OptTicks::some(0);
                 return true;
             }
         }
@@ -1437,9 +1437,8 @@ impl HitCx<'_> {
                 .find_map(|h| match h.kind {
                     ModifierKind::StatMod {
                         effect: dotaoss_proto::EffectId::MELD_ARMOR,
-                        delta,
                         ..
-                    } => Some(-i32::from(delta.armor_tenths)),
+                    } => Some(-i32::from(modifiers.delta(h).armor_tenths)),
                     _ => None,
                 })
                 .unwrap_or(0)
@@ -1447,18 +1446,22 @@ impl HitCx<'_> {
         let new_cut_tenths = i32::from(armor_reduction) * 10;
         let kind_mod = super::templar_assassin::meld_armor(armor_reduction);
         let stacks_independently = matches!(
-            kind_mod,
+            kind_mod.kind,
             ModifierKind::StatMod {
                 stackable: true,
                 ..
             }
         );
         if modifiers.contains(blow.target) {
-            let dur =
-                resisted_with_amp(Some(stat), kind_mod, u32::from(debuff_ticks), attacker_amp);
+            let dur = resisted_with_amp(
+                Some(stat),
+                kind_mod.kind,
+                u32::from(debuff_ticks),
+                attacker_amp,
+            );
             modifiers.put_raw(
                 blow.target,
-                Modifier::new(
+                Modifier::from_delta(
                     kind_mod,
                     blow.source,
                     Some(Inflictor::Ability(dotaoss_proto::AbilityId::MELD)),
@@ -1916,6 +1919,27 @@ impl HitCx<'_> {
             .kind
             .get(blow.target)
             .is_some_and(|&k| kind_def(k).structure);
+        let mut frost_shields = [0i32; 5];
+        let mut frost_shield_count = 0usize;
+        if blow.attack
+            && let Some(mods) = self.modifiers.get(blow.target)
+        {
+            for held in mods.active() {
+                if matches!(
+                    held.kind,
+                    ModifierKind::Periodic {
+                        effect: dotaoss_proto::EffectId::LICH_FROST_SHIELD,
+                        ..
+                    }
+                ) {
+                    let pct = i32::from(self.modifiers.delta(held).incoming_damage_pct);
+                    if pct != 0 && frost_shield_count < frost_shields.len() {
+                        frost_shields[frost_shield_count] = pct;
+                        frost_shield_count += 1;
+                    }
+                }
+            }
+        }
         let defended = damage_taken::<AMPLIFIED>(
             *blow,
             stat,
@@ -1932,6 +1956,8 @@ impl HitCx<'_> {
                 source_is_illusion,
                 target_is_structure,
                 skip_barriers: borrowed || carapace.is_some(),
+                frost_shields,
+                frost_shield_count,
             },
             self.bodyguard_barriers,
             self.bex_howling_masses,
@@ -2963,6 +2989,8 @@ struct Defense<'a> {
     target_is_structure: bool,
     /// Whether the blow goes elsewhere before any barrier meets it (Borrowed Time, Spiked Carapace).
     skip_barriers: bool,
+    frost_shields: [i32; 5],
+    frost_shield_count: usize,
 }
 
 /// A blow settled up to the health.
@@ -3108,25 +3136,16 @@ fn push_attack_shields(
     effects: &mut Effects,
     blow: Hit,
     on_it: Option<&mut Modifiers>,
-    hero_attacker: bool,
+    defense: &Defense<'_>,
 ) -> Option<Entity> {
-    const MOST_FROST_SHIELDS: usize = 5;
     if !blow.attack {
         return None;
     }
     let mods = on_it?;
-    let frost_shields = mods.active().filter_map(|held| match held.kind {
-        ModifierKind::Periodic {
-            effect: dotaoss_proto::EffectId::LICH_FROST_SHIELD,
-            delta,
-            ..
-        } if delta.incoming_damage_pct != 0 => Some(i32::from(delta.incoming_damage_pct)),
-        _ => None,
-    });
-    for incoming_pct in frost_shields.take(MOST_FROST_SHIELDS) {
+    for &incoming_pct in &defense.frost_shields[..defense.frost_shield_count] {
         effects.push(Stage::IncomingPct, Step::percent(100 + incoming_pct));
     }
-    if !hero_attacker || blow.removal || blow.category == Category::DamageBonus {
+    if !defense.hero_attacker || blow.removal || blow.category == Category::DamageBonus {
         return None;
     }
     let idx = mods.0.iter().position(|h| {
@@ -3191,12 +3210,7 @@ fn damage_taken<const AMPLIFIED: bool>(
         }
     }
     push_incoming(&mut effects, blow, stat, on_it.as_deref(), &defense);
-    let fire_shield = push_attack_shields(
-        &mut effects,
-        blow,
-        on_it.as_deref_mut(),
-        defense.hero_attacker,
-    );
+    let fire_shield = push_attack_shields(&mut effects, blow, on_it.as_deref_mut(), &defense);
     if defense.wild_axes_amp_tenths != 0 {
         effects.push(
             Stage::IncomingPct,
@@ -3647,11 +3661,11 @@ fn absorb_capacity_barrier(
     taken: Damage,
     effect: EffectId,
     (remaining, fraction): (&mut i32, &mut u16),
-    ticks_left: &mut Option<u32>,
+    ticks_left: &mut crate::game::OptTicks,
 ) -> Damage {
     let absorbed = soak_capacity(remaining, fraction, taken);
     if *remaining == 0 {
-        *ticks_left = Some(0);
+        *ticks_left = crate::game::OptTicks::some(0);
     }
     if effect == EffectId::REFRACTION_ABSORB {
         taken
@@ -3666,7 +3680,7 @@ fn absorb_item_barrier(
     item: dotaoss_proto::ItemId,
     index: u8,
     (amount, fraction): (&mut i32, &mut u16),
-    ticks_left: &mut Option<u32>,
+    ticks_left: &mut crate::game::OptTicks,
 ) -> Damage {
     let Some(template) = item_def(item).and_then(|def| def.modifiers.get(usize::from(index)))
     else {
@@ -3678,7 +3692,7 @@ fn absorb_item_barrier(
     let absorbed = soak_capacity(amount, fraction, taken);
     if *amount == 0 && template.buff == dotaoss_core::Buff::EMPTY && template.ranged_buff.is_none()
     {
-        *ticks_left = Some(0);
+        *ticks_left = crate::game::OptTicks::some(0);
     }
     absorbed
 }
@@ -3900,13 +3914,13 @@ fn apply_attack_proc(
     }
     let ticks = resisted_with_amp(
         stats.get(blow.target),
-        modifier,
+        modifier.kind,
         proc.ticks,
         attacker_debuff_amp(stats, blow.source),
     );
     modifiers.put_raw(
         blow.target,
-        Modifier::new(modifier, blow.source, Some(proc.inflictor), Some(ticks)),
+        Modifier::from_delta(modifier, blow.source, Some(proc.inflictor), Some(ticks)),
     );
     true
 }
@@ -4136,12 +4150,14 @@ fn stack_wild_axes(
         && let Some(mods) = modifiers.get_mut(blow.target)
     {
         let mut modifier = super::beastmaster::wild_axes_stack(mods, source, amp, duration);
-        modifier.modifier.ticks_left = Some(super::modifiers::resisted_with_amp(
-            Some(stat),
-            modifier.modifier.kind,
-            duration,
-            attacker_amp,
-        ));
+        modifier.modifier.ticks_left = crate::game::OptTicks::some(
+            super::modifiers::resisted_with_amp(
+                Some(stat),
+                modifier.modifier.kind,
+                duration,
+                attacker_amp,
+            ),
+        );
         modifiers.put_raw(blow.target, modifier);
     }
 }
@@ -4211,12 +4227,12 @@ fn frighten(
         let held = modifiers
             .get(blow.target)
             .expect("target modifier entry guarded above")
-            .held_ticks(kind, blow.source);
+            .held_ticks(kind.kind, blow.source);
         let share = if held == 0 { fear.first } else { fear.line };
-        let ticks = resisted_with_amp(stats.get(blow.target), kind, share, attacker_amp);
+        let ticks = resisted_with_amp(stats.get(blow.target), kind.kind, share, attacker_amp);
         modifiers.put_raw(
             blow.target,
-            Modifier::new(
+            Modifier::from_delta(
                 kind,
                 blow.source,
                 blow.inflictor,

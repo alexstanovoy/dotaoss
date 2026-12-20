@@ -557,18 +557,18 @@ impl World {
             .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
         let interval = 9u16; // 0.3s beats
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let trap_mod = Mk::Periodic {
-            effect: Ef::HOODWINK_BUSHWHACK_TRAP,
-            interval_ticks: interval,
+        let trap_mod = Mk::periodic(
+            Ef::HOODWINK_BUSHWHACK_TRAP,
+            interval,
             // The whole damage over `base_dur`, which the trap's beats pay exactly.
-            amount: total_dmg,
-            kind: Dk::Magical,
-            is_heal: false,
-            lethal: true,
-            since: self.tick,
-            delta: dotaoss_core::PeriodicStats::ZERO,
-            flags: ModFlags::ZERO_VISION,
-        };
+            total_dmg,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::ZERO_VISION,
+        );
 
         let Some(query) =
             self.enemy_area_query(caster, center, crate::game::Radius::aoe(radius), true)
@@ -604,21 +604,23 @@ impl World {
         caster: Entity,
         enemy: Entity,
         tree_pos: Vec2,
-        trap_mod: Mk,
+        trap_mod: dotaoss_core::DeltaModifier,
         base_dur: u32,
     ) {
         let landed = self.resolve_landing_for(enemy, tree_pos).at;
         self.place_unit(enemy, landed, RelocationCause::Forced);
         self.forget_walk(enemy);
-        let mut trap = Modifier::new(
+        let mut trap = Modifier::from_delta(
             trap_mod,
             Some(caster),
             Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
             Some(base_dur),
         );
         // Its damage comes due per second of `base_dur`: a trap held shorter pays less.
-        self.adjust_modifier_duration(enemy, &mut trap);
-        if let (Mk::Periodic { amount, .. }, Some(held)) = (&mut trap.kind, trap.ticks_left) {
+        self.adjust_modifier_duration(enemy, &mut trap.modifier);
+        if let (Mk::Periodic { amount, .. }, Some(held)) =
+            (&mut trap.modifier.kind, trap.modifier.ticks_left.get())
+        {
             let scaled = i64::from(*amount) * i64::from(held) / i64::from(base_dur.max(1));
             *amount = i32::try_from(scaled).unwrap_or(i32::MAX);
         }

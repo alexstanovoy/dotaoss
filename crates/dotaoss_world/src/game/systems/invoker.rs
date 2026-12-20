@@ -254,8 +254,8 @@ impl World {
         (0..ORBS.len()).any(|at| {
             let laid = self.modifiers.get(unit).and_then(|on| {
                 on.active().find_map(|held| match held.kind {
-                    ModifierKind::StatMod { effect, delta, .. } if effect == ORB_EFFECTS[at] => {
-                        Some(delta)
+                    ModifierKind::StatMod { effect, .. } if effect == ORB_EFFECTS[at] => {
+                        Some(self.modifiers.delta(held))
                     }
                     _ => None,
                 })

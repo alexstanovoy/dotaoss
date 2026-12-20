@@ -22,9 +22,7 @@ pub(crate) use state::{GrapplePull, PathingCapState};
 pub use vision::MAX_DUST_ZONES;
 pub(crate) use vision::SmokeScratch;
 
-use dotaoss_core::{
-    ForceKind, ItemDef, ModifierKind, TargetTeam, UnitTargets, UseSpec, item_def, rules,
-};
+use dotaoss_core::{ForceKind, ItemDef, TargetTeam, UnitTargets, UseSpec, item_def, rules};
 use dotaoss_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
 
 use crate::game::{Entity, ItemStack, Modifier, TrackingPayload, TrackingProjectile, World};
@@ -190,13 +188,13 @@ impl World {
         source: Entity,
         item: ItemId,
         on: Entity,
-        kind: ModifierKind,
+        kind: impl Into<dotaoss_core::DeltaModifier>,
         ticks: impl Into<Option<u32>>,
     ) {
         self.put_modifier(
             on,
-            Modifier::new(
-                kind,
+            Modifier::from_delta(
+                kind.into(),
                 Some(source),
                 Some(Inflictor::Item(item)),
                 ticks.into(),

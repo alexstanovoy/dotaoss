@@ -105,7 +105,7 @@ impl World {
         );
         self.renew_or_put_stat_modifier(
             target,
-            Modifier::new(
+            Modifier::from_delta(
                 meta,
                 Some(source),
                 Some(Inflictor::Ability(Ab::METAMORPHOSIS)),
@@ -150,7 +150,12 @@ impl World {
         true
     }
 
-    fn start_reflection(&mut self, mut link: ReflectionLink, slow: Mk, duration: u32) {
+    fn start_reflection(
+        &mut self,
+        mut link: ReflectionLink,
+        slow: dotaoss_core::DeltaModifier,
+        duration: u32,
+    ) {
         let matching = self
             .terrorblade
             .reflections
@@ -264,6 +269,7 @@ impl World {
                 held.kind.effect_id() == Ef::REFLECTION_SLOW && held.source == Some(link.owner)
             })?
             .ticks_left
+            .get()
     }
 
     fn reflection_suppressed(&self, unit: Entity) -> bool {
@@ -416,12 +422,7 @@ impl World {
             true,
         );
         let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
-        let buff = Mk::StatMod {
-            effect: Ef::DEMON_ZEAL,
-            stackable: false,
-            delta: self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
-            flags: ModFlags::NONE,
-        };
+        let buff = Mk::stat_mod(Ef::DEMON_ZEAL, self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta, ModFlags::NONE);
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
         self.pulse_demon_zeal(caster);
         true
@@ -630,7 +631,7 @@ impl World {
                 let aura = Mk::stat_mod(Ef::DARK_UNITY, bonus, ModFlags::NONE);
                 self.renew_or_put_stat_modifier(
                     ill,
-                    Modifier::new(
+                    Modifier::from_delta(
                         aura,
                         Some(caster),
                         Some(Inflictor::Ability(Ab::DARK_UNITY)),

@@ -203,12 +203,7 @@ impl World {
                 let delta = self.whirling_death_stat_delta(caster, level, enemy);
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::WHIRLING_DEATH_DEBUFF,
-                        delta,
-                        flags: ModFlags::NONE,
-                        stackable: true,
-                    },
+                    ModifierKind::stat_mod_stackable(EffectId::WHIRLING_DEATH_DEBUFF, delta, ModFlags::NONE),
                     Some(caster),
                     AbilityId::WHIRLING_DEATH,
                     Some(dur_ticks),
@@ -884,7 +879,7 @@ impl World {
         if let Some((at, mut burn)) = burning {
             // A refresh lasts what a fresh burn would: the linger time, shortened by status
             // resistance as when the burn was put on, and that is its full length from here.
-            burn.ticks_left = Some(cone.linger_ticks);
+            burn.ticks_left = crate::game::OptTicks::some(cone.linger_ticks);
             self.adjust_modifier_duration(enemy, &mut burn);
             let held = &mut self.modifiers.get_mut(enemy).expect("a burning unit").0[at];
             held.ticks_left = burn.ticks_left;
@@ -893,20 +888,10 @@ impl World {
         }
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::Periodic {
-                effect: EffectId::FLAMETHROWER_DAMAGE,
-                interval_ticks: 15,
-                amount: cone.dps / 2,
-                kind: DamageKind::Magical,
-                is_heal: false,
-                lethal: true,
-                delta: dotaoss_core::PeriodicStats {
+            ModifierKind::periodic(EffectId::FLAMETHROWER_DAMAGE, 15, cone.dps / 2, DamageKind::Magical, false, true, self.tick, dotaoss_core::PeriodicStats {
                     move_speed_pct: -(cone.slow_pct as i16),
                     ..dotaoss_core::PeriodicStats::ZERO
-                },
-                flags: ModFlags::NONE,
-                since: self.tick,
-            },
+                }, ModFlags::NONE),
             Some(cone.caster),
             AbilityId::FLAMETHROWER,
             Some(cone.linger_ticks),

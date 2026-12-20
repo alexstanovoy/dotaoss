@@ -381,7 +381,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
         .unwrap()
         .active()
         .find(|m| m.kind == dotaoss_core::ModifierKind::Stunned)
-        .and_then(|m| m.ticks_left);
+        .and_then(|m| m.ticks_left.get());
     assert_eq!(
         extended,
         Some(110),

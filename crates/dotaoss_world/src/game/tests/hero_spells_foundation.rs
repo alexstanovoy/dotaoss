@@ -72,12 +72,7 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
     );
 
     // 4. Invulnerable target is rejected when `allow_invulnerable == false`, allowed when `true`.
-    let invuln_mod = ModifierKind::StatMod {
-        effect: EffectId::FOUNTAIN_INVULNERABLE,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::INVULNERABLE,
-    };
+    let invuln_mod = ModifierKind::state(EffectId::FOUNTAIN_INVULNERABLE, ModFlags::INVULNERABLE);
     f.world
         .put_modifier(f.foe, Modifier::new(invuln_mod, None, None, Some(60)));
     f.world.refresh_stats();
@@ -224,12 +219,7 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     );
 
     // Invulnerable unit (`c2`) is always excluded even when `pierces_bkb == true`.
-    let invuln_mod = ModifierKind::StatMod {
-        effect: EffectId::FOUNTAIN_INVULNERABLE,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::INVULNERABLE,
-    };
+    let invuln_mod = ModifierKind::state(EffectId::FOUNTAIN_INVULNERABLE, ModFlags::INVULNERABLE);
     f.world
         .put_modifier(c2, Modifier::new(invuln_mod, Some(c2), None, Some(100)));
     f.world.refresh_stats();
@@ -320,15 +310,14 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     f.world.refresh_stats();
 
     // 1. Single-target SpellHit with Magical damage, stun, and StatMod slow.
-    let slow_mod = ModifierKind::StatMod {
-        effect: EffectId::CRYSTAL_NOVA,
-        stackable: false,
-        delta: StatDelta {
+    let slow_mod = ModifierKind::stat_mod(
+        EffectId::CRYSTAL_NOVA,
+        StatDelta {
             move_speed_pct: -30,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::NONE,
-    };
+        ModFlags::NONE,
+    );
     let base_ms = stats_of(&f.world, f.foe).move_speed;
     f.world.spawn_spell_projectile(
         f.hero,
@@ -368,17 +357,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     // 2. AoE splash (`aoe_radius = 250`) + `ModifierKind::Periodic` attachment.
     let foe_pos = f.pos(f.foe);
     let nearby_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(120, 0));
-    let dot_mod = ModifierKind::Periodic {
-        effect: EffectId::BATTLE_HUNGER,
-        interval_ticks: 15,
-        amount: 40,
-        kind: DamageKind::Pure,
-        is_heal: false,
-        lethal: true,
-        since: 0,
-        delta: dotaoss_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
-    };
+    let dot_mod = ModifierKind::periodic(EffectId::BATTLE_HUNGER, 15, 40, DamageKind::Pure, false, true, 0, dotaoss_core::PeriodicStats::ZERO, ModFlags::NONE);
     f.world.spawn_spell_projectile(
         f.hero,
         f.foe,
@@ -645,15 +624,14 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
     f.world.refresh_sight();
     assert!(!f.world.can_see(Team::Radiant, f.foe));
 
-    let slow = ModifierKind::StatMod {
-        effect: EffectId::CRYSTAL_NOVA,
-        stackable: false,
-        delta: StatDelta {
+    let slow = ModifierKind::stat_mod(
+        EffectId::CRYSTAL_NOVA,
+        StatDelta {
             move_speed_pct: -25,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::NONE,
-    };
+        ModFlags::NONE,
+    );
     f.world.spawn_ground_zone(GroundZone {
         interval_ticks: 15,
         next_tick_in: 15,
