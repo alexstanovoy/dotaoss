@@ -188,7 +188,7 @@ pub struct StatsCx<'a> {
     pub lairs: &'a [crate::game::Lair],
     pub seats: &'a [crate::game::Seat],
     /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
-    pub hero_body_role: &'a Table<crate::game::HeroBodyRole>,
+    pub hero_body_role: &'a crate::engine::SparseTable<crate::game::HeroBodyRole>,
     /// 128-bit active-hero presence bitset for O(1) absent-hero passive skips.
     pub(crate) active_heroes: crate::game::carriers::HeroBitset,
     pub def: &'a Table<Def>,
@@ -198,7 +198,7 @@ pub struct StatsCx<'a> {
     /// Health and damage a creep was raised with beyond its kind.
     pub bonus: &'a Table<StatBonus>,
     pub inventory: &'a Table<Inventory>,
-    pub(crate) inventory_role: &'a Table<crate::game::InventoryRole>,
+    pub(crate) inventory_role: &'a crate::engine::SparseTable<crate::game::InventoryRole>,
     pub owner: &'a Table<dotaoss_proto::SlotId>,
     pub team: &'a Table<dotaoss_proto::Team>,
     pub modifiers: &'a crate::game::ModifierTable,

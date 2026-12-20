@@ -562,11 +562,12 @@ impl World {
             return false;
         }
         self.break_meteor(user);
+        let radius = self.widened_units_of(user, radius);
         self.item_wave_e.channeling_meteors.push(ChannelingMeteor {
             caster: user,
             item,
             at,
-            radius: self.widened_units_of(user, radius),
+            radius,
             impact_hp_pct,
         });
         true

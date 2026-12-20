@@ -1240,7 +1240,8 @@ impl World {
             enabled: true,
             kits: sorted_kits,
             talent_gold_paid: Vec::new(),
-        };
+        }
+        .into();
         world.spawn_modifiers = cfg.spawn_modifiers.clone();
         world.apply_spawn_modifiers_to_all();
         let mut events = cfg.economy_events.clone();

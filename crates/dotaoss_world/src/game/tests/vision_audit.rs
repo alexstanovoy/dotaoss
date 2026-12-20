@@ -411,7 +411,7 @@ fn watcher_provenance_and_audits_move_no_fingerprint_and_no_simulation() {
     light(&mut world, 1, watcher, at);
     assert!(world.watcher_lighter(watcher).is_some());
     let mut forgotten = world.clone();
-    forgotten.watcher_lightings = crate::engine::Table::new();
+    forgotten.watcher_lightings = crate::engine::SparseTable::new();
     assert_eq!(
         world.hash(),
         forgotten.hash(),

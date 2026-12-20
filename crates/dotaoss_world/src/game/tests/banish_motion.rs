@@ -41,8 +41,8 @@ fn setup_blocked_kez_grapple() -> HeroTestFixture {
             }
         }
     }
-    fx.world.clearance = crate::game::Clearance::from_cells(grid.clone());
-    fx.world.tree_clearance = crate::game::Clearance::from_cells(grid);
+    fx.world.clearance = Box::new(crate::game::Clearance::from_cells(grid.clone()));
+    fx.world.tree_clearance = Box::new(crate::game::Clearance::from_cells(grid));
     assert!(fx.world.landing_clear(fx.hero, fx.pos(fx.hero)));
     assert!(fx.world.landing_clear(fx.foe, fx.pos(fx.foe)));
 
@@ -112,8 +112,8 @@ fn free_pathing_fallback_never_writes_blocked_fountain_point() {
             blocked.close_cell(cx, cy);
         }
     }
-    fx.world.clearance = crate::game::Clearance::from_cells(blocked.clone());
-    fx.world.tree_clearance = crate::game::Clearance::from_cells(blocked);
+    fx.world.clearance = Box::new(crate::game::Clearance::from_cells(blocked.clone()));
+    fx.world.tree_clearance = Box::new(crate::game::Clearance::from_cells(blocked));
     let start = fx.pos(fx.hero);
     fx.world.set_order(fx.hero, UnitOrder::Stand);
     let home = dotaoss_core::fountain_landing_aim(fx.world.map, dotaoss_proto::Team::Radiant);

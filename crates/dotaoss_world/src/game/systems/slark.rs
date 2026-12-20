@@ -495,10 +495,8 @@ impl World {
             let idx = usize::from(self.carried_level(s, AbilityId::SHADOW_DANCE) - 1);
             let active = self.has_mod(s, |k| matches!(k, ModifierKind::ShadowDance { .. }));
             let ok = self.alive(s) && !self.broken(s);
-            if self
-                .slark
-                .step_barracuda(s, ok, active, !self.can_see(team.enemy(), s), delay)
-            {
+            let unseen = !self.can_see(team.enemy(), s);
+            if self.slark.step_barracuda(s, ok, active, unseen, delay) {
                 let regen = self.tal_i32(s, rules::SHADOW_DANCE_REGEN_VALUE, idx);
                 let kind = SlarkState::barracuda_mod(idx, regen);
                 self.put_mod(s, kind, s, AbilityId::SHADOW_DANCE, None);

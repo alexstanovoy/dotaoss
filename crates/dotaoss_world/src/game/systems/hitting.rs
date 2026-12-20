@@ -240,14 +240,14 @@ pub struct HitCx<'a> {
     pub od_scepter_cds: &'a mut Vec<(Entity, u32)>,
     pub seats: &'a [crate::game::Seat],
     /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
-    pub hero_body_role: &'a Table<crate::game::HeroBodyRole>,
+    pub hero_body_role: &'a crate::engine::SparseTable<crate::game::HeroBodyRole>,
     pub free_spells: bool,
     /// What is carried: a magic block's charges and cooldown are spent by the blows it blocks.
     pub inventory: &'a mut Table<Inventory>,
     /// Which units are illusions: an illusion's items block nothing.
     pub illusion: &'a Table<Illusion>,
     /// Active Requiem of Souls lines: returning Scepter lines accumulate heal for arrival.
-    pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
+    pub requiem_line: &'a mut crate::engine::SparseTable<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
     pub bodyguard_barriers: &'a mut [super::marci::BodyguardBarrier],
     pub bex_howling_masses: &'a mut [super::bex::HowlingMassState],

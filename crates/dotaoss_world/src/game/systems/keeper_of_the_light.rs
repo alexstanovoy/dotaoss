@@ -371,6 +371,8 @@ impl World {
         if self.kotl.waves.len() >= MAX_KOTL_RECORDS {
             self.kotl.waves.remove(0);
         }
+        let vision_radius = self.lv_aoe(charge.caster, &data.vision_radius, idx);
+        let vision_ticks = self.lv_ticks(charge.caster, &data.vision_duration, idx);
         self.kotl.waves.push(IlluminateWave {
             caster: charge.caster,
             side: charge.side,
@@ -384,8 +386,8 @@ impl World {
             damage,
             heal,
             amp_bp,
-            vision_radius: self.lv_aoe(charge.caster, &data.vision_radius, idx),
-            vision_ticks: self.lv_ticks(charge.caster, &data.vision_duration, idx),
+            vision_radius,
+            vision_ticks,
             struck: Vec::new(),
         });
     }

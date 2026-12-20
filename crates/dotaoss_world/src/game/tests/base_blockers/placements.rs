@@ -194,12 +194,12 @@ fn pathing_only_flight_crosses_fields_but_retains_grounded_vision() {
         for row in y.saturating_sub(2)..=y + 2 {
             walls.close_cell(x, row);
         }
-        world.sight_block = dotaoss_core::SightBlock::lay(
+        world.sight_block = Box::new(dotaoss_core::SightBlock::lay(
             &|at| world.ground.tier(at),
             &walls,
             std::iter::empty(),
             std::iter::empty(),
-        );
+        ));
         world.settle();
         assert!(
             !world.can_see_point(team, target),

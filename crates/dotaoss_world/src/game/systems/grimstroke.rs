@@ -235,7 +235,7 @@ impl World {
         if self.grimstroke.strokes.len() >= MAX_GRIMSTROKE_WAVES {
             self.grimstroke.strokes.remove(0);
         }
-        self.grimstroke.strokes.push(StrokeWave {
+        let stroke = StrokeWave {
             owner: grim,
             team: side,
             pos: from,
@@ -262,7 +262,8 @@ impl World {
             heroes_hit: 0,
             creeps_hit: 0,
             hit: Vec::new(),
-        });
+        };
+        self.grimstroke.strokes.push(stroke);
         true
     }
 
@@ -321,6 +322,7 @@ impl World {
             Some(pips),
             MAX_PHANTOMS_PER_OWNER,
         );
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(grim), Dk::Magical);
         self.grimstroke.phantoms.push(EmbracePhantom {
             owner: grim,
             phantom,
@@ -329,7 +331,7 @@ impl World {
             phase: PhantomPhase::Outbound,
             ticks_left: latch_ticks,
             next_tick_in: interval,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(grim), Dk::Magical),
+            damage_amp_bp,
         });
         true
     }
@@ -368,6 +370,7 @@ impl World {
                 held.kind.effect_id() == Ef::INK_SWELL_BUFF
             });
         }
+        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(grim), Dk::Magical);
         self.grimstroke.swells.push(InkSwellState {
             caster: grim,
             target: uc.target,
@@ -375,7 +378,7 @@ impl World {
             remaining_ticks: dur,
             next_tick_in: tick_rate,
             charge_ticks: 0,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(grim), Dk::Magical),
+            damage_amp_bp,
         });
         true
     }

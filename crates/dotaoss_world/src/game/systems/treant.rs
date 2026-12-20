@@ -241,7 +241,7 @@ impl World {
         let centers = (0..count.min(MAX_VINE_PER_CAST))
             .map(|index| move_towards(from, to, r::units(spacing * index as i32)))
             .collect();
-        self.treant.vine_casts.push(VineCast {
+        let cast = VineCast {
             owner: caster,
             team,
             centers,
@@ -259,7 +259,8 @@ impl World {
             latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
             duration: self.lv_ticks(caster, &data.vines_duration, lvl),
             amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-        });
+        };
+        self.treant.vine_casts.push(cast);
         true
     }
 
@@ -641,12 +642,13 @@ impl World {
             MAX_ENCHANTED_TREES,
         );
         self.remove_eye_hosts();
+        let vision_radius = self.lv_aoe(caster, &data.vision_aoe, 0);
         self.treant.eyes.push(EnchantedTree {
             owner: caster,
             team,
             tree,
             at,
-            vision_radius: self.lv_aoe(caster, &data.vision_aoe, 0),
+            vision_radius,
             unit,
         });
         Some(adjust)

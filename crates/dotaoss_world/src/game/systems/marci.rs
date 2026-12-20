@@ -324,12 +324,13 @@ impl World {
         }
         let d = &MARCI_BODYGUARD_V;
         let capacity = Fixed::from_int(self.lv_int(caster, &d.shared_barrier, lvl));
+        let replenish_pct = self.lv_int(caster, &d.shared_barrier_replenish_amount, lvl);
         self.marci.barriers.push(BodyguardBarrier {
             caster,
             ally,
             remaining: capacity,
             capacity,
-            replenish_pct: self.lv_int(caster, &d.shared_barrier_replenish_amount, lvl),
+            replenish_pct,
         });
         for on in [caster, ally] {
             self.apply_ability_mod(

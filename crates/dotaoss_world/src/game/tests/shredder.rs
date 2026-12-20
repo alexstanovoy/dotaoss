@@ -19,7 +19,7 @@ pub(super) fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World)
         planted.iter().copied(),
     );
     assert!(
-        world.sight_block == sight,
+        *world.sight_block == sight,
         "the sight block differs from one laid afresh"
     );
 

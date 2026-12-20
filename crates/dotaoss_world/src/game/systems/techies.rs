@@ -191,14 +191,15 @@ impl World {
         let countdown = self
             .lv_ticks(caster, &TECHIES_STICKY_BOMB_V.countdown, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
+        let pre_chase_ticks =
+            self.lv_ticks(caster, &TECHIES_STICKY_BOMB_V.pre_chase_time, level) as u16;
         self.techies.sticky_bombs.push(StickyBombFlight {
             owner: caster,
             pos: from,
             destination: aim,
             victim: None,
             flight_ticks: flight,
-            pre_chase_ticks: self.lv_ticks(caster, &TECHIES_STICKY_BOMB_V.pre_chase_time, level)
-                as u16,
+            pre_chase_ticks,
             chase_ticks: 0,
             latched: false,
             countdown_ticks: countdown,

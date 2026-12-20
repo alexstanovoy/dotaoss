@@ -316,6 +316,7 @@ impl World {
         let dur = self
             .lv_ticks(caster, &TINKER_MARCH_OF_THE_MACHINES_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter = self.has_scepter(caster);
         self.tinker.march_zones.push(MarchZone {
             owner: caster,
             origin,
@@ -324,7 +325,7 @@ impl World {
             ticks_left: dur,
             spawn_accum: 0,
             level: level as u8,
-            scepter: self.has_scepter(caster),
+            scepter,
         });
         true
     }

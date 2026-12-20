@@ -135,9 +135,11 @@ pub struct Planner {
     nodes: Vec<Node>,
     /// The search running.
     epoch: u32,
-    /// The open list.
-    open: OpenList,
+    /// The open list (boxed so [`Planner`] stays 40 B inline on [`World`]).
+    open: Box<OpenList>,
 }
+
+const _: () = assert!(std::mem::size_of::<Planner>() <= 40);
 
 impl Default for Planner {
     fn default() -> Self {
@@ -151,7 +153,7 @@ impl Planner {
         Planner {
             nodes: vec![Node::UNSEEN; NODES * NODES],
             epoch: 0,
-            open: OpenList::new(),
+            open: Box::new(OpenList::new()),
         }
     }
 

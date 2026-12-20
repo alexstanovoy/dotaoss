@@ -1963,18 +1963,15 @@ impl World {
                 record.unit != unit
             }
         });
-        self.specialist
-            .prd_items
-            .retain(|&(_, holder)| holder != unit);
-        self.specialist.prd.retain(|roll| match roll.key.scope {
+        let specialist = &mut *self.specialist;
+        specialist.prd_items.retain(|&(_, holder)| holder != unit);
+        specialist.prd.retain(|roll| match roll.key.scope {
             PrdScope::Entity(body) => body != unit,
-            PrdScope::LinkedGroup(id) => self
-                .specialist
+            PrdScope::LinkedGroup(id) => specialist
                 .death_groups
                 .iter()
                 .any(|&(held, _)| held == id),
-            PrdScope::ItemInstance(id) => self
-                .specialist
+            PrdScope::ItemInstance(id) => specialist
                 .prd_items
                 .binary_search_by_key(&id, |binding| binding.0)
                 .is_ok(),

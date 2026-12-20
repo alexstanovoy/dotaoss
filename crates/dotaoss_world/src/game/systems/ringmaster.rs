@@ -377,7 +377,7 @@ impl World {
             self.end_escape_box(evicted);
         }
         self.apply_escape_act_buff(caster, ally, level);
-        self.ringmaster.boxes.push(EscapeBox {
+        let escape_box = EscapeBox {
             caster,
             target: ally,
             origin: uc.to,
@@ -385,7 +385,8 @@ impl World {
             level: level as u8,
             scepter: self.lv_int(caster, &RINGMASTER_THE_BOX_V.explosion_damage, level) > 0,
             flying: self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0,
-        });
+        };
+        self.ringmaster.boxes.push(escape_box);
         Some(cd_adjust)
     }
 

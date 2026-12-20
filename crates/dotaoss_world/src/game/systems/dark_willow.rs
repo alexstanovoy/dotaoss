@@ -530,11 +530,12 @@ impl World {
         if self.dark_willow.bedlams.len() >= MAX_BEDLAMS {
             self.dark_willow.bedlams.remove(0);
         }
+        let roaming_radius = self.widened_of(caster, roaming_radius).to_int();
         self.dark_willow.bedlams.push(BedlamActive {
             caster,
             angle_brads: 0,
             brads_per_tick,
-            roaming_radius: self.widened_of(caster, roaming_radius).to_int(),
+            roaming_radius,
             attack_radius,
             damage,
             target_count,

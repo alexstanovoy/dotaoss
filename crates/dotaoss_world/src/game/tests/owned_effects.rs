@@ -801,7 +801,7 @@ fn runtime_is_idle_only_with_all_registries_empty_and_hashes_no_bytes_then() {
         register(&mut world, owner, POLICY, effect);
         assert!(!world.owned_effects.is_idle());
         assert_ne!(world.hash(), unregistered_hash);
-        world.owned_effects = OwnedEffectRuntime::default();
+        world.owned_effects.reset();
         assert_eq!(world.hash(), unregistered_hash);
     }
 }

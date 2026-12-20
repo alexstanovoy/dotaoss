@@ -661,7 +661,7 @@ impl World {
             let evicted = self.earth_spirit.rolls.remove(0);
             self.finish_earth_spirit_roll(evicted.caster);
         }
-        self.earth_spirit.rolls.push(RollingBoulderState {
+        let roll = RollingBoulderState {
             caster,
             dir_x,
             dir_y,
@@ -679,7 +679,8 @@ impl World {
             rock_bonus_stun_ticks: self.lv_ticks(caster, &d.rock_bonus_duration, level),
             boosted: false,
             hit: Vec::new(),
-        });
+        };
+        self.earth_spirit.rolls.push(roll);
         true
     }
 
@@ -704,7 +705,7 @@ impl World {
         } else {
             &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.pull_units_per_second_heroes
         };
-        self.earth_spirit.pulls.push(GeomagneticPull {
+        let pull = GeomagneticPull {
             owner,
             stone_id,
             unit,
@@ -726,7 +727,8 @@ impl World {
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             silence_ticks: self.lv_ticks(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.duration, level),
             hit: Vec::new(),
-        });
+        };
+        self.earth_spirit.pulls.push(pull);
         if remnant {
             self.grant_stone_used_buff(owner);
         }
@@ -861,9 +863,8 @@ impl World {
             AbilityId::PETRIFY,
             Some(duration),
         );
-        self.earth_spirit
-            .petrifies
-            .push(self.petrify_shatter(caster, unit.entity));
+        let shatter = self.petrify_shatter(caster, unit.entity);
+        self.earth_spirit.petrifies.push(shatter);
         self.ensure_stats(unit.entity);
     }
 

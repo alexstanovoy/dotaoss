@@ -10,6 +10,12 @@ struct Slot<T> {
     value: T,
 }
 
+#[derive(Clone)]
+struct TableTracking {
+    changes: Option<SlotBits>,
+    stat_changes: Option<SlotBits>,
+}
+
 /// A component held by some of the entities, looked up by [`Entity`].
 ///
 /// A slot keeps the generation it was written with, so a value a dead entity
@@ -23,11 +29,14 @@ pub struct Table<T> {
     /// One entry per slot the table has ever been written for, indexed by
     /// [`Entity::index`]. `None` where nothing was ever written.
     slots: Vec<Option<Slot<T>>>,
+    /// Optional dirty-tracking bitsets, allocated only for tracked tables so the
+    /// ~75 untracked tables on [`World`] pay 8 B instead of 64 B inline.
+    tracking: Option<Box<TableTracking>>,
     /// Number of occupied (`Some`) slots in `slots` for O(1) `is_empty()`.
     occupied: u32,
-    changes: Option<SlotBits>,
-    stat_changes: Option<SlotBits>,
 }
+
+const _: () = assert!(std::mem::size_of::<Table<u8>>() <= 40);
 
 impl<T> Default for Table<T> {
     fn default() -> Self {
@@ -40,59 +49,79 @@ impl<T> Table<T> {
     pub fn new() -> Self {
         Self {
             slots: Vec::new(),
+            tracking: None,
             occupied: 0,
-            changes: None,
-            stat_changes: None,
         }
     }
 
     /// Tracks slots exposed for mutation so derived indexes can read the final rows.
     pub(crate) fn tracked() -> Self {
         Self {
-            changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            tracking: Some(Box::new(TableTracking {
+                changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+                stat_changes: None,
+            })),
             ..Self::new()
         }
     }
 
     pub(crate) fn stat_tracked() -> Self {
         Self {
-            stat_changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            tracking: Some(Box::new(TableTracking {
+                changes: None,
+                stat_changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            })),
             ..Self::new()
         }
     }
 
     pub(crate) fn stat_and_index_tracked() -> Self {
         Self {
-            changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
-            ..Self::stat_tracked()
+            tracking: Some(Box::new(TableTracking {
+                changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+                stat_changes: Some(SlotBits::with_capacity(INITIAL_SLOT_CAPACITY)),
+            })),
+            ..Self::new()
         }
     }
 
     pub(crate) fn stat_changed_slots(&self) -> impl Iterator<Item = Index> + '_ {
-        self.stat_changes
-            .iter()
+        self.tracking
+            .as_deref()
+            .and_then(|tracking| tracking.stat_changes.as_ref())
+            .into_iter()
             .filter(|bits| !bits.is_empty())
             .flat_map(SlotBits::ones)
     }
 
     #[inline]
     pub(crate) fn has_stat_changes(&self) -> bool {
-        self.stat_changes.as_ref().is_some_and(|bits| !bits.is_empty())
+        self.tracking
+            .as_deref()
+            .and_then(|tracking| tracking.stat_changes.as_ref())
+            .is_some_and(|bits| !bits.is_empty())
     }
 
     #[inline]
     pub(crate) fn has_changes(&self) -> bool {
-        self.changes.as_ref().is_some_and(|bits| !bits.is_empty())
+        self.tracking
+            .as_deref()
+            .and_then(|tracking| tracking.changes.as_ref())
+            .is_some_and(|bits| !bits.is_empty())
     }
 
     pub(crate) fn stat_changed(&self, slot: Index) -> bool {
-        self.stat_changes
-            .as_ref()
+        self.tracking
+            .as_deref()
+            .and_then(|tracking| tracking.stat_changes.as_ref())
             .is_some_and(|bits| bits.contains(slot))
     }
 
     pub(crate) fn clear_stat_change(&mut self, slot: Index) {
-        if let Some(bits) = &mut self.stat_changes
+        if let Some(bits) = self
+            .tracking
+            .as_deref_mut()
+            .and_then(|tracking| tracking.stat_changes.as_mut())
             && bits.contains(slot)
         {
             bits.set(slot, false);
@@ -100,27 +129,45 @@ impl<T> Table<T> {
     }
 
     pub(crate) fn clear_stat_changes(&mut self) {
-        if let Some(bits) = &mut self.stat_changes {
+        if let Some(bits) = self
+            .tracking
+            .as_deref_mut()
+            .and_then(|tracking| tracking.stat_changes.as_mut())
+        {
             bits.clear();
         }
     }
 
     pub(crate) fn changed_slots(&self) -> impl Iterator<Item = Index> + '_ {
-        self.changes
-            .iter()
+        self.tracking
+            .as_deref()
+            .and_then(|tracking| tracking.changes.as_ref())
+            .into_iter()
             .filter(|bits| !bits.is_empty())
             .flat_map(SlotBits::ones)
     }
 
     pub(crate) fn clear_changes(&mut self) {
-        if let Some(changes) = &mut self.changes {
+        if let Some(changes) = self
+            .tracking
+            .as_deref_mut()
+            .and_then(|tracking| tracking.changes.as_mut())
+        {
             changes.clear();
         }
     }
 
+    #[inline]
     pub(crate) fn mark_changed(&mut self, entity: Entity) {
-        Self::mark(&mut self.changes, entity.index());
-        Self::mark(&mut self.stat_changes, entity.index());
+        Self::mark_tracking(&mut self.tracking, entity.index());
+    }
+
+    #[inline]
+    fn mark_tracking(tracking: &mut Option<Box<TableTracking>>, slot: Index) {
+        if let Some(tracking) = tracking.as_deref_mut() {
+            Self::mark(&mut tracking.changes, slot);
+            Self::mark(&mut tracking.stat_changes, slot);
+        }
     }
 
     fn mark(changes: &mut Option<SlotBits>, slot: Index) {
@@ -173,8 +220,7 @@ impl<T> Table<T> {
         {
             return None;
         }
-        Self::mark(&mut self.changes, entity.index());
-        Self::mark(&mut self.stat_changes, entity.index());
+        Self::mark_tracking(&mut self.tracking, entity.index());
         self.occupied -= 1;
         slot.take().map(|held| held.value)
     }
@@ -191,8 +237,7 @@ impl<T> Table<T> {
         if held.generation != entity.generation() {
             return None;
         }
-        Self::mark(&mut self.changes, entity.index());
-        Self::mark(&mut self.stat_changes, entity.index());
+        Self::mark_tracking(&mut self.tracking, entity.index());
         Some(&mut held.value)
     }
 
@@ -259,6 +304,105 @@ impl<T: super::StateHash> Table<T> {
         if let Some(row) = self.get(entity) {
             fnv.u8(tag);
             row.state_hash(fnv);
+        }
+    }
+}
+
+/// Lazily allocated component table (`8 B` inline) for sparse or hero/spell-specific components.
+///
+/// Allocates no backing [`Table`] until its first write, keeping cold tables at 8 B inline on
+/// [`World`](crate::game::World) and turning empty lookups, removals, and hashing into a single
+/// pointer check.
+#[derive(Clone)]
+pub struct SparseTable<T>(Option<Box<Table<T>>>);
+
+const _: () = assert!(std::mem::size_of::<SparseTable<u8>>() == 8);
+
+impl<T> Default for SparseTable<T> {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> SparseTable<T> {
+    /// An unallocated empty table.
+    #[inline]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    #[inline]
+    pub fn insert(&mut self, entity: Entity, value: T) -> Option<T> {
+        self.0.get_or_insert_with(Box::default).insert(entity, value)
+    }
+
+    #[inline]
+    pub fn remove(&mut self, entity: Entity) -> Option<T> {
+        self.0.as_deref_mut()?.remove(entity)
+    }
+
+    #[inline]
+    pub fn get(&self, entity: Entity) -> Option<&T> {
+        self.0.as_deref()?.get(entity)
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, entity: Entity) -> Option<&mut T> {
+        self.0.as_deref_mut()?.get_mut(entity)
+    }
+
+    #[inline]
+    pub fn get_or_insert_with(&mut self, entity: Entity, open: impl FnOnce() -> T) -> &mut T {
+        self.0
+            .get_or_insert_with(Box::default)
+            .get_or_insert_with(entity, open)
+    }
+
+    #[inline]
+    pub fn contains(&self, entity: Entity) -> bool {
+        self.0.as_deref().is_some_and(|table| table.contains(entity))
+    }
+
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
+        self.0.as_deref().into_iter().flat_map(Table::iter)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0.as_deref().is_none_or(Table::is_empty)
+    }
+}
+
+impl<T: super::StateHash> SparseTable<T> {
+    #[inline]
+    pub(crate) fn hash_row(&self, entity: Entity, tag: u8, fnv: &mut super::Fnv) {
+        if let Some(table) = self.0.as_deref() {
+            table.hash_row(entity, tag, fnv);
+        }
+    }
+}
+
+/// Abstracts live-key iteration over both [`Table`] and [`SparseTable`].
+pub(crate) trait TableKeys {
+    fn push_live_keys(&self, allocator: &crate::engine::EntityAllocator, out: &mut Vec<Entity>);
+}
+
+impl<T> TableKeys for Table<T> {
+    fn push_live_keys(&self, allocator: &crate::engine::EntityAllocator, out: &mut Vec<Entity>) {
+        out.extend(
+            self.iter()
+                .map(|(entity, _)| entity)
+                .filter(|&entity| allocator.contains(entity)),
+        );
+    }
+}
+
+impl<T> TableKeys for SparseTable<T> {
+    fn push_live_keys(&self, allocator: &crate::engine::EntityAllocator, out: &mut Vec<Entity>) {
+        if let Some(table) = self.0.as_deref() {
+            table.push_live_keys(allocator, out);
         }
     }
 }

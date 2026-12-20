@@ -60,13 +60,14 @@ impl World {
     /// Initializes neutral crafting state for a match according to its knob.
     pub(crate) fn init_neutral_crafting(&mut self, enabled: bool) {
         if !enabled {
-            self.neutral_crafting = NeutralCraftingWorld::default();
+            self.neutral_crafting.reset();
             return;
         }
         self.neutral_crafting = NeutralCraftingWorld {
             enabled: true,
             seats: vec![NeutralCraftingSeat::default(); self.seats.len()],
-        };
+        }
+        .into();
         self.ensure_neutral_offers();
     }
 

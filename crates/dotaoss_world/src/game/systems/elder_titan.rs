@@ -628,7 +628,7 @@ impl World {
             self.elder_titan.splitters.remove(0);
         }
         let vision_step = self.lv_int(caster, &data.vision_step, idx);
-        self.elder_titan.splitters.push(EarthSplitterCrack {
+        let crack = EarthSplitterCrack {
             caster,
             side,
             start: origin,
@@ -645,7 +645,8 @@ impl World {
             damage_pct,
             slow_pct,
             slow_ticks,
-        });
+        };
+        self.elder_titan.splitters.push(crack);
         true
     }
 

@@ -286,12 +286,13 @@ impl World {
             .set(crate::game::ModifierFlags::PAUSES_WHILE_DISRUPTED, true);
         let allegiance = self.spell_target_allegiance(caster, on);
         self.put_modifier_allegiant(on, modifier, allegiance);
-        self.shadow_demon.disseminates.push(DisseminateLink {
+        let link = DisseminateLink {
             caster,
             target: on,
             reflect_pct: self.lv_int(caster, &data.damage_reflection_pct, idx),
             radius: self.lv_int(caster, &data.radius, idx),
-        });
+        };
+        self.shadow_demon.disseminates.push(link);
         true
     }
 

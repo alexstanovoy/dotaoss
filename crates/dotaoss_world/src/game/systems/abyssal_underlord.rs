@@ -429,6 +429,8 @@ impl World {
             self.ensure_stats(gate);
             gate
         });
+        let remaining_ticks =
+            self.lv_ticks(owner, &ABYSSAL_UNDERLORD_DARK_PORTAL_V.duration, level);
         self.underlord.portals.push(DarkPortalPair {
             owner,
             team,
@@ -436,7 +438,7 @@ impl World {
             entry,
             exit,
             endpoints,
-            remaining_ticks: self.lv_ticks(owner, &ABYSSAL_UNDERLORD_DARK_PORTAL_V.duration, level),
+            remaining_ticks,
             dps_tick: r::TICKS_PER_SECOND as u16,
         });
     }

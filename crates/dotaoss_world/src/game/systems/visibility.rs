@@ -1467,7 +1467,7 @@ impl World {
             self.judge_into(&mut judged, entity, at, side);
         }
         self.sight_scratch.judged = judged;
-        self.sight_scratch.judged_block = Some(self.sight_block.clone());
+        self.sight_scratch.judged_block = Some((*self.sight_block).clone());
     }
 
     /// Judges one entity standing at `at` into its slot of `judged`.

@@ -61,7 +61,7 @@ impl World {
         if self.rubick.lifts.len() >= MAX_TELEKINESIS_LIFTS {
             return false;
         }
-        self.rubick.lifts.push(TelekinesisLift {
+        let lift = TelekinesisLift {
             caster,
             target: on,
             side,
@@ -73,7 +73,8 @@ impl World {
             landing_damage: self.lv_int(caster, &data.landing_damage, level),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             friendly,
-        });
+        };
+        self.rubick.lifts.push(lift);
         self.apply_ability_stat_mod(
             on,
             held_aloft(friendly),

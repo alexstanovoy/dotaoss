@@ -108,8 +108,10 @@ const PURPOSE_COUNT: usize = Purpose::NeutralCast as usize + 1;
 #[derive(Clone, Debug)]
 pub struct MatchRng {
     seed: [u8; 32],
-    global: [Stream; PURPOSE_COUNT],
+    global: Box<[Stream; PURPOSE_COUNT]>,
 }
+
+const _: () = assert!(std::mem::size_of::<MatchRng>() <= 48);
 
 impl MatchRng {
     /// Derives the randomness of one match.
@@ -118,9 +120,9 @@ impl MatchRng {
         root.set_stream(stream);
         let mut seed = [0u8; 32];
         root.fill_bytes(&mut seed);
-        let global = std::array::from_fn(|purpose| {
+        let global = Box::new(std::array::from_fn(|purpose| {
             open_stream(seed, GLOBAL_BIT | ((purpose as u64) << PURPOSE_SHIFT))
-        });
+        }));
         MatchRng { seed, global }
     }
 

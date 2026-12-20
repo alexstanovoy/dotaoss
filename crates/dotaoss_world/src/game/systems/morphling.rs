@@ -135,7 +135,7 @@ impl World {
             self.morphling.waveforms.remove(0);
         }
         self.morphling.waveforms.retain(|wave| wave.owner != caster);
-        self.morphling.waveforms.push(Waveform {
+        let wave = Waveform {
             owner: caster,
             to,
             step,
@@ -144,7 +144,8 @@ impl World {
             damage: self.lv_int(caster, &data.ability_damage, level),
             attacks: self.lv_int(caster, &data.process_procs, level) > 0,
             hit: Vec::new(),
-        });
+        };
+        self.morphling.waveforms.push(wave);
         true
     }
 
@@ -214,6 +215,7 @@ impl World {
         if self.morphling.strikes.len() >= MAX_ADAPTIVE_STRIKES {
             self.morphling.strikes.remove(0);
         }
+        let knockback_ticks = self.lv_ticks(caster, &data.knockback_duration, level);
         self.morphling.strikes.push(AdaptiveStrike {
             owner: caster,
             target: uc.target,
@@ -221,7 +223,7 @@ impl World {
             damage,
             stun_ticks,
             knockback: i32::try_from(knockback).unwrap_or(0),
-            knockback_ticks: self.lv_ticks(caster, &data.knockback_duration, level),
+            knockback_ticks,
         });
         true
     }

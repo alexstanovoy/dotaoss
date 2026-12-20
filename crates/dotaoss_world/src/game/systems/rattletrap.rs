@@ -209,7 +209,7 @@ impl World {
                 self.spawn_power_cog(caster, pos, duration, hits)
             })
             .collect();
-        self.rattletrap.cog_rings.push(CogRing {
+        let ring = CogRing {
             owner: caster,
             center,
             radius,
@@ -226,7 +226,8 @@ impl World {
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             cogs,
             level: level as u8,
-        });
+        };
+        self.rattletrap.cog_rings.push(ring);
         self.ensure_stats(caster);
         true
     }

@@ -492,7 +492,7 @@ impl World {
         {
             self.terrorblade.terror_waves.remove(index);
         }
-        self.terrorblade.terror_waves.push(TerrorWaveRing {
+        let ring = TerrorWaveRing {
             owner: caster,
             team: side,
             center,
@@ -504,7 +504,8 @@ impl World {
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             fear_ticks: self.lv_ticks(caster, &d.fear_duration, 0),
             hit: Vec::new(),
-        });
+        };
+        self.terrorblade.terror_waves.push(ring);
         true
     }
 

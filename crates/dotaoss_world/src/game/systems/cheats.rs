@@ -862,7 +862,7 @@ impl World {
         for seat in &mut self.seats {
             seat.item_clocks.clear();
         }
-        self.body_item_clocks = crate::engine::Table::new();
+        self.body_item_clocks = crate::engine::SparseTable::new();
         let now = self.tick;
         for glyph in &mut self.glyphs {
             let mut held = glyph.held(now);

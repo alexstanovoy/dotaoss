@@ -183,12 +183,13 @@ impl World {
             .talented(caster, TRICKS_OF_THE_TRADE_BASE_DMG_PCT_VALUE, lvl)
             .trunc();
         self.riki.tricks.retain(|c| c.caster != caster);
+        let radius = self.widened_of(caster, TRICKS_OF_THE_TRADE_RADIUS);
         self.riki.tricks.push(TricksChannel {
             caster,
             team,
             center,
             ally,
-            radius: self.widened_of(caster, TRICKS_OF_THE_TRADE_RADIUS),
+            radius,
             attacks_left: attacks,
             interval_ticks: (dur / u32::from(attacks.saturating_sub(1).max(1))).max(1) as u16,
             next_attack_tick: self.tick,

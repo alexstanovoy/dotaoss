@@ -1,7 +1,7 @@
 //! The world: one table per component, and the order a tick runs in.
 
 pub use crate::engine::TeardownReason;
-use crate::engine::{Specimen, StateHash, Table};
+use crate::engine::{LazyBox, SparseTable, Specimen, StateHash, Table, impl_lazy_default};
 use std::collections::VecDeque;
 
 use dotaoss_proto::{CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
@@ -106,12 +106,12 @@ world_tables! {
     pub struct World;
 
     state {
-        pub specialist: crate::game::SpecialistState = crate::game::SpecialistState::default();
-        pub moon_glaives: crate::game::MoonGlaiveState = crate::game::MoonGlaiveState::default();
+        pub specialist: LazyBox<crate::game::SpecialistState> = LazyBox::new();
+        pub moon_glaives: LazyBox<crate::game::MoonGlaiveState> = LazyBox::new();
         /// Ticks since the match began.
         pub tick: u32 = 0;
         /// Active effect entities, contributing no bytes to the fingerprint when idle.
-        pub owned_effects: crate::game::OwnedEffectRuntime = crate::game::OwnedEffectRuntime::default();
+        pub owned_effects: LazyBox<crate::game::OwnedEffectRuntime> = LazyBox::new();
         /// A place per player.
         pub seats: Vec<Seat> = Vec::new();
         /// Next unnumbered player start to use on each side, in entity order.
@@ -163,7 +163,7 @@ world_tables! {
         /// Boss lifecycle state, indexed by the map's lair row.
         pub lairs: Vec<crate::game::Lair> = Vec::new();
         /// The forest as it stands: what is down, and what has been put up.
-        pub trees: Forest = Forest::default();
+        pub trees: Box<Forest> = Box::new(Forest::default());
         /// Blows dealt and not yet felt. Filled and emptied inside one tick.
         pub hits: VecDeque<Hit> = VecDeque::new();
         /// Orders refused during the latest advance, including player requests
@@ -192,52 +192,51 @@ world_tables! {
         pub rune_draws: u32 = 0;
         /// Both sides' Scan: charges and the scans that are looking. Absent for a side until it
         /// scans or a cheat touches its Scan, from when the clock alone tells the charges.
-        pub scans: crate::game::ScanBook = crate::game::ScanBook::default();
+        pub scans: LazyBox<crate::game::ScanBook> = LazyBox::new();
         /// Neutral item crafting toggle and per-seat Madstone/offer state. Disabled by default,
         /// contributing zero bytes to the world fingerprint when off.
-        pub neutral_crafting: crate::game::NeutralCraftingWorld = crate::game::NeutralCraftingWorld::default();
+        pub neutral_crafting: LazyBox<crate::game::NeutralCraftingWorld> = LazyBox::new();
         /// Optional per-match rule overrides (death cap and fixed hero respawn duration).
         /// Absent by default, contributing zero bytes to the world fingerprint when unset.
         pub rule_overrides: RuleOverrides = RuleOverrides::default();
         /// Active Witch Doctor Death Wards and delayed Paralyzing Cask bounces.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub witch_doctor: crate::game::WitchDoctorState = crate::game::WitchDoctorState::default();
+        pub witch_doctor: LazyBox<crate::game::WitchDoctorState> = LazyBox::new();
         /// Item zones, scans, passive cooldowns, and reflection guard.
         /// Empty by default, contributing zero bytes to the world fingerprint when unused.
-        pub item_wave_c: crate::game::ItemWaveCState = crate::game::ItemWaveCState::default();
+        pub item_wave_c: LazyBox<crate::game::ItemWaveCState> = LazyBox::new();
         /// Essence Distiller bottles and Bloodslinger shots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub item_wave_d: crate::game::ItemWaveDState = crate::game::ItemWaveDState::default();
+        pub item_wave_d: LazyBox<crate::game::ItemWaveDState> = LazyBox::new();
         /// Manta splits, Meteor channels, Aeon procs, and Static Charge draws.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub item_wave_e: crate::game::ItemWaveEState = crate::game::ItemWaveEState::default();
+        pub item_wave_e: LazyBox<crate::game::ItemWaveEState> = LazyBox::new();
         /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub sniper: crate::game::SniperState = crate::game::SniperState::default();
+        pub sniper: LazyBox<crate::game::SniperState> = LazyBox::new();
         /// Active Tidehunter Dead in the Water anchors, Leviathan's Catch fish, and level tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub tidehunter: crate::game::TidehunterState = crate::game::TidehunterState::default();
+        pub tidehunter: LazyBox<crate::game::TidehunterState> = LazyBox::new();
         /// Active Viper Nethertoxin projectiles/pools, Nose Dive flights, and Scepter ramp.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub viper: crate::game::ViperState = crate::game::ViperState::default();
+        pub viper: LazyBox<crate::game::ViperState> = LazyBox::new();
         /// Active Death Prophet effects and the shared ability charge slots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub death_prophet: crate::game::DeathProphetState = crate::game::DeathProphetState::default();
-        pub riki: crate::game::RikiState = crate::game::RikiState::default();
+        pub death_prophet: LazyBox<crate::game::DeathProphetState> = LazyBox::new();
+        pub riki: LazyBox<crate::game::RikiState> = LazyBox::new();
         /// Active Slark Depth Shroud clouds, Barracuda timers, and Scepter Pounce charges.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub slark: crate::game::SlarkState = crate::game::SlarkState::default();
+        pub slark: LazyBox<crate::game::SlarkState> = LazyBox::new();
         /// Active Gyrocopter Homing Missiles, Call Down strikes, Afterburner stacks, and Side Gunner clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub gyrocopter: crate::game::GyrocopterState = crate::game::GyrocopterState::default();
+        pub gyrocopter: LazyBox<crate::game::GyrocopterState> = LazyBox::new();
         /// Active Razor Plasma Field rings, Static Links, and Storm Surge internal cooldowns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub razor: crate::game::RazorState = crate::game::RazorState::default();
-        pub crystal_maiden: crate::game::CrystalMaidenState =
-            crate::game::CrystalMaidenState::default();
+        pub razor: LazyBox<crate::game::RazorState> = LazyBox::new();
+        pub crystal_maiden: LazyBox<crate::game::CrystalMaidenState> = LazyBox::new();
         /// Active neutral artifact runtime state (zones, barriers, procs, broken regalia).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub neutral_items_rt: crate::game::NeutralItemsState = crate::game::NeutralItemsState::default();
+        pub neutral_items_rt: LazyBox<crate::game::NeutralItemsState> = LazyBox::new();
         /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub recent_teleports: crate::game::RecentTeleports = crate::game::RecentTeleports::default();
@@ -248,286 +247,281 @@ world_tables! {
         pub timed_summons: crate::game::TimedSummons = crate::game::TimedSummons::default();
         /// Active Shadow Shaman Shackles channels and Urnaconda flights.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub shadow_shaman: crate::game::ShadowShamanState = crate::game::ShadowShamanState::default();
+        pub shadow_shaman: LazyBox<crate::game::ShadowShamanState> = LazyBox::new();
         /// Active Mars Spear of Mars projectiles and Arena of Blood walls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub mars: crate::game::MarsState = crate::game::MarsState::default();
+        pub mars: LazyBox<crate::game::MarsState> = LazyBox::new();
         /// Active Tusk Ice Shards flights, Snowballs, and Tag Team auras.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub tusk: crate::game::TuskState = crate::game::TuskState::default();
+        pub tusk: LazyBox<crate::game::TuskState> = LazyBox::new();
         /// Active Snapfire Firesnap Cookie hops, Lil' Shredder counters, Gobble Up bellies, and magma globs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub snapfire: crate::game::SnapfireState = crate::game::SnapfireState::default();
+        pub snapfire: LazyBox<crate::game::SnapfireState> = LazyBox::new();
         /// Active Dawnbreaker Starbreaker combos, Celestial Hammers, and Solar Guardian flights.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub dawnbreaker: crate::game::DawnbreakerState = crate::game::DawnbreakerState::default();
+        pub dawnbreaker: LazyBox<crate::game::DawnbreakerState> = LazyBox::new();
         /// Active Primal Beast Onslaughts, Tramples, Uproar waves, Rock Throws, and Pulverizes.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub primal_beast: crate::game::PrimalBeastState = crate::game::PrimalBeastState::default();
+        pub primal_beast: LazyBox<crate::game::PrimalBeastState> = LazyBox::new();
         /// Active Dark Seer Vacuum pulls, Surge Shard trails, Normal Punch trackers, and Walls of Replica.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub dark_seer: crate::game::DarkSeerState = crate::game::DarkSeerState::default();
+        pub dark_seer: LazyBox<crate::game::DarkSeerState> = LazyBox::new();
         /// Active Huskar Burning Spear stacks, Shard cleanses, and Life Break leaps.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub huskar: crate::game::HuskarState = crate::game::HuskarState::default();
+        pub huskar: LazyBox<crate::game::HuskarState> = LazyBox::new();
         /// Active Medusa Mystic Snakes, Gorgon's Grasp rings, and Stone Gaze trackers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub medusa: crate::game::MedusaState = crate::game::MedusaState::default();
+        pub medusa: LazyBox<crate::game::MedusaState> = LazyBox::new();
         /// Active Centaur Warrunner Hoof Stomp wind-ups, Stampedes, and cart passengers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub centaur: crate::game::CentaurState = crate::game::CentaurState::default();
+        pub centaur: LazyBox<crate::game::CentaurState> = LazyBox::new();
         /// Active Bloodseeker Blood Rites, Rupture trackers, and Thirst lingers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub bloodseeker: crate::game::BloodseekerState = crate::game::BloodseekerState::default();
+        pub bloodseeker: LazyBox<crate::game::BloodseekerState> = LazyBox::new();
         /// Active Slardar Water Puddles, Corrosive Haze trails, and Guardian Sprint bursts.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub slardar: crate::game::SlardarState = crate::game::SlardarState::default();
+        pub slardar: LazyBox<crate::game::SlardarState> = LazyBox::new();
         /// Active Leshrac Split Earth pulses, Diabolic Edict salvos, Lightning Storm chains, and Pulse Novas.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub leshrac: crate::game::LeshracState = crate::game::LeshracState::default();
+        pub leshrac: LazyBox<crate::game::LeshracState> = LazyBox::new();
         /// Active Bristleback rear-damage counters, Scepter Quill Spray barrages, and Shard Hairballs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub bristleback: crate::game::BristlebackState = crate::game::BristlebackState::default();
+        pub bristleback: LazyBox<crate::game::BristlebackState> = LazyBox::new();
         /// Per-seat drafted ability kits for Ability Draft matches.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub drafted_kits: crate::game::DraftedKits = crate::game::DraftedKits::default();
+        pub drafted_kits: LazyBox<crate::game::DraftedKits> = LazyBox::new();
         /// Active Naga Siren splits, illusions, Rip Tide counters, Songs, and nets.
         /// Empty by default (zero bytes in StateHash).
-        pub naga_siren: crate::game::NagaSirenState = crate::game::NagaSirenState::default();
+        pub naga_siren: LazyBox<crate::game::NagaSirenState> = LazyBox::new();
         /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub dazzle: crate::game::DazzleState = crate::game::DazzleState::default();
+        pub dazzle: LazyBox<crate::game::DazzleState> = LazyBox::new();
         /// Active Earth Spirit Stone Remnants, kicks, rolls, pulls, and petrifications.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub earth_spirit: crate::game::EarthSpiritState = crate::game::EarthSpiritState::default();
+        pub earth_spirit: LazyBox<crate::game::EarthSpiritState> = LazyBox::new();
         /// Spirit Bear identities and bags, Entangle stacks and True Form runs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub lone_druid: crate::game::LoneDruidState = crate::game::LoneDruidState::default();
+        pub lone_druid: LazyBox<crate::game::LoneDruidState> = LazyBox::new();
         /// Active Visage Soul Assumption charges, Cloak recoveries, and pending Stone Forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub visage: crate::game::VisageState = crate::game::VisageState::default();
+        pub visage: LazyBox<crate::game::VisageState> = LazyBox::new();
         /// Active Invoker orbs, delayed blasts, fronts, Ice Walls, landings and Cold Snaps.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub invoker: crate::game::InvokerState = crate::game::InvokerState::default();
+        pub invoker: LazyBox<crate::game::InvokerState> = LazyBox::new();
         /// Active Kez Echo Slash echoes, Grappling Claw pulls, bleeds, Raptor Dances and veil marks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub kez: crate::game::KezState = crate::game::KezState::default();
+        pub kez: LazyBox<crate::game::KezState> = LazyBox::new();
         /// Hero-relative Bladeform clocks for Juggernaut.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub juggernaut: crate::game::JuggernautState = crate::game::JuggernautState::default();
+        pub juggernaut: LazyBox<crate::game::JuggernautState> = LazyBox::new();
         /// Active Morphling Waveforms, Adaptive Strikes, shifted attributes and Morph forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub morphling: crate::game::MorphlingState = crate::game::MorphlingState::default();
+        pub morphling: LazyBox<crate::game::MorphlingState> = LazyBox::new();
         /// Active Telekinesis lifts, Fade Bolts, Spell Steal flights, last stealable spells and
         /// Curiosity charges. Empty by default, contributing zero bytes to the world fingerprint.
-        pub rubick: crate::game::RubickState = crate::game::RubickState::default();
+        pub rubick: LazyBox<crate::game::RubickState> = LazyBox::new();
         /// Active Arc Warden Flux burns, Magnetic Fields, Spark Wraiths, Tempest Doubles and Runic
         /// Infusion stacks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub arc_warden: crate::game::ArcWardenState = crate::game::ArcWardenState::default();
+        pub arc_warden: LazyBox<crate::game::ArcWardenState> = LazyBox::new();
         /// Chen's delayed recalls, Anointed Zealots, and Scepter Hand of God channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub chen: crate::game::ChenState = crate::game::ChenState::default();
+        pub chen: LazyBox<crate::game::ChenState> = LazyBox::new();
         /// Brewmaster's stances, Liquid Courage windows, barrels in flight, and pending splits.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub brewmaster: crate::game::BrewmasterState = crate::game::BrewmasterState::default();
+        pub brewmaster: LazyBox<crate::game::BrewmasterState> = LazyBox::new();
         /// Meepo's Earthbind nets in flight.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub meepo: crate::game::MeepoState = crate::game::MeepoState::default();
+        pub meepo: LazyBox<crate::game::MeepoState> = LazyBox::new();
         /// Active Beastmaster Wild Axes flights, Raptor clocks, and Thunderhide clocks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub beastmaster: crate::game::BeastmasterState = crate::game::BeastmasterState::default();
+        pub beastmaster: LazyBox<crate::game::BeastmasterState> = LazyBox::new();
         /// Active Broodmother Spin Web zones, Spinner's Snare wires, and ability charges.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub broodmother: crate::game::BroodmotherState = crate::game::BroodmotherState::default();
+        pub broodmother: LazyBox<crate::game::BroodmotherState> = LazyBox::new();
         /// Active Techies bombs, mines, signs, M.A.D. barrels, and Reactive Tazer trackers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub techies: crate::game::TechiesState = crate::game::TechiesState::default();
+        pub techies: LazyBox<crate::game::TechiesState> = LazyBox::new();
         /// Active Tinker March zones/bots, Deploy Turrets, missiles, and Keen Conveyance channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub tinker: crate::game::TinkerState = crate::game::TinkerState::default();
+        pub tinker: LazyBox<crate::game::TinkerState> = LazyBox::new();
         /// Active Keeper of the Light channels, waves, knockbacks, Solar Binds, and Will-O-Wisp beacons.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub kotl: crate::game::KotlState = crate::game::KotlState::default();
+        pub kotl: LazyBox<crate::game::KotlState> = LazyBox::new();
         /// Active Elder Titan Astral Spirits and Earth Splitter cracks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub elder_titan: crate::game::ElderTitanState = crate::game::ElderTitanState::default();
+        pub elder_titan: LazyBox<crate::game::ElderTitanState> = LazyBox::new();
         /// Active Ringmaster channels, boxes, daggers, spotlights, wheels, charges, and souvenirs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub ringmaster: crate::game::RingmasterState = crate::game::RingmasterState::default();
+        pub ringmaster: LazyBox<crate::game::RingmasterState> = LazyBox::new();
         /// Active Frogstomp pools, Rhapsody stances, and Catchy Lick charges and rune pulls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub largo: crate::game::LargoState = crate::game::LargoState::default();
+        pub largo: LazyBox<crate::game::LargoState> = LazyBox::new();
         /// Active Bex & Bogg runtime state (Madness, Cosmic Horrors, Eldritch Grasp,
         /// Shriek, Howling Mass, Engorge, Tendrils). Zero bytes in StateHash when empty.
-        pub bex: crate::game::BexState = crate::game::BexState::default();
+        pub bex: LazyBox<crate::game::BexState> = LazyBox::new();
         /// Active Oracle runtime state (Fortune's End channels/bolts, Rain of Destiny,
         /// False Promise delay buffers, Diviner's Deck). Zero bytes in StateHash when empty.
-        pub oracle: crate::game::OracleState = crate::game::OracleState::default();
+        pub oracle: LazyBox<crate::game::OracleState> = LazyBox::new();
         /// Active Io runtime state (Tether links, orbiting Spirits, Relocate anchors).
         /// Zero bytes in StateHash when empty.
-        pub wisp: crate::game::WispState = crate::game::WispState::default();
+        pub wisp: LazyBox<crate::game::WispState> = LazyBox::new();
         /// Active Hero Wave 5A runtime state (Chaos Knight Phantasm/Armageddon, Ogre Magi Multicast).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub wave5a: crate::game::Wave5aState = crate::game::Wave5aState::default();
+        pub wave5a: LazyBox<crate::game::Wave5aState> = LazyBox::new();
         /// Active Venomancer Venomous Gale waves and Noxious Plague hosts.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub venomancer: crate::game::VenomancerState = crate::game::VenomancerState::default();
+        pub venomancer: LazyBox<crate::game::VenomancerState> = LazyBox::new();
         /// Active Bounty Hunter Shuriken Toss flights and Shadow Walk fade states.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub bounty_hunter: crate::game::BountyHunterState = crate::game::BountyHunterState::default();
+        pub bounty_hunter: LazyBox<crate::game::BountyHunterState> = LazyBox::new();
         /// Active Abaddon Aphotic Shield tracking.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub abaddon: crate::game::AbaddonState = crate::game::AbaddonState::default();
+        pub abaddon: LazyBox<crate::game::AbaddonState> = LazyBox::new();
         /// Active Drow Ranger Gust waves, Multishot volleys, and Glacier hills.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub drow_ranger: crate::game::DrowRangerState = crate::game::DrowRangerState::default();
+        pub drow_ranger: LazyBox<crate::game::DrowRangerState> = LazyBox::new();
         /// Active Lina delayed Light Strike Array and Laguna Blade strikes.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub lina: crate::game::LinaState = crate::game::LinaState::default();
+        pub lina: LazyBox<crate::game::LinaState> = LazyBox::new();
         /// Active Omniknight Shard delayed Purification recasts.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub omniknight: crate::game::OmniknightState = crate::game::OmniknightState::default();
+        pub omniknight: LazyBox<crate::game::OmniknightState> = LazyBox::new();
         /// Jakiro runtime state (delayed Dual Breath fire, Ice Paths, Macropyres, Double Trouble).
-        pub jakiro: crate::game::JakiroState = crate::game::JakiroState::default();
+        pub jakiro: LazyBox<crate::game::JakiroState> = LazyBox::new();
         /// Active Muerta runtime state (charges, ricochets, The Calling zones). Empty by default.
-        pub muerta: crate::game::MuertaState = crate::game::MuertaState::default();
+        pub muerta: LazyBox<crate::game::MuertaState> = LazyBox::new();
         /// Active Alchemist runtime state (Unstable Concoction brews). Empty by default.
-        pub alchemist: crate::game::AlchemistState = crate::game::AlchemistState::default();
+        pub alchemist: LazyBox<crate::game::AlchemistState> = LazyBox::new();
         /// Active Windranger Shackleshot origins, Powershot channels/arrows, Gale Force zones, and Focus Fire targets.
         /// Empty by default (zero bytes in StateHash).
-        pub windrunner: crate::game::WindrunnerState = crate::game::WindrunnerState::default();
+        pub windrunner: LazyBox<crate::game::WindrunnerState> = LazyBox::new();
         /// Active Lifestealer Infest host links. Empty by default (zero bytes in StateHash).
-        pub life_stealer: crate::game::LifeStealerState = crate::game::LifeStealerState::default();
+        pub life_stealer: LazyBox<crate::game::LifeStealerState> = LazyBox::new();
         /// Runtime state for Magnus (Shockwave, Skewer, Horn Toss). Empty by default (zero bytes in StateHash).
-        pub magnataur: crate::game::MagnataurState = crate::game::MagnataurState::default();
+        pub magnataur: LazyBox<crate::game::MagnataurState> = LazyBox::new();
         /// Runtime state for Nyx Assassin (Impale, Spiked Carapace, Scarab Metabolism). Empty by default (zero bytes in StateHash).
-        pub nyx: crate::game::NyxAssassinState = crate::game::NyxAssassinState::default();
+        pub nyx: LazyBox<crate::game::NyxAssassinState> = LazyBox::new();
         /// Active Ancient Apparition Ice Blast tracers, hail projectiles, and Ice Vortices.
         /// Empty by default (zero bytes in StateHash).
-        pub ancient_apparition: crate::game::AncientApparitionState =
-            crate::game::AncientApparitionState::default();
+        pub ancient_apparition: LazyBox<crate::game::AncientApparitionState> = LazyBox::new();
         /// Active Disruptor Glimpse history/travels, Kinetic barriers, Static Storms, and Repulsion.
         /// Empty by default (zero bytes in StateHash).
-        pub disruptor: crate::game::DisruptorState = crate::game::DisruptorState::default();
+        pub disruptor: LazyBox<crate::game::DisruptorState> = LazyBox::new();
         /// Active Tiny runtime state (Avalanche waves, Toss flights, Tree Throws, Volley channels, Toss charges).
-        pub tiny: crate::game::TinyState = crate::game::TinyState::default();
+        pub tiny: LazyBox<crate::game::TinyState> = LazyBox::new();
         /// Active Hoodwink runtime state (Acorns, Bushwhack nets/traps, Decoys, Boomerangs, Sharpshooter).
-        pub hoodwink: crate::game::HoodwinkState = crate::game::HoodwinkState::default();
+        pub hoodwink: LazyBox<crate::game::HoodwinkState> = LazyBox::new();
         /// Active Kunkka runtime state (torrents, X marks, tidal waves, ghostships, rum pools).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub kunkka: crate::game::KunkkaState = crate::game::KunkkaState::default();
+        pub kunkka: LazyBox<crate::game::KunkkaState> = LazyBox::new();
         /// Active Sand King runtime state (sand storms, epicenters, shard timers).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub sand_king: crate::game::SandKingState = crate::game::SandKingState::default();
+        pub sand_king: LazyBox<crate::game::SandKingState> = LazyBox::new();
         /// Active Pugna blasts, wards, life drains, and Scepter Oblivion Savant charges.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub pugna: crate::game::PugnaState = crate::game::PugnaState::default();
+        pub pugna: LazyBox<crate::game::PugnaState> = LazyBox::new();
         /// Active Dark Willow brambles, Shadow Realm state, Cursed Crowns, Bedlams, and Terrorizes.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub dark_willow: crate::game::DarkWillowState = crate::game::DarkWillowState::default();
+        pub dark_willow: LazyBox<crate::game::DarkWillowState> = LazyBox::new();
         /// Active Storm Spirit remnants, Ball Lightning zips, Electric Vortex pulls, and Galvanized stacks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub storm_spirit: crate::game::StormSpiritState = crate::game::StormSpiritState::default();
+        pub storm_spirit: LazyBox<crate::game::StormSpiritState> = LazyBox::new();
         /// Active Devour charges and payouts, Doom auras, and Lvl? Pain curses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub doom_bringer: crate::game::DoomBringerState = crate::game::DoomBringerState::default();
+        pub doom_bringer: LazyBox<crate::game::DoomBringerState> = LazyBox::new();
         /// Active Mirana Sacred Arrows, Leap flights, charge tables, and Moonlight Shadow buffs.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub mirana: crate::game::MiranaState = crate::game::MiranaState::default();
+        pub mirana: LazyBox<crate::game::MiranaState> = LazyBox::new();
         /// Active Enigma Malefice tracks, Eidolon split counters, and Black Hole channels.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub enigma: crate::game::EnigmaState = crate::game::EnigmaState::default();
+        pub enigma: LazyBox<crate::game::EnigmaState> = LazyBox::new();
         /// Active Timbersaw Timber Chains, Reactive Armor Scepter bombs, Flamethrowers, and Chakrams.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub shredder: crate::game::ShredderState = crate::game::ShredderState::default();
+        pub shredder: LazyBox<crate::game::ShredderState> = LazyBox::new();
         /// Active Outworld Destroyer Scepter cooldowns, Astral mana steals, and prisons.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub obsidian_destroyer: crate::game::ObsidianDestroyerState =
-            crate::game::ObsidianDestroyerState::default();
+        pub obsidian_destroyer: LazyBox<crate::game::ObsidianDestroyerState> = LazyBox::new();
         /// Active Winter Wyvern Arctic Burn hit-tracking and Eldwurm's Edda grants.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub winter_wyvern: crate::game::WinterWyvernState =
-            crate::game::WinterWyvernState::default();
+        pub winter_wyvern: LazyBox<crate::game::WinterWyvernState> = LazyBox::new();
         /// Active Weaver Time Lapse history, Swarm beetles, Shukuchi casts, Geminate queue, and Threads of Fate.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub weaver: crate::game::WeaverState = crate::game::WeaverState::default();
+        pub weaver: LazyBox<crate::game::WeaverState> = LazyBox::new();
         /// Active Shadow Demon Disruptions, Disseminates, Shadow Poison waves/tracks, and Demonic Purges/Cleanses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub shadow_demon: crate::game::ShadowDemonState = crate::game::ShadowDemonState::default();
+        pub shadow_demon: LazyBox<crate::game::ShadowDemonState> = LazyBox::new();
         /// Active Faceless Void dashes, backtrack damage history, dilations, and Chronospheres.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub faceless_void: crate::game::FacelessVoidState = crate::game::FacelessVoidState::default();
+        pub faceless_void: LazyBox<crate::game::FacelessVoidState> = LazyBox::new();
         /// Active Nature's Prophet Wrath of Nature bounce chains.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub furion: crate::game::FurionState = crate::game::FurionState::default();
+        pub furion: LazyBox<crate::game::FurionState> = LazyBox::new();
         /// Active Death Pact health, Skeleton Walk fades, Burning Barrage and Burning Army.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub clinkz: crate::game::ClinkzState = crate::game::ClinkzState::default();
+        pub clinkz: LazyBox<crate::game::ClinkzState> = LazyBox::new();
         /// Active Clockwerk Battery Assault, Power Cogs, Rocket Flares, and Hookshots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub rattletrap: crate::game::RattletrapState = crate::game::RattletrapState::default();
+        pub rattletrap: LazyBox<crate::game::RattletrapState> = LazyBox::new();
         /// Active Bane Nightmares, Fiend's Grip channels/Scepter illusions, and Brain Sap primaries.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub bane: crate::game::BaneState = crate::game::BaneState::default();
+        pub bane: LazyBox<crate::game::BaneState> = LazyBox::new();
         /// Active Spectre Spectral Daggers, dark path trails, and Shadow Step / Haunt illusions.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub spectre: crate::game::SpectreState = crate::game::SpectreState::default();
+        pub spectre: LazyBox<crate::game::SpectreState> = LazyBox::new();
         /// Active Templar Assassin Psionic Traps, Meld anchors, Inner Peace timers, and Projections.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub templar_assassin: crate::game::TemplarAssassinState =
-            crate::game::TemplarAssassinState::default();
+        pub templar_assassin: LazyBox<crate::game::TemplarAssassinState> = LazyBox::new();
         /// Active Puck Illusory Orbs and Dream Coil tethers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub puck: crate::game::PuckState = crate::game::PuckState::default();
+        pub puck: LazyBox<crate::game::PuckState> = LazyBox::new();
         /// Active Batrider Flamebreak flights, Firefly trails, and Flaming Lasso drags.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub batrider: crate::game::BatriderState = crate::game::BatriderState::default();
+        pub batrider: LazyBox<crate::game::BatriderState> = LazyBox::new();
         /// Active Treant Protector vines, enchanted trees, Living Armor blocks, and Leech Seed pulses.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub treant: crate::game::TreantState = crate::game::TreantState::default();
+        pub treant: LazyBox<crate::game::TreantState> = LazyBox::new();
         /// Active Enchantress dominated creeps, Nature's Attendants clouds, and Little Friends orders. Emits zero bytes to `StateHash` when empty.
-        pub enchantress: crate::game::EnchantressState = crate::game::EnchantressState::default();
+        pub enchantress: LazyBox<crate::game::EnchantressState> = LazyBox::new();
         /// Active Underlord Firestorms, Pits of Malice, Atrophy Aura stacks, and Fiend's Gate portals.
         /// Emits zero bytes to `StateHash` when empty.
-        pub underlord: crate::game::UnderlordState = crate::game::UnderlordState::default();
+        pub underlord: LazyBox<crate::game::UnderlordState> = LazyBox::new();
         /// Active Fire Remnants, Sleight of Fist, dashes, and Flame Guard burns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub ember_spirit: crate::game::EmberSpiritState = crate::game::EmberSpiritState::default();
+        pub ember_spirit: LazyBox<crate::game::EmberSpiritState> = LazyBox::new();
         /// Active Aether Remnants, pulls, Dissimilate portals, pulses, and mark targets.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub void_spirit: crate::game::VoidSpiritState = crate::game::VoidSpiritState::default();
+        pub void_spirit: LazyBox<crate::game::VoidSpiritState> = LazyBox::new();
         /// Active Phoenix dives, Fire Spirits, Sun Ray beams, and Supernova Suns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub phoenix: crate::game::PhoenixState = crate::game::PhoenixState::default();
+        pub phoenix: LazyBox<crate::game::PhoenixState> = LazyBox::new();
         /// Active Pangolier Swashbuckle dashes, Shield Crash hops, Rolling Thunder, and Roll Up.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub pangolier: crate::game::PangolierState = crate::game::PangolierState::default();
+        pub pangolier: LazyBox<crate::game::PangolierState> = LazyBox::new();
         /// Active Marci Unleash flurries, shared Bodyguard barriers and counterattack cooldowns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub marci: crate::game::MarciState = crate::game::MarciState::default();
+        pub marci: LazyBox<crate::game::MarciState> = LazyBox::new();
         /// Active Grimstroke Stroke waves, Phantom's Embrace phantoms, Ink Swells, Soulbinds, and Dark Portraits.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub grimstroke: crate::game::GrimstrokeState = crate::game::GrimstrokeState::default();
+        pub grimstroke: LazyBox<crate::game::GrimstrokeState> = LazyBox::new();
         /// Active Monkey King perches, leaps, Primal Spring channels, and Wukong's Command arenas.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub monkey_king: crate::game::MonkeyKingState = crate::game::MonkeyKingState::default();
+        pub monkey_king: LazyBox<crate::game::MonkeyKingState> = LazyBox::new();
         /// Active Phantom Assassin Fan of Knives expanding rings.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub phantom_assassin: crate::game::PhantomAssassinState =
-            crate::game::PhantomAssassinState::default();
+        pub phantom_assassin: LazyBox<crate::game::PhantomAssassinState> = LazyBox::new();
         /// Active Troll Warlord Fervor trackers and Whirling Axes projectiles/spins.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub troll_warlord: crate::game::TrollWarlordState = crate::game::TrollWarlordState::default();
+        pub troll_warlord: LazyBox<crate::game::TrollWarlordState> = LazyBox::new();
         /// Active Phantom Lancer Doppelganger banishes and Phantom Rush trackers.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub phantom_lancer: crate::game::PhantomLancerState = crate::game::PhantomLancerState::default();
+        pub phantom_lancer: LazyBox<crate::game::PhantomLancerState> = LazyBox::new();
         /// Active Terrorblade Terror Wave rings and Reflection illusion links.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub terrorblade: crate::game::TerrorbladeState = crate::game::TerrorbladeState::default();
+        pub terrorblade: LazyBox<crate::game::TerrorbladeState> = LazyBox::new();
         /// Tormentor lifecycle, Unyielding Shield, The Shining, and post-death Alleviation state.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
-        pub tormentor: crate::game::TormentorState = crate::game::TormentorState::default();
+        pub tormentor: LazyBox<crate::game::TormentorState> = LazyBox::new();
         /// Tick until which Night Stalker's Dark Ascension forces artificial night (survives death).
         /// Zero by default, contributing zero bytes to the world fingerprint when unset.
         pub dark_ascension_until: DarkAscensionNight = DarkAscensionNight(0);
@@ -601,17 +595,17 @@ world_tables! {
         /// What is on each entity.
         pub modifiers: crate::game::Modifiers = stat_and_index_tracked, crate::game::ModifierTable;
         /// The hook each entity that is one is flying.
-        pub hook: Hook;
+        pub hook: Hook = new, SparseTable<Hook>;
         /// What each entity that is an ability's mark shows.
-        pub mark: Mark;
+        pub mark: Mark = new, SparseTable<Mark>;
         /// The line of a requiem each entity that is one is flying.
-        pub requiem_line: RequiemLine;
+        pub requiem_line: RequiemLine = new, SparseTable<RequiemLine>;
         /// The chain of damage each entity that is one is leaping along.
-        pub chain: crate::game::Chain;
+        pub chain: crate::game::Chain = new, SparseTable<crate::game::Chain>;
         /// The Blood Grenade each entity that is one is flying.
-        pub grenade: crate::game::Grenade;
+        pub grenade: crate::game::Grenade = new, SparseTable<crate::game::Grenade>;
         /// The errand each courier is on.
-        pub errand: Errand;
+        pub errand: Errand = new, SparseTable<Errand>;
         /// How long each entity that stands for a time has left.
         pub expiry: Expiry;
         /// What a creep keeps while marching its lane.
@@ -619,25 +613,25 @@ world_tables! {
         /// What a lane creep keeps about the fight it is in.
         pub lane_ai: LaneAi;
         /// What a neutral keeps about being drawn away.
-        pub neutral_ai: NeutralAi;
+        pub neutral_ai: NeutralAi = new, SparseTable<NeutralAi>;
         /// Which camp a neutral belongs to.
-        pub camp_home: CampHome;
+        pub camp_home: CampHome = new, SparseTable<CampHome>;
         /// Which kind of neutral each neutral is.
-        pub neutral: dotaoss_core::NeutralKind;
+        pub neutral: dotaoss_core::NeutralKind = new, SparseTable<dotaoss_core::NeutralKind>;
         /// Which lane an entity belongs to.
-        pub lane: Lane;
+        pub lane: Lane = new, SparseTable<Lane>;
         /// Which of its lane's two barracks a building is.
-        pub rax: Rax;
+        pub rax: Rax = new, SparseTable<Rax>;
         /// Backdoor protection of the structures that have it.
-        pub backdoor: Backdoor;
+        pub backdoor: Backdoor = new, SparseTable<Backdoor>;
         /// What killing an entity pays.
         pub bounty: Bounty;
         /// Each Outpost's home side.
-        pub outpost: crate::game::Outpost;
+        pub outpost: crate::game::Outpost = new, SparseTable<crate::game::Outpost>;
         /// The capture under way at each Outpost being captured.
-        pub capture: crate::game::Capture;
+        pub capture: crate::game::Capture = new, SparseTable<crate::game::Capture>;
         /// The standing-zone countdown of each entity that keeps one.
-        pub zone: crate::game::Zone;
+        pub zone: crate::game::Zone = new, SparseTable<crate::game::Zone>;
         /// Which seat owns an entity.
         pub owner: SlotId = stat_tracked;
         /// Which hero a hero entity is.
@@ -647,67 +641,67 @@ world_tables! {
         /// The rune each entity that is one is.
         pub rune: crate::game::Rune;
         /// What each Lotus Pool holds.
-        pub pool: crate::game::LotusPool;
+        pub pool: crate::game::LotusPool = new, SparseTable<crate::game::LotusPool>;
         /// What each entity carries.
         pub inventory: Inventory = stat_tracked;
         /// What each entity can cast.
         pub abilities: AbilityBook = stat_and_index_tracked;
         /// The stack each entity that is a ground item holds.
-        pub loot: Loot;
+        pub loot: Loot = new, SparseTable<Loot>;
         /// Missiles in flight.
         pub projectile: Projectile;
         /// Each Twin Gate's pair and exit.
-        pub gate: crate::game::TwinGate;
+        pub gate: crate::game::TwinGate = new, SparseTable<crate::game::TwinGate>;
         /// Historical lane-creep spawn tier. Normal is represented by an absent row.
-        pub creep_tier: CreepTier;
+        pub creep_tier: CreepTier = new, SparseTable<CreepTier>;
         /// Expanding item waves, with independent per-cast hit history.
-        pub area_wave: crate::game::AreaWave;
+        pub area_wave: crate::game::AreaWave = new, SparseTable<crate::game::AreaWave>;
         /// The spell each entity that is one is striking in pulses.
-        pub pulser: crate::game::Pulser;
+        pub pulser: crate::game::Pulser = new, SparseTable<crate::game::Pulser>;
         /// The shot each entity that is one is bouncing on.
-        pub bouncer: crate::game::Bouncer;
+        pub bouncer: crate::game::Bouncer = new, SparseTable<crate::game::Bouncer>;
         /// The next eligible attempt for a neutral that let a cast opportunity pass.
-        pub neutral_cast_wait: u32;
-        pub boulder: crate::game::BoulderFlight;
-        pub shockwave: crate::game::Shockwave;
+        pub neutral_cast_wait: u32 = new, SparseTable<u32>;
+        pub boulder: crate::game::BoulderFlight = new, SparseTable<crate::game::BoulderFlight>;
+        pub shockwave: crate::game::Shockwave = new, SparseTable<crate::game::Shockwave>;
         /// Per-entity pseudo-random sequences (evasion, accuracy, pierce, crit, block).
         pub prd: crate::game::PrdBank;
         /// Homing spell projectiles in flight (Storm Hammer, Shadow Strike, Scream of Pain, ...).
         pub tracking: crate::game::TrackingProjectile;
         /// Directional ground waves and expanding cones (Earth Spike, Sonic Wave, ...).
-        pub ground_wave: crate::game::GroundWave;
+        pub ground_wave: crate::game::GroundWave = new, SparseTable<crate::game::GroundWave>;
         /// Active Mana Drain channel state on Lion.
-        pub mana_drain: crate::game::ManaDrainState;
+        pub mana_drain: crate::game::ManaDrainState = new, SparseTable<crate::game::ManaDrainState>;
         /// Dead enemy heroes tracked by Lion's To Hell innate.
-        pub to_hell_victims: crate::game::ToHellVictims;
-        pub(crate) hero_body_role: crate::game::HeroBodyRole;
-        pub(crate) inventory_role: crate::game::InventoryRole;
-        pub(crate) illusion_prd_serial: u32;
+        pub to_hell_victims: crate::game::ToHellVictims = new, SparseTable<crate::game::ToHellVictims>;
+        pub(crate) hero_body_role: crate::game::HeroBodyRole = new, SparseTable<crate::game::HeroBodyRole>;
+        pub(crate) inventory_role: crate::game::InventoryRole = new, SparseTable<crate::game::InventoryRole>;
+        pub(crate) illusion_prd_serial: u32 = new, SparseTable<u32>;
         /// What a specialist body without a seat of its own owes on kinds of items; a seat's hero
         /// keeps these on its seat. Last, so a world without such waits hashes as it did before.
-        pub(crate) body_item_clocks: crate::game::ItemClocks;
+        pub(crate) body_item_clocks: crate::game::ItemClocks = new, SparseTable<crate::game::ItemClocks>;
         /// The teleport such a body is reading, or the sight its last one left.
-        pub(crate) body_teleport: crate::game::Teleport;
+        pub(crate) body_teleport: crate::game::Teleport = new, SparseTable<crate::game::Teleport>;
         /// First tick a delayed body can be included in a snapshot.
-        pub(crate) reveal_at_tick: u32;
-        pub death_ward_attack: crate::game::DeathWardAttack;
+        pub(crate) reveal_at_tick: u32 = new, SparseTable<u32>;
+        pub death_ward_attack: crate::game::DeathWardAttack = new, SparseTable<crate::game::DeathWardAttack>;
         /// Eligibility captured for the weapon attack still in windup.
-        pub(crate) attack_windup: crate::game::AttackWindup;
+        pub(crate) attack_windup: crate::game::AttackWindup = new, SparseTable<crate::game::AttackWindup>;
         /// The fractional payload of a homing spell with precise damage.
-        pub(crate) tracking_damage_fraction: u16;
+        pub(crate) tracking_damage_fraction: u16 = new, SparseTable<u16>;
         /// Echo origin for effects that resolve when a tracking missile lands.
-        pub(crate) tracking_cast_origin: (dotaoss_proto::AbilityId, crate::game::CastOrigin);
+        pub(crate) tracking_cast_origin: (dotaoss_proto::AbilityId, crate::game::CastOrigin) = new, SparseTable<(dotaoss_proto::AbilityId, crate::game::CastOrigin)>;
         /// Units shared with every demo player, without a player seat.
         pub demo_shared: bool = stat_tracked;
         /// Hero Demo towers hidden by the panel.
-        pub demo_hidden: bool;
+        pub demo_hidden: bool = new, SparseTable<bool>;
         /// The NPC model's original faction, independent of allegiance.
-        pub(crate) model_team: Team;
+        pub(crate) model_team: Team = new, SparseTable<Team>;
         /// Hero Demo buttons also work while the player's body is off the map.
-        pub(crate) demo_last_transform: Transform;
-        pub(crate) linear_flight: crate::game::LinearFlight;
+        pub(crate) demo_last_transform: Transform = new, SparseTable<Transform>;
+        pub(crate) linear_flight: crate::game::LinearFlight = new, SparseTable<crate::game::LinearFlight>;
         /// Authoritative source of a summoned body's appearance.
-        pub(crate) summoned_by: dotaoss_proto::Inflictor;
+        pub(crate) summoned_by: dotaoss_proto::Inflictor = new, SparseTable<dotaoss_proto::Inflictor>;
     }
 
     derived {
@@ -722,7 +716,7 @@ world_tables! {
         pub(super) cast_origin: Option<(Entity, dotaoss_proto::AbilityId, crate::game::CastOrigin)> = None;
         pub(super) planar_redirect: Option<(Entity, dotaoss_proto::AbilityId)> = None;
         pub(super) planar_item_redirect: bool = false;
-        pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
+        pub(super) dirty_stats: LazyBox<crate::game::dirty_stats::DirtyStats> = LazyBox::new();
         pub(crate) building_tick_view: bool = false;
         /// Public match control state, maintained by the host while simulation is stopped.
         pub pause: Option<dotaoss_proto::PauseView> = None;
@@ -732,19 +726,19 @@ world_tables! {
         pub terrain: &'static crate::game::MapTerrain = crate::game::terrain_of(dotaoss_core::map_of(dotaoss_proto::MapId(0)));
         /// The ground as bodies meet it: what stands where, and the room a body
         /// has anywhere.
-        pub clearance: crate::game::Clearance = crate::game::Clearance::open();
+        pub clearance: Box<crate::game::Clearance> = Box::new(crate::game::Clearance::open());
         /// The same ground with structures, excluding trees for tree-walking bodies.
-        pub tree_clearance:crate::game::Clearance=crate::game::Clearance::open();
+        pub tree_clearance: Box<crate::game::Clearance> = Box::new(crate::game::Clearance::open());
         /// The scratch routes are searched in.
         pub planner: crate::game::Planner = crate::game::Planner::new();
         /// The height of the ground everywhere.
-        pub ground: crate::game::Ground = crate::game::Ground::of(crate::game::terrain_of(dotaoss_core::map_of(dotaoss_proto::MapId(0))));
+        pub ground: Box<crate::game::Ground> = Box::new(crate::game::Ground::of(crate::game::terrain_of(dotaoss_core::map_of(dotaoss_proto::MapId(0)))));
         /// Which cells stop a sight line: high ground, trees and the map's own
         /// walls.
-        pub sight_block: dotaoss_core::SightBlock = dotaoss_core::SightBlock::of_ground(&|at| ground.tier(at));
+        pub sight_block: Box<dotaoss_core::SightBlock> = Box::new(dotaoss_core::SightBlock::of_ground(&|at| ground.tier(at)));
         /// The ground and the map's walls alone as sight lines meet them,
         /// laid once: what the forest of `sight_block` stands on.
-        pub(crate) sight_terrain: Option<dotaoss_core::SightBlock> = None;
+        pub(crate) sight_terrain: Option<Box<dotaoss_core::SightBlock>> = None;
         /// The forest as `sight_block` was last laid from it.
         pub(crate) sight_stamp: crate::game::ForestStamp = crate::game::ForestStamp::default();
         /// The forest as `clearance` was last laid from it.
@@ -762,14 +756,14 @@ world_tables! {
         pub events: Vec<crate::game::Event> = Vec::new();
         /// The walked route of every lane, by team then lane, on the ground as
         /// it stood when laid. None since the ground last changed.
-        pub lane_routes: Option<[[Vec<dotaoss_proto::Vec2>; 3]; 2]> = None;
+        pub lane_routes: Option<Box<[[Vec<dotaoss_proto::Vec2>; 3]; 2]>> = None;
         pub(super) backdoor_creep_scratch: Vec<(Vec2, Team)> = Vec::new();
         pub(super) linked_ability_scratch: Vec<(dotaoss_proto::AbilityId, u8)> = Vec::new();
         /// Eligible recipe ingredients from at most two containers of 16 slots.
         pub(super) recipe_scratch: Vec<(usize, crate::game::ItemStack)> = Vec::new();
         /// Reused stable entity snapshot for systems that mutate other world tables.
-        pub(super) entity_scratch: crate::game::carriers::EntityScratch = crate::game::carriers::EntityScratch::new();
-        pub(super) carriers: crate::game::carriers::CarrierIndex = crate::game::carriers::CarrierIndex::new();
+        pub(super) entity_scratch: Box<crate::game::carriers::EntityScratch> = Box::new(crate::game::carriers::EntityScratch::new());
+        pub(super) carriers: Box<crate::game::carriers::CarrierIndex> = Box::new(crate::game::carriers::CarrierIndex::new());
         /// 128-bit active-hero presence bitset (`[u64; 2]`) synced from `hero` and `seats`.
         pub(crate) active_heroes: crate::game::carriers::HeroBitset = crate::game::carriers::HeroBitset::default();
         /// Whether this tick's systems take the entities from the last slot
@@ -782,22 +776,22 @@ world_tables! {
         /// away. Filled and emptied inside one tick.
         pub(crate) lapsed_lives: Vec<Entity> = Vec::new();
         /// Reused buffers the sight system reads the world into.
-        pub(crate) sight_scratch: SightScratch = SightScratch::new();
-        sight_sources: crate::game::SightSources = crate::game::SightSources::default();
+        pub(crate) sight_scratch: Box<SightScratch> = Box::new(SightScratch::new());
+        sight_sources: LazyBox<crate::game::SightSources> = LazyBox::new();
         /// Who lit each lit Watcher, for trusted read-only audits. The simulation never
         /// reads it, so it is no part of the state.
-        pub(crate) watcher_lightings: crate::engine::Table<crate::game::WatcherLighting> = crate::engine::Table::new();
+        pub(crate) watcher_lightings: SparseTable<crate::game::WatcherLighting> = SparseTable::new();
         /// The seat whose unit planted each standing Observer Ward, taken as it was planted
         /// (a Tempest Double gone since still credits its seat), for trusted read-only audits.
         /// The simulation never reads it, so it is no part of the state.
-        pub(crate) observer_planters: crate::engine::Table<Option<SlotId>> = crate::engine::Table::new();
-        pub(crate) smoke_scratch: crate::game::SmokeScratch = crate::game::SmokeScratch::default();
+        pub(crate) observer_planters: SparseTable<Option<SlotId>> = SparseTable::new();
+        pub(crate) smoke_scratch: LazyBox<crate::game::SmokeScratch> = LazyBox::new();
         /// Reused room targets are chosen among.
-        pub(crate) candidates: Candidates = Candidates::default();
+        pub(crate) candidates: LazyBox<Candidates> = LazyBox::new();
         /// Reused room auras are handed out in.
-        pub(crate) aura_scratch: AuraScratch = AuraScratch::default();
+        pub(crate) aura_scratch: LazyBox<AuraScratch> = LazyBox::new();
         /// Reused room sleeping neutrals look for what wakes them in.
-        pub(crate) jungle_spots: Spots<Entity> = Spots::default();
+        pub(crate) jungle_spots: LazyBox<Spots<Entity>> = LazyBox::new();
         /// A landing stays still until the damage phase applies its damage-first disable.
         pub(crate) landing_hold:Vec<Entity>=Vec::new();
         /// Units a forced motion moved this tick, kept in order: no body eases one of them apart
@@ -809,10 +803,10 @@ world_tables! {
         /// The ability or item taking effect right now, which a jump it makes is told with.
         pub(crate) acting: Option<dotaoss_proto::Inflictor> = None;
         /// Where every body stood at the start of this tick's walking.
-        pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
-        pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();
+        pub bodies: Box<crate::game::BodyIndex> = Box::new(crate::game::BodyIndex::empty());
+        pub(super) area_scratch: Box<crate::game::area_scratch::AreaScratch> = Box::new(crate::game::area_scratch::AreaScratch::new());
         /// The scratch local plans are searched in.
-        pub local_scratch: crate::game::LocalScratch = crate::game::LocalScratch::new();
+        pub local_scratch: LazyBox<crate::game::LocalScratch> = LazyBox::new();
         /// Reused room for the bodies the index is laid from.
         pub(crate) body_scratch: Vec<crate::game::Body> = Vec::new();
         pub(crate) separation_scratch: Vec<(i64, i64)> = Vec::new();
@@ -930,17 +924,12 @@ impl World {
     }
 
     /// Takes a reusable snapshot of the live entities with this component, in slot order.
-    pub(super) fn snapshot_component<T>(
+    pub(super) fn snapshot_component<C: crate::engine::TableKeys>(
         &mut self,
-        table: impl FnOnce(&Self) -> &Table<T>,
+        table: impl FnOnce(&Self) -> &C,
     ) -> Vec<Entity> {
         let mut entities = self.entity_scratch.take();
-        entities.extend(
-            table(self)
-                .iter()
-                .map(|(entity, _)| entity)
-                .filter(|&entity| self.entities.contains(entity)),
-        );
+        table(self).push_live_keys(&self.entities, &mut entities);
         entities
     }
 
@@ -2088,10 +2077,10 @@ impl World {
         world.rules = rules;
         world.glyphs = [Glyph::fresh(world.schedule()); 2];
         world.terrain = terrain;
-        world.clearance = crate::game::Clearance::of_map(map);
-        world.tree_clearance = world.clearance.terrain_only();
-        world.ground = crate::game::Ground::of(terrain);
-        world.trees = Forest::of(map, terrain);
+        world.clearance = Box::new(crate::game::Clearance::of_map(map));
+        world.tree_clearance = Box::new(world.clearance.terrain_only());
+        world.ground = Box::new(crate::game::Ground::of(terrain));
+        world.trees = Box::new(Forest::of(map, terrain));
         world.lay_sight_block();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             world.spawn_building(
@@ -2233,7 +2222,7 @@ impl World {
                 .map_or(0, |(step, _)| step);
             march.next = nearest as u16;
         }
-        self.lane_routes = Some(routes);
+        self.lane_routes = Some(Box::new(routes));
     }
 
     /// Brings which cells stop a sight line in line with the forest as it
@@ -2243,12 +2232,15 @@ impl World {
         let (ground, walls_of) = (&self.ground, self.terrain);
         let tier_at = |at| ground.tier(at);
         let terrain = self.sight_terrain.get_or_insert_with(|| {
-            dotaoss_core::SightBlock::of_terrain(&tier_at, &crate::game::build_fow_walls(walls_of))
+            Box::new(dotaoss_core::SightBlock::of_terrain(
+                &tier_at,
+                &crate::game::build_fow_walls(walls_of),
+            ))
         });
         let trees = &self.trees;
         let planted = || trees.planted().iter().map(|tree| tree.at);
         let Some((changed_rooted, changed_planted)) = self.sight_stamp.retake(trees) else {
-            self.sight_block = terrain.with_trees(&tier_at, trees.rooted_standing(), planted());
+            *self.sight_block = terrain.with_trees(&tier_at, trees.rooted_standing(), planted());
             return;
         };
         if changed_rooted.is_empty() && changed_planted.is_empty() {
@@ -3195,4 +3187,279 @@ fn mix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
+}
+
+const _: () = assert!(std::mem::size_of::<World>() <= 5632);
+
+impl_lazy_default!(
+    crate::game::SpecialistState,
+    crate::game::MoonGlaiveState,
+    crate::game::OwnedEffectRuntime,
+    crate::game::ScanBook,
+    crate::game::NeutralCraftingWorld,
+    crate::game::WitchDoctorState,
+    crate::game::ItemWaveCState,
+    crate::game::ItemWaveDState,
+    crate::game::ItemWaveEState,
+    crate::game::SniperState,
+    crate::game::TidehunterState,
+    crate::game::ViperState,
+    crate::game::DeathProphetState,
+    crate::game::RikiState,
+    crate::game::SlarkState,
+    crate::game::GyrocopterState,
+    crate::game::RazorState,
+    crate::game::CrystalMaidenState,
+    crate::game::NeutralItemsState,
+    crate::game::ShadowShamanState,
+    crate::game::MarsState,
+    crate::game::TuskState,
+    crate::game::SnapfireState,
+    crate::game::DawnbreakerState,
+    crate::game::PrimalBeastState,
+    crate::game::DarkSeerState,
+    crate::game::HuskarState,
+    crate::game::MedusaState,
+    crate::game::CentaurState,
+    crate::game::BloodseekerState,
+    crate::game::SlardarState,
+    crate::game::LeshracState,
+    crate::game::BristlebackState,
+    crate::game::DraftedKits,
+    crate::game::NagaSirenState,
+    crate::game::DazzleState,
+    crate::game::EarthSpiritState,
+    crate::game::LoneDruidState,
+    crate::game::VisageState,
+    crate::game::InvokerState,
+    crate::game::KezState,
+    crate::game::JuggernautState,
+    crate::game::MorphlingState,
+    crate::game::RubickState,
+    crate::game::ArcWardenState,
+    crate::game::ChenState,
+    crate::game::BrewmasterState,
+    crate::game::MeepoState,
+    crate::game::BeastmasterState,
+    crate::game::BroodmotherState,
+    crate::game::TechiesState,
+    crate::game::TinkerState,
+    crate::game::KotlState,
+    crate::game::ElderTitanState,
+    crate::game::RingmasterState,
+    crate::game::LargoState,
+    crate::game::BexState,
+    crate::game::OracleState,
+    crate::game::WispState,
+    crate::game::Wave5aState,
+    crate::game::VenomancerState,
+    crate::game::BountyHunterState,
+    crate::game::AbaddonState,
+    crate::game::DrowRangerState,
+    crate::game::LinaState,
+    crate::game::OmniknightState,
+    crate::game::JakiroState,
+    crate::game::MuertaState,
+    crate::game::AlchemistState,
+    crate::game::WindrunnerState,
+    crate::game::LifeStealerState,
+    crate::game::MagnataurState,
+    crate::game::NyxAssassinState,
+    crate::game::AncientApparitionState,
+    crate::game::DisruptorState,
+    crate::game::TinyState,
+    crate::game::HoodwinkState,
+    crate::game::KunkkaState,
+    crate::game::SandKingState,
+    crate::game::PugnaState,
+    crate::game::DarkWillowState,
+    crate::game::StormSpiritState,
+    crate::game::DoomBringerState,
+    crate::game::MiranaState,
+    crate::game::EnigmaState,
+    crate::game::ShredderState,
+    crate::game::ObsidianDestroyerState,
+    crate::game::WinterWyvernState,
+    crate::game::WeaverState,
+    crate::game::ShadowDemonState,
+    crate::game::FacelessVoidState,
+    crate::game::FurionState,
+    crate::game::ClinkzState,
+    crate::game::RattletrapState,
+    crate::game::BaneState,
+    crate::game::SpectreState,
+    crate::game::TemplarAssassinState,
+    crate::game::PuckState,
+    crate::game::BatriderState,
+    crate::game::TreantState,
+    crate::game::EnchantressState,
+    crate::game::UnderlordState,
+    crate::game::EmberSpiritState,
+    crate::game::VoidSpiritState,
+    crate::game::PhoenixState,
+    crate::game::PangolierState,
+    crate::game::MarciState,
+    crate::game::GrimstrokeState,
+    crate::game::MonkeyKingState,
+    crate::game::PhantomAssassinState,
+    crate::game::TrollWarlordState,
+    crate::game::PhantomLancerState,
+    crate::game::TerrorbladeState,
+    crate::game::TormentorState,
+    crate::game::dirty_stats::DirtyStats,
+    crate::game::SightSources,
+    crate::game::SmokeScratch,
+    crate::game::Candidates,
+    crate::game::AuraScratch,
+    crate::game::Spots<Entity>,
+    crate::game::LocalScratch,
+);
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn hot_struct_size_ceilings() {
+        assert!(std::mem::size_of::<World>() <= 6144, "World = {} B", std::mem::size_of::<World>());
+        assert!(std::mem::size_of::<Table<u8>>() <= 40, "Table = {} B", std::mem::size_of::<Table<u8>>());
+        assert!(std::mem::size_of::<crate::game::MatchRng>() <= 48, "MatchRng = {} B", std::mem::size_of::<crate::game::MatchRng>());
+        assert!(std::mem::size_of::<crate::game::Planner>() <= 40, "Planner = {} B", std::mem::size_of::<crate::game::Planner>());
+        assert!(std::mem::size_of::<crate::game::PrdBank>() <= 48, "PrdBank = {} B", std::mem::size_of::<crate::game::PrdBank>());
+        assert!(std::mem::size_of::<Modifier>() <= 56, "Modifier = {} B", std::mem::size_of::<Modifier>());
+        assert!(std::mem::size_of::<dotaoss_core::ModifierKind>() <= 24, "ModifierKind = {} B", std::mem::size_of::<dotaoss_core::ModifierKind>());
+        assert!(std::mem::size_of::<dotaoss_proto::ServerMsg>() <= 72, "ServerMsg = {} B", std::mem::size_of::<dotaoss_proto::ServerMsg>());
+        assert!(std::mem::size_of::<dotaoss_proto::ReplayRecord>() <= 72, "ReplayRecord = {} B", std::mem::size_of::<dotaoss_proto::ReplayRecord>());
+        assert!(std::mem::size_of::<dotaoss_proto::Order>() <= 24, "Order = {} B", std::mem::size_of::<dotaoss_proto::Order>());
+    }
+
+    #[test]
+    fn lazy_box_empty_hash_matches_default_for_all_world_states() {
+        fn check<T: crate::engine::LazyDefault + StateHash>() {
+            let mut empty_fnv = crate::engine::Fnv::new();
+            LazyBox::<T>::new().state_hash(&mut empty_fnv);
+            let mut default_fnv = crate::engine::Fnv::new();
+            T::default().state_hash(&mut default_fnv);
+            assert_eq!(
+                empty_fnv.done(),
+                default_fnv.done(),
+                "LazyBox::<{}>::new() hash must equal Default::default() hash",
+                std::any::type_name::<T>()
+            );
+        }
+        check::<crate::game::SpecialistState>();
+        check::<crate::game::MoonGlaiveState>();
+        check::<crate::game::OwnedEffectRuntime>();
+        check::<crate::game::ScanBook>();
+        check::<crate::game::NeutralCraftingWorld>();
+        check::<crate::game::WitchDoctorState>();
+        check::<crate::game::ItemWaveCState>();
+        check::<crate::game::ItemWaveDState>();
+        check::<crate::game::ItemWaveEState>();
+        check::<crate::game::SniperState>();
+        check::<crate::game::TidehunterState>();
+        check::<crate::game::ViperState>();
+        check::<crate::game::DeathProphetState>();
+        check::<crate::game::RikiState>();
+        check::<crate::game::SlarkState>();
+        check::<crate::game::GyrocopterState>();
+        check::<crate::game::RazorState>();
+        check::<crate::game::CrystalMaidenState>();
+        check::<crate::game::NeutralItemsState>();
+        check::<crate::game::ShadowShamanState>();
+        check::<crate::game::MarsState>();
+        check::<crate::game::TuskState>();
+        check::<crate::game::SnapfireState>();
+        check::<crate::game::DawnbreakerState>();
+        check::<crate::game::PrimalBeastState>();
+        check::<crate::game::DarkSeerState>();
+        check::<crate::game::HuskarState>();
+        check::<crate::game::MedusaState>();
+        check::<crate::game::CentaurState>();
+        check::<crate::game::BloodseekerState>();
+        check::<crate::game::SlardarState>();
+        check::<crate::game::LeshracState>();
+        check::<crate::game::BristlebackState>();
+        check::<crate::game::DraftedKits>();
+        check::<crate::game::NagaSirenState>();
+        check::<crate::game::DazzleState>();
+        check::<crate::game::EarthSpiritState>();
+        check::<crate::game::LoneDruidState>();
+        check::<crate::game::VisageState>();
+        check::<crate::game::InvokerState>();
+        check::<crate::game::KezState>();
+        check::<crate::game::JuggernautState>();
+        check::<crate::game::MorphlingState>();
+        check::<crate::game::RubickState>();
+        check::<crate::game::ArcWardenState>();
+        check::<crate::game::ChenState>();
+        check::<crate::game::BrewmasterState>();
+        check::<crate::game::MeepoState>();
+        check::<crate::game::BeastmasterState>();
+        check::<crate::game::BroodmotherState>();
+        check::<crate::game::TechiesState>();
+        check::<crate::game::TinkerState>();
+        check::<crate::game::KotlState>();
+        check::<crate::game::ElderTitanState>();
+        check::<crate::game::RingmasterState>();
+        check::<crate::game::LargoState>();
+        check::<crate::game::BexState>();
+        check::<crate::game::OracleState>();
+        check::<crate::game::WispState>();
+        check::<crate::game::Wave5aState>();
+        check::<crate::game::VenomancerState>();
+        check::<crate::game::BountyHunterState>();
+        check::<crate::game::AbaddonState>();
+        check::<crate::game::DrowRangerState>();
+        check::<crate::game::LinaState>();
+        check::<crate::game::OmniknightState>();
+        check::<crate::game::JakiroState>();
+        check::<crate::game::MuertaState>();
+        check::<crate::game::AlchemistState>();
+        check::<crate::game::WindrunnerState>();
+        check::<crate::game::LifeStealerState>();
+        check::<crate::game::MagnataurState>();
+        check::<crate::game::NyxAssassinState>();
+        check::<crate::game::AncientApparitionState>();
+        check::<crate::game::DisruptorState>();
+        check::<crate::game::TinyState>();
+        check::<crate::game::HoodwinkState>();
+        check::<crate::game::KunkkaState>();
+        check::<crate::game::SandKingState>();
+        check::<crate::game::PugnaState>();
+        check::<crate::game::DarkWillowState>();
+        check::<crate::game::StormSpiritState>();
+        check::<crate::game::DoomBringerState>();
+        check::<crate::game::MiranaState>();
+        check::<crate::game::EnigmaState>();
+        check::<crate::game::ShredderState>();
+        check::<crate::game::ObsidianDestroyerState>();
+        check::<crate::game::WinterWyvernState>();
+        check::<crate::game::WeaverState>();
+        check::<crate::game::ShadowDemonState>();
+        check::<crate::game::FacelessVoidState>();
+        check::<crate::game::FurionState>();
+        check::<crate::game::ClinkzState>();
+        check::<crate::game::RattletrapState>();
+        check::<crate::game::BaneState>();
+        check::<crate::game::SpectreState>();
+        check::<crate::game::TemplarAssassinState>();
+        check::<crate::game::PuckState>();
+        check::<crate::game::BatriderState>();
+        check::<crate::game::TreantState>();
+        check::<crate::game::EnchantressState>();
+        check::<crate::game::UnderlordState>();
+        check::<crate::game::EmberSpiritState>();
+        check::<crate::game::VoidSpiritState>();
+        check::<crate::game::PhoenixState>();
+        check::<crate::game::PangolierState>();
+        check::<crate::game::MarciState>();
+        check::<crate::game::GrimstrokeState>();
+        check::<crate::game::MonkeyKingState>();
+        check::<crate::game::PhantomAssassinState>();
+        check::<crate::game::TrollWarlordState>();
+        check::<crate::game::PhantomLancerState>();
+        check::<crate::game::TerrorbladeState>();
+        check::<crate::game::TormentorState>();
+    }
 }

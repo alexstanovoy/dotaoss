@@ -192,10 +192,11 @@ impl World {
         if self.windrunner.shackles.len() < MAX_SHACKLE_ORIGINS
             && let Some(missile) = self.reflect_tracking_projectile(proj, shield.reflection)
         {
+            let origin = self.pos(target).unwrap_or(proj.last_pos);
             self.windrunner.shackles.push(ShackleOrigin {
                 missile,
                 caster: target,
-                origin: self.pos(target).unwrap_or(proj.last_pos),
+                origin,
                 level: entry.level,
             });
         }

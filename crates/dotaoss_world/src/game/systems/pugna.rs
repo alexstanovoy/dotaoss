@@ -350,7 +350,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let ward = self.spawn_nether_ward(caster, spot, idx);
         self.prune_nether_wards();
-        self.pugna.wards.push(NetherWardEntry {
+        let entry = NetherWardEntry {
             ward,
             owner: caster,
             side,
@@ -359,7 +359,8 @@ impl World {
             base_damage: self.lv_int(caster, &PUGNA_NETHER_WARD_V.base_damage, idx),
             mana_mult_milli: self.lv(caster, &PUGNA_NETHER_WARD_V.mana_multiplier, idx).0,
             damage_amp_bp: amp,
-        });
+        };
+        self.pugna.wards.push(entry);
         true
     }
 

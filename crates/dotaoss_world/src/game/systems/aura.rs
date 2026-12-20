@@ -88,8 +88,9 @@ impl World {
             self.gather_auras(carrier, &mut scratch.sources);
         }
         self.gather_healing_wards(&mut scratch.sources);
-        for source in scratch.sources.iter().copied() {
-            self.hand_aura_out(source, &scratch.spots, &mut scratch.near);
+        let inner = &mut *scratch;
+        for source in inner.sources.iter().copied() {
+            self.hand_aura_out(source, &inner.spots, &mut inner.near);
         }
         self.aura_scratch = scratch;
         self.assimilate_hivemind();

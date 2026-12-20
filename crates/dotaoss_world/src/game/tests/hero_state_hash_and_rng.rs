@@ -454,10 +454,10 @@ mod viper {
         use crate::engine::Specimen;
         let f = HeroTestFixture::new(HeroId::VIPER, 400);
         let h0 = f.world.hash();
-        assert_eq!(f.world.viper, crate::game::ViperState::default());
+        assert_eq!(*f.world.viper, crate::game::ViperState::default());
 
         let mut cloned = f.world.clone();
-        cloned.viper = crate::game::ViperState::high();
+        cloned.viper = crate::game::ViperState::high().into();
         assert_ne!(
             h0,
             cloned.hash(),

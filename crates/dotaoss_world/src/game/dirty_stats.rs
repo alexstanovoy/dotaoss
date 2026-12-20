@@ -267,35 +267,36 @@ impl World {
             }
         }
         self.collect_stat_changes(&mut dirty);
-        dirty.batch.extend(
-            dirty
+        let dirty_inner = &mut *dirty;
+        dirty_inner.batch.extend(
+            dirty_inner
                 .pending
                 .ones()
                 .filter_map(|slot| self.entities.at_slot(slot))
                 .filter(|&entity| self.def.contains(entity)),
         );
-        self.derive_stat_batch(Some(&dirty.batch), verify_dirty_stats());
-        for i in 0..dirty.batch.len() {
-            let entity = dirty.batch[i];
-            dirty.record_transform(entity.index(), self.transform_stat_inputs(entity));
+        self.derive_stat_batch(Some(&dirty_inner.batch), verify_dirty_stats());
+        for i in 0..dirty_inner.batch.len() {
+            let entity = dirty_inner.batch[i];
+            dirty_inner.record_transform(entity.index(), self.transform_stat_inputs(entity));
         }
         #[cfg(test)]
         {
-            dirty.last_batch.clear();
-            dirty.last_population = self
+            dirty_inner.last_batch.clear();
+            dirty_inner.last_population = self
                 .entities
                 .iter()
                 .filter(|&unit| self.def.contains(unit))
                 .count();
-            for entity in &dirty.batch {
-                mark(&mut dirty.last_batch, entity.index());
+            for entity in &dirty_inner.batch {
+                mark(&mut dirty_inner.last_batch, entity.index());
             }
         }
-        dirty.batch.clear();
-        dirty.pending.clear();
-        dirty.changed_sources.clear();
-        dirty.controllers.clear();
-        dirty
+        dirty_inner.batch.clear();
+        dirty_inner.pending.clear();
+        dirty_inner.changed_sources.clear();
+        dirty_inner.controllers.clear();
+        dirty_inner
             .controllers
             .extend(self.seats.iter().filter_map(Controller::of));
         self.dirty_stats = dirty;
