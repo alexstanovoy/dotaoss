@@ -14,8 +14,14 @@ impl World {
     /// struck, for a share of the last blow. A chain with nowhere to leap
     /// ends.
     pub(super) fn tick_chains(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for marker in entities.iter().copied() {
+        if self.chain.is_empty() {
+            return;
+        }
+        let mut markers = self.snapshot_component(|w| &w.chain);
+        if self.backwards {
+            markers.reverse();
+        }
+        for marker in markers.iter().copied() {
             let Some(mut chain) = self.chain.get(marker).cloned() else {
                 continue;
             };
@@ -36,7 +42,7 @@ impl World {
                 self.chain.insert(marker, chain);
             }
         }
-        self.recycle_entity_snapshot(entities);
+        self.recycle_entity_snapshot(markers);
     }
 
     /// One leap of a chain. False when there was nobody to leap to.
@@ -49,17 +55,26 @@ impl World {
             .unwrap_or(chain.at);
         let is_glaive = chain.inflictor
             == dotaoss_proto::Inflictor::Ability(dotaoss_proto::AbilityId::MOON_GLAIVE);
+        let mut candidates = self.area_scratch.take();
+        self.for_each_area_candidate(from, chain.radius, |other| {
+            if self.entities.contains(other)
+                && self.hostile(marker, other)
+                && self.is_foe(marker, other)
+                && self
+                    .pos(other)
+                    .is_some_and(|pos| pos.within(from, chain.radius))
+            {
+                candidates.push_unique(other);
+            }
+        });
+        candidates.sort_unstable();
         let mut next = self.nearest_seeded(
             chain.source,
             from,
-            self.entities.iter().filter(|other| {
-                !chain.struck.contains(other)
-                    && self.hostile(marker, *other)
-                    && self.is_foe(marker, *other)
-                    && self
-                        .pos(*other)
-                        .is_some_and(|pos| pos.within(from, chain.radius))
-            }),
+            candidates
+                .iter()
+                .copied()
+                .filter(|other| !chain.struck.contains(other)),
         );
         if next.is_none()
             && is_glaive
@@ -71,16 +86,10 @@ impl World {
             next = self.nearest_seeded(
                 chain.source,
                 from,
-                self.entities.iter().filter(|other| {
-                    *other != last
-                        && self.hostile(marker, *other)
-                        && self.is_foe(marker, *other)
-                        && self
-                            .pos(*other)
-                            .is_some_and(|pos| pos.within(from, chain.radius))
-                }),
+                candidates.iter().copied().filter(|&other| other != last),
             );
         }
+        drop(candidates);
         let Some(next) = next else {
             return false;
         };

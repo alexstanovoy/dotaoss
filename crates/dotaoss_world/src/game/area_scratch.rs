@@ -82,7 +82,7 @@ impl AreaScratch {
         }
     }
 
-    pub(super) fn take(&self) -> AreaTargets {
+    pub(crate) fn take(&self) -> AreaTargets {
         AREA_POOL.with_borrow_mut(|pool| {
             pool.reserve(self.capacity);
             let buffer = pool
@@ -115,7 +115,7 @@ impl AreaTargets {
             thread_bound: PhantomData,
         }
     }
-    pub(super) fn push_unique(&mut self, entity: Entity) {
+    pub(crate) fn push_unique(&mut self, entity: Entity) {
         let buffer = self.buffer.as_mut().expect("checked-out area buffer");
         if buffer.seen.set(entity.index(), true) {
             buffer.entities.push(entity);

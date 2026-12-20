@@ -424,24 +424,29 @@ impl World {
     /// Sets Axe's initial One Man Army state on tick 0 without unearned linger when spawning
     /// beside an allied hero (e.g. fountain spawn or multi-hero arena setup).
     pub(crate) fn init_one_man_army(&mut self) {
-        let entities = self.take_entity_snapshot();
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
-        for &entity in entities.iter() {
-            if !self.modifiers.get(entity).is_some_and(|m| {
+        let mut carriers = Vec::new();
+        let mut non_illusion_heroes = Vec::new();
+        for entity in self.entities.iter() {
+            if self.modifiers.get(entity).is_some_and(|m| {
                 m.active()
                     .any(|h| matches!(h.kind, ModifierKind::OneManArmy { .. }))
             }) {
-                continue;
+                carriers.push(entity);
             }
+            if self.is_non_illusion_hero(entity)
+                && let (Some(side), Some(pos)) = (self.team.get(entity).copied(), self.pos(entity))
+            {
+                non_illusion_heroes.push((entity, side, pos));
+            }
+        }
+        for entity in carriers {
             let ally_near = self
                 .pos(entity)
                 .zip(self.team.get(entity).copied())
                 .is_some_and(|(at, side)| {
-                    entities.iter().any(|&other| {
-                        other != entity
-                            && self.team.get(other) == Some(&side)
-                            && self.is_non_illusion_hero(other)
-                            && self.pos(other).is_some_and(|p| p.within(at, radius))
+                    non_illusion_heroes.iter().any(|&(other, other_side, p)| {
+                        other != entity && other_side == side && p.within(at, radius)
                     })
                 });
             if let Some(on_it) = self.modifiers.get_mut(entity) {
@@ -456,7 +461,6 @@ impl World {
                 }
             }
         }
-        self.recycle_entity_snapshot(entities);
     }
 
     #[inline(never)]
@@ -464,6 +468,8 @@ impl World {
         let entities = self.take_entity_snapshot();
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
         let mut bh_speed_axes: Vec<Entity> = Vec::new();
+        let mut alive_heroes: Option<Vec<(Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)>> =
+            None;
         for &entity in entities.iter() {
             if !self.alive(entity) {
                 continue;
@@ -472,16 +478,22 @@ impl World {
                 m.active()
                     .any(|h| matches!(h.kind, ModifierKind::OneManArmy { .. }))
             }) {
+                let heroes = alive_heroes.get_or_insert_with(|| {
+                    entities
+                        .iter()
+                        .copied()
+                        .filter(|&other| self.alive(other) && self.is_non_illusion_hero(other))
+                        .filter_map(|other| {
+                            Some((other, self.team.get(other).copied()?, self.pos(other)?))
+                        })
+                        .collect()
+                });
                 let ally_near = self
                     .pos(entity)
                     .zip(self.team.get(entity).copied())
                     .is_some_and(|(at, side)| {
-                        entities.iter().any(|&other| {
-                            other != entity
-                                && self.alive(other)
-                                && self.team.get(other) == Some(&side)
-                                && self.is_non_illusion_hero(other)
-                                && self.pos(other).is_some_and(|p| p.within(at, radius))
+                        heroes.iter().any(|&(other, other_side, p)| {
+                            other != entity && other_side == side && p.within(at, radius)
                         })
                     });
                 if let Some(on_it) = self.modifiers.get_mut(entity) {

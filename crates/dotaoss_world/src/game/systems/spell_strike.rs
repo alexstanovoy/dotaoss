@@ -537,8 +537,11 @@ impl World {
         if self.shockwave.is_empty() {
             return;
         }
-        let entities = self.take_entity_snapshot();
-        for marker in entities.iter().copied() {
+        let mut markers = self.snapshot_component(|w| &w.shockwave);
+        if self.backwards {
+            markers.reverse();
+        }
+        for marker in markers.iter().copied() {
             let Some(mut wave) = self.shockwave.remove(marker) else {
                 continue;
             };
@@ -557,7 +560,27 @@ impl World {
             wave.travelled = (wave.travelled + step).min(wave.distance);
             let width = wave.start_radius
                 + (wave.end_radius - wave.start_radius) * (wave.travelled / wave.distance);
-            for target in entities.iter().copied() {
+            let query_reach = Fixed {
+                raw: step
+                    .raw
+                    .max(0)
+                    .saturating_add(width.raw.max(0))
+                    .saturating_add(Fixed::ONE.raw),
+            };
+            let mut candidates = self.area_scratch.take();
+            self.for_each_area_candidate(at, query_reach, |target| {
+                if self.entities.contains(target)
+                    && !wave.struck.contains(&target)
+                    && self.burns((marker, mark.ability), target)
+                {
+                    candidates.push_unique(target);
+                }
+            });
+            candidates.sort_unstable();
+            if self.backwards {
+                candidates.reverse();
+            }
+            for target in candidates.iter().copied() {
                 if wave.struck.contains(&target) || !self.burns((marker, mark.ability), target) {
                     continue;
                 }
@@ -583,6 +606,6 @@ impl World {
                 self.discard(marker);
             }
         }
-        self.recycle_entity_snapshot(entities);
+        self.recycle_entity_snapshot(markers);
     }
 }

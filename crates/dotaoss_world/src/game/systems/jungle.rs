@@ -318,10 +318,17 @@ impl World {
     /// and nothing near wakes it until it is back. At night it sleeps: nothing coming near wakes
     /// it (Liquipedia, Time of Day: a neutral's aggro range is 0 by night).
     pub fn tick_jungle(&mut self) {
+        if self.neutral_ai.is_empty() {
+            return;
+        }
         let night = self.time_of_day().night;
-        let entities = self.take_entity_snapshot();
+        let mut entities = self.snapshot_component(|w| &w.neutral_ai);
+        if self.backwards {
+            entities.reverse();
+        }
         let mut wakers = std::mem::take(&mut self.jungle_spots);
         let mut laid = false;
+        let mut camp_not_home: Option<[u16; 64]> = None;
         for entity in entities.iter().copied() {
             let (Some(mut ai), Some(home), Some(at)) = (
                 self.neutral_ai.get(entity).copied(),
@@ -335,11 +342,30 @@ impl World {
                 .get(entity)
                 .map_or(&dotaoss_core::JUNGLE_HOME, |kind| kind.neutral().home);
             let needs_camp_check = ai.going_home || ai.leash_left != policy.window;
-            let camp_home_ready = !needs_camp_check || self.camp_all_home(entity, home.camp);
+            let camp_slot = home.camp.map(usize::from).filter(|&c| c < 64);
+            if needs_camp_check && camp_slot.is_some() && camp_not_home.is_none() {
+                camp_not_home = Some(self.count_camps_not_home());
+            }
+            let was_not_home = if camp_not_home.is_some() && camp_slot.is_some() {
+                self.beast_not_home(entity, &ai, home.home, policy)
+            } else {
+                false
+            };
+            let camp_home_ready = if !needs_camp_check {
+                true
+            } else if let (Some(counts), Some(slot)) = (&camp_not_home, camp_slot) {
+                counts[slot] - u16::from(was_not_home) == 0
+            } else {
+                self.camp_all_home(entity, home.camp)
+            };
             if let Some(order) =
                 self.neutral_retreat_order(&mut ai, policy, at, home.home, camp_home_ready)
             {
                 self.set_order(entity, order);
+                if let (Some(counts), Some(slot)) = (&mut camp_not_home, camp_slot) {
+                    let now_not_home = self.beast_not_home(entity, &ai, home.home, policy);
+                    counts[slot] = counts[slot] - u16::from(was_not_home) + u16::from(now_not_home);
+                }
                 self.neutral_ai.insert(entity, ai);
                 continue;
             }
@@ -362,11 +388,54 @@ impl World {
                 };
                 self.set_order(entity, UnitOrder::AttackMove { pos: their_at });
             }
+            if let (Some(counts), Some(slot)) = (&mut camp_not_home, camp_slot) {
+                let now_not_home = self.beast_not_home(entity, &ai, home.home, policy);
+                counts[slot] = counts[slot] - u16::from(was_not_home) + u16::from(now_not_home);
+            }
             self.neutral_ai.insert(entity, ai);
         }
         wakers.clear();
         self.jungle_spots = wakers;
         self.recycle_entity_snapshot(entities);
+    }
+
+    fn beast_not_home(
+        &self,
+        beast: Entity,
+        ai: &NeutralAi,
+        home: Vec2,
+        policy: &dotaoss_core::HomeDef,
+    ) -> bool {
+        if !self.alive(beast) {
+            return false;
+        }
+        let in_guard = self
+            .pos(beast)
+            .is_some_and(|pos| pos.within(home, rules::units(policy.guard)));
+        ai.going_home || ai.fleeing.is_some() || !in_guard
+    }
+
+    fn count_camps_not_home(&self) -> [u16; 64] {
+        let mut counts = [0u16; 64];
+        for (beast, home) in self.camp_home.iter() {
+            let Some(slot) = home.camp.map(usize::from).filter(|&c| c < 64) else {
+                continue;
+            };
+            if !self.alive(beast) {
+                continue;
+            }
+            let Some(ai) = self.neutral_ai.get(beast) else {
+                continue;
+            };
+            let policy = self
+                .neutral
+                .get(beast)
+                .map_or(&dotaoss_core::JUNGLE_HOME, |kind| kind.neutral().home);
+            if self.beast_not_home(beast, ai, home.home, policy) {
+                counts[slot] = counts[slot].saturating_add(1);
+            }
+        }
+        counts
     }
 
     /// Whether every other living creep of `camp` is back within its guard distance and not
@@ -473,7 +542,13 @@ impl World {
         if self.team.get(entity) == Some(&Team::Neutral) {
             wakers.around(at, i64::from(reach.raw).abs()).any(hostile)
         } else {
-            self.entities.iter().any(hostile)
+            let mut found = false;
+            self.for_each_area_candidate(at, reach, |other| {
+                if !found && self.entities.contains(other) && hostile(other) {
+                    found = true;
+                }
+            });
+            found
         }
     }
 

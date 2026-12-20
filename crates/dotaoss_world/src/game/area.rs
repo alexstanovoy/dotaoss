@@ -449,7 +449,12 @@ impl World {
     /// `reach` of `center` edge to edge: the bodies bucketed near it, the positioned entities
     /// left out of the buckets, and whatever moved, appeared or changed its hull since they were
     /// laid. Handles of dead entities may come up too.
-    fn for_each_area_candidate(&self, center: Vec2, reach: Fixed, mut each: impl FnMut(Entity)) {
+    pub(crate) fn for_each_area_candidate(
+        &self,
+        center: Vec2,
+        reach: Fixed,
+        mut each: impl FnMut(Entity),
+    ) {
         self.bodies
             .near_area(center, reach, |body| each(body.entity));
         for &entity in &self.bodies.area_extras {

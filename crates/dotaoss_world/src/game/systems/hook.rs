@@ -81,8 +81,14 @@ impl World {
     /// A hook whose thrower has fallen is given up where it is, and lets go of
     /// whatever it was dragging.
     pub fn tick_hooks(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
+        if self.hook.is_empty() {
+            return;
+        }
+        let mut hooks = self.snapshot_component(|w| &w.hook);
+        if self.backwards {
+            hooks.reverse();
+        }
+        for entity in hooks.iter().copied() {
             let Some(mut hook) = self.hook.get(entity).copied() else {
                 continue;
             };
@@ -151,7 +157,7 @@ impl World {
             }
             self.hook.insert(entity, hook);
         }
-        self.recycle_entity_snapshot(entities);
+        self.recycle_entity_snapshot(hooks);
     }
 
     /// The hook latches: its thrower's followthrough lifts at once (Dota 7.34), its side sees
@@ -285,24 +291,31 @@ impl World {
     /// ground is.
     fn caught_at(&self, hook: Entity, owner: Entity, at: Vec2, radius: Fixed) -> Option<Entity> {
         let mut best: Option<(i64, Entity)> = None;
-        for other in self.entities.iter() {
+        let mut consider = |other: Entity| {
+            if other == hook || other == owner || !self.entities.contains(other) {
+                return;
+            }
             // A rune lying on the ground is caught as well as a unit.
             let catchable =
                 self.rune.get(other).is_some() || (self.alive(other) && self.latches_onto(other));
-            if other == hook || other == owner || !catchable {
-                continue;
+            if !catchable {
+                return;
             }
             let Some(spot) = self.pos(other) else {
-                continue;
+                return;
             };
             let hulls = self.hull.get(other).map_or(Fixed::ZERO, |hull| hull.bound);
             if !spot.within(at, radius + hulls) {
-                continue;
+                return;
             }
             let far = at.distance_squared(spot);
-            if best.is_none_or(|(nearest, _)| far < nearest) {
+            if best.is_none_or(|(nearest, best_entity)| (far, other) < (nearest, best_entity)) {
                 best = Some((far, other));
             }
+        };
+        self.for_each_area_candidate(at, radius, &mut consider);
+        for (rune, _) in self.rune.iter() {
+            consider(rune);
         }
         best.map(|(_, caught)| caught)
     }

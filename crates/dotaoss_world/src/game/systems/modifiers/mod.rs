@@ -803,8 +803,7 @@ impl World {
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
                 }
-                if dotaoss_core::effect_def(modifier.effect_id()).is_some_and(|d| d.no_cancel)
-                {
+                if dotaoss_core::effect_def(modifier.effect_id()).is_some_and(|d| d.no_cancel) {
                     hit = hit.with_no_cancel();
                 }
                 self.hits.push_back(hit);
@@ -813,12 +812,11 @@ impl World {
     }
 
     fn heal_periodic_beat(&mut self, entity: Entity, modifier: &Modifier, amount: i32) {
-        let healing =
-            if modifier.effect_id() == dotaoss_proto::EffectId::ORACLE_PURIFYING_FLAMES {
-                Fixed { raw: amount }
-            } else {
-                Modifier::damage_amount(amount, modifier.damage_fraction).health()
-            };
+        let healing = if modifier.effect_id() == dotaoss_proto::EffectId::ORACLE_PURIFYING_FLAMES {
+            Fixed { raw: amount }
+        } else {
+            Modifier::damage_amount(amount, modifier.damage_fraction).health()
+        };
         let healed = super::restoration::heal_from(
             modifier.source,
             entity,
@@ -1016,7 +1014,11 @@ impl World {
     }
 
     /// Whether an entity wears an active modifier of exactly this kind and stat delta.
-    pub(crate) fn wears(&self, entity: Entity, kind: impl Into<dotaoss_core::DeltaModifier>) -> bool {
+    pub(crate) fn wears(
+        &self,
+        entity: Entity,
+        kind: impl Into<dotaoss_core::DeltaModifier>,
+    ) -> bool {
         let dm = kind.into();
         self.modifiers.get(entity).is_some_and(|on_it| {
             on_it
@@ -1085,8 +1087,10 @@ impl World {
             let origin = self.cast_origin_for(modifier.source, Some(ability));
             let scale =
                 |ticks: u32| origin.scale(i64::from(ticks)).max(i64::from(ticks > 0)) as u32;
-            modifier.ticks_left = crate::game::OptTicks::from_option(modifier.ticks_left.map(scale));
-            modifier.ticks_total = crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
+            modifier.ticks_left =
+                crate::game::OptTicks::from_option(modifier.ticks_left.map(scale));
+            modifier.ticks_total =
+                crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
         }
         if matches!(ctx.resistance, SrRule::Apply) {
             self.adjust_modifier_duration(on, modifier);
@@ -2301,45 +2305,45 @@ impl World {
                 0
             };
         let reach = self.widened_of(owner, base_radius);
-        for other in self.entities.iter().collect::<Vec<_>>() {
-            if other == owner || !self.alive(other) || self.hull.get(other).is_none() {
-                continue;
-            }
-            // Dota's heroes and basic units: never a building or a ward.
-            if !self
-                .kind
-                .get(other)
-                .is_some_and(|&kind| kind_def(kind).struck_by_area_spells)
-            {
-                continue;
-            }
-            if !self.pos(other).is_some_and(|pos| pos.within(at, reach)) {
-                continue;
-            }
-            if self.team.get(other).copied() != Some(side)
+        let mut targets = self.area_scratch.take();
+        self.for_each_area_candidate(at, reach, |other| {
+            if other != owner
+                && self.entities.contains(other)
+                && self.alive(other)
+                && self.hull.get(other).is_some()
+                && self
+                    .kind
+                    .get(other)
+                    .is_some_and(|&kind| kind_def(kind).struck_by_area_spells)
+                && self.pos(other).is_some_and(|pos| pos.within(at, reach))
+                && self.team.get(other).copied() != Some(side)
                 && self.spell_reaches(AbilityId::ROT, other)
             {
-                // Still rotting from this rot, it keeps the tick it was laid on.
-                let laid = self.modifiers.get(other).and_then(|on_it| {
-                    on_it.active().find_map(|held| match held.kind {
-                        ModifierKind::Rotting { since, .. } if held.source == Some(owner) => {
-                            Some(since)
-                        }
-                        _ => None,
-                    })
-                });
-                let laid = laid.unwrap_or(self.tick);
-                let rotting = ModifierKind::Rotting {
-                    level,
-                    slow_pct,
-                    regen_cut_pct,
-                    since: laid,
-                };
-                let lingers = Some(rules::ROT_LINGER_TICKS);
-                self.put_modifier(other, Modifier::new(rotting, Some(owner), with, lingers));
-                if (self.tick - laid).is_multiple_of(rules::ROT_TICK_TICKS) {
-                    self.push_hit(Some(owner), other, beat, DamageKind::Magical, with);
-                }
+                targets.push_unique(other);
+            }
+        });
+        targets.sort_unstable();
+        for &other in targets.iter() {
+            // Still rotting from this rot, it keeps the tick it was laid on.
+            let laid = self.modifiers.get(other).and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    ModifierKind::Rotting { since, .. } if held.source == Some(owner) => {
+                        Some(since)
+                    }
+                    _ => None,
+                })
+            });
+            let laid = laid.unwrap_or(self.tick);
+            let rotting = ModifierKind::Rotting {
+                level,
+                slow_pct,
+                regen_cut_pct,
+                since: laid,
+            };
+            let lingers = Some(rules::ROT_LINGER_TICKS);
+            self.put_modifier(other, Modifier::new(rotting, Some(owner), with, lingers));
+            if (self.tick - laid).is_multiple_of(rules::ROT_TICK_TICKS) {
+                self.push_hit(Some(owner), other, beat, DamageKind::Magical, with);
             }
         }
     }
