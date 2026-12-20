@@ -362,7 +362,7 @@ fn use_order_keeps_cooldown_and_disabled_errors_before_mana_readiness() {
     world.tick_gear();
     world.modifiers.insert(
         hero,
-        Modifiers(vec![Modifier::new(
+        Modifiers::from_vec(vec![Modifier::new(
             ModifierKind::Stunned,
             None,
             None,

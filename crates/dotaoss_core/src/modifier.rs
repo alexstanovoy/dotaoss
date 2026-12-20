@@ -1761,7 +1761,13 @@ impl ModifierKind {
     /// The states wearing it denies its bearer, whatever else would give them: Dota's `CheckState` of a
     /// state set false at a higher priority, as Track ends the invisibility of whoever it marks.
     pub fn cleared_states(self) -> State {
-        crate::effect_def(self.effect_id())
+        self.cleared_states_with_effect(self.effect_id())
+    }
+
+    /// [`Self::cleared_states`] using a pre-resolved [`EffectId`].
+    #[inline]
+    pub fn cleared_states_with_effect(self, effect: EffectId) -> State {
+        crate::effect_def(effect)
             .map_or(State::NONE, |def| def.states.cleared)
             .union(State::INVISIBLE.when(self.reveals_by_kind()))
     }
@@ -1855,9 +1861,18 @@ impl ModifierKind {
     /// What wearing it holds its bearer in: the row of its effect ([`crate::EffectDef::states`]) at the
     /// phase it is in, with what the kind holds by itself, and the controls a hex or a fear brings along.
     pub fn held_states(self) -> State {
-        let row = crate::effect_def(self.effect_id()).map_or(StateRow::NONE, |def| def.states);
-        let held = row.union(self.own_row()).at(self.phase()).with_implied();
-        if crate::control::is_taunt_effect(self.effect_id()) {
+        self.held_states_with_effect(self.effect_id())
+    }
+
+    /// [`Self::held_states`] using a pre-resolved [`EffectId`], avoiding redundant 132-arm dispatch.
+    #[inline]
+    pub fn held_states_with_effect(self, effect: EffectId) -> State {
+        let row = crate::effect_def(effect).map_or(StateRow::NONE, |def| def.states);
+        let held = row
+            .union(self.own_row_with_effect(effect))
+            .at(self.phase())
+            .with_implied();
+        if crate::control::is_taunt_effect(effect) {
             held
         } else {
             held.without(State::TAUNTED)
@@ -1874,7 +1889,7 @@ impl ModifierKind {
 
     /// The states the kind holds by itself, apart from the row of its effect: what its fields or flags
     /// say, and what the dedicated kinds of heroes hold until their effects carry rows of their own.
-    const fn own_row(self) -> StateRow {
+    const fn own_row_with_effect(self, effect: EffectId) -> StateRow {
         match self {
             ModifierKind::Control { control, .. } => StateRow::always(State::of_control(control)),
             ModifierKind::DelayedSpell { .. }
@@ -1925,16 +1940,22 @@ impl ModifierKind {
             _ => StateRow::NONE,
         }
         .union(StateRow::always(
-            State::STUNNED.when(crate::control::is_grip_effect(self.effect_id())),
+            State::STUNNED.when(crate::control::is_grip_effect(effect)),
         ))
     }
 
     /// What wearing it holds and denies its bearer, as [`crate::unit_states`] folds it. Whether debuff
     /// immunity keeps it dormant is the wearer's to say.
     pub fn holding(self) -> Holding {
+        self.holding_with_effect(self.effect_id())
+    }
+
+    /// [`Self::holding`] using a pre-resolved [`EffectId`].
+    #[inline]
+    pub fn holding_with_effect(self, effect: EffectId) -> Holding {
         Holding {
-            states: self.held_states(),
-            cleared: self.cleared_states(),
+            states: self.held_states_with_effect(effect),
+            cleared: self.cleared_states_with_effect(effect),
             dormant: false,
         }
     }

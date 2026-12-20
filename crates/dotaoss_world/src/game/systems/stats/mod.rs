@@ -111,7 +111,7 @@ impl StatCurve {
                 return Self::CasterMaxHp;
             }
         }
-        match held.kind.effect_id() {
+        match held.effect_id() {
             EffectId::ONE_MAN_ARMY => Self::fade(u32::from(rules::ONE_MAN_ARMY_LINGER_TICKS)),
             EffectId::SLARDAR_SPRINT => {
                 let burst = dotaoss_core::heroes::slardar::data::SLARDAR_SPRINT_V
@@ -685,9 +685,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .iter()
             .filter_map(|held| {
                 let curve = StatCurve::of(held);
-                if held.kind.effect_id() == EffectId::SLARDAR_SPRINT {
+                if held.effect_id() == EffectId::SLARDAR_SPRINT {
                     let stat = crate::game::World::effect_stat(
-                        held.kind.effect_id(),
+                        held.effect_id(),
                         &dotaoss_core::Laying::unbonused(0)
                             .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default()),
                     );
@@ -1278,7 +1278,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         if let Some(marci) = self.working.iter().find_map(|h| {
-            (h.kind.effect_id() == EffectId::MARCI_BODYGUARDED)
+            (h.effect_id() == EffectId::MARCI_BODYGUARDED)
                 .then_some(h.source)
                 .flatten()
         }) && let Some(m_book) = self.cx.abilities.get(marci)
@@ -1708,7 +1708,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     let laying = dotaoss_core::Laying::unbonused(0)
                         .with_wearer_armor(self.now.armor)
                         .with_age(lingers.saturating_sub(u32::from(linger_ticks)), lingers);
-                    Some(crate::game::World::effect_stat(held.kind.effect_id(), &laying).strength)
+                    Some(crate::game::World::effect_stat(held.effect_id(), &laying).strength)
                 })
                 .max()
                 .unwrap_or_default();
@@ -2406,12 +2406,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
             regen.hp = scaled(regen.hp, 100 + self.intermediate.pixie_hp_amp_pct);
         }
         for held in self.working.iter() {
-            let milli_pct = if held.kind.effect_id() == EffectId::WISP_OVERCHARGE
+            let milli_pct = if held.effect_id() == EffectId::WISP_OVERCHARGE
                 && let Some(crate::game::ModifierRuntime::OverchargeRegen(mp)) =
                     self.cx.modifiers.runtime(held)
             {
                 Some(mp)
-            } else if held.kind.effect_id() == EffectId::MINIBOSS_ALLEVIATION_ACTIVE {
+            } else if held.effect_id() == EffectId::MINIBOSS_ALLEVIATION_ACTIVE {
                 Some(dotaoss_core::TORMENTOR_ALLEVIATION_REGEN_MILLI_PCT)
             } else {
                 None
@@ -2602,7 +2602,7 @@ fn has_item_debuff_immunity(modifiers: &Modifiers) -> bool {
 }
 
 fn wears_effect(modifiers: Option<&Modifiers>, effect: EffectId) -> bool {
-    modifiers.is_some_and(|row| row.active().any(|held| held.kind.effect_id() == effect))
+    modifiers.is_some_and(|row| row.active().any(|held| held.effect_id() == effect))
 }
 
 fn apply_morph_attack_form(now: &mut Stats, forms: &[crate::game::MorphForm], entity: Entity) {
@@ -2642,7 +2642,7 @@ fn apply_attack_forms(
     super::lycan::apply_lycan_attack_form(now, modifiers);
     let meta_level = modifiers.and_then(|on_it| {
         on_it.active().find_map(|h| {
-            (h.kind.effect_id() == EffectId::METAMORPHOSIS)
+            (h.effect_id() == EffectId::METAMORPHOSIS)
                 .then(|| table.cached_radius(h).unwrap_or(0).max(0) as usize)
         })
     });
@@ -2800,7 +2800,7 @@ impl<'a> WorkingModifiers<'a> {
 
     fn push(&mut self, held: &'a Modifier, tails: &mut [u32; EFFECT_BUCKETS]) {
         let index = u32::try_from(self.len + 1).expect("modifier count fits an index");
-        let effect = held.kind.effect_id();
+        let effect = held.effect_id();
         let bucket = Self::effect_bucket(effect);
         let previous = tails[bucket] as usize;
         match previous {

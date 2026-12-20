@@ -88,17 +88,17 @@ impl World {
         modifier: Modifier,
         max_instances: usize,
     ) {
-        let effect = modifier.kind.effect_id();
+        let effect = modifier.effect_id();
         let limit = max_instances.max(1);
         let existing = self.modifiers.get(unit).map_or(0, |mods| {
             mods.active()
-                .filter(|held| held.kind.effect_id() == effect)
+                .filter(|held| held.effect_id() == effect)
                 .count()
         });
         let mut to_drop = existing.saturating_add(1).saturating_sub(limit);
         if to_drop > 0 {
             self.remove_modifiers_where(unit, RemovalReason::Replaced, |held| {
-                if to_drop > 0 && held.kind.effect_id() == effect {
+                if to_drop > 0 && held.effect_id() == effect {
                     to_drop -= 1;
                     true
                 } else {
@@ -175,9 +175,9 @@ impl World {
     /// Runs per-modifier cleanup hooks whenever a modifier leaves `unit`.
     fn finish_hero_modifier(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
         use dotaoss_proto::EffectId;
-        match removed.kind.effect_id() {
+        match removed.effect_id() {
             EffectId::EARTH_SPIRIT_PETRIFIED | EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY => {
-                let suppressed = removed.kind.effect_id() == EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
+                let suppressed = removed.effect_id() == EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY
                     && self.is_debuff_immune(unit);
                 self.finish_petrify(unit, reason == RemovalReason::Expired && !suppressed);
             }
@@ -212,7 +212,7 @@ impl World {
     }
 
     fn on_modifier_removed(&mut self, unit: Entity, removed: &Modifier, reason: RemovalReason) {
-        if removed.kind.effect_id() == dotaoss_proto::EffectId::REACTIVE_TAZER
+        if removed.effect_id() == dotaoss_proto::EffectId::REACTIVE_TAZER
             && let Some(caster) = removed.source
         {
             self.reactive_tazer_removed(unit, caster, reason);
@@ -231,18 +231,18 @@ impl World {
         }
         self.remove_glaives_partner(unit, removed);
         if matches!(
-            removed.kind.effect_id(),
+            removed.effect_id(),
             dotaoss_proto::EffectId::DREAM_COIL | dotaoss_proto::EffectId::DREAM_COIL_BREAK_STUN
         ) {
             self.on_dream_coil_removed(unit, removed);
         }
-        if removed.kind.effect_id() == EffectId::BANE_NIGHTMARE {
+        if removed.effect_id() == EffectId::BANE_NIGHTMARE {
             self.remove_nightmare_invulnerability(unit, removed.source);
         }
-        if removed.kind.effect_id() == EffectId::TELEKINESIS {
+        if removed.effect_id() == EffectId::TELEKINESIS {
             self.on_telekinesis_removed(unit, reason);
         }
-        if removed.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+        if removed.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
             && let Some(caster) = removed.source
         {
             self.on_noxious_plague_removed(unit, caster, reason);
@@ -258,7 +258,7 @@ impl World {
         if reason == RemovalReason::Teardown {
             return;
         }
-        if removed.kind.effect_id() == EffectId::LVL_PAIN_DEBUFF
+        if removed.effect_id() == EffectId::LVL_PAIN_DEBUFF
             && let Some(caster) = removed.source
         {
             self.finish_lvl_pain_curse(unit, caster, reason);
@@ -405,7 +405,7 @@ impl World {
                 ..
             } if reason == RemovalReason::Expired => {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
-                    h.kind.effect_id() == dotaoss_proto::EffectId::BLADEFORM
+                    h.effect_id() == dotaoss_proto::EffectId::BLADEFORM
                 });
             }
             ModifierKind::StatMod {
@@ -601,7 +601,7 @@ impl World {
             let total = Modifier::damage_amount(dps, modifier.damage_fraction)
                 .saturating_add(Damage::whole(pct_dmg));
             if total > Damage::ZERO {
-                if modifier.kind.effect_id() == EffectId::JIDI_POLLEN_BAG {
+                if modifier.effect_id() == EffectId::JIDI_POLLEN_BAG {
                     self.hits.push_back(
                         crate::game::Hit::spell_damage(
                             modifier.source,
@@ -711,7 +711,7 @@ impl World {
             }
             held.flags.set(flag, true);
         }
-        match modifier.kind.effect_id() {
+        match modifier.effect_id() {
             dotaoss_proto::EffectId::INFEST_DOT
                 if crate::game::modifier_suppressed_by_immunity(
                     modifier,
@@ -746,7 +746,7 @@ impl World {
             }
             _ => {}
         }
-        let damage = if modifier.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
+        let damage = if modifier.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
             let max_hp = self
                 .stats
                 .get(entity)
@@ -755,7 +755,7 @@ impl World {
                 i64::from(amount) * i64::from(interval),
                 100 * i64::from(rules::TICKS_PER_SECOND),
             )
-        } else if modifier.kind.effect_id() == EffectId::GORGON_GRASP_ROOT {
+        } else if modifier.effect_id() == EffectId::GORGON_GRASP_ROOT {
             // This modifier carries a rate per second.
             damage.ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND))
         } else if exact_total {
@@ -769,12 +769,12 @@ impl World {
             let damage = damage.saturating_add(Damage::whole(
                 self.croak_reverb_health_bonus(entity, modifier),
             ));
-            let inflictor = if modifier.kind.effect_id() == dotaoss_proto::EffectId::ARCANE_CURSE {
+            let inflictor = if modifier.effect_id() == dotaoss_proto::EffectId::ARCANE_CURSE {
                 Some(Inflictor::Ability(AbilityId::ARCANE_CURSE))
             } else {
                 modifier.inflictor
             };
-            let pierces = (modifier.kind.effect_id() == dotaoss_proto::EffectId::MACROPYRE_BURN
+            let pierces = (modifier.effect_id() == dotaoss_proto::EffectId::MACROPYRE_BURN
                 && kind == DamageKind::Pure)
                 || match inflictor {
                     Some(Inflictor::Ability(ab)) => dotaoss_core::ability_def(ab)
@@ -798,7 +798,7 @@ impl World {
                 if pierces {
                     hit = hit.with_pierces_immunity(true);
                 }
-                if dotaoss_core::effect_def(modifier.kind.effect_id()).is_some_and(|d| d.no_cancel)
+                if dotaoss_core::effect_def(modifier.effect_id()).is_some_and(|d| d.no_cancel)
                 {
                     hit = hit.with_no_cancel();
                 }
@@ -809,7 +809,7 @@ impl World {
 
     fn heal_periodic_beat(&mut self, entity: Entity, modifier: &Modifier, amount: i32) {
         let healing =
-            if modifier.kind.effect_id() == dotaoss_proto::EffectId::ORACLE_PURIFYING_FLAMES {
+            if modifier.effect_id() == dotaoss_proto::EffectId::ORACLE_PURIFYING_FLAMES {
                 Fixed { raw: amount }
             } else {
                 Modifier::damage_amount(amount, modifier.damage_fraction).health()
@@ -868,7 +868,7 @@ impl World {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
             m.ticks_left != Some(0)
                 && !m.kind.undispellable()
-                && dotaoss_core::effect_def(m.kind.effect_id()).is_some_and(|d| {
+                && dotaoss_core::effect_def(m.effect_id()).is_some_and(|d| {
                     m.is_hostile() == matches!(polarity, crate::game::Dispel::Debuffs)
                         && match m.kind.dispel() {
                             Some(dotaoss_core::Dispel::No) => false,
@@ -1059,7 +1059,7 @@ impl World {
             BkbRule::Pierce => modifier.set_pierces_immunity(true),
             BkbRule::Respect | BkbRule::Dormant => {}
         }
-        if (dotaoss_core::effect_def(modifier.kind.effect_id()).is_some_and(|def| {
+        if (dotaoss_core::effect_def(modifier.effect_id()).is_some_and(|def| {
             def.caster_vision > 0
                 || def.true_sight_target
                 || def.audience == dotaoss_core::EffectAudience::CasterSide
@@ -1241,7 +1241,7 @@ impl World {
             && self.effective_hostile_modifier(on, &modifier)
             && self.modifiers.get(on).is_some_and(|mods| {
                 mods.active().any(|held| {
-                    held.kind.effect_id() == modifier.kind.effect_id()
+                    held.effect_id() == modifier.effect_id()
                         && held.source == modifier.source
                         && held.inflictor == modifier.inflictor
                 })
@@ -1261,7 +1261,7 @@ impl World {
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
         let effect = like.effect_id();
         self.remove_modifiers_where(on, RemovalReason::Removed, |held| {
-            held.kind.same_kind(like) && held.kind.effect_id() == effect && held.source == source
+            held.kind.same_kind(like) && held.effect_id() == effect && held.source == source
         });
     }
 

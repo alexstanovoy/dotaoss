@@ -53,7 +53,7 @@ pub(super) fn add_modifiers<'a>(
         sums.extra_hp_regen += extra.hp_regen;
         now.attack_speed += extra.attack_speed_flat;
         now.move_speed += sums.pace.flat_value(extra.move_speed_flat);
-        let effect = held.kind.effect_id();
+        let effect = held.effect_id();
         if dotaoss_core::effect_def(effect).is_some_and(|def| def.true_sight_target)
             && let Some(side) =
                 super::super::visibility::effect_caster_team(held, teams, cx.entities)
@@ -1008,9 +1008,9 @@ pub(super) fn item_buff_outranked(
         on_it.active().any(|other| {
             !disabled_in(modifiers, other)
                 && super::super::support::item_works(other.kind, spell_immune)
-                && (template.superseded_by.contains(&other.kind.effect_id())
+                && (template.superseded_by.contains(&other.effect_id())
                     || crate::game::checked_item_modifier(other.kind)
-                        .is_some_and(|ot| ot.supersedes.contains(&held.kind.effect_id()))
+                        .is_some_and(|ot| ot.supersedes.contains(&held.effect_id()))
                     || ours.zip(rank(other)).is_some_and(
                         |((our_family, ours), (their_family, theirs))| {
                             our_family == their_family && theirs > ours

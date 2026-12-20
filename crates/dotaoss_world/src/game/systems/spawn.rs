@@ -101,7 +101,8 @@ impl World {
         self.health.insert(entity, Health { hp: Fixed::ZERO });
         let innate = def.innate.iter();
         let worn = innate.map(|&kind| Modifier::new(kind, Some(entity), None, None));
-        self.modifiers.insert(entity, Modifiers(worn.collect()));
+        self.modifiers
+            .insert(entity, Modifiers::from_vec(worn.collect()));
         if def.max_mana > 0 {
             self.mana.insert(entity, Mana::new(Fixed::ZERO));
         }

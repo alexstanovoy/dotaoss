@@ -1029,7 +1029,7 @@ impl World {
         if self.modifiers.get(entity).is_some_and(|modifiers| {
             modifiers.active().any(|held| {
                 dotaoss_core::disclosure::public_illusion_effect(
-                    held.kind.effect_id(),
+                    held.effect_id(),
                     held.inflictor,
                 )
             })
@@ -1301,7 +1301,7 @@ impl World {
         let private_stun = self.modifiers.get(entity).and_then(|modifiers| {
             modifiers
                 .active()
-                .find(|held| dotaoss_core::disclosure::wearer_only_stun(held.kind.effect_id()))
+                .find(|held| dotaoss_core::disclosure::wearer_only_stun(held.effect_id()))
         });
         let states = self.unit_states(entity);
         let wearer_only = private_stun.is_some()
@@ -1337,7 +1337,7 @@ impl World {
             view.effects.push(self.project_effect(
                 viewer,
                 held,
-                held.kind.effect_id(),
+                held.effect_id(),
                 self.is_debuff_immune(entity),
             ));
         }
@@ -3320,7 +3320,7 @@ impl World {
             .chain(journey.iter())
             .filter(|held| !held.kind.seal_slow_suppressed(spell_immune));
         for held in visible {
-            let id = held.kind.effect_id();
+            let id = held.effect_id();
             if effect_def(id).is_some_and(|def| {
                 def.hidden
                     || viewer.is_some_and(|team| {
@@ -3412,7 +3412,7 @@ impl World {
             },
             remaining: remaining as u32,
             maximum: maximum.max(remaining) as u32,
-            effect: Some(held.kind.effect_id()),
+            effect: Some(held.effect_id()),
             inflictor: held.inflictor,
         })
     }
@@ -3512,9 +3512,9 @@ impl World {
         {
             const CYCLONE_HEIGHT: i32 = dotaoss_core::CYCLONE_FORCED_HEIGHT;
             debug_assert!(
-                dotaoss_core::lifts_as_cyclone(held.kind.effect_id()),
+                dotaoss_core::lifts_as_cyclone(held.effect_id()),
                 "{:?} lifts as Cyclone but clients do not accept it as a Cyclone lift",
-                held.kind.effect_id()
+                held.effect_id()
             );
             let total = held.ticks_total.unwrap_or(1).max(1);
             let left = held.ticks_left.unwrap_or(0).min(total);
@@ -3770,7 +3770,7 @@ fn effect_clock(held: &crate::game::Modifier) -> (Option<Ticks>, Option<Ticks>) 
     debug_assert!(
         held.ticks_left.is_none() || held.ticks_left <= held.ticks_total,
         "{:?} has more time left than its full length: {held:?}",
-        held.kind.effect_id(),
+        held.effect_id(),
     );
     let Some(left) = held.ticks_left else {
         return (None, None);

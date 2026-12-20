@@ -23,6 +23,8 @@ pub struct Table<T> {
     /// One entry per slot the table has ever been written for, indexed by
     /// [`Entity::index`]. `None` where nothing was ever written.
     slots: Vec<Option<Slot<T>>>,
+    /// Number of occupied (`Some`) slots in `slots` for O(1) `is_empty()`.
+    occupied: u32,
     changes: Option<SlotBits>,
     stat_changes: Option<SlotBits>,
 }
@@ -38,6 +40,7 @@ impl<T> Table<T> {
     pub fn new() -> Self {
         Self {
             slots: Vec::new(),
+            occupied: 0,
             changes: None,
             stat_changes: None,
         }
@@ -141,6 +144,9 @@ impl<T> Table<T> {
                 .is_none_or(|held| held.generation <= entity.generation()),
             "writing for an entity that has already been replaced"
         );
+        if slot.is_none() {
+            self.occupied += 1;
+        }
         *slot = Some(Slot {
             generation: entity.generation(),
             value,
@@ -159,6 +165,7 @@ impl<T> Table<T> {
         }
         Self::mark(&mut self.changes, entity.index());
         Self::mark(&mut self.stat_changes, entity.index());
+        self.occupied -= 1;
         slot.take().map(|held| held.value)
     }
 
@@ -198,6 +205,9 @@ impl<T> Table<T> {
             .as_ref()
             .is_some_and(|held| held.generation == entity.generation())
         {
+            if slot.is_none() {
+                self.occupied += 1;
+            }
             *slot = Some(Slot {
                 generation: entity.generation(),
                 value: open(),
@@ -228,8 +238,9 @@ impl<T> Table<T> {
 
     /// Whether nothing has ever been written, or everything written has been
     /// taken away. A slot left by a dead entity still counts as written.
+    #[inline]
     pub fn is_empty(&self) -> bool {
-        self.slots.iter().all(Option::is_none)
+        self.occupied == 0
     }
 }
 

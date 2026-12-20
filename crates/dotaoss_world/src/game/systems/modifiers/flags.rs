@@ -30,7 +30,7 @@ impl World {
     /// What one modifier holds its bearer in: the states of its kind and effect row, a leash it was put on
     /// as, and a taunt only while its taunter can still be attacked. `immune` is the bearer's debuff immunity.
     fn holding(&self, held: &Modifier, immune: bool) -> Holding {
-        let mut holding = held.kind.holding();
+        let mut holding = held.holding();
         if held.is_leashed() {
             holding.states |= State::LEASHED;
         }
@@ -41,8 +41,7 @@ impl World {
         holding
     }
 
-    /// The states the active modifiers of `entity` hold it in, with `motion` ([`dotaoss_core::unit_states`]),
-    /// keeping only the effects `keep` passes.
+    /// Uncached reference computation of unit states matching `keep`.
     fn states_where(
         &self,
         entity: Entity,
@@ -58,6 +57,21 @@ impl World {
             .filter(|held| keep(held))
             .map(|held| self.holding(held, immune));
         dotaoss_core::unit_states(effects, motion, immune)
+    }
+
+    /// Cached `(held, cleared)` modifier states for `entity`, resolving live taunt sources only
+    /// when a working taunt modifier is present.
+    #[inline]
+    fn cached_effect_parts(&self, entity: Entity) -> (State, State, bool) {
+        let Some(on_it) = self.modifiers.get(entity) else {
+            return (State::NONE, State::NONE, false);
+        };
+        let cache = on_it.state_cache();
+        let mut held = cache.held;
+        if cache.has_taunt && self.taunted_by_in(on_it, cache.debuff_immune).is_some() {
+            held |= State::TAUNTED;
+        }
+        (held, cache.cleared, cache.has_wearer_only_stun)
     }
 
     /// Unit states granted by an ability's cast-point windup, if `entity` is currently in one.
@@ -77,28 +91,53 @@ impl World {
     /// Every state `entity` is in: what its modifiers hold it in, what a push carrying it does,
     /// and any cast-point windup states.
     pub fn unit_states(&self, entity: Entity) -> State {
-        self.states_where(
-            entity,
-            self.motion_states(entity)
-                .union(self.cast_windup_states(entity)),
-            |_| true,
-        )
+        let motion = self
+            .motion_states(entity)
+            .union(self.cast_windup_states(entity));
+        let (held, cleared, _) = self.cached_effect_parts(entity);
+        let state = held.union(motion).without(cleared);
+        #[cfg(debug_assertions)]
+        {
+            let expected = self.states_where(entity, motion, |_| true);
+            debug_assert_eq!(state, expected, "cached unit_states diverged");
+        }
+        state
     }
 
     /// The states of `entity` a viewer of another side is told of: the wearer alone knows of a stun that
     /// only its own effect tells ([`dotaoss_core::disclosure::wearer_only_stun`]).
     pub(crate) fn public_unit_states(&self, entity: Entity) -> State {
-        self.states_where(
-            entity,
-            self.motion_states(entity)
-                .union(self.cast_windup_states(entity)),
-            |held| !dotaoss_core::disclosure::wearer_only_stun(held.kind.effect_id()),
-        )
+        let motion = self
+            .motion_states(entity)
+            .union(self.cast_windup_states(entity));
+        let (held, cleared, has_wearer_only_stun) = self.cached_effect_parts(entity);
+        if !has_wearer_only_stun {
+            let state = held.union(motion).without(cleared);
+            #[cfg(debug_assertions)]
+            {
+                let expected = self.states_where(entity, motion, |held| {
+                    !dotaoss_core::disclosure::wearer_only_stun(held.effect_id())
+                });
+                debug_assert_eq!(state, expected, "cached public_unit_states diverged");
+            }
+            return state;
+        }
+        self.states_where(entity, motion, |held| {
+            !dotaoss_core::disclosure::wearer_only_stun(held.effect_id())
+        })
     }
 
     /// The states the modifiers of `entity` alone hold it in.
+    #[inline]
     fn effect_states(&self, entity: Entity) -> State {
-        self.states_where(entity, State::NONE, |_| true)
+        let (held, cleared, _) = self.cached_effect_parts(entity);
+        let state = held.without(cleared);
+        #[cfg(debug_assertions)]
+        {
+            let expected = self.states_where(entity, State::NONE, |_| true);
+            debug_assert_eq!(state, expected, "cached effect_states diverged");
+        }
+        state
     }
 
     pub fn controlled(&self, entity: Entity, control: dotaoss_core::Control) -> bool {
@@ -139,8 +178,15 @@ impl World {
         {
             return true;
         }
-        self.working_modifiers(entity).any(|held| {
-            held.kind.controls(dotaoss_core::Control::Stun)
+        let Some(on_it) = self.modifiers.get(entity) else {
+            return false;
+        };
+        let cache = on_it.state_cache();
+        if !cache.held.contains(State::STUNNED) {
+            return false;
+        }
+        on_it.working(cache.debuff_immune).any(|held| {
+            held.held_states().contains(State::STUNNED)
                 && !matches!(
                     held.kind,
                     ModifierKind::Cyclone { movable_speed, .. } if movable_speed > 0
@@ -236,16 +282,33 @@ impl World {
 
     /// Whoever a feared entity runs from, while that one is still known.
     pub fn flees_from(&self, entity: Entity) -> Option<Entity> {
-        self.working_modifiers(entity)
-            .filter(|held| held.kind.fears())
+        let on_it = self.modifiers.get(entity)?;
+        let cache = on_it.state_cache();
+        if !cache.held.contains(State::FEARED) {
+            return None;
+        }
+        on_it
+            .working(cache.debuff_immune)
+            .filter(|held| held.held_states().contains(State::FEARED))
             .find_map(|held| held.source)
     }
 
     /// Whoever is currently taunting `entity`, if that taunter is still alive and targetable.
     pub fn taunted_by(&self, entity: Entity) -> Option<Entity> {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers
-            .get(entity)?
+        let on_it = self.modifiers.get(entity)?;
+        let cache = on_it.state_cache();
+        if !cache.has_taunt {
+            return None;
+        }
+        self.taunted_by_in(on_it, cache.debuff_immune)
+    }
+
+    fn taunted_by_in(
+        &self,
+        on_it: &crate::game::Modifiers,
+        immune: bool,
+    ) -> Option<Entity> {
+        on_it
             .active()
             .find_map(|held| self.taunt_source(held, immune))
     }
@@ -255,7 +318,9 @@ impl World {
     }
 
     pub(crate) fn taunt_source(&self, held: &Modifier, immune: bool) -> Option<Entity> {
-        if !kind_taunts(held.kind) || crate::game::modifier_suppressed_by_immunity(held, immune) {
+        if !held.held_states().contains(State::TAUNTED)
+            || crate::game::modifier_suppressed_by_immunity(held, immune)
+        {
             return None;
         }
         held.source.filter(|&taunter| {

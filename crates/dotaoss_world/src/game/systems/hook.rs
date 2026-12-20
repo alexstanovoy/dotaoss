@@ -266,10 +266,14 @@ impl World {
         bonus.max(self.lv_int(hook.owner, &data.min_distance_damage, level))
     }
 
+    #[inline]
     pub(crate) fn held_by_hook(&self, on: Entity) -> bool {
-        self.entities
+        if self.hook.is_empty() {
+            return false;
+        }
+        self.hook
             .iter()
-            .any(|e| self.hook.get(e).is_some_and(|h| h.caught == Some(on)))
+            .any(|(e, h)| self.entities.contains(e) && h.caught == Some(on))
     }
 
     /// What a hook catches where it now flies.

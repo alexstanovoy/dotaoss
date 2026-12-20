@@ -224,7 +224,7 @@ impl crate::engine::StateHash for ModifierFlags {
 }
 
 /// One modifier on an entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modifier {
     /// What it does, and how much of it there is.
     pub kind: ModifierKind,
@@ -243,8 +243,42 @@ pub struct Modifier {
     pub flags: ModifierFlags,
     /// Subtract this fraction from the whole amount for shields and damage ledgers.
     pub(crate) damage_fraction: u16,
-    #[state_hash(skip = "storage handle")]
+    /// Pre-resolved wire [`EffectId`] of `kind`, avoiding repeated 132-arm dispatch.
+    pub(crate) cached_effect: dotaoss_proto::EffectId,
     pub(crate) extra: Option<NonZeroU32>,
+}
+
+#[cfg(test)]
+impl Specimen for Modifier {
+    fn low() -> Self {
+        let kind = ModifierKind::low();
+        Self {
+            kind,
+            source: Specimen::low(),
+            inflictor: Specimen::low(),
+            ticks_left: Specimen::low(),
+            ticks_total: Specimen::low(),
+            flags: Specimen::low(),
+            damage_fraction: Specimen::low(),
+            cached_effect: kind.effect_id(),
+            extra: None,
+        }
+    }
+
+    fn high() -> Self {
+        let kind = ModifierKind::high();
+        Self {
+            kind,
+            source: Specimen::high(),
+            inflictor: Specimen::high(),
+            ticks_left: Specimen::high(),
+            ticks_total: Specimen::high(),
+            flags: Specimen::high(),
+            damage_fraction: Specimen::high(),
+            cached_effect: kind.effect_id(),
+            extra: None,
+        }
+    }
 }
 
 macro_rules! const_assert {
@@ -499,9 +533,34 @@ impl Modifier {
         }
     }
 
+    #[inline]
+    pub fn effect_id(&self) -> dotaoss_proto::EffectId {
+        let expected = self.kind.effect_id();
+        debug_assert_eq!(
+            self.cached_effect, expected,
+            "Modifier cached_effect out of sync with kind"
+        );
+        self.cached_effect
+    }
+
+    #[inline]
+    pub fn held_states(&self) -> dotaoss_core::State {
+        self.kind.held_states_with_effect(self.effect_id())
+    }
+
+    #[inline]
+    pub fn cleared_states(&self) -> dotaoss_core::State {
+        self.kind.cleared_states_with_effect(self.effect_id())
+    }
+
+    #[inline]
+    pub fn holding(&self) -> dotaoss_core::Holding {
+        self.kind.holding_with_effect(self.effect_id())
+    }
+
     pub(crate) fn allegiance(&self) -> ModifierAllegiance {
         self.explicit_allegiance().unwrap_or_else(|| {
-            if modifier_is_harmful(self.kind) {
+            if modifier_is_harmful_with_effect(self.kind, self.effect_id()) {
                 ModifierAllegiance::Hostile
             } else {
                 ModifierAllegiance::Friendly
@@ -571,9 +630,10 @@ impl Modifier {
         inflictor: Option<Inflictor>,
         ticks_left: Option<u32>,
     ) -> Modifier {
+        let cached_effect = kind.effect_id();
         let item_mod = checked_item_modifier(kind);
         let mut flags = ModifierFlags::NONE;
-        if let Some(def) = dotaoss_core::effect_def(kind.effect_id()) {
+        if let Some(def) = dotaoss_core::effect_def(cached_effect) {
             flags = flags.with_tick_schedule(def.tick_schedule);
             flags.set(
                 ModifierFlags::FIXED_DURATION,
@@ -591,9 +651,12 @@ impl Modifier {
         }
         flags.set(
             ModifierFlags::PIERCES_IMMUNITY,
-            default_pierces_immunity(kind, inflictor, item_mod),
+            default_pierces_immunity(kind, cached_effect, inflictor, item_mod),
         );
-        flags.set(ModifierFlags::LEASHED, kind_leashes(kind));
+        flags.set(
+            ModifierFlags::LEASHED,
+            kind_leashes(kind, cached_effect),
+        );
         Modifier {
             kind,
             source,
@@ -602,6 +665,7 @@ impl Modifier {
             ticks_total: ticks_left,
             flags,
             damage_fraction: 0,
+            cached_effect,
             extra: None,
         }
     }
@@ -650,7 +714,14 @@ pub(crate) fn checked_item_modifier(kind: ModifierKind) -> Option<ItemModifier> 
 }
 
 /// Whether an entity's modifier list currently grants Debuff Immunity (BKB, Lion Mana Drain Shard, etc.).
+#[inline]
 pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
+    on_it.state_cache().debuff_immune
+}
+
+/// Uncached reference computation of debuff immunity, used for debug equivalence checks.
+#[cfg(any(debug_assertions, test))]
+pub(crate) fn compute_debuff_immunity_uncached(on_it: &Modifiers) -> bool {
     on_it.active().any(|h| {
         h.kind
             .held_states()
@@ -664,15 +735,31 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
 }
 
 /// Whether a working modifier disables the unit's passives.
+#[inline]
 pub(crate) fn has_break(on_it: &Modifiers) -> bool {
-    break_with_immunity(on_it, has_debuff_immunity(on_it))
+    let cached = on_it
+        .state_cache()
+        .held
+        .contains(dotaoss_core::State::BROKEN);
+    #[cfg(debug_assertions)]
+    {
+        let expected = break_with_immunity(on_it, compute_debuff_immunity_uncached(on_it));
+        debug_assert_eq!(cached, expected, "cached has_break diverged");
+    }
+    cached
 }
 
 pub(crate) fn break_with_immunity(on_it: &Modifiers, immune: bool) -> bool {
-    on_it.working(immune).any(|held| held.kind.breaks())
+    on_it
+        .working(immune)
+        .any(|held| held.held_states().contains(dotaoss_core::State::BROKEN))
 }
 
-pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
+#[inline]
+pub(crate) fn modifier_is_harmful_with_effect(
+    kind: ModifierKind,
+    effect: dotaoss_proto::EffectId,
+) -> bool {
     match kind {
         ModifierKind::Periodic {
             effect: dotaoss_proto::EffectId::SHADOW_WORD,
@@ -684,12 +771,17 @@ pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
             per_stack,
             ..
         } => per_stack.armor_tenths < 0,
-        _ => dotaoss_core::effect_def(kind.effect_id()).is_some_and(|def| def.harmful),
+        _ => dotaoss_core::effect_def(effect).is_some_and(|def| def.harmful),
     }
 }
 
-fn kind_leashes(kind: ModifierKind) -> bool {
-    kind.held_states().contains(dotaoss_core::State::LEASHED)
+pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
+    modifier_is_harmful_with_effect(kind, kind.effect_id())
+}
+
+fn kind_leashes(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> bool {
+    kind.held_states_with_effect(effect)
+        .contains(dotaoss_core::State::LEASHED)
         || matches!(
             kind,
             ModifierKind::PounceLeash { .. }
@@ -727,12 +819,13 @@ fn inflictor_pierces_immunity(inflictor: Option<dotaoss_proto::Inflictor>) -> bo
 
 fn default_pierces_immunity(
     kind: ModifierKind,
+    effect: dotaoss_proto::EffectId,
     inflictor: Option<dotaoss_proto::Inflictor>,
     item_mod: Option<ItemModifier>,
 ) -> bool {
     use dotaoss_proto::EffectId as Ef;
     if matches!(
-        kind.effect_id(),
+        effect,
         Ef::PRIMAL_ROAR_SLOW | Ef::WISP_TETHER_SLOW | Ef::STIFLING_DAGGER_SLOW | Ef::ACID_SPRAY
     ) {
         return false;
@@ -815,8 +908,8 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
             .is_some_and(|source| modifiers.get(source).is_some_and(has_break))
 }
 
-fn stack_policy(kind: ModifierKind) -> StackPolicy {
-    let row = dotaoss_core::effect_def(kind.effect_id());
+fn stack_policy(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> StackPolicy {
+    let row = dotaoss_core::effect_def(effect);
     if let (ModifierKind::StatMod { stackable, .. }, Some(row)) = (kind, row) {
         if row.stack != StackPolicy::Legacy {
             debug_assert_eq!(stackable, row.stack_policy() == StackPolicy::Multiple);
@@ -881,8 +974,8 @@ fn replaces_instance(
             return false;
         }
     }
-    let effect = fresh.kind.effect_id();
-    if effect == dotaoss_proto::EffectId::FLUX_DEBUFF && held.kind.effect_id() == effect {
+    let effect = fresh.effect_id();
+    if effect == dotaoss_proto::EffectId::FLUX_DEBUFF && held.effect_id() == effect {
         return held.source == fresh.source && runtime(held) == fresh_runtime;
     }
     let same_identity = match (held.kind, fresh.kind) {
@@ -904,7 +997,7 @@ fn replaces_instance(
         ) => {
             return old_partner == partner
                 && old_expiry == expires_at
-                && held.kind.effect_id() == effect;
+                && held.effect_id() == effect;
         }
         (
             ModifierKind::Periodic {
@@ -943,18 +1036,103 @@ fn replaces_instance(
             },
             ModifierKind::Control { control, effect },
         ) => had == control && had_effect == effect,
-        _ => held.kind.effect_id() == effect,
+        _ => held.effect_id() == effect,
     };
     if !same_identity {
         return false;
     }
-    match stack_policy(fresh.kind) {
+    match stack_policy(fresh.kind, effect) {
         StackPolicy::Multiple => false,
         StackPolicy::PerSource => held.source == fresh.source,
         StackPolicy::Replace | StackPolicy::LockoutFamily(_) => true,
         StackPolicy::Legacy => unreachable!("stacking policy is resolved"),
     }
 }
+
+/// Decoded snapshot of an entity's derived modifier state cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CachedModState {
+    pub(crate) held: dotaoss_core::State,
+    pub(crate) cleared: dotaoss_core::State,
+    pub(crate) debuff_immune: bool,
+    pub(crate) has_taunt: bool,
+    pub(crate) has_wearer_only_stun: bool,
+}
+
+/// Single-word dirty-tracked cache for an entity's active modifier states and debuff immunity.
+/// Always cleared to `0` (dirty) before any mutable access to [`Modifiers`].
+#[derive(Debug, Default)]
+pub struct ModStateCache(std::sync::atomic::AtomicU64);
+
+const _: () = assert!(dotaoss_core::State::BIT_COUNT == 23);
+const STATE_MASK: u64 = (1u64 << dotaoss_core::State::BIT_COUNT) - 1;
+const CLEARED_SHIFT: u32 = dotaoss_core::State::BIT_COUNT;
+const DEBUFF_IMMUNE_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT);
+const HAS_TAUNT_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 1);
+const HAS_WEARER_ONLY_STUN_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 2);
+const CACHE_VALID_BIT: u64 = 1u64 << 63;
+
+impl ModStateCache {
+    #[inline]
+    pub(crate) const fn dirty() -> Self {
+        Self(std::sync::atomic::AtomicU64::new(0))
+    }
+
+    #[inline]
+    pub(crate) fn invalidate(&self) {
+        self.0.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[inline]
+    fn load(&self) -> Option<CachedModState> {
+        let bits = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        if bits & CACHE_VALID_BIT == 0 {
+            return None;
+        }
+        Some(CachedModState {
+            held: dotaoss_core::State::from_bits_u32((bits & STATE_MASK) as u32),
+            cleared: dotaoss_core::State::from_bits_u32(
+                ((bits >> CLEARED_SHIFT) & STATE_MASK) as u32,
+            ),
+            debuff_immune: bits & DEBUFF_IMMUNE_BIT != 0,
+            has_taunt: bits & HAS_TAUNT_BIT != 0,
+            has_wearer_only_stun: bits & HAS_WEARER_ONLY_STUN_BIT != 0,
+        })
+    }
+
+    #[inline]
+    fn store(&self, state: CachedModState) {
+        let mut bits = CACHE_VALID_BIT
+            | (u64::from(state.held.bits_u32()) & STATE_MASK)
+            | ((u64::from(state.cleared.bits_u32()) & STATE_MASK) << CLEARED_SHIFT);
+        if state.debuff_immune {
+            bits |= DEBUFF_IMMUNE_BIT;
+        }
+        if state.has_taunt {
+            bits |= HAS_TAUNT_BIT;
+        }
+        if state.has_wearer_only_stun {
+            bits |= HAS_WEARER_ONLY_STUN_BIT;
+        }
+        self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl Clone for ModStateCache {
+    fn clone(&self) -> Self {
+        Self(std::sync::atomic::AtomicU64::new(
+            self.0.load(std::sync::atomic::Ordering::Relaxed),
+        ))
+    }
+}
+
+impl PartialEq for ModStateCache {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ModStateCache {}
 
 /// Everything on an entity right now. Present on every unit; empty when
 /// nothing is on.
@@ -963,7 +1141,10 @@ fn replaces_instance(
 /// [`crate::game::World::remove_modifiers_where`] rather than mutating `.0` directly so
 /// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
-pub struct Modifiers(pub Vec<Modifier>);
+pub struct Modifiers(
+    pub Vec<Modifier>,
+    #[state_hash(skip = "derived modifier state cache")] ModStateCache,
+);
 
 pub(crate) fn depleted_kit_barrier(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::Barrier {
@@ -973,6 +1154,98 @@ pub(crate) fn depleted_kit_barrier(held: &Modifier) -> bool {
 }
 
 impl Modifiers {
+    /// Wraps a modifier list with an initially dirty derived state cache.
+    pub fn from_vec(list: Vec<Modifier>) -> Self {
+        Self(list, ModStateCache::dirty())
+    }
+
+    /// Marks the per-entity modifier state cache dirty.
+    #[inline]
+    pub(crate) fn invalidate_cache(&self) {
+        self.1.invalidate();
+    }
+
+    /// Returns cached active modifier states and debuff immunity, recomputing on cache miss.
+    #[inline]
+    pub(crate) fn state_cache(&self) -> CachedModState {
+        if let Some(cached) = self.1.load() {
+            #[cfg(debug_assertions)]
+            {
+                let fresh = self.compute_state_cache();
+                debug_assert_eq!(cached, fresh, "stale Modifiers state cache");
+            }
+            return cached;
+        }
+        let fresh = self.compute_state_cache();
+        self.1.store(fresh);
+        fresh
+    }
+
+    fn compute_state_cache(&self) -> CachedModState {
+        use dotaoss_core::State;
+
+        let mut debuff_immune = false;
+        let mut always_held = State::NONE;
+        let mut always_cleared = State::NONE;
+        let mut always_taunt = false;
+        let mut always_wos = false;
+        let mut dormant_held = State::NONE;
+        let mut dormant_cleared = State::NONE;
+        let mut dormant_taunt = false;
+        let mut dormant_wos = false;
+
+        for held in self.active() {
+            let effect = held.effect_id();
+            let mut states = held.kind.held_states_with_effect(effect);
+            if held.is_leashed() {
+                states |= State::LEASHED;
+            }
+            if !debuff_immune
+                && (states.contains(State::DEBUFF_IMMUNE)
+                    || matches!(
+                        held.kind,
+                        ModifierKind::SpellImmunity | ModifierKind::ManaDrainImmunity { .. }
+                    )
+                    || checked_item_modifier(held.kind).is_some_and(|t| t.debuff_immune))
+            {
+                debuff_immune = true;
+            }
+            let is_taunt = states.contains(State::TAUNTED);
+            let non_taunt = states.without(State::TAUNTED);
+            let cleared = held.kind.cleared_states_with_effect(effect);
+            let wos = dotaoss_core::disclosure::wearer_only_stun(effect);
+            if held.is_hostile() && !held.pierces_immunity() {
+                dormant_held |= non_taunt;
+                dormant_cleared |= cleared;
+                dormant_taunt |= is_taunt;
+                dormant_wos |= wos;
+            } else {
+                always_held |= non_taunt;
+                always_cleared |= cleared;
+                always_taunt |= is_taunt;
+                always_wos |= wos;
+            }
+        }
+
+        if debuff_immune {
+            CachedModState {
+                held: always_held,
+                cleared: always_cleared,
+                debuff_immune: true,
+                has_taunt: always_taunt,
+                has_wearer_only_stun: always_wos,
+            }
+        } else {
+            CachedModState {
+                held: always_held | dormant_held,
+                cleared: always_cleared | dormant_cleared,
+                debuff_immune: false,
+                has_taunt: always_taunt | dormant_taunt,
+                has_wearer_only_stun: always_wos | dormant_wos,
+            }
+        }
+    }
+
     /// Every modifier that has not run out.
     pub fn active(&self) -> impl Iterator<Item = &Modifier> {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
@@ -986,7 +1259,7 @@ impl Modifiers {
             return false;
         };
         self.active()
-            .any(|held| stack_policy(held.kind) == StackPolicy::LockoutFamily(family))
+            .any(|held| stack_policy(held.kind, held.effect_id()) == StackPolicy::LockoutFamily(family))
     }
 
     /// Every active modifier whose source's Break permits it to act.
@@ -1011,6 +1284,7 @@ impl Modifiers {
         mut remove: impl FnMut(&Modifier) -> bool,
         removed: &mut Vec<Modifier>,
     ) -> usize {
+        self.invalidate_cache();
         let mut count = 0;
         self.0.retain(|held| {
             if remove(held) {
@@ -1026,6 +1300,7 @@ impl Modifiers {
 
     /// Drops depleted barriers whose removal has no associated combat effect.
     pub(crate) fn remove_depleted_barriers(&mut self) {
+        self.invalidate_cache();
         self.0.retain(|held| {
             !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
                 && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
@@ -1071,16 +1346,16 @@ impl Modifiers {
     /// renewing what it holds. Kinds a put admits beside, or carries state
     /// over into, are never renewable, nor are those whose clock is a stat
     /// input.
-    fn renewable(
-        &mut self,
+    fn renewable_index(
+        &self,
         fresh: &Modifier,
         fresh_runtime: Option<ModifierRuntime>,
         runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
-    ) -> Option<&mut Modifier> {
+    ) -> Option<usize> {
         if matches!(
             fresh.kind,
             ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
-        ) || stack_policy(fresh.kind) == StackPolicy::Multiple
+        ) || stack_policy(fresh.kind, fresh.effect_id()) == StackPolicy::Multiple
             || crate::game::StatCurve::of(fresh).depends_on_elapsed()
             || fresh.clock_affects_stats()
         {
@@ -1092,7 +1367,7 @@ impl Modifiers {
             let only = replaced.next()?;
             replaced.next().is_none().then_some(only)?
         };
-        let held = &mut self.0[only];
+        let held = &self.0[only];
         let same = held.ticks_left.is_some_and(|left| left > 0)
             && *held
                 == Modifier {
@@ -1101,7 +1376,7 @@ impl Modifiers {
                     ticks_total: held.ticks_total,
                     ..*fresh
                 };
-        same.then_some(held)
+        same.then_some(only)
     }
 
     /// Replaces the same kind; Shadowraze replaces only the same source's
@@ -1119,6 +1394,7 @@ impl Modifiers {
         runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
         mut retire: impl FnMut(Modifier),
     ) -> (bool, Option<Modifier>) {
+        self.invalidate_cache();
         if matches!(modifier.kind, ModifierKind::ItemBuff { .. })
             && checked_item_modifier(modifier.kind).is_none()
         {
@@ -1128,7 +1404,7 @@ impl Modifiers {
             .active()
             .find(|held| replaces_instance(&modifier, held, fresh_runtime, &runtime));
         let prev_kind = previous.map(|held| held.kind);
-        let prev_tango_timer = if modifier.kind.effect_id() == dotaoss_proto::EffectId::TANGO_HEAL {
+        let prev_tango_timer = if modifier.effect_id() == dotaoss_proto::EffectId::TANGO_HEAL {
             previous.and_then(|held| held.ticks_left.map(|left| (left, held.ticks_total)))
         } else {
             None
@@ -1221,6 +1497,7 @@ impl Modifiers {
         modifier: Modifier,
         protected: impl Fn(&Modifier) -> bool,
     ) -> (bool, Option<Modifier>) {
+        self.invalidate_cache();
         let displaced = if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
             let soonest = self
                 .0
@@ -1245,9 +1522,7 @@ impl Modifiers {
         let effect = kind.effect_id();
         self.active()
             .find(|held| {
-                held.kind.same_kind(kind)
-                    && held.kind.effect_id() == effect
-                    && held.source == source
+                held.kind.same_kind(kind) && held.effect_id() == effect && held.source == source
             })
             .and_then(|held| held.ticks_left)
             .unwrap_or(0)
@@ -1270,7 +1545,7 @@ impl Modifiers {
         let sample = of(0);
         let effect = sample.effect_id();
         self.active()
-            .find(|held| held.kind.same_kind(sample) && held.kind.effect_id() == effect)
+            .find(|held| held.kind.same_kind(sample) && held.effect_id() == effect)
             .and_then(|held| held.kind.stacks())
             .unwrap_or(0)
     }
@@ -1279,7 +1554,7 @@ impl Modifiers {
         let effect = sample.effect_id();
         self.0
             .iter()
-            .position(|held| held.kind.same_kind(sample) && held.kind.effect_id() == effect)
+            .position(|held| held.kind.same_kind(sample) && held.effect_id() == effect)
     }
 
     /// Sets the count of a counted kind where it stands in the list: put on
@@ -1291,12 +1566,17 @@ impl Modifiers {
         count: u32,
         (bearer, ability): (Entity, AbilityId),
     ) {
+        self.invalidate_cache();
         let at = self.count_position(of(0));
         match (at, count) {
             (Some(at), 0) => {
                 self.0.remove(at);
             }
-            (Some(at), _) => self.0[at].kind = of(count),
+            (Some(at), _) => {
+                let kind = of(count);
+                self.0[at].kind = kind;
+                self.0[at].cached_effect = kind.effect_id();
+            }
             (None, 0) => {}
             (None, _) => {
                 self.admit(
@@ -1315,9 +1595,10 @@ impl Modifiers {
     /// Takes off every modifier of one kind from one source, whatever there
     /// is of it.
     pub fn take(&mut self, like: ModifierKind, source: Option<Entity>) {
+        self.invalidate_cache();
         let effect = like.effect_id();
         self.0.retain(|held| {
-            !held.kind.same_kind(like) || held.kind.effect_id() != effect || held.source != source
+            !held.kind.same_kind(like) || held.effect_id() != effect || held.source != source
         });
     }
 
@@ -1420,6 +1701,170 @@ impl Modifiers {
 #[cfg(test)]
 mod size_tests {
     use super::*;
+
+    #[test]
+    fn modifier_state_cache_matches_full_recomputation_across_transitions() {
+        use dotaoss_core::{ModFlags, State};
+        use dotaoss_proto::{EffectId, Fixed, Team, Vec2};
+
+        let mut world = crate::game::World::new();
+        let unit = world.spawn();
+        let taunter = world.spawn();
+        world.team.insert(unit, Team::Radiant);
+        world.team.insert(taunter, Team::Dire);
+        world.health.insert(
+            unit,
+            crate::game::Health {
+                hp: Fixed::from_int(500),
+            },
+        );
+        world.health.insert(
+            taunter,
+            crate::game::Health {
+                hp: Fixed::from_int(500),
+            },
+        );
+        world.modifiers.insert(unit, Modifiers::default());
+        world.modifiers.insert(taunter, Modifiers::default());
+
+        let assert_synced = |w: &crate::game::World| {
+            let mods = w.modifiers.get(unit).expect("unit modifiers");
+            assert_eq!(
+                w.is_debuff_immune(unit),
+                compute_debuff_immunity_uncached(mods)
+            );
+            // Calling unit_states / public_unit_states / has_break also runs debug_assert_eq!
+            let _ = w.unit_states(unit);
+            let _ = w.public_unit_states(unit);
+            let _ = has_break(mods);
+        };
+
+        // 1. Clean initial state
+        assert_synced(&world);
+        assert_eq!(world.unit_states(unit), State::NONE);
+        assert!(!world.is_debuff_immune(unit));
+        assert!(!world.has_forced_motion(unit));
+
+        // 2. Apply stun + silence + break + reveal
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(ModifierKind::Stunned, Some(taunter), None, Some(10)),
+        );
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(
+                ModifierKind::Control {
+                    control: dotaoss_core::Control::Silence,
+                    effect: EffectId::SILENCED,
+                },
+                Some(taunter),
+                None,
+                Some(10),
+            ),
+        );
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(ModifierKind::SilverEdgeBreak, Some(taunter), None, Some(10)),
+        );
+        assert_synced(&world);
+        assert!(world.held(unit));
+        assert!(world.silenced(unit));
+        assert!(world.broken(unit));
+
+        // 3. Apply Debuff Immunity -> non-piercing hostile debuffs go dormant
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(ModifierKind::SpellImmunity, Some(unit), None, Some(10)),
+        );
+        assert_synced(&world);
+        assert!(world.is_debuff_immune(unit));
+        assert!(!world.held(unit));
+        assert!(!world.silenced(unit));
+        assert!(!world.broken(unit));
+
+        // 4. Taunt that pierces immunity (Berserker's Call): live vs dead taunter
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(
+                ModifierKind::Taunted {
+                    effect: EffectId::BERSERKERS_CALL,
+                },
+                Some(taunter),
+                None,
+                Some(10),
+            ),
+        );
+        assert_synced(&world);
+        assert!(world.taunted(unit));
+        assert!(world.unit_states(unit).contains(State::TAUNTED));
+        // Taunter dies without touching victim's modifiers -> TAUNTED must clear live!
+        world.health.insert(taunter, crate::game::Health { hp: Fixed::ZERO });
+        assert_synced(&world);
+        assert!(!world.taunted(unit));
+        assert!(!world.unit_states(unit).contains(State::TAUNTED));
+
+        // 5. Dispel / remove debuff immunity -> dormant debuffs resume immediately
+        world.modifiers.remove(unit);
+        world.modifiers.insert(unit, Modifiers::default());
+        assert_synced(&world);
+        assert!(!world.is_debuff_immune(unit));
+        assert_eq!(world.unit_states(unit), State::NONE);
+
+        // 6. Dynamic StatMod flag mutation & expiry (ticks_left -> Some(0))
+        world.modifiers.put_raw(
+            unit,
+            Modifier::new(
+                ModifierKind::state(EffectId::CLINKZ_WIND_WALK, ModFlags::NONE),
+                Some(unit),
+                None,
+                Some(5),
+            ),
+        );
+        assert!(!world.unit_states(unit).contains(State::INVISIBLE));
+        if let Some(mods) = world.modifiers.get_mut(unit)
+            && let ModifierKind::StatMod { flags, .. } = &mut mods.0[0].kind
+        {
+            *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
+        }
+        assert_synced(&world);
+        assert!(world.unit_states(unit).contains(State::INVISIBLE | State::PHASED));
+        // Expire via ticks_left = Some(0)
+        if let Some(mods) = world.modifiers.get_mut_untracked(unit) {
+            mods.0[0].ticks_left = Some(0);
+        }
+        assert_synced(&world);
+        assert_eq!(world.unit_states(unit), State::NONE);
+
+        // 7. Forced motion transitions (push + horizontal_push)
+        let push = crate::game::Push {
+            source: taunter,
+            inflictor: Inflictor::Ability(AbilityId::NYX_IMPALE),
+            team: Team::Dire,
+            aim: Vec2::from_ints(100, 0),
+            speed: Fixed::from_int(300),
+            clear: Vec2::ZERO,
+            effect: None,
+            phase: crate::game::PushPhase::Arc {
+                from: Vec2::ZERO,
+                started: 0,
+                duration: 10,
+                height: 300,
+                tree_radius: 0,
+                landing: None,
+            },
+            kind: crate::game::PushKind::Carry,
+        };
+        let push_states = push.states();
+        assert!(!push_states.is_empty());
+        world.push.insert(unit, push);
+        assert!(world.has_forced_motion(unit));
+        assert_eq!(world.unit_states(unit), push_states);
+        assert_synced(&world);
+        world.push.remove(unit);
+        assert!(!world.has_forced_motion(unit));
+        assert_eq!(world.unit_states(unit), State::NONE);
+        assert_synced(&world);
+    }
 
     #[test]
     fn modifier_size_fits_budget() {
@@ -1540,12 +1985,6 @@ impl std::ops::Deref for ModifierTable {
     }
 }
 
-impl std::ops::DerefMut for ModifierTable {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.rows
-    }
-}
-
 impl ModifierTable {
     pub(crate) fn stat_and_index_tracked() -> Self {
         Self {
@@ -1553,6 +1992,46 @@ impl ModifierTable {
             extras: PayloadSlab::default(),
             buffs: PayloadSlab::default(),
         }
+    }
+
+    /// Mutable access to an entity's modifiers, always invalidating its derived state cache.
+    pub fn get_mut(&mut self, target: Entity) -> Option<&mut Modifiers> {
+        let row = self.rows.get_mut(target)?;
+        row.invalidate_cache();
+        Some(row)
+    }
+
+    /// Untracked mutable access to an entity's modifiers, still invalidating its derived state cache.
+    pub(crate) fn get_mut_untracked(&mut self, target: Entity) -> Option<&mut Modifiers> {
+        let row = self.rows.get_mut_untracked(target)?;
+        row.invalidate_cache();
+        Some(row)
+    }
+
+    pub fn get_or_insert_with(
+        &mut self,
+        target: Entity,
+        open: impl FnOnce() -> Modifiers,
+    ) -> &mut Modifiers {
+        let row = self.rows.get_or_insert_with(target, open);
+        row.invalidate_cache();
+        row
+    }
+
+    pub(crate) fn mark_changed(&mut self, entity: Entity) {
+        self.rows.mark_changed(entity);
+    }
+
+    pub(crate) fn clear_changes(&mut self) {
+        self.rows.clear_changes();
+    }
+
+    pub(crate) fn clear_stat_changes(&mut self) {
+        self.rows.clear_stat_changes();
+    }
+
+    pub(crate) fn clear_stat_change(&mut self, slot: crate::engine::Index) {
+        self.rows.clear_stat_change(slot);
     }
 
     pub fn remove(&mut self, target: Entity) -> Option<Modifiers> {
@@ -1564,6 +2043,7 @@ impl ModifierTable {
     }
 
     pub fn insert(&mut self, target: Entity, mut row: Modifiers) -> Option<Modifiers> {
+        row.invalidate_cache();
         for held in &mut row.0 {
             if let Some(index) = held.extra {
                 let mut extra = *self.extras.get(index);
@@ -1631,6 +2111,7 @@ impl ModifierTable {
         let Some(row) = self.rows.get_mut(target) else {
             return;
         };
+        row.invalidate_cache();
         for held in row.0.iter_mut().filter(|held| matches(held)) {
             if let Some(index) = held.extra {
                 edit(held, self.extras.get_mut(index));
@@ -1652,6 +2133,7 @@ impl ModifierTable {
         let Some(row) = self.rows.get_mut(target) else {
             return false;
         };
+        row.invalidate_cache();
         let before = row.0.len();
         row.0.retain(|held| {
             let Some(index) = held.extra else {
@@ -1744,18 +2226,22 @@ impl ModifierTable {
         fresh: &Modifier,
         input: &ModifierWithExtra,
     ) -> Option<&mut Modifier> {
-        let held =
-            self.rows
-                .get_mut_untracked(target)?
-                .renewable(fresh, input.extra.runtime, |held| {
-                    held.extra.and_then(|index| self.extras.get(index).runtime)
-                })?;
+        let row = self.rows.get_mut_untracked(target)?;
+        let only = row.renewable_index(fresh, input.extra.runtime, |held| {
+            held.extra.and_then(|index| self.extras.get(index).runtime)
+        })?;
+        let held = &row.0[only];
         let mut extra = held
             .extra
             .map_or_else(ModifierExtra::default, |index| *self.extras.get(index));
         let buff = extra.buff.take().map(|index| self.buffs.get(index));
         let input_buff = input.buff.as_ref().filter(|buff| **buff != Buff::EMPTY);
-        (extra == input.extra && buff == input_buff).then_some(held)
+        if extra == input.extra && buff == input_buff {
+            row.invalidate_cache();
+            Some(&mut row.0[only])
+        } else {
+            None
+        }
     }
 
     /// Copies a live modifier and its payload for independent application.
@@ -1823,12 +2309,17 @@ impl ModifierTable {
         let Some(row) = self.rows.get_mut(target) else {
             return;
         };
+        row.invalidate_cache();
         match (row.count_position(of(0)), count) {
             (Some(at), 0) => {
                 let mut held = row.0.remove(at);
                 self.release(&mut held);
             }
-            (Some(at), _) => row.0[at].kind = of(count),
+            (Some(at), _) => {
+                let kind = of(count);
+                row.0[at].kind = kind;
+                row.0[at].cached_effect = kind.effect_id();
+            }
             (None, 0) => {}
             (None, _) => self.put_raw(
                 target,

@@ -1124,7 +1124,7 @@ impl World {
             .iter()
             .map(|&kind| crate::game::Modifier::new(kind, Some(unit), None, None))
             .collect();
-        self.modifiers.insert(unit, Modifiers(worn));
+        self.modifiers.insert(unit, Modifiers::from_vec(worn));
         self.refresh_restoration(unit, changes);
         if let Some(courier) = self.seats[seat].courier {
             self.remove_modifiers_where(courier, crate::game::RemovalReason::Teardown, |held| {

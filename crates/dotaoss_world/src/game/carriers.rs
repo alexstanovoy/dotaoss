@@ -133,7 +133,7 @@ impl World {
             {
                 index
                     .scratch
-                    .extend(row.active().map(|held| held.kind.effect_id().0));
+                    .extend(row.active().map(|held| held.effect_id().0));
             }
             CarrierIndex::replace(
                 &mut index.by_effect,
@@ -192,7 +192,7 @@ impl World {
                 self.modifiers
                     .get(entity)
                     .into_iter()
-                    .flat_map(|row| row.active().map(|held| held.kind.effect_id().0)),
+                    .flat_map(|row| row.active().map(|held| held.effect_id().0)),
             );
         }
         assert_eq!(

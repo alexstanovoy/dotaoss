@@ -147,13 +147,33 @@ impl World {
             .is_some_and(|stats| stats.forced_move_immune)
     }
 
+    /// Fast check for whether any forced motion (vertical push, horizontal push, or Meat Hook)
+    /// is currently active on `unit`.
+    #[inline]
+    pub(crate) fn has_forced_motion(&self, unit: Entity) -> bool {
+        (!self.push.is_empty() && self.push.contains(unit))
+            || (!self.horizontal_push.is_empty() && self.horizontal_push.contains(unit))
+            || self.held_by_hook(unit)
+    }
+
     /// The states the forced motions moving a unit hold it in ([`Push::states`]), both the one
     /// that carries it and one that runs beside it on the other axis, plus a Meat Hook drag.
+    #[inline]
     pub(crate) fn motion_states(&self, unit: Entity) -> State {
-        let mut held = [self.push.get(unit), self.horizontal_push.get(unit)]
-            .into_iter()
-            .flatten()
-            .fold(State::NONE, |held, push| held | push.states());
+        if self.push.is_empty() && self.horizontal_push.is_empty() && self.hook.is_empty() {
+            return State::NONE;
+        }
+        let mut held = State::NONE;
+        if !self.push.is_empty()
+            && let Some(push) = self.push.get(unit)
+        {
+            held |= push.states();
+        }
+        if !self.horizontal_push.is_empty()
+            && let Some(push) = self.horizontal_push.get(unit)
+        {
+            held |= push.states();
+        }
         if self.held_by_hook(unit) {
             held |= State::PHASED;
         }

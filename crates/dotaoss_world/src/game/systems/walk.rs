@@ -91,9 +91,7 @@ impl World {
 
     pub(crate) fn landing_deferred(&self, unit: Entity) -> bool {
         self.is_out_of_world(unit)
-            || self.push.contains(unit)
-            || self.horizontal_push.contains(unit)
-            || self.held_by_hook(unit)
+            || self.has_forced_motion(unit)
             || self.is_tree_perched(unit)
             || self.is_cart_passenger(unit)
             || self.is_supernova_passenger(unit)

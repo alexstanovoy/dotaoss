@@ -910,6 +910,6 @@ fn plain_creep(world: &mut crate::game::World) -> crate::game::Entity {
         .insert(creep, crate::game::Health { hp: Fixed::ZERO });
     world
         .modifiers
-        .insert(creep, crate::game::Modifiers(Vec::new()));
+        .insert(creep, crate::game::Modifiers::default());
     creep
 }

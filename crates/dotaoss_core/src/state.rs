@@ -158,6 +158,21 @@ impl State {
         self.0
     }
 
+    /// Number of state bits currently defined (bits `0..BIT_COUNT`).
+    pub const BIT_COUNT: u32 = 23;
+
+    /// The raw bits packed into a `u32` (all defined states fit in 23 bits).
+    #[must_use]
+    pub const fn bits_u32(self) -> u32 {
+        self.0 as u32
+    }
+
+    /// Reconstructs a [`State`] from packed `u32` state bits.
+    #[must_use]
+    pub const fn from_bits_u32(bits: u32) -> Self {
+        Self(bits as u64)
+    }
+
     /// Whether no state is held.
     #[must_use]
     pub const fn is_empty(self) -> bool {
