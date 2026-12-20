@@ -126,8 +126,27 @@ impl Greeting {
         }
     }
 
-    fn message(self) -> ClientMsg {
-        ClientMsg::hello_with_agent(self.role, self.name, self.key, self.agent)
+    /// Validates client-supplied greeting fields before sending on the wire.
+    pub fn validate(&self) -> io::Result<()> {
+        if let Some(agent) = self.agent.as_deref()
+            && !dotaoss_proto::valid_version(agent)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "client agent {agent:?} is unfit: 1 to {} bytes of trimmed printable ASCII",
+                    dotaoss_proto::MAX_VERSION_LEN
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_message(self) -> io::Result<ClientMsg> {
+        self.validate()?;
+        Ok(ClientMsg::hello_with_agent(
+            self.role, self.name, self.key, self.agent,
+        ))
     }
 }
 
@@ -197,7 +216,7 @@ impl ClientConfig {
         link: &mut impl Transport,
         greeting: Greeting,
     ) -> Result<Welcome, HandshakeError> {
-        let hello = greeting.message();
+        let hello = greeting.into_message()?;
         link.send(&hello)?;
         for _ in 0..MAX_MESSAGES_BEFORE_WELCOME {
             match link.recv()? {
@@ -286,5 +305,32 @@ mod tests {
             Greeting::from_message(ClientMsg::Match(MatchAction::Leave)).err(),
             Some(NonHello::Match(MatchAction::Leave))
         );
+    }
+
+    #[test]
+    fn greeting_validate_rejects_invalid_agent_with_invalid_input() {
+        for bad in ["", " v1", "v1 ", "v1\nline", "v1\u{200b}", "v1\0"] {
+            let greeting = Greeting {
+                role: Role::Bot,
+                name: "bot".into(),
+                key: None,
+                agent: Some(bad.into()),
+            };
+            let err = greeting
+                .into_message()
+                .expect_err("invalid agent must be rejected locally");
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert!(
+                err.to_string().contains("client agent"),
+                "unexpected error message: {err}"
+            );
+        }
+        let ok = Greeting {
+            role: Role::Bot,
+            name: "bot".into(),
+            key: None,
+            agent: Some("v1.0 (clean)".into()),
+        };
+        assert!(ok.into_message().is_ok());
     }
 }

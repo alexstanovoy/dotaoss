@@ -61,6 +61,8 @@ const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
 const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
 /// Distinct address groups [`HandshakeTable`] tracks at most (two per active handshake).
 const MAX_HANDSHAKE_GROUPS: usize = 2 * MAX_HANDSHAKES;
+const _: () = assert!(MAX_HANDSHAKE_GROUPS >= 2 * MAX_HANDSHAKES);
+const _: () = assert!(MAX_HANDSHAKE_GROUPS <= u16::MAX as usize);
 
 /// Control frames (`Ping`, `Pong`, raw `Frame`) a WebSocket peer may send per second
 /// before tripping [`Breach::Flood`]; comfortably above the 10 ms heartbeat floor.
@@ -245,7 +247,7 @@ impl HandshakeTable {
             groups: group_keys,
             abort: None,
         });
-        for &group in group_keys.as_slice() {
+        for (group, _) in groups.iter() {
             if let Some(slot) = self
                 .by_group
                 .iter_mut()
@@ -293,15 +295,15 @@ impl HandshakeTable {
         let Some(evicted) = self.active.get_mut(index).and_then(Option::take) else {
             return false;
         };
-        self.decrement(&evicted.groups);
+        self.decrement(evicted.groups);
         if let Some(abort) = evicted.abort {
             abort.abort();
         }
         true
     }
 
-    fn decrement(&mut self, groups: &[Group]) {
-        for group in groups {
+    fn decrement(&mut self, groups: ReservedGroups) {
+        for group in groups.as_slice() {
             if let Some(slot) = self
                 .by_group
                 .iter_mut()
@@ -323,7 +325,7 @@ impl HandshakeTable {
             .find(|slot| matches!(slot, Some(entry) if entry.id == id))
             && let Some(entry) = slot.take()
         {
-            self.decrement(&entry.groups);
+            self.decrement(entry.groups);
         }
     }
 }
@@ -1488,6 +1490,92 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     );
     drop(conn);
     drop(deadlines);
+}
+
+#[cfg(test)]
+#[test]
+fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
+    use crate::server::{
+        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
+        Linger, LiveConnections, Terms,
+    };
+    use tokio_tungstenite::tungstenite::client;
+
+    let ours = [0x11u8; 32];
+    let theirs = [0x22u8; 32];
+    let mut oversized = encode_preamble(WIRE_PREAMBLE_MAGIC, theirs).to_vec();
+    oversized.extend_from_slice(&[0xAA; 8]);
+    assert!(oversized.len() > dotaoss_proto::PREAMBLE_LEN);
+    let exact_wrong = encode_preamble(WIRE_PREAMBLE_MAGIC, theirs).to_vec();
+
+    for (payload, expect_mismatch) in [(oversized, false), (exact_wrong, true)] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let peer = std::thread::spawn(move || {
+            let socket = StdTcpStream::connect(address).expect("socket");
+            socket
+                .set_write_timeout(Some(Duration::from_secs(2)))
+                .expect("write timeout");
+            let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
+            let _sent = ws.send(Message::Binary(Bytes::from(payload)));
+            let _closed = ws.close(None);
+        });
+
+        let (socket, _) = listener.accept().expect("connected");
+        socket.set_nonblocking(true).expect("nonblocking");
+        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let (handle, _) = deadlines.runtime_handle().expect("handle");
+        let (stream_tx, stream_rx) = std_mpsc::channel();
+        handle.spawn(async move {
+            let tcp =
+                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
+            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+            stream_tx
+                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+                .expect("send ws stream");
+        });
+        let ws_stream = stream_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("ws stream");
+
+        let (tx, rx) = std_mpsc::channel();
+        let live = LiveConnections::default();
+        let inbound = InboundBudget::default();
+        let tick = Arc::new(AtomicU32::new(0));
+        let terms = Terms {
+            events: &tx,
+            inbound: &inbound,
+            idle_timeout: Some(Duration::from_secs(5)),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &tick,
+            live: &live,
+            linger: &Linger::SERVED,
+            build_id: ours,
+        };
+        let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
+            .expect("spawn");
+        let event = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("breach event");
+        peer.join().expect("peer joined");
+        if expect_mismatch {
+            assert!(
+                matches!(
+                    event,
+                    NetEvent::Breached(PlayerId(1), Breach::BuildMismatch { theirs: got })
+                        if got == theirs
+                ),
+                "40-byte WS preamble with wrong BUILD_ID must report BuildMismatch"
+            );
+        } else {
+            assert!(
+                matches!(event, NetEvent::Breached(PlayerId(1), Breach::Unframed)),
+                "oversized (>40 B) first WS binary message must report Unframed before preamble decode"
+            );
+        }
+        drop(conn);
+        drop(deadlines);
+    }
 }
 
 #[cfg(test)]

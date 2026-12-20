@@ -412,10 +412,20 @@ impl Shared {
                     }
                     Err(TrySendError::Disconnected(_)) => return false,
                     Err(TrySendError::Full((Ok(kept), _))) => {
+                        debug_assert!(
+                            *held >= bytes,
+                            "socket inbox held {} bytes, rolling back {bytes}",
+                            *held
+                        );
                         *held = held.saturating_sub(bytes);
                         msg = kept;
                     }
                     Err(TrySendError::Full((Err(_), _))) => {
+                        debug_assert!(
+                            *held >= bytes,
+                            "socket inbox held {} bytes, rolling back {bytes}",
+                            *held
+                        );
                         *held = held.saturating_sub(bytes);
                         return false;
                     }
@@ -472,6 +482,11 @@ impl Shared {
                 .held
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            debug_assert!(
+                *held >= bytes,
+                "socket inbox held {} bytes, releasing {bytes}",
+                *held
+            );
             *held = held.saturating_sub(bytes);
             drop(held);
             self.taken.notify_one();

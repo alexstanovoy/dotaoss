@@ -4926,4 +4926,28 @@ mod tests {
             "setup panic before MatchStart must not emit orphan MatchAborted into replay, got {records:?}"
         );
     }
+
+    #[test]
+    fn client_version_rejects_invalid_bot_version_and_human_version() {
+        use dotaoss_proto::{RejectReason, Role};
+
+        let host = super::MemoryHost::new(crate::net::tests::realtime(5)).expect("memory host");
+        for bad in ["", " v1", "v1 ", "v1\nline", "v1\u{200b}", "v1\0"] {
+            assert_eq!(
+                host.server.client_version(Role::Bot, Some(bad.into())),
+                Err(RejectReason::BadVersion),
+                "defense-in-depth client_version must reject malformed bot version {bad:?}"
+            );
+        }
+        assert_eq!(
+            host.server.client_version(Role::Player, Some("v1".into())),
+            Err(RejectReason::VersionNotAllowed)
+        );
+        assert_eq!(
+            host.server
+                .client_version(Role::Bot, Some("v1 (clean)".into())),
+            Ok(Some("v1 (clean)".into()))
+        );
+        assert_eq!(host.server.client_version(Role::Bot, None), Ok(None));
+    }
 }

@@ -140,7 +140,7 @@ async fn run_actor(
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
-                        places.release(&entry.groups);
+                        places.release(entry.groups);
                         drop(entry.stream);
                     }
                 }
@@ -171,7 +171,7 @@ async fn run_actor(
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
-                        places.release(&entry.groups);
+                        places.release(entry.groups);
                         let stream = entry.stream;
                         if now < entry.due {
                             stream
@@ -263,7 +263,7 @@ async fn run_actor(
                 if let Some(abort) = entry.expire_abort {
                     abort.abort();
                 }
-                places.release(&entry.groups);
+                places.release(entry.groups);
                 drop(entry.stream);
             }
         }
@@ -457,6 +457,63 @@ mod tests {
                 NetEvent::Disconnected(PlayerId(7))
             ));
             drop(conn);
+        });
+    }
+
+    #[test]
+    fn pending_admissions_handles_64_distinct_ipv6_48s_and_recovers_on_drop() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let vclock = VirtualClock::new();
+            let pool = PendingAdmissions::start_on_clock(
+                &Handle::current(),
+                Clock::Virtual(vclock.clone()),
+            );
+            let mut pending = Vec::new();
+            for prefix in 0..MAX_PENDING_CONNECTIONS {
+                let ip: IpAddr = format!("2001:db8:{prefix:x}:1::1")
+                    .parse()
+                    .expect("valid IPv6");
+                let entry = pool
+                    .admit(
+                        Some(ip),
+                        Box::new(Watched(
+                            Arc::new(AtomicUsize::new(0)),
+                            Arc::new(AtomicBool::new(false)),
+                        )),
+                    )
+                    .await
+                    .expect("64 distinct IPv6 /48s fill all 128 Places slots");
+                pending.push(entry);
+            }
+            let overflow_ip: IpAddr = "2001:db8:ffff:1::1".parse().expect("valid IPv6");
+            assert!(
+                pool.admit(
+                    Some(overflow_ip),
+                    Box::new(Watched(
+                        Arc::new(AtomicUsize::new(0)),
+                        Arc::new(AtomicBool::new(false)),
+                    )),
+                )
+                .await
+                .is_none(),
+                "65th distinct IPv6 /48 must be rejected at global cap"
+            );
+            drop(pending.pop());
+            assert!(
+                pool.admit(
+                    Some(overflow_ip),
+                    Box::new(Watched(
+                        Arc::new(AtomicUsize::new(0)),
+                        Arc::new(AtomicBool::new(false)),
+                    )),
+                )
+                .await
+                .is_some(),
+                "dropping one pending IPv6 /48 frees both group slots for a fresh /48"
+            );
         });
     }
 }

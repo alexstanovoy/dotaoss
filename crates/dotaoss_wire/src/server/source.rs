@@ -18,6 +18,8 @@ pub const MAX_PER_IPV6_48: usize = 64;
 
 /// Distinct groups [`Places`] tracks at most: two per pending admission (IPv6 /64 and /48).
 const MAX_PLACE_GROUPS: usize = 2 * super::MAX_PENDING_CONNECTIONS;
+const _: () = assert!(MAX_PLACE_GROUPS >= 2 * super::MAX_PENDING_CONNECTIONS);
+const _: () = assert!(MAX_PLACE_GROUPS <= u16::MAX as usize);
 
 /// A group of addresses a bound counts: its prefix, and how many bits long the prefix is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,8 +52,12 @@ impl Groups {
     }
 }
 
-/// Stack-allocated slice of one or two reserved [`Group`] keys.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Linear, stack-allocated reservation token for one or two [`Group`] keys.
+///
+/// Intentionally neither `Copy` nor `Clone`: callers consume it via [`Places::release`] so a
+/// single reservation cannot be released twice.
+#[must_use = "reserved places must be returned via Places::release"]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ReservedGroups {
     groups: [Group; 2],
     len: u8,
@@ -186,9 +192,9 @@ impl Places {
         Some(ip_groups.keys())
     }
 
-    /// Releases a previously reserved set of groups without underflow.
-    pub fn release(&mut self, groups: &[Group]) {
-        for group in groups {
+    /// Consumes a previously reserved token and releases its groups without underflow.
+    pub fn release(&mut self, groups: ReservedGroups) {
+        for group in groups.as_slice() {
             if let Some(slot) = self
                 .entries
                 .iter_mut()
@@ -282,7 +288,7 @@ mod tests {
             "another /48 is not"
         );
         for groups in held {
-            places.release(&groups);
+            places.release(groups);
         }
         assert!(
             places.try_take(ip("2001:db8:1:ffff::1")).is_some(),
@@ -291,12 +297,20 @@ mod tests {
     }
 
     #[test]
-    fn places_double_release_and_table_saturation_never_underflow_or_leak() {
+    fn places_linear_release_preserves_shared_groups_and_table_saturation_fails_closed() {
         let mut places = Places::default();
-        let reserved = places.try_take(ip("2001:db8:a:b::1")).expect("first");
-        places.release(&reserved);
-        // Releasing a second time must be a total no-op (no underflow).
-        places.release(&reserved);
+        // Two reservations sharing one IPv6 /48 (distinct /64s): releasing one preserves the other.
+        let first = places.try_take(ip("2001:db8:a:1::1")).expect("first");
+        let second = places.try_take(ip("2001:db8:a:2::1")).expect("second");
+        let shared_48 = groups(ip("2001:db8:a:1::1")).wide.expect("/48").0;
+        assert_eq!(places.count_of(&shared_48), Some(2));
+        places.release(first);
+        assert_eq!(
+            places.count_of(&shared_48),
+            Some(1),
+            "releasing one reservation must leave sibling reservation's /48 count intact"
+        );
+        places.release(second);
         assert!(places.entries.iter().all(Option::is_none));
 
         // Fill all MAX_PLACE_GROUPS slots with distinct IPv6 /48s (2 groups each).
@@ -311,7 +325,7 @@ mod tests {
             "saturated fixed table must fail closed"
         );
         for groups in held {
-            places.release(&groups);
+            places.release(groups);
         }
         assert!(places.entries.iter().all(Option::is_none));
     }

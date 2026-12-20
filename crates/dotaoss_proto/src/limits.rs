@@ -139,12 +139,12 @@ limits! {
     MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "compile-time const asserted <= u16::MAX below"
+        reason = "T (const assert): compile-time asserted <= u16::MAX below"
     )]
     PAUSE_RESUME_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_RESUME).count() as u16;
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "compile-time const asserted <= u16::MAX below"
+        reason = "T (const assert): compile-time asserted <= u16::MAX below"
     )]
     PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_UNPAUSE_LOCK).count() as u16;
     /// Most illusions one tick's replay side facts name the hero of: any unit of a view may be one.

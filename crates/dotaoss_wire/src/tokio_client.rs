@@ -199,8 +199,7 @@ impl AsyncLink {
     /// Sends `Hello` and awaits `Welcome` (answering pings meanwhile), bounded by both the
     /// link's timeout and the maximum pre-welcome message count.
     pub async fn greet(&mut self, greeting: Greeting) -> Result<Welcome, HandshakeError> {
-        let hello =
-            ClientMsg::hello_with_agent(greeting.role, greeting.name, greeting.key, greeting.agent);
+        let hello = greeting.into_message()?;
         let timeout = self.timeout;
         tokio::time::timeout(timeout, async {
             self.send(&hello).await.map_err(HandshakeError::from)?;

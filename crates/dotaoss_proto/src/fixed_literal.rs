@@ -181,7 +181,7 @@ impl ShortestFixed {
     /// Returns `(sign_negative, whole, frac_digits_opt: Option<(value, width)>)`.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P9: cand < scale <= 100_000 guarantees cand fits u32"
+        reason = "local static bound: cand < scale <= 100_000 guarantees cand fits u32"
     )]
     const fn parts(self) -> (bool, u64, Option<(u32, usize)>) {
         const FRAC_MASK: u64 = (1u64 << Fixed::FRAC_BITS) - 1;

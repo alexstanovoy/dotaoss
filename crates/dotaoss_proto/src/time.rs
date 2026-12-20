@@ -166,7 +166,7 @@ impl TickRate {
     /// Nearest tick, half up. Since MAX is below 1000, every GameSpan fits.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P16: MAX=240 < 1000 ensures rounded_ticks(u32::MAX) <= u32::MAX (asserted at compile time)"
+        reason = "T (const assert): MAX=240 < 1000 ensures rounded_ticks(u32::MAX) <= u32::MAX"
     )]
     pub const fn ticks(self, span: GameSpan) -> Ticks {
         const _: () =
@@ -187,7 +187,7 @@ impl TickRate {
     /// First tick at or after a deadline, for waits that must never finish early.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P16: MAX=240 < 1000 ensures div_ceil(u32::MAX * MAX, 1000) <= u32::MAX (asserted at compile time)"
+        reason = "T (const assert): MAX=240 < 1000 ensures div_ceil(u32::MAX * MAX, 1000) <= u32::MAX"
     )]
     pub const fn ticks_ceil(self, span: GameSpan) -> Ticks {
         const _: () =
@@ -202,7 +202,7 @@ impl TickRate {
     /// Quantize each periodic deadline from its cause. Equal instants retain occurrence order.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P16: offset is explicitly checked <= u32::MAX before cast"
+        reason = "local static bound: offset is explicitly checked <= u32::MAX before cast"
     )]
     pub const fn deadline(self, cause: Tick, period: GameSpan, occurrence: u32) -> Option<Tick> {
         if period.0 == 0 {
@@ -223,7 +223,7 @@ impl TickRate {
     /// Elapsed game time rounded down to the last complete millisecond.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P16: ms is explicitly checked <= u32::MAX before cast"
+        reason = "local static bound: ms is explicitly checked <= u32::MAX before cast"
     )]
     pub const fn span(self, ticks: Ticks) -> Result<GameSpan, NumberError> {
         let scaled = (ticks.0 as u64).saturating_mul(1000);

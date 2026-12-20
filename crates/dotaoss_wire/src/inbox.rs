@@ -230,7 +230,12 @@ impl Inbox {
             if total_ticks <= MAX_SKIPPED_TICKS && total_bytes <= MAX_INBOX_BYTES {
                 break;
             }
-            cost = cost.saturating_sub(skipped_cost(oldest));
+            let oldest_cost = skipped_cost(oldest);
+            debug_assert!(
+                cost >= oldest_cost,
+                "folded skipped cost {cost} underflowed removing {oldest_cost}"
+            );
+            cost = cost.saturating_sub(oldest_cost);
             dropped = dropped.saturating_add(1);
         }
         folded.drain(..dropped);
@@ -266,6 +271,16 @@ impl Inbox {
             }
             if dropped > 0 {
                 view.skipped_ticks.drain(..dropped);
+                debug_assert!(
+                    entry.carried >= freed,
+                    "entry carried {} bytes, shedding {freed}",
+                    entry.carried
+                );
+                debug_assert!(
+                    self.held >= freed,
+                    "inbox held {} bytes, shedding {freed}",
+                    self.held
+                );
                 entry.carried = entry.carried.saturating_sub(freed);
                 self.held = self.held.saturating_sub(freed);
                 needed = needed.saturating_sub(freed);

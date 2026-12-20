@@ -81,7 +81,7 @@ slot!(TalentSlot, TalentSlot::COUNT as usize);
 impl SlotId {
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P11: MAX_SEATS = 10 <= u8::MAX (compile-time constant)"
+        reason = "T (const assert): MAX_SEATS = 10 <= u8::MAX"
     )]
     pub fn all() -> impl Iterator<Item = Self> {
         const _: () = assert!(crate::MAX_SEATS <= u8::MAX as usize);
@@ -361,14 +361,14 @@ impl ItemSlot {
     /// from it and never leave it but to be read.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P11: TOWN_PORTAL_SLOT = 15 <= u8::MAX (verified by const assert in limits.rs)"
+        reason = "T (const assert): TOWN_PORTAL_SLOT = 15 <= u8::MAX (verified in limits.rs)"
     )]
     pub const TOWN_PORTAL: ItemSlot = ItemSlot(crate::TOWN_PORTAL_SLOT as u8);
     /// Dota's dedicated neutral item slot: holds the hero's crafted neutral
     /// artifact and enchantment, never dropped, sold, or backpacked.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P11: NEUTRAL_SLOT = 16 <= u8::MAX (verified by const assert in limits.rs)"
+        reason = "T (const assert): NEUTRAL_SLOT = 16 <= u8::MAX (verified in limits.rs)"
     )]
     pub const NEUTRAL: ItemSlot = ItemSlot(crate::NEUTRAL_SLOT as u8);
 }

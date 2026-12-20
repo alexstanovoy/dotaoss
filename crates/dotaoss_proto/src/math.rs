@@ -119,7 +119,7 @@ impl Fixed {
     #[track_caller]
     #[expect(
         clippy::disallowed_methods,
-        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+        reason = "panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
     )]
     pub const fn from_ratio(num: i32, den: i32) -> Fixed {
         Self::ONE.mul_ratio(num, den)
@@ -133,7 +133,7 @@ impl Fixed {
     #[track_caller]
     #[expect(
         clippy::expect_used,
-        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+        reason = "panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
     )]
     pub const fn mul_ratio(self, num: i32, den: i32) -> Fixed {
         Self::from_i64(
@@ -146,7 +146,7 @@ impl Fixed {
     #[track_caller]
     #[expect(
         clippy::disallowed_methods,
-        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+        reason = "panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
     )]
     pub const fn scale_pct(self, pct: i32) -> Fixed {
         self.mul_ratio(pct, 100)
@@ -169,7 +169,7 @@ impl Fixed {
     /// [`Vec2::distance_squared`].
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: i32 squared in i64 cannot overflow (<= 2^62 < i64::MAX)"
+        reason = "local static bound: i32 squared in i64 cannot overflow (<= 2^62 < i64::MAX)"
     )]
     pub const fn squared_raw(self) -> i64 {
         (self.raw as i64) * (self.raw as i64)
@@ -234,7 +234,7 @@ impl Fixed {
     /// Narrows a wide intermediate, saturating past the ends of the range.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P9: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
+        reason = "local static bound: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
     )]
     const fn from_i64(wide: i64) -> Fixed {
         if wide < i32::MIN as i64 {
@@ -249,7 +249,7 @@ impl Fixed {
     /// Narrows a wide intermediate, or `None` past the ends of the range.
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "P9: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
+        reason = "local static bound: wide is explicitly bounded to i32::MIN..=i32::MAX before cast"
     )]
     const fn checked_from_i64(wide: i64) -> Option<Fixed> {
         if wide < i32::MIN as i64 || wide > i32::MAX as i64 {
@@ -264,7 +264,7 @@ impl Add for Fixed {
     type Output = Fixed;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: sum of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+        reason = "local static bound: sum of two i32 values widened to i64 cannot overflow; from_i64 saturates"
     )]
     fn add(self, rhs: Fixed) -> Fixed {
         Fixed::from_i64(self.raw as i64 + rhs.raw as i64)
@@ -275,7 +275,7 @@ impl Sub for Fixed {
     type Output = Fixed;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: difference of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+        reason = "local static bound: difference of two i32 values widened to i64 cannot overflow; from_i64 saturates"
     )]
     fn sub(self, rhs: Fixed) -> Fixed {
         Fixed::from_i64(self.raw as i64 - rhs.raw as i64)
@@ -286,7 +286,7 @@ impl Neg for Fixed {
     type Output = Fixed;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: negation of i32 widened to i64 cannot overflow; from_i64 saturates"
+        reason = "local static bound: negation of i32 widened to i64 cannot overflow; from_i64 saturates"
     )]
     fn neg(self) -> Fixed {
         Fixed::from_i64(-(self.raw as i64))
@@ -298,7 +298,7 @@ impl Mul for Fixed {
     type Output = Fixed;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: product of two i32 values widened to i64 cannot overflow; from_i64 saturates"
+        reason = "local static bound: product of two i32 values widened to i64 cannot overflow; from_i64 saturates"
     )]
     fn mul(self, rhs: Fixed) -> Fixed {
         let wide = (self.raw as i64) * (rhs.raw as i64);
@@ -313,7 +313,7 @@ impl Div for Fixed {
     #[track_caller]
     #[expect(
         clippy::disallowed_methods,
-        reason = "P9: panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
+        reason = "panicking compatibility API; disallowed for callers in proto/wire via clippy.toml"
     )]
     fn div(self, rhs: Fixed) -> Fixed {
         self.mul_ratio(Self::ONE.raw, rhs.raw)
@@ -323,7 +323,7 @@ impl Div for Fixed {
 impl AddAssign for Fixed {
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::add saturates via from_i64"
+        reason = "local static bound: Fixed::add saturates via from_i64"
     )]
     fn add_assign(&mut self, rhs: Fixed) {
         *self = *self + rhs;
@@ -333,7 +333,7 @@ impl AddAssign for Fixed {
 impl SubAssign for Fixed {
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::sub saturates via from_i64"
+        reason = "local static bound: Fixed::sub saturates via from_i64"
     )]
     fn sub_assign(&mut self, rhs: Fixed) {
         *self = *self - rhs;
@@ -465,7 +465,7 @@ impl Add for Vec2 {
     type Output = Vec2;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::add saturates via from_i64"
+        reason = "local static bound: Fixed::add saturates via from_i64"
     )]
     fn add(self, rhs: Vec2) -> Vec2 {
         Vec2 {
@@ -479,7 +479,7 @@ impl Sub for Vec2 {
     type Output = Vec2;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::sub saturates via from_i64"
+        reason = "local static bound: Fixed::sub saturates via from_i64"
     )]
     fn sub(self, rhs: Vec2) -> Vec2 {
         Vec2 {
@@ -493,7 +493,7 @@ impl Neg for Vec2 {
     type Output = Vec2;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::neg saturates via from_i64"
+        reason = "local static bound: Fixed::neg saturates via from_i64"
     )]
     fn neg(self) -> Vec2 {
         Vec2 {
@@ -507,7 +507,7 @@ impl Mul<Fixed> for Vec2 {
     type Output = Vec2;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Fixed::mul saturates via from_i64"
+        reason = "local static bound: Fixed::mul saturates via from_i64"
     )]
     fn mul(self, rhs: Fixed) -> Vec2 {
         Vec2 {
@@ -520,7 +520,7 @@ impl Mul<Fixed> for Vec2 {
 impl AddAssign for Vec2 {
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Vec2::add delegates to saturating Fixed::add"
+        reason = "local static bound: Vec2::add delegates to saturating Fixed::add"
     )]
     fn add_assign(&mut self, rhs: Vec2) {
         *self = *self + rhs;
@@ -530,7 +530,7 @@ impl AddAssign for Vec2 {
 impl SubAssign for Vec2 {
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "P9: Vec2::sub delegates to saturating Fixed::sub"
+        reason = "local static bound: Vec2::sub delegates to saturating Fixed::sub"
     )]
     fn sub_assign(&mut self, rhs: Vec2) {
         *self = *self - rhs;

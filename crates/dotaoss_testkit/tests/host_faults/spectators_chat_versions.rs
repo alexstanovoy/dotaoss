@@ -9,8 +9,8 @@ use dotaoss_proto::{
     SeatKey, ServerMsg, SlotId, SlotOrder, Speaker, Team, Vec2,
 };
 use dotaoss_testkit::host::{
-    ChatOpts, MemoryHost, OrderDelay, ReservedSeat, SeatChat, Spectators, VersionSource,
-    drain_replies, send_msg,
+    Breach, ChatOpts, MemoryHost, NetEvent, OrderDelay, ReservedSeat, SeatChat, Spectators,
+    VersionSource, drain_replies, send_msg,
 };
 
 use crate::{
@@ -621,7 +621,36 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
     assert_eq!(fid.name, "engine");
     assert_eq!(fid.version.as_deref(), Some("v1 (official)"));
 
-    // 3. Invalid bot versions fail wire decode (no Welcome/Refused); human version -> VersionNotAllowed.
+    // 2b. Even under VersionSource::Fixed, a wire-malformed Hello.agent breaches at wire decode.
+    let bad_fp = fh.connect().expect("bad_fp");
+    {
+        let pipe = fh.pipe_mut(bad_fp).expect("pipe");
+        pipe.queue_preamble(dotaoss_core::BUILD_ID);
+        pipe.queue_msg(&ClientMsg::hello_with_agent(
+            Role::Bot,
+            "spoofed",
+            Some(key),
+            Some("bad\nclaim".into()),
+        ))
+        .expect("hello");
+    }
+    let bad_fp_ev = fh.pump_event(bad_fp);
+    assert!(
+        matches!(
+            bad_fp_ev,
+            Some(NetEvent::Breached(id, Breach::Undecodable)) if id == bad_fp
+        ),
+        "Fixed-source malformed Hello.agent must breach with Breach::Undecodable"
+    );
+    fh.feed_event(bad_fp_ev.expect("breach"));
+    assert!(!fh.is_connected(bad_fp));
+    assert!(
+        drain_replies(&mut fh, bad_fp).is_empty(),
+        "Fixed-source wire-decode breach sends no Welcome or Refused"
+    );
+
+    // 3. Invalid bot versions breach at wire decode with Breach::Undecodable (no Welcome/Refused);
+    //    human version -> VersionNotAllowed.
     for bad in ["", " v1", "v1 ", "v1\nline", "v1\u{200b}"] {
         let mut bh = MemoryHost::new(opts(311)).expect("bh");
         let p = bh.connect().expect("p");
@@ -636,9 +665,18 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
             ))
             .expect("hello");
         }
+        let ev = bh.pump_event(p);
         assert!(
-            !bh.pump_all(p),
-            "invalid Hello.agent {bad:?} must breach at wire decode"
+            matches!(
+                ev,
+                Some(NetEvent::Breached(id, Breach::Undecodable)) if id == p
+            ),
+            "invalid Hello.agent {bad:?} must breach with Breach::Undecodable"
+        );
+        bh.feed_event(ev.expect("breach"));
+        assert!(
+            !bh.is_connected(p),
+            "wire-decode breach for {bad:?} must disconnect peer"
         );
         assert!(
             drain_replies(&mut bh, p).is_empty(),
