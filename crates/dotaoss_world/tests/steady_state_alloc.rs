@@ -14,11 +14,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, TickMode, Vec2};
+use dotaoss_proto::{
+    AbilitySlot, Cheat, EffectId, EventKind, HeroId, ItemId, ItemSlot, Order, Pick, RulePreset,
+    SlotId, Target, Team, TickMode, Vec2,
+};
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
     AdTimings, AllPickTimings, CmTimings, DraftAction, DraftSeat, DraftSetup, Match, MatchCommand,
-    MatchSecrets, MatchSetup, Phase, Side, SideRecord,
+    MatchSecrets, MatchSetup, Phase, Sandbox, Side, SideRecord,
 };
 
 struct CountingAlloc {
@@ -298,5 +301,324 @@ fn steady_state_step_allocates_nothing() {
     assert_eq!(
         ad_allocs, 0,
         "60 steady-state Ability Draft host ticks performed {ad_allocs} heap allocations"
+    );
+
+    // 4. Post-warmup active combat window with spell casts, PRD procs (Butterfly evasion,
+    //    Crystalys crit, Vanguard block, Skull Basher bash), and Manta Style illusion churn.
+    //    Unlike the non-combat steady-state movement window above (strictly 0 allocs), fresh
+    //    illusions perform bounded first-roll allocations in sparse `PrdBank` and active ranged
+    //    attacks/spells box `EventKind::ProjectileLaunched` / temporary hit sets. Pin a tight
+    //    upper bound so allocation regressions in real hero combat surface immediately.
+    let mut combat_setup = five_vs_five_setup();
+    combat_setup.sandbox = Some(Sandbox {
+        cheats: true,
+        immortal_heroes: true,
+        ..Default::default()
+    });
+    let mut combat = Match::new(&combat_setup, &secrets).expect("valid combat setup");
+    let mut seq = 1u32;
+    let mut submit_order = |m: &mut Match, seat: u8, order: Order, must_accept: bool| {
+        let tick = m.tick();
+        let res = m.submit(
+            SlotId(seat),
+            seq,
+            Some(tick),
+            MatchCommand::Unit {
+                unit: None,
+                order,
+                queue: false,
+            },
+        );
+        if must_accept {
+            res.expect("setup order accepted");
+        }
+        seq += 1;
+    };
+    submit_order(
+        &mut combat,
+        0,
+        Order::cheat(Cheat::AllVision { on: true }),
+        true,
+    );
+    submit_order(&mut combat, 0, Order::cheat(Cheat::StartGame), true);
+    const MID_X: i32 = 8400;
+    const MID_Y: i32 = 8400;
+    for seat in 0..10u8 {
+        let x = if seat < 5 {
+            MID_X - 180 + i32::from(seat) * 25
+        } else {
+            MID_X + 180 - i32::from(seat - 5) * 25
+        };
+        let y = MID_Y + (i32::from(seat % 5) - 2) * 55;
+        submit_order(
+            &mut combat,
+            seat,
+            Order::cheat(Cheat::Teleport {
+                at: Vec2::from_ints(x, y),
+            }),
+            true,
+        );
+        submit_order(
+            &mut combat,
+            seat,
+            Order::cheat(Cheat::Levels { count: 14 }),
+            true,
+        );
+        submit_order(&mut combat, seat, Order::cheat(Cheat::MaxAbilities), true);
+        for item in [
+            ItemId::MANTA,
+            ItemId::BUTTERFLY,
+            ItemId::CRYSTALYS,
+            ItemId::VANGUARD,
+            ItemId::SKULL_BASHER,
+        ] {
+            submit_order(&mut combat, seat, Order::cheat(Cheat::Item { item }), true);
+        }
+    }
+    // Step once so teleports, levels, abilities, and items are applied before issuing combat orders.
+    let _ = combat.step();
+    for seat in 0..10u8 {
+        let dest = if seat < 5 {
+            Vec2::from_ints(MID_X + 120, MID_Y)
+        } else {
+            Vec2::from_ints(MID_X - 120, MID_Y)
+        };
+        submit_order(
+            &mut combat,
+            seat,
+            Order::Attack {
+                target: Target::Pos(dest),
+            },
+            true,
+        );
+    }
+
+    let mut combat_held: [Option<Arc<SideRecord>>; 2] = [None, None];
+    let step_and_project = |m: &mut Match, held: &mut [Option<Arc<SideRecord>>; 2]| {
+        let a0 = ALLOC.allocs.load(Ordering::SeqCst);
+        let _ = m.step();
+        let a1 = ALLOC.allocs.load(Ordering::SeqCst);
+        let rec = m.record();
+        let a2 = ALLOC.allocs.load(Ordering::SeqCst);
+        let illusions = rec
+            .view
+            .units
+            .iter()
+            .filter(|u| u.effects.iter().any(|e| e.id == EffectId::ILLUSION))
+            .count();
+        let mut casts = 0usize;
+        let mut crits = 0usize;
+        let mut misses = 0usize;
+        for ev in &rec.events {
+            match ev {
+                EventKind::AbilityCast { .. } => casts += 1,
+                EventKind::Damaged { critical: true, .. } => crits += 1,
+                EventKind::Missed { .. } => misses += 1,
+                _ => {}
+            }
+        }
+        let projectiles = rec.view.projectiles.len();
+        let mut swaps = 0usize;
+        let a3 = ALLOC.allocs.load(Ordering::SeqCst);
+        for side in Side::ALL {
+            let (side_rec, _, _) = m.project_side(side, true);
+            let next = Arc::clone(side_rec);
+            if let Some(prev) = held[side.index()].replace(next) {
+                if !Arc::ptr_eq(&prev, held[side.index()].as_ref().expect("held")) {
+                    swaps += 1;
+                }
+                m.recycle_side(prev);
+            }
+        }
+        let a4 = ALLOC.allocs.load(Ordering::SeqCst);
+        (
+            illusions,
+            casts,
+            crits,
+            misses,
+            projectiles,
+            swaps,
+            a1 - a0,
+            a2 - a1,
+            a4 - a3,
+        )
+    };
+
+    // Warm up through initial fight, first casts, initial PRD rolls, and first Manta split.
+    for t in 0..180u32 {
+        if t == 15 {
+            for seat in [0u8, 1, 5, 7] {
+                submit_order(
+                    &mut combat,
+                    seat,
+                    Order::Use {
+                        slot: ItemSlot(0),
+                        target: Target::None,
+                    },
+                    false,
+                );
+            }
+            submit_order(
+                &mut combat,
+                4,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::None,
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                2,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                3,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                9,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X - 100, MID_Y)),
+                },
+                false,
+            );
+        }
+        let _ = step_and_project(&mut combat, &mut combat_held);
+    }
+
+    // Refresh cooldowns once before the measured window so spells and Manta churn fire inside it.
+    for seat in 0..10u8 {
+        submit_order(&mut combat, seat, Order::cheat(Cheat::Refresh), false);
+    }
+    let _ = step_and_project(&mut combat, &mut combat_held);
+
+    const COMBAT_TICKS: usize = 150;
+    // Separate tight ceilings per phase so simulation (`step`) regressions cannot hide behind
+    // enemy-illusion sheet cloning in side projection (`project.rs` `sheet.body.clone()`):
+    // - `step`: bounded first-roll allocations in sparse `PrdBank` for newly spawned Manta
+    //   illusions + `EventKind::ProjectileLaunched` boxing + combat scratch (~19 allocs/tick).
+    // - `record`: omniscient spectator projection stays near-zero (<1 alloc/tick).
+    // - `side`: pre-existing enemy-illusion disguise sheet cloning + side event copies.
+    const MAX_COMBAT_STEP_ALLOCS: usize = 4_000;
+    const MAX_COMBAT_REC_ALLOCS: usize = 300;
+    const MAX_COMBAT_SIDE_ALLOCS: usize = 55_000;
+    ALLOC.allocs.store(0, Ordering::SeqCst);
+    let mut max_illusions = 0usize;
+    let mut total_casts = 0usize;
+    let mut total_crits = 0usize;
+    let mut total_misses = 0usize;
+    let mut total_projectiles = 0usize;
+    let mut combat_swaps = 0usize;
+    let mut total_step_allocs = 0usize;
+    let mut total_rec_allocs = 0usize;
+    let mut total_side_allocs = 0usize;
+    for t in 0..COMBAT_TICKS {
+        if t == 10 || t == 35 {
+            for seat in [0u8, 1, 5, 7] {
+                submit_order(
+                    &mut combat,
+                    seat,
+                    Order::Use {
+                        slot: ItemSlot(0),
+                        target: Target::None,
+                    },
+                    false,
+                );
+            }
+        }
+        if t == 20 || t == 50 || t == 90 || t == 120 {
+            submit_order(
+                &mut combat,
+                4,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::None,
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                2,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                3,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
+                },
+                false,
+            );
+            submit_order(
+                &mut combat,
+                9,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Pos(Vec2::from_ints(MID_X - 100, MID_Y)),
+                },
+                false,
+            );
+        }
+        let (illusions, casts, crits, misses, projectiles, swaps, sa, ra, sidea) =
+            step_and_project(&mut combat, &mut combat_held);
+        max_illusions = max_illusions.max(illusions);
+        total_casts += casts;
+        total_crits += crits;
+        total_misses += misses;
+        total_projectiles += projectiles;
+        combat_swaps += swaps;
+        total_step_allocs += sa;
+        total_rec_allocs += ra;
+        total_side_allocs += sidea;
+    }
+    assert!(
+        max_illusions >= 4,
+        "combat window must exercise illusion churn (saw peak {max_illusions} illusions)"
+    );
+    assert!(
+        total_casts > 0,
+        "combat window must execute active hero casts (saw {total_casts})"
+    );
+    assert!(
+        total_crits > 0 && total_misses > 0,
+        "combat window must trigger PRD crits and evasion misses (crits={total_crits}, misses={total_misses})"
+    );
+    assert!(
+        total_projectiles > 0,
+        "combat window must launch combat projectiles (saw {total_projectiles})"
+    );
+    assert_eq!(
+        combat_swaps,
+        COMBAT_TICKS * 2,
+        "every combat tick on both sides must swap double-buffered SideRecord Arcs"
+    );
+    assert!(
+        total_step_allocs <= MAX_COMBAT_STEP_ALLOCS,
+        "{COMBAT_TICKS} combat/PRD/illusion step() ticks performed {total_step_allocs} allocs (budget <= {MAX_COMBAT_STEP_ALLOCS})"
+    );
+    assert!(
+        total_rec_allocs <= MAX_COMBAT_REC_ALLOCS,
+        "{COMBAT_TICKS} combat/PRD/illusion record() ticks performed {total_rec_allocs} allocs (budget <= {MAX_COMBAT_REC_ALLOCS})"
+    );
+    assert!(
+        total_side_allocs <= MAX_COMBAT_SIDE_ALLOCS,
+        "{COMBAT_TICKS} combat/PRD/illusion project_side() ticks performed {total_side_allocs} allocs (budget <= {MAX_COMBAT_SIDE_ALLOCS})"
     );
 }
