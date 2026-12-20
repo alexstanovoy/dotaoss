@@ -16,7 +16,7 @@
 //!         IssuedOrder::hero(Order::Move { target: Target::None }),
 //!         seen,
 //!         |sent| {
-//!             out.push(*sent);
+//!             out.push(sent.clone());
 //!             Ok(())
 //!         },
 //!     )
