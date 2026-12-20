@@ -543,7 +543,7 @@ impl World {
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
         let prd = bank.get_or_insert_prd(
-            crate::game::PrdSlotKey::Crit(TIME_LOCK_PRD_PLACE as u16),
+            crate::game::PrdBankKey::Crit(TIME_LOCK_PRD_PLACE as u16),
             || PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(by), 242)),
         );
         if prd.roll(odds) {

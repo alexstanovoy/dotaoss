@@ -60,6 +60,13 @@ impl StateHash for ScanSide {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScanBook(pub [Option<ScanSide>; 2]);
 
+impl ScanBook {
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.0.iter().all(Option::is_none)
+    }
+}
+
 impl StateHash for ScanBook {
     fn state_hash(&self, fnv: &mut Fnv) {
         if self.0.iter().all(Option::is_none) {

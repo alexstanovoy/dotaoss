@@ -33,6 +33,13 @@ pub struct ItemWaveDState {
     pub ground_distillers: Vec<GroundDistiller>,
 }
 
+impl ItemWaveDState {
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.ground_distillers.is_empty()
+    }
+}
+
 impl StateHash for GroundDistiller {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.owner.state_hash(fnv);

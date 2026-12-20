@@ -132,31 +132,3 @@ impl<T: LazyDefault + Specimen> Specimen for LazyBox<T> {
         Self(Some(Box::new(T::high())))
     }
 }
-
-macro_rules! impl_lazy_default {
-    ($($ty:ty),* $(,)?) => {
-        $(
-            impl $crate::engine::LazyDefault for $ty {
-                const EMPTY_HASH_ZERO: bool = true;
-                #[inline]
-                fn empty() -> &'static Self {
-                    static EMPTY: std::sync::LazyLock<$ty> = std::sync::LazyLock::new(<$ty>::default);
-                    &EMPTY
-                }
-            }
-        )*
-    };
-    (non_zero: $($ty:ty),* $(,)?) => {
-        $(
-            impl $crate::engine::LazyDefault for $ty {
-                const EMPTY_HASH_ZERO: bool = false;
-                #[inline]
-                fn empty() -> &'static Self {
-                    static EMPTY: std::sync::LazyLock<$ty> = std::sync::LazyLock::new(<$ty>::default);
-                    &EMPTY
-                }
-            }
-        )*
-    };
-}
-pub(crate) use impl_lazy_default;

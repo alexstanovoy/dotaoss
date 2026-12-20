@@ -354,7 +354,8 @@ impl World {
             let camp_home_ready = if !needs_camp_check {
                 true
             } else if let (Some(counts), Some(slot)) = (&camp_not_home, camp_slot) {
-                counts[slot] - u16::from(was_not_home) == 0
+                debug_assert!(counts[slot] >= u16::from(was_not_home));
+                counts[slot].saturating_sub(u16::from(was_not_home)) == 0
             } else {
                 self.camp_all_home(entity, home.camp)
             };
@@ -364,7 +365,10 @@ impl World {
                 self.set_order(entity, order);
                 if let (Some(counts), Some(slot)) = (&mut camp_not_home, camp_slot) {
                     let now_not_home = self.beast_not_home(entity, &ai, home.home, policy);
-                    counts[slot] = counts[slot] - u16::from(was_not_home) + u16::from(now_not_home);
+                    debug_assert!(counts[slot] >= u16::from(was_not_home));
+                    counts[slot] = counts[slot]
+                        .saturating_sub(u16::from(was_not_home))
+                        .saturating_add(u16::from(now_not_home));
                 }
                 self.neutral_ai.insert(entity, ai);
                 continue;
@@ -390,9 +394,15 @@ impl World {
             }
             if let (Some(counts), Some(slot)) = (&mut camp_not_home, camp_slot) {
                 let now_not_home = self.beast_not_home(entity, &ai, home.home, policy);
-                counts[slot] = counts[slot] - u16::from(was_not_home) + u16::from(now_not_home);
+                debug_assert!(counts[slot] >= u16::from(was_not_home));
+                counts[slot] = counts[slot]
+                    .saturating_sub(u16::from(was_not_home))
+                    .saturating_add(u16::from(now_not_home));
             }
             self.neutral_ai.insert(entity, ai);
+        }
+        if let Some(counts) = camp_not_home {
+            debug_assert_eq!(counts, self.count_camps_not_home());
         }
         wakers.clear();
         self.jungle_spots = wakers;

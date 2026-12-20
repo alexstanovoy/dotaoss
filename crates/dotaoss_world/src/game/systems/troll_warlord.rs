@@ -33,7 +33,7 @@ pub struct FervorTarget {
     pub target: Entity,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct WhirlingAxes {
     owner: Entity,
     team: Team,
@@ -52,6 +52,46 @@ pub struct WhirlingAxes {
     debuff_delta: StatDelta,
     dispel_enemy: bool,
     hit: Vec<Entity>,
+}
+
+impl crate::engine::StateHash for WhirlingAxes {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        let Self {
+            owner,
+            team,
+            ability,
+            origin,
+            heading,
+            age,
+            duration,
+            distance,
+            spread,
+            width,
+            speed,
+            damage,
+            damage_amp_bp,
+            debuff,
+            debuff_delta,
+            dispel_enemy,
+            hit,
+        } = self;
+        owner.state_hash(fnv);
+        team.state_hash(fnv);
+        ability.state_hash(fnv);
+        origin.state_hash(fnv);
+        heading.state_hash(fnv);
+        age.state_hash(fnv);
+        duration.state_hash(fnv);
+        distance.state_hash(fnv);
+        spread.state_hash(fnv);
+        width.state_hash(fnv);
+        speed.state_hash(fnv);
+        damage.state_hash(fnv);
+        damage_amp_bp.state_hash(fnv);
+        debuff.hash_with_delta(debuff_delta, fnv);
+        dispel_enemy.state_hash(fnv);
+        hit.state_hash(fnv);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -764,4 +804,72 @@ fn whirling_trajectories(cast: &WhirlingAxes, origin: Vec2, melee: bool) -> Vec<
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{Fnv, StateHash};
+
+    #[test]
+    fn whirling_axes_hashes_debuff_delta_inline_like_base() {
+        let mut delta = StatDelta::ZERO;
+        delta.move_speed_pct = -35;
+        let dm = ModifierKind::stat_mod(EffectId::WHIRLING_AXES_SLOW, delta, ModFlags::NONE);
+        let debuff = Modifier::new(
+            dm.kind,
+            None,
+            Some(Inflictor::Ability(AbilityId::WHIRLING_AXES_RANGED)),
+            Some(90),
+        );
+        let axes = WhirlingAxes {
+            owner: crate::engine::Specimen::low(),
+            team: Team::Radiant,
+            ability: AbilityId::WHIRLING_AXES_RANGED,
+            origin: Vec2::from_ints(100, 200),
+            heading: 1234,
+            age: 3,
+            duration: 30,
+            distance: Fixed::from_int(900),
+            spread: 25,
+            width: 100,
+            speed: Fixed::from_int(1500),
+            damage: 90,
+            damage_amp_bp: 10_000,
+            debuff,
+            debuff_delta: delta,
+            dispel_enemy: false,
+            hit: Vec::new(),
+        };
+
+        let mut actual = Fnv::new();
+        axes.state_hash(&mut actual);
+
+        // Base layout: every field in declaration order, with `debuff` hashed with `debuff_delta`
+        // inline (no trailing separate `debuff_delta` bytes).
+        let mut expected = Fnv::new();
+        axes.owner.state_hash(&mut expected);
+        axes.team.state_hash(&mut expected);
+        axes.ability.state_hash(&mut expected);
+        axes.origin.state_hash(&mut expected);
+        axes.heading.state_hash(&mut expected);
+        axes.age.state_hash(&mut expected);
+        axes.duration.state_hash(&mut expected);
+        axes.distance.state_hash(&mut expected);
+        axes.spread.state_hash(&mut expected);
+        axes.width.state_hash(&mut expected);
+        axes.speed.state_hash(&mut expected);
+        axes.damage.state_hash(&mut expected);
+        axes.damage_amp_bp.state_hash(&mut expected);
+        axes.debuff
+            .hash_with_delta(&axes.debuff_delta, &mut expected);
+        axes.dispel_enemy.state_hash(&mut expected);
+        axes.hit.state_hash(&mut expected);
+
+        assert_eq!(
+            actual.done(),
+            expected.done(),
+            "WhirlingAxes StateHash must hash debuff_delta inline inside debuff (matching base)"
+        );
+    }
 }

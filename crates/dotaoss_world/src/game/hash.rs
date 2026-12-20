@@ -474,6 +474,82 @@ macro_rules! impl_modifier_state_hash {
                     hash_stat_buff(effect, &Buff::EMPTY, undispellable, fnv);
                     return;
                 }
+                match *self {
+                    ModifierKind::StatMod {
+                        effect,
+                        stackable,
+                        flags,
+                        ..
+                    } => {
+                        hash_stat_mod(effect, stackable, &dotaoss_core::StatDelta::ZERO, flags, fnv);
+                        return;
+                    }
+                    ModifierKind::Periodic {
+                        effect,
+                        interval_ticks,
+                        amount,
+                        kind,
+                        is_heal,
+                        lethal,
+                        since,
+                        flags,
+                        ..
+                    } => {
+                        hash_periodic(
+                            effect,
+                            interval_ticks,
+                            amount,
+                            kind,
+                            is_heal,
+                            lethal,
+                            since,
+                            &dotaoss_core::StatDelta::ZERO,
+                            flags,
+                            fnv,
+                        );
+                        return;
+                    }
+                    ModifierKind::Stacks {
+                        effect,
+                        dispel,
+                        stacks,
+                        max_stacks,
+                        ..
+                    } => {
+                        hash_stacks(
+                            effect,
+                            dispel,
+                            stacks,
+                            max_stacks,
+                            &dotaoss_core::StatDelta::ZERO,
+                            fnv,
+                        );
+                        return;
+                    }
+                    ModifierKind::ColdFeet {
+                        break_dist,
+                        dps,
+                        slow_pct,
+                        stun_ticks,
+                        leashed,
+                        since,
+                        damage_amp_bp,
+                    } => {
+                        hash_cold_feet(
+                            dotaoss_proto::Vec2::ZERO,
+                            break_dist,
+                            dps,
+                            slow_pct,
+                            stun_ticks,
+                            leashed,
+                            since,
+                            damage_amp_bp,
+                            fnv,
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
                 if let ModifierKind::Marker { effect } = *self
                     && let Some(tag) = ModifierKind::legacy_marker_tag(effect)
                 {
@@ -491,54 +567,6 @@ macro_rules! impl_modifier_state_hash {
                 // Legacy pin-preserving encodings for pre-existing variants whose bytes widen
                 // u16/i16 or skip default extension fields.
                 match *self {
-                    ModifierKind::StatMod {
-                        effect,
-                        stackable,
-                        flags,
-                        ..
-                    } => {
-                        effect.state_hash(fnv);
-                        stackable.state_hash(fnv);
-                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
-                        flags.state_hash(fnv);
-                        return;
-                    }
-                    ModifierKind::Periodic {
-                        effect,
-                        interval_ticks,
-                        amount,
-                        kind,
-                        is_heal,
-                        lethal,
-                        since,
-                        flags,
-                        ..
-                    } => {
-                        effect.state_hash(fnv);
-                        interval_ticks.state_hash(fnv);
-                        amount.state_hash(fnv);
-                        kind.state_hash(fnv);
-                        is_heal.state_hash(fnv);
-                        lethal.state_hash(fnv);
-                        since.state_hash(fnv);
-                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
-                        flags.state_hash(fnv);
-                        return;
-                    }
-                    ModifierKind::Stacks {
-                        effect,
-                        dispel,
-                        stacks,
-                        max_stacks,
-                        ..
-                    } => {
-                        effect.state_hash(fnv);
-                        dispel.state_hash(fnv);
-                        stacks.state_hash(fnv);
-                        max_stacks.state_hash(fnv);
-                        dotaoss_core::StatDelta::ZERO.state_hash(fnv);
-                        return;
-                    }
                     ModifierKind::Maledict {
                         dps,
                         burst_pct,
@@ -561,26 +589,6 @@ macro_rules! impl_modifier_state_hash {
                         damage_amp_bp.state_hash(fnv);
                         spread_pct.state_hash(fnv);
                         i32::from(spread_radius).state_hash(fnv);
-                        return;
-                    }
-                    ModifierKind::ColdFeet {
-                        break_dist,
-                        dps,
-                        slow_pct,
-                        stun_ticks,
-                        leashed,
-                        since,
-                        damage_amp_bp,
-                    } => {
-                        0i32.state_hash(fnv);
-                        0i32.state_hash(fnv);
-                        break_dist.state_hash(fnv);
-                        dps.state_hash(fnv);
-                        slow_pct.state_hash(fnv);
-                        stun_ticks.state_hash(fnv);
-                        leashed.state_hash(fnv);
-                        since.state_hash(fnv);
-                        damage_amp_bp.state_hash(fnv);
                         return;
                     }
                     ModifierKind::Laid { item, since, potency } => {
@@ -761,3 +769,107 @@ mod specimens {
 
 state_hash!(TreeKind as u8: TreeKind::Ordinary, TreeKind::Acorn);
 state_hash!(PlantedTreeView { id, pos, kind });
+
+#[cfg(test)]
+mod modifier_hash_layout_tests {
+    use super::*;
+
+    fn hash_value(val: &impl StateHash) -> u64 {
+        let mut fnv = Fnv::new();
+        val.state_hash(&mut fnv);
+        fnv.done()
+    }
+
+    #[test]
+    fn shared_modifier_hash_helpers_match_legacy_tag_byte_layouts() {
+        let effect = EffectId(7);
+        let flags = dotaoss_core::ModFlags::NONE;
+        let zero_delta = dotaoss_core::StatDelta::ZERO;
+
+        let mut expected = Fnv::new();
+        expected.u8(0);
+        expected.u8(1);
+        expected.u8(0);
+        effect.state_hash(&mut expected);
+        true.state_hash(&mut expected);
+        zero_delta.state_hash(&mut expected);
+        flags.state_hash(&mut expected);
+        let stat_mod = ModifierKind::StatMod {
+            effect,
+            stackable: true,
+            flags,
+            slows: false,
+        };
+        assert_eq!(hash_value(&stat_mod), expected.done());
+
+        let mut expected = Fnv::new();
+        expected.u8(0);
+        expected.u8(1);
+        expected.u8(1);
+        effect.state_hash(&mut expected);
+        15u16.state_hash(&mut expected);
+        42i32.state_hash(&mut expected);
+        dotaoss_proto::DamageKind::Magical.state_hash(&mut expected);
+        false.state_hash(&mut expected);
+        true.state_hash(&mut expected);
+        99u32.state_hash(&mut expected);
+        zero_delta.state_hash(&mut expected);
+        flags.state_hash(&mut expected);
+        let periodic = ModifierKind::Periodic {
+            effect,
+            interval_ticks: 15,
+            amount: 42,
+            kind: dotaoss_proto::DamageKind::Magical,
+            is_heal: false,
+            lethal: true,
+            since: 99,
+            flags,
+            slows: false,
+        };
+        assert_eq!(hash_value(&periodic), expected.done());
+
+        let mut expected = Fnv::new();
+        expected.u8(0);
+        expected.u8(1);
+        expected.u8(2);
+        effect.state_hash(&mut expected);
+        dotaoss_core::Dispel::Basic.state_hash(&mut expected);
+        3u16.state_hash(&mut expected);
+        10u16.state_hash(&mut expected);
+        zero_delta.state_hash(&mut expected);
+        let stacks = ModifierKind::Stacks {
+            effect,
+            dispel: dotaoss_core::Dispel::Basic,
+            stacks: 3,
+            max_stacks: 10,
+            harmful: true,
+            slows: false,
+        };
+        assert_eq!(hash_value(&stacks), expected.done());
+
+        let origin = dotaoss_proto::Vec2::ZERO;
+        let mut expected = Fnv::new();
+        expected.u8(0);
+        expected.u8(1);
+        expected.u8(10);
+        origin.x.raw.state_hash(&mut expected);
+        origin.y.raw.state_hash(&mut expected);
+        740u16.state_hash(&mut expected);
+        50u16.state_hash(&mut expected);
+        12u8.state_hash(&mut expected);
+        60u16.state_hash(&mut expected);
+        true.state_hash(&mut expected);
+        7u32.state_hash(&mut expected);
+        1500i32.state_hash(&mut expected);
+        let cold_feet = ModifierKind::ColdFeet {
+            break_dist: 740,
+            dps: 50,
+            slow_pct: 12,
+            stun_ticks: 60,
+            leashed: true,
+            since: 7,
+            damage_amp_bp: 1500,
+        };
+        assert_eq!(hash_value(&cold_feet), expected.done());
+    }
+}

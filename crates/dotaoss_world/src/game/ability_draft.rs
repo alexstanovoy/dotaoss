@@ -909,6 +909,11 @@ pub struct DraftedKits {
 
 impl DraftedKits {
     #[must_use]
+    pub fn is_idle(&self) -> bool {
+        !self.enabled && self.kits.is_empty() && self.talent_gold_paid.is_empty()
+    }
+
+    #[must_use]
     pub fn kit_for(&self, slot: SlotId) -> Option<&DraftedKit> {
         self.kits.iter().find(|k| k.slot == slot)
     }

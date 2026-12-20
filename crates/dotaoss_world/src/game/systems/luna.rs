@@ -40,7 +40,8 @@ pub struct MoonGlaiveState {
 }
 
 impl MoonGlaiveState {
-    pub(crate) fn is_empty(&self) -> bool {
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
         self.chains.is_empty()
     }
 }
@@ -237,7 +238,7 @@ impl World {
     }
 
     pub(crate) fn tick_moon_glaives(&mut self) {
-        if self.moon_glaives.is_empty() {
+        if self.moon_glaives.is_idle() {
             return;
         }
         let mut chains = std::mem::take(&mut self.moon_glaives.chains);

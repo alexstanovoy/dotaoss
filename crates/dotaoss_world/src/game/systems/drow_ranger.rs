@@ -667,7 +667,7 @@ impl World {
             .unwrap_or(4);
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
-        let prd = bank.get_or_insert_prd(crate::game::PrdSlotKey::Crit(slot_idx as u16), || {
+        let prd = bank.get_or_insert_prd(crate::game::PrdBankKey::Crit(slot_idx as u16), || {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), slot_idx as u8))
         });
         if prd.roll(Odds::percent(chance_pct)) {

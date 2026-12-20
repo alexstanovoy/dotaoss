@@ -12,6 +12,54 @@
 /// proven to move the fingerprint when it changes. `state` and `scratch` fields start from their
 /// initialiser, which may name the fields before it.
 macro_rules! world_tables {
+    (@field_ty @lazy $ty:ty) => { $crate::engine::LazyBox<$ty> };
+    (@field_ty $ty:ty) => { $ty };
+    (@field_init @lazy) => { $crate::engine::LazyBox::new() };
+    (@field_init = $init:expr) => { $init };
+    (@impl_lazy @lazy $ty:ty) => {
+        impl $crate::engine::LazyDefault for $ty {
+            const EMPTY_HASH_ZERO: bool = true;
+            #[inline]
+            fn empty() -> &'static Self {
+                static EMPTY: std::sync::LazyLock<$ty> = std::sync::LazyLock::new(<$ty>::default);
+                &EMPTY
+            }
+        }
+    };
+    (@impl_lazy $ty:ty) => {};
+    (@test_lazy_hash @lazy $ty:ty) => {
+        {
+            let mut empty_fnv = $crate::engine::Fnv::new();
+            $crate::engine::StateHash::state_hash(
+                &$crate::engine::LazyBox::<$ty>::new(),
+                &mut empty_fnv,
+            );
+            let mut default_fnv = $crate::engine::Fnv::new();
+            $crate::engine::StateHash::state_hash(&<$ty>::default(), &mut default_fnv);
+            assert_eq!(
+                empty_fnv.done(),
+                default_fnv.done(),
+                "LazyBox::<{}>::new() hash must equal Default::default() hash",
+                std::any::type_name::<$ty>(),
+            );
+        }
+    };
+    (@test_lazy_hash $ty:ty) => {};
+    (@test_lazy_idle @lazy $ty:ty) => {
+        {
+            assert!(
+                <$ty>::default().is_idle(),
+                "{}::default() must report is_idle() == true",
+                std::any::type_name::<$ty>(),
+            );
+            assert!(
+                !<$ty as $crate::engine::Specimen>::high().is_idle(),
+                "{}::high() must report is_idle() == false",
+                std::any::type_name::<$ty>(),
+            );
+        }
+    };
+    (@test_lazy_idle $ty:ty) => {};
     (@type $comp:ty, $custom:ty) => { $custom };
     (@type $comp:ty) => { $crate::engine::Table<$comp> };
     (@table $init:ident, $custom:ty) => { <$custom>::$init() };
@@ -23,7 +71,7 @@ macro_rules! world_tables {
         pub struct World;
 
         state {
-            $($(#[$sm:meta])* $svis:vis $sname:ident : $sty:ty = $sinit:expr;)*
+            $($(#[$sm:meta])* $svis:vis $sname:ident : $(@ $slazy:ident)? $sty:ty $(= $sinit:expr)?;)*
         }
 
         body {
@@ -39,23 +87,26 @@ macro_rules! world_tables {
         }
 
         scratch {
-            $($(#[$xm:meta])* $xvis:vis $xname:ident : $xty:ty = $xinit:expr;)*
+            $($(#[$xm:meta])* $xvis:vis $xname:ident : $(@ $xlazy:ident)? $xty:ty $(= $xinit:expr)?;)*
         }
     ) => {
+        $(world_tables!(@impl_lazy $(@ $slazy)? $sty);)*
+        $(world_tables!(@impl_lazy $(@ $xlazy)? $xty);)*
+
         $(#[$meta])*
         pub struct World {
-            $($(#[$sm])* $svis $sname: $sty,)*
+            $($(#[$sm])* $svis $sname: world_tables!(@field_ty $(@ $slazy)? $sty),)*
             $($(#[$bm])* $bvis $bname: $crate::engine::Table<$bcomp>,)*
             $($(#[$tm])* $tvis $tname: world_tables!(@type $comp $($(, $tcustom)?)?),)*
             $($(#[$dm])* $dvis $dname: $crate::engine::Table<$dcomp>,)*
-            $($(#[$xm])* $xvis $xname: $xty,)*
+            $($(#[$xm])* $xvis $xname: world_tables!(@field_ty $(@ $xlazy)? $xty),)*
         }
 
         impl World {
             /// A world at tick zero with nothing in it, on the Dota map.
             pub fn new() -> World {
-                $(let $sname = $sinit;)*
-                $(let $xname = $xinit;)*
+                $(let $sname = world_tables!(@field_init $(@ $slazy)? $(= $sinit)?);)*
+                $(let $xname = world_tables!(@field_init $(@ $xlazy)? $(= $xinit)?);)*
                 World {
                     $($sname,)*
                     $($bname: world_tables!(@table $($binit)?),)*
@@ -131,9 +182,9 @@ macro_rules! world_tables {
             fn every_part_of_the_world_moves_the_fingerprint() {
                 $({
                     let mut world = World::new();
-                    world.$sname = <$sty as Specimen>::low();
+                    world.$sname = <world_tables!(@field_ty $(@ $slazy)? $sty) as Specimen>::low();
                     let low = world.hash();
-                    world.$sname = <$sty as Specimen>::high();
+                    world.$sname = <world_tables!(@field_ty $(@ $slazy)? $sty) as Specimen>::high();
                     assert_ne!(
                         low,
                         world.hash(),
@@ -170,6 +221,18 @@ macro_rules! world_tables {
                     );
                 })*
                 $crate::game::owned_effect_records::OwnedEffectRecords::assert_pool_fingerprints();
+            }
+
+            #[test]
+            fn lazy_box_empty_hash_matches_default_for_all_world_states() {
+                $(world_tables!(@test_lazy_hash $(@ $slazy)? $sty);)*
+            }
+
+            #[test]
+            fn lazy_state_is_idle_matches_default_and_rejects_specimen_high() {
+                $(world_tables!(@test_lazy_idle $(@ $slazy)? $sty);)*
+                assert!(crate::game::Fissures::default().is_idle());
+                assert!(!<crate::game::Fissures as Specimen>::high().is_idle());
             }
         }
     };

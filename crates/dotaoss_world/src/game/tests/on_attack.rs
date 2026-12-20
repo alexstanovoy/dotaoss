@@ -170,7 +170,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
         !world
             .prd
             .get(axe)
-            .is_some_and(|b| b.get_prd(crate::game::PrdSlotKey::Evasion).is_some()),
+            .is_some_and(|b| b.get_prd(crate::game::PrdBankKey::Evasion).is_some()),
         "uphill miss against 0% evasion must not touch PrdBank.evasion"
     );
 
@@ -215,7 +215,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
             w.step();
             w.prd
                 .get(a)
-                .and_then(|p| p.get_prd(crate::game::PrdSlotKey::Block))
+                .and_then(|p| p.get_prd(crate::game::PrdBankKey::Block))
                 .map(|p| format!("{p:?}"))
         };
         let b1 = make(1);
@@ -262,7 +262,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     let before = swap_w
         .prd
         .get(a)
-        .and_then(|p| p.get_prd(crate::game::PrdSlotKey::Crit(opened as u16)))
+        .and_then(|p| p.get_prd(crate::game::PrdBankKey::Crit(opened as u16)))
         .map(|pr| format!("{pr:?}"));
     super::support::seat_order(
         &mut swap_w,
@@ -275,7 +275,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     let after = swap_w
         .prd
         .get(a)
-        .and_then(|p| p.get_prd(crate::game::PrdSlotKey::Crit(opened as u16)))
+        .and_then(|p| p.get_prd(crate::game::PrdBankKey::Crit(opened as u16)))
         .map(|pr| format!("{pr:?}"));
     assert_ne!(
         after, before,

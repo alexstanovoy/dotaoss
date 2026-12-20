@@ -2644,6 +2644,14 @@ impl Modifier {
         (whole, fraction as u16)
     }
 
+    pub(crate) fn hash_with_delta(&self, delta: &StatDelta, fnv: &mut crate::engine::Fnv) {
+        assert!(
+            self.extra.is_none(),
+            "stored modifier requires its payload for hashing"
+        );
+        self.hash_with_extra(fnv, &ModifierExtra::EMPTY, &Buff::EMPTY, delta);
+    }
+
     fn hash_with_extra(
         &self,
         fnv: &mut crate::engine::Fnv,

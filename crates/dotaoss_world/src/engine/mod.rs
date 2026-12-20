@@ -12,7 +12,6 @@ mod tests;
 pub use dotaoss_derive::{Specimen, StateHash};
 pub use entity::*;
 pub use fnv::*;
-pub(crate) use lazy_box::impl_lazy_default;
 pub use lazy_box::{LazyBox, LazyDefault};
 pub use owner_bounded::*;
 pub(crate) use slot_bits::*;

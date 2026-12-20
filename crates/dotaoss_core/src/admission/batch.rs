@@ -50,9 +50,6 @@ pub struct Prepared<'f, 'a> {
     /// Trailing pending-order verdict applied last on every body-path check (`Verdict::Legal` for
     /// `Constant` and `Direct`, which handle pending themselves).
     pending: Verdict,
-    /// Stack-stored effective ability definition for `PreparedKind::Cast`, kept outside the enum
-    /// so `PreparedKind` stays compact without heap allocation.
-    cast_def: Option<AbilityDef>,
     kind: PreparedKind<'f>,
 }
 
@@ -62,15 +59,19 @@ enum EarlyPrepared {
 }
 
 impl EarlyPrepared {
-    const fn into_result<'a>(self) -> (PreparedKind<'a>, Verdict, Option<AbilityDef>) {
+    const fn into_result<'a>(self) -> (PreparedKind<'a>, Verdict) {
         let kind = match self {
             Self::Constant(v) => PreparedKind::Constant(v),
             Self::Direct => PreparedKind::Direct,
         };
-        (kind, Verdict::Legal, None)
+        (kind, Verdict::Legal)
     }
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "stack-allocated per query to avoid heap allocation on the hot path"
+)]
 enum PreparedKind<'a> {
     /// Every target resolves to the same verdict (or `Illegal` for all targets).
     Constant(Verdict),
@@ -85,6 +86,7 @@ enum PreparedKind<'a> {
     },
     Cast {
         body: &'a UnitView,
+        def: AbilityDef,
         blocked: Verdict,
         mana: Verdict,
         prefix: Verdict,
@@ -125,13 +127,12 @@ pub fn prepare<'f, 'a>(
     unit: Option<EntityId>,
     query: TargetQuery,
 ) -> Prepared<'f, 'a> {
-    let (kind, pending, cast_def) = facts.build_prepared_query(unit, query);
+    let (kind, pending) = facts.build_prepared_query(unit, query);
     Prepared {
         facts,
         unit,
         query,
         pending,
-        cast_def,
         kind,
     }
 }
@@ -201,7 +202,7 @@ impl<'a> Facts<'a> {
         &'f self,
         unit: Option<EntityId>,
         query: TargetQuery,
-    ) -> (PreparedKind<'f>, Verdict, Option<AbilityDef>) {
+    ) -> (PreparedKind<'f>, Verdict) {
         let body = match self.resolve_prepared_body(unit, query) {
             Ok(body) => body,
             Err(early) => return early.into_result(),
@@ -215,13 +216,12 @@ impl<'a> Facts<'a> {
             return (
                 PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot)),
                 Verdict::Legal,
-                None,
             );
         }
         let sample = query.order(Target::Pos(Vec2::ZERO));
         let ctrl = command_control(body, &sample);
         if ctrl.is_illegal() {
-            return (PreparedKind::Constant(ctrl), Verdict::Legal, None);
+            return (PreparedKind::Constant(ctrl), Verdict::Legal);
         }
         // Keep `pending` out of `prefix` and compose it last, matching `Facts::admit_bounded`
         // so target-dependent `UnknownReason`s take precedence over `QueueState`.
@@ -235,27 +235,24 @@ impl<'a> Facts<'a> {
         };
         let prefix = queue_prefix.and(ctrl);
 
-        let (kind, cast_def) = match query {
-            TargetQuery::Move | TargetQuery::Attack => (
-                PreparedKind::Navigation {
-                    body,
-                    attack: matches!(query, TargetQuery::Attack),
-                    prefix,
-                    halt_prefix: ctrl,
-                    attack_loot_verdict: self.attack_on_loot(body),
-                },
-                None,
-            ),
+        let kind = match query {
+            TargetQuery::Move | TargetQuery::Attack => PreparedKind::Navigation {
+                body,
+                attack: matches!(query, TargetQuery::Attack),
+                prefix,
+                halt_prefix: ctrl,
+                attack_loot_verdict: self.attack_on_loot(body),
+            },
             TargetQuery::Cast(slot) => self.prepare_cast(body, slot, prefix, pending),
-            TargetQuery::Use(slot) => (self.prepare_use(body, slot, prefix, pending), None),
-            TargetQuery::Put(slot) => (self.prepare_put(body, slot, prefix), None),
-            TargetQuery::Take => (self.prepare_take(body, prefix), None),
+            TargetQuery::Use(slot) => self.prepare_use(body, slot, prefix, pending),
+            TargetQuery::Put(slot) => self.prepare_put(body, slot, prefix),
+            TargetQuery::Take => self.prepare_take(body, prefix),
         };
         let trailing = match kind {
             PreparedKind::Constant(_) | PreparedKind::Direct => Verdict::Legal,
             _ => pending,
         };
-        (kind, trailing, cast_def)
+        (kind, trailing)
     }
 
     fn prepare_cast<'f>(
@@ -264,28 +261,19 @@ impl<'a> Facts<'a> {
         slot: AbilitySlot,
         prefix: Verdict,
         pending: Verdict,
-    ) -> (PreparedKind<'f>, Option<AbilityDef>) {
+    ) -> PreparedKind<'f> {
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
-            return (
-                PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot)),
-                None,
-            );
+            return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
         let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
-            return (
-                PreparedKind::Constant(
-                    prefix
-                        .and(Verdict::Unknown(UnknownReason::HiddenState))
-                        .and(pending),
-                ),
-                None,
+            return PreparedKind::Constant(
+                prefix
+                    .and(Verdict::Unknown(UnknownReason::HiddenState))
+                    .and(pending),
             );
         };
         if !blocked.is_legal() {
-            return (
-                PreparedKind::Constant(prefix.and(blocked).and(pending)),
-                None,
-            );
+            return PreparedKind::Constant(prefix.and(blocked).and(pending));
         }
         if matches!(
             ability.id,
@@ -301,36 +289,31 @@ impl<'a> Facts<'a> {
                 | AbilityId::TREE_DANCE
                 | AbilityId::GRAPPLING_CLAW
         ) {
-            return (PreparedKind::Direct, None);
+            return PreparedKind::Direct;
         }
         let Some(base_def) = crate::ability_def(ability.id) else {
-            return (
-                PreparedKind::Constant(prefix.and(blocked).and(mana).and(pending)),
-                None,
-            );
+            return PreparedKind::Constant(prefix.and(blocked).and(mana).and(pending));
         };
         let def = TargetingContext::observed(body, self.view).targeting(base_def, ability.on);
         let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST && ability.on;
         let dummy = EntityId::side(0);
-        (
-            PreparedKind::Cast {
-                body,
-                accepts_unit: familiar_alt || ability_aimed_right(&def, &Target::Unit(dummy)),
-                accepts_vector_unit: ability_aimed_right(
-                    &def,
-                    &Target::VectorUnit {
-                        unit: dummy,
-                        end: Vec2::ZERO,
-                    },
-                ),
-                blocked,
-                mana,
-                prefix,
-                ally_nova_possible: ability.id == AbilityId::SUPERNOVA,
-                familiar_alt,
-            },
-            Some(def),
-        )
+        PreparedKind::Cast {
+            body,
+            accepts_unit: familiar_alt || ability_aimed_right(&def, &Target::Unit(dummy)),
+            accepts_vector_unit: ability_aimed_right(
+                &def,
+                &Target::VectorUnit {
+                    unit: dummy,
+                    end: Vec2::ZERO,
+                },
+            ),
+            def,
+            blocked,
+            mana,
+            prefix,
+            ally_nova_possible: ability.id == AbilityId::SUPERNOVA,
+            familiar_alt,
+        }
     }
 
     fn resolve_prepared_use_item(
@@ -549,6 +532,7 @@ impl Prepared<'_, '_> {
             },
             PreparedKind::Cast {
                 body,
+                def,
                 blocked,
                 mana,
                 prefix,
@@ -556,9 +540,6 @@ impl Prepared<'_, '_> {
                 familiar_alt,
                 ..
             } => {
-                let Some(def) = self.cast_def.as_ref() else {
-                    return Verdict::Illegal(RejectReason::EmptySlot);
-                };
                 let ally_nova = *ally_nova_possible && matches!(target, Target::Unit(_));
                 let fam_alt = *familiar_alt && matches!(target, Target::Unit(_) | Target::Pos(_));
                 if !fam_alt && !ability_aimed_right(def, &target) {
@@ -650,6 +631,7 @@ impl Prepared<'_, '_> {
             }
             PreparedKind::Cast {
                 body,
+                def,
                 blocked,
                 mana,
                 prefix,
@@ -661,9 +643,6 @@ impl Prepared<'_, '_> {
                 if !*accepts_unit {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                let Some(def) = self.cast_def.as_ref() else {
-                    return Verdict::Illegal(RejectReason::EmptySlot);
-                };
                 prefix.and(self.facts.cast_unit_target(
                     body,
                     mark,
@@ -731,6 +710,7 @@ impl Prepared<'_, '_> {
             ),
             PreparedKind::Cast {
                 body,
+                def,
                 blocked,
                 mana,
                 prefix,
@@ -740,9 +720,6 @@ impl Prepared<'_, '_> {
                 if !*accepts_vector_unit {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                let Some(def) = self.cast_def.as_ref() else {
-                    return Verdict::Illegal(RejectReason::EmptySlot);
-                };
                 prefix.and(
                     self.facts
                         .cast_unit_target(body, mark, def, false, false, *blocked, *mana),

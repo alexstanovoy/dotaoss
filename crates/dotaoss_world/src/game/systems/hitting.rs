@@ -1128,7 +1128,7 @@ impl HitCx<'_> {
                 .is_some_and(crate::game::has_break)
         {
             let bank = prd.get_or_insert_with(blow.target, Default::default);
-            let roll = bank.get_or_insert_prd(crate::game::PrdSlotKey::Crit(243), || {
+            let roll = bank.get_or_insert_prd(crate::game::PrdBankKey::Crit(243), || {
                 PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(blow.target), 243))
             });
             if roll.roll(Odds::percent(20)) {
@@ -3856,7 +3856,7 @@ fn melee_hero_block(
         return 0;
     }
     let bank = prd.get_or_insert_with(target_entity, Default::default);
-    let stream = bank.get_or_insert_stream(crate::game::PrdSlotKey::InnateBlock, || {
+    let stream = bank.get_or_insert_stream(crate::game::PrdStreamKey::InnateBlock, || {
         rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 129)
     });
     if stream.below(Odds::WHOLE) < block.chance.get() {
@@ -3885,13 +3885,13 @@ pub(crate) fn roll_damage_block(
             continue;
         };
         let source = if idx == 0 {
-            bank.get_or_insert_prd(crate::game::PrdSlotKey::Block, || {
+            bank.get_or_insert_prd(crate::game::PrdBankKey::Block, || {
                 PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 128))
             })
         } else {
             let stream_id = 130u8.saturating_add((idx - 1) as u8);
             bank.get_or_insert_prd(
-                crate::game::PrdSlotKey::ExtraBlock((idx - 1) as u16),
+                crate::game::PrdBankKey::ExtraBlock((idx - 1) as u16),
                 || {
                     PseudoRandom::new(rng.for_unit(
                         Purpose::ItemProc,
@@ -4068,7 +4068,7 @@ fn true_rng_miss(attacker: Entity, odds: Odds, rng: &MatchRng, prd: &mut Table<P
         return false;
     }
     let bank = prd.get_or_insert_with(attacker, Default::default);
-    let stream = bank.get_or_insert_stream(crate::game::PrdSlotKey::Uphill, || {
+    let stream = bank.get_or_insert_stream(crate::game::PrdStreamKey::Uphill, || {
         rng.for_unit(Purpose::Evasion, wire_id(attacker), 2)
     });
     stream.below(Odds::WHOLE) < odds.get()
@@ -4077,7 +4077,7 @@ fn true_rng_miss(attacker: Entity, odds: Odds, rng: &MatchRng, prd: &mut Table<P
 /// Attacker-side blind miss check, independent of target evasion PRD.
 fn rolls_blind(attacker: Entity, odds: Odds, rng: &MatchRng, prd: &mut Table<PrdBank>) -> bool {
     let bank = prd.get_or_insert_with(attacker, Default::default);
-    let chance = bank.get_or_insert_prd(crate::game::PrdSlotKey::Blind, || {
+    let chance = bank.get_or_insert_prd(crate::game::PrdBankKey::Blind, || {
         PseudoRandom::new(rng.for_unit(Purpose::Evasion, wire_id(attacker), 3))
     });
     chance.roll(odds)
@@ -4089,7 +4089,7 @@ pub fn evades(target: Entity, odds: Odds, rng: &MatchRng, prd: &mut Table<PrdBan
         return false;
     }
     let bank = prd.get_or_insert_with(target, Default::default);
-    let chance = bank.get_or_insert_prd(crate::game::PrdSlotKey::Evasion, || {
+    let chance = bank.get_or_insert_prd(crate::game::PrdBankKey::Evasion, || {
         PseudoRandom::new(rng.for_unit(Purpose::Evasion, wire_id(target), 1))
     });
     chance.roll(odds)

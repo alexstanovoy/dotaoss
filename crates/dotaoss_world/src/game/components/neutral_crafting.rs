@@ -75,6 +75,13 @@ pub struct NeutralCraftingWorld {
     pub seats: Vec<NeutralCraftingSeat>,
 }
 
+impl NeutralCraftingWorld {
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        !self.enabled && self.seats.is_empty()
+    }
+}
+
 #[cfg(test)]
 impl crate::engine::Specimen for NeutralCraftingWorld {
     fn low() -> Self {

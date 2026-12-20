@@ -1464,29 +1464,31 @@ impl World {
         mut issuers: Vec<dotaoss_proto::EntityId>,
         scratch: &mut ProjectScratch,
     ) -> Option<dotaoss_proto::DenyEligibility> {
-        let recycle = |buf: Vec<dotaoss_proto::EntityId>, scratch: &mut ProjectScratch| {
-            if buf.capacity() > 0
-                && scratch.spare_deny_issuers.len() < dotaoss_proto::limits::MAX_VIEW_UNITS
-                && recyclable_buffer(&buf, dotaoss_proto::limits::MAX_DENY_ISSUERS)
-            {
-                scratch.spare_deny_issuers.push(buf);
-            }
-        };
+        let verdict = self.compute_deny_eligibility(entity, own_side, &mut issuers, scratch);
+        if !matches!(verdict, Some(dotaoss_proto::DenyEligibility::Only(_)))
+            && issuers.capacity() > 0
+            && scratch.spare_deny_issuers.len() < dotaoss_proto::limits::MAX_VIEW_UNITS
+            && recyclable_buffer(&issuers, dotaoss_proto::limits::MAX_DENY_ISSUERS)
+        {
+            scratch.spare_deny_issuers.push(issuers);
+        }
+        verdict
+    }
+
+    fn compute_deny_eligibility(
+        &self,
+        entity: Entity,
+        own_side: bool,
+        issuers: &mut Vec<dotaoss_proto::EntityId>,
+        scratch: &mut ProjectScratch,
+    ) -> Option<dotaoss_proto::DenyEligibility> {
         if !own_side || !self.alive(entity) {
-            recycle(issuers, scratch);
             return None;
         }
-        let Some(&team) = self.team.get(entity) else {
-            recycle(issuers, scratch);
-            return None;
-        };
-        let side = match team {
+        let side = match *self.team.get(entity)? {
             Team::Radiant => 0,
             Team::Dire => 1,
-            _ => {
-                recycle(issuers, scratch);
-                return None;
-            }
+            _ => return None,
         };
         if self.is_escape_boxed(entity)
             || self.is_untargetable(entity)
@@ -1495,13 +1497,9 @@ impl World {
                 .get(entity)
                 .is_some_and(|s| s.out_of_world || s.invulnerable)
         {
-            recycle(issuers, scratch);
             return None;
         }
-        let Some(&kind) = self.kind.get(entity) else {
-            recycle(issuers, scratch);
-            return None;
-        };
+        let kind = *self.kind.get(entity)?;
         let base_deniable = self.deniable(entity);
         let attack_immune = self.attack_immune(entity);
         let structure = self.structure(entity);
@@ -1512,21 +1510,18 @@ impl World {
                     .iter()
                     .any(|&ally| ally != entity))
         {
-            recycle(issuers, scratch);
             return Some(dotaoss_proto::DenyEligibility::AnyAlly);
         }
         let special_base = base_deniable && (attack_immune || structure);
         let lane_creep_special =
             kind_def(kind).lane_creep && scratch.deny_scan.has_special_creep_denier[side];
-        let maybe_specific = special_base || lane_creep_special || self.is_power_cog(entity);
-        if !maybe_specific {
-            recycle(issuers, scratch);
+        if !(special_base || lane_creep_special || self.is_power_cog(entity)) {
             return None;
         }
         if issuers.capacity() == 0
             && let Some(spare) = scratch.spare_deny_issuers.pop()
         {
-            issuers = spare;
+            *issuers = spare;
         }
         issuers.clear();
         for &issuer in &scratch.deny_scan.issuers[side] {
@@ -1535,12 +1530,13 @@ impl World {
             }
         }
         if issuers.is_empty() {
-            recycle(issuers, scratch);
             return None;
         }
         issuers.sort_unstable();
         issuers.truncate(dotaoss_proto::limits::MAX_DENY_ISSUERS);
-        Some(dotaoss_proto::DenyEligibility::Only(issuers))
+        Some(dotaoss_proto::DenyEligibility::Only(core::mem::take(
+            issuers,
+        )))
     }
 
     fn project_activity(&self, entity: Entity, own_side: bool, view: &mut UnitView) {
