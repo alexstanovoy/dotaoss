@@ -2706,7 +2706,7 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
         }),
         expires_at: None,
     });
-    let (orders, next) = projector.project_order_frame(&[order.clone()], &frame, None);
+    let (orders, next) = projector.project_order_frame(std::slice::from_ref(&order), &frame, None);
     assert_eq!(
         orders,
         [SlotOrder {

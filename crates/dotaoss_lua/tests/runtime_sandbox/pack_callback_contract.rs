@@ -77,7 +77,6 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
         let body: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .cloned()
             .filter(|issued| {
                 matches!(
                     issued.order,
@@ -87,6 +86,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
                         | Order::Use { .. }
                 )
             })
+            .cloned()
             .collect();
         assert_eq!(
             body,

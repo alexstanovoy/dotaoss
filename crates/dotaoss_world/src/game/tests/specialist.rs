@@ -1327,7 +1327,7 @@ fn expired_substitution_uses_the_clamped_fallback_when_no_landing_is_clear() {
             blocked.close_cell(x, y);
         }
     }
-    f.world.clearance = Box::new(crate::game::Clearance::from_cells(blocked));
+    *f.world.clearance = crate::game::Clearance::from_cells(blocked);
     assert!(f.world.open_landing_for(f.hero, f.mid).is_none());
     for _ in 0..2 {
         f.world.tick += 1;

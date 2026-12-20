@@ -58,7 +58,7 @@ fn exhausted_clear_space_reports_failure_and_removes_the_arc_controller() {
             cells.close_cell(x, y);
         }
     }
-    world.clearance = Box::new(Clearance::from_cells(cells));
+    *world.clearance = Clearance::from_cells(cells);
     let result = world.resolve_landing_for(unit, centre);
     assert!(!result.cleared);
     assert_eq!(

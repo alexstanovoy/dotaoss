@@ -556,10 +556,9 @@ impl Prepared<'_, '_> {
                 familiar_alt,
                 ..
             } => {
-                let def = self
-                    .cast_def
-                    .as_ref()
-                    .expect("PreparedKind::Cast always carries cast_def");
+                let Some(def) = self.cast_def.as_ref() else {
+                    return Verdict::Illegal(RejectReason::EmptySlot);
+                };
                 let ally_nova = *ally_nova_possible && matches!(target, Target::Unit(_));
                 let fam_alt = *familiar_alt && matches!(target, Target::Unit(_) | Target::Pos(_));
                 if !fam_alt && !ability_aimed_right(def, &target) {
@@ -662,10 +661,9 @@ impl Prepared<'_, '_> {
                 if !*accepts_unit {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                let def = self
-                    .cast_def
-                    .as_ref()
-                    .expect("PreparedKind::Cast always carries cast_def");
+                let Some(def) = self.cast_def.as_ref() else {
+                    return Verdict::Illegal(RejectReason::EmptySlot);
+                };
                 prefix.and(self.facts.cast_unit_target(
                     body,
                     mark,
@@ -742,10 +740,9 @@ impl Prepared<'_, '_> {
                 if !*accepts_vector_unit {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                let def = self
-                    .cast_def
-                    .as_ref()
-                    .expect("PreparedKind::Cast always carries cast_def");
+                let Some(def) = self.cast_def.as_ref() else {
+                    return Verdict::Illegal(RejectReason::EmptySlot);
+                };
                 prefix.and(
                     self.facts
                         .cast_unit_target(body, mark, def, false, false, *blocked, *mana),

@@ -3634,9 +3634,9 @@ impl World {
             debug_assert!(secondary.is_empty(), "the hitting system drains its queue");
             let start = felt.len();
             felt.extend(self.landed.drain(..));
-            for i in start..felt.len() {
-                if felt[i].amount > 0 {
-                    self.refresh_shallow_grave_amp(felt[i].target);
+            for landed in &felt[start..] {
+                if landed.amount > 0 {
+                    self.refresh_shallow_grave_amp(landed.target);
                 }
             }
             self.apply_hit_triggers(triggers);

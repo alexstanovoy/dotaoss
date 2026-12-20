@@ -152,8 +152,10 @@ fn resolve_key(key: &str) -> UnitTemplateId {
     UnitTemplateId::of_key(key).unwrap_or_else(|| panic!("the unit registry has no template {key}"))
 }
 
-fn tower_templates() -> &'static ([[[UnitTemplateId; 3]; 3]; 2], [UnitTemplateId; 2]) {
-    static CACHE: OnceLock<([[[UnitTemplateId; 3]; 3]; 2], [UnitTemplateId; 2])> = OnceLock::new();
+type TowerTemplates = ([[[UnitTemplateId; 3]; 3]; 2], [UnitTemplateId; 2]);
+
+fn tower_templates() -> &'static TowerTemplates {
+    static CACHE: OnceLock<TowerTemplates> = OnceLock::new();
     CACHE.get_or_init(|| {
         let lanes = std::array::from_fn(|side| {
             std::array::from_fn(|tier| {

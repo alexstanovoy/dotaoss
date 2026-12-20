@@ -1184,7 +1184,7 @@ fn item_controller_a_slot_restored_after_refusal_does_not_revive_the_failed_requ
         from: ItemSlot(0),
         to: ItemSlot(1),
     });
-    step(&mut local, &mut sessions, &[swap.clone()]);
+    step(&mut local, &mut sessions, std::slice::from_ref(&swap));
     let refused = step(&mut local, &mut sessions, &pending.bots[0].orders);
     assert!(refused[0].iter().any(|msg| matches!(
         msg,

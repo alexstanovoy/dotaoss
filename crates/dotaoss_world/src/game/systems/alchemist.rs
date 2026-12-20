@@ -193,7 +193,7 @@ impl World {
             damage,
             Dk::Physical,
             stun_ticks.clamp(0, u32::from(u16::MAX)) as u16,
-            modifier.map(Into::into),
+            modifier,
             ticks,
             radius,
             false,

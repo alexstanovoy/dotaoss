@@ -452,6 +452,13 @@ enum PrdValue {
 }
 
 /// Lazy item-instance PRD tracking, allocated only once an entity rolls an item PRD.
+/// Detached item PRD streams (e.g. backpacked items) keyed by instance UID.
+pub(crate) type DetachedItemPrd = (
+    u32,
+    [Option<Box<PseudoRandom>>; dotaoss_core::MAX_ITEM_STRIKES],
+    Option<Box<PseudoRandom>>,
+);
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ItemPrdMeta {
     /// Next per-entity item instance UID assigned lazily on first item PRD roll.
@@ -459,11 +466,7 @@ pub(crate) struct ItemPrdMeta {
     /// Item instance UIDs currently bound to each carried slot (`0..INVENTORY_SLOTS` + neutral).
     pub slot_uids: [u32; dotaoss_core::rules::INVENTORY_SLOTS + 1],
     /// Detached item PRD states (e.g. backpacked items) keyed by instance UID.
-    pub detached_items: Vec<(
-        u32,
-        [Option<Box<PseudoRandom>>; dotaoss_core::MAX_ITEM_STRIKES],
-        Option<Box<PseudoRandom>>,
-    )>,
+    pub detached_items: Vec<DetachedItemPrd>,
 }
 
 /// All combat chance sequences owned by one entity, stored sparsely in a generational

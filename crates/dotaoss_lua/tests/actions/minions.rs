@@ -23,14 +23,14 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     let hero: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .cloned()
         .filter(|order| order.unit.is_none())
+        .cloned()
         .collect();
     let courier_orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .cloned()
         .filter(|order| order.unit == Some(courier.id))
+        .cloned()
         .collect();
     assert_eq!(
         hero,

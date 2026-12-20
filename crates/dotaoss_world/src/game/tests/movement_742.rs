@@ -76,11 +76,11 @@ fn warm_walk_matches_cold_scratch_through_dense_hero_creep_separation() {
     let overlap = bodies[1];
     let start = warm.pos(overlap);
     for _ in 0..24 {
-        cold.bodies = Box::new(crate::game::BodyIndex::empty());
+        *cold.bodies = crate::game::BodyIndex::empty();
         cold.body_scratch = Vec::new();
         cold.local_scratch.reset();
         cold.extra_scratch = Vec::new();
-        cold.entity_scratch = Box::new(crate::game::carriers::EntityScratch::new());
+        *cold.entity_scratch = crate::game::carriers::EntityScratch::new();
         cold.separation_scratch = Vec::new();
         cold.slide_scratch = Vec::new();
         cold.plan_scratch = Vec::new();

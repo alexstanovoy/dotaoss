@@ -438,7 +438,7 @@ impl World {
             let ModifierKind::StatMod { .. } = blessing.kind else {
                 continue;
             };
-            let delta = self.modifiers.delta(&blessing);
+            let delta = self.modifiers.delta(blessing);
             let anointed = self.is_anointed_zealot(unit);
             let wanted = self.zealot_delta(caster, anointed);
             let hp = self.zealot_health_for(caster, unit, anointed);
