@@ -14,13 +14,13 @@ use crate::game::{
     TelekinesisLift, World,
 };
 
-const fn telekinesis_stun(effect: Ef) -> ModifierKind {
+const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
     ModifierKind::state(effect, ModFlags::STUNNED.and(ModFlags::PHASED))
 }
 
 /// An enemy aloft is stunned; a thrown ally or caster only stays put and cannot attack, so it
 /// may still pick its landing.
-const fn held_aloft(friendly: bool) -> ModifierKind {
+const fn held_aloft(friendly: bool) -> dotaoss_core::DeltaModifier {
     if friendly {
         ModifierKind::state(
             Ef::TELEKINESIS,

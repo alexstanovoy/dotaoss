@@ -402,7 +402,7 @@ impl World {
         };
         self.put_modifier_allegiant(
             on,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::X_MARKS_THE_SPOT, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),

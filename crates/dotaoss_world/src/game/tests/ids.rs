@@ -10,7 +10,8 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::state(
             EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT,
             dotaoss_core::ModFlags::NONE,
-        ),
+        )
+        .kind,
         ModifierKind::VilePhialCounter {
             stacks: 1,
             max_potency_bp: 11_000,
@@ -501,8 +502,8 @@ fn every_modifier() -> Vec<ModifierKind> {
             radius: 425,
             frostbite_level: 0,
         },
-        ModifierKind::state(EffectId::CONCUSSIVE_SHOT_SLOW, dotaoss_core::ModFlags::NONE),
-        ModifierKind::state(EffectId::ANCIENT_SEAL, dotaoss_core::ModFlags::SILENCED),
+        ModifierKind::state(EffectId::CONCUSSIVE_SHOT_SLOW, dotaoss_core::ModFlags::NONE).kind,
+        ModifierKind::state(EffectId::ANCIENT_SEAL, dotaoss_core::ModFlags::SILENCED).kind,
         ModifierKind::Barrier {
             effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
             dispel: dotaoss_core::Dispel::Basic,
@@ -517,9 +518,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             dotaoss_core::StatDelta::ZERO,
         )
         .kind,
-        ModifierKind::state(EffectId::LUNAR_ORBIT, dotaoss_core::ModFlags::NONE),
-        ModifierKind::state(EffectId::LUNAR_BLESSING, dotaoss_core::ModFlags::NONE),
-        ModifierKind::state(EffectId::ECLIPSE, dotaoss_core::ModFlags::NONE),
+        ModifierKind::state(EffectId::LUNAR_ORBIT, dotaoss_core::ModFlags::NONE).kind,
+        ModifierKind::state(EffectId::LUNAR_BLESSING, dotaoss_core::ModFlags::NONE).kind,
+        ModifierKind::state(EffectId::ECLIPSE, dotaoss_core::ModFlags::NONE).kind,
         ModifierKind::BoneGuardSummon {
             can_respawn: true,
             respawn_ticks: 0,
@@ -1116,7 +1117,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BEX_TENDRIL_SLOW,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE).kind),
     );
     every.extend(
         [
@@ -1184,7 +1185,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::LICH_ICE_SPIRE_DEBUFF,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE).kind),
     );
     every.extend(
         [
@@ -1480,7 +1481,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CREEP_HASTE,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE).kind),
     );
     every.push(ModifierKind::Barrier {
         effect: EffectId::MINIBOSS_UNYIELDING_SHIELD,
@@ -1687,7 +1688,7 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::GEOSTRIKE_DEBUFF,
         ]
         .into_iter()
-        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE)),
+        .map(|effect| ModifierKind::state(effect, dotaoss_core::ModFlags::NONE).kind),
     );
     every.extend(invoker_modifiers());
     every

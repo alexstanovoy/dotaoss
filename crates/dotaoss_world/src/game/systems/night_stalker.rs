@@ -130,7 +130,7 @@ impl World {
         let dur = self.lv_ticks(caster, duration, level);
         self.put_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::CRIPPLING_FEAR_AURA, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),

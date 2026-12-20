@@ -1111,15 +1111,11 @@ impl World {
     }
 
     /// Renews a modifier the target already holds as a fresh
-    /// [`apply_modifier`](Self::apply_modifier) of `fresh` would leave it,
+    /// [`apply_modifier`](Self::apply_modifier) of `input` would leave it,
     /// without storing it again: an aura's modifier unchanged but for its
     /// timer. A timer is no stat input, so the target is not re-derived every
     /// tick it stays in range. False when there is nothing to renew, and the
-    /// caller applies `fresh` as usual.
-    pub(super) fn renew_held_modifier(&mut self, ctx: ApplyCtx, fresh: Modifier) -> bool {
-        self.renew_modifier_input(ctx, &fresh.into())
-    }
-
+    /// caller applies `input` as usual.
     pub(super) fn renew_modifier_input(
         &mut self,
         ctx: ApplyCtx,

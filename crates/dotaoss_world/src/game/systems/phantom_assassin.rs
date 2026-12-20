@@ -468,15 +468,14 @@ impl World {
                 if near && b.ticks_left.is_none() {
                     b.ticks_left = crate::game::OptTicks::some(fade);
                     b.ticks_total = crate::game::OptTicks::some(fade);
-                    b.set_kind(Mk::state(Ef::BLURRED, Fl::UNTARGETABLE));
+                    b.set_kind(Mk::state(Ef::BLURRED, Fl::UNTARGETABLE).kind);
                     changed = true;
                 } else if !near && b.ticks_left.is_some() {
                     b.ticks_left = crate::game::OptTicks::NONE;
                     b.ticks_total = crate::game::OptTicks::NONE;
-                    b.set_kind(Mk::state(
-                        Ef::BLURRED,
-                        Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE),
-                    ));
+                    b.set_kind(
+                        Mk::state(Ef::BLURRED, Fl::INVISIBLE.and(Fl::TRUE_SIGHT_IMMUNE)).kind,
+                    );
                     changed = true;
                 }
             }

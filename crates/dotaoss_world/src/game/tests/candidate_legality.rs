@@ -605,7 +605,10 @@ fn arrange(world: &mut World, hero: Entity, foe: Entity, state: State, bits: u64
         | State::Feared
         | State::HookFollowthrough => {
             let modifier = combat_modifier(state, pos);
-            world.put_modifier(hero, Modifier::new(modifier, Some(foe), None, Some(300)));
+            world.put_modifier(
+                hero,
+                Modifier::from_delta(modifier, Some(foe), None, Some(300)),
+            );
         }
         State::Cyclone => self_cyclone(world, hero, bits),
         State::LowMana => world.mana.get_mut(hero).unwrap().mana = Fixed::ZERO,
@@ -651,25 +654,27 @@ fn stand_in_secret_shop(world: &mut World, hero: Entity) {
     };
 }
 
-fn combat_modifier(state: State, pos: Vec2) -> ModifierKind {
-    let control = |control, effect| ModifierKind::Control { control, effect };
+fn combat_modifier(state: State, pos: Vec2) -> dotaoss_core::DeltaModifier {
+    let control = |control, effect| ModifierKind::Control { control, effect }.into();
     let stat = |effect, flags| ModifierKind::state(effect, flags);
     match state {
-        State::Stunned => ModifierKind::Stunned,
+        State::Stunned => ModifierKind::Stunned.into(),
         State::Silenced => control(Control::Silence, EffectId::SILENCED),
         State::Hexed => ModifierKind::Hexed {
             movespeed: 100,
             effect: EffectId::POISON_TOUCH_HEX,
             breaks: false,
-        },
+        }
+        .into(),
         State::Rooted => control(Control::Root, EffectId::ROOTED),
         State::Leashed => ModifierKind::PounceLeash {
             anchor_x: pos.x.raw,
             anchor_y: pos.y.raw,
             radius: 400,
-        },
-        State::Disarmed => ModifierKind::Disarmed,
-        State::Broken => ModifierKind::Broken,
+        }
+        .into(),
+        State::Disarmed => ModifierKind::Disarmed.into(),
+        State::Broken => ModifierKind::Broken.into(),
         State::Banished => stat(
             EffectId::ASTRAL_IMPRISONMENT_PRISON,
             ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
@@ -677,9 +682,10 @@ fn combat_modifier(state: State, pos: Vec2) -> ModifierKind {
         State::Muted => stat(EffectId::DOOM, ModFlags::SILENCED.and(ModFlags::MUTED)),
         State::Taunted => ModifierKind::Taunted {
             effect: EffectId::BERSERKERS_CALL,
-        },
-        State::Feared => ModifierKind::Feared,
-        State::HookFollowthrough => ModifierKind::HookFollowthrough,
+        }
+        .into(),
+        State::Feared => ModifierKind::Feared.into(),
+        State::HookFollowthrough => ModifierKind::HookFollowthrough.into(),
         _ => unreachable!(),
     }
 }

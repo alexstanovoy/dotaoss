@@ -527,7 +527,7 @@ impl World {
         let caster_flags = ModFlags::MUTED.and(ModFlags::PHASED);
         let target_flags = caster_flags.and(ModFlags::TAUNTED).and(ModFlags::SILENCED);
         let duel = |opponent: Entity, flags: ModFlags| {
-            Modifier::new(
+            Modifier::from_delta(
                 Mk::state(Ef::DUEL, flags),
                 Some(opponent),
                 Some(Inflictor::Ability(Ab::DUEL)),

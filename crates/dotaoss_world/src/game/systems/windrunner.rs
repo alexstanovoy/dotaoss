@@ -231,7 +231,7 @@ impl World {
                 if duration == 0 {
                     return;
                 }
-                (Mk::Stunned, duration)
+                (Mk::Stunned.into(), duration)
             };
         for on in std::iter::once(target).chain(secondary) {
             self.apply_ability_stat_mod(

@@ -919,7 +919,7 @@ impl World {
         r: &mut DeadShotRicochet,
         prev_pos: Vec2,
         cur_r: Fixed,
-        fear_mod: Mk,
+        fear_mod: dotaoss_core::DeltaModifier,
     ) -> bool {
         let next_pos = r.pos;
         let mut stopped = false;
@@ -1004,7 +1004,11 @@ impl World {
         self.muerta.calling_zones = kept;
     }
 
-    fn tick_calling_revenants(&mut self, z: &mut CallingZone, silence_mod: Mk) {
+    fn tick_calling_revenants(
+        &mut self,
+        z: &mut CallingZone,
+        silence_mod: dotaoss_core::DeltaModifier,
+    ) {
         let orbit_r = self.widened_of(z.owner, z.orbit_radius);
         let hit_r = self.widened_of(z.owner, z.hit_radius);
         let aura_r = orbit_r + hit_r;
@@ -1066,7 +1070,7 @@ impl World {
         epos: Vec2,
         hit_reach: Fixed,
         rev_pos: &[Vec2],
-        silence_mod: Mk,
+        silence_mod: dotaoss_core::DeltaModifier,
     ) {
         for (rev_idx, &rpos) in rev_pos.iter().enumerate() {
             let r_u8 = rev_idx as u8;

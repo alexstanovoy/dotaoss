@@ -542,27 +542,30 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
     use dotaoss_core::control::observed_control;
     let (local, hero) = base(HeroId::PUDGE);
     let caster = local.hero_of(1).unwrap();
-    let visible = [
-        ModifierKind::Stunned,
-        ModifierKind::Feared,
-        ModifierKind::Rooted,
-        ModifierKind::Disarmed,
+    let visible: [dotaoss_core::DeltaModifier; 7] = [
+        ModifierKind::Stunned.into(),
+        ModifierKind::Feared.into(),
+        ModifierKind::Rooted.into(),
+        ModifierKind::Disarmed.into(),
         ModifierKind::Control {
             control: Control::Silence,
             effect: EffectId::SILENCED,
-        },
+        }
+        .into(),
         ModifierKind::Taunted {
             effect: EffectId::HUSKAR_LIFE_BREAK_TAUNT,
-        },
+        }
+        .into(),
         ModifierKind::state(EffectId::POUNCE_LEASH, dotaoss_core::ModFlags::LEASHED),
     ];
     for modifier in std::iter::once(None).chain(visible.into_iter().map(Some)) {
         let mut local = local.clone();
         let clear = local.world().action_control(hero);
         if let Some(kind) = modifier {
-            local
-                .world_mut()
-                .put_modifier(hero, Modifier::new(kind, Some(caster), None, Some(30)));
+            local.world_mut().put_modifier(
+                hero,
+                Modifier::from_delta(kind, Some(caster), None, Some(30)),
+            );
         }
         let authoritative = local.world().action_control(hero);
         if modifier.is_some() {

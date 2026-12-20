@@ -437,11 +437,15 @@ impl World {
         let Some(buff) = self.modifiers.get(caster).and_then(|mods| {
             mods.active()
                 .find(|held| held.kind.effect_id() == Ef::DEMON_ZEAL)
+                .copied()
         }) else {
             return;
         };
-        let kind = buff.kind;
         let duration = buff.ticks_left.unwrap_or(1).min(r::AURA_LINGER_TICKS);
+        let carried = dotaoss_core::DeltaModifier {
+            kind: buff.kind,
+            delta: self.modifiers.delta(&buff),
+        };
         let reach = self.widened_of(
             caster,
             self.lv_int(caster, &TERRORBLADE_DEMON_ZEAL_V.radius, 0),
@@ -457,7 +461,7 @@ impl World {
         for recipient in recipients {
             self.apply_ability_stat_mod(
                 recipient,
-                kind,
+                carried,
                 Some(caster),
                 Ab::DEMON_ZEAL,
                 Some(duration),

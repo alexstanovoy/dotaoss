@@ -4244,7 +4244,7 @@ mod ground_sight_tests {
         world.health.get_mut(tower).unwrap().hp = tower_max * Fixed::from_ratio(5, 100);
         world.put_modifier(
             muerta,
-            crate::game::Modifier::new(
+            crate::game::Modifier::from_delta(
                 ModifierKind::state(
                     dotaoss_proto::EffectId::PIERCE_THE_VEIL,
                     dotaoss_core::ModFlags::NONE,

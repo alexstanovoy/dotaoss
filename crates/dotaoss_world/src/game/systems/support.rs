@@ -549,25 +549,27 @@ impl World {
                 })
             })
             .copied();
-        let mut fresh = previous.unwrap_or_else(|| {
-            Modifier::new(
+        let mut fresh = match previous {
+            Some(held) => self.modifiers.input_from(held),
+            None => Modifier::new(
                 template.kind(item, index, self.tick, false),
                 Some(user),
                 Some(Inflictor::Item(item)),
                 Some(template.ticks),
             )
-        });
+            .into(),
+        };
         let count = match previous.map(|held| held.kind) {
             Some(ModifierKind::ItemBuff { amount, .. }) => amount,
             _ => 0,
         }
         .saturating_add(more)
         .min(i32::from(u16::MAX));
-        if let ModifierKind::ItemBuff { amount, since, .. } = &mut fresh.kind {
+        if let ModifierKind::ItemBuff { amount, since, .. } = &mut fresh.modifier.kind {
             *amount = count;
             *since = self.tick;
         }
-        fresh.ticks_left = crate::game::OptTicks::some(template.ticks);
+        fresh.modifier.ticks_left = crate::game::OptTicks::some(template.ticks);
         self.put_modifier(target, fresh);
     }
 

@@ -307,14 +307,14 @@ impl World {
         let speed = self.lv_int(caster, &spell.walk_speed, lvl);
         let with = Some(Inflictor::Ability(Ab::NIGHTMARE));
         let duration = |value| Some(self.lv_ticks(caster, value, lvl).max(1));
-        let invulnerability = Modifier::new(
+        let invulnerability = Modifier::from_delta(
             Mk::state(Ef::BANE_NIGHTMARE_INVULN, ModFlags::NONE),
             Some(caster),
             with,
             duration(&spell.nightmare_invuln_time),
         )
         .with_allegiance(allegiance);
-        let sleep = Modifier::new(
+        let sleep = Modifier::from_delta(
             Mk::state(Ef::BANE_NIGHTMARE, ModFlags::ZERO_VISION),
             Some(caster),
             with,

@@ -115,7 +115,7 @@ fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_firs
     let haze = ModifierKind::state(EffectId::SLARDAR_AMPLIFY_DAMAGE, ModFlags::NONE);
     world.put_modifier(
         neutral,
-        crate::game::Modifier::new(haze, Some(slardar), None, Some(300)),
+        crate::game::Modifier::from_delta(haze, Some(slardar), None, Some(300)),
     );
     let old_index = slardar.index();
     world.despawn(slardar);

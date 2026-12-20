@@ -73,8 +73,10 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
 
     // 4. Invulnerable target is rejected when `allow_invulnerable == false`, allowed when `true`.
     let invuln_mod = ModifierKind::state(EffectId::FOUNTAIN_INVULNERABLE, ModFlags::INVULNERABLE);
-    f.world
-        .put_modifier(f.foe, Modifier::new(invuln_mod, None, None, Some(60)));
+    f.world.put_modifier(
+        f.foe,
+        Modifier::from_delta(invuln_mod, None, None, Some(60)),
+    );
     f.world.refresh_stats();
     assert!(
         f.world
@@ -88,7 +90,7 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
     );
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Replaced, |m| {
-            m.kind == invuln_mod
+            m.kind == invuln_mod.kind
         });
     f.world.refresh_stats();
 
@@ -220,8 +222,10 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
 
     // Invulnerable unit (`c2`) is always excluded even when `pierces_bkb == true`.
     let invuln_mod = ModifierKind::state(EffectId::FOUNTAIN_INVULNERABLE, ModFlags::INVULNERABLE);
-    f.world
-        .put_modifier(c2, Modifier::new(invuln_mod, Some(c2), None, Some(100)));
+    f.world.put_modifier(
+        c2,
+        Modifier::from_delta(invuln_mod, Some(c2), None, Some(100)),
+    );
     f.world.refresh_stats();
     assert_eq!(
         &*f.world

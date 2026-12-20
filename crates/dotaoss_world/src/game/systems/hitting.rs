@@ -2361,7 +2361,7 @@ impl HitCx<'_> {
                 let invuln_ticks = FOWL_PLAY_V.invuln_duration.at(0).secs().ticks().max(1);
                 modifiers.put_raw(
                     target,
-                    Modifier::new(
+                    Modifier::from_delta(
                         ModifierKind::state(
                             dotaoss_proto::EffectId::FOWL_PLAY_INVULN,
                             dotaoss_core::ModFlags::INVULNERABLE,
@@ -2411,7 +2411,7 @@ impl HitCx<'_> {
                 };
                 modifiers.put_raw(
                     target,
-                    Modifier::new(
+                    Modifier::from_delta(
                         ModifierKind::state(
                             dotaoss_proto::EffectId::BORROWED_TIME,
                             dotaoss_core::ModFlags::NONE,

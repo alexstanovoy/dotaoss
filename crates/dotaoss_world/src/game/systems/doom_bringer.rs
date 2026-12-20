@@ -497,7 +497,7 @@ impl World {
         let duration = self.lv_ticks(caster, &DOOM_BRINGER_LVL_PAIN_V.damage_debuff_duration, 0);
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(target),
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::LVL_PAIN_DEBUFF, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LVL_PAIN)),

@@ -192,7 +192,7 @@ impl World {
                 if !self.is_spell_blocked(enemy, false) {
                     self.put_modifier_allegiant(
                         enemy,
-                        Modifier::new(
+                        Modifier::from_delta(
                             stun_mod,
                             Some(wave.caster),
                             Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
@@ -330,7 +330,7 @@ impl World {
         let allegiance = self.spell_target_allegiance(caster, grabbed);
         self.put_modifier_allegiant(
             grabbed,
-            Modifier::new(
+            Modifier::from_delta(
                 Mk::state(Ef::TINY_TOSS, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),

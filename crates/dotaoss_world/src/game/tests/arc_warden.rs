@@ -28,7 +28,7 @@ fn disarm(fx: &mut HeroTestFixture, entity: Entity) {
         ModFlags::DISARMED.and(ModFlags::UNDISPELLABLE),
     );
     fx.world
-        .put_modifier(entity, Modifier::new(disarmed, None, None, None));
+        .put_modifier(entity, Modifier::from_delta(disarmed, None, None, None));
     fx.world.refresh_stats();
 }
 

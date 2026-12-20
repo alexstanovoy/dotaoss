@@ -931,7 +931,7 @@ impl World {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);
                         let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage, w.damage_amp_bp);
-                        spell.modifier = Some((break_mod.into(), w.break_ticks));
+                        spell.modifier = Some((break_mod, w.break_ticks));
                         let first_dist = if can_split {
                             split_dist
                         } else {

@@ -235,7 +235,7 @@ impl World {
         );
         self.put_modifier(
             unit,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::MINIBOSS_REFLECT, ModFlags::NONE),
                 Some(unit),
                 Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT)),
@@ -427,7 +427,7 @@ impl World {
             let had = self.has_effect(target, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
             self.put_modifier(
                 target,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::MINIBOSS_ALLEVIATION_ACTIVE, ModFlags::NONE),
                     None,
                     inf,
@@ -538,7 +538,7 @@ impl World {
         {
             self.put_modifier(
                 tormentor,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::MINIBOSS_RADIANCE, ModFlags::NONE),
                     Some(tormentor),
                     Some(Inflictor::Ability(AbilityId::MINIBOSS_RADIANCE)),

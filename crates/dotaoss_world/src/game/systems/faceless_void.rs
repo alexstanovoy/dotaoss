@@ -498,7 +498,7 @@ impl World {
             } else if self.carried_level(u, Ab::DISTORTION_FIELD) > 0 {
                 continue;
             } else {
-                freeze.into()
+                freeze
             };
             self.apply_ability_stat_mod(u, kind, Some(zone.owner), Ab::CHRONOSPHERE, Some(2));
         }

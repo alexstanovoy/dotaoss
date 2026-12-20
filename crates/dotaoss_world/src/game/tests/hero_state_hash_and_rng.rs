@@ -430,7 +430,7 @@ mod terrorblade {
             "Dark Unity is a stat modifier"
         );
         delta.outgoing_damage_pct = 0;
-        let weaker = crate::game::ModifierWithExtra::from(held).with_delta(delta);
+        let weaker = fx.world.modifiers.input_from(held).with_delta(delta);
         fx.world.renew_or_put_stat_modifier(ill, weaker);
         assert_eq!(stats_of(&fx.world, ill).damage * 160 / 100, damage);
     }

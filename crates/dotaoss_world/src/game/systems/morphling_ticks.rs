@@ -245,7 +245,7 @@ impl World {
         let shifted = ModifierKind::state(Ef::ATTRIBUTE_SHIFT, ModFlags::NONE);
         self.put_modifier(
             unit,
-            crate::game::Modifier::new(
+            crate::game::Modifier::from_delta(
                 shifted,
                 Some(unit),
                 Some(Inflictor::Ability(Ab::ATTRIBUTE_SHIFT_AGI)),

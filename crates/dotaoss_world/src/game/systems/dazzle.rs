@@ -707,7 +707,7 @@ impl World {
 
         self.put_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::NOTHL_PROJECTION_SOUL, ModFlags::FREE_PATHING),
                 Some(body),
                 Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),

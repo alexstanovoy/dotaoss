@@ -479,7 +479,7 @@ impl World {
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
-                Modifier::new(kind, Some(caster), inflictor, Some(delay)),
+                Modifier::from_delta(kind, Some(caster), inflictor, Some(delay)),
             );
         }
         self.chen.recalls.push(ChenRecall {
@@ -623,7 +623,7 @@ impl World {
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
-            Modifier::new(kind, Some(caster), inflictor, None),
+            Modifier::from_delta(kind, Some(caster), inflictor, None),
         );
         self.tick_zealot_bonuses();
     }

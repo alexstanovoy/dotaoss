@@ -405,7 +405,7 @@ impl World {
         let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
         self.put_stat_modifier(
             uc.target,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(
                     EffectId::WOLF_BITE,
                     ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
@@ -433,7 +433,7 @@ impl World {
         let delay = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
         self.put_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
@@ -448,7 +448,7 @@ impl World {
         let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, lvl);
         self.put_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(
                     EffectId::SHAPESHIFT,
                     ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
@@ -470,7 +470,7 @@ impl World {
             }
             self.put_stat_modifier(
                 unit,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(
                         EffectId::SHAPESHIFT_SPEED,
                         ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),

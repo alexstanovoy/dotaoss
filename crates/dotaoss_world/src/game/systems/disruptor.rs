@@ -793,7 +793,7 @@ impl World {
             .max(1);
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(victim),
-            Modifier::new(
+            Modifier::from_delta(
                 Mk::state(effect, ModFlags::NONE),
                 Some(owner),
                 Some(Inflictor::Ability(Ab::ELECTROMAGNETIC_REPULSION)),

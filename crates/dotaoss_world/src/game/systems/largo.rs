@@ -988,7 +988,7 @@ impl World {
             );
             self.put_stat_modifier(
                 ally,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, Default::default()),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),

@@ -1,6 +1,6 @@
 //! Fixtures and helpers the game tests share.
 
-use dotaoss_core::{MELEE_CREEP, ModifierKind, Odds, Talent, facing_towards, kind_def, rules};
+use dotaoss_core::{MELEE_CREEP, Odds, Talent, facing_towards, kind_def, rules};
 
 use crate::game::project::ProjectScratch;
 use crate::game::{
@@ -322,8 +322,16 @@ pub(crate) fn an_empty_spot(world: &World) -> Vec2 {
 }
 
 /// Puts an effect with no source on a unit for `ticks` ticks.
-pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, ticks: u32) {
-    world.put_modifier(entity, Modifier::new(kind, None, None, Some(ticks)));
+pub(crate) fn put_on(
+    world: &mut World,
+    entity: Entity,
+    kind: impl Into<dotaoss_core::DeltaModifier>,
+    ticks: u32,
+) {
+    world.put_modifier(
+        entity,
+        Modifier::from_delta(kind.into(), None, None, Some(ticks)),
+    );
 }
 
 /// Lays one item in a hero's first slot.

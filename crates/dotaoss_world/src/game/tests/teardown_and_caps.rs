@@ -1386,7 +1386,7 @@ fn demo_swap_tinker_keeps_warp_grenade_stats_active_on_enemy() {
     fx.world.settle();
     fx.world.put_modifier(
         foe,
-        crate::game::Modifier::new(
+        crate::game::Modifier::from_delta(
             ModifierKind::state(EffectId::TINKER_WARP_GRENADE, dotaoss_core::ModFlags::NONE),
             Some(fx.hero),
             Some(dotaoss_proto::Inflictor::Ability(AbilityId::WARP_GRENADE)),

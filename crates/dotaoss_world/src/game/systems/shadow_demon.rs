@@ -214,7 +214,7 @@ impl World {
         }
         let kind = Mk::state(Ef::SHADOW_DEMON_DISRUPTION, ModFlags::STUNNED);
         let duration = self.lv_ticks(caster, &SHADOW_DEMON_DISRUPTION_V.disruption_duration, idx);
-        let modifier = Modifier::new(
+        let modifier = Modifier::from_delta(
             kind,
             Some(caster),
             Some(Inflictor::Ability(Ab::DISRUPTION)),

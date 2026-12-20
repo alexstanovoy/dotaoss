@@ -536,7 +536,7 @@ impl World {
 
         self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         self.cancel_action(on);
-        let curse = Modifier::new(
+        let curse = Modifier::from_delta(
             ModifierKind::state(EffectId::WINTERS_CURSE_AURA, ModFlags::STUNNED),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),

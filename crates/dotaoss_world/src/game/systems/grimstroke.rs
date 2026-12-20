@@ -486,7 +486,7 @@ impl World {
     }
 
     /// R — Soulbind: BKB-piercing leash binding target enemy hero to nearest other enemy hero;
-    fn soulbind_leash_kind() -> Mk {
+    fn soulbind_leash_kind() -> dotaoss_core::DeltaModifier {
         Mk::state(Ef::SOULBIND, ModFlags::LEASHED)
     }
 
@@ -500,12 +500,13 @@ impl World {
         }
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let base_dur = self.lv_ticks(grim, &d.chain_duration, lvl).max(1);
-        let mut sample = crate::game::Modifier::new(
+        let mut sample = crate::game::Modifier::from_delta(
             Self::soulbind_leash_kind(),
             Some(grim),
             Some(Inflictor::Ability(Ab::SOULBIND)),
             Some(base_dur),
-        );
+        )
+        .modifier;
         self.adjust_modifier_duration(uc.target, &mut sample);
         let dur = sample.ticks_left.unwrap_or(base_dur).max(1);
         let latch_r = self.lv_int(grim, &d.chain_latch_radius, lvl);
@@ -548,7 +549,7 @@ impl World {
         for on in [pair.primary, secondary] {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(on),
-                crate::game::Modifier::new(
+                crate::game::Modifier::from_delta(
                     leash,
                     Some(pair.caster),
                     Some(Inflictor::Ability(Ab::SOULBIND)),
@@ -877,7 +878,8 @@ impl World {
         ph.phase = PhantomPhase::Latched;
         let silence = Mk::state(Ef::PHANTOMS_EMBRACE_DEBUFF, ModFlags::SILENCED);
         // The phantom holds on as long as the silence does: it is resisted once, here, where it latches.
-        ph.ticks_left = self.resisted_ticks_on(ph.target, Some(ph.owner), silence, ph.ticks_left);
+        ph.ticks_left =
+            self.resisted_ticks_on(ph.target, Some(ph.owner), silence.kind, ph.ticks_left);
         self.apply_modifier(
             ApplyCtx::fixed(ph.target),
             silence.input(Some(ph.owner), Ab::PHANTOMS_EMBRACE, Some(ph.ticks_left)),

@@ -24,7 +24,8 @@ const MAX_KOTL_RECORDS: usize = 32;
 const MAX_KOTL_WISPS: usize = 16;
 const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 150;
 
-const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(EffectId::WILL_O_WISP, ModFlags::NONE);
+const WISP_HYPNOSIS: dotaoss_core::DeltaModifier =
+    ModifierKind::state(EffectId::WILL_O_WISP, ModFlags::NONE);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IlluminateCharge {
@@ -205,7 +206,7 @@ impl World {
 
     fn clear_wisp_hypnosis(&mut self, wisp: &mut WillOWispBeacon) {
         for target in wisp.targets.drain(..) {
-            self.take_modifier(target, WISP_HYPNOSIS, Some(wisp.beacon));
+            self.take_modifier(target, WISP_HYPNOSIS.kind, Some(wisp.beacon));
             self.ensure_stats(target);
         }
     }

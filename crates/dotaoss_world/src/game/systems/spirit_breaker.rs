@@ -94,7 +94,7 @@ impl World {
 
         self.put_modifier(
             on,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::CHARGE_OF_DARKNESS_TARGET, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
@@ -203,7 +203,7 @@ impl World {
                 }
                 self.put_modifier(
                     new_t,
-                    Modifier::new(
+                    Modifier::from_delta(
                         ModifierKind::state(EffectId::CHARGE_OF_DARKNESS_TARGET, ModFlags::NONE),
                         Some(sb),
                         Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
@@ -373,7 +373,7 @@ impl World {
             .delta;
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
-        let kb_mod = Modifier::new(
+        let kb_mod = Modifier::from_delta(
             ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
@@ -507,7 +507,7 @@ impl World {
         if own || !self.blocks_instant_effect(on, false) {
             self.put_modifier(
                 on,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::PLANAR_POCKET_AURA, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
@@ -1109,7 +1109,7 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let raw_other_kb = self.lv_int(caster, &data.knockback_distance, idx);
         let kb_ticks = self.lv_ticks(caster, &data.knockback_duration, idx).max(1);
-        let other_kb_mod = Modifier::new(
+        let other_kb_mod = Modifier::from_delta(
             ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),

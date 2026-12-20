@@ -784,10 +784,9 @@ impl World {
         {
             let damage_pct = delta.damage_pct.saturating_add(step);
             let next = hunger_kind(damage_pct);
-            let mut modifier = held;
-            modifier.kind = next.kind;
-            self.modifiers
-                .put_raw(caster, modifier.with_extra(extra).with_delta(next.delta));
+            let mut carried = self.modifiers.input_from(held).with_delta(next.delta);
+            carried.modifier.set_kind(next.kind);
+            self.modifiers.put_raw(caster, carried);
             self.ensure_stats(caster);
         }
         self.share_hunger_with_spiders(caster, level, lifesteal);

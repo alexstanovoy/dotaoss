@@ -239,7 +239,7 @@ fn modifier_state_cache_matches_full_recomputation_across_transitions() {
 
     world.modifiers.put_raw(
         unit,
-        Modifier::new(
+        Modifier::from_delta(
             ModifierKind::state(EffectId::CLINKZ_WIND_WALK, ModFlags::NONE),
             Some(unit),
             None,

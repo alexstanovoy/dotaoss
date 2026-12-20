@@ -275,7 +275,7 @@ impl World {
             let root_mod = ModifierKind::state(EffectId::ORACLE_FORTUNES_END, ModFlags::NONE);
             self.put_modifier(
                 enemy,
-                Modifier::new(
+                Modifier::from_delta(
                     root_mod,
                     caster,
                     Some(Inflictor::Ability(AbilityId::FORTUNES_END)),
@@ -661,12 +661,8 @@ impl World {
                 self.laid_stat(EffectId::ORACLE_DECK_DEATH, unit, 0).delta,
                 ModFlags::NONE,
             ),
-            CARD_THE_FOOL => {
-                ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE).into()
-            }
-            CARD_THE_WORLD => {
-                ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE).into()
-            }
+            CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
+            CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
             CARD_THE_LOVERS => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_THE_LOVERS,
                 self.laid_stat(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0)

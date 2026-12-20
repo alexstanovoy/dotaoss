@@ -745,7 +745,7 @@ impl World {
                     .iter_mut()
                     .find(|h| h.kind.effect_id() == Ef::POWER_COG)
             {
-                let next_kind = Mk::state(Ef::POWER_COG, desired);
+                let next_kind = Mk::state(Ef::POWER_COG, desired).kind;
                 if held.kind != next_kind {
                     held.set_kind(next_kind);
                     changed = true;

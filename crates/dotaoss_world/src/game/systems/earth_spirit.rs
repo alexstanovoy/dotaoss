@@ -551,10 +551,9 @@ impl World {
         caster: Entity,
         victim: Entity,
         ability: AbilityId,
-        kind: impl Into<dotaoss_core::DeltaModifier>,
+        kind: dotaoss_core::DeltaModifier,
         ticks: u32,
     ) {
-        let kind = kind.into();
         if !self.is_magnetized_by(victim, caster) {
             return;
         }
@@ -969,7 +968,7 @@ impl World {
         // on its own clock and the full duration is refreshed by each stone.
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(effect, ModFlags::NONE),
                 Some(source),
                 Some(Inflictor::Ability(AbilityId::MAGNETIZE)),

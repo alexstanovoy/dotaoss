@@ -101,7 +101,7 @@ fn lay_morph_form(
 }
 
 /// A self buff of Morphling's.
-fn own_mod(effect: Ef) -> ModifierKind {
+fn own_mod(effect: Ef) -> dotaoss_core::DeltaModifier {
     ModifierKind::state(effect, ModFlags::NONE)
 }
 

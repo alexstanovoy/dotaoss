@@ -816,8 +816,8 @@ mod tests {
         let mut delta = StatDelta::ZERO;
         delta.move_speed_pct = -35;
         let dm = ModifierKind::stat_mod(EffectId::WHIRLING_AXES_SLOW, delta, ModFlags::NONE);
-        let debuff = Modifier::new(
-            dm.kind,
+        let debuff = Modifier::from_delta(
+            dm,
             None,
             Some(Inflictor::Ability(AbilityId::WHIRLING_AXES_RANGED)),
             Some(90),
@@ -836,8 +836,8 @@ mod tests {
             speed: Fixed::from_int(1500),
             damage: 90,
             damage_amp_bp: 10_000,
-            debuff,
-            debuff_delta: delta,
+            debuff: debuff.modifier,
+            debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: false,
             hit: Vec::new(),
         };

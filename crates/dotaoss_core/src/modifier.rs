@@ -1462,9 +1462,30 @@ pub struct DeltaModifier {
     pub delta: StatDelta,
 }
 
+impl DeltaModifier {
+    /// Pairs any [`ModifierKind`] with an explicit [`StatDelta::ZERO`] payload.
+    ///
+    /// Prefer [`ModifierKind::state`] for zero-delta `StatMod` flags, and use
+    /// this constructor whenever a `StatMod`, `Stacks`, or `Periodic` variant
+    /// intentionally carries no numeric stat delta; implicit `From<ModifierKind>`
+    /// rejects delta-carrying variants so payloads cannot be stripped silently.
+    #[inline]
+    pub const fn without_delta(kind: ModifierKind) -> Self {
+        Self {
+            kind,
+            delta: StatDelta::ZERO,
+        }
+    }
+}
+
 impl From<ModifierKind> for DeltaModifier {
     #[inline]
     fn from(kind: ModifierKind) -> Self {
+        assert!(
+            !kind.carries_delta(),
+            "bare delta-carrying ModifierKind ({:?}) converted to DeltaModifier without payload; use ModifierKind::state, DeltaModifier::without_delta, or pass a DeltaModifier",
+            kind.effect_id(),
+        );
         Self {
             kind,
             delta: StatDelta::ZERO,
@@ -1475,6 +1496,17 @@ impl From<ModifierKind> for DeltaModifier {
 const _: () = assert!(std::mem::size_of::<ModifierKind>() <= 24);
 
 impl ModifierKind {
+    /// Whether this variant carries an out-of-line [`StatDelta`] payload
+    /// (`StatMod`, `Stacks`, or `Periodic`) and therefore must arrive paired
+    /// inside a [`DeltaModifier`] rather than as a bare [`ModifierKind`].
+    #[inline]
+    pub const fn carries_delta(self) -> bool {
+        matches!(
+            self,
+            Self::StatMod { .. } | Self::Stacks { .. } | Self::Periodic { .. }
+        )
+    }
+
     /// An ordinary stat modifier with one instance per stacking identity.
     pub const fn stat_mod(effect: EffectId, delta: StatDelta, flags: ModFlags) -> DeltaModifier {
         DeltaModifier {
@@ -1555,14 +1587,10 @@ impl ModifierKind {
         }
     }
 
-    /// A state-only modifier with no numeric stat deltas.
-    pub const fn state(effect: EffectId, flags: ModFlags) -> Self {
-        Self::StatMod {
-            effect,
-            stackable: false,
-            slows: false,
-            flags,
-        }
+    /// A state-only modifier with an explicit zero [`StatDelta`].
+    #[inline]
+    pub const fn state(effect: EffectId, flags: ModFlags) -> DeltaModifier {
+        Self::stat_mod(effect, StatDelta::ZERO, flags)
     }
 
     /// Type identity used when parameter values are irrelevant.
@@ -2530,4 +2558,71 @@ pub const fn buff_at_percent(mut buff: crate::Buff, percent: i32) -> crate::Buff
         stat += 1;
     }
     buff
+}
+
+#[cfg(test)]
+mod delta_guard_tests {
+    use super::*;
+
+    fn delta_carrying_samples() -> [ModifierKind; 3] {
+        [
+            ModifierKind::stat_mod(EffectId::DEMON_ZEAL, StatDelta::ZERO, ModFlags::NONE).kind,
+            ModifierKind::stacks_mod(
+                EffectId::FURY_SWIPES,
+                crate::Dispel::No,
+                1,
+                10,
+                StatDelta::ZERO,
+            )
+            .kind,
+            ModifierKind::periodic(
+                EffectId::DOOM,
+                30,
+                10,
+                DamageKind::Magical,
+                false,
+                true,
+                0,
+                PeriodicStats::ZERO,
+                ModFlags::NONE,
+            )
+            .kind,
+        ]
+    }
+
+    fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+        if let Some(msg) = payload.downcast_ref::<&str>() {
+            (*msg).to_owned()
+        } else if let Some(msg) = payload.downcast_ref::<String>() {
+            msg.clone()
+        } else {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn from_modifier_kind_rejects_delta_carrying_variants_and_allows_explicit_zero() {
+        for kind in delta_carrying_samples() {
+            assert!(kind.carries_delta());
+            let err = std::panic::catch_unwind(|| DeltaModifier::from(kind))
+                .expect_err("bare delta-carrying ModifierKind must not convert silently");
+            let msg = panic_message(err);
+            assert!(
+                msg.contains("bare delta-carrying ModifierKind"),
+                "unexpected panic message: {msg}"
+            );
+
+            let explicit = DeltaModifier::without_delta(kind);
+            assert_eq!(explicit.kind, kind);
+            assert_eq!(explicit.delta, StatDelta::ZERO);
+        }
+
+        let state = ModifierKind::state(EffectId::SILENCED, ModFlags::SILENCED);
+        assert!(state.kind.carries_delta());
+        assert_eq!(state.delta, StatDelta::ZERO);
+
+        let non_delta = DeltaModifier::from(ModifierKind::Stunned);
+        assert!(!non_delta.kind.carries_delta());
+        assert_eq!(non_delta.delta, StatDelta::ZERO);
+    }
 }

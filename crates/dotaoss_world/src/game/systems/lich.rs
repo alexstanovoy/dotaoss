@@ -301,7 +301,7 @@ impl World {
                 .clamp(0, i64::from(i16::MAX)) as i32;
             self.put_modifier(
                 v,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::SINISTER_GAZE)),

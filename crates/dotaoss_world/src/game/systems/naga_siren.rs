@@ -210,7 +210,7 @@ impl World {
             0,
             DamageKind::Magical,
             0,
-            Some(ensnare_mod.into()),
+            Some(ensnare_mod),
             dur,
             0,
             pierces_bkb,
@@ -309,7 +309,7 @@ impl World {
             if still_pulling {
                 self.apply_modifier(
                     super::modifiers::ApplyCtx::fixed(target),
-                    Modifier::new(
+                    Modifier::from_delta(
                         ModifierKind::state(EffectId::REEL_IN, ModFlags::NONE),
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::REEL_IN)),
@@ -497,7 +497,7 @@ impl World {
         let dur = self.lv_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.duration, level);
         self.put_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::SONG_OF_THE_SIREN_AURA, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
@@ -544,14 +544,14 @@ impl World {
             {
                 continue;
             }
-            let held = Modifier::new(
+            let held = Modifier::from_delta(
                 sleep,
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
                 Some(SONG_LINGER_TICKS),
             );
             let ctx = super::modifiers::ApplyCtx::fixed(enemy);
-            if !self.renew_held_modifier(ctx, held) {
+            if !self.renew_modifier_input(ctx, &held) {
                 self.apply_modifier(ctx, held);
                 self.ensure_stats(enemy);
             }
@@ -704,7 +704,7 @@ impl World {
         } else {
             self.put_modifier(
                 unit,
-                Modifier::new(
+                Modifier::from_delta(
                     ModifierKind::state(EffectId::NAGA_EELSKIN, ModFlags::NONE),
                     Some(owner),
                     Some(Inflictor::Ability(AbilityId::EELSKIN)),

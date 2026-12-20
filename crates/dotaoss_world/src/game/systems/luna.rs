@@ -392,7 +392,7 @@ impl World {
 
         self.put_modifier(
             host,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::ECLIPSE, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ECLIPSE)),

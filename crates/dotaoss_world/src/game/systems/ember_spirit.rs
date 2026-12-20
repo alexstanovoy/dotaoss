@@ -201,7 +201,7 @@ impl World {
         let total_dur = (targets.len() as u32) * interval + 10;
         self.put_stat_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::SLEIGHT_OF_FIST_CASTER, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SLEIGHT_OF_FIST)),
@@ -515,7 +515,7 @@ impl World {
             .max(1300);
         self.put_stat_modifier(
             caster,
-            Modifier::new(
+            Modifier::from_delta(
                 ModifierKind::state(EffectId::FIRE_REMNANT_DASH, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ACTIVATE_FIRE_REMNANT)),

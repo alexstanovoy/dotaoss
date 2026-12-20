@@ -114,7 +114,7 @@ impl World {
         let duration = self.lv_ticks(source, &data.duration, 0);
         self.put_modifier(
             illusion,
-            Modifier::new(
+            Modifier::from_delta(
                 Mk::state(Ef::ILLUSORY_ARMAMENTS_BUFF, ModFlags::NONE),
                 Some(source),
                 Some(Inflictor::Ability(Ab::ILLUSORY_ARMAMENTS)),

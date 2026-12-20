@@ -63,7 +63,7 @@ fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> VisionCreditSource {
 
 fn hidden_by(world: &mut World, hero: Entity, flags: ModFlags) {
     let cloak = ModifierKind::state(EffectId::SHADOW_DANCE, flags);
-    world.put_modifier(hero, Modifier::new(cloak, None, None, Some(3000)));
+    world.put_modifier(hero, Modifier::from_delta(cloak, None, None, Some(3000)));
 }
 
 /// Where the fixtures stand east and west of the spot they are about.

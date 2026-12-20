@@ -449,7 +449,7 @@ impl World {
         self.apply_modifier(ctx, dot);
         self.apply_modifier(
             ctx,
-            crate::game::Modifier::new(
+            crate::game::Modifier::from_delta(
                 Mk::state(Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, ModFlags::NONE),
                 Some(owner),
                 inflictor,
