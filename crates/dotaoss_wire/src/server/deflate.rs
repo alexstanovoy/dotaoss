@@ -100,14 +100,14 @@ mod tests {
                 team: Team::Radiant,
                 units: Vec::new(),
             }),
-            ServerMsg::Spectate(FullRecord {
+            ServerMsg::Spectate(Box::new(FullRecord {
                 tick: Tick::new(42),
                 view: WorldView {
                     tick: Tick::new(42),
                     ..WorldView::default()
                 },
                 events: Vec::new(),
-            }),
+            })),
             ServerMsg::Ping,
         ];
         let mut plain = Vec::new();

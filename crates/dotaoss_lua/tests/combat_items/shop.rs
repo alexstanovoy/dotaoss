@@ -130,7 +130,7 @@ fn purchases_in_one_think_reserve_gold_before_reporting_success() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
+        .map(|issued| crate::support::issue(&mut sessions[0], issued.clone()))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -404,7 +404,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     let orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&issued| crate::support::issue(&mut sessions[0], issued))
+        .map(|issued| crate::support::issue(&mut sessions[0], issued.clone()))
         .collect();
     let streams = local.step(&[&orders, &[]]).expect("real server purchase");
     assert!(

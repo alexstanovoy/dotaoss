@@ -307,7 +307,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
                 }
             }
         };
-        vec![IssuedOrder::hero(Order::Cheat { cheat })]
+        vec![IssuedOrder::hero(Order::cheat(cheat))]
     })
     .expect("play to the result");
     assert_eq!(outcome.winner, Team::Radiant);

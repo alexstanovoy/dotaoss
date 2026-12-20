@@ -102,13 +102,13 @@ fn mango_mana_event_uses_upstream_visibility_and_round_trips_on_the_wire() {
         );
         let tick = dotaoss_proto::Tick::new(world.tick);
         let view = world.view(Team::Radiant);
-        let message = ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        let message = ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
             tick,
             Team::Radiant,
             view,
             vec![events[0].kind()],
             Vec::new(),
-        ));
+        )));
         let encoded = dotaoss_proto::encode_frame_to_vec(&message).unwrap();
         let decoded: ServerMsg =
             dotaoss_proto::decode_payload(&encoded[dotaoss_proto::LEN_PREFIX..]).unwrap();

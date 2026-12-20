@@ -38,7 +38,7 @@ impl SeatActions for SeatOrders {
 /// per turn (stop, learn an ability, buy, then attack). `N` is at most [`MAX_ORDERS_PER_TICK`],
 /// what the server lets take effect for one seat on one tick; the storage is fixed, nothing is
 /// allocated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeatBatches<const N: usize> {
     orders: [[Option<IssuedOrder>; N]; MAX_SEATS],
 }
@@ -50,7 +50,7 @@ impl<const N: usize> SeatBatches<N> {
     pub const fn new() -> Self {
         let () = Self::FITS;
         Self {
-            orders: [[None; N]; MAX_SEATS],
+            orders: [const { [const { None }; N] }; MAX_SEATS],
         }
     }
 

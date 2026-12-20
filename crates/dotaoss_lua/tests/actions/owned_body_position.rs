@@ -188,7 +188,7 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
                 item: ItemId::IRON_BRANCH
             })]
         );
-        let buy = crate::support::issue(&mut sessions[index], turn.bots[0].orders[0]);
+        let buy = crate::support::issue(&mut sessions[index], turn.bots[0].orders[0].clone());
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(buy);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

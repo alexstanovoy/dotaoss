@@ -44,9 +44,9 @@ fn game_time_and_real_time_keep_counting_ticks_after_the_match_clock_advances() 
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::SetGameTime { seconds: 720 },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+            seconds: 720,
+        }))],
     );
     let view = sessions[0].current().expect("view");
     assert_ne!(

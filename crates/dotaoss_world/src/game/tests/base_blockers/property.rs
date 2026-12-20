@@ -63,25 +63,19 @@ fn random_orders(
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::CreepSpawning { on: false },
-        },
+        Order::cheat(Cheat::CreepSpawning { on: false }),
     );
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::KillCreeps {
+        Order::cheat(Cheat::KillCreeps {
                 which: dotaoss_proto::CreepSide::All,
-            },
-        },
+            }),
     );
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::AllVision { on: true },
-        },
+        Order::cheat(Cheat::AllVision { on: true }),
     );
     let home = world
         .pos(world.seats[seat].unit.expect("hero"))
@@ -103,16 +97,14 @@ fn random_orders(
     issue(
         &mut world,
         other,
-        Order::Cheat {
-            cheat: Cheat::ApplyModifier {
-                target: Target::None,
-                spec: dotaoss_proto::ModifierSpec {
-                    max_hp: 40000,
-                    ..dotaoss_proto::ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(600),
+        Order::cheat(Cheat::ApplyModifier {
+            target: Target::None,
+            spec: dotaoss_proto::ModifierSpec {
+                max_hp: 40000,
+                ..dotaoss_proto::ModifierSpec::NOMINAL
             },
-        },
+            ticks: dotaoss_proto::Ticks::new(600),
+        }),
     );
     world.settle();
     let start = random_start(&world, unit, centre, state);
@@ -120,9 +112,7 @@ fn random_orders(
         &mut world,
         seat,
         Some(unit),
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: start },
-        },
+        Order::cheat(Cheat::Teleport { at: start }),
     );
     let ally = world.spawn_unit(
         &dotaoss_core::MELEE_CREEP,
@@ -146,19 +136,15 @@ fn random_orders(
                 &mut world,
                 seat,
                 Some(ally),
-                Order::Cheat {
-                    cheat: Cheat::Teleport { at: ally_at },
-                },
+                Order::cheat(Cheat::Teleport { at: ally_at }),
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
             issue(
                 &mut world,
                 other,
-                Order::Cheat {
-                    cheat: Cheat::Teleport {
+                Order::cheat(Cheat::Teleport {
                         at: centre + offset(state, 450),
-                    },
-                },
+                    }),
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
             issue(

@@ -174,7 +174,7 @@ impl Lobby {
             } => {
                 self.slots.clone_from(slots);
                 self.same_heroes = *same_heroes;
-                self.pick = pick.clone();
+                self.pick = (**pick).clone();
                 self.heroes.clone_from(heroes);
                 self.catalogue = Some(Catalogue::FULL);
             }

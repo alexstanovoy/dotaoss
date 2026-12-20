@@ -7,7 +7,7 @@ use dotaoss_replay::reader::{ReplayPlayer, ReplayStatus};
 
 fn match_start() -> ReplayRecord {
     ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: test_match_info(),
+        info: Box::new(test_match_info()),
     })
 }
 
@@ -19,11 +19,11 @@ fn snapshot_view(tick: u32) -> WorldView {
 }
 
 fn snapshot(tick: u32) -> ReplayRecord {
-    ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+    ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
         Tick::new(tick),
         snapshot_view(tick),
         Vec::new(),
-    )))
+    ))))
 }
 
 fn wire(records: impl IntoIterator<Item = ReplayRecord>) -> Vec<u8> {
@@ -72,7 +72,9 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     let mut projector = SideProjector::for_replay(Team::Radiant);
     assert!(
         projector
-            .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }))
+            .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+                info: Box::new(info),
+            }))
             .is_some()
     );
 
@@ -80,7 +82,11 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     for tick in 1..=3 {
         let mut view = view_at(tick, vec![hero.clone()]);
         view.viewer = None;
-        let message = ServerMsg::Spectate(FullRecord::new(Tick::new(tick), view, Vec::new()));
+        let message = ServerMsg::Spectate(Box::new(FullRecord::new(
+            Tick::new(tick),
+            view,
+            Vec::new(),
+        )));
         let projected = projector
             .project_record(&ReplayRecord::Msg(message))
             .expect("projected message");
@@ -101,7 +107,7 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     use dotaoss_proto::{EventKind, Order, SlotId, SlotOrder, Target, Team};
 
     vec![
-        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
             Tick::new(tick),
             snapshot_view(tick),
             vec![EventKind::StructureDestroyed {
@@ -112,7 +118,7 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
                 tier: Some(1),
                 ranged: None,
             }],
-        ))),
+        )))),
         ReplayRecord::Orders {
             tick: Tick::new(tick),
             orders: vec![SlotOrder {

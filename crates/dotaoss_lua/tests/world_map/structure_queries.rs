@@ -74,7 +74,7 @@ fn structure_queries_return_received_barracks_and_ancients_from_both_sides() {
                 assert!(orders.is_empty(), "withheld structures return no target");
             } else {
                 assert_eq!(orders.len(), 1, "one query-derived movement per callback");
-                let at = destination(orders[0].order);
+                let at = destination(orders[0].order.clone());
                 match query {
                     0..=5 => observed[index][phase].push(at),
                     6 => assert_eq!(at, sessions[index].map().ancients[index].unwrap()),

@@ -44,7 +44,7 @@ fn main() {
         .expect("a game");
     let (mut decisions, mut hidden, mut hidden_health) = (0u64, 0u64, 0i64);
     loop {
-        let mut orders: SeatOrders = [None; MAX_SEATS];
+        let mut orders: SeatOrders = [const { None }; MAX_SEATS];
         for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
             *order = policy(env.seat(seat));
         }

@@ -72,12 +72,12 @@ fn lobby(pick: PickPhase) -> ServerMsg {
             .collect(),
         heroes: vec![HeroId::PUDGE, HeroId::SHADOW_FIEND],
         same_heroes: false,
-        pick,
+        pick: Box::new(pick),
     }
 }
 
 fn cm() -> PickPhase {
-    PickPhase::CaptainsMode(CaptainsModeState {
+    PickPhase::CaptainsMode(Box::new(CaptainsModeState {
         phase: CaptainsModePhase::CaptainPick,
         first_pick: Team::Radiant,
         radiant_captain: None,
@@ -88,7 +88,7 @@ fn cm() -> PickPhase {
         phase_left: GameSpan::from_millis(2000),
         radiant_reserve: GameSpan::ZERO,
         dire_reserve: GameSpan::ZERO,
-    })
+    }))
 }
 
 #[test]
@@ -99,14 +99,14 @@ fn a_draft_uses_the_injected_deadline_and_caps_the_last_frame_wait() {
         ability_draft_timeout: Duration::from_millis(220),
         ..Default::default()
     };
-    let ad = PickPhase::AbilityDraft(dotaoss_proto::AbilityDraftSnapshot {
+    let ad = PickPhase::AbilityDraft(Box::new(dotaoss_proto::AbilityDraftSnapshot {
         pool: dotaoss_proto::AbilityDraftPool::default(),
         seats: Vec::new(),
         round: 1,
         turn: 1,
         active_slot: Some(SlotId(0)),
         left: GameSpan::from_millis(7_000),
-    });
+    }));
     for (pick, limit, frames) in [
         (PickPhase::Waiting, timing.timeout, 2),
         (cm(), timing.captains_timeout, 3),
@@ -157,7 +157,9 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
             hero,
         })
         .collect();
-    let start = ServerMsg::MatchStart { info: info.clone() };
+    let start = ServerMsg::MatchStart {
+        info: Box::new(info.clone()),
+    };
     for id in 0..2 {
         let mut link = Script::new(&clock, id);
         let seat = join_seat(&mut link, Role::Bot, "seat", None).unwrap();
@@ -312,8 +314,12 @@ fn mismatched_scenery_before_start_rejects_match_start() {
             trees: vec![],
         },
     ));
-    link.input
-        .push_back((Duration::from_millis(10), ServerMsg::MatchStart { info }));
+    link.input.push_back((
+        Duration::from_millis(10),
+        ServerMsg::MatchStart {
+            info: Box::new(info),
+        },
+    ));
     let error = wait_for_start(
         &mut [(link, seat)],
         LobbyTiming::default(),

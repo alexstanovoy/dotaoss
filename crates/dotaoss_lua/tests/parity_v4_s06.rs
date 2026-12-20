@@ -37,23 +37,17 @@ fn workshop_retires_enemy_ability_and_item_handles_when_enemy_enters_fog() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: mid },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: mid }))],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                     at: mid + Vec2::from_ints(300, 0),
-                },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item { item: phase },
-            }),
+                })),
+            IssuedOrder::hero(Order::cheat(Cheat::Item { item: phase })),
         ],
     );
 
@@ -89,9 +83,7 @@ fn workshop_retires_enemy_ability_and_item_handles_when_enemy_enters_fog() {
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_spawn },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_spawn }))],
     );
     support::step_issued(&mut local, &mut sessions, 0, &[]);
 
@@ -109,17 +101,13 @@ fn action_queue_pickup_rune_emits_after_move_and_preserves_order_sequence() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                     at: spot + Vec2::from_ints(150, 0),
-                },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::SpawnRune {
+                })),
+            IssuedOrder::hero(Order::cheat(Cheat::SpawnRune {
                     kind: RuneKind::Haste,
                     at: spot,
-                },
-            }),
+                })),
         ],
     );
     support::step_issued(&mut local, &mut sessions, 0, &[]);
@@ -161,19 +149,15 @@ fn workshop_courier_cannot_bypass_attack_restriction_via_action_queue_attack_uni
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: mid },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: mid }))],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: mid + Vec2::from_ints(250, 0),
-            },
-        })],
+            }))],
     );
 
     let script = r#"

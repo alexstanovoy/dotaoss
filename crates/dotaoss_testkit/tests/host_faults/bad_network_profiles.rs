@@ -83,7 +83,7 @@ fn split_after_match_start(msgs: Vec<ServerMsg>) -> (dotaoss_proto::MatchInfo, V
     let mut iter = msgs.into_iter();
     let info = iter
         .find_map(|m| match m {
-            ServerMsg::MatchStart { info } => Some(info),
+            ServerMsg::MatchStart { info } => Some(*info),
             _ => None,
         })
         .expect("MatchStart must arrive before ticks");

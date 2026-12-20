@@ -35,18 +35,14 @@ fn scroll_near_field(centre: Vec2, vertical: bool, owner: Team, flight_expires: 
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::Item {
+        Order::cheat(Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            },
-        },
+            }),
     );
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::Refresh,
-        },
+        Order::cheat(Cheat::Refresh),
     );
     issue(
         &mut world,
@@ -119,9 +115,7 @@ fn twin_gate_completion_revalidates_an_exit_beside_each_enemy_field() {
         issue(
             &mut world,
             seat,
-            Order::Cheat {
-                cheat: Cheat::Teleport { at: entrance },
-            },
+            Order::cheat(Cheat::Teleport { at: entrance }),
         );
         issue(
             &mut world,
@@ -159,9 +153,7 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
     issue(
         &mut world,
         caster_seat,
-        Order::Cheat {
-            cheat: Cheat::Levels { count: 8 },
-        },
+        Order::cheat(Cheat::Levels { count: 8 }),
     );
     issue(
         &mut world,
@@ -173,41 +165,33 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
     issue(
         &mut world,
         caster_seat,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
+        Order::cheat(Cheat::Teleport {
                 at: centre + perpendicular(vertical, 100),
-            },
-        },
+            }),
     );
     issue(
         &mut world,
         victim_seat,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
+        Order::cheat(Cheat::Teleport {
                 at: centre - perpendicular(vertical, 70),
-            },
-        },
+            }),
     );
     issue(
         &mut world,
         victim_seat,
-        Order::Cheat {
-            cheat: Cheat::ApplyModifier {
-                target: Target::None,
-                spec: dotaoss_proto::ModifierSpec {
-                    max_hp: 40000,
-                    ..dotaoss_proto::ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(600),
+        Order::cheat(Cheat::ApplyModifier {
+            target: Target::None,
+            spec: dotaoss_proto::ModifierSpec {
+                max_hp: 40000,
+                ..dotaoss_proto::ModifierSpec::NOMINAL
             },
-        },
+            ticks: dotaoss_proto::Ticks::new(600),
+        }),
     );
     issue(
         &mut world,
         caster_seat,
-        Order::Cheat {
-            cheat: Cheat::Refresh,
-        },
+        Order::cheat(Cheat::Refresh),
     );
     issue(
         &mut world,

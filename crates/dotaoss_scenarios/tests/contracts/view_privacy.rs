@@ -25,13 +25,13 @@ const FAR_FOG: Vec2 = Vec2::from_ints(2000, 14000);
 fn snapshot_bytes(s: &TestServer, seat: SeatHandle) -> Vec<u8> {
     let view = s.view_of(seat).as_view().clone();
     let team = view.viewer.unwrap_or(Team::Radiant);
-    encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+    encode_frame_to_vec(&ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
         view.tick,
         team,
         view,
         Vec::new(),
         Vec::new(),
-    )))
+    ))))
     .expect("encode snapshot")
 }
 
@@ -197,14 +197,14 @@ fn control_table_all_27_orders_across_11_control_states() {
             enchantment,
         };
         let buy = |item| Order::Buy { item };
-        let cheat = |cheat| Order::Cheat { cheat };
+        let cheat = |cheat| Order::cheat(cheat);
         let mut check = |order: Order, exact: bool| {
             covered[order_kind(&order)] = true;
             for queue in [false, true] {
                 let v = if exact {
-                    s.assert_exact_parity(pudge, None, order, queue)
+                    s.assert_exact_parity(pudge, None, order.clone(), queue)
                 } else {
-                    s.assert_order_parity_queued(pudge, None, order, queue)
+                    s.assert_order_parity_queued(pudge, None, order.clone(), queue)
                 };
                 if !matches!(v, Verdict::Unknown(_)) {
                     decided += 1;
@@ -570,7 +570,7 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
         };
         let t0 = s.game_time();
         if cast_it {
-            s.hero(mk).order(cast_m);
+            s.hero(mk).order(cast_m.clone());
             s.wait_effect(mk, Ef::MISCHIEF_TRANSFORM);
             s.advance(150.ms());
             s.hero(mk).order(cast_m);
@@ -880,7 +880,7 @@ fn hidden_body_puck_phase_shift_collision_and_replay() {
         target: Target::Unit(a.s.entity_of(foe, puck).unwrap()),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk, false),
+        a.s.assert_exact_parity(foe, None, atk.clone(), false),
         Verdict::Legal
     );
 
@@ -1013,7 +1013,7 @@ fn hidden_body_meepo_fling_and_snapfire_gobble() {
         target: Target::Unit(a.s.unit_view(foe_c).id),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk, false),
+        a.s.assert_exact_parity(foe, None, atk.clone(), false),
         Verdict::Legal
     );
     a.s.wait_effect_end(mp, Ef::FLING_CARRIER);
@@ -1718,7 +1718,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
         target: Target::Pos(MID),
     };
     assert!(
-        !s.assert_order_parity(et, Some(s.unit_view(sp).id), mv)
+        !s.assert_order_parity(et, Some(s.unit_view(sp).id), mv.clone())
             .is_legal()
     );
 
@@ -1744,13 +1744,13 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
     let tick = view.tick;
     let team = view.viewer.unwrap_or(Team::Radiant);
     sess.ingest(
-        ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
             tick,
             team,
             view,
             Vec::new(),
             Vec::new(),
-        )),
+        ))),
         &mut (),
     )
     .unwrap();

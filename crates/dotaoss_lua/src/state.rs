@@ -595,12 +595,15 @@ impl State {
             return Err(vm.error("bot action queue limit exceeded"));
         }
         let index = self.bot_index();
-        let mut next = self.bots[index].actions[body];
+        let mut next = self.bots[index].actions[body].clone();
         next.bind(Some(id));
         let mut changed = false;
-        for (at, &action) in actions.iter().enumerate() {
+        for (at, action) in actions.iter().enumerate() {
             changed |= next
-                .request(action, if at == 0 { mode } else { BotActionMode::Queue })
+                .request(
+                    action.clone(),
+                    if at == 0 { mode } else { BotActionMode::Queue },
+                )
                 .map_err(|_| vm.error("bot action queue limit exceeded"))?;
         }
         if !changed {
@@ -630,7 +633,7 @@ impl State {
         )?;
         let body = self.controller_body_or_err(vm, id)?;
         let index = self.bot_index();
-        let mut next = self.bots[index].actions[body];
+        let mut next = self.bots[index].actions[body].clone();
         next.bind(Some(id));
         let order = next.clear(stop);
         if self.orders.len()

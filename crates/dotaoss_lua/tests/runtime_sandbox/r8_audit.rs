@@ -37,9 +37,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, HeroId::AXE)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -589,9 +587,7 @@ fn r8_item_get_behavior_does_not_set_spurious_item_bit_256() {
         .map(|name| {
             crate::support::issue(
                 &mut sessions[0],
-                IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Item { item: item(name) },
-                }),
+                IssuedOrder::hero(Order::cheat(Cheat::Item { item: item(name) })),
             )
         })
         .collect();
@@ -628,9 +624,7 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
     );
     let refresh = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Refresh,
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
@@ -677,11 +671,9 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
     );
     let give_armlet = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Item {
+        IssuedOrder::hero(Order::cheat(Cheat::Item {
                 item: item("item_armlet"),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[give_armlet], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -868,9 +860,7 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
     );
     let refresh = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Refresh,
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
@@ -1021,19 +1011,15 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
     let dire_fountain =
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_fountain },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::ApplyModifier {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
+        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
                 ticks: dotaoss_proto::Ticks::new(1000),
-            },
-        }),
+            })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -1130,30 +1116,22 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
     let at = support::OPEN_MID;
     let setup0 = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     );
     let setup1: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 0),
-            },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+            })),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     let setup2 = crate::support::issue(
         &mut sessions[2],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 120),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[setup0], &setup1, &[setup2]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -1222,9 +1200,7 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
         support::local_with_cheats(&[Team::Radiant, Team::Dire], DOTA_ID);
     let start = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::StartGame,
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[start], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
@@ -1232,11 +1208,9 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     let rune_pos = sessions[0].map().rune_spots[2].at;
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: rune_pos + Vec2::from_ints(300, 0),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);

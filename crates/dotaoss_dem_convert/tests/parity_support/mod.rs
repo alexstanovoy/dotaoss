@@ -1705,8 +1705,11 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                             orders
                                 .iter()
                                 .filter(|order| Some(order.slot) == session.slot())
-                                .map(|&order| {
-                                    (order, facts.admit(order.unit, order.order, order.queue))
+                                .map(|order| {
+                                    (
+                                        order.clone(),
+                                        facts.admit(order.unit, order.order.clone(), order.queue),
+                                    )
                                 }),
                         );
                     }

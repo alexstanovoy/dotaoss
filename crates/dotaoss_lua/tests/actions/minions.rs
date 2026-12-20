@@ -23,13 +23,13 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     let hero: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .copied()
+        .cloned()
         .filter(|order| order.unit.is_none())
         .collect();
     let courier_orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .copied()
+        .cloned()
         .filter(|order| order.unit == Some(courier.id))
         .collect();
     assert_eq!(
@@ -68,7 +68,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
         turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect::<Vec<_>>(),
     );
     for _ in 0..30 {
@@ -255,7 +255,7 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
         .orders
         .iter()
         .filter(|order| order.unit == Some(summon))
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     let streams = local.step(&[&issued, &[]]).expect("step");
     assert!(

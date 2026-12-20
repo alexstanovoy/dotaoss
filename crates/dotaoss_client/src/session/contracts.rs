@@ -21,13 +21,13 @@ fn accept(view: WorldView) -> Result<(), SessionError> {
     let mut seat = Seat::watching(SessionOptions::default());
     seat.ingest(
         ServerMsg::MatchStart {
-            info: test_match_info(),
+            info: Box::new(test_match_info()),
         },
         &mut (),
     )
     .unwrap();
     match seat.ingest(
-        ServerMsg::Spectate(FullRecord::new(view.tick, view, Vec::new())),
+        ServerMsg::Spectate(Box::new(FullRecord::new(view.tick, view, Vec::new()))),
         &mut (),
     ) {
         Ok(_) => Ok(()),
@@ -313,8 +313,8 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
     });
     let mut attempted = None;
     assert_eq!(
-        player.seated().unwrap().issue(walk, seen, |order| {
-            attempted = Some(*order);
+        player.seated().unwrap().issue(walk.clone(), seen, |order| {
+            attempted = Some(order.clone());
             Err("full")
         }),
         Err(SubmitError::Enqueue("full"))
@@ -323,8 +323,8 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
     assert_eq!(player.ledger().standing(None), None);
     let mut sent = None;
     assert_eq!(
-        player.seated().unwrap().issue(walk, seen, |order| {
-            sent = Some(*order);
+        player.seated().unwrap().issue(walk.clone(), seen, |order| {
+            sent = Some(order.clone());
             Ok::<_, ()>(())
         }),
         Ok(1)
@@ -363,8 +363,8 @@ fn a_settlement_releases_capacity_for_another_order() {
         let mut seat = player.seated().unwrap();
         let seen = seat.latest();
         for _ in 0..MAX_ORDERS_PER_TICK {
-            seat.issue(order, seen, |sent| {
-                last = Some(*sent);
+            seat.issue(order.clone(), seen, |sent| {
+                last = Some(sent.clone());
                 Ok::<_, ()>(())
             })
             .unwrap();
@@ -375,7 +375,7 @@ fn a_settlement_releases_capacity_for_another_order() {
         player
             .seated()
             .unwrap()
-            .issue(order, latest, |_| -> Result<(), ()> {
+            .issue(order.clone(), latest, |_| -> Result<(), ()> {
                 panic!("cannot commit when full")
             }),
         Err(SubmitError::Issue(IssueError::TooManyPending))
@@ -427,7 +427,7 @@ fn issue_refuses_future_or_stale_seen() {
         player
             .seated()
             .unwrap()
-            .issue(order, future, |_| -> Result<(), ()> {
+            .issue(order.clone(), future, |_| -> Result<(), ()> {
                 panic!("future seen must not enqueue")
             }),
         Err(SubmitError::Issue(IssueError::FutureSeen {
@@ -441,7 +441,7 @@ fn issue_refuses_future_or_stale_seen() {
         player
             .seated()
             .unwrap()
-            .issue(order, stale, |_| -> Result<(), ()> {
+            .issue(order.clone(), stale, |_| -> Result<(), ()> {
                 panic!("stale seen must not enqueue")
             }),
         Err(SubmitError::Issue(IssueError::StaleSeen {
@@ -460,7 +460,7 @@ fn issue_refuses_future_or_stale_seen() {
             .seated()
             .unwrap()
             .issue(order, oldest_valid, |outgoing| {
-                sent = Some(*outgoing);
+                sent = Some(outgoing.clone());
                 Ok::<_, ()>(())
             }),
         Ok(1)
@@ -511,7 +511,7 @@ fn issue_sends_and_records_exact_seen() {
         .seated()
         .unwrap()
         .issue(use_phase, seen, |outgoing| {
-            sent = Some(*outgoing);
+            sent = Some(outgoing.clone());
             Ok::<_, ()>(())
         })
         .unwrap();
@@ -560,7 +560,7 @@ fn session_tracks_seat_identity() {
     let lobby_msg = |slots| ServerMsg::LobbyState {
         slots,
         same_heroes: false,
-        pick: PickPhase::Waiting,
+        pick: Box::new(PickPhase::Waiting),
         heroes: Vec::new(),
     };
 
@@ -649,7 +649,9 @@ fn session_tracks_seat_identity() {
         team: Team::Dire,
         hero: dotaoss_proto::HeroId::SHADOW_FIEND,
     });
-    seat.ingest(ServerMsg::MatchStart { info: info.clone() }, &mut ())
+    seat.ingest(ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        }, &mut ())
         .unwrap();
     let session = seat.session_mut().unwrap();
     assert_eq!(
@@ -756,7 +758,9 @@ fn session_tracks_seat_identity() {
         .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
         .unwrap();
     seated_stream
-        .ingest(ServerMsg::MatchStart { info: info.clone() }, &mut ())
+        .ingest(ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        }, &mut ())
         .unwrap();
     assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
 
@@ -785,7 +789,9 @@ fn session_tracks_seat_identity() {
         .unwrap();
     assert!(matches!(
         seated_stream
-            .ingest(ServerMsg::MatchStart { info }, &mut ())
+            .ingest(ServerMsg::MatchStart {
+                info: Box::new(info),
+            }, &mut ())
             .unwrap(),
         crate::Ingested::Resumed { .. }
     ));
@@ -896,7 +902,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         .seated()
         .expect("seated")
         .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
-            sent.push(*o);
+            sent.push(o.clone());
             Ok::<_, ()>(())
         })
         .expect("issue glyph");
@@ -922,7 +928,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
             }),
             Tick::new(1),
             |o| {
-                sent.push(*o);
+                sent.push(o.clone());
                 Ok::<_, ()>(())
             },
         )
@@ -954,7 +960,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         .seated()
         .expect("seated")
         .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
-            sent.push(*o);
+            sent.push(o.clone());
             Ok::<_, ()>(())
         })
         .expect("issue glyph 2");
@@ -997,7 +1003,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         .seated()
         .expect("seated")
         .issue(IssuedOrder::hero(Order::Glyph), Tick::new(3), |o| {
-            sent.push(*o);
+            sent.push(o.clone());
             Ok::<_, ()>(())
         })
         .expect("issue glyph 3");

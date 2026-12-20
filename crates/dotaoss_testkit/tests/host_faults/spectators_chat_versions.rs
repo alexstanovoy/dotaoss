@@ -176,7 +176,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
             &ClientMsg::Order {
                 seq,
                 unit: None,
-                order: Order::Cheat { cheat },
+                order: Order::cheat(cheat),
                 seen: None,
                 queue: false,
             },
@@ -206,9 +206,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         &ClientMsg::Order {
             seq: 1,
             unit: None,
-            order: Order::Cheat {
-                cheat: dotaoss_proto::Cheat::Madstone { amount: 5 },
-            },
+            order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 5 }),
             seen: None,
             queue: false,
         },

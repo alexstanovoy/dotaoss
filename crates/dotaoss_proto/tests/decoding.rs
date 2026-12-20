@@ -129,11 +129,11 @@ fn the_most_events_a_frame_holds_are_read_within_the_decoded_bound() {
     let _turn = TURN.lock().unwrap();
     let event = EventKind::TreeGrew { at: Vec2::ZERO };
     let events = vec![event.clone(); dotaoss_proto::MAX_EVENTS_PER_BATCH];
-    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(1),
         view: WorldView::default(),
         events,
-    }))
+    })))
     .expect("a payload");
     assert!(payload.len() <= MAX_PAYLOAD_LEN, "{}", payload.len());
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));
@@ -149,11 +149,11 @@ fn the_most_events_a_frame_holds_are_read_within_the_decoded_bound() {
     // This formerly fit the minimum-size wire bound, but exceeds the new
     // memory-based count limit. Refuse it explicitly without dropping entries.
     let events = vec![event; (MAX_PAYLOAD_LEN - 64) / 3];
-    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(1),
         view: WorldView::default(),
         events,
-    }))
+    })))
     .unwrap();
     assert!(payload.len() <= MAX_PAYLOAD_LEN);
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));
@@ -241,11 +241,11 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
         .expect("an encoded death")
         .len();
     let events = vec![event; (MAX_PAYLOAD_LEN - 64) / size];
-    let payload = postcard::to_allocvec(&ServerMsg::Spectate(FullRecord {
+    let payload = postcard::to_allocvec(&ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(1),
         view: WorldView::default(),
         events,
-    }))
+    })))
     .expect("a payload");
     assert!(payload.len() <= MAX_PAYLOAD_LEN);
     let (read, peak) = peak_of(|| decode_payload::<ServerMsg>(&payload));

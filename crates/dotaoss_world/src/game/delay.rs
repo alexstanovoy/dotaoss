@@ -85,7 +85,7 @@ pub(crate) struct AbilityOrderStamp {
     pub epoch: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ReleasedOrder {
     /// Validated, book-resolved command executed by the world.
     pub cmd: Command,
@@ -97,7 +97,7 @@ pub(crate) struct ReleasedOrder {
 }
 
 /// An accepted order on its way.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct HeldOrder {
     /// The tick it takes effect on.
     due: u32,
@@ -203,10 +203,10 @@ impl DelayLine {
         if seen.is_some_and(|seen| seen > world.tick) {
             return Err(RejectReason::NotReady);
         }
-        world.check_craft_view(cmd, seen.unwrap_or(world.tick))?;
-        let ability = world.stamp_ability_order(cmd, seen)?;
+        world.check_craft_view(&cmd, seen.unwrap_or(world.tick))?;
+        let ability = world.stamp_ability_order(&cmd, seen)?;
         let recorded = dotaoss_core::order_on_map(cmd.order);
-        cmd.order = world.resolve_order_slots(cmd.slot, cmd.unit, recorded)?;
+        cmd.order = world.resolve_order_slots(cmd.slot, cmd.unit, recorded.clone())?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
@@ -214,17 +214,17 @@ impl DelayLine {
         let has_pending_tx = line
             .held
             .iter()
-            .any(|held| held.due <= due && !dotaoss_core::order_queues(held.cmd.order));
+            .any(|held| held.due <= due && !dotaoss_core::order_queues(&held.cmd.order));
         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
-        let deferred = has_pending_tx && super::match_world::inventory_dependent(cmd.order);
+        let deferred = has_pending_tx && super::match_world::inventory_dependent(&cmd.order);
         // What the body carries out (a move, an attack, a cast...) given
         // unqueued replaces what was given it on the same tick: the last
         // command of a tick is what the body does. What is carried out at
         // once (a purchase, a sale, a swap, learning, a cheat, the Glyph)
         // is no order to a body, and neither replaces nor is replaced:
         // several on a tick all go through, as Dota's purchases do.
-        let body = |order: &Order| dotaoss_core::order_queues(*order);
+        let body = |order: &Order| dotaoss_core::order_queues(order);
         if !cmd.queued() && body(&cmd.order) && !deferred {
             line.held
                 .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
@@ -322,9 +322,9 @@ impl DelayLine {
                     tick: dotaoss_proto::Tick::new(next),
                 });
                 let valid = world
-                    .check_ability_stamp(cmd.order, held.ability)
+                    .check_ability_stamp(&cmd.order, held.ability)
                     .and_then(|()| {
-                        world.check_craft_view(cmd, held.seen.unwrap_or(held.admitted_at))
+                        world.check_craft_view(&cmd, held.seen.unwrap_or(held.admitted_at))
                     })
                     .and_then(|()| {
                         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, true)
@@ -333,7 +333,7 @@ impl DelayLine {
                     Ok(()) => {
                         let recorded = if held.admitted_at < world.tick {
                             world
-                                .view_order_slots(cmd.slot, cmd.unit, cmd.order)
+                                .view_order_slots(cmd.slot, cmd.unit, cmd.order.clone())
                                 .unwrap_or(held.recorded)
                         } else {
                             held.recorded

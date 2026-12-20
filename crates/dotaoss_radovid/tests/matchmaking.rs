@@ -357,7 +357,7 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
         assert_eq!(same_heroes, seats == 2, "{ruleset} mirror picks");
         assert!(
             matches!(
-                pick,
+                pick.as_ref(),
                 dotaoss_proto::PickPhase::Selecting { left } if !left.is_zero()
             ),
             "{ruleset} {pick:?}"
@@ -374,11 +374,14 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
             .expect("lock hero");
         }
         let locked = game_message(&mut links[0], |message| match message {
-            ServerMsg::LobbyState {
-                slots,
-                pick: dotaoss_proto::PickPhase::Tactical { left },
-                ..
-            } if !left.is_zero() => Some(slots),
+            ServerMsg::LobbyState { slots, pick, .. }
+                if matches!(
+                    pick.as_ref(),
+                    dotaoss_proto::PickPhase::Tactical { left } if !left.is_zero()
+                ) =>
+            {
+                Some(slots)
+            }
             _ => None,
         });
         for (index, handoff) in handoffs.iter().enumerate() {

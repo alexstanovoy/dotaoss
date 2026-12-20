@@ -35,7 +35,7 @@ pub fn group(
         .filter(|(at, id)| !units[..*at].contains(id))
         .map(|(_, &id)| IssuedOrder {
             unit: Some(id),
-            order,
+            order: order.clone(),
             queue,
         })
         .collect())
@@ -86,12 +86,12 @@ mod tests {
         let order = Order::Attack {
             target: Target::None,
         };
-        let issued = group(&[b, a, b], order, true).unwrap();
+        let issued = group(&[b, a, b], order.clone(), true).unwrap();
         assert_eq!(
             issued,
             [b, a].map(|id| IssuedOrder {
                 unit: Some(id),
-                order,
+                order: order.clone(),
                 queue: true
             })
         );

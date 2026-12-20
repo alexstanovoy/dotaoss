@@ -51,11 +51,11 @@ fn same_tick_queued_orders_fill_the_remaining_space_then_report_queue_full() {
     let mut rem = rules::MAX_QUEUED_ORDERS - 1;
     while rem > 0 {
         let n = rem.min(rules::MAX_ORDERS_PER_TICK);
-        s.step_seat_orders(&vec![(rad, queued_move); n]);
+        s.step_seat_orders(&vec![(rad, queued_move.clone()); n]);
         rem -= n;
     }
     assert_eq!(
-        s.step_seat_orders_raw(&[(rad, queued_move), (rad, queued_move)])[0],
+        s.step_seat_orders_raw(&[(rad, queued_move.clone()), (rad, queued_move)])[0],
         [RejectReason::QueueFull]
     );
     assert_eq!(s.view(rad).queue.len(), rules::MAX_QUEUED_ORDERS);
@@ -227,7 +227,7 @@ fn refused_shift_queued_order_preserves_move_on_session_resume() {
     let walk = Order::Move {
         target: Target::Pos(ARENA_WEST),
     };
-    s.step_issued(sf, &[IssuedOrder::hero(walk)]);
+    s.step_issued(sf, &[IssuedOrder::hero(walk.clone())]);
     let raze = Order::Cast {
         slot: AbilitySlot(0),
         target: Target::None,

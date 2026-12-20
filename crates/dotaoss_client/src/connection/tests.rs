@@ -188,7 +188,7 @@ fn a_stalled_caller_holds_a_bounded_inbox_of_a_flooding_server() {
     let frame = encode_frame_to_vec(&ServerMsg::LobbyState {
         slots: vec![slot],
         same_heroes: true,
-        pick: dotaoss_proto::PickPhase::Waiting,
+        pick: Box::new(dotaoss_proto::PickPhase::Waiting),
         heroes: Vec::new(),
     })
     .expect("encode");
@@ -778,7 +778,7 @@ mod weight {
     fn match_start_and_snapshot_weights_include_nested_shop_and_tether_spans() {
         let base_info = empty_match_info();
         let base_start = message_weight(&ServerMsg::MatchStart {
-            info: base_info.clone(),
+            info: Box::new(base_info.clone()),
         });
         let mut rich_info = base_info;
         rich_info.shop.push(ShopEntry {
@@ -792,7 +792,9 @@ mod weight {
             pos: Vec2::ZERO,
             corners: vec![Vec2::ZERO; 4],
         });
-        let rich_start = message_weight(&ServerMsg::MatchStart { info: rich_info });
+        let rich_start = message_weight(&ServerMsg::MatchStart {
+            info: Box::new(rich_info),
+        });
         let expected_nested = size_of::<ShopEntry>()
             + 4 * size_of::<ItemId>()
             + 2 * size_of::<Vec<ItemId>>()
@@ -801,11 +803,11 @@ mod weight {
             + 4 * size_of::<Vec2>();
         assert_eq!(rich_start - base_start, expected_nested);
 
-        let base_snap = message_weight(&ServerMsg::Spectate(FullRecord::new(
+        let base_snap = message_weight(&ServerMsg::Spectate(Box::new(FullRecord::new(
             Tick::ZERO,
             WorldView::default(),
             Vec::new(),
-        )));
+        ))));
         let span = TetherSpan {
             start: Vec2::ZERO,
             end: Vec2::from_ints(100, 0),
@@ -821,11 +823,11 @@ mod weight {
             head: None,
             spans: vec![span; 8],
         });
-        let rich_snap = message_weight(&ServerMsg::Spectate(FullRecord::new(
+        let rich_snap = message_weight(&ServerMsg::Spectate(Box::new(FullRecord::new(
             Tick::ZERO,
             rich_view,
             Vec::new(),
-        )));
+        ))));
         assert_eq!(
             rich_snap - base_snap,
             size_of::<TetherView>() + 8 * size_of::<TetherSpan>()

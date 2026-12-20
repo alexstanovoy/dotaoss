@@ -232,7 +232,7 @@ impl LocalLobby {
             slots,
             heroes: (0..HEROES.len() as u16).map(HeroId).collect(),
             same_heroes: self.same_heroes,
-            pick,
+            pick: Box::new(pick),
         }
     }
 

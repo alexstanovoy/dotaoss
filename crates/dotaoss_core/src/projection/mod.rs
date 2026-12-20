@@ -860,8 +860,8 @@ impl SideProjector {
         } else {
             return;
         };
-        for &order in orders.iter().filter(|o| team_slots.contains(&o.slot)) {
-            let mut remapped = order;
+        for order in orders.iter().filter(|o| team_slots.contains(&o.slot)) {
+            let mut remapped = order.clone();
             let mut known = true;
             remapped.visit_ids(&mut |id| {
                 if (self.curr_visible_units.contains(id) || self.curr_order_objects.contains(id))
@@ -929,13 +929,13 @@ impl SideProjector {
                 let view = self.project_view(&full.view);
                 let mut events = Vec::new();
                 self.project_events_into(full.tick, &full.events, None, &mut events);
-                out.push(ServerMsg::Tick(SideRecord::new(
+                out.push(ServerMsg::Tick(Box::new(SideRecord::new(
                     full.tick,
                     self.team,
                     view,
                     events,
                     Vec::new(),
-                )));
+                ))));
                 if let Some((tick, raw_orders)) = same_tick_orders {
                     out.push(ServerMsg::Orders {
                         tick,
@@ -1015,13 +1015,13 @@ impl SideProjector {
                 let view = self.project_view(&full.view);
                 let mut events = Vec::new();
                 self.project_events_into(full.tick, &full.events, None, &mut events);
-                ServerMsg::Tick(SideRecord::new(
+                ServerMsg::Tick(Box::new(SideRecord::new(
                     full.tick,
                     self.team,
                     view,
                     events,
                     Vec::new(),
-                ))
+                )))
             }
             ServerMsg::Tick(side) => {
                 if side.team == self.team {

@@ -307,13 +307,13 @@ impl Observed {
         for (slot, issued) in turn {
             let index = usize::from(slot.0);
             let session = &mut sessions[index];
-            for &order in issued {
+            for order in issued {
                 if order.unit.is_some() && matches!(order.order, Order::Cast { .. }) {
                     assert_eq!(order.unit, session.own_courier().map(|courier| courier.id));
                     self.courier_casts[index] = true;
                 }
-                if !session.ledger().repeats(order) {
-                    pending[index].push(crate::support::issue(session, order));
+                if !session.ledger().repeats(order.clone()) {
+                    pending[index].push(crate::support::issue(session, order.clone()));
                 }
             }
         }
@@ -557,7 +557,7 @@ fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refee
         slots: lobby.slots,
         same_heroes: lobby.same_heroes,
         heroes: lobby.heroes,
-        pick: lobby.pick,
+        pick: Box::new(lobby.pick),
     };
     let mut tape = encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec();
     for _ in 0..2 {

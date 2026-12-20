@@ -128,9 +128,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     );
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 9 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 9 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -160,9 +158,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     // Raise to level 30 and max all 4 abilities (15 ranks), all 8 talents, and 7 Attribute Bonus ranks.
     let lvls30 = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 20 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 20 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls30], &[]]);
     for _ in 0..4 {
@@ -230,9 +226,7 @@ fn r7_level_ability_on_already_learned_or_locked_talent_emits_no_order() {
     );
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 9 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 9 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let learn_t1 = crate::support::issue(
@@ -279,15 +273,9 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
     let at = support::OPEN_MID;
     let enemy_at = at + Vec2::from_ints(950, 0);
     let setup0: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::AllVision { on: true },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
         IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(1),
         }),
@@ -297,9 +285,7 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
     .collect();
     let setup1 = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: enemy_at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: enemy_at })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -375,23 +361,15 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Item {
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::hero(Order::cheat(Cheat::Item {
                 item: item("item_ultimate_scepter"),
-            },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::CreateCreeps {
+            })),
+        IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
                 enemy: false,
                 at: at + Vec2::from_ints(60, 0),
-            },
-        }),
+            })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -494,11 +472,9 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
 
     let scepter = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Item {
+        IssuedOrder::hero(Order::cheat(Cheat::Item {
                 item: item("item_ultimate_scepter"),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[scepter], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -574,9 +550,7 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
         IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(1),
         }),
@@ -633,12 +607,8 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
     );
     let at = support::OPEN_MID;
     let setup0: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::AllVision { on: true },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
         IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
         }),
@@ -648,11 +618,9 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
     .collect();
     let setup1 = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(250, 0),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -797,19 +765,15 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
     let dire_fountain =
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_fountain },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::ApplyModifier {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
+        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
                 ticks: dotaoss_proto::Ticks::new(1000),
-            },
-        }),
+            })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -870,23 +834,17 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
     );
     let at = support::OPEN_MID;
     let setup_rad: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::StartGame,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     let setup_dire = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(200, 0),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup_rad, &[setup_dire]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
@@ -952,11 +910,9 @@ fn r7_action_delay_and_queue_delay_report_delay_type_and_hold_queued_actions() {
     );
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: support::OPEN_MID,
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
@@ -1018,16 +974,12 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
         Vec::new(),
     );
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: support::OPEN_MID,
-            },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Item {
+            })),
+        IssuedOrder::hero(Order::cheat(Cheat::Item {
                 item: item("item_branches"),
-            },
-        }),
+            })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -1095,19 +1047,13 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
     let at = support::OPEN_MID;
     let setup_alch = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     );
     let setup_jak: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 0),
-            },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+            })),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))

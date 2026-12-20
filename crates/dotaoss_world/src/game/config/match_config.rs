@@ -355,7 +355,7 @@ pub fn check_match_rules(
 }
 
 /// One accepted order of a seat, as the world takes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
     /// Which seat gave it.
     pub slot: dotaoss_proto::SlotId,
@@ -372,11 +372,11 @@ pub struct Command {
 
 impl Command {
     /// The order as the wire tells it.
-    pub const fn told(&self) -> dotaoss_proto::SlotOrder {
+    pub fn told(&self) -> dotaoss_proto::SlotOrder {
         dotaoss_proto::SlotOrder {
             slot: self.slot,
             unit: self.unit,
-            order: self.order,
+            order: self.order.clone(),
             queue: self.queue,
         }
     }
@@ -384,7 +384,7 @@ impl Command {
     /// Whether it goes into its unit's queue rather than replace it: given
     /// queued, and of the orders that queue.
     pub const fn queued(&self) -> bool {
-        self.queue && dotaoss_core::order_queues(self.order)
+        self.queue && dotaoss_core::order_queues(&self.order)
     }
 }
 

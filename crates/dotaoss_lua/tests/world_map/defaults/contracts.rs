@@ -289,7 +289,7 @@ fn native_once_waits_without_respamming_then_recovers_a_rejected_or_dropped_atta
             let mut lua = team(&[]);
             let first = lua.think(&session).expect("initial attack");
             assert!(first.failures.is_empty());
-            let attack=first.bots[0].orders.iter().copied().find(|order|matches!(order.order,Order::Attack{target:Target::Unit(id)} if id==target)).expect("native once");
+            let attack=first.bots[0].orders.iter().cloned().find(|order|matches!(order.order,Order::Attack{target:Target::Unit(id)} if id==target)).expect("native once");
             if rejected {
                 let issued = crate::support::issue(&mut session, attack);
                 session

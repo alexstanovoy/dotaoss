@@ -15,7 +15,7 @@ pub const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
 pub const MINION_BODIES: usize = 32;
 const FIRST_MINION_BODY: usize = 2;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Controllers([BotActions; CONTROLLED_BODIES]);
 
 impl Default for Controllers {
@@ -199,7 +199,7 @@ pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
     let retained_body = own_hero_id.is_some();
     if session.own_hero().is_none()
         && (order.unit.is_none() || order.unit == own_hero_id)
-        && dotaoss_core::order_waits_for_hero(order.order, retained_body)
+        && dotaoss_core::order_waits_for_hero(&order.order, retained_body)
     {
         Delivery::Bodiless
     } else if session.ledger().repeats(order) {
@@ -296,7 +296,7 @@ mod reconcile_tests {
                 &mut (),
             )
             .unwrap();
-        assert_eq!(reconcile_directive(&session, order), Some(order));
+        assert_eq!(reconcile_directive(&session, order.clone()), Some(order.clone()));
 
         // Enemy walks into fog on tick 2: standing attack turns into last-seen position.
         session
@@ -306,7 +306,7 @@ mod reconcile_tests {
             )
             .unwrap();
         assert_eq!(
-            reconcile_directive(&session, order),
+            reconcile_directive(&session, order.clone()),
             Some(IssuedOrder::hero(Order::Attack {
                 target: Target::Pos(enemy.pos),
             }))
@@ -359,7 +359,7 @@ mod reconcile_tests {
             target: Target::Pos(Vec2::from_ints(200, 200)),
         };
         assert_eq!(
-            delivery(&session, IssuedOrder::hero(move_order)),
+            delivery(&session, IssuedOrder::hero(move_order.clone())),
             Delivery::Bodiless
         );
         assert_eq!(

@@ -14,11 +14,9 @@ fn forced_release_side_is_deterministic_and_does_not_depend_on_the_approach_side
                 issue(
                     &mut world,
                     seat,
-                    Order::Cheat {
-                        cheat: Cheat::Teleport {
+                    Order::cheat(Cheat::Teleport {
                             at: centre + perpendicular(vertical, 70 * approach),
-                        },
-                    },
+                        }),
                 );
                 begin_motion(&mut world, unit, centre, arc);
                 for _ in 0..60 {
@@ -49,11 +47,9 @@ fn exhausted_clear_space_reports_failure_and_removes_the_arc_controller() {
     issue(
         &mut world,
         seat,
-        Order::Cheat {
-            cheat: Cheat::Teleport {
+        Order::cheat(Cheat::Teleport {
                 at: centre - perpendicular(vertical, 70),
-            },
-        },
+            }),
     );
     begin_motion(&mut world, unit, centre, true);
     let mut cells = dotaoss_core::CellGrid::open();

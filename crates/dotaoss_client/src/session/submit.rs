@@ -89,11 +89,11 @@ impl ClientSession {
         })
     }
 
-    pub(super) fn prepare(&self, order: IssuedOrder, seen: Tick) -> Option<OutgoingOrder> {
+    pub(super) fn prepare(&self, order: &IssuedOrder, seen: Tick) -> Option<OutgoingOrder> {
         Some(OutgoingOrder {
             seq: self.ledger.last_seq().unwrap_or(0).checked_add(1)?,
             unit: order.unit,
-            order: order.order,
+            order: order.order.clone(),
             seen,
             queue: order.queue,
         })
@@ -101,30 +101,29 @@ impl ClientSession {
 
     pub(super) fn commit(
         &mut self,
-        sent: OutgoingOrder,
+        seq: u32,
+        seen: Tick,
         order: IssuedOrder,
     ) -> Result<(), IssueError> {
-        let OutgoingOrder { seq, seen, .. } = sent;
-        self.ledger
-            .record(seq, order, crate::ends_body(self, order))
-            .map_err(|_| IssueError::SeqExhausted)?;
-        self.pending
-            .bind_hero(self.own_player().and_then(|player| player.unit));
-        self.pending.push_at(
-            PendingOrder {
-                seq,
-                unit: order.unit,
-                order: order.order,
-                queue: order.queue,
-            },
-            seen,
-        );
-        if order.unit.is_none()
+        let ends = crate::ends_body(self, order.clone());
+        let is_learning = order.unit.is_none()
             && matches!(
                 order.order,
                 Order::LearnTalent { .. } | Order::LearnAttributeBonus
-            )
-        {
+            );
+        let pending = PendingOrder {
+            seq,
+            unit: order.unit,
+            order: order.order.clone(),
+            queue: order.queue,
+        };
+        self.ledger
+            .record(seq, order, ends)
+            .map_err(|_| IssueError::SeqExhausted)?;
+        self.pending
+            .bind_hero(self.own_player().and_then(|player| player.unit));
+        self.pending.push_at(pending, seen);
+        if is_learning {
             self.pending_learning = Some(seq);
         }
         Ok(())
@@ -145,7 +144,12 @@ impl ReadySeat<'_> {
             .session
             .admission_facts()
             .ok_or(IssueError::NoBaseline)?;
-        Ok(admit(&facts, command.unit, command.order, command.queue))
+        Ok(admit(
+            &facts,
+            command.unit,
+            command.order.clone(),
+            command.queue,
+        ))
     }
 
     fn validate_seen(&self, seen: Tick) -> Result<(), IssueError> {
@@ -208,12 +212,13 @@ impl ReadySeat<'_> {
     ) -> Result<u32, SubmitError<E>> {
         let sent = self
             .session
-            .prepare(command, seen)
+            .prepare(&command, seen)
             .ok_or(SubmitError::Issue(IssueError::SeqExhausted))?;
         enqueue(&sent).map_err(SubmitError::Enqueue)?;
+        let seq = sent.seq;
         self.session
-            .commit(sent, command)
+            .commit(seq, sent.seen, command)
             .map_err(SubmitError::Issue)?;
-        Ok(sent.seq)
+        Ok(seq)
     }
 }

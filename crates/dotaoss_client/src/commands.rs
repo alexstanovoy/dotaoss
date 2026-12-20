@@ -92,7 +92,7 @@ pub enum CursorUse {
 /// leading dash is allowed and ignored, so `-gold 500` and `gold 500` ask
 /// the same.
 pub fn parse_console(line: &str) -> Result<Order, CommandError> {
-    parse_command(line, &Plain).map(|cheat| Order::Cheat { cheat })
+    parse_command(line, &Plain).map(Order::cheat)
 }
 
 /// Whether a line said in the chat is a cheat command rather than words:

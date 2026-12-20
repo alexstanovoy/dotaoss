@@ -16,18 +16,14 @@ fn odobenus_frostmage_lua_ability_uses_dota_key_warpine_raider_seed_shot() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport {
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                     at: support::OPEN_MID,
-                },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::DemoSpawnUnit {
+                })),
+            IssuedOrder::hero(Order::cheat(Cheat::DemoSpawnUnit {
                     unit: DemoUnit::Neutral {
                         id: NeutralKind::OdobenusFrostmage.id(),
                     },
-                },
-            }),
+                })),
         ],
     );
     support::advance_sessions(&mut local, &mut sessions, 2);

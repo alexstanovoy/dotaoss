@@ -70,13 +70,11 @@ fn sample_spec() -> ModifierSpec {
 }
 
 fn apply_mod(target: Target, spec: ModifierSpec, ticks: u32) -> Order {
-    Order::Cheat {
-        cheat: Cheat::ApplyModifier {
+    Order::cheat(Cheat::ApplyModifier {
             target,
             spec,
             ticks: dotaoss_proto::Ticks::new(ticks),
-        },
-    }
+        })
 }
 
 fn expect_cheat_rejected(s: &mut TestServer, seat: SeatHandle, ord: Order, want: Rj) {
@@ -140,7 +138,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
         .build();
     assert!(!plain.session(p_hero).statics().metadata().cheats);
     for c in cmds {
-        expect_cheat_rejected(&mut plain, p_hero, Order::Cheat { cheat: c }, Rj::NoCheats);
+        expect_cheat_rejected(&mut plain, p_hero, Order::cheat(c), Rj::NoCheats);
     }
 
     let (mut s, [hero]) = TestServer::builder()
@@ -151,7 +149,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
     assert!(s.session(hero).statics().metadata().cheats);
     for c in cmds {
         assert!(
-            s.server_admission(hero, None, Order::Cheat { cheat: c }, false)
+            s.server_admission(hero, None, Order::cheat(c), false)
                 .is_ok()
         );
     }
@@ -169,7 +167,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
                 | Cheat::ApplyModifier { .. }
                 | Cheat::ClearModifiers { .. }
         );
-        let res = s.server_admission(hero, None, Order::Cheat { cheat: c }, false);
+        let res = s.server_admission(hero, None, Order::cheat(c), false);
         assert_eq!(
             res,
             if want_dead { Err(Rj::HeroDead) } else { Ok(()) },
@@ -444,21 +442,17 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
             apply_mod(Target::None, sample_spec(), ticks),
             Rj::BadCheat,
         );
-        let stun = Order::Cheat {
-            cheat: Cheat::Stun {
+        let stun = Order::cheat(Cheat::Stun {
                 target: Target::None,
                 ticks: dotaoss_proto::Ticks::new(ticks),
-            },
-        };
+            });
         expect_cheat_rejected(&mut s, rad, stun, Rj::BadCheat);
     }
     let max_mod = apply_mod(Target::None, sample_spec(), MAX_MODIFIER_TICKS);
-    let max_stun = Order::Cheat {
-        cheat: Cheat::Stun {
+    let max_stun = Order::cheat(Cheat::Stun {
             target: Target::None,
             ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
-        },
-    };
+        });
     assert!(s.server_admission(rad, None, max_mod, false).is_ok());
     assert!(s.server_admission(rad, None, max_stun, false).is_ok());
 
@@ -835,7 +829,7 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
             rad,
             IssuedOrder {
                 unit: aimed,
-                ..IssuedOrder::hero(Order::Cheat { cheat })
+                ..IssuedOrder::hero(Order::cheat(cheat))
             },
         )]);
         s.wait_until(45.s(), &format!("cheat step #{idx} holds"), |s| {
@@ -857,7 +851,7 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
             _ => Vec::new(),
         })
         .filter_map(|o| match o.order {
-            Order::Cheat { cheat } => Some(cheat),
+            Order::Cheat { cheat } => Some(*cheat),
             _ => None,
         })
         .collect();
@@ -889,7 +883,7 @@ fn a_match_without_cheats_refuses_every_command() {
     for (idx, (asked, _)) in all_cheat_steps().iter().enumerate() {
         let cheat = cheat_from_ask(asked);
         assert_eq!(
-            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::cheat(cheat)))])[0],
             [RejectReason::NoCheats],
             "step #{idx}"
         );
@@ -903,12 +897,8 @@ fn a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
         Order::Move {
             target: Target::None,
         },
-        Order::Cheat {
-            cheat: Cheat::RemoveHero,
-        },
-        Order::Cheat {
-            cheat: Cheat::Suicide,
-        },
+        Order::cheat(Cheat::RemoveHero),
+        Order::cheat(Cheat::Suicide),
     ];
     for cheats in [false, true] {
         let (mut s, [rad, dire]) = TestServer::builder()
@@ -925,13 +915,13 @@ fn a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
             s.entity_of(rad, dire).is_some()
         });
         let dire_id = s.entity_of(rad, dire).unwrap();
-        for order in orders {
+        for order in &orders {
             assert_eq!(
                 s.step_seat_orders_raw(&[(
                     rad,
                     IssuedOrder {
                         unit: Some(dire_id),
-                        ..IssuedOrder::hero(order)
+                        ..IssuedOrder::hero(order.clone())
                     }
                 )])[0],
                 [RejectReason::NotYourUnit],
@@ -978,7 +968,7 @@ fn setup_cheats_reject_out_of_range_values() {
     let (mut s, rad) = map1_solo(true);
     for cheat in bad_cheats {
         assert_eq!(
-            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::cheat(cheat)))])[0],
             [RejectReason::BadCheat],
             "{cheat:?}"
         );
@@ -1006,7 +996,7 @@ fn setup_cheats_rejected_when_cheats_disabled() {
     let (init_effects, init_statuses) = (s.view(rad).effects.clone(), s.view(rad).statuses);
     for cheat in valid_cheats {
         assert_eq!(
-            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Cheat { cheat }))])[0],
+            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::cheat(cheat)))])[0],
             [RejectReason::NoCheats],
             "{cheat:?}"
         );

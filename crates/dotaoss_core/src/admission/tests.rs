@@ -871,14 +871,12 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         admit(
             &facts_on,
             None,
-            Order::Cheat {
-                cheat: Cheat::Hit {
-                    target: Target::None,
-                    amount: 0,
-                    kind: DamageKind::Pure,
-                    attributed: true,
-                },
-            },
+            Order::cheat(Cheat::Hit {
+                target: Target::None,
+                amount: 0,
+                kind: DamageKind::Pure,
+                attributed: true,
+            }),
             false,
         ),
         Verdict::Illegal(RejectReason::BadCheat)
@@ -906,7 +904,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         },
     ] {
         assert_eq!(
-            admit(&facts_on, None, Order::Cheat { cheat }, false),
+            admit(&facts_on, None, Order::cheat(cheat), false),
             Verdict::Illegal(RejectReason::HeroDead),
             "{cheat:?}"
         );
@@ -923,9 +921,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         admit(
             &facts_off,
             None,
-            Order::Cheat {
-                cheat: Cheat::ReliableGold { amount: 100 },
-            },
+            Order::cheat(Cheat::ReliableGold { amount: 100 }),
             false,
         ),
         Verdict::Illegal(RejectReason::NoCheats)
@@ -948,7 +944,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         at: map.fountains[1],
     };
     assert_eq!(
-        admit(&base, None, scan_order, false),
+        admit(&base, None, scan_order.clone(), false),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 
@@ -967,7 +963,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     );
-    assert_eq!(admit(&with_scan, None, scan_order, false), Verdict::Legal);
+    assert_eq!(admit(&with_scan, None, scan_order.clone(), false), Verdict::Legal);
 
     view.scans = vec![ScanView {
         team: Team::Radiant,
@@ -984,7 +980,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&no_charge, None, scan_order, false),
+        admit(&no_charge, None, scan_order.clone(), false),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
@@ -1010,7 +1006,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&radar_cap, None, scan_order, false),
+        admit(&radar_cap, None, scan_order.clone(), false),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
@@ -1018,7 +1014,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
     pending.push(PendingOrder {
         seq: 1,
         unit: None,
-        order: scan_order,
+        order: scan_order.clone(),
         queue: false,
     });
     view.scans = vec![ready_scan];
@@ -1032,7 +1028,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
     )
     .with_pending(&pending);
     assert_eq!(
-        admit(&with_pending, None, scan_order, false),
+        admit(&with_pending, None, scan_order.clone(), false),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     pending.settle_through(1);
@@ -1101,11 +1097,11 @@ fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool
     let rules = crate::default_rules(map);
     let context = || Facts::new(view, &view.players[0], map, rules, Catalogue::FULL, false);
     let prepared = context();
-    let compare = |unit, order, queue| {
-        let actual = prepared.admit(unit, order, queue);
+    let compare = |unit, order: Order, queue| {
+        let actual = prepared.admit(unit, order.clone(), queue);
         assert_eq!(
             actual,
-            context().admit(unit, order, queue),
+            context().admit(unit, order.clone(), queue),
             "{unit:?} {order:?} {queue}"
         );
         if malformed {
@@ -1360,7 +1356,7 @@ fn courier_shop_access_follows_the_current_view() {
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
-    assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
+    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
     assert!(
         crate::courier_shop_access(
             &MapShop::new(map, &facts.rules()),
@@ -1369,11 +1365,11 @@ fn courier_shop_access_follows_the_current_view() {
         )
         .secret
     );
-    assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
+    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
 
     let away_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     assert_eq!(
-        admit(&away_facts, None, order, false),
+        admit(&away_facts, None, order.clone(), false),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
     assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
@@ -1390,7 +1386,7 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(
-        admit(&facts, None, secret_item, false),
+        admit(&facts, None, secret_item.clone(), false),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
 
@@ -1419,7 +1415,7 @@ fn purchase_access_follows_the_current_rules() {
     let home_item = Order::Buy {
         item: ItemId::CIRCLET,
     };
-    assert_eq!(admit(&range_facts, None, home_item, false), Verdict::Legal);
+    assert_eq!(admit(&range_facts, None, home_item.clone(), false), Verdict::Legal);
     wide_rules.shop_range = 100;
     let narrow_facts = Facts::new(
         &far_from_fountain,
@@ -2057,17 +2053,17 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_neutral_items(true);
 
-    assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
+    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
     assert_eq!(
-        admit(&facts, Some(courier_id), order, false),
+        admit(&facts, Some(courier_id), order.clone(), false),
         Verdict::Legal
     );
     assert_eq!(
-        admit(&facts, Some(enemy.id), order, false),
+        admit(&facts, Some(enemy.id), order.clone(), false),
         Verdict::Illegal(RejectReason::NotYourUnit)
     );
     assert_eq!(
-        admit(&facts, Some(ally.id), order, false),
+        admit(&facts, Some(ally.id), order.clone(), false),
         Verdict::Unknown(UnknownReason::HiddenState),
         "delegated shared ally hero must not consult issuer's own NeutralOfferView"
     );
@@ -2086,7 +2082,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     )
     .with_neutral_items(true);
     assert_eq!(
-        admit(&omni_no_hero, None, order, false),
+        admit(&omni_no_hero, None, order.clone(), false),
         Verdict::Illegal(RejectReason::HeroDead)
     );
     no_hero.viewer = Some(Team::Radiant);

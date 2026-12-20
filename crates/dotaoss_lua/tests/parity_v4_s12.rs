@@ -17,21 +17,15 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item {
+            IssuedOrder::hero(Order::cheat(Cheat::Item {
                     item: ItemId::OBSERVER_WARD,
-                },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item {
+                })),
+            IssuedOrder::hero(Order::cheat(Cheat::Item {
                     item: ItemId::SENTRY_WARD,
-                },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item {
+                })),
+            IssuedOrder::hero(Order::cheat(Cheat::Item {
                     item: ItemId::SENTRY_WARD,
-                },
-            }),
+                })),
         ],
     );
 
@@ -102,18 +96,10 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::AllVision { on: true },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Levels { count: 17 },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::MaxAbilities,
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: west },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
+            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 17 })),
+            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: west })),
         ],
     );
     support::step_issued(
@@ -121,15 +107,9 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         1,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Levels { count: 17 },
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::MaxAbilities,
-            }),
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: east },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 17 })),
+            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: east })),
         ],
     );
 

@@ -211,13 +211,13 @@ fn a_filtered_client_rejects_full_view_rune_sight_marks() {
     });
     let error = session
         .ingest(
-            dotaoss_proto::ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            dotaoss_proto::ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                 view.tick,
                 Team::Radiant,
                 view,
                 Vec::new(),
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
         .unwrap_err();

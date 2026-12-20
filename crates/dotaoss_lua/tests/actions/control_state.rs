@@ -50,13 +50,11 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
     ] {
         let order = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Control {
+            IssuedOrder::hero(Order::cheat(Cheat::Control {
                     target: Target::None,
                     control,
                     ticks: dotaoss_proto::Ticks::new(3),
-                },
-            }),
+                })),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(
@@ -98,13 +96,11 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
         };
         let order = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Control {
+            IssuedOrder::hero(Order::cheat(Cheat::Control {
                     target: Target::None,
                     control: ControlKind::Silence,
                     ticks: dotaoss_proto::Ticks::new(ticks),
-                },
-            }),
+                })),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(streams[0].iter().any(|message|matches!(message,dotaoss_proto::ServerMsg::OrderRejected {reason:got,..} if *got==reason)),"{streams:?}");
@@ -130,7 +126,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
         },
     ]
     .into_iter()
-    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
     .collect();
     step(&mut local, &mut sessions, &[commands, vec![]]);
     assert!(dotaoss_client::unit_state::is_silenced(
@@ -176,9 +172,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         for index in 0..2 {
             commands[index].push(crate::support::issue(
                 &mut sessions[index],
-                IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Teleport { at },
-                }),
+                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
             ));
         }
         step(&mut local, &mut sessions, &commands);
@@ -201,9 +195,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
             let at = dotaoss_core::hero_start_pos(session.map(), session.team());
             commands.push(crate::support::issue(
                 session,
-                IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Teleport { at },
-                }),
+                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
             ));
         }
         step(&mut a, &mut sa, &ca);
@@ -214,13 +206,11 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         for control in [ControlKind::Silence, ControlKind::Root, ControlKind::Disarm] {
             hidden[enemy].push(crate::support::issue(
                 &mut sb[enemy],
-                IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Control {
+                IssuedOrder::hero(Order::cheat(Cheat::Control {
                         target: Target::None,
                         control,
                         ticks: dotaoss_proto::Ticks::new(300),
-                    },
-                }),
+                    })),
             ));
         }
         step(&mut a, &mut sa, &[vec![], vec![]]);
@@ -247,11 +237,9 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let give = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Item {
+        IssuedOrder::hero(Order::cheat(Cheat::Item {
                 item: ItemId::GHOST_SCEPTER,
-            },
-        }),
+            })),
     );
     step(&mut local, &mut sessions, &[vec![give], vec![]]);
     let cast = crate::support::issue(

@@ -10,7 +10,7 @@ use dotaoss_proto::{
 
 pub fn match_start(tick_rate: u16) -> ReplayRecord {
     ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: MatchInfo {
+        info: Box::new(MatchInfo {
             match_id: 1,
             map: MapId(0),
             tick_rate,
@@ -38,13 +38,13 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
                 universal_shop: false,
                 ..dotaoss_core::rules_for(MapId(0), dotaoss_proto::RulePreset::Default)
             },
-        },
+        }),
     })
 }
 
 pub fn snapshot(tick: u32) -> ReplayRecord {
     let tick = Tick::new(tick);
-    ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+    ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
         tick,
         view: WorldView {
             tick,
@@ -83,7 +83,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
             ..Default::default()
         },
         events: Vec::new(),
-    }))
+    })))
 }
 
 /// The records framed as they are, with no header in front.

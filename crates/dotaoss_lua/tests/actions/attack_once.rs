@@ -37,7 +37,7 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
+            .map(|issued| crate::support::issue(&mut sessions[0], issued.clone()))
             .collect();
         let streams = local.step(&[&orders, &[]]).expect("step");
         for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -130,7 +130,7 @@ fn issued(
     turn.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(session, order))
+        .map(|order| crate::support::issue(session, order.clone()))
         .collect()
 }
 

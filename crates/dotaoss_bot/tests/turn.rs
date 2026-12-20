@@ -20,14 +20,14 @@ fn a_turn_accepts_only_a_fixed_sorted_set_of_seats() {
         target: Target::None,
     });
     assert_eq!(
-        commands.push(SlotId(1), order),
+        commands.push(SlotId(1), order.clone()),
         Err(CommandError::NotControlled)
     );
     for _ in 0..MAX_ORDERS_PER_TICK {
-        commands.push(SlotId(2), order).unwrap();
+        commands.push(SlotId(2), order.clone()).unwrap();
     }
-    assert_eq!(commands.push(SlotId(2), order), Err(CommandError::Full));
-    commands.push(SlotId(0), order).unwrap();
+    assert_eq!(commands.push(SlotId(2), order.clone()), Err(CommandError::Full));
+    commands.push(SlotId(0), order.clone()).unwrap();
     assert_eq!(commands.iter().count(), MAX_ORDERS_PER_TICK + 1);
     assert_eq!(commands.iter().last(), Some((SlotId(0), &order)));
     commands.clear();

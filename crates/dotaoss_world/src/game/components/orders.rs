@@ -95,7 +95,7 @@ pub struct Orders {
 }
 
 /// One order waiting its turn in a unit's queue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct Queued {
     /// The order, in the simulation's handles.
     pub order: Order,
@@ -152,7 +152,7 @@ impl OrderQueue {
     pub fn drop_aimed_at(&mut self, target: EntityId) {
         self.waiting.retain(|queued| {
             let mut named = false;
-            let mut order = queued.order;
+            let mut order = queued.order.clone();
             order.visit_ids(&mut |id| named |= *id == target);
             !named
         });

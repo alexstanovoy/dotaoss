@@ -469,7 +469,7 @@ impl<'a> LiveDraft<'a> {
                 slots: lobby.slots.clone(),
                 heroes: lobby.heroes.clone(),
                 same_heroes: lobby.same_heroes,
-                pick: lobby.pick.clone(),
+                pick: Box::new(lobby.pick.clone()),
             });
         }
         self.frames += 1;
@@ -575,7 +575,7 @@ mod tests {
             slots,
             heroes,
             same_heroes: false,
-            pick,
+            pick: Box::new(pick),
         }
     }
 
@@ -723,7 +723,9 @@ mod tests {
         ]);
         link.inbound.push_back((
             Duration::from_millis(90),
-            ServerMsg::MatchStart { info: info.clone() },
+            ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            },
         ));
         link.inbound
             .push_back((Duration::from_millis(95), ServerMsg::Echo { id: 7 }));
@@ -759,7 +761,9 @@ mod tests {
         let mut resumed = LobbyLink::resume(connections, received);
         assert_eq!(
             resumed[0].0.recv().unwrap(),
-            Some(ServerMsg::MatchStart { info })
+            Some(ServerMsg::MatchStart {
+                info: Box::new(info),
+            })
         );
         assert_eq!(
             resumed[0].0.recv().unwrap(),
@@ -795,7 +799,7 @@ mod tests {
                         captain: Option<SlotId>,
                         bans: Vec<HeroId>,
                         radiant_picks: Vec<HeroId>| {
-            PickPhase::CaptainsMode(CaptainsModeState {
+            PickPhase::CaptainsMode(Box::new(CaptainsModeState {
                 phase,
                 first_pick: Team::Radiant,
                 radiant_captain: captain,
@@ -806,7 +810,7 @@ mod tests {
                 phase_left: GameSpan::from_millis(10_000),
                 radiant_reserve: GameSpan::from_millis(130_000),
                 dire_reserve: GameSpan::from_millis(130_000),
-            })
+            }))
         };
         link.inbound.push_back((
             Duration::ZERO,
@@ -984,7 +988,7 @@ mod tests {
                             let _ = host.game.step();
                         }
                         return Ok(Some(ServerMsg::MatchStart {
-                            info: match_info(host.game.info().picks.clone()),
+                            info: Box::new(match_info(host.game.info().picks.clone())),
                         }));
                     }
                     return Ok(None);
@@ -1014,7 +1018,7 @@ mod tests {
                             let _ = host.game.step();
                         }
                         return Ok(Some(ServerMsg::MatchStart {
-                            info: match_info(host.game.info().picks.clone()),
+                            info: Box::new(match_info(host.game.info().picks.clone())),
                         }));
                     }
                     return Ok(Some(host.lobby_msg()));

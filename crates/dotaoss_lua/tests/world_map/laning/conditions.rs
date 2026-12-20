@@ -6,7 +6,7 @@ use dotaoss_proto::{
 fn cheats(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, values: &[Cheat]) {
     let sent: Vec<_> = values
         .iter()
-        .map(|&cheat| IssuedOrder::hero(Order::Cheat { cheat }))
+        .map(|&cheat| IssuedOrder::hero(Order::cheat(cheat)))
         .collect();
     advance(local, sessions, seat, &sent);
 }

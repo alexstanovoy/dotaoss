@@ -169,9 +169,7 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
         target
     };
     let sent: Vec<_> = [
-        Order::Cheat {
-            cheat: Cheat::Teleport { at: target },
-        },
+        Order::cheat(Cheat::Teleport { at: target }),
         Order::Attack {
             target: Target::None,
         },

@@ -45,16 +45,12 @@ fn a_touched_buyback_and_nothing_else_moves_the_world_fingerprint() {
     step_radiant(
         &mut touched,
         1,
-        Order::Cheat {
-            cheat: Cheat::ResetBuyback,
-        },
+        Order::cheat(Cheat::ResetBuyback),
     );
     step_radiant(
         &mut plain,
         1,
-        Order::Cheat {
-            cheat: Cheat::Gold { amount: 0 },
-        },
+        Order::cheat(Cheat::Gold { amount: 0 }),
     );
     assert_eq!(touched.world().seats[0].gold, plain.world().seats[0].gold);
     assert_ne!(

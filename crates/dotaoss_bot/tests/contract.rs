@@ -199,23 +199,23 @@ fn run_match_with_bots<R: Bot, D: Bot>(
 
         let mut outgoing: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); sessions.len()];
 
-        for (slot, &order) in radiant_out.iter().chain(dire_out.iter()) {
+        for (slot, order) in radiant_out.iter().chain(dire_out.iter()) {
             let idx = usize::from(slot.0);
-            commands.push((tick.index(), slot, order));
+            commands.push((tick.index(), slot, order.clone()));
             if matches!(
                 order.order,
                 Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. }
             ) {
                 combat_orders += 1;
             }
-            hash_issued_order(&mut digest, tick.index(), slot, order);
+            hash_issued_order(&mut digest, tick.index(), slot, order.clone());
 
             let session = &mut sessions[idx];
             if verify_admission {
                 let verdict = session
                     .seated()
                     .expect("seated session")
-                    .check(&order)
+                    .check(order)
                     .expect("check admission");
                 assert!(
                     !matches!(verdict, Verdict::Illegal(_)),
@@ -226,11 +226,11 @@ fn run_match_with_bots<R: Bot, D: Bot>(
                     verdict
                 );
             }
-            if delivery(session, order) == Delivery::Send {
+            if delivery(session, order.clone()) == Delivery::Send {
                 let mut seat = session.seated().expect("seated session");
                 let seen = seat.latest();
-                seat.issue(order, seen, |wire| {
-                    outgoing[idx].push(*wire);
+                seat.issue(order.clone(), seen, |wire| {
+                    outgoing[idx].push(wire.clone());
                     Ok::<(), std::convert::Infallible>(())
                 })
                 .expect("admitted bot order must issue cleanly");
@@ -481,24 +481,24 @@ fn survives_recorded_corpus() {
             )
             .unwrap();
         let mut outgoing = [Vec::new(), Vec::new()];
-        for (slot, &order) in radiant_out.iter() {
-            live_log.push((tick.index(), slot, order));
-            if delivery(&sessions[0], order) == Delivery::Send {
+        for (slot, order) in radiant_out.iter() {
+            live_log.push((tick.index(), slot, order.clone()));
+            if delivery(&sessions[0], order.clone()) == Delivery::Send {
                 let mut seat = sessions[0].seated().unwrap();
                 let seen = seat.latest();
-                seat.issue(order, seen, |wire| {
-                    outgoing[0].push(*wire);
+                seat.issue(order.clone(), seen, |wire| {
+                    outgoing[0].push(wire.clone());
                     Ok::<(), std::convert::Infallible>(())
                 })
                 .unwrap();
             }
         }
-        for (_, &order) in dire_out.iter() {
-            if delivery(&sessions[1], order) == Delivery::Send {
+        for (_, order) in dire_out.iter() {
+            if delivery(&sessions[1], order.clone()) == Delivery::Send {
                 let mut seat = sessions[1].seated().unwrap();
                 let seen = seat.latest();
-                seat.issue(order, seen, |wire| {
-                    outgoing[1].push(*wire);
+                seat.issue(order.clone(), seen, |wire| {
+                    outgoing[1].push(wire.clone());
                     Ok::<(), std::convert::Infallible>(())
                 })
                 .unwrap();
@@ -568,8 +568,8 @@ fn survives_recorded_corpus() {
                         &mut replay_out,
                     )
                     .unwrap();
-                for (slot, &order) in replay_out.iter() {
-                    replay_log.push((tick.index(), slot, order));
+                for (slot, order) in replay_out.iter() {
+                    replay_log.push((tick.index(), slot, order.clone()));
                 }
             }
         }

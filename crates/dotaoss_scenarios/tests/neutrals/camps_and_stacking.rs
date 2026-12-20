@@ -352,9 +352,7 @@ fn a_ward_blocks_to_the_edge_of_the_box_and_not_past_it() {
         for (in_pt, out_pt) in pts {
             let ok = |s: &mut TestServer, at| {
                 s.hero(rad)
-                    .try_order(Order::Cheat {
-                        cheat: Cheat::Teleport { at },
-                    })
+                    .try_order(Order::cheat(Cheat::Teleport { at }))
                     .is_accepted()
                     && s.view(rad).pos == at
             };

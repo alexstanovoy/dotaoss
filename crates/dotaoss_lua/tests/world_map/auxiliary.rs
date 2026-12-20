@@ -48,7 +48,7 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         let opponent = crate::support::issue(
             &mut sessions[1],
@@ -108,14 +108,15 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
             support::fold(session, stream);
         }
     }
-    let walk = crate::support::issue(
+    let mut walk = Some(crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
             target: Target::Pos(Vec2::from_ints(9216, 9216)),
         }),
-    );
+    ));
     for tick in 0..250 {
-        let orders = if tick == 0 { &[walk][..] } else { &[] };
+        let first = if tick == 0 { walk.take() } else { None };
+        let orders = first.as_slice();
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[orders, &[]]).expect("walk step"))
@@ -132,7 +133,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
         .iter()
         .find(|order| matches!(order.order, Order::Use { .. }))
         .expect("regeneration use");
-    let issued = crate::support::issue(&mut sessions[0], *use_item);
+    let issued = crate::support::issue(&mut sessions[0], use_item.clone());
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[issued], &[]]).expect("use step"))
@@ -184,7 +185,7 @@ fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goal
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         for (session, stream) in sessions
             .iter_mut()

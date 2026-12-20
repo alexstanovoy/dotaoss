@@ -44,7 +44,7 @@ pub(crate) fn seat_orders_into(
     out: &mut Vec<SlotOrder>,
 ) {
     out.clear();
-    out.extend(taken.iter().filter(|given| given.slot == seat).copied());
+    out.extend(taken.iter().filter(|given| given.slot == seat).cloned());
     handles.tell_orders(team, tick, out);
 }
 
@@ -61,7 +61,7 @@ pub(crate) fn side_orders_into(
         taken
             .iter()
             .filter(|given| team_of(given.slot) == Some(team))
-            .copied(),
+            .cloned(),
     );
     handles.tell_orders(team, tick, out);
 }

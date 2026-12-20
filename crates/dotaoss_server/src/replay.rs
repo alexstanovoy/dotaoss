@@ -15,7 +15,7 @@ mod tests {
     #[test]
     fn a_message_recorded_from_its_frame_is_the_record_encoded_afresh() {
         for msg in [
-            ServerMsg::Spectate(FullRecord::new(
+            ServerMsg::Spectate(Box::new(FullRecord::new(
                 Tick::new(300),
                 dotaoss_proto::WorldView {
                     tick: Tick::new(300),
@@ -24,12 +24,12 @@ mod tests {
                 vec![EventKind::TreeGrew {
                     at: dotaoss_proto::Vec2::from_ints(512, 768),
                 }],
-            )),
-            ServerMsg::Spectate(FullRecord::new(
+            ))),
+            ServerMsg::Spectate(Box::new(FullRecord::new(
                 Tick::ZERO,
                 dotaoss_proto::WorldView::default(),
                 Vec::new(),
-            )),
+            ))),
         ] {
             let frame = encode_frame_to_vec(&msg).expect("a message encodes");
             let (head, payload) = msg_record_frame(&frame).expect("a record");
@@ -73,7 +73,9 @@ mod tests {
         let meta = dir.join(format!("dotaoss-refused-frame-{}.meta", std::process::id()));
         let mut writer = super::ReplayWriter::open(Some(&replay), Some(2 << 20), Some(&meta), true)
             .expect("writer");
-        let start = ServerMsg::MatchStart { info: match_info() };
+        let start = ServerMsg::MatchStart {
+            info: Box::new(match_info()),
+        };
         writer.record(&ReplayRecord::Msg(start));
         let mut events = Vec::with_capacity(300_001);
         events.push(EventKind::ItemBought {
@@ -96,13 +98,15 @@ mod tests {
                 },
             });
         }
-        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
-            Tick::new(900),
-            dotaoss_proto::WorldView {
-                tick: Tick::new(900),
-                ..dotaoss_proto::WorldView::default()
-            },
-            events,
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            FullRecord::new(
+                Tick::new(900),
+                dotaoss_proto::WorldView {
+                    tick: Tick::new(900),
+                    ..dotaoss_proto::WorldView::default()
+                },
+                events,
+            ),
         ))));
         assert!(writer.finish(), "the cap closed the stream");
         let bought = |bytes: &[u8]| {
@@ -254,14 +258,14 @@ mod tests {
             });
         }
         let tick = Tick::new(tick);
-        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
             tick,
             dotaoss_proto::WorldView {
                 tick,
                 ..dotaoss_proto::WorldView::default()
             },
             events,
-        )))
+        ))))
     }
 
     /// Small caps fed mixed compressible and incompressible records never overshoot their byte

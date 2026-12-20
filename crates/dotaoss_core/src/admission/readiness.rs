@@ -241,8 +241,8 @@ pub struct CastDef {
 
 /// The ability or item definition a cast or use names on `body`.
 #[must_use]
-pub fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: Order) -> Option<CastDef> {
-    match order {
+pub fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: &Order) -> Option<CastDef> {
+    match *order {
         Order::Cast { slot, .. } => {
             let id = body.abilities.get(usize::from(slot.0))?.id;
             crate::ability_def(id).map(|def| CastDef {

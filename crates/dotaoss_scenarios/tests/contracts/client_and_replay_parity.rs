@@ -140,7 +140,7 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
         slot: AbilitySlot(0),
     };
     assert_eq!(
-        s.assert_exact_parity(axe, None, sell0, false),
+        s.assert_exact_parity(axe, None, sell0.clone(), false),
         Verdict::Illegal(Rj::EmptySlot)
     );
     assert_eq!(
@@ -284,7 +284,7 @@ fn channel_allows_casting_during_pugna_life_drain() {
         target: Target::Pos(arena_east(120)),
     };
     assert_eq!(
-        s.assert_exact_parity(pugna, None, cast_ward, false),
+        s.assert_exact_parity(pugna, None, cast_ward.clone(), false),
         Verdict::Legal
     );
     s.hero(pugna).order(cast_ward);
@@ -320,7 +320,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
         target: Target::None,
     };
     assert_eq!(
-        s.assert_exact_parity(cm, None, use_mango, false),
+        s.assert_exact_parity(cm, None, use_mango.clone(), false),
         Verdict::Legal
     );
     s.hero(cm).order(use_mango);
@@ -441,13 +441,13 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
     let mut transport = ScriptedTransport {
         inbound: VecDeque::from([
             s.match_start_msg(),
-            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                 sf_view.tick,
                 Team::Radiant,
                 sf_view,
                 Vec::new(),
                 Vec::new(),
-            )),
+            ))),
             ServerMsg::MatchOver {
                 winner: Team::Radiant,
                 stats: MatchStats {
@@ -528,7 +528,7 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
         once: false,
         effect: Some(BotActionEffect::Ability(Ab::RAZE_MID)),
     };
-    actions.request(queued, BotActionMode::Queue).unwrap();
+    actions.request(queued.clone(), BotActionMode::Queue).unwrap();
     let bot = BotSession::new(s.session(sf).clone());
     assert_eq!(actions.update(&bot), Some(queued.order));
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
@@ -555,14 +555,15 @@ fn bot_actions_tracks_neutral_slot_activation() {
         slot: ItemSlot::NEUTRAL,
         target: Target::None,
     };
-    let action = BotAction::ordinary(order, s.view(axe).as_view()).expect("ordinary neutral use");
+    let action =
+        BotAction::ordinary(order.clone(), s.view(axe).as_view()).expect("ordinary neutral use");
     assert_eq!(action.effect, Some(BotActionEffect::Item(artifact)));
 
     let mut bot = BotSession::new(s.session(axe).clone());
     let mut actions = BotActions::default();
     actions.bind(Some(s.view(axe).id));
     actions.request(action, BotActionMode::Replace).unwrap();
-    assert_eq!(actions.start_ready(&bot), Some(order));
+    assert_eq!(actions.start_ready(&bot), Some(order.clone()));
 
     let prev_tick = s.view_of(axe).as_view().tick;
     s.step_issued(axe, &[IssuedOrder::hero(order)]);
@@ -978,13 +979,13 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
     for rec in [
         ReplayRecord::Orders {
             tick,
-            orders: vec![move_ord, buy],
+            orders: vec![move_ord.clone(), buy.clone()],
         },
-        ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
             tick,
             spec,
             Vec::new(),
-        ))),
+        )))),
     ] {
         projector.project_record_into(&rec, &mut out);
     }
@@ -1448,7 +1449,7 @@ fn fold_events(
     view: WorldView,
     events: Vec<EventKind>,
 ) -> Result<(), SessionError> {
-    session.ingest(ServerMsg::Tick(side_rec(view, events)), &mut ())?;
+    session.ingest(ServerMsg::Tick(Box::new(side_rec(view, events))), &mut ())?;
     Ok(())
 }
 
@@ -1460,7 +1461,7 @@ fn standing_order(s: &TestServer, seat: SeatHandle) -> Option<Order> {
     s.session(seat)
         .ledger()
         .standing(None)
-        .map(|(_, i)| i.order)
+        .map(|(_, i)| i.order.clone())
 }
 
 #[test]
@@ -1497,31 +1498,33 @@ fn client_session_ledger_standing_orders_and_tp_events() {
     let bogus = IssuedOrder::hero(Order::Attack {
         target: Target::Unit(EntityId::new(9_000, 1)),
     });
-    s.hero(rad).try_order(bogus.order).expect_any_rejected();
+    s.hero(rad)
+        .try_order(bogus.order.clone())
+        .expect_any_rejected();
     assert!(!s.session(rad).ledger().repeats(bogus));
 
     let home = s.view(rad).pos;
     let walk = Order::Move {
         target: Target::Pos(offset(home, 1_500, 1_500)),
     };
-    s.hero(rad).order(walk);
+    s.hero(rad).order(walk.clone());
     s.advance(150.ms());
-    assert_eq!(standing_order(&s, rad), Some(walk));
+    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
 
     s.hero(rad)
         .set_pools(50, 100)
         .use_item_on(ItemId::HEALING_SALVE, rad)
         .until_cast();
-    assert_eq!(standing_order(&s, rad), Some(walk));
+    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
     s.hero(rad).cast(Ab::RAZE_NEAR).until_completed();
-    assert_eq!(standing_order(&s, rad), Some(walk));
+    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
 
     let dir_move = Order::MoveDirection {
         toward: offset(home, 0, 700),
     };
-    s.hero(rad).order(dir_move);
+    s.hero(rad).order(dir_move.clone());
     assert_eq!(standing_order(&s, rad), Some(dir_move));
-    assert!(!s.session(rad).ledger().repeats(IssuedOrder::hero(walk)));
+    assert!(!s.session(rad).ledger().repeats(IssuedOrder::hero(walk.clone())));
 
     // Cancelled TP emits Teleported(landed=false); completed TP emits Teleported(landed=true) & clears ledger.
     let tp_ev = |want| move |ev: &EventKind| matches!(ev, EventKind::Teleported { slot: SlotId(0), landed } if *landed == want);
@@ -1740,7 +1743,7 @@ fn client_session_hostile_snapshot_validation_rejects_tampering() {
     ];
     for edit in observer_edits {
         let mut cs = make_session();
-        let msg = ServerMsg::Tick(side_rec(later(&base_view, 1), Vec::new()));
+        let msg = ServerMsg::Tick(Box::new(side_rec(later(&base_view, 1), Vec::new())));
         assert!(matches!(
             cs.ingest(msg, &mut Reshape(edit)),
             Err(IngestError::Session(_))
@@ -1861,13 +1864,15 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
         } else {
             Vec::new()
         };
-        inbox.push(ServerMsg::Tick(side_rec(rad, events))).unwrap();
+        inbox
+            .push(ServerMsg::Tick(Box::new(side_rec(rad, events))))
+            .unwrap();
     }
     let mut dire = base_dire;
     dire.tick = base_rad.tick.saturating_add(dotaoss_proto::Ticks::new(35));
     dire.viewer = Some(Team::Dire);
     inbox
-        .push(ServerMsg::Tick(side_rec(dire, Vec::new())))
+        .push(ServerMsg::Tick(Box::new(side_rec(dire, Vec::new()))))
         .unwrap();
 
     for msg in inbox.take_all() {
@@ -1952,7 +1957,7 @@ fn client_session_chat_and_passive_slot_admission() {
         !s2.session(sven)
             .admission_facts()
             .unwrap()
-            .admit(None, cast_storm, false)
+            .admit(None, cast_storm.clone(), false)
             .is_illegal()
     );
     assert_eq!(s2.server_admission(sven, None, cast_storm, false), Ok(()));
@@ -2026,7 +2031,7 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
                 _ => None,
             })
             .flatten()
-            .map(|o| o.order)
+            .map(|o| o.order.clone())
             .filter(|o| matches!(o, Order::Learn { .. } | Order::Cast { .. }))
             .collect();
         assert_eq!(
@@ -2035,10 +2040,10 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
             "{hero:?}: expected recorded Learn + Cast in ReplayRecord::Orders, got {raw_ability_orders:?}"
         );
         for ord in &raw_ability_orders {
-            match *ord {
+            match ord {
                 Order::Learn { slot } | Order::Cast { slot, .. } => {
                     assert_eq!(
-                        slot, hud_slot,
+                        *slot, hud_slot,
                         "{hero:?}: ReplayRecord::Orders must record HUD slot {hud_slot:?}, got {slot:?}"
                     );
                 }

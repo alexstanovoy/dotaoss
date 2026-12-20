@@ -80,14 +80,14 @@ pub enum BotActionMode {
     Queue,
     Push,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BotAction {
     pub kind: BotActionType,
     pub order: Order,
     pub once: bool,
     pub effect: Option<BotActionEffect>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunningBotAction {
     pub action: BotAction,
     pub started_at: u32,
@@ -97,7 +97,7 @@ pub struct RunningBotAction {
     pub behind_cast: bool,
 }
 /// A waiting action and the mode it was requested in: only a queued action waits for a busy unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Waiting {
     action: BotAction,
     mode: BotActionMode,
@@ -116,7 +116,7 @@ enum ItemActionEnd {
 /// A bounded waiting FIFO and one current action. A pending entry becomes current
 /// in the same controller step, after the callback finishes.
 /// All mutation is O(capacity), independent of world size; no allocation after construction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BotActions {
     owner: Option<EntityId>,
     waiting: [Option<Waiting>; BOT_ACTION_CAPACITY],
@@ -132,7 +132,7 @@ impl Default for BotActions {
     fn default() -> Self {
         Self {
             owner: None,
-            waiting: [None; BOT_ACTION_CAPACITY],
+            waiting: [const { None }; BOT_ACTION_CAPACITY],
             len: 0,
             current: None,
             deaths: None,
@@ -153,14 +153,15 @@ impl BotActions {
     pub const fn owner(&self) -> Option<EntityId> {
         self.owner
     }
-    pub const fn running(&self) -> Option<RunningBotAction> {
-        self.current
+    pub fn running(&self) -> Option<RunningBotAction> {
+        self.current.clone()
     }
     /// O(1). Effective current includes the first waiting entry before the controller steps.
     pub fn current_type(&self) -> BotActionType {
         self.current
+            .as_ref()
             .map(|current| current.action.kind)
-            .or_else(|| self.waiting[0].map(|waiting| waiting.action.kind))
+            .or_else(|| self.waiting[0].as_ref().map(|waiting| waiting.action.kind))
             .unwrap_or(BotActionType::Idle)
             .reported()
     }
@@ -171,8 +172,7 @@ impl BotActions {
     pub fn queued_type(&self, index: usize) -> Option<BotActionType> {
         self.waiting
             .get(index)
-            .copied()
-            .flatten()
+            .and_then(Option::as_ref)
             .map(|waiting| waiting.action.kind.reported())
     }
     /// A same-target Action_AttackUnit is a complete no-op, including when its attack-once option changes.
@@ -185,8 +185,9 @@ impl BotActions {
         if mode == BotActionMode::Replace && action.kind == BotActionType::Attack {
             let effective = self
                 .current
-                .map(|entry| entry.action)
-                .or(self.waiting[0].map(|waiting| waiting.action));
+                .as_ref()
+                .map(|entry| &entry.action)
+                .or_else(|| self.waiting[0].as_ref().map(|waiting| &waiting.action));
             if effective
                 .is_some_and(|old| old.kind == BotActionType::Attack && old.order == action.order)
             {
@@ -240,7 +241,9 @@ impl BotActions {
         Ok(())
     }
     fn push_front(&mut self, action: BotAction, mode: BotActionMode) {
-        self.waiting.copy_within(0..self.len, 1);
+        for i in (0..self.len).rev() {
+            self.waiting[i + 1] = self.waiting[i].take();
+        }
         self.waiting[0] = Some(Waiting {
             action,
             mode,
@@ -265,16 +268,19 @@ impl BotActions {
             return None;
         }
         let Waiting { action, .. } = self.waiting[0].take()?;
-        self.waiting.copy_within(1..self.len, 0);
+        for i in 1..self.len {
+            self.waiting[i - 1] = self.waiting[i].take();
+        }
         self.len -= 1;
         self.waiting[self.len] = None;
+        let emit = (action.kind != BotActionType::Delay).then(|| action.order.clone());
         self.current = Some(RunningBotAction {
             action,
             started_at: tick,
             cast_observed: false,
             behind_cast: false,
         });
-        (action.kind != BotActionType::Delay).then_some(action.order)
+        emit
     }
     /// Completion is fed by observed facts, never inferred from a script-writable table.
     pub fn complete(&mut self) {
@@ -427,22 +433,25 @@ impl BotActions {
             current.cast_observed = true;
         }
         let mut stop = false;
-        if let Some(current) = self.current {
+        if let Some(current) = self.current.as_ref() {
             if self.held.is_some() {
                 // The order waits for an active item channel and has not been transmitted yet;
                 // do not time it out or emit a Stop that would break the channel.
-                if self.invalid_target(view, current.action) {
+                if self.invalid_target(view, &current.action) {
                     self.held = None;
                     self.complete();
                 }
             } else {
                 let item_end = self.item_ending(view, source, current);
                 if item_end.is_some() || self.finished(view, source, current) {
-                    stop = (current.action.kind == BotActionType::Attack && current.action.once)
+                    let kind = current.action.kind;
+                    let once = current.action.once;
+                    stop = (kind == BotActionType::Attack && once)
                         || item_end == Some(ItemActionEnd::Failed);
                     self.complete();
-                    if current.action.kind == BotActionType::MoveTo
+                    if kind == BotActionType::MoveTo
                         && self.waiting[0]
+                            .as_ref()
                             .is_some_and(|next| next.action.kind == BotActionType::MoveTo)
                     {
                         return None;
@@ -471,13 +480,13 @@ impl BotActions {
             return None;
         }
         for _ in 0..BOT_ACTION_CAPACITY {
-            let next = self.waiting[0]?;
+            let next = self.waiting[0].clone()?;
             let order = self.start(view.tick());
             if next.action.kind == BotActionType::Delay || next.server_queued {
                 return None;
             }
             let order = order?;
-            if self.invalid_target(view, next.action) {
+            if self.invalid_target(view, &next.action) {
                 self.complete();
                 continue;
             }
@@ -505,14 +514,14 @@ impl BotActions {
     }
     /// The order held behind an item channel, once the unit no longer stands in one.
     fn release_held(&mut self, view: &impl BotActionView) -> Option<Order> {
-        let held = self.held?;
+        let held = self.held.clone()?;
         let unit = view.visible_unit(self.owner?)?;
         if unit.hp <= 0 || reads_item_channel(unit) {
             return None;
         }
         self.held = None;
-        if let Some(current) = self.current {
-            if self.invalid_target(view, current.action) {
+        if let Some(current) = &self.current {
+            if self.invalid_target(view, &current.action) {
                 self.current = None;
                 return None;
             }
@@ -522,7 +531,7 @@ impl BotActions {
         }
         Some(held)
     }
-    fn invalid_target(&self, view: &impl BotActionView, action: BotAction) -> bool {
+    fn invalid_target(&self, view: &impl BotActionView, action: &BotAction) -> bool {
         match action.order {
             Order::Attack {
                 target: Target::Unit(target),
@@ -552,7 +561,7 @@ impl BotActions {
         &self,
         view: &impl BotActionView,
         source: EntityId,
-        current: RunningBotAction,
+        current: &RunningBotAction,
     ) -> Option<ItemActionEnd> {
         let Order::Use { slot, .. } = current.action.order else {
             return None;
@@ -561,7 +570,7 @@ impl BotActions {
             return Some(ending);
         }
         let unit = view.visible_unit(source)?;
-        if self.invalid_target(view, current.action)
+        if self.invalid_target(view, &current.action)
             || unit.statuses.bits & StatusFlags::STUNNED != 0
             || view.tick().saturating_sub(current.started_at) >= ITEM_ACTION_TIMEOUT_TICKS
         {
@@ -578,7 +587,7 @@ impl BotActions {
     fn observed_item_ending(
         view: &impl BotActionView,
         source: EntityId,
-        current: RunningBotAction,
+        current: &RunningBotAction,
     ) -> Option<ItemActionEnd> {
         if let Some(fact) = view.item_use_refusal(source)
             && fact.source == source
@@ -599,12 +608,12 @@ impl BotActions {
         &self,
         view: &impl BotActionView,
         source: EntityId,
-        current: RunningBotAction,
+        current: &RunningBotAction,
     ) -> bool {
         if matches!(current.action.order, Order::Use { .. }) {
             return false;
         }
-        if self.invalid_target(view, current.action) {
+        if self.invalid_target(view, &current.action) {
             return true;
         }
         let Some(unit) = view.visible_unit(source) else {
@@ -812,7 +821,7 @@ mod tests {
         for _ in 0..BOT_ACTION_CAPACITY {
             state.request(attack(true), BotActionMode::Queue).unwrap();
         }
-        let before = state;
+        let before = state.clone();
         assert_eq!(
             state.request(attack(true), BotActionMode::Push),
             Err(BotActionQueueFull)
@@ -908,7 +917,7 @@ mod r7_action_tests {
             .unwrap();
         state
             .request(
-                BotAction::ordinary(move_order, &unit).unwrap(),
+                BotAction::ordinary(move_order.clone(), &unit).unwrap(),
                 BotActionMode::Queue,
             )
             .unwrap();
@@ -944,7 +953,7 @@ mod r7_action_tests {
         state.bind(Some(hero));
         state
             .request(
-                BotAction::ordinary(drop_order, &carrying).unwrap(),
+                BotAction::ordinary(drop_order.clone(), &carrying).unwrap(),
                 BotActionMode::Replace,
             )
             .unwrap();
@@ -966,7 +975,7 @@ mod r7_action_tests {
 
         state
             .request(
-                BotAction::ordinary(pickup_order, &view.unit).unwrap(),
+                BotAction::ordinary(pickup_order.clone(), &view.unit).unwrap(),
                 BotActionMode::Replace,
             )
             .unwrap();

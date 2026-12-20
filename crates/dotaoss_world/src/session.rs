@@ -1299,7 +1299,7 @@ impl Match {
                 seat,
                 team,
                 abandoned,
-                (seq, unit, Order::Cheat { cheat }, false),
+                (seq, unit, Order::cheat(cheat), false),
                 seen,
                 connection,
             ),
@@ -1614,8 +1614,8 @@ impl Match {
             return Err(NoSuchSeat(seat));
         };
         let (unit, order, queue) = match cmd {
-            MatchCommand::Unit { unit, order, queue } => (*unit, *order, *queue),
-            MatchCommand::Cheat { unit, cheat } => (*unit, Order::Cheat { cheat: *cheat }, false),
+            MatchCommand::Unit { unit, order, queue } => (*unit, order.clone(), *queue),
+            MatchCommand::Cheat { unit, cheat } => (*unit, Order::cheat(*cheat), false),
             MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_) => {
                 return Ok(Verdict::Legal);
             }
@@ -2355,13 +2355,13 @@ mod tests {
             if !side_facts.is_empty() {
                 match_tape.push(ReplayRecord::SideFacts(side_facts));
             }
-            match_tape.push(ReplayRecord::Msg(ServerMsg::Spectate(
+            match_tape.push(ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
                 dotaoss_proto::FullRecord {
                     tick: Tick::new(tick),
                     view: full_view,
                     events: full_events,
                 },
-            )));
+            ))));
 
             let mut raw_casts = Vec::new();
             for (seat_idx, side) in [(0usize, Side::Radiant), (1usize, Side::Dire)] {
@@ -2496,7 +2496,7 @@ mod tests {
                             Some(o.seen),
                             MatchCommand::Unit {
                                 unit: o.unit,
-                                order: o.order,
+                                order: o.order.clone(),
                                 queue: o.queue,
                             },
                         )

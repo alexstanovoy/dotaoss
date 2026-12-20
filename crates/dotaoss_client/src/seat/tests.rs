@@ -46,7 +46,7 @@ fn scenery_reconnect_keeps_the_same_trees_and_starts_the_match() {
     assert!(matches!(
         seat.ingest(
             ServerMsg::MatchStart {
-                info: info(trees())
+                info: Box::new(info(trees())),
             },
             &mut ()
         ),
@@ -101,7 +101,7 @@ fn a_match_that_states_the_trees_it_was_told_starts() {
     );
     let started = seat.ingest(
         ServerMsg::MatchStart {
-            info: info(trees()),
+            info: Box::new(info(trees())),
         },
         &mut (),
     );
@@ -119,7 +119,7 @@ fn a_match_start_with_other_trees_than_the_scenery_told_is_refused() {
     let why = refusal(
         &mut seat,
         ServerMsg::MatchStart {
-            info: info(trees()),
+            info: Box::new(info(trees())),
         },
     );
     assert_eq!(why, "server told another scenery");
@@ -132,7 +132,7 @@ fn a_match_start_on_another_map_than_the_scenery_told_is_refused() {
     let why = refusal(
         &mut seat,
         ServerMsg::MatchStart {
-            info: info(trees()),
+            info: Box::new(info(trees())),
         },
     );
     assert_eq!(why, "server told another scenery");
@@ -166,7 +166,7 @@ fn scenery_after_the_match_start_is_a_stream_error() {
     let mut seat = Seat::watching(SessionOptions::default());
     seat.ingest(
         ServerMsg::MatchStart {
-            info: info(trees()),
+            info: Box::new(info(trees())),
         },
         &mut (),
     )
@@ -259,7 +259,8 @@ fn ten_sessions_share_team_views_with_wire_parity_and_two_frame_retention() {
         for team in [Team::Radiant, Team::Dire] {
             let record = Arc::new(team_record(&statics, team, tick));
             let shared = SharedTeamView::new(&statics, record.clone()).unwrap();
-            let bytes = encode_frame_to_vec(&ServerMsg::Tick((*record).clone())).unwrap();
+            let bytes =
+                encode_frame_to_vec(&ServerMsg::Tick(Box::new((*record).clone()))).unwrap();
             for (local, wire) in local
                 .iter_mut()
                 .zip(&mut wire)
@@ -363,7 +364,7 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
             })
             .collect(),
         same_heroes: false,
-        pick: PickPhase::Waiting,
+        pick: Box::new(PickPhase::Waiting),
         heroes: Vec::new(),
     };
     let mut seat = Seat::watching(SessionOptions::default());
@@ -459,7 +460,7 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
     let started = || {
         let mut seat = Seat::watching(SessionOptions::default());
         let start = ServerMsg::MatchStart {
-            info: info(trees()),
+            info: Box::new(info(trees())),
         };
         seat.ingest(start, &mut ()).expect("started");
         seat
@@ -468,7 +469,7 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
         let statics = seat.session.as_ref().expect("a session").statics();
         let mut view = team_view(statics, Team::Radiant, 1);
         view.viewer = None;
-        ServerMsg::Spectate(FullRecord::new(view.tick, view, Vec::new()))
+        ServerMsg::Spectate(Box::new(FullRecord::new(view.tick, view, Vec::new())))
     };
     let mut healthy = started();
     let accepted = healthy.ingest(snapshot(&healthy), &mut ());
@@ -501,7 +502,7 @@ fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
     let state = |slots| dotaoss_proto::ServerMsg::LobbyState {
         slots,
         same_heroes: true,
-        pick: dotaoss_proto::PickPhase::Waiting,
+        pick: Box::new(dotaoss_proto::PickPhase::Waiting),
         heroes: Vec::new(),
     };
     let crowded = (0..=crate::MAX_SEATS as u8)
@@ -514,7 +515,7 @@ fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
     let lobby = |heroes| ServerMsg::LobbyState {
         slots: Vec::new(),
         same_heroes: true,
-        pick: dotaoss_proto::PickPhase::Waiting,
+        pick: Box::new(dotaoss_proto::PickPhase::Waiting),
         heroes,
     };
     let every: Vec<_> = (0..dotaoss_core::HEROES.len() as u16).map(HeroId).collect();

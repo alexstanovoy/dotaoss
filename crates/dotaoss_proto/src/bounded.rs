@@ -598,11 +598,11 @@ mod tests {
                 ],
             },
         ];
-        let msg = ServerMsg::Spectate(FullRecord {
+        let msg = ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(10),
             view: view.clone(),
             events: Vec::new(),
-        });
+        }));
         let frame = encode_frame_to_vec(&msg).expect("encode valid skipped_ticks");
         let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("decode valid skipped_ticks");
         assert_eq!(decoded, msg);
@@ -629,11 +629,11 @@ mod tests {
                 events: vec![event.clone(); second],
             },
         ];
-        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(5),
             view: at_bound,
             events: Vec::new(),
-        }))
+        })))
         .expect("encode");
         assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
         let decoded = decode_payload::<ServerMsg>(&frame[4..]).expect("at-bound must decode");
@@ -658,11 +658,11 @@ mod tests {
                 events: vec![event; second + 1],
             },
         ];
-        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(5),
             view: over_bound,
             events: Vec::new(),
-        }))
+        })))
         .expect("encode");
         assert!(frame.len() - 4 <= MAX_PAYLOAD_LEN);
         assert_eq!(
@@ -684,11 +684,11 @@ mod tests {
                 events: Vec::new(),
             })
             .collect();
-        let frame = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+        let frame = encode_frame_to_vec(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: too_many_ticks.tick,
             view: too_many_ticks,
             events: Vec::new(),
-        }))
+        })))
         .expect("encode");
         assert_eq!(
             decode_payload::<ServerMsg>(&frame[4..]),

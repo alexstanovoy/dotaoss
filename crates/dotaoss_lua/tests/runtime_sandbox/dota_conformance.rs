@@ -434,7 +434,7 @@ fn courier_state_after_secret_shop_order(ticks: u32) -> TeamTurn {
     let orders: Vec<_> = send.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
     support::advance_sessions(&mut local, &mut sessions, ticks);
@@ -590,7 +590,7 @@ fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
     let orders: Vec<_> = order.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     let start = sessions[0].own_hero().expect("hero").pos;
     support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);

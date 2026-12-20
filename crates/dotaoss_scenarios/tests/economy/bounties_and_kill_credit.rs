@@ -861,7 +861,7 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
             bounty_gross: None,
         };
     }
-    let message = ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+    let message = ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
         dotaoss_proto::Tick::new(1),
         dotaoss_proto::WorldView {
             tick: dotaoss_proto::Tick::new(1),
@@ -894,7 +894,7 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
             scans: Vec::new(),
         },
         events,
-    ));
+    )));
     let frame = encode_frame_to_vec(&message).expect("ten-hero budget fits a frame");
     let mut reader = FrameReader::new();
     reader.push(&frame).expect("push");

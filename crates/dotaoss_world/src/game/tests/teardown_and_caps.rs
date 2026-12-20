@@ -17,7 +17,7 @@ use crate::game::{
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
     fx.world.cheats = true;
-    fx.order(slot, Order::Cheat { cheat });
+    fx.order(slot, Order::cheat(cheat));
 }
 
 fn give_item_slot(fx: &mut HeroTestFixture, item: ItemId) -> usize {
@@ -1081,9 +1081,7 @@ fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
     fx.world.advance_trusted(&[crate::game::Command {
         slot: SlotId(0),
         unit: Some(wire_id(created)),
-        order: Order::Cheat {
-            cheat: Cheat::RemoveHero,
-        },
+        order: Order::cheat(Cheat::RemoveHero),
         queue: false,
         seq: 0,
     }]);

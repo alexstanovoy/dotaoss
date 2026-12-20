@@ -87,7 +87,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
                     turn.bots[0]
                         .orders
                         .iter()
-                        .map(|order| order.order)
+                        .map(|order| order.order.clone())
                         .collect::<Vec<_>>(),
                     vec![
                         Order::Learn {
@@ -109,7 +109,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
             let mut outgoing: Vec<_> = turn.bots[0]
                 .orders
                 .iter()
-                .map(|&order| crate::support::issue(&mut sessions[index], order))
+                .map(|order| crate::support::issue(&mut sessions[index], order.clone()))
                 .collect();
             if phase == 2 {
                 let position = sessions[index].own_hero().expect("hero").pos;

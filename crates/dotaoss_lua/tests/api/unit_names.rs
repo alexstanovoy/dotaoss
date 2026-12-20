@@ -76,14 +76,12 @@ fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
             &mut local,
             &mut sessions,
             0,
-            &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::DemoSpawnUnit {
-                    unit: DemoUnit::LaneCreep {
-                        kind: UnitKind::CreepRanged,
-                        tier,
-                    },
+            &[IssuedOrder::hero(Order::cheat(Cheat::DemoSpawnUnit {
+                unit: DemoUnit::LaneCreep {
+                    kind: UnitKind::CreepRanged,
+                    tier,
                 },
-            })],
+            }))],
         );
     }
     let hero = sessions[0]

@@ -310,11 +310,9 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
         Order::Buy {
             item: ItemId::MANGO,
         },
-        Order::Cheat {
-            cheat: Cheat::Item {
+        Order::cheat(Cheat::Item {
                 item: ItemId::RAPIER,
-            },
-        },
+            }),
     ]
     .into_iter()
     .map(|order| crate::support::issue(&mut sessions[0], IssuedOrder::hero(order)))
@@ -347,7 +345,7 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|order| crate::support::issue(&mut sessions[0], *order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -408,11 +406,9 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
     let away = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: support::OPEN_MID,
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -436,7 +432,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
         let issued: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|order| crate::support::issue(&mut sessions[0], *order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         support::step_accepted(local, sessions, &[&issued, &[]]);
         support::advance_sessions(local, sessions, 2);
@@ -463,9 +459,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     let fountain = dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant);
     let home = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: fountain },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: fountain })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);

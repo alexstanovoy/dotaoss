@@ -3775,10 +3775,8 @@ impl Converter {
                 }
             }
         };
-        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
-            tick,
-            view,
-            Vec::new(),
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            FullRecord::new(tick, view, Vec::new()),
         ))));
     }
 
@@ -3802,7 +3800,9 @@ impl Converter {
             .collect();
 
         let info = build_match_info(match_id, self.active_picks.clone());
-        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: Box::new(info),
+        }));
         #[cfg(feature = "viewer")]
         {
             if let Some(showcase) = self.showcase.take() {
@@ -3891,7 +3891,9 @@ impl Converter {
         }
         self.stats.snapshots_emitted += 1;
         self.stats.events_emitted += events.len() as u64;
-        let msg = ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(tick_val, view, events)));
+        let msg = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
+            tick_val, view, events,
+        ))));
         writer.record(&msg);
         if let ReplayRecord::Msg(ServerMsg::Spectate(record)) = msg {
             self.last_written_view = Some(record.view);

@@ -68,9 +68,7 @@ fn spawn_player(
             play(&mut link, seated, &mut stop, move |_: &BotSession| {
                 decisions += 1;
                 let order = match (decisions, walk_to) {
-                    (1, _) => Order::Cheat {
-                        cheat: Cheat::StartGame,
-                    },
+                    (1, _) => Order::cheat(Cheat::StartGame),
                     (2, Some(pos)) => Order::Move {
                         target: Target::Pos(pos),
                     },

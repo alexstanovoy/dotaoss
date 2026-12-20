@@ -36,7 +36,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
         let outgoing: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&issued| crate::support::issue(&mut sessions[0], issued))
+            .map(|issued| crate::support::issue(&mut sessions[0], issued.clone()))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -65,15 +65,13 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
             .map(|at| {
                 crate::support::issue(
                     &mut sessions[at],
-                    IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at: positions[at] },
-                    }),
+                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: positions[at] })),
                 )
             })
             .collect();
         for (session, stream) in sessions
             .iter_mut()
-            .zip(local.step(&[&[commands[0]], &[commands[1]]]).unwrap())
+            .zip(local.step(&[&commands[0..1], &commands[1..2]]).unwrap())
         {
             support::fold(session, stream);
         }
@@ -108,12 +106,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let oa: Vec<_> = aa.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sa[0], order))
+            .map(|order| crate::support::issue(&mut sa[0], order.clone()))
             .collect();
         let ob: Vec<_> = bb.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sb[0], order))
+            .map(|order| crate::support::issue(&mut sb[0], order.clone()))
             .collect();
         for (session, stream) in sa.iter_mut().zip(a.step(&[&oa, &[]]).unwrap()) {
             support::fold(session, stream);
@@ -125,9 +123,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     for (local, sessions) in [(&mut a, &mut sa), (&mut b, &mut sb)] {
         let hide = crate::support::issue(
             &mut sessions[1],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: home },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home })),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -147,12 +143,12 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let own_a: Vec<_> = aa.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sa[0], order))
+            .map(|order| crate::support::issue(&mut sa[0], order.clone()))
             .collect();
         let own_b: Vec<_> = bb.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sb[0], order))
+            .map(|order| crate::support::issue(&mut sb[0], order.clone()))
             .collect();
         let hidden = crate::support::issue(
             &mut sb[1],
@@ -179,9 +175,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let near = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(224, 0);
         let show = crate::support::issue(
             &mut sessions[1],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: near },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: near })),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -209,7 +203,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     ) {
         let outgoing: Vec<_> = orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -232,9 +226,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Suicide,
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Suicide))],
     );
     assert!(
         sessions[0].entity(hero).unwrap().last_death.is_some(),
@@ -254,9 +246,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Respawn,
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Respawn))],
     );
     let track = sessions[0].entity(hero).unwrap();
     assert!(track.visible);
@@ -310,7 +300,7 @@ fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_r
     let commands: Vec<_> = [Cheat::Suicide, Cheat::Respawn]
         .into_iter()
         .map(|cheat| {
-            crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat }))
+            crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat)))
         })
         .collect();
     for (session, stream) in sessions

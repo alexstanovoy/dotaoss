@@ -1511,7 +1511,7 @@ impl World {
             view.queue.extend(
                 queue
                     .iter()
-                    .filter_map(|queued| self.map_ability_order(entity, queued.order, false)),
+                    .filter_map(|queued| self.map_ability_order(entity, queued.order.clone(), false)),
             );
         }
     }
@@ -3023,9 +3023,10 @@ impl World {
             }
         );
         let slot: &mut u8 = match &mut order {
-            Order::Cheat {
-                cheat: dotaoss_proto::Cheat::LearnAbility { slot },
-            } => slot,
+            Order::Cheat { cheat } => match cheat.as_mut() {
+                dotaoss_proto::Cheat::LearnAbility { slot } => slot,
+                _ => return Some(order),
+            },
             other => match crate::game::order_ability_slot(other) {
                 Some(slot) => &mut slot.0,
                 None => return Some(order),

@@ -56,10 +56,10 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
     let left_ms = drain_replies(&mut host, tardy2)
         .into_iter()
         .find_map(|m| match m {
-            ServerMsg::LobbyState {
-                pick: PickPhase::Selecting { left },
-                ..
-            } => Some(left.millis()),
+            ServerMsg::LobbyState { pick, .. } => match *pick {
+                PickPhase::Selecting { left } => Some(left.millis()),
+                _ => None,
+            },
             _ => None,
         })
         .expect("Selecting countdown");
@@ -150,10 +150,7 @@ fn lobby_pick_clock_late_gold_tactical_forced_pool_and_name_truncation() {
     let mid = drain_replies(&mut hh, h0);
     assert!(mid.iter().any(|m| matches!(
         m,
-        ServerMsg::LobbyState {
-            pick: PickPhase::Tactical { .. },
-            ..
-        }
+        ServerMsg::LobbyState { pick, .. } if matches!(pick.as_ref(), PickPhase::Tactical { .. })
     )));
     assert!(
         !mid.iter()
@@ -744,10 +741,10 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
         .into_iter()
         .rev()
         .find_map(|m| match m {
-            ServerMsg::LobbyState {
-                pick: PickPhase::AbilityDraft(ad),
-                ..
-            } => Some(ad),
+            ServerMsg::LobbyState { pick, .. } => match *pick {
+                PickPhase::AbilityDraft(ad) => Some(ad),
+                _ => None,
+            },
             _ => None,
         })
         .expect("PickPhase::AbilityDraft broadcast");
@@ -771,10 +768,10 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
         .into_iter()
         .rev()
         .find_map(|m| match m {
-            ServerMsg::LobbyState {
-                pick: PickPhase::AbilityDraft(ad),
-                ..
-            } => Some(ad),
+            ServerMsg::LobbyState { pick, .. } => match *pick {
+                PickPhase::AbilityDraft(ad) => Some(ad),
+                _ => None,
+            },
             _ => None,
         })
         .expect("updated AD state");
@@ -832,10 +829,8 @@ fn ability_draft_pong_traffic_does_not_broadcast_lobby_at_20hz() {
     assert!(
         initial.iter().any(|m| matches!(
             m,
-            ServerMsg::LobbyState {
-                pick: PickPhase::AbilityDraft(_),
-                ..
-            }
+            ServerMsg::LobbyState { pick, .. }
+                if matches!(pick.as_ref(), PickPhase::AbilityDraft(_))
         )),
         "initial AbilityDraft LobbyState must flush"
     );

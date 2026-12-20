@@ -25,11 +25,11 @@ use dotaoss_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
 /// Projects a fogless snapshot through an existing projector.
 fn projected_snapshot(projector: &mut SideProjector, view: &WorldView) -> WorldView {
-    let record = ReplayRecord::Msg(ServerMsg::Spectate(FullRecord::new(
+    let record = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
         view.tick,
         view.clone(),
         Vec::new(),
-    )));
+    ))));
     match projector.project_record(&record) {
         Some(ServerMsg::Tick(record)) => record.view,
         other => panic!("a spectate record projects to a tick record, got {other:?}"),

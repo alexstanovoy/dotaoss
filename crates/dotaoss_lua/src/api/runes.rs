@@ -181,7 +181,7 @@ pub(super) fn pick_up_rune(
         };
         let action = BotAction {
             kind: BotActionType::PickUpRune,
-            order,
+            order: order.clone(),
             once: false,
             effect: None,
         };

@@ -439,11 +439,11 @@ impl ScenarioRecorder {
         self.sync_ticks(tick_before);
         match order {
             Order::Cheat { cheat } => {
-                self.record_cheat_inner(actor_name, actor_view, cheat, resolve_entity);
+                self.record_cheat_inner(actor_name, actor_view, *cheat, resolve_entity);
                 self.last_tick = Tick::new(tick_after);
             }
             other => {
-                if let Some(unit) = order_unit_target(other)
+                if let Some(unit) = order_unit_target(other.clone())
                     && self
                         .spawn_ticks
                         .iter()
@@ -460,7 +460,9 @@ impl ScenarioRecorder {
                 if matches!(other, Order::Buy { .. }) {
                     self.note_raw_read("VScript emulates purchases without a shop order".into());
                 }
-                if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
+                if let Some(ir_order) =
+                    lower_order(actor_view, other.clone(), resolve_entity, seat_hero)
+                {
                     // A tried order's outcome is an expectation only when the test asserts it
                     // (`TryOrder::expect_*`): DotaOSS's own answer is not Dota's rule.
                     let _ = rejected;

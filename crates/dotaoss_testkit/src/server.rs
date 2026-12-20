@@ -301,7 +301,7 @@ impl TestServer {
         let n = seats.len();
         let mut server = Self {
             local,
-            info,
+            info: *info,
             schedule,
             sessions,
             spectator,
@@ -767,7 +767,7 @@ impl TestServer {
     #[cfg(feature = "parity")]
     #[track_caller]
     pub fn step_issued(&mut self, seat: SeatHandle, orders: &[IssuedOrder]) {
-        let pairs: Vec<_> = orders.iter().map(|&o| (seat, o)).collect();
+        let pairs: Vec<_> = orders.iter().map(|o| (seat, o.clone())).collect();
         self.step_seat_orders(&pairs);
     }
 
@@ -786,8 +786,8 @@ impl TestServer {
         orders: &[(SeatHandle, IssuedOrder)],
     ) -> Vec<Vec<RejectReason>> {
         let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
-        for &(seat, order) in orders {
-            per_seat[seat.index()].push(self.issue(seat, order));
+        for (seat, order) in orders {
+            per_seat[seat.index()].push(self.issue(*seat, order.clone()));
         }
         let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
         self.step_orders_raw(&slices)
@@ -1823,8 +1823,8 @@ impl TestServer {
             .session()
             .admission_facts()
             .expect("Facts")
-            .admit(unit, order, queue);
-        let admitted = self.server_admission(seat, unit, order, queue);
+            .admit(unit, order.clone(), queue);
+        let admitted = self.server_admission(seat, unit, order.clone(), queue);
         let bad = match verdict {
             Verdict::Legal if admitted.is_err() => Some("Verdict::Legal but wire rejected"),
             Verdict::Illegal(_) if admitted.is_ok() => Some("Verdict::Illegal but wire accepted"),
@@ -1870,7 +1870,7 @@ impl TestServer {
         order: Order,
         queue: bool,
     ) -> Verdict {
-        let (checked, admitted) = self.order_parity(seat, unit, order, queue);
+        let (checked, admitted) = self.order_parity(seat, unit, order.clone(), queue);
         let verdict = checked.unwrap_or_else(|c| panic!("{c}"));
         assert_eq!(
             verdict,
@@ -2064,7 +2064,7 @@ impl TestServer {
                     Some(id) => self.raw_view(seat).unit(id).cloned(),
                     None => self.own_hero_view(seat).cloned(),
                 };
-                let target_entity = match order {
+                let target_entity = match &order {
                     Order::Attack {
                         target: Target::Unit(id),
                     }
@@ -2083,45 +2083,45 @@ impl TestServer {
                     | Order::Put {
                         target: Target::Unit(id),
                         ..
-                    }
-                    | Order::Cheat {
-                        cheat:
-                            Cheat::SetVitals {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::SetFacing {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Dispel {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Hit {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Damage {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Control {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Stun {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::SpellImmunity {
-                                target: Target::Unit(id),
-                                ..
-                            }
-                            | Cheat::Destroy {
-                                target: Target::Unit(id),
-                            },
-                    } => Some(id),
+                    } => Some(*id),
+                    Order::Cheat { cheat } => match *cheat.as_ref() {
+                        Cheat::SetVitals {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::SetFacing {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Dispel {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Hit {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Damage {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Control {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Stun {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::SpellImmunity {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Cheat::Destroy {
+                            target: Target::Unit(id),
+                        } => Some(id),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let resolved_target =
@@ -2129,7 +2129,7 @@ impl TestServer {
                 (actor_name, actor_view, target_entity, resolved_target)
             });
 
-        let outgoing = self.sessions[seat].issue_raw(unit, order, queue);
+        let outgoing = self.sessions[seat].issue_raw(unit, order.clone(), queue);
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
@@ -2183,7 +2183,7 @@ impl TestServer {
         queue: bool,
     ) {
         let (seq, time) = (self.current_seq(), self.game_time());
-        let rejected = self.issue_raw_impl(seat, unit, order, queue, false);
+        let rejected = self.issue_raw_impl(seat, unit, order.clone(), queue, false);
         if !rejected.is_empty() {
             self.fail_diag(
                 &format!("order {order:?} (queue={queue}) for seat {seat} rejected: {rejected:?}"),
@@ -2197,7 +2197,7 @@ impl TestServer {
 
     #[track_caller]
     pub(crate) fn cheat_raw(&mut self, seat: usize, unit: Option<EntityId>, cheat: Cheat) {
-        self.order_raw(seat, unit, Order::Cheat { cheat }, false);
+        self.order_raw(seat, unit, Order::cheat(cheat), false);
     }
 
     /// Places all seats of a team in the same tick (then stops them on the next tick, matching
@@ -2211,9 +2211,7 @@ impl TestServer {
         for &(seat, pos) in placements {
             let tp = self.sessions[seat].issue_raw(
                 None,
-                Order::Cheat {
-                    cheat: Cheat::Teleport { at: pos },
-                },
+                Order::cheat(Cheat::Teleport { at: pos }),
                 false,
             );
             per_seat[seat].push(tp);
@@ -2447,7 +2445,7 @@ fn issue_session_order(session: &mut ClientSession, order: IssuedOrder) -> Outgo
     let mut outgoing = None;
     ready
         .issue_unchecked(order, seen, |sent| {
-            outgoing = Some(*sent);
+            outgoing = Some(sent.clone());
             Ok::<_, core::convert::Infallible>(())
         })
         .expect("dotaoss_testkit: ReadySeat::issue_unchecked failed");

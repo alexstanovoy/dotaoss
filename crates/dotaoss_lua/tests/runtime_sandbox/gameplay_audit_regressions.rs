@@ -94,7 +94,7 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         let dire_orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[1], order))
+            .map(|order| crate::support::issue(&mut sessions[1], order.clone()))
             .collect();
         step_all(&mut local, &mut sessions, &[&[], &dire_orders]);
         if sessions[1]
@@ -443,7 +443,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         .orders
         .iter()
         .filter(|o| matches!(o.order, Order::Buy { .. }))
-        .copied()
+        .cloned()
         .collect();
     assert_eq!(buy_orders.len(), 1, "exactly one courier Buy order emitted");
     assert_eq!(
@@ -455,7 +455,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
     let outgoing: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&o| crate::support::issue(&mut sessions[0], o))
+        .map(|o| crate::support::issue(&mut sessions[0], o.clone()))
         .collect();
     step_all(&mut local, &mut sessions, &[&outgoing, &[], &[], &[]]);
     let courier = sessions[0].own_courier().expect("courier after buy");
@@ -573,12 +573,12 @@ fn solo_mid_native_fallback_is_active_for_non_sf_hero_pair() {
         let ro: Vec<_> = r_turn.bots[0]
             .orders
             .iter()
-            .map(|&o| crate::support::issue(&mut sessions[0], o))
+            .map(|o| crate::support::issue(&mut sessions[0], o.clone()))
             .collect();
         let do_: Vec<_> = d_turn.bots[0]
             .orders
             .iter()
-            .map(|&o| crate::support::issue(&mut sessions[1], o))
+            .map(|o| crate::support::issue(&mut sessions[1], o.clone()))
             .collect();
         step_all(&mut local, &mut sessions, &[&ro, &do_]);
     }
@@ -1026,7 +1026,7 @@ fn courier_secret_shop_transitions_report_going_then_at_secret_shop() {
     let orders: Vec<_> = errand.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     step_all(&mut local, &mut sessions, &[&orders, &[]]);
     let trip = lua.think(&sessions[0]).expect("trip think");
@@ -1317,8 +1317,8 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
             let courier = sessions[seat_idx].own_courier().cloned();
-            for &issued in &bot.orders {
-                if let (Some(c), Order::Cast { slot, .. }) = (&courier, issued.order)
+            for issued in &bot.orders {
+                if let (Some(c), Order::Cast { slot, .. }) = (&courier, &issued.order)
                     && issued.unit == Some(c.id)
                     && c.abilities
                         .get(usize::from(slot.0))
@@ -1326,7 +1326,8 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
                 {
                     return_casts += 1;
                 }
-                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
+                all_orders[seat_idx]
+                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1473,9 +1474,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
     for seat in 5..10 {
         wipe_orders[seat].push(crate::support::issue(
             &mut sessions[seat],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Suicide,
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Suicide)),
         ));
     }
     let wipe_refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1570,9 +1569,9 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         assert!(turn.failures.is_empty(), "failures: {:?}", turn.failures);
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
-            for &issued in &bot.orders {
+            for issued in &bot.orders {
                 if sample_orders.len() < 12 && issued.unit.is_none() {
-                    sample_orders.push(issued.order);
+                    sample_orders.push(issued.order.clone());
                 }
                 if let Order::Attack {
                     target: Target::Unit(target),
@@ -1581,7 +1580,8 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
                 {
                     hero_structure_attacks += 1;
                 }
-                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
+                all_orders[seat_idx]
+                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1654,8 +1654,9 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         }
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
-            for &issued in &bot.orders {
-                all_orders[seat_idx].push(crate::support::issue(&mut sessions[seat_idx], issued));
+            for issued in &bot.orders {
+                all_orders[seat_idx]
+                    .push(crate::support::issue(&mut sessions[seat_idx], issued.clone()));
             }
         }
         let refs: Vec<&[dotaoss_proto::OutgoingOrder]> =

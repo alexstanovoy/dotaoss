@@ -150,7 +150,7 @@ pub enum CandidateOrder {
     CraftNeutral(usize),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCandidate {
     pub issued: IssuedOrder,
     pub legality: OrderLegality,
@@ -319,7 +319,7 @@ impl<'a> SeatCandidateTable<'a> {
             CandidateOrder::Glyph => self.seat_actions.glyph,
             CandidateOrder::Scan(_) => self.seat_actions.scan,
             CandidateOrder::CraftNeutral(index) => self.seat_actions.neutral_craft[index].legality,
-            _ => check(&self.context, issued),
+            _ => check(&self.context, issued.clone()),
         };
         Some(ResolvedCandidate { issued, legality })
     }

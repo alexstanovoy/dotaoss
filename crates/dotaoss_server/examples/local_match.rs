@@ -127,7 +127,7 @@ fn main() {
                 let seen = seat.latest();
                 let mut outgoing = None;
                 seat.issue(order, seen, |sent| {
-                    outgoing = Some(*sent);
+                    outgoing = Some(sent.clone());
                     Ok::<_, core::convert::Infallible>(())
                 })
                 .expect("attack move is legal");

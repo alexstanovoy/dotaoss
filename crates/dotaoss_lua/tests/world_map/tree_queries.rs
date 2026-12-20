@@ -13,9 +13,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
             .map(|session| {
                 vec![crate::support::issue(
                     session,
-                    IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at: tree },
-                    }),
+                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: tree })),
                 )]
             })
             .collect::<Vec<_>>();
@@ -58,9 +56,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         let enemy = 1 - index;
         let command = crate::support::issue(
             &mut sessions[enemy],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: far },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: far })),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[enemy].push(command);

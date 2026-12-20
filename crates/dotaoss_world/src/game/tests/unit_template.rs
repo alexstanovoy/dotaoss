@@ -224,7 +224,11 @@ fn replayed_view(
     );
     let tick = raw.tick;
     match projector.project_record(&dotaoss_proto::ReplayRecord::Msg(
-        dotaoss_proto::ServerMsg::Spectate(dotaoss_proto::FullRecord::new(tick, raw, Vec::new())),
+        dotaoss_proto::ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
+            tick,
+            raw,
+            Vec::new(),
+        ))),
     )) {
         Some(dotaoss_proto::ServerMsg::Tick(record)) => record.view,
         other => panic!("a spectate record projects to a team tick, got {other:?}"),

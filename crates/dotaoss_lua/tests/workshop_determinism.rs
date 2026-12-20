@@ -150,7 +150,7 @@ fn fold_tick_orders(hash: &mut u64, tick: u32, seat_orders: &[Vec<OutgoingOrder>
         fnv_update(hash, &[seat as u8]);
         fnv_update(hash, &(orders.len() as u32).to_le_bytes());
         for order in orders {
-            let enc = encode_frame_to_vec(&order.message()).expect("order encodes");
+            let enc = encode_frame_to_vec(&order.clone().message()).expect("order encodes");
             fnv_update(hash, &(enc.len() as u32).to_le_bytes());
             fnv_update(hash, &enc);
         }
@@ -679,7 +679,7 @@ impl<'a> MatchTracer<'a> {
             let flat: Vec<_> = orders
                 .iter()
                 .enumerate()
-                .flat_map(|(s, v)| v.iter().map(move |&o| (s, o)))
+                .flat_map(|(s, v)| v.iter().map(move |o| (s, o.clone())))
                 .collect();
             if diverged {
                 self.live_divergence = Some(LiveDivergence {
@@ -700,7 +700,7 @@ impl<'a> MatchTracer<'a> {
             let flat = orders
                 .iter()
                 .enumerate()
-                .flat_map(|(s, v)| v.iter().map(move |&o| (s, o)))
+                .flat_map(|(s, v)| v.iter().map(move |o| (s, o.clone())))
                 .collect();
             self.prev = Some(PrevTrace {
                 tick,
@@ -783,8 +783,8 @@ fn submit_team_turn_orders(
         assert_eq!(bot.slot, SlotId(seat as u8), "turn bot slot matches seat");
         buf[seat].clear();
         for issued in bot.orders {
-            if delivery(&sessions[seat], issued) == Delivery::Send {
-                let out = support::try_issue(&mut sessions[seat], issued)
+            if delivery(&sessions[seat], issued.clone()) == Delivery::Send {
+                let out = support::try_issue(&mut sessions[seat], issued.clone())
                     .map_err(|e| format!("seat {seat} issue {issued:?}: {e}"))?;
                 buf[seat].push(out);
                 emitted += 1;

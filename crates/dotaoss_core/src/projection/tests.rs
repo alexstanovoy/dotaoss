@@ -95,7 +95,7 @@ fn project_msg_for_team_with_view(
                     orders
                         .iter()
                         .filter(|o| team_slots.contains(&o.slot))
-                        .copied()
+                        .cloned()
                         .collect()
                 }
                 None => Vec::new(),
@@ -1370,7 +1370,12 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         },
     };
     let mut proj = SideProjector::for_replay(Team::Radiant);
-    assert!(proj.project_msg(&ServerMsg::MatchStart { info }).is_some());
+    assert!(
+        proj.project_msg(&ServerMsg::MatchStart {
+            info: Box::new(info),
+        })
+        .is_some()
+    );
 
     let own_raw = EntityId::new(100, 2);
     let enemy_raw = EntityId::new(200, 3);
@@ -1438,11 +1443,11 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         ..Default::default()
     };
     let msg1 = proj
-        .project_msg(&ServerMsg::Spectate(FullRecord {
+        .project_msg(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: snap1.tick,
             view: snap1,
             events: Vec::new(),
-        }))
+        })))
         .expect("projected tick");
     let ServerMsg::Tick(rec1) = &msg1 else {
         panic!("expected Tick");
@@ -1515,11 +1520,11 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         ..Default::default()
     };
     let msg2 = proj
-        .project_msg(&ServerMsg::Spectate(FullRecord {
+        .project_msg(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: snap2.tick,
             view: snap2,
             events: Vec::new(),
-        }))
+        })))
         .expect("projected tick");
     let ServerMsg::Tick(rec2) = &msg2 else {
         panic!("expected Tick");
@@ -1566,11 +1571,11 @@ fn team_projector_freezes_fogged_level_forest_pools_masks_illusions_and_remaps_i
         ..Default::default()
     };
     let msg3 = proj
-        .project_msg(&ServerMsg::Spectate(FullRecord {
+        .project_msg(&ServerMsg::Spectate(Box::new(FullRecord {
             tick: snap3.tick,
             view: snap3,
             events: Vec::new(),
-        }))
+        })))
         .expect("projected tick");
     let ServerMsg::Tick(rec3) = &msg3 else {
         panic!("expected Tick");
@@ -2701,14 +2706,14 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
         }),
         expires_at: None,
     });
-    let (orders, next) = projector.project_order_frame(&[order], &frame, None);
+    let (orders, next) = projector.project_order_frame(&[order.clone()], &frame, None);
     assert_eq!(
         orders,
         [SlotOrder {
             order: Order::Take {
                 target: Target::Unit(next.runes[0].id)
             },
-            ..order
+            ..order.clone()
         }]
     );
     frame.runes[0].seen_by = Some(SeenBy::default());
@@ -4032,11 +4037,11 @@ fn project_record_takes_side_facts_into_the_next_snapshot_and_other_records_into
         None
     );
     let Some(ServerMsg::Tick(side)) =
-        projector.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+        projector.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
             tick: raw.tick,
             view: raw,
             events: Vec::new(),
-        })))
+        }))))
     else {
         panic!("a spectate record projects to a team tick");
     };

@@ -18,7 +18,7 @@ fn message_weight_counts_decoded_heap_for_wire_compact_events() {
     use dotaoss_proto::{EventKind, FullRecord, ItemId, Tick, WorldView, payload_len};
 
     let per_batch = 4_096;
-    let msg = ServerMsg::Spectate(FullRecord {
+    let msg = ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(1),
         view: WorldView {
             tick: Tick::new(1),
@@ -33,7 +33,7 @@ fn message_weight_counts_decoded_heap_for_wire_compact_events() {
             };
             per_batch
         ],
-    });
+    }));
     let wire = payload_len(&msg).expect("wire len");
     let decoded_min = per_batch * std::mem::size_of::<EventKind>();
     assert!(wire * 10 < decoded_min, "wire={wire} decoded={decoded_min}");

@@ -1063,7 +1063,7 @@ fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_se
     let mut native_writer =
         crate::writer::ReplayWriter::buffered(None, true).expect("native writer");
     native_writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: info.clone(),
+        info: Box::new(info.clone()),
     }));
     let (_, native_bufs) = native_writer.finish_buffered();
     let native_bufs = native_bufs.expect("native buffers");
@@ -1087,7 +1087,9 @@ fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_se
     let mut conv_writer =
         crate::writer::ReplayWriter::buffered(None, true).expect("converted writer");
     conv_writer.set_origin(Origin::DotaDem);
-    conv_writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+    conv_writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: Box::new(info),
+    }));
     let (_, conv_bufs) = conv_writer.finish_buffered();
     let conv_bufs = conv_bufs.expect("converted buffers");
     let conv_meta = decode(&conv_bufs.meta).expect("decode converted meta");
@@ -1135,19 +1137,21 @@ fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds
 
     let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
     writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: keyframe_match_info(),
+        info: Box::new(keyframe_match_info()),
     }));
     let interval = crate::writer::KEYFRAME_SECONDS * 30;
     for tick in 0..interval * 3 + 10 {
         let tick = Tick::new(tick);
-        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
-            tick,
-            view: WorldView {
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            FullRecord {
                 tick,
-                ..WorldView::default()
+                view: WorldView {
+                    tick,
+                    ..WorldView::default()
+                },
+                events: Vec::new(),
             },
-            events: Vec::new(),
-        })));
+        ))));
     }
     let (stats, buffers) = writer.finish_buffered();
     assert!(!stats.truncated);
@@ -1190,7 +1194,7 @@ fn a_converted_replay_names_its_teams_and_a_live_one_does_not() {
         let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
         writer.set_origin(origin);
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: keyframe_match_info(),
+            info: Box::new(keyframe_match_info()),
         }));
         writer.record_dota_team_name(0, "Release Hallucation".into());
         writer.record_dota_team_name(1, String::new());
@@ -1249,21 +1253,25 @@ fn replay_uses_the_recorded_rate_for_keyframes_and_refuses_a_rate_change() {
     let mut info = keyframe_match_info();
     info.tick_rate = 23;
     writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: info.clone(),
+        info: Box::new(info.clone()),
     }));
     for tick in [7, 696, 697, 698] {
         let tick = Tick::new(tick);
-        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
-            tick,
-            view: WorldView {
+        writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            FullRecord {
                 tick,
-                ..WorldView::default()
+                view: WorldView {
+                    tick,
+                    ..WorldView::default()
+                },
+                events: Vec::new(),
             },
-            events: Vec::new(),
-        })));
+        ))));
     }
     info.tick_rate = 24;
-    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: Box::new(info),
+    }));
     let (stats, buffers) = writer.finish_buffered();
     assert!(stats.truncated);
     let bytes = buffers.unwrap().replay;

@@ -383,9 +383,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         game.give(
             0,
             None,
-            Order::Cheat {
-                cheat: dotaoss_proto::Cheat::Respawn,
-            },
+            Order::cheat(dotaoss_proto::Cheat::Respawn),
         );
         game.run(1);
         let clock_start = game.local.tick();
@@ -522,11 +520,9 @@ fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
     game.give(
         0,
         None,
-        Order::Cheat {
-            cheat: Cheat::LearnAbility {
+        Order::cheat(Cheat::LearnAbility {
                 slot: u8::try_from(button).unwrap(),
-            },
-        },
+            }),
     );
     assert!(game.rejected[0].is_empty(), "{:?}", game.rejected[0]);
     game.run(1);

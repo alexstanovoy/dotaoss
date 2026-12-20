@@ -98,7 +98,7 @@ pub struct NativeCourierCommand {
 }
 
 /// Only a discarded native reply rewinds host continuations; Lua-visible state does not.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct HostCheckpoint {
     pub last_chat: Option<u32>,
     pub pending_once: Option<PendingOnce>,
@@ -110,7 +110,7 @@ pub struct HostCheckpoint {
 
 impl BotState {
     pub fn checkpoint(&self) -> HostCheckpoint {
-        self.continuations
+        self.continuations.clone()
     }
     pub fn restore(&mut self, checkpoint: HostCheckpoint) {
         self.continuations = checkpoint;
@@ -341,7 +341,7 @@ impl Seat<'_> {
             return Err("order limit exceeded");
         }
         let source = order.unit.or_else(|| self.own_id());
-        let replaces_action = !order.queue && self.breaks_once(source, order.order);
+        let replaces_action = !order.queue && self.breaks_once(source, order.order.clone());
         let body = order
             .unit
             .map_or(Some(0), |unit| self.controller_body(unit));
@@ -354,7 +354,9 @@ impl Seat<'_> {
             self.bot.reset_body_continuations(body, true);
             let action = source
                 .and_then(|source| self.unit(source))
-                .and_then(|unit| crate::bot_actions::BotAction::ordinary(order.order, unit));
+                .and_then(|unit| {
+                    crate::bot_actions::BotAction::ordinary(order.order.clone(), unit)
+                });
             let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
             let controller = &mut self.bot.actions[body];
             controller.bind(source);
@@ -542,12 +544,17 @@ pub fn mode<B: Budget>(
         state.bot.target = target;
         state.bot.default_target = target.is_some();
     }
-    state.order(meter, IssuedOrder::hero(order))?;
-    if once
+    let once_target = if once
         && let Order::Attack {
             target: Target::Unit(target),
         } = order
     {
+        Some(target)
+    } else {
+        None
+    };
+    state.order(meter, IssuedOrder::hero(order))?;
+    if let Some(target) = once_target {
         state.bot.pending_once = Some(PendingOnce {
             source,
             target,
@@ -787,8 +794,8 @@ impl crate::Bot for StockBot {
             {
                 seat.bot.pending_once = None;
             }
-            for &order in orders.iter() {
-                out.push(slot, order).map_err(crate::BotError::new)?;
+            for order in orders.iter() {
+                out.push(slot, order.clone()).map_err(crate::BotError::new)?;
             }
         }
         Ok(())

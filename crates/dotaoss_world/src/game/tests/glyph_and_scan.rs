@@ -32,7 +32,7 @@ mod glyph {
             world.bury(vec![(it, None)], &mut Vec::new());
         };
         let spend = |world: &mut World| {
-            seat_order(world, order);
+            seat_order(world, order.clone());
             assert_eq!(
                 world.validate_order(SlotId(0), None, &order),
                 Err(RejectReason::OnCooldown)

@@ -55,9 +55,7 @@ fn kotl_legacy_blinding_light_destroys_trees_in_150_radius_on_landing() {
     let try_tp = |s: &mut TestServer, seat: dotaoss_testkit::SeatHandle, at| {
         let ord = s.issue(
             seat,
-            dotaoss_client::IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            }),
+            dotaoss_client::IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
         );
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; 2];
         let slice = [ord];

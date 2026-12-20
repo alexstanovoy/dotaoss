@@ -59,28 +59,22 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 9 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 9 })),
     );
     let tp0 = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_fountain },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
     );
     let frail = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::ApplyModifier {
+        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
                 ticks: dotaoss_proto::Ticks::new(1000),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls, tp0, frail], &[]]);
     for _ in 0..180 {
@@ -211,15 +205,11 @@ fn crystal_maiden_freezing_field_without_scepter_does_not_unhide_stop() {
     );
     let lvl = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 10 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 10 })),
     );
     let max = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvl, max], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -274,15 +264,9 @@ fn chaos_knight_armageddon_windup_keeps_flank_end_hidden_until_charge() {
     );
     let at = support::OPEN_MID;
     let setup = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 10 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 10 })),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ];
     let issued: Vec<_> = setup
         .into_iter()
@@ -373,26 +357,18 @@ fn windranger_focusfire_cancel_stays_hidden_during_focusfire() {
     );
     let at = support::OPEN_MID;
     let r_orders: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 10 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 10 })),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     let d_tp = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 0),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&r_orders, &[d_tp]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -536,9 +512,7 @@ fn puck_ethereal_jaunt_flips_is_activated_while_illusory_orb_is_in_flight() {
         IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
         }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -641,9 +615,7 @@ fn invoker_invoked_spell_occupies_slot_three() {
         Vec::new(),
     );
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
         IssuedOrder::hero(Order::Learn {
             slot: AbilitySlot(0),
         }),
@@ -709,31 +681,19 @@ fn rubick_stolen_spell_occupies_slot_three_and_answers_is_stolen_true() {
     );
     let at = support::OPEN_MID;
     let r_setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 6 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 6 })),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     let d_setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 2 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 2 })),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: at + Vec2::from_ints(350, 0),
-            },
-        }),
+            })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -886,7 +846,7 @@ fn leveling_parent_abilities_updates_off_wire_companion_levels() {
         let issued: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|o| crate::support::issue(&mut sessions[0], *o))
+            .map(|o| crate::support::issue(&mut sessions[0], o.clone()))
             .collect();
         support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);

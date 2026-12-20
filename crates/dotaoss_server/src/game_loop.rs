@@ -1628,7 +1628,7 @@ impl Server {
         ServerMsg::LobbyState {
             slots,
             same_heroes: self.opts.same_heroes,
-            pick,
+            pick: Box::new(pick),
             heroes: self.allowed_heroes(),
         }
     }
@@ -2001,7 +2001,9 @@ impl Server {
                 rejoin,
             });
             match info {
-                Some(info) => conn.send(&ServerMsg::MatchStart { info: info.clone() }),
+                Some(info) => conn.send(&ServerMsg::MatchStart {
+                    info: Box::new(info.clone()),
+                }),
                 None => conn.send(&self.scenery),
             }
             // A connection that comes after the warning went out (a seat dialing again, a mid-match
@@ -2664,7 +2666,7 @@ impl Server {
 
     fn begin_match(&mut self, game: &WorldMatch, replay: &mut ReplayWriter) -> (Pace, Inbox) {
         let start = ServerMsg::MatchStart {
-            info: game.info().clone(),
+            info: Box::new(game.info().clone()),
         };
         self.broadcast(&start);
         replay.record(&ReplayRecord::Msg(start));
@@ -3878,10 +3880,8 @@ mod tests {
     fn a_snapshot_frame_is_the_snapshot_messages_bytes() {
         let view = match_full_view();
         let tick = view.tick;
-        let message = dotaoss_proto::encode_frame_to_vec(&ServerMsg::Spectate(FullRecord::new(
-            tick,
-            view.clone(),
-            Vec::new(),
+        let message = dotaoss_proto::encode_frame_to_vec(&ServerMsg::Spectate(Box::new(
+            FullRecord::new(tick, view.clone(), Vec::new()),
         )))
         .expect("a frame");
         assert_eq!(spectate_frame(tick, &view, &[]), Some(message));
@@ -3913,11 +3913,11 @@ mod tests {
             })
             .collect();
         assert!(
-            payload_len(&ServerMsg::Spectate(FullRecord::new(
+            payload_len(&ServerMsg::Spectate(Box::new(FullRecord::new(
                 tick,
                 view.clone(),
                 Vec::new(),
-            )))
+            ))))
             .expect("a size")
                 > MAX_PAYLOAD_LEN
         );
@@ -4355,7 +4355,7 @@ mod tests {
             ClientMsg::Order {
                 seq: 42,
                 unit: None,
-                order: move_order,
+                order: move_order.clone(),
                 seen: Some(Tick::new(1)),
                 queue: false,
             },

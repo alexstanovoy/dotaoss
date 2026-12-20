@@ -102,9 +102,7 @@ fn drow_in_a_stream() -> (HeroTestFixture, Vec2, Vec2, Fixed) {
 }
 
 fn teleport_cheat(at: Vec2) -> Order {
-    Order::Cheat {
-        cheat: dotaoss_proto::Cheat::Teleport { at },
-    }
+    Order::cheat(dotaoss_proto::Cheat::Teleport { at })
 }
 
 #[test]
@@ -193,9 +191,7 @@ fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in
     super::support::order_for(
         &mut world,
         0,
-        Order::Cheat {
-            cheat: dotaoss_proto::Cheat::Levels { count: 5 },
-        },
+        Order::cheat(dotaoss_proto::Cheat::Levels { count: 5 }),
     );
     assert_shown_within_a_hundredth(
         shown_regeneration(&world, hero),
@@ -214,7 +210,7 @@ fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_telep
     let command = |cheat| crate::game::Command {
         slot: dotaoss_proto::SlotId(0),
         unit: None,
-        order: Order::Cheat { cheat },
+        order: Order::cheat(cheat),
         queue: false,
         seq: 0,
     };

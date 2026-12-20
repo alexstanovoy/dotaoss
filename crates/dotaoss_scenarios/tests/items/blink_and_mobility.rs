@@ -1483,7 +1483,7 @@ fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
         target: Target::Pos(home),
     };
     assert_eq!(
-        s.assert_exact_parity(axe, None, order, false),
+        s.assert_exact_parity(axe, None, order.clone(), false),
         Verdict::Legal
     );
     s.hero(axe).order(order);

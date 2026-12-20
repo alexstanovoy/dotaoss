@@ -386,7 +386,7 @@ impl Bot {
                         let mut outgoing = None;
                         ready
                             .issue(order, seen, |sent| {
-                                outgoing = Some(sent.message());
+                                outgoing = Some(sent.clone().message());
                                 Ok::<_, core::convert::Infallible>(())
                             })
                             .unwrap();

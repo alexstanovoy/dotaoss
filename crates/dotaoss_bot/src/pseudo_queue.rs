@@ -14,7 +14,7 @@ use dotaoss_client::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounde
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
 /// taken up, if it shows one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owed {
     pub seq: u32,
     pub order: Order,
@@ -28,7 +28,7 @@ pub struct Owed {
 impl Owed {
     /// Whether it is a cast or a use, which waits in turn behind other casts.
     pub const fn casts(&self) -> bool {
-        is_cast(self.order)
+        is_cast(&self.order)
     }
 }
 
@@ -80,7 +80,7 @@ impl OwedOrders {
 
     /// The item slot the use in hand casts.
     pub fn item_in_hand(&self) -> Option<ItemSlot> {
-        match self.in_hand?.order {
+        match self.in_hand.as_ref()?.order {
             Order::Use { slot, .. } => Some(slot),
             _ => None,
         }
@@ -107,9 +107,9 @@ struct BodyRecord {
     before: Option<(u32, Option<Owed>, OwedOrders)>,
 }
 
-const EMPTY_OWED: OwedOrders = OwedOrders {
+static EMPTY_OWED: OwedOrders = OwedOrders {
     in_hand: None,
-    waiting: [None; MAX_QUEUED_ORDERS],
+    waiting: [const { None }; MAX_QUEUED_ORDERS],
     length: 0,
 };
 
@@ -181,7 +181,7 @@ impl PseudoQueue {
         body: &UnitView,
         neutral: Option<&ItemView>,
     ) {
-        if issued.queue || !dotaoss_core::order_queues(issued.order) {
+        if issued.queue || !dotaoss_core::order_queues(&issued.order) {
             return;
         }
         if issued.unit.is_none() {
@@ -195,18 +195,19 @@ impl PseudoQueue {
         record.follow(body.id);
         match &record.before {
             Some((given, taken, owed)) if *given == tick => {
-                record.taken = *taken;
+                record.taken = taken.clone();
                 record.owed = owed.clone();
             }
-            _ => record.before = Some((tick, record.taken, record.owed.clone())),
+            _ => record.before = Some((tick, record.taken.clone(), record.owed.clone())),
         }
-        let cast = cast_def(body, neutral.map(|item| item.id), issued.order);
+        let cast = cast_def(body, neutral.map(|item| item.id), &issued.order);
         if cast.is_some_and(|def| def.immediate) {
             return;
         }
+        let halt = is_halt(&issued.order);
         let owed = Owed {
             seq,
-            order: issued.order,
+            order: issued.order.clone(),
             mana_affordable_at_issue: order_mana_is_affordable_with_neutral(
                 body,
                 &record.owed,
@@ -215,7 +216,7 @@ impl PseudoQueue {
             ),
             shows: cast.filter(|def| def.point > 0).map(|def| def.ability),
         };
-        if is_halt(issued.order) {
+        if halt {
             record.taken = None;
             record.owed = OwedOrders::default();
         } else if body.cast.is_some() {
@@ -234,7 +235,7 @@ impl PseudoQueue {
     pub fn reject(&mut self, seq: u32) {
         for (_, record) in &mut self.bodies {
             record.owed.retain(|owed| owed.seq != seq);
-            if record.taken.is_some_and(|taken| taken.seq == seq) {
+            if record.taken.as_ref().is_some_and(|taken| taken.seq == seq) {
                 record.taken = None;
             }
         }
@@ -322,7 +323,7 @@ impl BodyRecord {
             .taken
             .take()
             .into_iter()
-            .chain(self.owed.waiting().copied())
+            .chain(self.owed.waiting().cloned())
         {
             if in_hand.is_some() {
                 rest.push(owed);
@@ -535,7 +536,7 @@ pub(crate) mod tests {
             target: Target::None,
         };
         assert!(
-            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
+            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup.clone()),
             "40-mana Kobold Cup cannot be afforded while 75 mana is reserved for cast in hand"
         );
         body.mana = 120;
@@ -617,8 +618,8 @@ pub(crate) mod tests {
         });
         let mut ledger = PseudoQueue::default();
         ledger.observe(Some(&unit), None);
-        ledger.give(1, cast, 10, &unit);
-        ledger.give(2, cast, 10, &unit);
+        ledger.give(1, cast.clone(), 10, &unit);
+        ledger.give(2, cast.clone(), 10, &unit);
         assert!(
             !ledger.waits(1),
             "same-tick replacement must roll back the earlier issue"

@@ -12,7 +12,7 @@ use crate::{UseSpec, ability_def, item_def};
 /// where it lands. A cast at oneself, any other item use and the orders that do not move the
 /// body (learning, buying, swapping, ...) leave it walking on.
 #[inline]
-pub fn ends_standing_order(order: Order, ability: Option<AbilityId>, item: Option<ItemId>) -> bool {
+pub fn ends_standing_order(order: &Order, ability: Option<AbilityId>, item: Option<ItemId>) -> bool {
     match order {
         Order::Cast { .. } => ability
             .and_then(ability_def)
@@ -28,7 +28,7 @@ pub fn ends_standing_order(order: Order, ability: Option<AbilityId>, item: Optio
 /// Whether `order` needs the hero standing when it names no unit: all but buying, selling (from
 /// the stash), taking an item apart, locking it against combining, the Glyph, Scan, a buyback and a
 /// cheat (as Dota's `-respawn`), which a seat whose hero lies dead may still give.
-pub const fn order_needs_body(order: Order) -> bool {
+pub const fn order_needs_body(order: &Order) -> bool {
     !matches!(
         order,
         Order::Buy { .. }
@@ -48,7 +48,7 @@ pub const fn order_needs_body(order: Order) -> bool {
 /// lies dead with its body retained still has that body's slots and ability book, so it may also
 /// swap the items it carries and learn abilities, talents and the Attribute Bonus; a seat with no
 /// hero body at all may give only what [`order_needs_body`] leaves free.
-pub const fn order_waits_for_hero(order: Order, retained_body: bool) -> bool {
+pub const fn order_waits_for_hero(order: &Order, retained_body: bool) -> bool {
     order_needs_body(order)
         && !(retained_body
             && matches!(
@@ -65,7 +65,7 @@ pub const fn order_waits_for_hero(order: Order, retained_body: bool) -> bool {
 /// Learning, talents, buying, selling, swapping, taking items apart, locking them, cheats, the
 /// Glyph and a buyback are carried out at once,
 /// queued or not, and leave the queue as it is.
-pub const fn order_queues(order: Order) -> bool {
+pub const fn order_queues(order: &Order) -> bool {
     match order {
         Order::Move { .. }
         | Order::Attack { .. }
@@ -98,7 +98,7 @@ pub const fn order_queues(order: Order) -> bool {
 }
 
 /// Stops and holds interrupt a cast point instead of waiting behind it.
-pub const fn order_halts(order: Order) -> bool {
+pub const fn order_halts(order: &Order) -> bool {
     matches!(
         order,
         Order::Move {
@@ -110,7 +110,7 @@ pub const fn order_halts(order: Order) -> bool {
 }
 
 /// Casts and item uses append to a cast-point queue; other body orders replace it.
-pub const fn order_is_cast(order: Order) -> bool {
+pub const fn order_is_cast(order: &Order) -> bool {
     matches!(order, Order::Cast { .. } | Order::Use { .. })
 }
 
@@ -137,14 +137,14 @@ mod tests {
     #[test]
     fn a_dead_heros_retained_body_still_swaps_and_learns() {
         for order in KEPT_BY_A_RETAINED_BODY {
-            assert!(!order_waits_for_hero(order, true), "{order:?}");
+            assert!(!order_waits_for_hero(&order, true), "{order:?}");
         }
     }
 
     #[test]
     fn a_seat_without_a_hero_body_neither_swaps_nor_learns() {
         for order in KEPT_BY_A_RETAINED_BODY {
-            assert!(order_waits_for_hero(order, false), "{order:?}");
+            assert!(order_waits_for_hero(&order, false), "{order:?}");
         }
     }
 
@@ -153,6 +153,6 @@ mod tests {
         let walk = Order::Move {
             target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::ZERO),
         };
-        assert!(order_waits_for_hero(walk, true));
+        assert!(order_waits_for_hero(&walk, true));
     }
 }

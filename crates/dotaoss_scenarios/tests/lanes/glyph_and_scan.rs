@@ -686,14 +686,14 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
 
     let glyph = IssuedOrder::hero(Order::Glyph);
     assert_eq!(
-        s.step_seat_orders_raw(&[(rad, glyph), (rad, glyph)])[0],
+        s.step_seat_orders_raw(&[(rad, glyph.clone()), (rad, glyph.clone())])[0],
         [RejectReason::OnCooldown]
     );
     assert_eq!(rad_charges(&s), Some(1));
 
     s.advance(6.5.s());
     assert_eq!(
-        s.step_seat_orders_raw(&[(rad, glyph)])[0],
+        s.step_seat_orders_raw(&[(rad, glyph.clone())])[0],
         [RejectReason::OnCooldown]
     );
     s.advance(0.6.s());

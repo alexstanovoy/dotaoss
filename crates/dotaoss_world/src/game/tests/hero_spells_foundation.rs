@@ -732,9 +732,7 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     f.world.cheats = true;
     f.order(
         0,
-        Order::Cheat {
-            cheat: Cheat::ResetHero,
-        },
+        Order::cheat(Cheat::ResetHero),
     );
     assert!(
         f.world.owned_effects.records.ground_zones.is_empty(),
@@ -855,9 +853,7 @@ fn assert_ground_wave_cap_and_reset(f: &mut HeroTestFixture) {
     f.world.cheats = true;
     f.order(
         0,
-        Order::Cheat {
-            cheat: Cheat::ResetHero,
-        },
+        Order::cheat(Cheat::ResetHero),
     );
     assert!(
         f.world.ground_wave.is_empty(),
@@ -970,9 +966,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
     f.world.cheats = true;
     f.order(
         0,
-        Order::Cheat {
-            cheat: Cheat::Respawn,
-        },
+        Order::cheat(Cheat::Respawn),
     );
     assert!(f.world.alive(f.hero));
     assert!(f.world.spawn_chain_cast(
@@ -1114,9 +1108,7 @@ fn spawn_timed_summon_owner_cap_fifo_eviction_hit_count_health_timed_life_and_re
     f.world.cheats = true;
     f.order(
         0,
-        Order::Cheat {
-            cheat: Cheat::ResetHero,
-        },
+        Order::cheat(Cheat::ResetHero),
     );
     assert!(
         !f.world.alive(s4) && f.world.timed_summons.is_empty(),

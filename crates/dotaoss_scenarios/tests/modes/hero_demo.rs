@@ -214,18 +214,14 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         s.server_admission(p1, Some(pudge_id), Order::Buyback, false)
             .is_err()
     );
-    let tp_ord = Order::Cheat {
-        cheat: Cheat::Teleport { at: spot },
-    };
+    let tp_ord = Order::cheat(Cheat::Teleport { at: spot });
     assert_eq!(
         s.server_admission(p1, Some(pudge_id), tp_ord, false),
         Err(RejectReason::HeroDead)
     );
     let resp_ord = IssuedOrder {
         unit: Some(pudge_id),
-        order: Order::Cheat {
-            cheat: Cheat::Respawn,
-        },
+        order: Order::cheat(Cheat::Respawn),
         queue: false,
     };
     s.step_seat_orders_raw(&[(p1, resp_ord)]);
@@ -272,9 +268,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
             .is_err()
     );
     s.hero(p1)
-        .try_order(Order::Cheat {
-            cheat: Cheat::RemoveHero,
-        })
+        .try_order(Order::cheat(Cheat::RemoveHero))
         .expect_any_rejected();
 
     // Removing a created hero deletes its ground loot, preserves items transferred to another hero.
@@ -306,9 +300,7 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
     let illu = s.spawn_manta_illusions(p1)[0];
     let lvl0 = s.player(p1).level;
     s.unit(illu)
-        .try_order(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        })
+        .try_order(Order::cheat(Cheat::Levels { count: 5 }))
         .expect_rejected(RejectReason::NotAHero);
     assert_eq!(s.player(p1).level, lvl0);
 
@@ -319,9 +311,7 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
         mv_pos(spot),
         Order::Buy { item: cl },
         Order::Learn { slot: s0 },
-        Order::Cheat {
-            cheat: Cheat::Levels { count: 1 },
-        },
+        Order::cheat(Cheat::Levels { count: 1 }),
     ] {
         assert!(s.server_admission(p1, Some(p2_id), ord, false).is_err());
     }

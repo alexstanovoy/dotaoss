@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 
 fn match_info(s: &TestServer) -> dotaoss_proto::MatchInfo {
     match s.match_start_msg() {
-        dotaoss_proto::ServerMsg::MatchStart { info } => info,
+        dotaoss_proto::ServerMsg::MatchStart { info } => *info,
         other => panic!("expected MatchStart, got {other:?}"),
     }
 }
@@ -74,7 +74,7 @@ fn record_meta(s: &TestServer, with_view: bool) -> Vec<MetaRecord> {
 }
 
 fn cheat_ord(cheat: Cheat) -> IssuedOrder {
-    IssuedOrder::hero(Order::Cheat { cheat })
+    IssuedOrder::hero(Order::cheat(cheat))
 }
 
 fn break_fountain_invuln(s: &mut TestServer, seat: SeatHandle) {
@@ -366,7 +366,7 @@ fn solomid_simultaneous_mixed_hero_tower_losses_draw() {
 fn solomid_simultaneous_first_hero_deaths_continue_match() {
     let (mut s, [r, d]) = solomid(arena_sf_pair()).build();
     let sui = cheat_ord(Cheat::Suicide);
-    s.step_seat_orders(&[(r, sui), (d, sui)]);
+    s.step_seat_orders(&[(r, sui.clone()), (d, sui)]);
     assert!(!s.is_match_over() && s.player(r).deaths == 1 && s.player(d).deaths == 1);
 }
 

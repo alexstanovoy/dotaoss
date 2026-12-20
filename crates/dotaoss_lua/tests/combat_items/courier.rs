@@ -55,7 +55,7 @@ fn missing_courier_hooks_fetch_and_deliver_with_bounded_retries() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         for (session, stream) in sessions
             .iter_mut()
@@ -99,7 +99,7 @@ fn a_later_hook_error_keeps_its_published_native_courier_request() {
     let outgoing: Vec<_> = rejected.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     for (session, stream) in sessions
         .iter_mut()

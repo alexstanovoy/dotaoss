@@ -65,7 +65,7 @@ pub fn random_orders<P, A: dotaoss_gym::Access>(
     game: GameId,
 ) -> SeatOrders {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
-    let mut orders: SeatOrders = [None; MAX_SEATS];
+    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
     for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
         let session = env.seat(seat);
         let Some(view) = session.current() else {
@@ -94,7 +94,7 @@ pub fn random_orders<P, A: dotaoss_gym::Access>(
 /// walks back): enough to farm and fight.
 pub fn to_the_middle<P, A: dotaoss_gym::Access>(env: &SeatEpisode<P, A>) -> SeatOrders {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
-    let mut orders: SeatOrders = [None; MAX_SEATS];
+    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
     for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
         let session = env.seat(seat);
         let due = session

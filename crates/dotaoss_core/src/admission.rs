@@ -240,8 +240,8 @@ fn is_astral_spirit_candidate(body: &UnitView) -> bool {
         && body.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
-fn may_ignore_taunt(body: &UnitView, order: Order) -> bool {
-    let Order::Cast { slot, .. } = order else {
+fn may_ignore_taunt(body: &UnitView, order: &Order) -> bool {
+    let &Order::Cast { slot, .. } = order else {
         return false;
     };
     body.abilities.get(usize::from(slot.0)).is_some_and(|ab| {
@@ -257,7 +257,7 @@ fn may_ignore_taunt(body: &UnitView, order: Order) -> bool {
     })
 }
 
-fn command_control(body: &UnitView, order: Order) -> Verdict {
+fn command_control(body: &UnitView, order: &Order) -> Verdict {
     if matches!(
         order,
         Order::Move { .. }
@@ -268,7 +268,7 @@ fn command_control(body: &UnitView, order: Order) -> Verdict {
     {
         return Verdict::Illegal(RejectReason::Disabled);
     }
-    let action = Act::of(&order);
+    let action = Act::of(order);
     let mut verdict = Verdict::Legal;
     if matches!(
         action,
@@ -632,7 +632,7 @@ impl<'a> Facts<'a> {
         self.seen_unit(id).is_some() || self.seen_loot(id).is_some() || self.seen_rune(id).is_some()
     }
 
-    pub(super) fn waits_for_cast(&self, body: &UnitView, order: Order) -> bool {
+    pub(super) fn waits_for_cast(&self, body: &UnitView, order: &Order) -> bool {
         if crate::order_halts(order) {
             return false;
         }
@@ -645,8 +645,8 @@ impl<'a> Facts<'a> {
         }
     }
 
-    fn seat_order(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Option<Verdict> {
-        match order {
+    fn seat_order(&self, unit: Option<EntityId>, order: &Order, queue: bool) -> Option<Verdict> {
+        match *order {
             Order::Glyph => Some(self.glyph().and(self.pending.pending_glyph())),
             Order::Buyback => Some(self.buyback(unit).and(self.pending.pending_buyback())),
             Order::DebugPause => Some(Verdict::from_check(
@@ -664,7 +664,7 @@ impl<'a> Facts<'a> {
     pub(super) fn admit_bounded(
         &self,
         unit: Option<EntityId>,
-        order: Order,
+        order: &Order,
         queue: bool,
     ) -> Verdict {
         if self
@@ -786,13 +786,13 @@ impl<'a> Facts<'a> {
         Self::learn_in_abilities(&body.abilities, slot)
     }
 
-    fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
+    fn body_order(&self, body: &UnitView, order: &Order) -> Verdict {
         // Explicit HUD placeholders (`AbilityId::EMPTY`) fail `map_ability_order` with `EmptySlot`
         // before `check_body_command` runs on the server.
-        if let Order::Cast { slot, .. }
-        | Order::Learn { slot }
-        | Order::ToggleAuto { slot }
-        | Order::ConsumeEdda { slot } = order
+        if let &Order::Cast { slot, .. }
+        | &Order::Learn { slot }
+        | &Order::ToggleAuto { slot }
+        | &Order::ConsumeEdda { slot } = order
             && body
                 .abilities
                 .get(usize::from(slot.0))
@@ -805,34 +805,34 @@ impl<'a> Facts<'a> {
             return ctrl;
         }
         let verdict = match order {
-            Order::Move { target } => self.navigation(body, target, false),
-            Order::Attack { target } => self.navigation(body, target, true),
+            &Order::Move { target } => self.navigation(body, target, false),
+            &Order::Attack { target } => self.navigation(body, target, true),
             Order::MoveDirection { .. } | Order::Patrol { .. } => Verdict::Legal,
-            Order::Learn { slot } => self.learn(body, slot),
-            Order::Cast { slot, target } => self.cast(body, slot, target),
-            Order::Use { slot, target } => self.use_item(body, slot, target),
-            Order::Put { slot, target } => self.put(body, slot, target),
-            Order::Take { target } => self.take(body, target),
-            Order::Buy { item } => self.buy(item),
-            Order::Sell { slot } => self.inventory(body).sell(slot),
-            Order::Swap { from, to } => self.inventory(body).swap(from, to),
-            Order::SwitchWard { slot } => {
+            &Order::Learn { slot } => self.learn(body, slot),
+            &Order::Cast { slot, target } => self.cast(body, slot, target),
+            &Order::Use { slot, target } => self.use_item(body, slot, target),
+            &Order::Put { slot, target } => self.put(body, slot, target),
+            &Order::Take { target } => self.take(body, target),
+            &Order::Buy { item } => self.buy(item),
+            &Order::Sell { slot } => self.inventory(body).sell(slot),
+            &Order::Swap { from, to } => self.inventory(body).swap(from, to),
+            &Order::SwitchWard { slot } => {
                 self.inventory(body).switch(slot).and(Verdict::from_check(
                     observed_control(body).allows(Act::Item),
                     RejectReason::Disabled,
                 ))
             }
-            Order::ToggleAuto { slot } => {
+            &Order::ToggleAuto { slot } => {
                 targeting::toggle_auto(body, slot, self.upgrades_for(body))
             }
-            Order::Disassemble { slot } => self.inventory(body).disassemble(slot),
-            Order::SetCombineLock { slot, .. } => self.inventory(body).lock(slot),
-            Order::ConsumeEdda { slot } => self.consume_edda(body, slot),
-            Order::LearnTalent { talent } => self.talent(body, talent),
+            &Order::Disassemble { slot } => self.inventory(body).disassemble(slot),
+            &Order::SetCombineLock { slot, .. } => self.inventory(body).lock(slot),
+            &Order::ConsumeEdda { slot } => self.consume_edda(body, slot),
+            &Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
-            Order::ChooseUpgrade { upgrade, option } => self.upgrade_choice(body, upgrade, option),
-            Order::Cheat { cheat } => self.cheat(cheat, true),
-            Order::CraftNeutral {
+            &Order::ChooseUpgrade { upgrade, option } => self.upgrade_choice(body, upgrade, option),
+            Order::Cheat { cheat } => self.cheat(**cheat, true),
+            &Order::CraftNeutral {
                 artifact,
                 enchantment,
             } => self.craft_neutral(artifact, enchantment),
@@ -1691,11 +1691,11 @@ impl<'a> Facts<'a> {
         Verdict::Unknown(UnknownReason::HiddenState)
     }
 
-    pub(super) fn dead(&self, order: Order) -> Verdict {
-        if let Order::Buy { item } = order {
+    pub(super) fn dead(&self, order: &Order) -> Verdict {
+        if let &Order::Buy { item } = order {
             return self.buy(item);
         }
-        if let Order::CraftNeutral {
+        if let &Order::CraftNeutral {
             artifact,
             enchantment,
         } = order
@@ -1705,17 +1705,17 @@ impl<'a> Facts<'a> {
                 .and(self.pending.pending_craft_neutral());
         }
         if let Order::Cheat { cheat } = order {
-            return self.cheat(cheat, false);
+            return self.cheat(**cheat, false);
         }
         if !(ActionControl {
             dead: true,
             ..ActionControl::default()
         })
-        .allows(Act::of(&order))
+        .allows(Act::of(order))
         {
             return Verdict::Illegal(RejectReason::HeroDead);
         }
-        if Act::of(&order) == Act::Learn {
+        if Act::of(order) == Act::Learn {
             return self.learn_while_dead(order);
         }
         let Some(kit) = self.player.kit.as_ref() else {
@@ -1723,7 +1723,7 @@ impl<'a> Facts<'a> {
         };
         let inventory =
             InventoryContext::fallen(kit, self.player.stash.as_deref(), self.player.slot);
-        match order {
+        match *order {
             Order::Sell { slot } => inventory.sell(slot),
             Order::Swap { from, to } => inventory.swap(from, to),
             Order::Disassemble { slot } => inventory.disassemble(slot),
@@ -1732,8 +1732,8 @@ impl<'a> Facts<'a> {
         }
     }
 
-    fn learn_while_dead(&self, order: Order) -> Verdict {
-        match order {
+    fn learn_while_dead(&self, order: &Order) -> Verdict {
+        match *order {
             Order::LearnTalent { talent } => self.talent_in_seat(talent),
             Order::LearnAttributeBonus => self.attribute_bonus_in_seat(),
             Order::Learn { slot } => self
@@ -1780,7 +1780,7 @@ pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: boo
     if !facts.bounded() {
         return Verdict::Unknown(UnknownReason::MalformedView);
     }
-    facts.admit_bounded(unit, order, queue)
+    facts.admit_bounded(unit, &order, queue)
 }
 
 fn check_player_bounded(player: &PlayerView) -> bool {

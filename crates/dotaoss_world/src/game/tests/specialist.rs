@@ -337,7 +337,7 @@ fn a_delayed_click_and_a_new_click_on_the_old_view_are_refused() {
     };
     f.world.step();
     let seen = f.world.tick;
-    line.give(&f.world, cmd, Some(seen)).unwrap();
+    line.give(&f.world, cmd.clone(), Some(seen)).unwrap();
     f.world.step();
     swap_hud(&mut f.world, f.hero);
     assert_eq!(
@@ -383,7 +383,7 @@ fn a_command_phase_edit_rejects_the_previous_view_and_accepts_unstamped_orders()
         },
     };
     assert_eq!(
-        line.give(&f.world, cmd, Some(seen)),
+        line.give(&f.world, cmd.clone(), Some(seen)),
         Err(RejectReason::EmptySlot)
     );
     let mut refused = Vec::new();
@@ -398,7 +398,7 @@ fn a_command_phase_edit_rejects_the_previous_view_and_accepts_unstamped_orders()
             .cooldown,
         0
     );
-    assert!(line.give(&f.world, cmd, None).is_ok());
+    assert!(line.give(&f.world, cmd.clone(), None).is_ok());
     assert_eq!(line.advance(&mut f.world, &mut refused).0.len(), 1);
     f.step(15);
     assert!(

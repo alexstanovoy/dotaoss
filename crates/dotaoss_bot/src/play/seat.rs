@@ -260,7 +260,7 @@ pub(super) fn issue_orders<E>(
         refused: 0,
     };
     for order in orders {
-        match crate::orders::delivery(session, order) {
+        match crate::orders::delivery(session, order.clone()) {
             crate::orders::Delivery::Send => {}
             crate::orders::Delivery::Bodiless => {
                 counts.unsent = counts.unsent.saturating_add(1);
@@ -270,7 +270,9 @@ pub(super) fn issue_orders<E>(
         }
         let mut seat = session.seated().map_err(&map_issue)?;
         let seen = seat.latest();
-        match seat.issue(order, seen, |outgoing| transport.send(&outgoing.message())) {
+        match seat.issue(order, seen, |outgoing| {
+            transport.send(&outgoing.clone().message())
+        }) {
             Ok(_) => counts.sent += 1,
             Err(SubmitError::Issue(IssueError::Refused(_))) => {
                 counts.refused = counts.refused.saturating_add(1);
@@ -410,12 +412,14 @@ mod tests {
         let with_pause = |pause: PauseView| {
             let mut view = base.clone();
             view.pause = Some(pause);
-            ServerMsg::Tick(side_record(view))
+            ServerMsg::Tick(Box::new(side_record(view)))
         };
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info },
-                ServerMsg::Tick(side_record(base.clone())),
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                ServerMsg::Tick(Box::new(side_record(base.clone()))),
                 with_pause(PauseView {
                     paused_by: Some(SlotId(0)),
                     resume_countdown: Ticks::ZERO,
@@ -478,8 +482,10 @@ mod tests {
         let hero_id = info.picks[0].hero;
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info },
-                ServerMsg::Tick(side_record(view)),
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                ServerMsg::Tick(Box::new(side_record(view))),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
@@ -506,7 +512,9 @@ mod tests {
         let legal = IssuedOrder::hero(Order::Move {
             target: Target::None,
         });
-        let outcome = play_seat(&mut transport, seated, &mut (), |_| [illegal, legal])
+        let outcome = play_seat(&mut transport, seated, &mut (), |_| {
+            [illegal.clone(), legal.clone()]
+        })
             .expect("refused order must not abort play");
         assert_eq!(outcome.winner, Team::Radiant);
         assert_eq!(outcome.rejections, 1);
@@ -540,8 +548,10 @@ mod tests {
         let hero_id = info.picks[0].hero;
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info },
-                ServerMsg::Tick(side_record(view)),
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                ServerMsg::Tick(Box::new(side_record(view))),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {
@@ -608,8 +618,10 @@ mod tests {
         let hero_id = info.picks[0].hero;
         let mut transport = ScriptedTransport {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info },
-                ServerMsg::Tick(side_record(view)),
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                ServerMsg::Tick(Box::new(side_record(view))),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {

@@ -92,7 +92,7 @@ fn issue_unchecked(session: &mut BotSession, order: IssuedOrder) -> OutgoingOrde
     let seen = seat.latest();
     let mut sent = None;
     seat.issue_unchecked(order, seen, |outgoing| {
-        sent = Some(*outgoing);
+        sent = Some(outgoing.clone());
         Ok::<_, core::convert::Infallible>(())
     })
     .expect("issued");
@@ -343,7 +343,8 @@ fn a_game_applies_a_seats_batch_in_the_order_given() {
         let (mut game, opening) = Game::<Privileged>::new(&duel(13, 60)).expect("a game");
         let mut client = session(0, &opening[0]);
         let batch: Vec<OutgoingOrder> = orders
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
             .collect();
         let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
@@ -525,14 +526,14 @@ fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
         .collect();
     assert_shared_seats(&env, &wire);
     for tick in 0..8 {
-        let mut action = [None; MAX_SEATS];
-        let mut outgoing = [None; 10];
+        let mut action = [const { None }; MAX_SEATS];
+        let mut outgoing = [const { None }; 10];
         if tick == 0 {
             let order = IssuedOrder::hero(Order::Use {
                 slot: ItemSlot(0),
                 target: Target::None,
             });
-            action[1] = Some(order);
+            action[1] = Some(order.clone());
             outgoing[1] = Some(issue_unchecked(&mut wire[1], order));
         }
         let streams = game.step(&outgoing).unwrap();
@@ -556,7 +557,7 @@ fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
         }
         assert!(env.step(&shared, action).unwrap().is_none());
         assert_shared_seats(&env, &wire);
-        assert_eq!(env.seat(0).item_use_refusals(), [None; 2]);
+        assert_eq!(env.seat(0).item_use_refusals(), [const { None }; 2]);
         assert!(env.seat(1).item_use_refusals()[0].is_some());
     }
 }
@@ -598,8 +599,8 @@ fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
         }),
     };
     let mut act = SeatBatches::<2>::new();
-    ord0.into_iter().for_each(|o| act.push(0, o).unwrap());
-    act.push(1, ord1).unwrap();
+    ord0.iter().cloned().for_each(|o| act.push(0, o).unwrap());
+    act.push(1, ord1.clone()).unwrap();
     assert!(
         env.step(&config, ActWithPing(act, ping.clone()))
             .expect("env step")
@@ -654,15 +655,14 @@ fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
         slot: ItemSlot(0),
         target: Target::None,
     });
-    let suicide = IssuedOrder::hero(Order::Cheat {
-        cheat: Cheat::Suicide,
-    });
+    let suicide = IssuedOrder::hero(Order::cheat(Cheat::Suicide));
     let mut actions = SeatBatches::<2>::new();
-    for (seat, order) in [(1, empty_slot), (0, suicide)] {
+    for (seat, order) in [(1, empty_slot.clone()), (0, suicide.clone())] {
         actions.push(seat, order).expect("one order per seat");
     }
     let radiant = issue_unchecked(&mut sessions[0], suicide);
     let dire = issue_unchecked(&mut sessions[1], empty_slot);
+    let dire_seq = dire.seq;
     let streams = legacy
         .step_batches(&[&[radiant], &[dire]])
         .expect("legacy tick");
@@ -674,8 +674,10 @@ fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
     }
     let legacy_refusal = sessions[1].item_use_refusals();
     assert_eq!(
-        legacy_refusal[0].map(|refusal| (refusal.sequence, refusal.reason)),
-        Some((dire.seq, RejectReason::EmptySlot))
+        legacy_refusal[0]
+            .as_ref()
+            .map(|refusal| (refusal.sequence, refusal.reason)),
+        Some((dire_seq, RejectReason::EmptySlot))
     );
 
     let finished = env

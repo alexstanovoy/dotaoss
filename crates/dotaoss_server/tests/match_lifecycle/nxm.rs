@@ -259,14 +259,10 @@ fn pusher(lane: u8, broken: Arc<AtomicU8>) -> impl FnMut(&ClientSession) -> Vec<
         let hero = IssuedOrder::hero;
         match decisions {
             1 => {
-                return vec![hero(Order::Cheat {
-                    cheat: Cheat::Levels { count: 29 },
-                })];
+                return vec![hero(Order::cheat(Cheat::Levels { count: 29 }))];
             }
             2 => {
-                return vec![hero(Order::Cheat {
-                    cheat: Cheat::StartGame,
-                })];
+                return vec![hero(Order::cheat(Cheat::StartGame))];
             }
             _ => {}
         }

@@ -91,7 +91,7 @@ impl ReadyBotSeat<'_> {
         seen: Tick,
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
-        let seq = self.seat.issue(command, seen, enqueue)?;
+        let seq = self.seat.issue(command.clone(), seen, enqueue)?;
         self.record_item_use(seq, seen, command);
         Ok(seq)
     }
@@ -103,7 +103,7 @@ impl ReadyBotSeat<'_> {
         seen: Tick,
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
-        let seq = self.seat.issue_unchecked(command, seen, enqueue)?;
+        let seq = self.seat.issue_unchecked(command.clone(), seen, enqueue)?;
         self.record_item_use(seq, seen, command);
         Ok(seq)
     }
@@ -255,8 +255,8 @@ impl BotSession {
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
         match msg {
-            ServerMsg::Tick(record) => self.ingest_tick(record, obs),
-            ServerMsg::Spectate(record) => self.ingest_spectate(record, obs),
+            ServerMsg::Tick(record) => self.ingest_tick(*record, obs),
+            ServerMsg::Spectate(record) => self.ingest_spectate(*record, obs),
             other => {
                 let ingested = self.session.ingest(other, obs)?;
                 if let Ingested::Rejected { seq, reason } = ingested {
@@ -662,7 +662,10 @@ pub(crate) mod tests {
                 &mut (),
             )
             .unwrap();
-        let refusal = player.item_use_refusals()[0].expect("recorded item use refusal");
+        let refusal = player.item_use_refusals()[0]
+            .as_ref()
+            .expect("recorded item use refusal")
+            .clone();
         assert_eq!(refusal.sequence, seq);
         assert_eq!(refusal.issued_at, 45);
         assert_eq!(refusal.reason, RejectReason::OnCooldown);
@@ -823,11 +826,11 @@ pub(crate) mod tests {
         full_v1.viewer = None;
         session
             .ingest(
-                ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+                ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
                     Tick::new(1),
                     full_v1,
                     Vec::new(),
-                )),
+                ))),
                 &mut (),
             )
             .expect("tick 1 whole map");
@@ -842,7 +845,7 @@ pub(crate) mod tests {
         rad_paused.viewer = Some(Team::Radiant);
         rad_paused.pause = Some(pause);
         session
-            .ingest(ServerMsg::Tick(side_record(rad_paused)), &mut ())
+            .ingest(ServerMsg::Tick(Box::new(side_record(rad_paused))), &mut ())
             .expect("ViewAs during pause must succeed for BotSession spectator");
         assert!(
             session.entity(dire.id).is_none(),

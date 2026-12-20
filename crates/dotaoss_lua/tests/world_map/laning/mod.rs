@@ -39,9 +39,7 @@ fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at
         sessions,
         seat,
         &[
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
             IssuedOrder::hero(Order::Attack {
                 target: Target::None,
             }),
@@ -69,9 +67,7 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: OPEN_MID },
-            })],
+            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: OPEN_MID }))],
         );
         assert!(
             sessions[seat].current().expect("view").game_tick().index()
@@ -195,19 +191,15 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::StartGame,
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::StartGame))],
     );
     advance(
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::KillCreeps {
+        &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
                 which: dotaoss_proto::CreepSide::All,
-            },
-        })],
+            }))],
     );
     assert!(
         !sessions[0]
@@ -251,12 +243,10 @@ fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback(
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::CreateCreeps {
+        &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
                 enemy: false,
                 at: Vec2::from_ints(7000, 7000),
-            },
-        })],
+            }))],
     );
     assert!(
         sessions[0]
@@ -288,22 +278,18 @@ fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::CreateCreeps {
+            &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
                     enemy: false,
                     at: Vec2::from_ints(7000, 7000),
-                },
-            })],
+                }))],
         );
         advance(
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::KillCreeps {
+            &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
                     which: dotaoss_proto::CreepSide::All,
-                },
-            })],
+                }))],
         );
         assert!(
             !sessions[seat]
@@ -342,9 +328,7 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
             &mut local,
             &mut sessions,
             0,
-            &[IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: OPEN_MID },
-            })],
+            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: OPEN_MID }))],
         );
         assert_eq!(
             orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]),
@@ -377,11 +361,11 @@ fn laning_move_orders_are_lease_bounded_over_six_hundred_ticks() {
         for frame in 0..600 {
             let sent = orders(&mut team, &sessions[seat]);
             for command in &sent {
-                match command.order {
+                match &command.order {
                     Order::Move {
                         target: Target::Pos(at),
                     } => {
-                        assert_eq!(at, goal);
+                        assert_eq!(*at, goal);
                         moves.push(frame);
                     }
                     Order::Move {

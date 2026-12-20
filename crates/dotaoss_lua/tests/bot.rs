@@ -20,7 +20,7 @@ fn decide(bot: &mut dyn Bot, session: &BotSession) -> Vec<IssuedOrder> {
         &mut out,
     )
     .unwrap();
-    out.iter().map(|(_, order)| *order).collect()
+    out.iter().map(|(_, order)| order.clone()).collect()
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
             )
             .unwrap();
             out.iter()
-                .map(|(slot, order)| (slot, *order))
+                .map(|(slot, order)| (slot, order.clone()))
                 .collect::<Vec<_>>()
         };
         let orders = decide(&mut stock);

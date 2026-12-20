@@ -60,7 +60,7 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         let mut orders: Vec<_> = first.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[index], order))
+            .map(|order| crate::support::issue(&mut sessions[index], order.clone()))
             .collect();
         orders.push(crate::support::issue(
             &mut sessions[index],
@@ -83,7 +83,7 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         let outgoing: Vec<_> = next.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[index], order))
+            .map(|order| crate::support::issue(&mut sessions[index], order.clone()))
             .collect();
         let mut by_seat = [Vec::new(), Vec::new()];
         by_seat[index] = outgoing;

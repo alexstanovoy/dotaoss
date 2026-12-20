@@ -64,7 +64,7 @@ fn decoded_weight(message: &ServerMsg) -> usize {
             pick,
             ..
         } => {
-            let phase_heap = match pick {
+            let phase_heap = match pick.as_ref() {
                 dotaoss_proto::PickPhase::CaptainsMode(cm) => {
                     (cm.bans.len() + cm.radiant_picks.len() + cm.dire_picks.len())
                         * size_of::<HeroId>()

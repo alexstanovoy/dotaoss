@@ -17,7 +17,7 @@ fn team(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
 fn step(local: &mut LocalMatch, sessions: &mut [BotSession], index: usize, orders: &[Order]) {
     let outgoing: Vec<_> = orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[index], IssuedOrder::hero(order)))
+        .map(|order| crate::support::issue(&mut sessions[index], IssuedOrder::hero(order.clone())))
         .collect();
     let mut commands = [Vec::new(), Vec::new()];
     commands[index] = outgoing;
@@ -188,9 +188,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
     assert_slot_marker(&lua.think(&sessions[0]).expect("seen"), 1);
     let fog_off = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::AllVision { on: false },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
     );
     let gloves = dotaoss_core::item_by_key("item_gloves").expect("gloves");
     let buy = crate::support::issue(

@@ -22,7 +22,7 @@ impl Transport for LocalTransport {
         Ok(self.queue.pop_front())
     }
     fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
-        match *message {
+        match message {
             ClientMsg::Order {
                 seq,
                 unit,
@@ -30,13 +30,13 @@ impl Transport for LocalTransport {
                 seen: Some(seen),
                 queue,
             } => {
-                self.sent.lock().expect("trace").push(order);
+                self.sent.lock().expect("trace").push(order.clone());
                 self.pending.push(OutgoingOrder {
-                    seq,
-                    unit,
-                    order,
-                    seen,
-                    queue,
+                    seq: *seq,
+                    unit: *unit,
+                    order: order.clone(),
+                    seen: *seen,
+                    queue: *queue,
                 });
             }
             ClientMsg::Ack { .. } => {

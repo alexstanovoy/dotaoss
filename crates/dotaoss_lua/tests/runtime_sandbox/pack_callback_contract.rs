@@ -18,7 +18,7 @@ fn advance(
 ) {
     let commands: Vec<_> = orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     support::step_sessions(local, sessions, &[&commands, &[]]);
 }
@@ -37,9 +37,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: dotaoss_proto::Cheat::StartGame,
-        })],
+        &[IssuedOrder::hero(Order::cheat(dotaoss_proto::Cheat::StartGame))],
     );
     let mut lua = host();
     lua.add_script(
@@ -77,7 +75,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
         let body: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .copied()
+            .cloned()
             .filter(|issued| {
                 matches!(
                     issued.order,

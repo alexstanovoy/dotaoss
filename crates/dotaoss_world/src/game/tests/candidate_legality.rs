@@ -206,7 +206,7 @@ fn differential_admission_from_projected_seat_candidates() {
                     if !queue && let Some(expected) = expected {
                         assert_eq!(resolved.legality, expected, "{candidate:?}");
                     }
-                    if let Some(admission) = counts.compare(&local, &facts, resolved) {
+                    if let Some(admission) = counts.compare(&local, &facts, resolved.clone()) {
                         let shape = order_shape(&table, candidate, resolved.issued.order);
                         counts.examples.insert(format!(
                             "hero={hero:?} state={state:?} cheats={cheats} queue={queue} {shape}: {:?} vs {admission:?}",
@@ -551,7 +551,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
         .map(|(index, cheat)| OutgoingOrder {
             seq: index as u32 + 1,
             unit: None,
-            order: Order::Cheat { cheat },
+            order: Order::cheat(cheat),
             queue: false,
             seen: dotaoss_proto::Tick::new(local.tick()),
         })
@@ -1036,7 +1036,7 @@ fn parity_match_on(hero: HeroId, catalogue: dotaoss_core::Catalogue) -> Parity {
         .map(|(index, cheat)| OutgoingOrder {
             seq: index as u32 + 1,
             unit: None,
-            order: Order::Cheat { cheat },
+            order: Order::cheat(cheat),
             queue: false,
             seen: dotaoss_proto::Tick::new(local.tick()),
         })
@@ -1058,7 +1058,7 @@ fn client_and_server(
     let client = session
         .admission_facts()
         .expect("seat admission facts")
-        .admit(None, order, false);
+        .admit(None, order.clone(), false);
     let mut server_order = order;
     server_order.visit_ids(&mut |id| *id = wire_id(local.entity_named(0, *id).expect("handle")));
     (
@@ -1294,16 +1294,12 @@ fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending
             seat_order(
                 &local,
                 10,
-                Order::Cheat {
-                    cheat: Cheat::SetGameTime { seconds: 900 },
-                },
+                Order::cheat(Cheat::SetGameTime { seconds: 900 }),
             ),
             seat_order(
                 &local,
                 11,
-                Order::Cheat {
-                    cheat: Cheat::Madstone { amount: 16 },
-                },
+                Order::cheat(Cheat::Madstone { amount: 16 }),
             ),
         ];
         local.step(&[&setup, &[], &[]]).expect("setup");
@@ -1366,16 +1362,12 @@ fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
         seat_order(
             &local,
             10,
-            Order::Cheat {
-                cheat: Cheat::SetGameTime { seconds: 900 },
-            },
+            Order::cheat(Cheat::SetGameTime { seconds: 900 }),
         ),
         seat_order(
             &local,
             11,
-            Order::Cheat {
-                cheat: Cheat::Madstone { amount: 16 },
-            },
+            Order::cheat(Cheat::Madstone { amount: 16 }),
         ),
     ];
     local.step(&[&setup, &[], &[]]).expect("setup");
@@ -1383,8 +1375,8 @@ fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
         artifact: 0,
         enchantment: 0,
     };
-    let first = seat_order(&local, 12, craft);
-    let stale = seat_order(&local, 13, craft);
+    let first = seat_order(&local, 12, craft.clone());
+    let stale = seat_order(&local, 13, craft.clone());
     local.step(&[&[first], &[], &[]]).expect("first craft");
     let after_first = local.world().neutral_crafting.seats[0];
     assert_eq!(local.world().validate_order(SEAT, None, &craft), Ok(()));
@@ -1539,9 +1531,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 ),
                 (
                     None,
-                    Order::Cheat {
-                        cheat: Cheat::Gold { amount: 100 },
-                    },
+                    Order::cheat(Cheat::Gold { amount: 100 }),
                     false,
                 ),
                 (None, Order::DebugPause, false),
@@ -1767,7 +1757,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             // account for every expected non-view Unknown (PurchaseHistory, DynamicGround, and
             // delegated shared-ally CraftNeutral whose private offer belongs to the ally seat).
             for (unit, order, queue) in orders {
-                let verdict = admit(&facts, unit, order, queue);
+                let verdict = admit(&facts, unit, order.clone(), queue);
                 let expected: Verdict =
                     m.test_world().check_order(seat, unit, &order, queue).into();
                 match verdict {

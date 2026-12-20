@@ -941,16 +941,25 @@ impl crate::game::World {
         );
     }
 
-    pub(crate) fn ability_order_epoch(&self, unit: crate::game::Entity, mut order: Order) -> u32 {
-        order_ability_slot(&mut order)
-            .and_then(|_| self.abilities.get(unit))
-            .map_or(0, AbilityBook::layout_epoch)
+    pub(crate) fn ability_order_epoch(&self, unit: crate::game::Entity, order: &Order) -> u32 {
+        let is_ability_order = matches!(
+            order,
+            Order::Cast { .. }
+                | Order::Learn { .. }
+                | Order::ToggleAuto { .. }
+                | Order::ConsumeEdda { .. }
+        );
+        if is_ability_order {
+            self.abilities.get(unit).map_or(0, AbilityBook::layout_epoch)
+        } else {
+            0
+        }
     }
 
     pub(crate) fn check_ability_epoch(
         &self,
         unit: crate::game::Entity,
-        order: Order,
+        order: &Order,
         epoch: u32,
     ) -> Result<(), dotaoss_proto::RejectReason> {
         if self.ability_order_epoch(unit, order) == epoch {

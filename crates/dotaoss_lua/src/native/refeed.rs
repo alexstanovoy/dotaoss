@@ -268,17 +268,19 @@ impl Refeed {
                 .map(|bot| bot.orders.len() as u64)
                 .sum::<u64>(),
         );
-        for &issued in turn
+        for issued in turn
             .bots
             .iter()
             .filter(|bot| bot.slot == self.slot)
             .flat_map(|bot| &bot.orders)
         {
-            if super::delivery(session, issued) == super::Delivery::Send {
+            if super::delivery(session, issued.clone()) == super::Delivery::Send {
                 let mut seat = session.seated().map_err(failed)?;
                 let seen = seat.latest();
-                seat.issue_unchecked(issued, seen, |_| Ok::<_, core::convert::Infallible>(()))
-                    .map_err(failed)?;
+                seat.issue_unchecked(issued.clone(), seen, |_| {
+                    Ok::<_, core::convert::Infallible>(())
+                })
+                .map_err(failed)?;
             }
         }
         orders(tick, &turn);

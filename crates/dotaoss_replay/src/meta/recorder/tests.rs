@@ -96,7 +96,7 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
         tier: Some(tier),
         ranged: None,
     };
-    recorder.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+    recorder.push(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
         dotaoss_proto::FullRecord {
             tick: Tick::new(900),
             view: WorldView {
@@ -109,7 +109,7 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
                 fall(2, dotaoss_core::rules::LANE_TOP, 2),
             ],
         },
-    )));
+    ))));
     let records = frames(&recorder.finish());
     assert_eq!(
         records
@@ -411,7 +411,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
         ..WorldView::default()
     };
 
-    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
         dotaoss_proto::FullRecord {
             tick: Tick::new(10),
             view,
@@ -497,7 +497,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 },
             ],
         },
-    )));
+    ))));
 
     let records = frames(&rec.finish());
     assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(400));
@@ -542,7 +542,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
         ],
         ..WorldView::default()
     };
-    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
         dotaoss_proto::FullRecord {
             tick: Tick::new(100),
             view,
@@ -558,7 +558,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
                 bounty_gross: None,
             }],
         },
-    )));
+    ))));
 
     let stats = MatchStats {
         duration: dotaoss_proto::Ticks::new(100),
@@ -735,7 +735,7 @@ fn healing_after(
 ) -> Vec<MetaRecord> {
     let mut rec = Recorder::new();
     rec.start(&test_info(30, 0));
-    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(
+    rec.push(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
         dotaoss_proto::FullRecord {
             tick: Tick::new(10),
             view: WorldView {
@@ -746,7 +746,7 @@ fn healing_after(
             },
             events: events.to_vec(),
         },
-    )));
+    ))));
     frames(&rec.finish())
 }
 

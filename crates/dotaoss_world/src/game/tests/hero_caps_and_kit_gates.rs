@@ -419,7 +419,7 @@ mod meepo {
             .map(|(at, cheat)| OutgoingOrder {
                 seq: at as u32 + 1,
                 unit: None,
-                order: Order::Cheat { cheat },
+                order: Order::cheat(cheat),
                 queue: false,
                 seen: dotaoss_proto::Tick::new(local.tick()),
             })

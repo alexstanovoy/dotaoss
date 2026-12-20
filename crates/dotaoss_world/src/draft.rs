@@ -882,9 +882,11 @@ impl ActiveDraft {
                     PickPhase::Tactical {
                         left: GameSpan::ZERO,
                     },
-                    PickPhase::CaptainsMode,
+                    |state| PickPhase::CaptainsMode(Box::new(state)),
                 ),
-                ModeState::AbilityDraft(ad) => PickPhase::AbilityDraft(ad.session.snapshot()),
+                ModeState::AbilityDraft(ad) => {
+                    PickPhase::AbilityDraft(Box::new(ad.session.snapshot()))
+                }
             },
             Stage::Strategy { ticks_left, .. } => PickPhase::Tactical {
                 left: ticks_span(*ticks_left),

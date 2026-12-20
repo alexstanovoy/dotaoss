@@ -1030,15 +1030,19 @@ mod tests {
             let mut file =
                 ReplayWriter::open(Some(&drp), cap, Some(&meta), true).expect("file writer");
             let mut buffer = ReplayWriter::buffered(cap, true).expect("buffer writer");
-            let match_start = ReplayRecord::Msg(ServerMsg::MatchStart { info: match_info() });
-            let snapshot = ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
-                tick: Tick::new(5400),
-                view: WorldView {
+            let match_start = ReplayRecord::Msg(ServerMsg::MatchStart {
+                info: Box::new(match_info()),
+            });
+            let snapshot = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+                dotaoss_proto::FullRecord {
                     tick: Tick::new(5400),
-                    ..Default::default()
+                    view: WorldView {
+                        tick: Tick::new(5400),
+                        ..Default::default()
+                    },
+                    events: Vec::new(),
                 },
-                events: Vec::new(),
-            }));
+            )));
             for writer in [&mut file, &mut buffer] {
                 writer.record(&match_start);
                 writer.record(&snapshot);
@@ -1097,14 +1101,14 @@ mod tests {
         ));
         let mut writer = ReplayWriter::create(&path, Some(16 << 20)).expect("writer");
         let header_bytes = writer.unpacked;
-        let event = ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
+        let event = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord {
             tick: Tick::new(1),
             view: WorldView {
                 tick: Tick::new(1),
                 ..Default::default()
             },
             events: Vec::new(),
-        }));
+        })));
         let event_len = encode_frame_to_vec(&event).expect("encodes").len() as u64;
         // Room for the header and one event, not two.
         writer.max_unpacked_bytes = header_bytes + event_len;
@@ -1135,7 +1139,7 @@ mod tests {
         let mut writer =
             ReplayWriter::open(Some(&path), Some(64 << 10), None, true).expect("writer");
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         Write::flush(writer.out.as_mut().expect("open")).expect("flush");
         let stream_end = writer
@@ -1209,7 +1213,7 @@ mod tests {
 
     #[test]
     fn msg_record_frame_matches_fresh_encode_for_spectate() {
-        let msg = ServerMsg::Spectate(dotaoss_proto::FullRecord {
+        let msg = ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord {
             tick: Tick::new(300),
             view: WorldView {
                 tick: Tick::new(300),
@@ -1218,7 +1222,7 @@ mod tests {
             events: vec![EventKind::TreeGrew {
                 at: dotaoss_proto::Vec2::from_ints(512, 768),
             }],
-        });
+        }));
         let frame = encode_frame_to_vec(&msg).expect("a message encodes");
         let (head, payload) = msg_record_frame(&frame).expect("a record");
         let recorded = [&head[..], payload].concat();
@@ -1239,7 +1243,7 @@ mod tests {
         let mut writer =
             ReplayWriter::open(Some(&drp), None, Some(&meta), true).expect("open writer");
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         // A truncated frame fails `msg_record_frame` before touching the Zstd encoder.
         let view = WorldView {
@@ -1318,11 +1322,11 @@ mod tests {
             "buffered(None, false) keeps 30s seek keyframes enabled"
         );
         with_kf.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         for tick in [0, 30, 900, 930, 1800] {
             let tick = Tick::new(tick);
-            with_kf.record(&ReplayRecord::Msg(ServerMsg::Spectate(
+            with_kf.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
                 dotaoss_proto::FullRecord {
                     tick,
                     view: WorldView {
@@ -1331,7 +1335,7 @@ mod tests {
                     },
                     events: Vec::new(),
                 },
-            )));
+            ))));
         }
         let (stats, kf_buffers) = with_kf.finish_buffered();
         assert!(!stats.truncated);
@@ -1354,11 +1358,11 @@ mod tests {
             "keyframes disabled when keyframes=false"
         );
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         for tick in [0, 30, 900, 930, 1800] {
             let tick = Tick::new(tick);
-            writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(
+            writer.record(&ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
                 dotaoss_proto::FullRecord {
                     tick,
                     view: WorldView {
@@ -1367,7 +1371,7 @@ mod tests {
                     },
                     events: Vec::new(),
                 },
-            )));
+            ))));
         }
         let (stats, buffers) = writer.finish_buffered();
         assert!(!stats.truncated);
@@ -1404,18 +1408,18 @@ mod tests {
 
         let mut writer = ReplayWriter::buffered(None, false).expect("buffered with keyframes");
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         let spectate = |t: u32| {
             let tick = Tick::new(t);
-            ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord {
+            ReplayRecord::Msg(ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord {
                 tick,
                 view: WorldView {
                     tick,
                     ..WorldView::default()
                 },
                 events: Vec::new(),
-            }))
+            })))
         };
         let castability = |t: u32, team: Team| {
             ReplayRecord::Msg(ServerMsg::WorkshopCastability(
@@ -1483,7 +1487,7 @@ mod tests {
         let mut writer =
             ReplayWriter::open(None, None, Some(&meta_path), false).expect("open writer");
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-            info: match_info(),
+            info: Box::new(match_info()),
         }));
         // Replace the pre-created file with a directory so writing the sidecar at finish fails.
         std::fs::remove_file(&meta_path).expect("remove placeholder");

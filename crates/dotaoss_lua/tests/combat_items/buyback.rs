@@ -27,7 +27,7 @@ impl Duel {
     fn step(&mut self, orders: &[Order]) {
         let given: Vec<_> = orders
             .iter()
-            .map(|&order| support::issue(&mut self.sessions[0], IssuedOrder::hero(order)))
+            .map(|order| support::issue(&mut self.sessions[0], IssuedOrder::hero(order.clone())))
             .collect();
         let streams = self.local.step(&[&given, &[]]).expect("a step");
         assert!(
@@ -43,7 +43,7 @@ impl Duel {
     }
 
     fn cheat(&mut self, cheat: Cheat) {
-        self.step(&[Order::Cheat { cheat }]);
+        self.step(&[Order::cheat(cheat)]);
     }
 
     fn set_gold(&mut self, gold: i32) {
@@ -91,7 +91,7 @@ impl Duel {
         let orders: Vec<Order> = turn.bots[0]
             .orders
             .iter()
-            .map(|issued| issued.order)
+            .map(|issued| issued.order.clone())
             .collect();
         self.step(&orders);
         orders

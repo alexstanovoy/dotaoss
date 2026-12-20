@@ -196,7 +196,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
         let order = OutgoingOrder {
             seq,
             unit: None,
-            order: walk,
+            order: walk.clone(),
             seen: dotaoss_proto::Tick::new(seen),
             queue: false,
         };
@@ -257,10 +257,12 @@ fn local_lobby_state_steps_underlying_match_into_late_phase() {
     let msg = lobby.state(90_000);
     assert!(matches!(
         msg,
-        dotaoss_proto::ServerMsg::LobbyState {
-            pick: dotaoss_proto::PickPhase::Late { left },
-            ..
-        } if left == dotaoss_proto::GameSpan::from_millis(15_000)
+        dotaoss_proto::ServerMsg::LobbyState { pick, .. }
+            if matches!(
+                pick.as_ref(),
+                dotaoss_proto::PickPhase::Late { left }
+                    if *left == dotaoss_proto::GameSpan::from_millis(15_000)
+            )
     ));
     for s in 0..10u8 {
         assert!(lobby.pick_and_ready(dotaoss_proto::SlotId(s), dotaoss_proto::HeroId::AXE));

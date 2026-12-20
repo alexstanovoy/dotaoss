@@ -19,19 +19,15 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: arena },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: arena }))],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: arena + Vec2::from_ints(300, 0),
-            },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            at: arena + Vec2::from_ints(300, 0),
+        }))],
     );
 
     let mut lua = support::sf_team();
@@ -77,11 +73,9 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
-                at: Vec2::from_ints(14000, 14000),
-            },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            at: Vec2::from_ints(14000, 14000),
+        }))],
     );
     support::advance_sessions(&mut local, &mut sessions, 2);
 

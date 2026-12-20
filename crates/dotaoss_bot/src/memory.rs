@@ -597,8 +597,8 @@ impl BotActionView for Snapshot {
         self.item_refusals
             .iter()
             .flatten()
-            .copied()
             .find(|fact| fact.source == id)
+            .cloned()
     }
     fn item_use_observation(&self, id: EntityId) -> Option<ItemUseObservation> {
         self.known_unit(id)?.last_item_use

@@ -530,10 +530,10 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
         .into_iter()
         .rev()
         .find_map(|m| match m {
-            ServerMsg::LobbyState {
-                pick: PickPhase::CaptainsMode(cm),
-                ..
-            } => Some(cm),
+            ServerMsg::LobbyState { pick, .. } => match *pick {
+                PickPhase::CaptainsMode(cm) => Some(cm),
+                _ => None,
+            },
             _ => None,
         })
         .expect("cm lobby state");
@@ -624,10 +624,11 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
         assert!(th.advance(TICK).expect("cm tick").is_none());
         for m in drain_replies(&mut th, t_peers[0]) {
             match m {
-                ServerMsg::LobbyState {
-                    pick: PickPhase::CaptainsMode(cm),
-                    ..
-                } => assert!(cm.bans.is_empty(), "timed-out bans skipped"),
+                ServerMsg::LobbyState { pick, .. } => {
+                    if let PickPhase::CaptainsMode(cm) = *pick {
+                        assert!(cm.bans.is_empty(), "timed-out bans skipped");
+                    }
+                }
                 ServerMsg::MatchStart { info } => info2 = Some(info),
                 _ => {}
             }

@@ -438,7 +438,7 @@ fn buyback_targeting_rules_and_simultaneous_spam_guard() {
 
     let cost = cost_of(&s, rad);
     assert_eq!(
-        s.step_seat_orders_raw(&[(rad, bb_for(own_id)); 5])[rad.index()],
+        s.step_seat_orders_raw(&vec![(rad, bb_for(own_id)); 5])[rad.index()],
         [Rj::HeroAlive; 4]
     );
     assert!(s.is_alive(rad) && s.player(rad).gold() == gold - cost);
@@ -501,7 +501,7 @@ fn buyback_cheats_disabled_refuses_suicide_and_reset_buyback() {
         .build();
     for cheat in [Cheat::Suicide, Cheat::ResetBuyback] {
         s.hero(rad)
-            .try_order(Order::Cheat { cheat })
+            .try_order(Order::cheat(cheat))
             .expect_rejected(Rj::NoCheats);
     }
     assert!(s.is_alive(rad));
@@ -538,7 +538,7 @@ fn buyback_same_frame_sell_before_buyback_order() {
     );
 
     let (mut s_ok, h_ok) = stage();
-    s_ok.step_issued(h_ok, &[sell, bb]);
+    s_ok.step_issued(h_ok, &[sell.clone(), bb.clone()]);
     assert!(s_ok.is_alive(h_ok) && s_ok.player(h_ok).gold() == 600 - bb_formula(600));
 
     let (mut s_bad, h_bad) = stage();
@@ -776,7 +776,7 @@ fn price_of(item: ItemId) -> i32 {
 
 fn match_info(s: &TestServer) -> dotaoss_proto::MatchInfo {
     match s.match_start_msg() {
-        dotaoss_proto::ServerMsg::MatchStart { info } => info,
+        dotaoss_proto::ServerMsg::MatchStart { info } => *info,
         other => panic!("expected MatchStart, got {other:?}"),
     }
 }

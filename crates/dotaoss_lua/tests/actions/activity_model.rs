@@ -157,7 +157,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 )
             })
             .collect();
-        step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
+        step(&mut local, &mut sessions, &[&stops[0..1], &stops[1..2]]);
         let actor_id = seen_unit(&sessions[observer], actor);
         let target = seen_unit(&sessions[actor], observer);
         let idle = sessions[observer]
@@ -354,16 +354,12 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 if turn_off_vision {
                     v.push(crate::support::issue(
                         session,
-                        IssuedOrder::hero(Order::Cheat {
-                            cheat: Cheat::AllVision { on: false },
-                        }),
+                        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
                     ));
                 }
                 v.push(crate::support::issue(
                     session,
-                    IssuedOrder::hero(Order::Cheat {
-                        cheat: Cheat::Teleport { at: home },
-                    }),
+                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home })),
                 ));
                 v
             };

@@ -18,9 +18,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]

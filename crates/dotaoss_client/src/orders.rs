@@ -19,7 +19,7 @@ pub enum ControlledUnit {
 }
 
 /// An order paired with the wire unit selector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IssuedOrder {
     /// `None` selects the own hero; `Some` names another unit the seat drives (its courier, a
     /// summon, an illusion or a dominated creep).
@@ -49,7 +49,7 @@ impl IssuedOrder {
     }
 
     /// The same order, queued behind what the unit does and has queued.
-    pub const fn queued(self) -> IssuedOrder {
+    pub fn queued(self) -> IssuedOrder {
         IssuedOrder {
             queue: true,
             ..self
@@ -59,11 +59,11 @@ impl IssuedOrder {
     /// Whether it goes into its unit's queue: given queued, and of the
     /// orders that queue.
     pub const fn waits(&self) -> bool {
-        self.queue && dotaoss_core::order_queues(self.order)
+        self.queue && dotaoss_core::order_queues(&self.order)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct SentBodyOrder {
     sequence: u32,
     issued: IssuedOrder,
@@ -206,11 +206,12 @@ impl OrderLedger {
     pub fn repeats(&self, issued: IssuedOrder) -> bool {
         let issued = self.normalized_order(issued);
         let body = self.body(issued.unit);
-        is_standing(issued.order)
+        is_standing(&issued.order)
             && !issued.queue
             && !body.queued.any()
             && body
                 .current
+                .as_ref()
                 .is_some_and(|standing| standing.issued == issued)
     }
 
@@ -236,7 +237,7 @@ impl OrderLedger {
         let issued = self.normalized_order(issued);
         if issued.waits() {
             self.body_mut(issued.unit).queued.push(seq);
-        } else if is_standing(issued.order) {
+        } else if is_standing(&issued.order) {
             self.body_mut(issued.unit).transition(
                 seq,
                 Some(SentBodyOrder {
@@ -268,7 +269,8 @@ impl OrderLedger {
     pub fn standing(&self, unit: Option<EntityId>) -> Option<(u32, IssuedOrder)> {
         self.body(unit)
             .current
-            .map(|standing| (standing.sequence, standing.issued))
+            .as_ref()
+            .map(|standing| (standing.sequence, standing.issued.clone()))
     }
 
     /// The orders standing for the hero first, then each explicit unit, omitting
@@ -278,12 +280,12 @@ impl OrderLedger {
             .bodies
             .iter()
             .filter(|(key, body)| key.is_none() && !body.queued.any())
-            .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
+            .filter_map(|(_, body)| body.current.as_ref().map(|standing| standing.issued.clone()));
         let rest = self
             .bodies
             .iter()
             .filter(|(key, body)| key.is_some() && !body.queued.any())
-            .filter_map(|(_, body)| body.current.map(|standing| standing.issued));
+            .filter_map(|(_, body)| body.current.as_ref().map(|standing| standing.issued.clone()));
         hero.chain(rest).collect()
     }
 
@@ -299,9 +301,9 @@ impl OrderLedger {
     ) -> OrderLedger {
         let mut bodies = self.bodies.clone();
         for (_, body) in &mut bodies {
-            body.current = map_standing_entry(body.current, &mut f);
+            body.current = map_standing_entry(body.current.take(), &mut f);
             if let Some(rollback) = &mut body.rollback {
-                rollback.previous = map_standing_entry(rollback.previous, &mut f);
+                rollback.previous = map_standing_entry(rollback.previous.take(), &mut f);
             }
         }
         bodies.retain(|(key, body)| {
@@ -334,7 +336,7 @@ impl BodyOrders {
     fn transition(&mut self, sequence: u32, current: Option<SentBodyOrder>) {
         self.rollback = Some(BodyRollback {
             sequence,
-            previous: self.current,
+            previous: self.current.take(),
             queued: std::mem::take(&mut self.queued),
         });
         self.current = current;
@@ -367,9 +369,9 @@ fn map_standing_entry(
     f: &mut impl FnMut(IssuedOrder) -> Option<IssuedOrder>,
 ) -> Option<SentBodyOrder> {
     let mut standing = standing?;
-    assert!(is_standing(standing.issued.order));
+    assert!(is_standing(&standing.issued.order));
     standing.issued = f(standing.issued)?;
-    assert!(is_standing(standing.issued.order));
+    assert!(is_standing(&standing.issued.order));
     Some(standing)
 }
 
@@ -393,7 +395,7 @@ fn unit_alive(unit: &UnitView) -> bool {
     unit.hp > 0
 }
 
-const fn is_standing(order: Order) -> bool {
+const fn is_standing(order: &Order) -> bool {
     matches!(
         order,
         Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. }
@@ -417,11 +419,11 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
                     .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
             }),
     };
-    let (ability, item) = match (issued.order, body) {
-        (Order::Cast { slot, .. }, Some(unit)) => {
+    let (ability, item) = match (&issued.order, body) {
+        (&Order::Cast { slot, .. }, Some(unit)) => {
             (unit.abilities.get(usize::from(slot.0)).map(|a| a.id), None)
         }
-        (Order::Use { slot, .. }, Some(unit)) => {
+        (&Order::Use { slot, .. }, Some(unit)) => {
             let item = if slot == ItemSlot::NEUTRAL {
                 unit.neutral.map(|eq| eq.artifact)
             } else {
@@ -431,7 +433,7 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
         }
         _ => (None, None),
     };
-    dotaoss_core::ends_standing_order(issued.order, ability, item)
+    dotaoss_core::ends_standing_order(&issued.order, ability, item)
 }
 
 #[cfg(test)]
@@ -470,22 +472,22 @@ mod tests {
         };
 
         let mut ledger = OrderLedger::default();
-        ledger.record(1, hero_move, false).unwrap();
-        ledger.record(2, courier_move, false).unwrap();
-        ledger.record(3, summon_atk, false).unwrap();
-        ledger.record(4, clone_atk, false).unwrap();
+        ledger.record(1, hero_move.clone(), false).unwrap();
+        ledger.record(2, courier_move.clone(), false).unwrap();
+        ledger.record(3, summon_atk.clone(), false).unwrap();
+        ledger.record(4, clone_atk.clone(), false).unwrap();
 
         assert_eq!(ledger.standing(None), Some((1, hero_move)));
         assert_eq!(
             ledger.standing(Some(courier)),
-            Some((2, courier_move)),
+            Some((2, courier_move.clone())),
             "summon and clone orders must never clobber courier standing order"
         );
-        assert_eq!(ledger.standing(Some(summon)), Some((3, summon_atk)));
+        assert_eq!(ledger.standing(Some(summon)), Some((3, summon_atk.clone())));
         assert_eq!(ledger.standing(Some(clone)), Some((4, clone_atk)));
 
-        assert!(ledger.repeats(courier_move));
-        assert!(ledger.repeats(summon_atk));
+        assert!(ledger.repeats(courier_move.clone()));
+        assert!(ledger.repeats(summon_atk.clone()));
         assert!(ledger.reject(4));
         assert_eq!(ledger.standing(Some(clone)), None);
         assert_eq!(ledger.standing(Some(courier)), Some((2, courier_move)));
@@ -556,8 +558,8 @@ mod tests {
         {
             let mut seat = session.seated().unwrap();
             let seen = seat.latest();
-            seat.issue(explicit_tp, seen, |outgoing| {
-                sent = Some(*outgoing);
+            seat.issue(explicit_tp.clone(), seen, |outgoing| {
+                sent = Some(outgoing.clone());
                 Ok::<_, ()>(())
             })
             .unwrap();
@@ -566,7 +568,7 @@ mod tests {
         assert_eq!(sent.unit, Some(hero.id));
         assert_eq!(sent.order, explicit_tp.order);
         assert_eq!(
-            ends_body(&session, explicit_tp),
+            ends_body(&session, explicit_tp.clone()),
             ends_body(&session, IssuedOrder::hero(explicit_tp.order))
         );
 
@@ -579,7 +581,7 @@ mod tests {
             queue: false,
         };
         assert_eq!(
-            ends_body(&session, explicit_neutral),
+            ends_body(&session, explicit_neutral.clone()),
             ends_body(
                 &session,
                 IssuedOrder {
@@ -603,7 +605,7 @@ mod tests {
             let mut seat = session.seated().unwrap();
             let seen = seat.latest();
             seat.issue(explicit_swap, seen, |outgoing| {
-                swap = Some(*outgoing);
+                swap = Some(outgoing.clone());
                 Ok::<_, ()>(())
             })
             .unwrap();

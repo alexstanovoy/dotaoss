@@ -520,9 +520,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         let tree = sessions[0].statics().trees()[0];
         let command = crate::test_support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at: tree },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: tree })),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -686,12 +684,10 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let position = sessions[0].own_hero().unwrap().pos;
     let command = crate::test_support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::Cheat {
-            cheat: dotaoss_proto::Cheat::CreateCreeps {
+        dotaoss_client::IssuedOrder::hero(Order::cheat(dotaoss_proto::Cheat::CreateCreeps {
                 enemy: false,
                 at: position,
-            },
-        }),
+            })),
     );
     for (session, stream) in sessions
         .iter_mut()

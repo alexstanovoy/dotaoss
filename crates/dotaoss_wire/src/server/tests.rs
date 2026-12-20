@@ -315,7 +315,7 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             rec.tick = tick_id;
             rec.view.tick = tick_id;
             rec.view.viewer = Some(dotaoss_proto::Team::Radiant);
-            let bytes = encode_frame_to_vec(&ServerMsg::Tick(rec)).unwrap();
+            let bytes = encode_frame_to_vec(&ServerMsg::Tick(Box::new(rec))).unwrap();
             net.server
                 .send_tick(bytes, tick_id, Arc::from([]), None, false);
         }
@@ -401,7 +401,7 @@ fn coalescing_keeps_castability_with_its_snapshot() {
         rec.tick = tick_id;
         rec.view.tick = tick_id;
         rec.view.viewer = Some(Team::Radiant);
-        let msg = ServerMsg::Tick(rec);
+        let msg = ServerMsg::Tick(Box::new(rec));
         let observation = ServerMsg::WorkshopCastability(dotaoss_proto::WorkshopCastabilityView {
             tick: tick_id,
             team: Team::Radiant,

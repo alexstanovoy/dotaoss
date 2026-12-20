@@ -13,27 +13,21 @@ fn a_plan_to_a_blocked_field_centre_ends_outside_the_field_and_stays_stopped() {
             issue(
                 &mut world,
                 seat,
-                Order::Cheat {
-                    cheat: Cheat::CreepSpawning { on: false },
-                },
+                Order::cheat(Cheat::CreepSpawning { on: false }),
             );
             issue(
                 &mut world,
                 seat,
-                Order::Cheat {
-                    cheat: Cheat::KillCreeps {
+                Order::cheat(Cheat::KillCreeps {
                         which: dotaoss_proto::CreepSide::All,
-                    },
-                },
+                    }),
             );
             issue(
                 &mut world,
                 seat,
-                Order::Cheat {
-                    cheat: Cheat::Teleport {
+                Order::cheat(Cheat::Teleport {
                         at: centre + perpendicular(vertical, approach * 200),
-                    },
-                },
+                    }),
             );
             let from = at(&world, unit);
             let radius = collision_radius(&world, unit);

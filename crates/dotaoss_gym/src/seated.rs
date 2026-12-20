@@ -105,7 +105,7 @@ impl<A: Access> Seated<A> {
                 controllers: Vec::new(),
                 poisoned: false,
             },
-            info,
+            *info,
         ))
     }
 
@@ -153,7 +153,7 @@ impl<A: Access> Seated<A> {
         let seen = seat_ref.latest();
         let seq = seat_ref
             .issue_unchecked(order, seen, |outgoing| {
-                orders[seat].push(*outgoing);
+                orders[seat].push(outgoing.clone());
                 Ok::<_, core::convert::Infallible>(())
             })
             .map_err(|e| session_error(seat, e))?;
@@ -194,7 +194,10 @@ impl<A: Access> Seated<A> {
     ) -> Result<Advance, GymError> {
         for seat in 0..self.sessions.len() {
             for order in action.seat(seat).iter().flatten() {
-                self.issue(self.sessions[seat].slot().expect("seated session"), *order)?;
+                self.issue(
+                    self.sessions[seat].slot().expect("seated session"),
+                    order.clone(),
+                )?;
             }
             let lines = action.lines(seat);
             if lines.len() > crate::MAX_LINES_PER_TICK {
@@ -327,16 +330,16 @@ impl<A: Access> Seated<A> {
                 let seat = self.position(slot)?;
                 self.lines[seat].push(line.clone());
             }
-            for (slot, &order) in controller.commands.iter() {
+            for (slot, order) in controller.commands.iter() {
                 let seat = self.position(slot)?;
                 let session = &mut self.sessions[seat];
-                if delivery(session, order) == Delivery::Send {
+                if delivery(session, order.clone()) == Delivery::Send {
                     let mut seat_ref = session.seated().map_err(|e| session_error(seat, e))?;
                     let seen = seat_ref.latest();
                     let orders = &mut self.orders[seat];
                     seat_ref
-                        .issue_unchecked(order, seen, |outgoing| {
-                            orders.push(*outgoing);
+                        .issue_unchecked(order.clone(), seen, |outgoing| {
+                            orders.push(outgoing.clone());
                             Ok::<_, core::convert::Infallible>(())
                         })
                         .map_err(|e| session_error(seat, e))?;

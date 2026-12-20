@@ -748,12 +748,10 @@ fn face_toward_is_instant_via_set_facing_and_rejects_zero_delta() {
     assert_ne!(s.view(axe).facing, west_facing);
     let cur_pos = s.view(axe).pos;
     s.hero(axe)
-        .try_order(Order::Cheat {
-            cheat: Cheat::SetFacing {
+        .try_order(Order::cheat(Cheat::SetFacing {
                 target: Target::None,
                 toward: cur_pos,
-            },
-        })
+            }))
         .expect_rejected(RejectReason::BadCheat);
     let _ = lina;
 }

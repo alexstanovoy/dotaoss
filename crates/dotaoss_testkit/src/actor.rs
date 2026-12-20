@@ -699,7 +699,9 @@ impl<'a> ActorCmd<'a> {
 
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
-        let rejected = self.server.issue_raw(self.seat.index(), uid, order, false);
+        let rejected = self
+            .server
+            .issue_raw(self.seat.index(), uid, order.clone(), false);
         let recorded_step = self
             .server
             .recorder
@@ -727,8 +729,8 @@ impl<'a> ActorCmd<'a> {
             .session()
             .admission_facts()
             .expect("Facts")
-            .admit(uid, order, false);
-        let outcome = self.try_order(order);
+            .admit(uid, order.clone(), false);
+        let outcome = self.try_order(order.clone());
         match verdict {
             Verdict::Legal => assert!(
                 outcome.is_accepted(),
@@ -776,7 +778,7 @@ impl<'a> ActorCmd<'a> {
     pub fn assert_order_parity(&self, order: Order, expected: Verdict) {
         assert_eq!(
             self.server
-                .assert_order_parity(self.seat, self.unit_entity_id(), order),
+                .assert_order_parity(self.seat, self.unit_entity_id(), order.clone()),
             expected,
             "order legality verdict for {order:?}"
         );

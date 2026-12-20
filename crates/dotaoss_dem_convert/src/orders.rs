@@ -915,6 +915,10 @@ impl OrderDecoder {
                 // Learning always applies to the seat's primary hero (`unit: None`) even when
                 // issued while a Meepo clone or multi-unit group is selected.
                 let order_unit = if is_learn { None } else { dotaoss_unit };
+                let swap_pair = match order {
+                    Order::Swap { from, to } => Some((from, to)),
+                    _ => None,
+                };
                 self.push(
                     slot,
                     order_unit,
@@ -922,7 +926,7 @@ impl OrderDecoder {
                     queue && opcode != unit_orders::SET_ITEM_MARK_FOR_SELL,
                 );
                 emitted_any = true;
-                if let Order::Swap { from, to } = order
+                if let Some((from, to)) = swap_pair
                     && self.tick_swaps.len() < MAX_ORDERS_TOLD
                 {
                     self.tick_swaps.push(SlotSwap {
@@ -1336,7 +1340,7 @@ mod tests {
             order: Order::Sell { slot: item_slot },
             queue: false,
         };
-        assert_eq!(decoder.drain_tick(), [toggle, toggle]);
+        assert_eq!(decoder.drain_tick(), [toggle.clone(), toggle]);
 
         at_shop.set(true);
         mark.target_index = Some(1);

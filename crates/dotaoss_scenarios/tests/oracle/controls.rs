@@ -194,7 +194,7 @@ fn control_train_uses_the_level_one_skill_point_only_once() {
     let learn = Order::Learn {
         slot: AbilitySlot(0),
     };
-    s.hero(hero).try_order(learn).expect_accepted();
+    s.hero(hero).try_order(learn.clone()).expect_accepted();
     s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
     s.hero(hero).try_order(learn).expect_any_rejected();
     s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);

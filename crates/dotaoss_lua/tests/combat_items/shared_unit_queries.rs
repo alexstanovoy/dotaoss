@@ -166,14 +166,18 @@ fn extrapolation_projects_the_received_nonzero_velocity() {
     use dotaoss_proto::{Order, Target, Vec2};
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let at = sessions[0].own_hero().unwrap().pos;
-    let order = crate::support::issue(
+    let mut order = Some(crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
             target: Target::Pos(at + Vec2::from_ints(1000, 0)),
         }),
-    );
+    ));
     for tick in 0..60 {
-        let commands = if tick == 0 { vec![order] } else { Vec::new() };
+        let commands = if tick == 0 {
+            order.take().into_iter().collect()
+        } else {
+            Vec::new()
+        };
         for (session, stream) in sessions
             .iter_mut()
             .zip(local.step(&[&commands, &[]]).unwrap())

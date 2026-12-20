@@ -38,7 +38,7 @@ impl World {
     /// An index selected from the view at or before a craft belongs to the consumed offer.
     pub(in crate::game) fn check_craft_view(
         &self,
-        cmd: crate::game::Command,
+        cmd: &crate::game::Command,
         seen: u32,
     ) -> Result<(), RejectReason> {
         if !matches!(cmd.order, dotaoss_proto::Order::CraftNeutral { .. }) {

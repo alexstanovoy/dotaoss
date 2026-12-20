@@ -131,7 +131,7 @@ impl LocalMessage {
     /// Converts this to a wire message, cloning a tick record if it has another owner.
     pub fn into_wire(self) -> ServerMsg {
         match self {
-            Self::Tick(record) => ServerMsg::Tick(Arc::unwrap_or_clone(record)),
+            Self::Tick(record) => ServerMsg::Tick(Box::new(Arc::unwrap_or_clone(record))),
             Self::Wire(message) => *message,
         }
     }
@@ -243,7 +243,7 @@ impl LocalMatch {
         let before = machine.sim_tick().map_or(0, Tick::index);
         let _ = machine.step();
         let start = ServerMsg::MatchStart {
-            info: machine.info().clone(),
+            info: Box::new(machine.info().clone()),
         };
         let seats = machine.info().picks.iter().map(|pick| pick.slot).collect();
         let teams = machine.info().picks.iter().map(|pick| pick.team).collect();
@@ -459,7 +459,7 @@ impl LocalMatch {
                     Some(order.seen),
                     MatchCommand::Unit {
                         unit: order.unit,
-                        order: order.order,
+                        order: order.order.clone(),
                         queue: order.queue,
                     },
                 ) {
@@ -711,11 +711,11 @@ impl LocalMatch {
             if !rec.side_facts.is_empty() {
                 tape.push(ReplayRecord::SideFacts(rec.side_facts.clone()));
             }
-            tape.push(ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+            tape.push(ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
                 tick: Tick::new(tick),
                 view: rec.view.clone(),
                 events: rec.events.clone(),
-            })));
+            }))));
             tape.extend(
                 workshop
                     .into_iter()
@@ -1057,7 +1057,7 @@ mod tests {
         };
         let gold = game.world().seats[0].gold;
         let seen = game.tick();
-        game.machine.give_and_advance_for_test(purchase, seen);
+        game.machine.give_and_advance_for_test(purchase.clone(), seen);
         assert!(game.machine.last_refused().is_empty());
         assert!(
             game.world().seats[0].gold < gold,
@@ -1184,9 +1184,7 @@ mod tests {
         let tp = |seq: u32, seen: Tick, at: Vec2| OutgoingOrder {
             seq,
             unit: None,
-            order: Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            },
+            order: Order::cheat(Cheat::Teleport { at }),
             seen,
             queue: false,
         };

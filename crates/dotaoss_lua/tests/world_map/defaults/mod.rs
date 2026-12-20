@@ -164,7 +164,7 @@ fn default_retreat_supersedes_an_unlaunched_once_request() {
     let orders: Vec<_> = first.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     for tick in 0..9 {
         let sent = if tick == 0 { orders.as_slice() } else { &[] };
@@ -369,7 +369,7 @@ fn an_unoverridden_sf_bot_plays_to_match_end_through_ordinary_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         sent += orders.len();
         let opponent = crate::support::issue(

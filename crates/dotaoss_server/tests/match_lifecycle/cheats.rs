@@ -165,7 +165,7 @@ fn send_order(
     let mut ready = session.seated().expect("seated");
     let seen = ready.latest();
     ready
-        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.message()))
+        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.clone().message()))
         .expect("issued and sent");
 }
 
@@ -216,12 +216,12 @@ fn probe_departed_hero_orders(
                 {
                     let issued = IssuedOrder {
                         unit: Some(departed),
-                        ..IssuedOrder::hero(orders[sent])
+                        ..IssuedOrder::hero(orders[sent].clone())
                     };
                     let mut ready = session.seated().expect("seated");
                     let seen = ready.latest();
                     if ready
-                        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.message()))
+                        .issue_unchecked(issued, seen, |outgoing| link.send(&outgoing.clone().message()))
                         .is_ok()
                     {
                         sent += 1;
@@ -302,12 +302,8 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
             Order::Move {
                 target: Target::None,
             },
-            Order::Cheat {
-                cheat: Cheat::RemoveHero,
-            },
-            Order::Cheat {
-                cheat: Cheat::Suicide,
-            },
+            Order::cheat(Cheat::RemoveHero),
+            Order::cheat(Cheat::Suicide),
         ];
         probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx, done_tx)
     });
@@ -323,15 +319,9 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     // An allied teammate inherits unit control of an abandoned ally, but cheats remain refused on
     // another real player's hero.
     let orders = [
-        Order::Cheat {
-            cheat: Cheat::RemoveHero,
-        },
-        Order::Cheat {
-            cheat: Cheat::Suicide,
-        },
-        Order::Cheat {
-            cheat: Cheat::Levels { count: 1 },
-        },
+        Order::cheat(Cheat::RemoveHero),
+        Order::cheat(Cheat::Suicide),
+        Order::cheat(Cheat::Levels { count: 1 }),
     ];
     let (mut leaver_gone, mut forwarded, mut all_vision, mut enemy_done) =
         (false, false, false, false);
@@ -370,9 +360,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                         &mut link,
                         session,
                         None,
-                        Order::Cheat {
-                            cheat: Cheat::AllVision { on: true },
-                        },
+                        Order::cheat(Cheat::AllVision { on: true }),
                     );
                     all_vision = true;
                 } else if leaver_gone && !waiting && sent < orders.len() {
@@ -384,7 +372,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                         departed_tx.send(()).expect("notify enemy probe thread");
                         forwarded = true;
                     }
-                    send_order(&mut link, session, Some(departed_hero), orders[sent]);
+                    send_order(&mut link, session, Some(departed_hero), orders[sent].clone());
                     sent += 1;
                     waiting = true;
                 }

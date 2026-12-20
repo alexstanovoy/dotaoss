@@ -30,7 +30,9 @@ fn move_both(local: &mut LocalMatch, sessions: &mut [BotSession], positions: [Ve
             )
         })
         .collect();
-    let streams = local.step(&[&[orders[0]], &[orders[1]]]).expect("step");
+    let streams = local
+        .step(&[&orders[0..1], &orders[1..2]])
+        .expect("step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
     }

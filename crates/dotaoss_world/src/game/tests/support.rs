@@ -473,12 +473,12 @@ impl<const N: usize> LocalDriver<N> {
         let out: [Vec<dotaoss_proto::OutgoingOrder>; N] = std::array::from_fn(|seat| {
             orders[seat]
                 .iter()
-                .map(|&(unit, order)| {
+                .map(|(unit, order)| {
                     self.seq += 1;
                     dotaoss_proto::OutgoingOrder {
                         seq: self.seq,
-                        unit,
-                        order,
+                        unit: *unit,
+                        order: order.clone(),
                         seen,
                         queue: false,
                     }
@@ -584,7 +584,7 @@ impl HeroTestFixture {
         self.world.advance_checked(&[Command {
             slot: SlotId(0),
             unit: None,
-            order,
+            order: order.clone(),
             queue: false,
             seq: 0,
         }]);
@@ -771,7 +771,7 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
     world.advance_trusted(&[Command {
         slot: SlotId(slot),
         unit: None,
-        order,
+        order: order.clone(),
         queue: false,
         seq: 0,
     }]);

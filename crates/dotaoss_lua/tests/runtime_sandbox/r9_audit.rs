@@ -23,9 +23,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -139,9 +137,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
 
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 5 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     run_workshop_on_session(
@@ -159,22 +155,18 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: dire_fountain },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
     );
     let frail = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::ApplyModifier {
+        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
                 target: Target::None,
                 spec: ModifierSpec {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
                 },
                 ticks: dotaoss_proto::Ticks::new(1000),
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp, frail], &[]]);
     for _ in 0..180 {
@@ -300,9 +292,7 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
     );
     let gold = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Gold { amount: 20_000 },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Gold { amount: 20_000 })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[gold], &[]]);
     for item_key in [

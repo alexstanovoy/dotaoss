@@ -1194,14 +1194,14 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         OutgoingOrder {
             seq: 10,
             unit: None,
-            order: buy,
+            order: buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
             queue: false,
         },
         OutgoingOrder {
             seq: 11,
             unit: None,
-            order: buy,
+            order: buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
             queue: false,
         },

@@ -810,7 +810,7 @@ fn cheat_orders() -> Vec<Order> {
         Cheat::ReliableGold { amount: 1200 },
     ]
     .into_iter()
-    .map(|cheat| Order::Cheat { cheat })
+    .map(Order::cheat)
     .collect()
 }
 
@@ -1106,18 +1106,20 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::LobbyState {
             slots: vec![lobby_slot()],
             same_heroes: true,
-            pick: PickPhase::Selecting {
+            pick: Box::new(PickPhase::Selecting {
                 left: GameSpan::from_millis(41_500),
-            },
+            }),
             heroes: Vec::new(),
         },
-        ServerMsg::MatchStart { info: match_info() },
-        ServerMsg::Tick(side_rec),
-        ServerMsg::Spectate(FullRecord {
+        ServerMsg::MatchStart {
+            info: Box::new(match_info()),
+        },
+        ServerMsg::Tick(Box::new(side_rec)),
+        ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(5400),
             view: world_view(2),
             events: all_events(),
-        }),
+        })),
         ServerMsg::OrderRejected {
             seq: 12345,
             reason: RejectReason::UnknownTarget,
@@ -1228,11 +1230,11 @@ fn heard() -> Heard {
 /// Every [`ReplayRecord`] variant.
 pub fn all_replay_records() -> Vec<ReplayRecord> {
     vec![
-        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(5400),
             view: world_view(1),
             events: all_events(),
-        })),
+        }))),
         ReplayRecord::Orders {
             tick: Tick::new(5400),
             orders: vec![

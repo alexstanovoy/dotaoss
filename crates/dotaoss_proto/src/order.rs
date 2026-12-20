@@ -441,7 +441,7 @@ pub enum CreepSide {
 ///
 /// A target the issuing team cannot currently see is rejected with
 /// [`RejectReason::UnknownTarget`](crate::RejectReason::UnknownTarget).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Order {
     /// Go somewhere, ignoring enemies on the way.
     ///
@@ -546,7 +546,7 @@ pub enum Order {
     /// Take a shortcut round the rules. Interrupts nothing the body is doing.
     Cheat {
         /// Which one.
-        cheat: Cheat,
+        cheat: Box<Cheat>,
     },
     /// Take a talent of the hero's tree. Talents spend no skill point: each
     /// opening level brings a talent point of its own. Interrupts nothing
@@ -705,6 +705,14 @@ pub enum UpgradeKind {
 }
 
 impl Order {
+    /// Constructs an [`Order::Cheat`] wrapping `cheat` on the heap so ordinary orders stay compact.
+    #[inline]
+    pub fn cheat(cheat: Cheat) -> Self {
+        Self::Cheat {
+            cheat: Box::new(cheat),
+        }
+    }
+
     /// Calls `visit` on every spot of the map the order names: the ground a
     /// target points at, the line a direction move follows, where a cheat
     /// stands something up. The one walk that puts every position of an order
@@ -716,83 +724,77 @@ impl Order {
             | Order::Cast { target, .. }
             | Order::Use { target, .. }
             | Order::Put { target, .. }
-            | Order::Take { target }
-            | Order::Cheat {
-                cheat:
-                    Cheat::ApplyModifier { target, .. }
-                    | Cheat::ClearModifiers { target }
-                    | Cheat::Damage { target, .. }
-                    | Cheat::SpellImmunity { target, .. }
-                    | Cheat::Stun { target, .. }
-                    | Cheat::Control { target, .. }
-                    | Cheat::Destroy { target }
-                    | Cheat::SetVitals { target, .. }
-                    | Cheat::Dispel { target, .. }
-                    | Cheat::Hit { target, .. },
-            } => target,
-            Order::Cheat {
-                cheat: Cheat::SetFacing { target, toward },
-            } => {
-                visit(toward);
-                target
-            }
+            | Order::Take { target } => target,
+            Order::Cheat { cheat } => match cheat.as_mut() {
+                Cheat::ApplyModifier { target, .. }
+                | Cheat::ClearModifiers { target }
+                | Cheat::Damage { target, .. }
+                | Cheat::SpellImmunity { target, .. }
+                | Cheat::Stun { target, .. }
+                | Cheat::Control { target, .. }
+                | Cheat::Destroy { target }
+                | Cheat::SetVitals { target, .. }
+                | Cheat::Dispel { target, .. }
+                | Cheat::Hit { target, .. } => target,
+                Cheat::SetFacing { target, toward } => {
+                    visit(toward);
+                    target
+                }
+                Cheat::CreateHero { at: spot, .. }
+                | Cheat::Teleport { at: spot }
+                | Cheat::CreateCreeps { at: spot, .. }
+                | Cheat::SpawnRune { at: spot, .. }
+                | Cheat::SpawnUnit { at: spot, .. }
+                | Cheat::PlantTree { at: spot } => {
+                    visit(spot);
+                    return;
+                }
+                Cheat::Gold { .. }
+                | Cheat::Levels { .. }
+                | Cheat::Refresh
+                | Cheat::Item { .. }
+                | Cheat::LevelBots { .. }
+                | Cheat::Wtf { .. }
+                | Cheat::Respawn
+                | Cheat::SpawnCreeps
+                | Cheat::CreepSpawning { .. }
+                | Cheat::SpawnNeutrals
+                | Cheat::KillCreeps { .. }
+                | Cheat::StartGame
+                | Cheat::AllVision { .. }
+                | Cheat::Invulnerable { .. }
+                | Cheat::ResetHero
+                | Cheat::TimeOfDay { .. }
+                | Cheat::Suicide
+                | Cheat::ResetBuyback
+                | Cheat::SetPools { .. }
+                | Cheat::RemoveHero
+                | Cheat::MaxAbilities
+                | Cheat::UnlearnAbilities
+                | Cheat::Experience { .. }
+                | Cheat::LearnAbility { .. }
+                | Cheat::Restore { .. }
+                | Cheat::Madstone { .. }
+                | Cheat::SetGameTime { .. }
+                | Cheat::ToggleUpgrade { .. }
+                | Cheat::RefreshHero { .. }
+                | Cheat::DemoTowers { .. }
+                | Cheat::DemoSwapTeam
+                | Cheat::DemoDummy
+                | Cheat::DemoChangeHero { .. }
+                | Cheat::DemoCreeps { .. }
+                | Cheat::DemoRune { .. }
+                | Cheat::DemoSpawnUnit { .. }
+                | Cheat::EquipNeutral { .. }
+                | Cheat::ReliableGold { .. } => return,
+            },
             Order::MoveDirection { toward: spot }
             | Order::Patrol { to: spot }
-            | Order::Scan { at: spot }
-            | Order::Cheat {
-                cheat:
-                    Cheat::CreateHero { at: spot, .. }
-                    | Cheat::Teleport { at: spot }
-                    | Cheat::CreateCreeps { at: spot, .. }
-                    | Cheat::SpawnRune { at: spot, .. }
-                    | Cheat::SpawnUnit { at: spot, .. }
-                    | Cheat::PlantTree { at: spot },
-            } => {
+            | Order::Scan { at: spot } => {
                 visit(spot);
                 return;
             }
-            Order::Cheat {
-                cheat:
-                    Cheat::Gold { .. }
-                    | Cheat::Levels { .. }
-                    | Cheat::Refresh
-                    | Cheat::Item { .. }
-                    | Cheat::LevelBots { .. }
-                    | Cheat::Wtf { .. }
-                    | Cheat::Respawn
-                    | Cheat::SpawnCreeps
-                    | Cheat::CreepSpawning { .. }
-                    | Cheat::SpawnNeutrals
-                    | Cheat::KillCreeps { .. }
-                    | Cheat::StartGame
-                    | Cheat::AllVision { .. }
-                    | Cheat::Invulnerable { .. }
-                    | Cheat::ResetHero
-                    | Cheat::TimeOfDay { .. }
-                    | Cheat::Suicide
-                    | Cheat::ResetBuyback
-                    | Cheat::SetPools { .. }
-                    | Cheat::RemoveHero
-                    | Cheat::MaxAbilities
-                    | Cheat::UnlearnAbilities
-                    | Cheat::Experience { .. }
-                    | Cheat::LearnAbility { .. }
-                    | Cheat::Restore { .. }
-                    | Cheat::Madstone { .. }
-                    | Cheat::SetGameTime { .. }
-                    | Cheat::ToggleUpgrade { .. }
-                    | Cheat::RefreshHero { .. }
-                    | Cheat::DemoTowers { .. }
-                    | Cheat::DemoSwapTeam
-                    | Cheat::DemoDummy
-                    | Cheat::DemoChangeHero { .. }
-                    | Cheat::DemoCreeps { .. }
-                    | Cheat::DemoRune { .. }
-                    | Cheat::DemoSpawnUnit { .. }
-                    | Cheat::EquipNeutral { .. }
-                    | Cheat::ReliableGold { .. },
-            }
-            | Order::Buy { .. }
+            Order::Buy { .. }
             | Order::Sell { .. }
             | Order::EjectFromStash { .. }
             | Order::ChooseUpgrade { .. }
@@ -831,69 +833,65 @@ impl Order {
             | Order::Cast { target, .. }
             | Order::Use { target, .. }
             | Order::Put { target, .. }
-            | Order::Take { target }
-            | Order::Cheat {
-                cheat:
-                    Cheat::ApplyModifier { target, .. }
-                    | Cheat::ClearModifiers { target }
-                    | Cheat::Damage { target, .. }
-                    | Cheat::SpellImmunity { target, .. }
-                    | Cheat::Stun { target, .. }
-                    | Cheat::Control { target, .. }
-                    | Cheat::Destroy { target }
-                    | Cheat::SetVitals { target, .. }
-                    | Cheat::SetFacing { target, .. }
-                    | Cheat::Dispel { target, .. }
-                    | Cheat::Hit { target, .. },
-            } => target,
-            Order::Cheat {
-                cheat:
-                    Cheat::Gold { .. }
-                    | Cheat::Levels { .. }
-                    | Cheat::Refresh
-                    | Cheat::Item { .. }
-                    | Cheat::LevelBots { .. }
-                    | Cheat::Wtf { .. }
-                    | Cheat::Respawn
-                    | Cheat::CreateHero { .. }
-                    | Cheat::SpawnCreeps
-                    | Cheat::CreepSpawning { .. }
-                    | Cheat::SpawnNeutrals
-                    | Cheat::KillCreeps { .. }
-                    | Cheat::StartGame
-                    | Cheat::AllVision { .. }
-                    | Cheat::Invulnerable { .. }
-                    | Cheat::Teleport { .. }
-                    | Cheat::ResetHero
-                    | Cheat::TimeOfDay { .. }
-                    | Cheat::CreateCreeps { .. }
-                    | Cheat::SpawnRune { .. }
-                    | Cheat::Suicide
-                    | Cheat::ResetBuyback
-                    | Cheat::SetPools { .. }
-                    | Cheat::RemoveHero
-                    | Cheat::MaxAbilities
-                    | Cheat::UnlearnAbilities
-                    | Cheat::Experience { .. }
-                    | Cheat::LearnAbility { .. }
-                    | Cheat::Restore { .. }
-                    | Cheat::Madstone { .. }
-                    | Cheat::SetGameTime { .. }
-                    | Cheat::ToggleUpgrade { .. }
-                    | Cheat::RefreshHero { .. }
-                    | Cheat::DemoTowers { .. }
-                    | Cheat::DemoSwapTeam
-                    | Cheat::DemoDummy
-                    | Cheat::DemoChangeHero { .. }
-                    | Cheat::DemoCreeps { .. }
-                    | Cheat::DemoRune { .. }
-                    | Cheat::DemoSpawnUnit { .. }
-                    | Cheat::EquipNeutral { .. }
-                    | Cheat::SpawnUnit { .. }
-                    | Cheat::PlantTree { .. }
-                    | Cheat::ReliableGold { .. },
-            }
-            | Order::Buy { .. }
+            | Order::Take { target } => target,
+            Order::Cheat { cheat } => match cheat.as_mut() {
+                Cheat::ApplyModifier { target, .. }
+                | Cheat::ClearModifiers { target }
+                | Cheat::Damage { target, .. }
+                | Cheat::SpellImmunity { target, .. }
+                | Cheat::Stun { target, .. }
+                | Cheat::Control { target, .. }
+                | Cheat::Destroy { target }
+                | Cheat::SetVitals { target, .. }
+                | Cheat::SetFacing { target, .. }
+                | Cheat::Dispel { target, .. }
+                | Cheat::Hit { target, .. } => target,
+                Cheat::Gold { .. }
+                | Cheat::Levels { .. }
+                | Cheat::Refresh
+                | Cheat::Item { .. }
+                | Cheat::LevelBots { .. }
+                | Cheat::Wtf { .. }
+                | Cheat::Respawn
+                | Cheat::CreateHero { .. }
+                | Cheat::SpawnCreeps
+                | Cheat::CreepSpawning { .. }
+                | Cheat::SpawnNeutrals
+                | Cheat::KillCreeps { .. }
+                | Cheat::StartGame
+                | Cheat::AllVision { .. }
+                | Cheat::Invulnerable { .. }
+                | Cheat::Teleport { .. }
+                | Cheat::ResetHero
+                | Cheat::TimeOfDay { .. }
+                | Cheat::CreateCreeps { .. }
+                | Cheat::SpawnRune { .. }
+                | Cheat::Suicide
+                | Cheat::ResetBuyback
+                | Cheat::SetPools { .. }
+                | Cheat::RemoveHero
+                | Cheat::MaxAbilities
+                | Cheat::UnlearnAbilities
+                | Cheat::Experience { .. }
+                | Cheat::LearnAbility { .. }
+                | Cheat::Restore { .. }
+                | Cheat::Madstone { .. }
+                | Cheat::SetGameTime { .. }
+                | Cheat::ToggleUpgrade { .. }
+                | Cheat::RefreshHero { .. }
+                | Cheat::DemoTowers { .. }
+                | Cheat::DemoSwapTeam
+                | Cheat::DemoDummy
+                | Cheat::DemoChangeHero { .. }
+                | Cheat::DemoCreeps { .. }
+                | Cheat::DemoRune { .. }
+                | Cheat::DemoSpawnUnit { .. }
+                | Cheat::EquipNeutral { .. }
+                | Cheat::SpawnUnit { .. }
+                | Cheat::PlantTree { .. }
+                | Cheat::ReliableGold { .. } => return,
+            },
+            Order::Buy { .. }
             | Order::Sell { .. }
             | Order::EjectFromStash { .. }
             | Order::ChooseUpgrade { .. }

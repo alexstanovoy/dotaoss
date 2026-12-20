@@ -31,26 +31,18 @@ fn creep_encounter() -> (LocalMatch, Vec<BotSession>) {
     let at = line[line.len() / 2];
     let mut commands = [Vec::new(), Vec::new()];
     for order in [
-        Order::Cheat {
-            cheat: Cheat::StartGame,
-        },
-        Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        },
-        Order::Cheat {
-            cheat: Cheat::ClearModifiers {
+        Order::cheat(Cheat::StartGame),
+        Order::cheat(Cheat::Teleport { at }),
+        Order::cheat(Cheat::ClearModifiers {
                 target: Target::None,
-            },
-        },
+            }),
         Order::Move {
             target: Target::Pos(at),
         },
-        Order::Cheat {
-            cheat: Cheat::CreateCreeps {
+        Order::cheat(Cheat::CreateCreeps {
                 enemy: true,
                 at: at + Vec2::from_ints(80, 0),
-            },
-        },
+            }),
     ] {
         commands[0].push(crate::support::issue(
             &mut sessions[0],
@@ -226,7 +218,7 @@ fn observed_tower_hits_update_the_tower_damage_query_only() {
             target: Target::None,
         },
     ]
-    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
     .to_vec();
     advance(&mut local, &mut sessions, &[commands, vec![]]);
     for _ in 0..150 {

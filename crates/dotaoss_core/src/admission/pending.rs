@@ -18,7 +18,7 @@ pub const MAX_PENDING_ORDERS: usize =
     (dotaoss_proto::MAX_ORDER_DELAY_TICKS as usize + 1) * dotaoss_proto::MAX_ORDERS_PER_TICK;
 
 /// One order submitted by a seat that has not yet been settled or rejected by the server.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingOrder {
     pub seq: u32,
     pub unit: Option<EntityId>,
@@ -26,7 +26,7 @@ pub struct PendingOrder {
     pub queue: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Entry {
     order: PendingOrder,
     seen: Tick,
@@ -257,7 +257,7 @@ impl PendingOrders {
         &self,
         body: &UnitView,
         hero: Option<EntityId>,
-        order: Order,
+        order: &Order,
         queue: bool,
     ) -> Verdict {
         if self.is_empty() {
@@ -268,7 +268,7 @@ impl PendingOrders {
                 .iter()
                 .filter(|entry| {
                     entry.queue
-                        && crate::order_queues(entry.order)
+                        && crate::order_queues(&entry.order)
                         && self.same_body(entry.unit, body.id, hero)
                 })
                 .count();
@@ -278,7 +278,7 @@ impl PendingOrders {
         }
         let conflict = self.iter().any(|entry| {
             let same = self.same_body(entry.unit, body.id, hero);
-            if body_order_conflicts(order, entry.order, same) {
+            if body_order_conflicts(order, &entry.order, same) {
                 return true;
             }
             same && matches!(
@@ -291,7 +291,7 @@ impl PendingOrders {
                 && super::readiness::cast_def(
                     body,
                     body.neutral.map(|item| item.artifact),
-                    entry.order,
+                    &entry.order,
                 )
                 .is_some_and(|def| !def.immediate)
         });
@@ -303,7 +303,7 @@ impl PendingOrders {
     }
 }
 
-const fn is_learning_order(order: Order) -> bool {
+const fn is_learning_order(order: &Order) -> bool {
     matches!(
         order,
         Order::Learn { .. }
@@ -313,7 +313,7 @@ const fn is_learning_order(order: Order) -> bool {
     )
 }
 
-const fn is_economy_order(order: Order) -> bool {
+const fn is_economy_order(order: &Order) -> bool {
     matches!(
         order,
         Order::Buy { .. }
@@ -329,7 +329,7 @@ const fn is_economy_order(order: Order) -> bool {
     )
 }
 
-const fn body_order_conflicts(new: Order, pending: Order, same_body: bool) -> bool {
+const fn body_order_conflicts(new: &Order, pending: &Order, same_body: bool) -> bool {
     match new {
         Order::CraftNeutral { .. } => matches!(pending, Order::CraftNeutral { .. }),
         _ if is_learning_order(new) => {

@@ -604,15 +604,11 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let shard = dotaoss_core::item_by_key("item_aghanims_shard").unwrap();
         let start = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::StartGame,
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
         );
         let time = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::SetGameTime { seconds: 1000 },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::SetGameTime { seconds: 1000 })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -667,11 +663,9 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         check_hidden(&sessions, true);
         let buy = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item {
+            IssuedOrder::hero(Order::cheat(Cheat::Item {
                     item: dotaoss_core::SCEPTER_ITEM,
-                },
-            }),
+                })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -798,23 +792,17 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         );
         let lvl = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Levels { count: 10 },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 10 })),
         );
         let max = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::MaxAbilities,
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
         );
         let scepter = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item {
+            IssuedOrder::hero(Order::cheat(Cheat::Item {
                     item: dotaoss_core::SCEPTER_ITEM,
-                },
-            }),
+                })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);

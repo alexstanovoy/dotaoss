@@ -128,10 +128,13 @@ impl World {
     /// left in [`World::refused`].
     pub fn advance_trusted(&mut self, cmds: &[Command]) -> Vec<Event> {
         self.advance_commands(
-            cmds.iter().copied().map(|cmd| ReleasedOrder {
-                cmd,
-                recorded: cmd.order,
-                ability: None,
+            cmds.iter().cloned().map(|cmd| {
+                let recorded = cmd.order.clone();
+                ReleasedOrder {
+                    cmd,
+                    recorded,
+                    ability: None,
+                }
             }),
             false,
             true,
@@ -144,10 +147,13 @@ impl World {
     #[cfg(test)]
     pub(super) fn advance_checked(&mut self, cmds: &[Command]) -> Vec<Event> {
         self.advance_commands(
-            cmds.iter().copied().map(|cmd| ReleasedOrder {
-                cmd,
-                recorded: cmd.order,
-                ability: None,
+            cmds.iter().cloned().map(|cmd| {
+                let recorded = cmd.order.clone();
+                ReleasedOrder {
+                    cmd,
+                    recorded,
+                    ability: None,
+                }
             }),
             true,
             true,
@@ -161,7 +167,7 @@ impl World {
         recorded: &mut Vec<Command>,
         events: &mut Vec<Event>,
     ) {
-        self.advance_commands_into(cmds.iter().copied(), true, false, Some(recorded), events);
+        self.advance_commands_into(cmds.iter().cloned(), true, false, Some(recorded), events);
     }
 
     fn advance_commands(
@@ -195,7 +201,7 @@ impl World {
             ability: stamp,
         } in cmds
         {
-            if let Err(reason) = self.check_ability_stamp(given.order, stamp) {
+            if let Err(reason) = self.check_ability_stamp(&given.order, stamp) {
                 self.refused.push(crate::game::RefusedOrder {
                     slot: given.slot,
                     seq: given.seq,
@@ -206,13 +212,18 @@ impl World {
             if let Some(recorded) = &mut recorded {
                 recorded.push(Command {
                     order: recorded_order,
-                    ..given
+                    slot: given.slot,
+                    unit: given.unit,
+                    queue: given.queue,
+                    seq: given.seq,
                 });
             }
             // A player's order to a hero it controls is carried out as that hero's seat's;
             // a refusal still answers the player.
+            let acting_slot = self.acting_seat(given.slot, given.unit, &given.order);
+            let given_slot = given.slot;
             let acting = Command {
-                slot: self.acting_seat(given.slot, given.unit, &given.order),
+                slot: acting_slot,
                 ..given
             };
             let cmd = &acting;
@@ -221,14 +232,14 @@ impl World {
                     self.check_order_inner(cmd.slot, cmd.unit, &cmd.order, cmd.queue, from_view)
             {
                 self.refused.push(crate::game::RefusedOrder {
-                    slot: given.slot,
+                    slot: given_slot,
                     seq: cmd.seq,
                     reason,
                 });
                 continue;
             }
-            self.take_order(given.slot, cmd, events, from_view);
-            if inventory_transaction(cmd.order) {
+            self.take_order(given_slot, cmd, events, from_view);
+            if inventory_transaction(&cmd.order) {
                 // Stat-dependent uses and casts must see this transaction too,
                 // including pools rescaled by a changed attribute bonus.
                 self.settle();
@@ -307,14 +318,20 @@ impl World {
             return;
         };
         let order = if from_view {
-            let Some(order) = self.map_ability_order(unit, cmd.order, true) else {
+            let Some(order) = self.map_ability_order(unit, cmd.order.clone(), true) else {
                 return;
             };
             order
         } else {
-            cmd.order
+            cmd.order.clone()
         };
-        let cmd = &Command { order, ..*cmd };
+        let cmd = &Command {
+            order,
+            slot: cmd.slot,
+            unit: cmd.unit,
+            queue: cmd.queue,
+            seq: cmd.seq,
+        };
         // OBJ-11: Post-respawn FountainInvulnerable is stripped only by active unit orders
         // (moving, attacking, casting, using/handling items), NOT by shop, learn, swap, or Glyph.
         let breaks_fountain_invuln = matches!(
@@ -346,10 +363,12 @@ impl World {
         }
         // An order to the body given unqueued replaces the queue; what goes
         // off beside the body, and what needs no body, leaves it be.
-        if dotaoss_core::order_queues(cmd.order) && self.immediate_cast(unit, cmd.order).is_none() {
+        if dotaoss_core::order_queues(&cmd.order)
+            && self.immediate_cast(unit, &cmd.order).is_none()
+        {
             self.queue.remove(unit);
         }
-        self.carry_out(cmd.slot, giver, unit, cmd.order, cmd.seq, events);
+        self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
     }
 
     /// Carries one order out on a unit of the seat that acts for it, with
@@ -394,7 +413,7 @@ impl World {
         }
         // Learning, talents, the bag, the shop, cheats and immediate casts interrupt
         // nothing the body is doing.
-        if let Some(cast) = self.immediate_cast(unit, order) {
+        if let Some(cast) = self.immediate_cast(unit, &order) {
             // It goes off beside a swing or a cast point, but a channel it
             // does not ignore it breaks, as Dota's immediate casts do.
             if self.is_channelling(unit)
@@ -466,7 +485,7 @@ impl World {
                 self.set_combine_lock(seat, unit, usize::from(at.0), locked);
             }
             Order::Cheat { cheat } => {
-                self.cheat(seat, Some(unit), cheat, events);
+                self.cheat(seat, Some(unit), *cheat, events);
             }
             Order::Cast { slot, target }
                 if self.is_channelling_scepter_gaze(unit)
@@ -504,14 +523,14 @@ impl World {
             // again while the warp runs.
             order if self.is_channelling(unit) && self.keeps_channel(unit, &order) => {}
             order
-                if dotaoss_core::order_queues(order)
-                    && !is_halt(order)
+                if dotaoss_core::order_queues(&order)
+                    && !is_halt(&order)
                     && self.is_casting(unit) =>
             {
                 self.wait_for_cast(seat, giver, unit, order, seq);
             }
             order => {
-                self.interrupt(unit, order);
+                self.interrupt(unit, &order);
                 self.take_body_order(unit, order);
             }
         }
@@ -519,8 +538,8 @@ impl World {
 
     /// The cast an order makes when what it casts or uses goes off beside
     /// whatever the body is doing: Dota's `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`.
-    fn immediate_cast(&self, unit: Entity, order: Order) -> Option<PendingCast> {
-        match order {
+    fn immediate_cast(&self, unit: Entity, order: &Order) -> Option<PendingCast> {
+        match *order {
             Order::Cast { slot, target } => {
                 let id = self.ability_in(unit, slot);
                 let during_tricks = id == dotaoss_proto::AbilityId::SMOKE_SCREEN
@@ -582,18 +601,19 @@ impl World {
     /// fill [`MAX_QUEUED_ORDERS`](dotaoss_core::rules::MAX_QUEUED_ORDERS).
     fn wait_for_cast(&mut self, seat: SlotId, giver: SlotId, unit: Entity, order: Order, seq: u32) {
         let mut waiting = self.waiting.remove(unit).unwrap_or_default();
-        if !dotaoss_core::order_is_cast(order)
+        if !dotaoss_core::order_is_cast(&order)
             || !waiting
                 .iter()
-                .all(|queued| dotaoss_core::order_is_cast(queued.order))
+                .all(|queued| dotaoss_core::order_is_cast(&queued.order))
         {
             waiting = crate::game::OrderQueue::default();
         }
+        let layout_epoch = self.ability_order_epoch(unit, &order);
         if !waiting.push(crate::game::Queued {
             order,
             seq,
             giver: (giver != seat).then_some(giver),
-            layout_epoch: self.ability_order_epoch(unit, order),
+            layout_epoch,
         }) {
             self.refused.push(crate::game::RefusedOrder {
                 slot: giver,
@@ -607,7 +627,7 @@ impl World {
     pub(crate) fn clear_displaced_orders(&mut self, unit: Entity) {
         self.interrupt(
             unit,
-            Order::Move {
+            &Order::Move {
                 target: Target::None,
             },
         );
@@ -623,7 +643,7 @@ impl World {
 
     /// What an order to the body breaks off: the action under way, as an
     /// animation cancel, a held cast, and an errand.
-    fn interrupt(&mut self, unit: Entity, order: Order) {
+    fn interrupt(&mut self, unit: Entity, order: &Order) {
         self.waiting.remove(unit);
         self.cancel_action(unit);
         self.break_swing_off(unit, order);
@@ -637,7 +657,7 @@ impl World {
     /// Breaks off a swing in its windup, at no cost, for a move, a cast, or an attack at
     /// anything but the swing's own target, as Dota's animation cancel does (Liquipedia, "Attack
     /// Animation"); an attack order at that target lets it strike.
-    fn break_swing_off(&mut self, unit: Entity, order: Order) {
+    fn break_swing_off(&mut self, unit: Entity, order: &Order) {
         let Some(action) = self.action.get(unit).copied() else {
             return;
         };
@@ -651,7 +671,7 @@ impl World {
         let breaks = match order {
             Order::Attack {
                 target: Target::Unit(named),
-            } => named != wire_id(target),
+            } => *named != wire_id(target),
             Order::Move { .. }
             | Order::MoveDirection { .. }
             | Order::Patrol { .. }
@@ -764,7 +784,7 @@ impl World {
             }
             Order::Use { slot, target } => {
                 if let Some(def) = self.item_def_in(unit, usize::from(slot.0))
-                    && dotaoss_core::ends_standing_order(order, None, Some(def.id))
+                    && dotaoss_core::ends_standing_order(&order, None, Some(def.id))
                 {
                     let cleared = if def.behavior.has(dotaoss_core::Behavior::DONT_RESUME_ATTACK) {
                         UnitOrder::Stand
@@ -844,7 +864,7 @@ impl World {
     /// is not returned to, while a cast at oneself leaves its order be.
     fn take_cast(&mut self, unit: Entity, slot: dotaoss_proto::AbilitySlot, target: Target) {
         let order = Order::Cast { slot, target };
-        if dotaoss_core::ends_standing_order(order, Some(self.ability_in(unit, slot)), None) {
+        if dotaoss_core::ends_standing_order(&order, Some(self.ability_in(unit, slot)), None) {
             self.set_order(unit, UnitOrder::Idle);
         }
         self.order_cast(unit, PendingCast::Ability { slot, target });
@@ -888,7 +908,7 @@ impl World {
     /// A cheat naming nobody reaches a seat's hero hidden by a substitution, as it reaches a
     /// dead one: no other order does.
     fn cheat_for_substituted_hero(&mut self, cmd: &Command, events: &mut Vec<Event>) -> bool {
-        let Order::Cheat { cheat } = cmd.order else {
+        let Order::Cheat { cheat } = &cmd.order else {
             return false;
         };
         let hero = self.seat(cmd.slot).and_then(|seat| seat.unit);
@@ -897,7 +917,7 @@ impl World {
         else {
             return false;
         };
-        self.cheat(cmd.slot, Some(hero), cheat, events);
+        self.cheat(cmd.slot, Some(hero), **cheat, events);
         true
     }
 
@@ -916,17 +936,23 @@ impl World {
 
     pub(super) fn stamp_ability_order(
         &self,
-        cmd: Command,
+        cmd: &Command,
         seen: Option<u32>,
     ) -> Result<Option<AbilityOrderStamp>, RejectReason> {
-        if crate::game::order_ability_slot(&mut { cmd.order }).is_none() {
+        if !matches!(
+            cmd.order,
+            Order::Cast { .. }
+                | Order::Learn { .. }
+                | Order::ToggleAuto { .. }
+                | Order::ConsumeEdda { .. }
+        ) {
             return Ok(None);
         }
         let seat = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
         let Some(unit) = self.driven_by(seat, cmd.unit) else {
             return Ok(None);
         };
-        let epoch = self.ability_order_epoch(unit, cmd.order);
+        let epoch = self.ability_order_epoch(unit, &cmd.order);
         if let (Some(book), Some(seen)) = (self.abilities.get(unit), seen) {
             let rebound = epoch != 0 && (seen < book.changed_layout_at() || seen > self.tick);
             // A bar laid out on the fly moves without an edit of the book: a
@@ -942,7 +968,7 @@ impl World {
 
     pub(super) fn check_ability_stamp(
         &self,
-        order: Order,
+        order: &Order,
         stamp: Option<AbilityOrderStamp>,
     ) -> Result<(), RejectReason> {
         if let Some(AbilityOrderStamp { unit, epoch }) = stamp {
@@ -960,16 +986,17 @@ impl World {
         named: Option<dotaoss_proto::EntityId>,
         order: &Order,
     ) -> Option<Entity> {
-        if !matches!(
-            order,
+        let is_ability = match order {
             Order::Cast { .. }
-                | Order::Learn { .. }
-                | Order::ToggleAuto { .. }
-                | Order::ConsumeEdda { .. }
-                | Order::Cheat {
-                    cheat: dotaoss_proto::Cheat::LearnAbility { .. }
-                }
-        ) {
+            | Order::Learn { .. }
+            | Order::ToggleAuto { .. }
+            | Order::ConsumeEdda { .. } => true,
+            Order::Cheat { cheat } => {
+                matches!(cheat.as_ref(), dotaoss_proto::Cheat::LearnAbility { .. })
+            }
+            _ => false,
+        };
+        if !is_ability {
             return None;
         }
         let seat = self.acting_seat(slot, named, order);
@@ -1016,7 +1043,7 @@ impl World {
         has_pending_inventory_tx: bool,
     ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
-        if !has_pending_inventory_tx || !inventory_dependent(*order) {
+        if !has_pending_inventory_tx || !inventory_dependent(order) {
             return self.check_order_inner(slot, named, order, queue, false);
         }
         if let Order::EjectFromStash { slot: item_slot } = order {
@@ -1127,7 +1154,7 @@ impl World {
         let resolved;
         let order = if from_view {
             resolved = self
-                .map_ability_order(unit, *order, true)
+                .map_ability_order(unit, order.clone(), true)
                 .ok_or(RejectReason::EmptySlot)?;
             &resolved
         } else {
@@ -1315,7 +1342,7 @@ impl World {
         }
         let slot = self.acting_seat(slot, named, order);
         let full = queue
-            && dotaoss_core::order_queues(*order)
+            && dotaoss_core::order_queues(order)
             && self
                 .driven_by(slot, named)
                 .and_then(|unit| self.queue.get(unit))
@@ -1944,10 +1971,10 @@ impl World {
         }
         if from_view && Act::of(order) == Act::Learn {
             let unit = seat.unit.ok_or(RejectReason::HeroDead)?;
-            self.map_ability_order(unit, *order, true)
+            self.map_ability_order(unit, order.clone(), true)
                 .ok_or(RejectReason::EmptySlot)
         } else {
-            Ok(*order)
+            Ok(order.clone())
         }
     }
 
@@ -2237,7 +2264,7 @@ impl World {
 
 /// Transactions mutate storage immediately, beside the body's queued action.
 /// Their validation and application must share the same ordered world state.
-pub(crate) fn inventory_transaction(order: Order) -> bool {
+pub(crate) fn inventory_transaction(order: &Order) -> bool {
     matches!(
         order,
         Order::Buy { .. }
@@ -2315,7 +2342,7 @@ struct CastAimFlags {
 /// purchases given before it on the same tick leave. `CraftNeutral` depends
 /// only on the neutral knob, clock, Madstone, and offer (not the 6-slot bag
 /// or gold), so it validates at the door in [`World::check_incoming_order`].
-pub(crate) fn inventory_dependent(order: Order) -> bool {
+pub(crate) fn inventory_dependent(order: &Order) -> bool {
     !matches!(order, Order::CraftNeutral { .. })
         && (inventory_transaction(order)
             || matches!(

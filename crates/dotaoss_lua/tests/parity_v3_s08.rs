@@ -83,9 +83,9 @@ fn dota_time_follows_the_match_clock_after_a_clock_advance() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::SetGameTime { seconds: 720 },
-        })],
+        &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+            seconds: 720,
+        }))],
     );
     let session = &sessions[0];
     let view = session.current().expect("shifted game view");

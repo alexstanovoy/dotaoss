@@ -23,7 +23,7 @@ pub fn try_issue(
     let mut outgoing = None;
     ready
         .issue_unchecked(order, seen, |sent| {
-            outgoing = Some(*sent);
+            outgoing = Some(sent.clone());
             Ok::<_, core::convert::Infallible>(())
         })
         .map_err(|err| match err {
@@ -378,7 +378,7 @@ pub fn courier_delivery_setup() -> (LocalMatch, Vec<BotSession>) {
         }),
     );
     for tick in 0..250 {
-        let first = [walk];
+        let first = [walk.clone()];
         let orders = if tick == 0 { &first[..] } else { &[] };
         for (session, stream) in sessions
             .iter_mut()
@@ -542,7 +542,7 @@ pub fn stationary_creep_encounter(
         },
     ]
     .into_iter()
-    .map(|cheat| issue(&mut sessions[0], IssuedOrder::hero(Order::Cheat { cheat })))
+    .map(|cheat| issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
     .collect();
     let streams = local.step(&[&orders, &[]]).expect("spawn creeps step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -575,7 +575,7 @@ pub fn stationary_creep_encounter(
         ] {
             orders.push(issue(
                 &mut sessions[0],
-                IssuedOrder::hero(Order::Cheat { cheat }),
+                IssuedOrder::hero(Order::cheat(cheat)),
             ));
         }
     }
@@ -693,7 +693,7 @@ pub fn step_issued(
 ) {
     let sent: Vec<_> = orders
         .iter()
-        .map(|&order| issue(&mut sessions[seat], order))
+        .map(|order| issue(&mut sessions[seat], order.clone()))
         .collect();
     let mut batches: Vec<&[_]> = vec![&[]; sessions.len()];
     batches[seat] = &sent;
@@ -723,7 +723,7 @@ pub fn apply_cheats(
 ) {
     let orders: Vec<_> = cheats
         .iter()
-        .map(|&cheat| dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Cheat { cheat }))
+        .map(|&cheat| dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(cheat)))
         .collect();
     step_issued(local, sessions, seat, &orders);
 }
@@ -761,9 +761,7 @@ pub fn teleport_courier(
     let orders = [
         dotaoss_client::IssuedOrder::courier(
             courier,
-            dotaoss_proto::Order::Cheat {
-                cheat: dotaoss_proto::Cheat::Teleport { at },
-            },
+            dotaoss_proto::Order::cheat(dotaoss_proto::Cheat::Teleport { at }),
         ),
         dotaoss_client::IssuedOrder::courier(
             courier,
@@ -778,9 +776,7 @@ pub fn teleport_courier(
 #[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
 pub fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     let orders = [
-        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Cheat {
-            cheat: dotaoss_proto::Cheat::Teleport { at },
-        }),
+        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(dotaoss_proto::Cheat::Teleport { at })),
         dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
             target: dotaoss_proto::Target::None,
         }),
@@ -816,13 +812,13 @@ pub fn ingest_tick(
     let team = view.viewer.unwrap_or_else(|| session.team());
     session
         .ingest(
-            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                 tick,
                 team,
                 view,
                 events,
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
         .expect("tick");

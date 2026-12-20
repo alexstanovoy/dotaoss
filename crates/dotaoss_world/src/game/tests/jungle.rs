@@ -499,11 +499,9 @@ fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
         let gold_before = world.seats[0].gold;
         super::support::seat_order(
             &mut world,
-            Order::Cheat {
-                cheat: Cheat::Destroy {
+            Order::cheat(Cheat::Destroy {
                     target: Target::Unit(crate::game::wire_id(neutral)),
-                },
-            },
+                }),
         );
         world.step();
         assert!(!world.alive(neutral), "gold neutral died");

@@ -52,12 +52,8 @@ fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_bot::Outco
         decisions += 1;
         let hero = |order| IssuedOrder::hero(order);
         match decisions {
-            1 => vec![hero(Order::Cheat {
-                cheat: Cheat::Levels { count: 29 },
-            })],
-            2 => vec![hero(Order::Cheat {
-                cheat: Cheat::StartGame,
-            })],
+            1 => vec![hero(Order::cheat(Cheat::Levels { count: 29 }))],
+            2 => vec![hero(Order::cheat(Cheat::StartGame))],
             _ if decisions.is_multiple_of(30) && session.current().is_some() => {
                 vec![hero(Order::Attack {
                     target: Target::Pos(target),
@@ -162,7 +158,7 @@ fn scripted_with_observer(watched: bool) -> Left {
     let outcome = dotaoss_bot::play_seat(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = IssuedOrder::hero;
-        let cheat = |cheat| hero(Order::Cheat { cheat });
+        let cheat = |cheat| hero(Order::cheat(cheat));
         match decisions {
             1 => return vec![cheat(Cheat::Levels { count: 29 })],
             2 => return vec![cheat(Cheat::StartGame)],
@@ -261,22 +257,25 @@ fn metadata_keeps_the_destroyed_towers_lane_and_tier() {
     let falls: Vec<_> = records(&files.replay)
         .into_iter()
         .filter_map(|record| match record {
-            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => Some(
-                rec.events
-                    .into_iter()
-                    .filter_map(move |event| match event {
-                        dotaoss_proto::EventKind::StructureDestroyed {
-                            kind,
-                            team,
-                            lane,
-                            tier,
-                            ranged,
-                            ..
-                        } => Some((rec.tick.index(), kind as u8, team, lane, tier, ranged)),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>(),
-            ),
+            ReplayRecord::Msg(ServerMsg::Spectate(rec)) => {
+                let tick = rec.tick.index();
+                Some(
+                    rec.events
+                        .into_iter()
+                        .filter_map(move |event| match event {
+                            dotaoss_proto::EventKind::StructureDestroyed {
+                                kind,
+                                team,
+                                lane,
+                                tier,
+                                ranged,
+                                ..
+                            } => Some((tick, kind as u8, team, lane, tier, ranged)),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }
             _ => None,
         })
         .flatten()

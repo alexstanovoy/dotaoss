@@ -138,9 +138,9 @@ pub enum PickPhase {
         left: GameSpan,
     },
     /// Captains Mode (`GAMEMODE_CM`) draft and hero assignment phase.
-    CaptainsMode(CaptainsModeState),
+    CaptainsMode(Box<CaptainsModeState>),
     /// Ability Draft (`GAMEMODE_ABILITY_DRAFT`) snake draft phase.
-    AbilityDraft(AbilityDraftSnapshot),
+    AbilityDraft(Box<AbilityDraftSnapshot>),
 }
 
 /// What the shop asks for one item.
@@ -405,7 +405,7 @@ pub struct MatchReport {
 /// `Cheat::LearnAbility`) use HUD/view slot numbering matching the projected
 /// ability bar on the tick immediately preceding application (`tick - 1`), not
 /// internal ability-book indices.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SlotOrder {
     /// Which seat gave it.
     pub slot: SlotId,
@@ -420,7 +420,7 @@ pub struct SlotOrder {
 
 /// An order as a client sends it: the fields of [`ClientMsg::Order`], with the
 /// tick it was decided on always told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutgoingOrder {
     /// Above every sequence number before it; a rejection carries it back.
     pub seq: u32,
@@ -437,7 +437,7 @@ pub struct OutgoingOrder {
 
 impl OutgoingOrder {
     /// The message that carries it.
-    pub const fn message(self) -> ClientMsg {
+    pub fn message(self) -> ClientMsg {
         ClientMsg::Order {
             seq: self.seq,
             unit: self.unit,
@@ -710,10 +710,6 @@ pub enum Codec {
 
 /// Anything the server can say to a participant.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "Snapshots dominate the stream; keeping the bounded view inline avoids an extra allocation per tick"
-)]
 pub enum ServerMsg {
     /// Accepts a [`ClientMsg::Hello`] and states the terms of the match.
     Welcome {
@@ -740,7 +736,7 @@ pub enum ServerMsg {
         /// seat holds is refused to the others.
         same_heroes: bool,
         /// The state of the selection clock at the moment of sending.
-        pick: PickPhase,
+        pick: Box<PickPhase>,
         /// The heroes a seat may pick: the server's pool (every hero when it names none). A pool
         /// of one is a forced pick: the server gives it to each seat as it is taken, ready.
         #[serde(deserialize_with = "crate::bounded::seq::<_, _, 256>")]
@@ -749,13 +745,13 @@ pub enum ServerMsg {
     /// The match has begun.
     MatchStart {
         /// The public description of it.
-        info: MatchInfo,
+        info: Box<MatchInfo>,
     },
     /// Atomic per-tick world view and events for one team side (seated players and team-POV
     /// spectators). Also carries same-tick pause updates while the simulation tick is frozen.
-    Tick(SideRecord),
+    Tick(Box<SideRecord>),
     /// Atomic per-tick full-map world view and events for open spectators and `.drp` replays.
-    Spectate(FullRecord),
+    Spectate(Box<FullRecord>),
     /// An order was not accepted.
     OrderRejected {
         /// Which order, by the sequence number it was sent with.
@@ -1025,10 +1021,6 @@ pub enum ReplayCamera {
 /// plain, telling the two apart by the bytes immediately after the preamble
 /// (see the [`contract`](crate::contract)).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a reader holds one record at a time, and every replay reader matches on the unboxed message"
-)]
 pub enum ReplayRecord {
     /// A message from the recorded match, usually of the fogless spectator stream.
     /// A Workshop castability message is scoped to the side named in its payload.

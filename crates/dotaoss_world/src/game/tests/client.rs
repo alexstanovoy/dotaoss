@@ -61,13 +61,13 @@ fn fold_view(session: &mut BotSession, view: WorldView) -> Result<(), SessionErr
     let tick = view.tick;
     let team = view.viewer.unwrap_or(Team::Radiant);
     session.ingest(
-        ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
             tick,
             team,
             view,
             Vec::new(),
             Vec::new(),
-        )),
+        ))),
         &mut (),
     )?;
     Ok(())

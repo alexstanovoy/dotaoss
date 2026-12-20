@@ -138,8 +138,8 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
             let mut seat = wire[1].seated().unwrap();
             let seen = seat.latest();
             let mut issued = None;
-            seat.issue_unchecked(order, seen, |outgoing| {
-                issued = Some(*outgoing);
+            seat.issue_unchecked(order.clone(), seen, |outgoing| {
+                issued = Some(outgoing.clone());
                 Ok::<_, core::convert::Infallible>(())
             })
             .unwrap();
@@ -174,12 +174,12 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
         }
         assert_eq!(
             game.session(SlotId(0)).unwrap().item_use_refusals(),
-            [None; 2]
+            [const { None }; 2]
         );
         assert!(game.session(SlotId(1)).unwrap().item_use_refusals()[0].is_some());
         assert_eq!(
             game.session(SlotId(5)).unwrap().item_use_refusals(),
-            [None; 2]
+            [const { None }; 2]
         );
         assert!(
             history

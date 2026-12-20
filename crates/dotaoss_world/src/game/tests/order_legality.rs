@@ -61,7 +61,7 @@ fn base_on(
     .into_iter()
     .enumerate()
     {
-        let stream = send(&mut local, Order::Cheat { cheat }, index as u32 + 1);
+        let stream = send(&mut local, Order::cheat(cheat), index as u32 + 1);
         assert!(!is_rejected(&stream), "cheat {cheat:?}");
     }
     for slot in 0..6 {
@@ -127,11 +127,11 @@ fn compare_for(
         .iter()
         .find(|p| p.slot == SlotId(0))
         .expect("player");
-    let verdict = ctx(&local, &view, player, true).admit(unit, order, queue);
+    let verdict = ctx(&local, &view, player, true).admit(unit, order.clone(), queue);
     let given = OutgoingOrder {
         seq: 1000,
         unit,
-        order,
+        order: order.clone(),
         queue,
         seen: dotaoss_proto::Tick::new(local.tick()),
     };
@@ -179,7 +179,7 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         };
         ledger.give(
             200 + index as u32,
-            IssuedOrder::hero(order),
+            IssuedOrder::hero(order.clone()),
             view.tick.index(),
             body,
         );
@@ -200,15 +200,15 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         target: Target::None,
     };
     assert_eq!(
-        context.admit(None, cast, false),
+        context.admit(None, cast.clone(), false),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     let owed = ledger.owed(ControlledUnit::Hero);
     assert!(owed.casts_waiting());
     assert!(owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS);
-    let verdict = match context.admit(None, cast, false) {
+    let verdict = match context.admit(None, cast.clone(), false) {
         Verdict::Unknown(UnknownReason::QueueState)
-            if dotaoss_core::order_is_cast(cast)
+            if dotaoss_core::order_is_cast(&cast)
                 && owed.casts_waiting()
                 && owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS =>
         {
@@ -314,14 +314,14 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
         target: Target::Unit(fountain),
     };
     assert_eq!(
-        compare(fraction.clone(), order, false),
+        compare(fraction.clone(), order.clone(), false),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
     assert_eq!(
-        compare(exact.clone(), order, false),
+        compare(exact.clone(), order.clone(), false),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
-    let refused = send(&mut fraction, order, 6000);
+    let refused = send(&mut fraction, order.clone(), 6000);
     assert!(refused.iter().any(|msg| matches!(
         msg,
         ServerMsg::OrderRejected {
@@ -364,9 +364,9 @@ fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maxi
         target: Target::None,
     };
     let unknown = Verdict::Unknown(UnknownReason::RoundedMana);
-    assert_eq!(compare(has_pool.clone(), order, false), unknown);
-    assert_eq!(compare(empty.clone(), order, false), unknown);
-    let accepted = send(&mut has_pool, order, 7000);
+    assert_eq!(compare(has_pool.clone(), order.clone(), false), unknown);
+    assert_eq!(compare(empty.clone(), order.clone(), false), unknown);
+    let accepted = send(&mut has_pool, order.clone(), 7000);
     assert!(!is_rejected(&accepted));
     let refused = send(&mut empty, order, 7000);
     assert!(refused.iter().any(|msg| matches!(
@@ -386,9 +386,7 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         unit: None,
         seen: dotaoss_proto::Tick::new(stale.tick()),
         queue: false,
-        order: Order::Cheat {
-            cheat: Cheat::AllVision { on: false },
-        },
+        order: Order::cheat(Cheat::AllVision { on: false }),
     };
     let stop = OutgoingOrder {
         seq: 8000,
@@ -454,11 +452,11 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         slot: AbilitySlot(0),
         target: Target::Unit(target),
     };
-    let before = compare(stale.clone(), order, false);
-    let after = compare(fresh.clone(), order, false);
+    let before = compare(stale.clone(), order.clone(), false);
+    let after = compare(fresh.clone(), order.clone(), false);
     assert!(matches!(before, Verdict::Unknown(_)));
     assert_eq!(before, after);
-    let refused = send(&mut stale, order, 8001);
+    let refused = send(&mut stale, order.clone(), 8001);
     assert!(refused.iter().any(|msg| matches!(
         msg,
         ServerMsg::OrderRejected {

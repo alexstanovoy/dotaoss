@@ -95,7 +95,7 @@ fn tree_dance_bare_ground_admission_and_reset_hero_determinism() {
         target: Target::Pos(tree),
     };
     assert_eq!(
-        s.server_admission(mk, None, order, false),
+        s.server_admission(mk, None, order.clone(), false),
         Err(RejectReason::UnknownTarget),
         "bare ground must be refused"
     );

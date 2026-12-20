@@ -473,9 +473,7 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
             fixture.world.cheats = true;
             fixture.order(
                 0,
-                Order::Cheat {
-                    cheat: Cheat::ResetHero,
-                },
+                Order::cheat(Cheat::ResetHero),
             );
             assert!(fixture.world.alive(owner));
         }
@@ -560,7 +558,7 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
     let mut commands = &[Command {
         slot: SlotId(0),
         unit: None,
-        order,
+        order: order.clone(),
         queue: false,
         seq: 0,
     }][..];
@@ -572,13 +570,13 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
         let view = fixture.world.view(Team::Radiant);
         fold_gameplay_frame(
             &mut digest,
-            &ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            &ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                 view.tick,
                 Team::Radiant,
                 view,
                 crate::game::perspective::visible_events(&events, Some(Team::Radiant)),
                 Vec::new(),
-            )),
+            ))),
         );
     }
     assert!(saw_record, "{hero:?} {order:?} must register an effect");

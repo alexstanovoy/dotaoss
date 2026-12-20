@@ -277,7 +277,7 @@ impl<A: Access> Game<A> {
             given[setup.seat].push(OutgoingOrder {
                 seq: SETUP_SEQ + index as u32,
                 unit: None,
-                order: dotaoss_proto::Order::Cheat { cheat: setup.cheat },
+                order: dotaoss_proto::Order::cheat(setup.cheat),
                 seen,
                 queue: false,
             });
@@ -883,7 +883,7 @@ mod tests {
                     .iter()
                     .cloned()
                     .map(|message| match message {
-                        ServerMsg::Tick(record) => LocalMessage::Tick(std::sync::Arc::new(record)),
+                        ServerMsg::Tick(record) => LocalMessage::Tick(std::sync::Arc::new(*record)),
                         other => LocalMessage::wire(other),
                     })
                     .collect()

@@ -57,7 +57,7 @@ fn callback_errors_keep_issued_orders_and_do_not_skip_later_callbacks() {
     let outgoing: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     for (session, stream) in sessions
         .iter_mut()
@@ -263,9 +263,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
         .expect("nearby tree with walkable endpoints and a blocked straight segment");
     let teleport = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: from },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: from })),
     );
     for (session, stream) in sessions
         .iter_mut()
@@ -297,7 +295,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     let outgoing: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|&order| crate::support::issue(&mut sessions[0], order))
+        .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     let mut detoured = false;
     let mut arrived = false;

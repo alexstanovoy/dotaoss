@@ -298,13 +298,13 @@ fn replay_with(
             let tick = view.tick;
             fold(
                 &mut digest,
-                &ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+                &ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                     tick,
                     team,
                     view,
                     crate::game::perspective::visible_events(&events, Some(team)),
                     Vec::new(),
-                )),
+                ))),
             );
         }
         if world.tick.is_multiple_of(CHECKPOINT_TICKS) {

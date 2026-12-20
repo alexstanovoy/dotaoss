@@ -56,19 +56,15 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         for index in 0..2 {
             commands[index].push(crate::support::issue(
                 &mut sessions[index],
-                IssuedOrder::hero(Order::Cheat {
-                    cheat: Cheat::Teleport { at: spot },
-                }),
+                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: spot })),
             ));
         }
         commands[enemy].push(crate::support::issue(
             &mut sessions[enemy],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::CreateCreeps {
+            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
                     enemy: false,
                     at: spot,
-                },
-            }),
+                })),
         ));
         step(&mut base, &mut sessions, &commands);
         let mut a = base.clone();
@@ -90,23 +86,21 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         ] {
             commands.push(crate::support::issue(
                 session,
-                IssuedOrder::hero(Order::Cheat {
+                IssuedOrder::hero(Order::cheat(
                     // Use the hero start on open ground below the Dire fountain.
-                    cheat: Cheat::Teleport {
+                    Cheat::Teleport {
                         at: dotaoss_core::fountain_landing_aim(
                             map,
                             [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire][observer],
                         ),
                     },
-                }),
+                )),
             ));
         }
         let gloves = dotaoss_core::item_by_key("item_gloves").unwrap();
         cb[enemy].push(crate::support::issue(
             &mut sb[enemy],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Item { item: gloves },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Item { item: gloves })),
         ));
         let destination = map.fountains[enemy];
         cb[enemy].push(crate::support::issue(

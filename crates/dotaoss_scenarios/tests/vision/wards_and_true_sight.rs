@@ -160,9 +160,7 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
         s.server_admission(
             rad,
             None,
-            Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            },
+            Order::cheat(Cheat::Teleport { at }),
             false,
         )
         .is_ok()
@@ -553,14 +551,14 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     let bp_ord = use_bp(plant_at);
     let illu = s.spawn_rune_illusions(rad)[0];
     s.unit(illu)
-        .try_order(bp_ord)
+        .try_order(bp_ord.clone())
         .expect_rejected(Rj::NotCastable);
     s.hero(rad).destroy(illu).stun(rad, 0.3.s());
-    s.hero(rad).try_order(bp_ord).expect_rejected(Rj::Disabled);
+    s.hero(rad).try_order(bp_ord.clone()).expect_rejected(Rj::Disabled);
     s.wait_status_end(rad, Sf::STUNNED);
 
     assert_eq!(
-        s.assert_exact_parity(rad, None, bp_ord, false),
+        s.assert_exact_parity(rad, None, bp_ord.clone(), false),
         Verdict::Legal
     );
     s.hero(rad).order(bp_ord);

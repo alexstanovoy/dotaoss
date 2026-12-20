@@ -303,8 +303,8 @@ impl dotaoss_bot::Bot for LuaTeam {
         }
         self.last_turn = self.think(session).map_err(BotError::new)?;
         for bot in &self.last_turn.bots {
-            for &order in &bot.orders {
-                out.push(bot.slot, order).map_err(BotError::new)?;
+            for order in &bot.orders {
+                out.push(bot.slot, order.clone()).map_err(BotError::new)?;
             }
             for line in &bot.chat {
                 out.say(bot.slot, line.clone()).map_err(BotError::new)?;

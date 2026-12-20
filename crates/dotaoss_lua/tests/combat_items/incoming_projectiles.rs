@@ -100,7 +100,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
                 )
             })
             .collect();
-        step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
+        step(&mut local, &mut sessions, &[&stops[0..1], &stops[1..2]]);
         let target = seen_unit(&sessions[actor], observer);
         let attack = crate::support::issue(
             &mut sessions[actor],
@@ -141,15 +141,11 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         );
         let fog_off = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::AllVision { on: false },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
         );
         let retreat = crate::support::issue(
             &mut sessions[actor],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::Teleport { at },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[0].push(fog_off);

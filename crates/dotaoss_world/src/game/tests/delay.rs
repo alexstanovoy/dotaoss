@@ -113,7 +113,7 @@ fn an_order_that_no_longer_holds_on_its_tick_is_refused_then() {
     let mut refused = Vec::new();
     for seq in 0..3 {
         if seq < 2 {
-            let given = line.give(&world, hero_order(seq, boots), Some(world.tick));
+            let given = line.give(&world, hero_order(seq, boots.clone()), Some(world.tick));
             assert_eq!(given, Ok(()), "the gold for one pair is there when given");
         }
         let (commands, _) = line.advance(&mut world, &mut refused);
@@ -145,16 +145,10 @@ fn cheats_given_on_one_tick_all_take_effect() {
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let seen = Some(world.tick);
     for (seq, order) in [
-        Order::Cheat {
-            cheat: dotaoss_proto::Cheat::StartGame,
-        },
+        Order::cheat(dotaoss_proto::Cheat::StartGame),
         walk(1),
-        Order::Cheat {
-            cheat: dotaoss_proto::Cheat::CreepSpawning { on: false },
-        },
-        Order::Cheat {
-            cheat: dotaoss_proto::Cheat::Gold { amount: 100 },
-        },
+        Order::cheat(dotaoss_proto::Cheat::CreepSpawning { on: false }),
+        Order::cheat(dotaoss_proto::Cheat::Gold { amount: 100 }),
     ]
     .into_iter()
     .enumerate()
@@ -261,7 +255,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         let seen = seat.latest();
         let mut outgoing = None;
         seat.issue_unchecked(order, seen, |sent| {
-            outgoing = Some(*sent);
+            outgoing = Some(sent.clone());
             Ok::<_, core::convert::Infallible>(())
         })
         .expect("issue order");
@@ -269,7 +263,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
     };
 
     let move_order = IssuedOrder::hero(walk(1));
-    let out_move = issue(&mut client, move_order);
+    let out_move = issue(&mut client, move_order.clone());
     assert_eq!(
         line.give(
             &world,
@@ -278,7 +272,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         ),
         Ok(())
     );
-    assert!(client.ledger().repeats(move_order));
+    assert!(client.ledger().repeats(move_order.clone()));
 
     let bad_use = IssuedOrder::hero(Order::Use {
         slot: ItemSlot(0),
@@ -302,7 +296,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
             &mut (),
         )
         .expect("ingest rejection");
-    assert!(client.ledger().repeats(move_order));
+    assert!(client.ledger().repeats(move_order.clone()));
 
     let out_buy = issue(
         &mut client,

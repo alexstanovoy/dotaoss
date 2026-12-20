@@ -221,13 +221,13 @@ fn channels_edda_rank5_gaze_validation_boundary_and_orb_casts() {
         let tick = view.tick;
         let team = view.viewer.unwrap_or(Team::Radiant);
         s.session(st[0]).clone().ingest(
-            ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+            ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
                 tick,
                 team,
                 view,
                 Vec::new(),
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
     };
@@ -1037,7 +1037,7 @@ fn assert_clicks_as(
     let t = Target::Unit(tgt);
     for order in [Order::Attack { target: t }, Order::Move { target: t }] {
         assert_eq!(
-            s.assert_exact_parity(seat, unit, order, false),
+            s.assert_exact_parity(seat, unit, order.clone(), false),
             want,
             "{order:?}"
         );
@@ -1694,16 +1694,12 @@ fn summon_lifetimes_serpent_wards_and_leviathans_catch() {
 
     let (mut s, [th, foe]) = summon_arena(HeroId::TIDEHUNTER, false);
     let foe_id = s.entity_of(th, foe).unwrap();
-    let destroy = IssuedOrder::hero(Order::Cheat {
-        cheat: Cheat::Destroy {
+    let destroy = IssuedOrder::hero(Order::cheat(Cheat::Destroy {
             target: Target::Unit(foe_id),
-        },
-    });
-    let tp = IssuedOrder::hero(Order::Cheat {
-        cheat: Cheat::Teleport {
+        }));
+    let tp = IssuedOrder::hero(Order::cheat(Cheat::Teleport {
             at: offset(ARENA_WEST, -600, 0),
-        },
-    });
+        }));
     s.step_seat_orders(&[(th, destroy), (th, tp)]);
     assert_summon_expiry(&mut s, th, foe, Ab::LEVIATHANS_CATCH, 900, 1);
 }
@@ -1790,13 +1786,13 @@ fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
     ];
     let tick = view.tick;
     let team = view.viewer.unwrap_or(Team::Radiant);
-    let frame = encode_frame_to_vec(&ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+    let frame = encode_frame_to_vec(&ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
         tick,
         team,
         view,
         Vec::new(),
         Vec::new(),
-    )))
+    ))))
     .expect("encode tick");
     let wire = &frame[4..];
     assert!(wire.len() <= MAX_PAYLOAD_LEN);

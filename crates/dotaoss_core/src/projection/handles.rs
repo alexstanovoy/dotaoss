@@ -509,8 +509,8 @@ impl SideHandles {
         out: &mut Vec<SlotOrder>,
     ) {
         out.clear();
-        for &order in orders.iter().filter(|o| o.slot == seat) {
-            let mut remapped = order;
+        for order in orders.iter().filter(|o| o.slot == seat) {
+            let mut remapped = order.clone();
             let mut known = true;
             remapped.visit_ids(&mut |id| {
                 if is_visible(*id)

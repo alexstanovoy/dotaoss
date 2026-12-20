@@ -27,7 +27,7 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[0], order))
+            .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
             .collect();
         sent += orders.len();
         let middle = dotaoss_proto::Vec2::from_ints(9216, 9216);

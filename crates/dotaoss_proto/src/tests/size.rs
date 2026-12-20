@@ -40,11 +40,11 @@ fn a_creep_fits_107_bytes() {
 
 #[test]
 fn a_1v1_snapshot_fits_in_a_tcp_burst() {
-    let msg = ServerMsg::Spectate(FullRecord {
+    let msg = ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::new(5400),
         view: world_view(UNITS_1V1 - 1),
         events: Vec::new(),
-    });
+    }));
     let len = encoded_len(&msg);
     let per_second = len * TICK_RATE;
 
@@ -85,26 +85,24 @@ fn the_widest_cheat_order_fits_its_budget() {
     let msg = ClientMsg::Order {
         seq: u32::MAX,
         unit: Some(widest),
-        order: Order::Cheat {
-            cheat: Cheat::ApplyModifier {
-                target: Target::Unit(widest),
-                spec: ModifierSpec {
-                    magic_resist: ModifierSpec::MAX_RESIST,
-                    status_resist: ModifierSpec::MAX_STATUS_RESIST,
-                    physical_damage: ModifierSpec::MAX_SCALE,
-                    magic_damage: ModifierSpec::MAX_SCALE,
-                    pure_damage: ModifierSpec::MAX_SCALE,
-                    cooldown_rate: ModifierSpec::MAX_SCALE,
-                    mana_cost_rate: ModifierSpec::MAX_SCALE,
-                    move_speed: ModifierSpec::MAX_SCALE,
-                    max_hp: ModifierSpec::MAX_SCALE,
-                    max_mana: ModifierSpec::MAX_SCALE,
-                    gold_income: ModifierSpec::MAX_SCALE,
-                    attack_speed: -ModifierSpec::MAX_ATTACK_SPEED,
-                },
-                ticks: Ticks::new(MAX_MODIFIER_TICKS),
+        order: Order::cheat(Cheat::ApplyModifier {
+            target: Target::Unit(widest),
+            spec: ModifierSpec {
+                magic_resist: ModifierSpec::MAX_RESIST,
+                status_resist: ModifierSpec::MAX_STATUS_RESIST,
+                physical_damage: ModifierSpec::MAX_SCALE,
+                magic_damage: ModifierSpec::MAX_SCALE,
+                pure_damage: ModifierSpec::MAX_SCALE,
+                cooldown_rate: ModifierSpec::MAX_SCALE,
+                mana_cost_rate: ModifierSpec::MAX_SCALE,
+                move_speed: ModifierSpec::MAX_SCALE,
+                max_hp: ModifierSpec::MAX_SCALE,
+                max_mana: ModifierSpec::MAX_SCALE,
+                gold_income: ModifierSpec::MAX_SCALE,
+                attack_speed: -ModifierSpec::MAX_ATTACK_SPEED,
             },
-        },
+            ticks: Ticks::new(MAX_MODIFIER_TICKS),
+        }),
         seen: Some(Tick::new(u32::MAX)),
         queue: true,
     };
@@ -116,9 +114,7 @@ fn the_widest_cheat_order_fits_its_budget() {
 fn a_modifier_cheat_encodes_canonically() {
     // Postcard: order tag 10, cheat tag 4, target tag 2, entity idx and
     // generation varints, twelve zigzag varints, then the tick count.
-    let order = Order::Cheat {
-        cheat: modifier_cheat(),
-    };
+    let order = Order::cheat(modifier_cheat());
     let bytes = encode_frame_to_vec(&order).expect("encode");
     assert_eq!(
         bytes,
@@ -146,11 +142,11 @@ fn a_modifier_cheat_encodes_canonically() {
 
 #[test]
 fn an_empty_view_costs_almost_nothing() {
-    let msg = ServerMsg::Spectate(FullRecord {
+    let msg = ServerMsg::Spectate(Box::new(FullRecord {
         tick: Tick::ZERO,
         view: empty_world_view(),
         events: Vec::new(),
-    });
+    }));
     let len = encoded_len(&msg);
     assert!(len <= 36, "an empty spectate record cost {len} bytes");
 }
@@ -187,5 +183,73 @@ fn an_active_action_phase_fits_its_seven_byte_wire_budget() {
         encoded_len(&hero) - absent,
         6,
         "7 bytes replace the one-byte None tag"
+    );
+}
+
+#[test]
+fn boxed_variants_preserve_exact_postcard_wire_bytes() {
+    fn fnv64(bytes: &[u8]) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
+    let mut side = SideRecord::empty(Team::Radiant);
+    side.tick = Tick::new(5400);
+    side.view = empty_world_view();
+    let tick_msg = ServerMsg::Tick(Box::new(side.clone()));
+    let tick_bytes = encode_frame_to_vec(&tick_msg).expect("encode tick");
+    let tick_direct = ServerMsg::encode_tick_without_orders_frame(&side).expect("encode tick ref");
+    assert_eq!(tick_bytes, tick_direct);
+    assert_eq!((tick_bytes.len(), fnv64(&tick_bytes)), (38, 0x55d0_4898_8e41_7de6));
+
+    let full = FullRecord {
+        tick: Tick::new(5400),
+        view: empty_world_view(),
+        events: Vec::new(),
+    };
+    let spec_msg = ServerMsg::Spectate(Box::new(full.clone()));
+    let spec_bytes = encode_frame_to_vec(&spec_msg).expect("encode spectate");
+    let spec_direct =
+        ServerMsg::encode_spectate_frame(full.tick, &full.view, &full.events).expect("spec ref");
+    assert_eq!(spec_bytes, spec_direct);
+    assert_eq!((spec_bytes.len(), fnv64(&spec_bytes)), (36, 0x1aec_5492_1bc7_ba73));
+
+    let start_msg = ServerMsg::MatchStart {
+        info: Box::new(match_info()),
+    };
+    let start_bytes = encode_frame_to_vec(&start_msg).expect("encode match_start");
+    assert_eq!((start_bytes.len(), fnv64(&start_bytes)), (121, 0x9735_cb0e_3e3a_440a));
+
+    let replay_msg = ReplayRecord::Msg(tick_msg);
+    let replay_bytes = encode_frame_to_vec(&replay_msg).expect("encode replay_msg");
+    assert_eq!((replay_bytes.len(), fnv64(&replay_bytes)), (39, 0xee31_6c9e_20f1_43eb));
+
+    let cheat_order = Order::cheat(modifier_cheat());
+    let cheat_bytes = encode_frame_to_vec(&cheat_order).expect("encode cheat");
+    assert_eq!((cheat_bytes.len(), fnv64(&cheat_bytes)), (42, 0xd557_e495_3e4a_6341));
+
+    assert!(
+        std::mem::size_of::<ServerMsg>() <= 72,
+        "ServerMsg grew to {} bytes",
+        std::mem::size_of::<ServerMsg>()
+    );
+    assert!(
+        std::mem::size_of::<ReplayRecord>() <= 72,
+        "ReplayRecord grew to {} bytes",
+        std::mem::size_of::<ReplayRecord>()
+    );
+    assert!(
+        std::mem::size_of::<Order>() <= 24,
+        "Order grew to {} bytes",
+        std::mem::size_of::<Order>()
+    );
+    assert!(
+        std::mem::size_of::<PickPhase>() <= 16,
+        "PickPhase grew to {} bytes",
+        std::mem::size_of::<PickPhase>()
     );
 }

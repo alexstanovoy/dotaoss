@@ -75,7 +75,7 @@ fn main() {
                 .iter()
                 .zip(&mut bots)
                 .map(|(episode, bot)| {
-                    let mut orders: SeatOrders = [None; MAX_SEATS];
+                    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
                     for (seat, order) in orders.iter_mut().enumerate().take(episode.seat_count()) {
                         // Only what this seat's own client knows decides its order.
                         let knows_its_hero = episode.seat(seat).own_hero().is_some();

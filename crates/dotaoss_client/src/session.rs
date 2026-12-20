@@ -343,8 +343,8 @@ impl ClientSession {
                 "a compressed part reached the session: the transport did not unpack it",
             )
             .into()),
-            ServerMsg::Tick(record) => self.ingest_tick(record, obs),
-            ServerMsg::Spectate(record) => self.ingest_spectate(record, obs),
+            ServerMsg::Tick(record) => self.ingest_tick(*record, obs),
+            ServerMsg::Spectate(record) => self.ingest_spectate(*record, obs),
             ServerMsg::WorkshopCastability(ref view) => {
                 self.ingest_workshop_castability(view)?;
                 Ok(Ingested::Passed(Box::new(msg)))
@@ -573,9 +573,9 @@ impl ClientSession {
         live.into_iter()
             .map(|order| {
                 let sent = self
-                    .prepare(order, seen)
+                    .prepare(&order, seen)
                     .ok_or(SessionError::SequenceExhausted)?;
-                self.commit(sent, order)
+                self.commit(sent.seq, sent.seen, order)
                     .map_err(|_| SessionError::SequenceExhausted)?;
                 Ok(sent)
             })
@@ -1711,7 +1711,10 @@ pub(crate) mod tests {
             }),
         });
         assert!(matches!(
-            session.ingest(ServerMsg::Tick(side_record(next)), &mut RejectAfter),
+            session.ingest(
+                ServerMsg::Tick(Box::new(side_record(next))),
+                &mut RejectAfter,
+            ),
             Err(IngestError::Observer("folded snapshot rejected"))
         ));
         assert!(session == before, "failed after hook changed the session");
@@ -1796,12 +1799,12 @@ pub(crate) mod tests {
         {
             let mut seat = session.seated().expect("seated");
             let seen = seat.latest();
-            seat.issue(IssuedOrder::hero(mv), seen, |_| Ok::<_, ()>(()))
+            seat.issue(IssuedOrder::hero(mv.clone()), seen, |_| Ok::<_, ()>(()))
                 .expect("hero move");
             seat.issue(
                 IssuedOrder {
                     unit: Some(live_summon.id),
-                    order: mv,
+                    order: mv.clone(),
                     queue: false,
                 },
                 seen,
@@ -1926,7 +1929,7 @@ pub(crate) mod tests {
         let hero = unit_row(1, UnitKind::Hero, 600);
         session
             .ingest(
-                ServerMsg::Tick(side_record(view_at(1, vec![hero.clone()]))),
+                ServerMsg::Tick(Box::new(side_record(view_at(1, vec![hero.clone()])))),
                 &mut (),
             )
             .unwrap();
@@ -1945,7 +1948,7 @@ pub(crate) mod tests {
             .unwrap();
         let err = session
             .ingest(
-                ServerMsg::Tick(side_record(view_at(2, vec![hero]))),
+                ServerMsg::Tick(Box::new(side_record(view_at(2, vec![hero])))),
                 &mut (),
             )
             .unwrap_err();
@@ -1968,7 +1971,7 @@ pub(crate) mod tests {
                 at: None,
                 target: None,
             });
-            inbox.push(ServerMsg::Tick(rec)).expect("tick");
+            inbox.push(ServerMsg::Tick(Box::new(rec))).expect("tick");
         }
         let mut pause_view = view_at(70, vec![hero.clone()]);
         pause_view.pause = Some(PauseView {
@@ -1977,7 +1980,7 @@ pub(crate) mod tests {
             unpause_lock: Ticks::new(30),
         });
         inbox
-            .push(ServerMsg::Tick(side_record(pause_view)))
+            .push(ServerMsg::Tick(Box::new(side_record(pause_view))))
             .expect("pause update");
         let mut resume_rec = side_record(view_at(71, vec![hero.clone()]));
         resume_rec.events.push(EventKind::ItemUsed {
@@ -1986,7 +1989,9 @@ pub(crate) mod tests {
             at: None,
             target: None,
         });
-        inbox.push(ServerMsg::Tick(resume_rec)).expect("tick 71");
+        inbox
+            .push(ServerMsg::Tick(Box::new(resume_rec)))
+            .expect("tick 71");
 
         let mut session =
             ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
@@ -2011,11 +2016,11 @@ pub(crate) mod tests {
         let mut full_v1 = view_at(1, vec![rad.clone(), dire.clone()]);
         full_v1.viewer = None;
         spec.ingest(
-            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+            ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
                 Tick::new(1),
                 full_v1.clone(),
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
         .expect("tick 1 whole map");
@@ -2028,11 +2033,11 @@ pub(crate) mod tests {
         let mut full_paused = full_v1.clone();
         full_paused.pause = Some(pause);
         spec.ingest(
-            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+            ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
                 Tick::new(1),
                 full_paused,
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
         .expect("pause tick 1 whole map");
@@ -2043,7 +2048,10 @@ pub(crate) mod tests {
         rad_paused.viewer = Some(Team::Radiant);
         rad_paused.pause = Some(pause);
         assert_eq!(
-            spec.ingest(ServerMsg::Tick(side_record(rad_paused)), &mut ())
+            spec.ingest(
+                ServerMsg::Tick(Box::new(side_record(rad_paused))),
+                &mut (),
+            )
                 .expect("ViewAs during pause must succeed for open spectator"),
             Ingested::Paused {
                 tick: Tick::new(1),
@@ -2056,11 +2064,14 @@ pub(crate) mod tests {
         let mut rad_unpaused = view_at(1, vec![rad.clone()]);
         rad_unpaused.viewer = Some(Team::Radiant);
         rad_unpaused.pause = None;
-        spec.ingest(ServerMsg::Tick(side_record(rad_unpaused)), &mut ())
-            .expect("unpause tick 1");
+        spec.ingest(
+            ServerMsg::Tick(Box::new(side_record(rad_unpaused))),
+            &mut (),
+        )
+        .expect("unpause tick 1");
         let mut rad_v2 = view_at(2, vec![rad.clone()]);
         rad_v2.viewer = Some(Team::Radiant);
-        spec.ingest(ServerMsg::Tick(side_record(rad_v2)), &mut ())
+        spec.ingest(ServerMsg::Tick(Box::new(side_record(rad_v2))), &mut ())
             .expect("tick 2 after ViewAs during pause");
         assert_eq!(spec.tick(), Some(Tick::new(2)));
 
@@ -2077,7 +2088,7 @@ pub(crate) mod tests {
         let mut wrong_rec = side_record(wrong_side_pause);
         wrong_rec.team = Team::Dire;
         let err = seated
-            .ingest(ServerMsg::Tick(wrong_rec), &mut ())
+            .ingest(ServerMsg::Tick(Box::new(wrong_rec)), &mut ())
             .unwrap_err();
         assert!(
             matches!(err, IngestError::Session(SessionError::WrongViewer { .. })),
@@ -2092,11 +2103,11 @@ pub(crate) mod tests {
         let mut full = view_at(900, vec![hero.clone()]);
         full.viewer = None;
         spec.ingest(
-            ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
+            ServerMsg::Spectate(Box::new(dotaoss_proto::FullRecord::new(
                 Tick::new(900),
                 full,
                 Vec::new(),
-            )),
+            ))),
             &mut (),
         )
         .expect("whole-map tick 900");

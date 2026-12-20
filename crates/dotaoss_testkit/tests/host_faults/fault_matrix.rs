@@ -623,7 +623,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             &ClientMsg::Order {
                 seq,
                 unit: None,
-                order: Order::Cheat { cheat },
+                order: Order::cheat(cheat),
                 seen: None,
                 queue: false,
             },
@@ -635,9 +635,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         &ClientMsg::Order {
             seq: 1,
             unit: None,
-            order: Order::Cheat {
-                cheat: dotaoss_proto::Cheat::Madstone { amount: 6 },
-            },
+            order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 6 }),
             seen: None,
             queue: false,
         },

@@ -90,7 +90,7 @@ pub fn wait_for_start<T: TimedTransport>(
                     for (_, seat) in links.iter() {
                         check_match(seat, &info).map_err(io::Error::other)?;
                     }
-                    return Ok(info);
+                    return Ok(*info);
                 }
                 ServerMsg::Refused { reason } => {
                     return Err(io::Error::other(format!("lobby refused seat: {reason:?}")));

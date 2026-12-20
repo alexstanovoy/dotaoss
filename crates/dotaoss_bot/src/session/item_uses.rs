@@ -4,7 +4,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{EntityId, Order, RejectReason};
 
 /// A received refusal, correlated with the locally numbered request it rejected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemUseRefusal {
     pub sequence: u32,
     pub source: EntityId,
@@ -12,7 +12,7 @@ pub struct ItemUseRefusal {
     pub order: Order,
     pub reason: RejectReason,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Request {
     sequence: u32,
     source: EntityId,
@@ -58,14 +58,14 @@ impl ItemUses {
                     sequence,
                     source: request.source,
                     issued_at: request.issued_at,
-                    order: request.order,
+                    order: request.order.clone(),
                     reason,
                 });
             }
         }
     }
     pub fn refusals(&self) -> [Option<ItemUseRefusal>; 2] {
-        self.refused
+        self.refused.clone()
     }
 }
 
@@ -97,13 +97,13 @@ mod tests {
         uses.reject(9, RejectReason::Disabled);
         assert_eq!(uses.refusals(), [None, None]);
         uses.reject(10, RejectReason::OnCooldown);
-        assert_eq!(uses.refusals()[0].unwrap().reason, RejectReason::OnCooldown);
+        assert_eq!(uses.refusals()[0].as_ref().unwrap().reason, RejectReason::OnCooldown);
         assert_eq!(uses.refusals()[1], None);
         uses.record(12, 21, issued(None), hero);
         uses.reject(10, RejectReason::EmptySlot);
         assert_eq!(uses.refusals(), [None, None]);
         uses.reject(11, RejectReason::Disabled);
-        assert_eq!(uses.refusals()[1].unwrap().source, courier);
+        assert_eq!(uses.refusals()[1].as_ref().unwrap().source, courier);
         let replacement = EntityId::new(courier.index(), 1);
         uses.bind([Some(hero), Some(replacement)]);
         uses.record(13, 21, issued(Some(replacement)), replacement);

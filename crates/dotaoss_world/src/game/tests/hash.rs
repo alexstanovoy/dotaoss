@@ -105,29 +105,23 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     seq: 1,
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
-                    order: Order::Cheat {
-                        cheat: Cheat::CreepSpawning { on: false },
-                    },
+                    order: Order::cheat(Cheat::CreepSpawning { on: false }),
                     queue: false,
                 },
                 OutgoingOrder {
                     seq: 2,
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
-                    order: Order::Cheat {
-                        cheat: Cheat::Teleport { at: WEST },
-                    },
+                    order: Order::cheat(Cheat::Teleport { at: WEST }),
                     queue: false,
                 },
                 OutgoingOrder {
                     seq: 3,
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
-                    order: Order::Cheat {
-                        cheat: Cheat::Item {
+                    order: Order::cheat(Cheat::Item {
                             item: ItemId::CRYSTALYS,
-                        },
-                    },
+                        }),
                     queue: false,
                 },
             ];
@@ -135,9 +129,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 seq: 1,
                 seen: dotaoss_proto::Tick::ZERO,
                 unit: None,
-                order: Order::Cheat {
-                    cheat: Cheat::Teleport { at: FAR_FOG },
-                },
+                order: Order::cheat(Cheat::Teleport { at: FAR_FOG }),
                 queue: false,
             }];
             let _ = local.step(&[&setup, &dire_tp]).unwrap();
@@ -156,11 +148,9 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 seq: m.tick(),
                 seen: dotaoss_proto::Tick::new(m.tick()),
                 unit: None,
-                order: Order::Cheat {
-                    cheat: Cheat::Teleport {
+                order: Order::cheat(Cheat::Teleport {
                         at: WEST + Vec2::from_ints(120, 0),
-                    },
-                },
+                    }),
                 queue: false,
             }];
             let _ = m.step(&[&[], &tp]).unwrap();

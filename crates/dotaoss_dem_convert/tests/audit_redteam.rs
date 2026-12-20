@@ -879,7 +879,7 @@ fn convert_and_decode(dem_bytes: Vec<u8>) -> ConvertedReplay {
     }
 
     ConvertedReplay {
-        match_info: match_info.expect("MatchStart must be emitted"),
+        match_info: *match_info.expect("MatchStart must be emitted"),
         snapshots,
         orders,
         events,
@@ -1359,7 +1359,11 @@ fn red_doom_and_duel_must_not_reveal_invisible_enemies_without_true_sight() {
         let seen_by_rad = wr.seen_by.expect("seen_by present").radiant;
         let mut rad_proj = SideProjector::for_replay(Team::Radiant);
         let projected = match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Spectate(
-            dotaoss_proto::FullRecord::new(view.tick, view.clone(), Vec::new()),
+            Box::new(dotaoss_proto::FullRecord::new(
+                view.tick,
+                view.clone(),
+                Vec::new(),
+            )),
         ))) {
             Some(ServerMsg::Tick(record)) => record.view,
             other => panic!("expected Tick, got {other:?}"),
@@ -1694,7 +1698,7 @@ fn red_synthesize_attribute_bonus_must_not_emit_illegal_order_without_skill_poin
     for (tick, batch) in &replay.orders {
         for rec in batch {
             if rec.slot == SlotId(0) && rec.order == Order::LearnAttributeBonus {
-                let verdict = ctx.admit(rec.unit, rec.order, rec.queue);
+                let verdict = ctx.admit(rec.unit, rec.order.clone(), rec.queue);
                 assert_eq!(
                     verdict,
                     Verdict::Legal,
@@ -2288,10 +2292,8 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
         SideProjector::with_statics(Team::Radiant, std::sync::Arc::clone(statics.geometry()));
     let mut msgs = Vec::new();
     rad_proj.project_record_into(
-        &ReplayRecord::Msg(ServerMsg::Spectate(dotaoss_proto::FullRecord::new(
-            view.tick,
-            view.clone(),
-            Vec::new(),
+        &ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
+            dotaoss_proto::FullRecord::new(view.tick, view.clone(), Vec::new()),
         ))),
         &mut msgs,
     );

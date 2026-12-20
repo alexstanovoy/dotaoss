@@ -53,13 +53,11 @@ impl Pair {
         self.give(
             1,
             None,
-            Order::Cheat {
-                cheat: Cheat::CreateHero {
+            Order::cheat(Cheat::CreateHero {
                     hero: HeroId::PUDGE,
                     enemy: false,
                     at: rules::DEMO_LANE_CORNERS[2],
-                },
-            },
+                }),
         );
         assert_eq!(self.rejected[1], []);
         let row = self.view(1).players.last().expect("the created seat");
@@ -72,9 +70,7 @@ impl Pair {
         self.give(
             0,
             None,
-            Order::Cheat {
-                cheat: Cheat::AllVision { on: true },
-            },
+            Order::cheat(Cheat::AllVision { on: true }),
         );
         self.view(0)
             .players
@@ -108,9 +104,7 @@ fn every_order_names_whose_it_is_and_only_a_heros_doing_reaches_a_controlled_her
         Order::Glyph,
         Order::Buyback,
         Order::Scan { at: Vec2::ZERO },
-        Order::Cheat {
-            cheat: Cheat::Refresh,
-        },
+        Order::cheat(Cheat::Refresh),
     ];
     assert!(unit.iter().all(|order| order_reach(order) == Reach::Unit));
     assert!(seat.iter().all(|order| order_reach(order) == Reach::Seat));

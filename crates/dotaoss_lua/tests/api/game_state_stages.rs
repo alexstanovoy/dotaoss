@@ -26,9 +26,7 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
     assert!(lua.think(&sessions[0]).unwrap().failures.is_empty());
     let command = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::StartGame,
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
     );
     for (session, stream) in sessions
         .iter_mut()
@@ -63,11 +61,9 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
         .id;
     let destroy = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Destroy {
-                target: Target::Unit(dire_t1),
-            },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Destroy {
+            target: Target::Unit(dire_t1),
+        })),
     );
     for (session, stream) in sessions
         .iter_mut()

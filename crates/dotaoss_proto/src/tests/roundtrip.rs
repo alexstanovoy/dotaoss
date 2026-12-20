@@ -228,7 +228,9 @@ fn secret_shop_sequences_are_bounded_before_decoding() {
             };
             shops
         ];
-        let bytes = encode_frame_to_vec(&ServerMsg::MatchStart { info })
+        let bytes = encode_frame_to_vec(&ServerMsg::MatchStart {
+            info: Box::new(info),
+        })
             .expect("encode invalid server data");
         let mut reader = FrameReader::new();
         reader.push(&bytes).expect("push");
@@ -576,16 +578,17 @@ fn zero_copy_tick_and_spectate_encoders_match_owned_server_msg_bytes() {
     let fast = ServerMsg::encode_tick_without_orders_frame(&rec).expect("encode fast tick");
     let mut owned_rec = rec.clone();
     owned_rec.orders.clear();
-    let owned = encode_frame_to_vec(&ServerMsg::Tick(owned_rec)).expect("encode owned tick");
+    let owned =
+        encode_frame_to_vec(&ServerMsg::Tick(Box::new(owned_rec))).expect("encode owned tick");
     assert_eq!(fast, owned);
 
     let fast_spec = ServerMsg::encode_spectate_frame(rec.tick, &rec.view, &rec.events)
         .expect("encode fast spectate");
-    let owned_spec = encode_frame_to_vec(&ServerMsg::Spectate(FullRecord {
+    let owned_spec = encode_frame_to_vec(&ServerMsg::Spectate(Box::new(FullRecord {
         tick: rec.tick,
         view: rec.view,
         events: rec.events,
-    }))
+    })))
     .expect("encode owned spectate");
     assert_eq!(fast_spec, owned_spec);
 }
@@ -618,7 +621,7 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
     let oversized_heroes = ServerMsg::LobbyState {
         slots: Vec::new(),
         same_heroes: false,
-        pick: PickPhase::Waiting,
+        pick: Box::new(PickPhase::Waiting),
         heroes: vec![HeroId(0); 257],
     };
     let bytes = postcard::to_allocvec(&oversized_heroes).expect("encode");
@@ -636,7 +639,7 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
             ready: false,
         }],
         same_heroes: false,
-        pick: PickPhase::Waiting,
+        pick: Box::new(PickPhase::Waiting),
         heroes: Vec::new(),
     };
     let bytes = postcard::to_allocvec(&oversized_name).expect("encode");
@@ -670,7 +673,7 @@ fn captains_mode_state_roundtrips_and_enforces_decode_bounds() {
     let lobby = ServerMsg::LobbyState {
         slots: Vec::new(),
         same_heroes: false,
-        pick: PickPhase::CaptainsMode(valid_cm.clone()),
+        pick: Box::new(PickPhase::CaptainsMode(Box::new(valid_cm.clone()))),
         heroes: Vec::new(),
     };
     assert_eq!(roundtrip(&lobby), lobby);

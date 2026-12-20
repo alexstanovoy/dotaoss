@@ -66,7 +66,7 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .map(|&order| crate::support::issue(&mut sessions[index], order))
+            .map(|order| crate::support::issue(&mut sessions[index], order.clone()))
             .collect();
         sent += orders.len();
         let opponent = crate::support::issue(
@@ -179,7 +179,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 .map(|cheat| {
                     crate::support::issue(
                         &mut sessions[index],
-                        IssuedOrder::hero(Order::Cheat { cheat }),
+                        IssuedOrder::hero(Order::cheat(cheat)),
                     )
                 })
                 .collect();
@@ -197,7 +197,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 .map(|cheat| {
                     crate::support::issue(
                         &mut sessions[1 - index],
-                        IssuedOrder::hero(Order::Cheat { cheat }),
+                        IssuedOrder::hero(Order::cheat(cheat)),
                     )
                 })
                 .collect();
@@ -279,7 +279,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             let outgoing: Vec<_> = turn.bots[0]
                 .orders
                 .iter()
-                .map(|&order| crate::support::issue(&mut sessions[index], order))
+                .map(|order| crate::support::issue(&mut sessions[index], order.clone()))
                 .collect();
             let scripted = turn.statistics.as_ref().unwrap().api.iter().any(|api| {
                 api.calls > 0

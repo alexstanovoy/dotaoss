@@ -41,7 +41,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|o| crate::support::issue(&mut sessions[0], *o))
+        .map(|o| crate::support::issue(&mut sessions[0], o.clone()))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -95,11 +95,9 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     );
     let away = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport {
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
                 at: support::OPEN_MID,
-            },
-        }),
+            })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[buy, away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -119,7 +117,7 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .map(|o| crate::support::issue(&mut sessions[0], *o))
+        .map(|o| crate::support::issue(&mut sessions[0], o.clone()))
         .collect();
     support::step_accepted(&mut local, &mut sessions, &[&issued, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -128,9 +126,7 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant) + Vec2::from_ints(300, 300);
     let home = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at: home_spot },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home_spot })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -159,15 +155,9 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Levels { count: 2 },
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::MaxAbilities,
-        }),
-        IssuedOrder::hero(Order::Cheat {
-            cheat: Cheat::Teleport { at },
-        }),
+        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 2 })),
+        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
+        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))

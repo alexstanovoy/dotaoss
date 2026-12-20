@@ -165,7 +165,7 @@ fn a_moon_shard_in_the_doubles_bag_grants_no_upgrade() {
         slot: dotaoss_proto::ItemSlot(0),
         target: unit(hero),
     };
-    order_double(&mut fx, body, order);
+    order_double(&mut fx, body, order.clone());
     fx.step(5);
     assert!(!fx.world.seats[0].upgrades.moon_shard);
 

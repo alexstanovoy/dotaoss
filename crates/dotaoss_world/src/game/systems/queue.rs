@@ -73,10 +73,10 @@ impl World {
     pub(crate) fn enqueue(&mut self, unit: Entity, giver: dotaoss_proto::SlotId, cmd: &Command) {
         debug_assert!(cmd.queued());
         let queued = Queued {
-            order: cmd.order,
+            order: cmd.order.clone(),
             seq: cmd.seq,
             giver: (giver != cmd.slot).then_some(giver),
-            layout_epoch: self.ability_order_epoch(unit, cmd.order),
+            layout_epoch: self.ability_order_epoch(unit, &cmd.order),
         };
         let room = match self.queue.get_mut(unit) {
             Some(queue) => queue.push(queued),
@@ -109,7 +109,7 @@ impl World {
     ) {
         let giver = next.giver.unwrap_or(slot);
         let valid = self
-            .check_ability_epoch(unit, next.order, next.layout_epoch)
+            .check_ability_epoch(unit, &next.order, next.layout_epoch)
             .and_then(|()| self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order));
         match valid {
             Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),

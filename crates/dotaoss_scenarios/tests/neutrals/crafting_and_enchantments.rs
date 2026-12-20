@@ -87,9 +87,7 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
         .build();
     s.start_game();
     s.hero(rad)
-        .try_order(Order::Cheat {
-            cheat: Cheat::Madstone { amount: 6 },
-        })
+        .try_order(Order::cheat(Cheat::Madstone { amount: 6 }))
         .expect_rejected(RejectReason::NeutralItemsDisabled);
     s.hero(rad)
         .try_order(Order::CraftNeutral {
@@ -299,14 +297,12 @@ fn untrusted_craft_and_cheat_bounds_return_exact_reject_reasons() {
         Cheat::SetGameTime { seconds: 7201 },
     ] {
         s.hero(rad)
-            .try_order(Order::Cheat { cheat })
+            .try_order(Order::cheat(cheat))
             .expect_rejected(RejectReason::BadCheat);
     }
     s.set_game_time(900);
     s.hero(rad)
-        .try_order(Order::Cheat {
-            cheat: Cheat::SetGameTime { seconds: 600 },
-        })
+        .try_order(Order::cheat(Cheat::SetGameTime { seconds: 600 }))
         .expect_rejected(RejectReason::BadCheat);
 }
 
@@ -1289,7 +1285,7 @@ fn two_crafts_one_seat_sends_on_one_tick_spend_one_offer() {
         artifact: 0,
         enchantment: 0,
     });
-    let (o1, o2) = (s.issue(rad, craft), s.issue(rad, craft));
+    let (o1, o2) = (s.issue(rad, craft.clone()), s.issue(rad, craft));
     let _ = s.step_orders_raw(&[&[o1, o2], &[]]);
     let after1 = s.session(rad).my_neutral_crafting().unwrap();
     assert_eq!((after1.crafted_tier, after1.madstone), (1, 10));

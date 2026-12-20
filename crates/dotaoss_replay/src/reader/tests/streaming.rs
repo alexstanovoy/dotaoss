@@ -219,11 +219,11 @@ fn maximum_payload_record() -> ReplayRecord {
         level: 2,
     };
     let make = |events: Vec<EventKind>| {
-        ReplayRecord::Msg(ServerMsg::Spectate(FullRecord {
+        ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::ZERO,
             view: WorldView::default(),
             events,
-        }))
+        })))
     };
     let one_len = frames(&[make(vec![small.clone()])]).len() - frames(&[make(Vec::new())]).len();
     let count = (MAX_PAYLOAD_LEN - 128) / one_len;

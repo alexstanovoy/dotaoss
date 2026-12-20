@@ -62,7 +62,7 @@ impl<T> LobbyLink<T> {
 impl<T: Transport> Transport for LobbyLink<T> {
     fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
         match self.start.take() {
-            Some(info) => Ok(Some(ServerMsg::MatchStart { info: *info })),
+            Some(info) => Ok(Some(ServerMsg::MatchStart { info })),
             None => self.link.recv(),
         }
     }

@@ -26,7 +26,7 @@ fn world_with(cheats: bool) -> (World, Entity) {
 }
 
 fn cheat(world: &mut World, cheat: Cheat) -> Vec<Event> {
-    seat_order(world, Order::Cheat { cheat })
+    seat_order(world, Order::cheat(cheat))
 }
 
 #[test]

@@ -798,9 +798,9 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
     for tick in 0..90 {
         let mut rad_orders = Vec::new();
         if tick == 0 {
-            rad_orders.push(learn);
+            rad_orders.push(learn.clone());
         } else if tick == 1 {
-            rad_orders.push(cast);
+            rad_orders.push(cast.clone());
         } else if tick == 20
             && let Ok(atk) = support::try_issue(
                 &mut sessions[0],
@@ -1156,8 +1156,8 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             {
                 let view = sessions[base].current().unwrap();
                 for bot in &turn.bots {
-                    for &issued in &bot.orders {
-                        let tag = match issued.order {
+                    for issued in &bot.orders {
+                        let tag = match &issued.order {
                             Order::Move { .. } => "Move",
                             Order::Attack { .. } => "Attack",
                             Order::Cast { .. } => "Cast",
@@ -1212,9 +1212,9 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                         .is_some_and(|p| p.unit.is_some());
                     let bodiless = sessions[seat].own_hero().is_none()
                         && issued.unit.is_none()
-                        && dotaoss_core::order_waits_for_hero(issued.order, retained_body);
+                        && dotaoss_core::order_waits_for_hero(&issued.order, retained_body);
                     if !bodiless
-                        && !sessions[seat].ledger().repeats(issued)
+                        && !sessions[seat].ledger().repeats(issued.clone())
                         && let Ok(out) = support::try_issue(&mut sessions[seat], issued)
                     {
                         step_orders_buf[seat].push(out);

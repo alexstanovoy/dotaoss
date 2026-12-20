@@ -142,9 +142,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         let id = seen_unit(&sessions[1 - caster], caster);
         let fog_off = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Cheat {
-                cheat: Cheat::AllVision { on: false },
-            }),
+            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
         );
         let stop = crate::support::issue(
             &mut sessions[caster],
@@ -192,7 +190,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             .map(|(batch, session)| {
                 batch
                     .iter()
-                    .map(|&order| crate::support::issue(session, order))
+                    .map(|order| crate::support::issue(session, order.clone()))
                     .collect()
             })
             .collect();
@@ -407,7 +405,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 )
             })
             .collect();
-        step(&mut local, &mut sessions, &[&[stops[0]], &[stops[1]]]);
+        step(&mut local, &mut sessions, &[&stops[0..1], &stops[1..2]]);
         // Start the fight outside fountain protection; there is no aura-clearing cheat.
         for _ in 0..120 {
             if sessions.iter().all(|session| {
@@ -573,7 +571,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 target: Target::Pos(Vec2::from_ints(9218, 9316))
             })]
         );
-        let movement = crate::support::issue(&mut sessions[observer], turn.bots[0].orders[0]);
+        let movement = crate::support::issue(&mut sessions[observer], turn.bots[0].orders[0].clone());
         let mut commands = [Vec::new(), Vec::new()];
         commands[observer].push(movement);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);

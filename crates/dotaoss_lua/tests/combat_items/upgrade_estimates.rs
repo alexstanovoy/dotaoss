@@ -80,7 +80,7 @@ fn estimate(shard: bool) -> i32 {
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
-    match turn.bots[0].orders[0].order {
+    match &turn.bots[0].orders[0].order {
         Order::Move {
             target: Target::Pos(at),
         } => at.x.to_int(),

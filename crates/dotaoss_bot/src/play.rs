@@ -195,7 +195,7 @@ fn send_turn<T: Transport>(
     let orders = commands
         .iter()
         .filter(|(seat, _)| *seat == slot)
-        .map(|(_, &order)| order);
+        .map(|(_, order)| order.clone());
     let counts = seat::issue_orders(
         &mut connection.transport,
         session,
@@ -250,7 +250,7 @@ fn stand(
     let stop = Order::Move {
         target: Target::None,
     };
-    let hero = session.own_hero().map(|_| IssuedOrder::hero(stop));
+    let hero = session.own_hero().map(|_| IssuedOrder::hero(stop.clone()));
     let courier = session
         .own_courier()
         .map(|unit| IssuedOrder::courier(unit.id, stop));
@@ -336,8 +336,10 @@ mod recording_tests {
         let view = view_at(1, vec![hero]);
         let transport = Scripted {
             inbound: VecDeque::from([
-                ServerMsg::MatchStart { info },
-                ServerMsg::Tick(side_record(view)),
+                ServerMsg::MatchStart {
+                    info: Box::new(info),
+                },
+                ServerMsg::Tick(Box::new(side_record(view))),
                 ServerMsg::MatchOver {
                     winner: Team::Radiant,
                     stats: MatchStats {

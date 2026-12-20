@@ -112,7 +112,9 @@ fn welcome_and_match_start_share_the_checked_rate_contract() {
     assert_eq!(welcome(0).announced_rate(), Err(TickRateError::TooLow(0)));
     let mut info = match_info();
     info.tick_rate = 47;
-    let start = ServerMsg::MatchStart { info };
+    let start = ServerMsg::MatchStart {
+        info: Box::new(info),
+    };
     assert_eq!(
         welcome(47).announced_rate().unwrap(),
         Some(TickRate::new(47).unwrap())

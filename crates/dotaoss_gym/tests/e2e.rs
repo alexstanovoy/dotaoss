@@ -126,7 +126,7 @@ fn play_tournament(config: &dotaoss_gym::EpisodeConfig<u64>, parallel: usize, ac
                             game: *episode.plan(),
                         },
                     ),
-                    false => [None; MAX_SEATS],
+                    false => [const { None }; MAX_SEATS],
                 })
                 .collect();
             tournament
@@ -423,7 +423,7 @@ fn a_cut_player_game_reports_no_result_and_no_metadata() {
     let mut env =
         SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let finished = loop {
-        if let Some(finished) = env.step(&config, [None; MAX_SEATS]).expect("a step") {
+        if let Some(finished) = env.step(&config, [const { None }; MAX_SEATS]).expect("a step") {
             break finished;
         }
     };
@@ -477,25 +477,21 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
             OutgoingOrder {
                 seq: 1,
                 unit: None,
-                order: Order::Cheat {
-                    cheat: Cheat::SetVitals {
-                        target: Target::Unit(tower_handle),
-                        hp: Some(1),
-                        mana: None,
-                    },
-                },
+                order: Order::cheat(Cheat::SetVitals {
+                    target: Target::Unit(tower_handle),
+                    hp: Some(1),
+                    mana: None,
+                }),
                 seen,
                 queue: false,
             },
             OutgoingOrder {
                 seq: 2,
                 unit: None,
-                order: Order::Cheat {
-                    cheat: Cheat::CreateCreeps {
-                        enemy: true,
-                        at: pos + Vec2::from_ints(offset, offset),
-                    },
-                },
+                order: Order::cheat(Cheat::CreateCreeps {
+                    enemy: true,
+                    at: pos + Vec2::from_ints(offset, offset),
+                }),
                 seen,
                 queue: false,
             },
@@ -748,9 +744,7 @@ fn match_rule_overrides_apply_end_to_end() {
         let suicide = OutgoingOrder {
             seq,
             unit: None,
-            order: Order::Cheat {
-                cheat: Cheat::Suicide,
-            },
+            order: Order::cheat(Cheat::Suicide),
             seen: Tick::new(game.tick()),
             queue: false,
         };
@@ -818,7 +812,7 @@ fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
         let mut env =
             SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
         let finished = env
-            .step(&config, [None; MAX_SEATS])
+            .step(&config, [const { None }; MAX_SEATS])
             .expect("a step")
             .expect("cut at once");
         assert!(finished.end.limited);
@@ -863,7 +857,7 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_seat_episode() {
             SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
         for _ in 0..5 {
             assert!(
-                env.step(&config, [None; MAX_SEATS])
+                env.step(&config, [const { None }; MAX_SEATS])
                     .expect("a step")
                     .is_none()
             );
@@ -925,9 +919,7 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
         let gift = dotaoss_proto::OutgoingOrder {
             seq: 1,
             unit: None,
-            order: dotaoss_proto::Order::Cheat {
-                cheat: Cheat::Gold { amount: 777 },
-            },
+            order: dotaoss_proto::Order::cheat(Cheat::Gold { amount: 777 }),
             seen: Tick::new(game.tick()),
             queue: false,
         };

@@ -42,7 +42,7 @@ pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
 }
 
 pub(super) fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
-    give(world, slot, Order::Cheat { cheat })
+    give(world, slot, Order::cheat(cheat))
 }
 
 pub(super) fn start_game(world: &mut World) {

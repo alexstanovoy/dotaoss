@@ -1261,9 +1261,7 @@ fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
 fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
     let jungle = spots()[RADIANT_JUNGLE];
     let near = jungle + pt(900, -300);
-    let cheat_order = |kind| Order::Cheat {
-        cheat: Cheat::SpawnRune { kind, at: near },
-    };
+    let cheat_order = |kind| Order::cheat(Cheat::SpawnRune { kind, at: near });
     let allowed = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
 
     let (mut s, [rad, _]) = rune_world_opts(
@@ -1333,12 +1331,10 @@ fn a_cheat_rune_is_refused_on_a_map_without_rune_spots() {
         ])
         .build();
     s.hero(rad)
-        .try_order(Order::Cheat {
-            cheat: Cheat::SpawnRune {
+        .try_order(Order::cheat(Cheat::SpawnRune {
                 kind: RuneKind::Haste,
                 at: pt(9000, 9000),
-            },
-        })
+            }))
         .expect_rejected(RejectReason::BadCheat);
 }
 

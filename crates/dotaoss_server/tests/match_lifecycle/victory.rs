@@ -50,7 +50,7 @@ fn deciding(decider: Decider) -> impl FnMut(&dotaoss_bot::BotSession) -> Vec<Iss
     let mut decisions = 0u32;
     move |session| {
         decisions += 1;
-        let cheat = |cheat| IssuedOrder::hero(Order::Cheat { cheat });
+        let cheat = |cheat| IssuedOrder::hero(Order::cheat(cheat));
         match (decider, decisions) {
             (_, 1) => vec![cheat(Cheat::AllVision { on: true })],
             (_, 2) => vec![cheat(Cheat::StartGame)],

@@ -51,13 +51,13 @@ fn play(busy: bool) -> Seen {
         }
         seen.told.push(told.done());
         let raw_view = local.world().view(Team::Radiant);
-        let raw = ServerMsg::Tick(dotaoss_proto::SideRecord::new(
+        let raw = ServerMsg::Tick(Box::new(dotaoss_proto::SideRecord::new(
             raw_view.tick,
             Team::Radiant,
             raw_view,
             Vec::new(),
             Vec::new(),
-        ));
+        )));
         let mut digest = Fnv::new();
         encode_frame_to_vec(&raw)
             .expect("a view fits a frame")

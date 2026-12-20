@@ -118,7 +118,7 @@ impl Reservations {
         let mut waiting_spent_mana = 0_i64;
         let mut slots = 0_u32;
         for (index, order) in owed.waiting().enumerate().take(MAX_QUEUED_ORDERS) {
-            if let Some(spent) = spent_by(unit, order.order) {
+            if let Some(spent) = spent_by(unit, order.order.clone()) {
                 fold_mana_step(
                     &mut sim_mana,
                     &mut sim_max_mana,
@@ -478,14 +478,14 @@ mod tests {
         };
 
         assert!(
-            !order_mana_is_affordable(&body, owed, tp_order),
+            !order_mana_is_affordable(&body, owed, tp_order.clone()),
             "75/300 mana cannot afford 75-mana TP after planting an Iron Branch (-3 mana drop)"
         );
 
         // With 78/300 mana: 78 * 288 / 300 = 74 < 75 (still insufficient);
         // with 79/300 mana: 79 * 288 / 300 = 75 >= 75 (sufficient!).
         body.mana = 78;
-        assert!(!order_mana_is_affordable(&body, owed, tp_order));
+        assert!(!order_mana_is_affordable(&body, owed, tp_order.clone()));
         body.mana = 79;
         assert!(order_mana_is_affordable(&body, owed, tp_order));
         let res = Reservations::of(&body, owed);
@@ -550,13 +550,13 @@ mod tests {
         assert!(!order_mana_is_affordable(
             &body,
             q2.owed(ControlledUnit::Hero),
-            tp_order
+            tp_order.clone()
         ));
         body.mana = 83;
         assert!(order_mana_is_affordable(
             &body,
             q2.owed(ControlledUnit::Hero),
-            tp_order
+            tp_order.clone()
         ));
 
         // (b) Order sensitivity at 100/300 with a 75-mana TP + Iron Branch ahead of a 24-mana cast:
@@ -564,7 +564,7 @@ mod tests {
         // Branch then TP (75) -> 100 * 288 / 300 = 96 -> 96 - 75 = 21 < 24 (refused!).
         body.mana = 100;
         let mut tp_then_branch = PseudoQueue::default();
-        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order), 1, &body, None);
+        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order.clone()), 1, &body, None);
         tp_then_branch.give_with_neutral(
             2,
             IssuedOrder::hero(Order::Use {
