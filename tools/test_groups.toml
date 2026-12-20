@@ -336,7 +336,9 @@ paths = [
     "crates/dotaoss_world/src/game/tests/kit_leak_ratchet.rs",
     "crates/dotaoss_world/src/game/tests/position_write_ratchet.rs",
     "crates/dotaoss_world/src/game/tests/effect_stat_tables.rs",
+    "crates/dotaoss_world/src/game/hash.rs",
     "crates/dotaoss_world/src/game/tests/hash.rs",
+    "crates/dotaoss_world/src/game/components/modifiers.rs",
     "crates/dotaoss_world/src/game/tests/specialist.rs",
     "crates/dotaoss_world/src/game/specialist.rs",
     "crates/dotaoss_world/src/game/tests/ids.rs",
@@ -390,7 +392,8 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::view_stats::",
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
-    "game::components::modifiers::size_tests::",
+    "game::components::modifiers::payload_tests::",
+    "game::hash::modifier_hash_layout_tests::",
     "session::tests::",
 ] }, { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = [
     "game::tests::ability_draft::",
@@ -799,7 +802,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/tinker.rs",
 ]
 tests = [
-    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::shredder::", "game::tests::tinker::", "game::systems::tests::raze::"] },
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::shredder::", "game::tests::tinker::", "game::systems::tests::raze::", "game::systems::troll_warlord::tests::"] },
     { crate = "dotaoss_scenarios", target = "test:heroes_s_z" },
 ]
 
