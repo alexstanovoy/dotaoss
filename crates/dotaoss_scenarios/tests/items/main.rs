@@ -5,6 +5,7 @@
 mod attack_and_spell_procs;
 mod auras_and_support;
 mod blink_and_mobility;
+mod catalog;
 mod charges_and_restoration;
 mod combining_and_backpack;
 mod consumables_tp_and_bottle;
