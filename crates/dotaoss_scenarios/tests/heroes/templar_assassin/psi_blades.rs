@@ -1,0 +1,217 @@
+//! Section D: E — Psi Blades (`templar_assassin_psi_blades`).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // bonus_attack_range = +50 / +100 / +150 / +200 (base 250 -> 300 / 350 / 400 / 450),
+    // attack_spill_range = 400 / 500 / 600 / 700, width = 90,
+    // attack_spill_pct = 70 / 80 / 90 / 100% Pure piercing BKB!
+    // Meld spills armor cut + bonus dmg onto spill victims WITHOUT spilling L25R bash!
+    for (rank, bonus_range, spill_pct) in [(1u8, 50, 70), (2, 100, 80), (3, 150, 90), (4, 200, 100)]
+    {
+        let (mut s, [ta, front, behind]) = TestServer::arena([
+            Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+                .level(7)
+                .learn(Ab::PSI_BLADES, rank),
+            Seat::dire(HeroId::LION)
+                .east(230 + bonus_range) // inside 250 + bonus_range without walking!
+                .item(ItemId::HEART),
+            Seat::dire(HeroId::SVEN)
+                .east(430 + bonus_range) // 200u directly behind Lion!
+                .item(ItemId::HEART)
+                .item("item_black_king_bar"),
+        ])
+        .passive()
+        .build();
+        s.advance(100.ms());
+
+        // BKB on behind target -> Psi Blades Pure spill pierces BKB!
+        s.hero(behind).use_item("item_black_king_bar").until_cast();
+        let m = s.checkpoint();
+        s.hero(ta).attack(front).until_hit().hold();
+        s.observe(ta).pos.assert_eq(ARENA_WEST);
+        // Span [live post-armor, dotaoss pre-armor], pinned exactly by RED
+        // `psi_blades_spill_uses_post_armor_primary_damage`!
+        let lo = (60 * spill_pct) / 100 - 2;
+        let hi = (76 * spill_pct + 99) / 100 + 2;
+        s.observe_damage_since(m, behind)
+            .by_ability(Ab::PSI_BLADES)
+            .assert_in(Interval::data(
+                "Psi Blades Pure BKB-piercing spill [live post-armor, dotaoss pre-armor] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
+                lo..=hi,
+            ));
+    }
+
+    // Multi-target equal spill + Meld spills armor without L25R bash + Break disables range & spill + Manta illusions don't spill!
+    let (mut s2, [ta2, front2, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(25)
+            .skills(&[(Ab::MELD, 1), (Ab::PSI_BLADES, 4)])
+            .talent(TalentSlot(7)) // L25R 0.8s Meld bash (primary ONLY, not spilled!)
+            .item("item_manta"),
+        Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(520).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(700).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s2.advance(100.ms());
+
+    // 1. Meld + Psi Blades: primary stunned + armor cut; both behind targets get armor cut + Pure spill!
+    // (L25R Meld bash spill onto behind targets is pinned by RED `psi_blades_meld_spill_applies_l25r_bash_to_spill_targets`.)
+    s2.hero(ta2).cast(Ab::MELD).until_cast();
+    let m_meld = s2.checkpoint();
+    s2.hero(ta2).attack(front2);
+    s2.advance(700.ms()); // single Meld attack (0.3s windup + 0.35s flight)
+    s2.hero(ta2).hold();
+    s2.observe(front2).stunned.assert_true();
+    for behind in [near, far] {
+        s2.observe(behind).has_effect(Ef::MELD_ARMOR).assert_true();
+        // [live post-armor 153, dotaoss pre-armor 208], pinned by RED `psi_blades_spill_uses_post_armor_primary_damage`!
+        s2.observe_damage_since(m_meld, behind)
+            .by_ability(Ab::PSI_BLADES)
+            .assert_in(Interval::data(
+                "Psi Blades + Meld Pure spill [live, dotaoss] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
+                148..=214,
+            ));
+    }
+
+    // 2. Break disables Psi Blades spill (0 dmg behind) AND bonus attack range (must walk east to hit 350u Lion)!
+    s2.hero(ta2).break_passives(3.0.s());
+    s2.advance(100.ms());
+    let m_brk = s2.checkpoint();
+    s2.hero(ta2).attack(front2).until_hit().hold();
+    s2.observe(ta2).pos.assert_outside(ARENA_WEST, fx(40));
+    s2.observe_damage_since(m_brk, near)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: TA Manta illusions spill Psi Blades Pure damage (live Dota 7029: one illusion hit spills its own 25%-damage post-armor hit, window 33..=35; the old 1.5s auto-attack window logged 173/171 = 5 hits; dotaoss: 0)"]
+fn psi_blades_manta_illusions_spill_pure_damage() {
+    let (mut s, [ta, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(25)
+            .learn(Ab::PSI_BLADES, 4)
+            .item("item_manta"),
+        Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(520).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    // Control: real TA spills Psi Blades onto behind target in BOTH engines
+    // (span [live post-armor 135/138, dotaoss pre-armor 158], pinned by RED `psi_blades_spill_uses_post_armor_primary_damage`).
+    let m_real = s.checkpoint();
+    s.hero(ta).attack(front).until_hit().hold();
+    s.observe_damage_since(m_real, behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "Control: real TA spills Psi Blades [live 135/138, dotaoss 158] (pinned by RED psi_blades_spill_uses_post_armor_primary_damage)",
+            125..=165,
+        ));
+
+    // Park real TA and both Manta illusions out of every enemy's reach, then bring one illusion back for
+    // exactly one attack: its own 25% hit on L1 Lion (armor 3.0) is 0.25 * (158..=162) * 50/59 = 33.5..=34.3
+    // and live Dota 7029 spills exactly that Pure onto Sven; dotaoss spills nothing from illusions!
+    s.hero(ta).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let ill0 = s.illusion(ta, 0);
+    let ill1 = s.illusion(ta, 1);
+    s.hero(ta).at(arena_east(1600)).hold();
+    s.unit(ill0).at(arena_east(1300)).hold();
+    s.unit(ill1).at(arena_east(1450)).hold();
+    s.advance(300.ms());
+    let m_ill = s.checkpoint();
+    s.unit(ill0).at(ARENA_WEST);
+    s.unit(ill0).attack(front).until_hit_on(front);
+    s.unit(ill0).at(arena_east(1300)).hold();
+    s.advance(200.ms());
+    s.observe_damage_since(m_ill, front)
+        .total()
+        .assert_in(Interval::data(
+            "Control: one Manta illusion hit on Lion = 0.25 * (158..=162) * 50/59 full roll range",
+            33..=35,
+        ));
+    s.observe_damage_since(m_ill, behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "One Manta illusion hit spills its post-armor damage = 0.25 * (158..=162) * 50/59 full roll range",
+            33..=35,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: L25R Meld 0.8s bash spills onto Psi Blades behind targets on live Dota 7029 (act stunned=true vs dotaoss=false)"]
+fn psi_blades_meld_spill_applies_l25r_bash_to_spill_targets() {
+    let (mut s, [ta, front, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(25)
+            .skills(&[(Ab::MELD, 1), (Ab::PSI_BLADES, 4)])
+            .talent(TalentSlot(7)), // L25R 0.8s Meld bash
+        Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).east(520).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(700).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(ta).cast(Ab::MELD).until_cast();
+    s.hero(ta).attack(front);
+    s.advance(700.ms());
+    s.hero(ta).hold();
+    // Controls: primary is stunned & behind targets receive Meld armor debuff in BOTH engines.
+    s.observe(front).stunned.assert_true();
+    s.observe(near).has_effect(Ef::MELD_ARMOR).assert_true();
+    s.observe(far).has_effect(Ef::MELD_ARMOR).assert_true();
+    // On live Dota 7029, L25R Meld bash ALSO stuns Psi Blades spill targets (dotaoss leaves them unstunned)!
+    s.observe(near).stunned.assert_true();
+    s.observe(far).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Psi Blades spills post-armor damage dealt to primary on live Dota 7029 (act=32 vs 23-armor Lion) while dotaoss spills pre-armor damage (71)"]
+fn psi_blades_spill_uses_post_armor_primary_damage() {
+    // L7 TA (KV 28..=33 + 43 AGI = 71..=76 white) with R4 Psi Blades (100% spill) attacking 23-armor Lion
+    // (3 base + 2x Platemail = 23 armor -> mult 1 / 2.38 = 0.420 -> primary hit = 29.8..=31.9!).
+    // Live Dota 7029 spills post-armor ~31 Pure to Sven behind; dotaoss spills pre-armor ~72 Pure!
+    let (mut s, [ta, front, behind]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .learn(Ab::PSI_BLADES, 4),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .item(ItemId::HEART)
+            .item("item_platemail")
+            .item("item_platemail"),
+        Seat::dire(HeroId::SVEN).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let m = s.checkpoint();
+    s.hero(ta).attack(front).until_hit().hold();
+    // Control: primary target takes post-armor 30..32 damage in BOTH engines!
+    s.observe_damage_since(m, front)
+        .total()
+        .assert_in(Interval::data(
+            "Control: primary 23-armor Lion takes (71..=75) * 1/2.38 = 29.8..=31.5 post-armor (live 31/32)",
+            29..=32,
+        ));
+    // Live Dota 7029 spills 100% of post-armor primary damage (~31), NOT pre-armor (~72)!
+    s.observe_damage_since(m, behind)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "R4 100% Psi Blades spill = post-armor primary roll 29..=32 (dotaoss spills pre-armor 71)",
+            29..=32,
+        ));
+}

@@ -12,11 +12,11 @@ mod elder_titan;
 mod ember_spirit;
 #[path = "../heroes/enchantress/mod.rs"]
 mod enchantress;
-#[path = "../heroes/enigma.rs"]
+#[path = "../heroes/enigma/mod.rs"]
 mod enigma;
 #[path = "../heroes/faceless_void/mod.rs"]
 mod faceless_void;
-#[path = "../heroes/furion.rs"]
+#[path = "../heroes/furion/mod.rs"]
 mod furion;
 #[path = "../heroes/grimstroke.rs"]
 mod grimstroke;
@@ -52,7 +52,7 @@ mod life_stealer;
 mod lina;
 #[path = "../heroes/lion.rs"]
 mod lion;
-#[path = "../heroes/lone_druid.rs"]
+#[path = "../heroes/lone_druid/mod.rs"]
 mod lone_druid;
 #[path = "../heroes/luna.rs"]
 mod luna;

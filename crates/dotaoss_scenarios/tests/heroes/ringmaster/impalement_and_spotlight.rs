@@ -1,0 +1,166 @@
+//! Section D: E — Impalement Arts (`ringmaster_impalement`) & Shard — Spotlight (`ringmaster_spotlight`).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+
+use super::{fx, rm_passive_vs_pudge};
+
+#[test]
+fn impalement_arts_rank_sweep_impact_bleed_hero_vs_creep_slow_l15r_penetrate_l20r_dur_dispel_and_bkb()
+ {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // Mana = 50, 3 charges (+1 L10R TalentSlot(1)), 17s restore, cast_point = 0.3s,
+    // impact = 20 / 40 / 60 / 80 Magical, bleed = 3 / 4 / 5 / 6% max HP/s on heroes (60/75/90/105 on creeps)
+    // for 4s (+2s L20R TalentSlot(5) -> 6s), 100% slow for 0.5/0.6/0.7/0.8s (+2s L20R),
+    // L15R TalentSlot(3) penetrates +1 target, basic-dispellable, respects BKB!
+    for (rank, impact, pct) in [(1u8, 20, 3), (2, 40, 4), (3, 60, 5), (4, 80, 6)] {
+        let (mut s, [rm, pudge]) = rm_passive_vs_pudge(7, &[(Ab::IMPALEMENT_ARTS, rank)], 400);
+        s.hero(rm).set_vitals(None, Some(300));
+        // L1 Pudge + Heart = 1500 max HP, 27% MR (mult 0.73)!
+        s.hero(pudge).item(ItemId::HEART);
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(rm)
+            .cast_on(Ab::IMPALEMENT_ARTS, arena_east(400))
+            .until_cast();
+        s.observe(rm)
+            .mana
+            .assert_in(Interval::data("300 - 50 + 0.3s regen", 250..=253));
+
+        // Flight 400u / 1350 = 0.3s -> lands by 0.45s: check impact + 100% slow (min MS 100)!
+        s.advance(450.ms());
+        s.observe(pudge)
+            .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+            .assert_true();
+        s.observe(pudge).move_speed.assert_eq(fx(100));
+        let exp_imp = (impact * 73 + 50) / 100;
+        s.observe_damage_since(m, pudge)
+            .by_ability(Ab::IMPALEMENT_ARTS)
+            .assert_in(Interval::data(
+                "Impalement impact dmg (before 1s bleed tick)",
+                (exp_imp - 1)..=(exp_imp + 2),
+            ));
+
+        // Wait past full 4.0s bleed (4 ticks of 1500 * pct% * 0.73):
+        s.advance(4.2.s());
+        s.observe(pudge)
+            .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+            .assert_false();
+        let exp_tot = ((impact + 4 * 15 * pct) * 73 + 50) / 100;
+        s.observe_damage_since(m, pudge)
+            .by_ability(Ab::IMPALEMENT_ARTS)
+            .assert_in(Interval::data(
+                "Impalement impact + 4 bleed ticks",
+                (exp_tot - 4)..=(exp_tot + 6),
+            ));
+    }
+
+    // L15R penetrate (hits both front creep & behind hero), L20R (+2s bleed & slow -> still active at 4.6s!),
+    // basic dispel removes bleed, BKB blocks bleed & slow!
+    let (mut s2, [rm2, p2]) = rm_passive_vs_pudge(20, &[(Ab::IMPALEMENT_ARTS, 4)], 650);
+    s2.hero(rm2)
+        .talent(TalentSlot(1)) // L10R +1 charge
+        .talent(TalentSlot(3)) // L15R penetrate
+        .talent(TalentSlot(5)); // L20R +2s bleed & slow
+    s2.hero(p2).item(ItemId::HEART).item("item_black_king_bar");
+    let creep = s2.spawn_demo_lane_creep(
+        rm2,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        dotaoss_proto::CreepTier::Normal,
+        arena_east(320),
+    );
+    s2.unit(creep).hold();
+    s2.advance(100.ms());
+
+    // Single dagger passes through creep at 320u and hits Pudge at 650u!
+    let m_pen = s2.checkpoint();
+    s2.hero(rm2)
+        .cast_on(Ab::IMPALEMENT_ARTS, arena_east(650))
+        .until_cast();
+    s2.advance(0.65.s());
+    s2.observe(creep)
+        .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+        .assert_true();
+    s2.observe(p2)
+        .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+        .assert_true();
+    // L20R extends slow (0.8 + 2.0 = 2.8s -> still slowed at 1.5s!) and bleed (4 + 2 = 6s -> still bleeding at 4.6s!):
+    s2.advance(1.0.s());
+    s2.observe(p2).move_speed.assert_eq(fx(100));
+    s2.advance(3.1.s()); // t=4.75s (> base 4.0s, < L20R 6.0s)
+    s2.observe(p2)
+        .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+        .assert_true();
+    // Basic dispel removes bleed immediately!
+    s2.hero(p2).dispel(false, false);
+    s2.advance(100.ms());
+    s2.observe(p2)
+        .has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
+        .assert_false();
+    let _ = m_pen;
+}
+
+#[test]
+fn impalement_bleed_kaya_drop_updates_dynamically_probe() {
+    // Probe: R4 + L20R (6s bleed) Impalement on 2300 HP Pudge (6% = 138 raw/s; +6% Kaya = 106.8/s vs 100.7/s),
+    // drop Kaya after 1.5s -> check remaining 4 ticks (~403 dynamic vs ~427 snap)!
+    let (mut s, [rm, pudge]) = rm_passive_vs_pudge(20, &[(Ab::IMPALEMENT_ARTS, 4)], 350);
+    s.hero(rm).talent(TalentSlot(5)).item("item_kaya");
+    s.hero(pudge).item(ItemId::HEART).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    let m0 = s.checkpoint();
+    s.hero(rm)
+        .cast_on(Ab::IMPALEMENT_ARTS, arena_east(350))
+        .until_cast();
+    s.advance(1.6.s()); // impact + tick 1 with Kaya (~62 + 107 = 169)
+    s.observe_damage_since(m0, pudge)
+        .by_ability(Ab::IMPALEMENT_ARTS)
+        .assert_in(Interval::data(
+            "Impact + 1 bleed tick with Kaya = 166..172",
+            164..=174,
+        ));
+
+    s.hero(rm).drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
+    s.advance(300.ms());
+    let m_after = s.checkpoint();
+    s.advance(5.0.s());
+    s.observe_damage_since(m_after, pudge)
+        .by_ability(Ab::IMPALEMENT_ARTS)
+        .assert_in(Interval::data(
+            "5 post-drop Impalement bleed ticks (dynamic ~504 vs snap ~534)",
+            495..=515,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shard Spotlight cast centered on enemy illuminates center on live Dota 7029 (act=true) while dotaoss orbits beams at 450u leaving a 175u center hole (got false)"]
+fn spotlight_shard_illuminates_target_at_cast_center() {
+    let (mut s, [rm, center_foe, orbit_foe]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER).level(10).shard(),
+        Seat::dire(HeroId::SVEN).east(400),
+        Seat::dire(HeroId::LION).east(850), // 450u from cast center (right on dotaoss orbit ring!)
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    s.hero(rm)
+        .cast_on(Ab::SPOTLIGHT, arena_east(400))
+        .until_cast();
+    s.observe(rm)
+        .ability(Ab::SPOTLIGHT)
+        .cooldown
+        .assert_in(Interval::data("Spotlight CD = 30s", 29.s()..=30.s()));
+    s.advance(600.ms());
+    // Control: enemy at 450u orbit ring is illuminated in both engines.
+    s.observe(orbit_foe)
+        .has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF)
+        .assert_true();
+    // Enemy directly at cast center (east(400)) is illuminated on live Dota 7029, missed in dotaoss!
+    s.observe(center_foe)
+        .has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF)
+        .assert_true();
+}

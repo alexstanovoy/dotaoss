@@ -2,7 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
-#[path = "../heroes/sand_king.rs"]
+#[path = "../heroes/sand_king/mod.rs"]
 mod sand_king;
 #[path = "../heroes/shadow_demon/mod.rs"]
 mod shadow_demon;
@@ -34,7 +34,7 @@ mod storm_spirit;
 mod sven;
 #[path = "../heroes/techies/mod.rs"]
 mod techies;
-#[path = "../heroes/templar_assassin.rs"]
+#[path = "../heroes/templar_assassin/mod.rs"]
 mod templar_assassin;
 #[path = "../heroes/terrorblade.rs"]
 mod terrorblade;

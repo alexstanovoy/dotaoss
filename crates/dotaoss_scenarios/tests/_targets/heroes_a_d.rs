@@ -14,9 +14,9 @@ mod ancient_apparition;
 mod antimage;
 #[path = "../heroes/arc_warden.rs"]
 mod arc_warden;
-#[path = "../heroes/axe.rs"]
+#[path = "../heroes/axe/mod.rs"]
 mod axe;
-#[path = "../heroes/bane.rs"]
+#[path = "../heroes/bane/mod.rs"]
 mod bane;
 #[path = "../heroes/batrider/mod.rs"]
 mod batrider;
@@ -42,7 +42,7 @@ mod chaos_knight;
 mod chen;
 #[path = "../heroes/clinkz/mod.rs"]
 mod clinkz;
-#[path = "../heroes/crystal_maiden.rs"]
+#[path = "../heroes/crystal_maiden/mod.rs"]
 mod crystal_maiden;
 #[path = "../heroes/dark_seer.rs"]
 mod dark_seer;

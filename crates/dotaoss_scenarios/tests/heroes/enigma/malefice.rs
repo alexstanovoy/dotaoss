@@ -1,0 +1,263 @@
+//! Section B: Q — Malefice (`enigma_malefice`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
+
+use super::{enigma_passive_vs_pudge, fx};
+
+#[test]
+fn malefice_rank_sweep_mana_cd_range_damage_stun_and_timeline() {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // Mana = 100 / 110 / 120 / 130, CD = 20 / 18 / 16 / 14s, cast_point = 0.3s,
+    // cast_range = 450 / 500 / 550 / 600, tick_rate = 2.0s, 3 procs (t=0, 2.0, 4.0s),
+    // Magical dmg = 55 / 70 / 85 / 100 (on L1 Pudge 27% MR: 41 / 51 / 62 / 73 per proc),
+    // stun = 0.3 / 0.5 / 0.7 / 0.9s.
+    for (rank, mana_cost, cd_s, range, post_mr_dmg) in [
+        (1u8, 100, 20u64, 450, 41),
+        (2, 110, 18, 500, 52),
+        (3, 120, 16, 550, 63),
+        (4, 130, 14, 600, 73),
+    ] {
+        let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(7, &[(Ab::MALEFICE, rank)], range);
+        s.hero(enigma).set_vitals(None, Some(300));
+        s.hero(pudge).item(ItemId::HEART);
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+        s.observe(enigma).pos.assert_eq(ARENA_WEST);
+        s.observe(enigma).mana.assert_in(Interval::data(
+            "300 - mana_cost + 0.3s regen",
+            (300 - mana_cost)..=(300 - mana_cost + 2),
+        ));
+        s.observe(enigma)
+            .ability(Ab::MALEFICE)
+            .cooldown
+            .assert_in(Interval::data(
+                "Malefice CD right after cast",
+                Duration::from_secs(cd_s - 1)..=Duration::from_secs(cd_s),
+            ));
+
+        // Proc 1 (t=0.15s): stunned + 1 * post_mr_dmg!
+        s.advance(150.ms());
+        s.observe(pudge)
+            .has_effect(Ef::ENIGMA_MALEFICE)
+            .assert_true();
+        s.observe(pudge).stunned.assert_true();
+        s.observe_damage_since(m, pudge)
+            .by_ability(Ab::MALEFICE)
+            .assert_in(Interval::data(
+                "Malefice proc 1",
+                (post_mr_dmg - 1)..=(post_mr_dmg + 1),
+            ));
+
+        // Proc 2 (t=2.15s): 2 * post_mr_dmg!
+        s.advance(2.0.s());
+        s.observe(pudge).stunned.assert_true();
+        s.observe_damage_since(m, pudge)
+            .by_ability(Ab::MALEFICE)
+            .assert_in(Interval::data(
+                "Malefice procs 1..2",
+                (2 * post_mr_dmg - 2)..=(2 * post_mr_dmg + 2),
+            ));
+
+        // Proc 3 (t=4.15s): 3 * post_mr_dmg; expired by t=5.25s!
+        s.advance(2.0.s());
+        s.observe_damage_since(m, pudge)
+            .by_ability(Ab::MALEFICE)
+            .assert_in(Interval::data(
+                "Malefice procs 1..3",
+                (3 * post_mr_dmg - 2)..=(3 * post_mr_dmg + 2),
+            ));
+        s.advance(1.1.s());
+        s.observe(pudge)
+            .has_effect(Ef::ENIGMA_MALEFICE)
+            .assert_false();
+        s.observe(pudge).stunned.assert_false();
+    }
+}
+
+#[test]
+fn malefice_l25r_instances_shard_stun_dispel_linkens_lotus_and_bkb_dormancy() {
+    // 1. L25R TalentSlot(7) (+4 instances -> 7 procs total) + Shard (+0.3s stun -> 1.2s at R4).
+    //    Pudge carries Linken's (+16 INT -> 28.6% MR -> 71 dmg/proc).
+    let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(25, &[(Ab::MALEFICE, 4)], 450);
+    s.hero(enigma).talent(TalentSlot(7)).shard();
+    s.hero(pudge)
+        .item(ItemId::HEART)
+        .item(ItemId::LINKENS_SPHERE)
+        .item("item_lotus_orb");
+    s.advance(100.ms());
+
+    // Linken's blocks Malefice completely.
+    let m_lk = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(200.ms());
+    s.observe(pudge)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_false();
+    s.observe_damage_since(m_lk, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_eq(0);
+
+    // Lotus reflects Malefice onto Enigma; basic dispel removes Malefice from Enigma!
+    s.hero(enigma).refresh_hero(true, true);
+    s.hero(pudge)
+        .use_item_on("item_lotus_orb", pudge)
+        .until_cast();
+    let m_lot = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(1.05.s()); // Shard 0.9 + 0.3 = 1.2s stun -> Pudge still stunned at 1.05s!
+    s.observe(pudge)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_true();
+    s.observe(pudge).stunned.assert_true();
+    s.observe(enigma)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_true();
+    s.hero(enigma).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(enigma)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_false();
+
+    // L25R gives 7 procs (t=0,2,4,6,8,10,12s): at t=6.3s (> base 4s), 4 procs landed (4*71=284)!
+    s.advance(5.2.s());
+    s.observe(pudge)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_true();
+    s.observe_damage_since(m_lot, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "L25R Malefice 4 procs vs Linken's 28.6% MR = 284",
+            282..=286,
+        ));
+
+    // 2. BKB dormancy: R4 Malefice (0.9s stun) cast when BKB has ~0.5s left deals BKB-mitigated
+    //    Magical dmg (~29) without stunning during BKB, then stuns once BKB expires!
+    let (mut s2, [e2, f2]) = enigma_passive_vs_pudge(7, &[(Ab::MALEFICE, 4)], 450);
+    s2.hero(f2).item(ItemId::HEART).item("item_black_king_bar");
+    s2.hero(f2).use_item("item_black_king_bar").until_cast();
+    s2.advance(8.2.s()); // 0.8s left on 9.0s BKB -> 0.3s cast point leaves 0.5s BKB!
+    let m_b = s2.checkpoint();
+    s2.hero(e2).cast_on(Ab::MALEFICE, f2).until_cast();
+    s2.advance(100.ms());
+    s2.observe(f2).debuff_immune.assert_true();
+    s2.observe(f2).stunned.assert_false();
+    s2.observe_damage_since(m_b, f2)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "R4 Malefice through BKB 60% MR = 29..30",
+            28..=31,
+        ));
+    s2.advance(550.ms()); // BKB expired at +0.5s, dormant 0.9s stun takes hold until +0.9s!
+    s2.observe(f2).debuff_immune.assert_false();
+    s2.observe(f2).stunned.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Malefice updates Kaya spell amp dynamically on drop in live Dota 7029 (219 over 3 post-drop procs), dotaoss snapshots Kaya at cast (234)"]
+fn malefice_kaya_drop_updates_dynamically() {
+    let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(25, &[(Ab::MALEFICE, 4)], 450);
+    s.hero(enigma).talent(TalentSlot(7)).item("item_kaya");
+    s.hero(pudge).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    // In-test control: proc 1 with Kaya active deals 77..78 in both engines.
+    let m0 = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m0, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "Proc 1 with Kaya = 78 (live 78 in 2 runs)",
+            78..=78,
+        ));
+
+    // Drop Kaya adjacent, wait 0.5s, measure procs 2..4 (t=2,4,6s):
+    // Live Dota 7029 updates dynamically (3 * 73 = 219); dotaoss snapshots (3 * 78 = 234).
+    s.hero(enigma)
+        .drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
+    s.advance(500.ms());
+    let m_after = s.checkpoint();
+    s.advance(6.0.s());
+    s.observe_damage_since(m_after, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "3 post-drop unamped Malefice procs = 3 * 73 = 219 (snapshotted Kaya would be 3 * 78 = 234)",
+            219..=219,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: ordering Malefice mid-TP Scroll completes TP and defers cast in live Dota 7029 (outside=true, effect=false), dotaoss cancels TP and casts Malefice (pos=ARENA_WEST, effect=true)"]
+fn enigma_malefice_during_tp_scroll_completes_tp_and_defers_cast() {
+    let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(7, &[(Ab::MALEFICE, 4)], 450);
+    s.hero(enigma)
+        .item("item_tpscroll")
+        .refresh_hero(true, true)
+        .set_vitals(None, Some(300));
+    s.advance(100.ms());
+
+    // In-test control: TP Scroll starts channeling cleanly at ARENA_WEST spending 75 mana.
+    s.hero(enigma).use_item_on(
+        "item_tpscroll",
+        dotaoss_scenarios::helpers::fountain(Team::Radiant),
+    );
+    s.advance(0.6.s());
+    s.observe(enigma).pos.assert_eq(ARENA_WEST);
+    s.observe(enigma)
+        .mana
+        .assert_in(Interval::data("TP Scroll spent 75 mana", 225..=229));
+
+    s.hero(enigma)
+        .try_cast_on(Ab::MALEFICE, pudge)
+        .allow_rejected();
+    s.advance(3.2.s());
+    s.observe(enigma).pos.assert_outside(ARENA_WEST, fx(1000));
+    s.observe(pudge)
+        .has_effect(Ef::ENIGMA_MALEFICE)
+        .assert_false();
+}
+
+#[test]
+fn malefice_keeps_ticking_after_enigma_dies() {
+    // R4 Malefice: 3 instances of 100 Magical every 2.0s on Heart Pudge (27% MR -> 73 each).
+    // Enigma dies 0.5s after the cast; the two later instances still land in both engines.
+    let (mut s, [enigma, pudge, lion]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).level(7).learn(Ab::MALEFICE, 4),
+        Seat::dire(HeroId::PUDGE).east(450).item(ItemId::HEART),
+        Seat::dire(HeroId::LION)
+            .offset(0, 300)
+            .item(ItemId::HEART)
+            .item("item_dagon_5"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let m0 = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, pudge).until_cast();
+    s.advance(300.ms());
+    s.set_hp(enigma, 100);
+    s.hero(lion)
+        .use_item_on("item_dagon_5", enigma)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(enigma).alive.assert_false();
+    let m_dead = s.checkpoint();
+    s.advance(5.0.s());
+    s.observe_damage_since(m0, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "All 3 R4 Malefice instances = 3 * 73",
+            219..=219,
+        ));
+    s.observe_damage_since(m_dead, pudge)
+        .by_ability(Ab::MALEFICE)
+        .assert_in(Interval::data(
+            "2 Malefice instances after Enigma's death = 2 * 73",
+            146..=146,
+        ));
+}

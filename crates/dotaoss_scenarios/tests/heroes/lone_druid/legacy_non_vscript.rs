@@ -1,4 +1,4 @@
-//! Lone Druid (`npc_dota_hero_lone_druid`) and Spirit Bear Dota 7.42a black-box causal E2E tests.
+//! Genuinely non-VScript-oracle-replayable legacy tests for Lone Druid (bear bag/bounty/net-worth/neutral-copy/stashed-backpack/towers/AD/fog/runes/bear talents).
 
 use dotaoss_core::rules;
 use dotaoss_proto::{
@@ -6,11 +6,13 @@ use dotaoss_proto::{
     ItemSlot, Order, RuneKind, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Interval, IntoItem, Seat, SeatHandle, TestServer,
-    TryOrder, UnitHandle, arena_east, east,
+    ARENA_EAST, ARENA_WEST, DurationExt, IntoItem, Seat, SeatHandle, TestServer, TryOrder,
+    UnitHandle, arena_east, east,
 };
 
 use dotaoss_scenarios::helpers::{ab_amounts, ad_duel};
+
+use super::summon_bear_bound;
 
 fn druid_duel(dx: i32) -> (TestServer, SeatHandle, SeatHandle) {
     let (s, [druid, foe]) = TestServer::arena([
@@ -139,55 +141,8 @@ fn bear_hits(s: &mut TestServer, bear: UnitHandle, target: SeatHandle, count: us
     }
 }
 
-#[test]
-fn summon_makes_a_bear_with_the_script_stats() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    let bear = summon_bear(&mut s, druid);
-    let v = s.unit_view(bear);
-    assert_eq!((v.max_hp, v.max_mana, v.attack_damage), (1500, 300, 28));
-    assert_eq!(
-        (v.armor, v.move_speed),
-        (Fixed::from_int(-1), Fixed::from_int(310))
-    );
-    assert_eq!(
-        (v.attributes, v.magic_resist_bp()),
-        (Attributes::ZERO, 2500)
-    );
-    assert_eq!(
-        (v.owner, v.team, v.kind),
-        (Some(SlotId(0)), Team::Radiant, UnitKind::CreepHero)
-    );
-}
-
 // Dota 7.42a varies both direction and distance on recall. Check the gameplay
 // result at the two edges of the bodies, using the bear's ordinary melee reach.
-fn assert_bear_in_reach(s: &TestServer, druid: SeatHandle, bear: UnitHandle) {
-    let unit = s.unit_view(bear);
-    let owner = s.view(druid);
-    let reach = unit.attack_range + unit.bound + owner.bound;
-    s.observe(bear).pos.assert_within(
-        owner.pos,
-        dotaoss_testkit::Interval::data(
-            "Spirit Bear attack range + both bounds",
-            Fixed::ZERO..=reach,
-        ),
-    );
-}
-
-#[test]
-fn recasting_while_the_bear_lives_brings_it_back_to_the_druid_at_full_health() {
-    let (mut s, druid, foe) = druid_duel(2000);
-    let bear = summon_bear(&mut s, druid);
-    s.hero(foe).damage_on(bear, 1000, DamageKind::Pure);
-    s.unit(bear).at(arena_east(900)).hold();
-    s.hero(druid)
-        .refresh_hero(true, true)
-        .cast(Ab::SPIRIT_BEAR)
-        .until_cast();
-    assert!(s.try_unit_view(bear).is_some(), "same bear body recalled");
-    assert_eq!(s.unit_view(bear).hp, 1500);
-    assert_bear_in_reach(&s, druid, bear);
-}
 
 #[test]
 fn a_dead_bear_comes_back_with_the_bag_it_carried() {
@@ -341,62 +296,6 @@ fn travel_boots_one_refuse_the_bear_and_travel_boots_two_accept_it() {
 }
 
 #[test]
-fn return_teleports_the_bear_to_the_druid_after_three_seconds() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    let bear = summon_bear(&mut s, druid);
-    s.unit(bear)
-        .at(arena_east(2500))
-        .hold()
-        .cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(2.s());
-    assert!(
-        !s.unit_view(bear)
-            .pos
-            .within(s.view(druid).pos, Fixed::from_int(500))
-    );
-    s.wait_until(1.6.s(), "Return finishes at 3s", |s| {
-        s.unit_view(bear)
-            .pos
-            .within(s.view(druid).pos, Fixed::from_int(300))
-    });
-}
-
-#[test]
-fn return_teleports_the_bear_without_restoring_its_health_or_mana() {
-    let (mut s, druid, foe) = druid_duel(2000);
-    let bear = summon_bear(&mut s, druid);
-    s.unit(bear).at(arena_east(2500)).hold();
-    s.hero(foe).damage_on(bear, 1000, DamageKind::Pure);
-    s.unit(bear).set_pools(33, 17);
-    s.advance(3.2.s());
-
-    s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN).until_completed();
-    assert_bear_in_reach(&s, druid, bear);
-    assert!(s.unit_view(bear).hp < 600 && s.unit_view(bear).mana < 100);
-}
-
-#[test]
-fn return_is_refused_for_three_seconds_after_an_enemy_hero_hurt_the_bear() {
-    let (mut s, [druid, foe]) =
-        TestServer::arena_duel_held(HeroId::LONE_DRUID, HeroId::PUDGE, 2000);
-    let bear = summon_bear(&mut s, druid);
-    place_bear_at_foe(&mut s, bear, foe);
-
-    s.hero(foe).attack(bear).until_hit().hold();
-    s.unit(bear).at(arena_east(2500)).hold();
-    s.unit(bear)
-        .try_cast(Ab::SPIRIT_BEAR_RETURN)
-        .allow_rejected();
-    s.advance(0.3.s());
-    assert!(!s.unit_view(bear).is_channeling());
-    s.advance(3.s());
-    s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN);
-    s.wait_until(0.4.s(), "Return channels after 3s lockout", |s| {
-        s.unit_view(bear).is_channeling()
-    });
-}
-
-#[test]
 fn the_fifth_stack_roots_the_hero_and_clears_the_counter() {
     let (mut s, _druid, foe, bear) = bear_entangle(1);
 
@@ -514,21 +413,6 @@ fn entangle_stacks_expire_after_the_rank_duration() {
 }
 
 #[test]
-fn spirit_link_adds_flat_speed_to_both_bodies_while_the_bear_lives() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    s.hero(druid).learn(Ab::LONE_DRUID_SPIRIT_LINK, 1);
-    assert_eq!(s.view(druid).move_speed, Fixed::from_int(300));
-    let bear = summon_bear(&mut s, druid);
-    s.advance(0.1.s());
-    assert_eq!(s.view(druid).move_speed, Fixed::from_int(315));
-    assert_eq!(s.unit_view(bear).move_speed, Fixed::from_int(330));
-    s.kill_unit(bear);
-    s.wait_gone(bear);
-    s.advance(0.1.s());
-    assert_eq!(s.view(druid).move_speed, Fixed::from_int(300));
-}
-
-#[test]
 fn a_bear_attack_heals_the_druid_by_fifteen_percent_of_the_damage_at_rank_one() {
     let (mut s, druid, foe, bear) = bear_at_foe();
     s.hero(druid).learn(Ab::LONE_DRUID_SPIRIT_LINK, 1);
@@ -544,27 +428,6 @@ fn a_bear_attack_heals_the_druid_by_fifteen_percent_of_the_damage_at_rank_one() 
         .total();
     // Spirit Link pays whole points, flooring the shared portion.
     assert_eq!(s.view(druid).hp - hp_before, dealt * 15 / 100);
-}
-
-#[test]
-fn a_druid_attack_heals_the_bear_by_fifteen_percent_of_the_damage_at_rank_one() {
-    let (mut s, druid, foe) = druid_duel(400);
-    s.hero(druid)
-        .learn(Ab::LONE_DRUID_SPIRIT_LINK, 1)
-        .item(ItemId::RAPIER);
-    s.hero(foe).level(20);
-    let bear = summon_bear(&mut s, druid);
-    s.hero(foe).damage_on(bear, 500, DamageKind::Pure);
-
-    let hp_before = s.unit_view(bear).hp;
-    let dealt = s
-        .measure(druid, |s| {
-            s.hero(druid).attack(foe).until_hit().hold();
-        })
-        .damaged(foe)
-        .total();
-    // Spirit Link pays whole points, flooring the shared portion.
-    assert_eq!(s.unit_view(bear).hp - hp_before, dealt * 15 / 100);
 }
 
 #[test]
@@ -588,109 +451,6 @@ fn shared_lifesteal_from_a_creep_is_cut_by_the_script_penalty() {
     // 15% less 40% creep penalty = 9% of attack damage.
     // Spirit Link pays whole points, flooring the shared portion.
     assert_eq!(s.view(druid).hp - hp_before, dealt * 9 / 100);
-}
-
-#[test]
-fn savage_roar_fears_enemy_heroes_for_the_rank_duration_and_spares_creeps() {
-    let (mut s, druid, foe) = druid_duel(200);
-    s.hero(druid).learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1);
-    let creep =
-        s.spawn_demo_melee_creep(druid, Team::Dire, s.view(foe).pos + Vec2::from_ints(50, 0));
-
-    s.hero(druid).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
-    s.expect_status(foe, Sf::FEARED);
-    s.expect_no_status(creep, Sf::FEARED);
-    s.wait_status_end(foe, Sf::FEARED);
-}
-
-#[test]
-fn savage_roar_makes_the_feared_enemy_twenty_percent_faster_and_leaves_the_druid_and_bear_alone() {
-    let (mut s, druid, foe) = druid_duel(200);
-    s.hero(druid).learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1);
-    let bear = summon_bear(&mut s, druid);
-    place_bear_at_foe(&mut s, bear, foe);
-
-    let (druid_ms, bear_ms) = (s.view(druid).move_speed, s.unit_view(bear).move_speed);
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(280));
-    s.hero(druid).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
-    s.expect_status(foe, Sf::FEARED);
-    assert_eq!(s.view(foe).move_speed, Fixed::from_int(336));
-    assert_eq!(
-        (s.view(druid).move_speed, s.unit_view(bear).move_speed),
-        (druid_ms, bear_ms)
-    );
-}
-
-#[test]
-fn the_bears_savage_roar_fears_around_the_bear() {
-    let (mut s, druid, foe) = druid_duel(3000);
-    s.hero(druid).learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1);
-    let bear = summon_bear(&mut s, druid);
-    place_bear_at_foe(&mut s, bear, foe);
-
-    s.unit(bear).cast(Ab::SAVAGE_ROAR_BEAR).until_cast();
-    s.expect_status(foe, Sf::FEARED);
-}
-
-#[test]
-fn true_form_makes_the_druid_melee_and_adds_the_full_rank_bonuses() {
-    let (mut s, druid, foe) = druid_duel(2000);
-    s.hero(druid).level(6).learn(Ab::LONE_DRUID_TRUE_FORM, 1);
-    let (base_max_hp, base_armor, base_dmg) = {
-        let v = s.view(druid);
-        (v.max_hp, v.armor, v.attack_damage)
-    };
-    s.hero(foe)
-        .damage_on(druid, (base_max_hp / 2) as u16, DamageKind::Pure);
-    let hp_before = s.view(druid).hp;
-
-    s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
-    s.advance(2.s());
-    let v = s.view(druid);
-    assert_eq!(
-        (v.attack_range, v.max_hp),
-        (Fixed::from_int(150), base_max_hp + 500)
-    );
-    assert_eq!(
-        (hundredths(v.armor - base_armor), v.attack_damage - base_dmg),
-        (1000, 50)
-    );
-    // Dota 7.42a build 6997: True Form adds the full +500 at half health.
-    // Level six regenerates 0.25 + 33.5 × 0.1 HP/s, or 7 whole HP in two seconds.
-    assert_eq!(v.hp, hp_before + 500 + 7);
-}
-
-#[test]
-fn true_form_ends_after_twenty_five_seconds() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    s.hero(druid).level(6).learn(Ab::LONE_DRUID_TRUE_FORM, 1);
-    let (base_range, base_max_hp) = (s.view(druid).attack_range, s.view(druid).max_hp);
-    assert!(base_range > Fixed::from_int(300));
-
-    cast_true_form(&mut s, druid);
-    assert_eq!(
-        (
-            s.view(druid).attack_range,
-            s.view(druid).max_hp - base_max_hp
-        ),
-        (Fixed::from_int(150), 500)
-    );
-
-    s.wait_for_effect_end(druid, Ef::LONE_DRUID_TRUE_FORM, 27.s());
-    assert_eq!(
-        (s.view(druid).attack_range, s.view(druid).max_hp),
-        (base_range, base_max_hp)
-    );
-}
-
-#[test]
-fn a_bear_beyond_the_leash_cannot_attack() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    let bear = summon_bear(&mut s, druid);
-    s.unit(bear).at(arena_east(1000)).hold();
-    s.expect_no_status(bear, Sf::DISARMED);
-    s.unit(bear).at(arena_east(1200)).hold();
-    s.expect_status(bear, Sf::DISARMED);
 }
 
 #[test]
@@ -946,24 +706,6 @@ fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
 }
 
 #[test]
-fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
-    let (mut s, druid, _foe) = druid_duel(2000);
-    s.hero(druid).learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1);
-    let bear = summon_bear(&mut s, druid);
-    s.unit(bear).cast(Ab::SAVAGE_ROAR_BEAR).until_cast();
-    let bear_cd = s
-        .unit_view(bear)
-        .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR);
-    // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(bear_cd, 38.s(), "L1 Bear Savage Roar CD 38s");
-    assert_eq!(
-        s.view(druid)
-            .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR),
-        bear_cd
-    );
-}
-
-#[test]
 fn spirit_link_heals_nothing_when_the_bear_hits_an_enemy_tower() {
     let (mut s, druid, foe, bear, tower) = bear_at_tower(1);
     s.hero(druid).learn(Ab::LONE_DRUID_SPIRIT_LINK, 1);
@@ -976,19 +718,6 @@ fn spirit_link_heals_nothing_when_the_bear_hits_an_enemy_tower() {
     .damaged(tower)
     .assert_any();
     assert!(s.view(druid).hp - hp_before <= 2);
-}
-
-#[test]
-fn savage_roar_reaches_forty_further_with_a_chasm_stone() {
-    for with_stone in [false, true] {
-        let (mut s, druid, foe) = druid_duel(410);
-        s.hero(druid).learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1);
-        if with_stone {
-            s.hero(druid).item(ItemId::CHASM_STONE);
-        }
-        s.hero(druid).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
-        assert_eq!(s.view(foe).is_feared(), with_stone);
-    }
 }
 
 #[test]
@@ -1524,18 +1253,6 @@ fn lone_druid_entangle_roots_all_enemy_lane_creeps_in_radius() {
 }
 
 #[test]
-fn lone_druid_true_form_stuns_during_transformation() {
-    let (mut s, [ld, _axe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(18).max_abilities(),
-        Seat::dire(HeroId::AXE).at(ARENA_EAST),
-    ])
-    .passive()
-    .build();
-    s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
-    s.expect_status(ld, Sf::STUNNED);
-}
-
-#[test]
 fn lone_druid_savage_roar_fears_enemies_near_the_distant_bear() {
     let (mut s, [ld, axe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID).level(18).max_abilities(),
@@ -1549,80 +1266,6 @@ fn lone_druid_savage_roar_fears_enemies_near_the_distant_bear() {
     s.hero(axe).at(bear_pos + Vec2::from_ints(0, 100)).hold();
     s.hero(ld).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
     s.expect_status(axe, Sf::FEARED);
-}
-
-#[test]
-fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
-    let (mut s, [ld, axe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID),
-        Seat::dire(HeroId::AXE).east(950).item("item_rod_of_atos"),
-    ])
-    .build();
-    let bear = summon_bear(&mut s, ld);
-    let start = s.unit_view(bear).pos;
-    s.hero(ld).at(arena_east(1100));
-    s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(0.1.s());
-    assert!(
-        s.unit_view(bear)
-            .channel
-            .is_some_and(|c| c.ability == Ab::SPIRIT_BEAR_RETURN)
-    );
-    s.hero(axe).use_item_on("item_rod_of_atos", bear);
-    s.wait_status(bear, Sf::ROOTED);
-    assert!(s.unit_view(bear).channel.is_none());
-    s.advance(3.2.s());
-    assert_eq!(s.unit_view(bear).pos, start);
-}
-
-#[test]
-fn lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
-    let (mut s, [ld, sven, slardar]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID)
-            .learn(Ab::LONE_DRUID_SAVAGE_ROAR, 1)
-            .shard(),
-        Seat::rad(HeroId::SVEN).east(180),
-        Seat::dire(HeroId::SLARDAR)
-            .east(400)
-            .level(6)
-            .learn(Ab::CORROSIVE_HAZE, 1),
-    ])
-    .build();
-    let (as_before, ms_before) = (s.view(sven).attack_speed, s.view(sven).move_speed);
-    s.hero(slardar)
-        .cast_on(Ab::CORROSIVE_HAZE, ld)
-        .until_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
-    s.hero(ld).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
-    s.advance(0.15.s());
-    let expected_ms = ms_before.mul_ratio(110, 100);
-    s.expect_no_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
-    assert_eq!(s.view(sven).attack_speed, as_before + 40);
-    assert_eq!(s.view(sven).move_speed.raw, expected_ms.raw);
-}
-
-#[test]
-fn lone_druid_l25_true_form_grants_70_percent_slow_resistance() {
-    let (mut s, [ld, spec]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID)
-            .level(25)
-            .learn(Ab::LONE_DRUID_TRUE_FORM, 3)
-            .talent("special_bonus_unique_lone_druid_8"),
-        Seat::dire(HeroId::SPECTRE)
-            .east(300)
-            .learn(Ab::SPECTRAL_DAGGER, 4),
-    ])
-    .build();
-    s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM);
-    s.wait_until(3.s(), "True Form finishes", |s| {
-        let v = s.view(ld);
-        v.has_effect(Ef::LONE_DRUID_TRUE_FORM) && !v.has_status(Sf::STUNNED)
-    });
-    let tf_ms = s.view(ld).move_speed;
-    s.hero(spec)
-        .cast_on(Ab::SPECTRAL_DAGGER, ld)
-        .until_effect(ld, Ef::SPECTRAL_DAGGER_TRACK);
-    let slowed = s.view(ld).move_speed;
-    assert!((tf_ms.mul_ratio(93, 100)..=tf_ms.mul_ratio(95, 100)).contains(&slowed));
 }
 
 #[test]
@@ -1683,331 +1326,6 @@ fn echo_sabre_procs_on_lone_druid_spirit_bear_attacks() {
     });
 }
 
-fn summon_bear_bound(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.unit(bear).hold();
-    bear
-}
-
-#[test]
-fn spirit_bear_fetch_requires_bears_own_shard_and_persists_across_resummon() {
-    let (mut s, [druid, _foe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(7).passive(),
-        Seat::dire(HeroId::AXE).east(800).passive(),
-    ])
-    .build();
-
-    let bear = summon_bear_bound(&mut s, druid);
-    s.observe(bear)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .level
-        .assert_eq(0);
-
-    // Lone Druid's own Shard does NOT unlock Fetch on Spirit Bear (even after resummon).
-    s.hero(druid).shard();
-    s.advance(0.2.s());
-    s.observe(bear)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .level
-        .assert_eq(0);
-    s.hero(druid).destroy(bear);
-    s.wait_death(bear);
-    s.hero(druid).refresh_hero(true, true);
-    let bear2 = summon_bear_bound(&mut s, druid);
-    s.observe(bear2)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .level
-        .assert_eq(0);
-
-    // Spirit Bear's own Shard unlocks Fetch and persists across bear death & resummon.
-    s.unit(bear2).shard();
-    s.advance(0.2.s());
-    s.observe(bear2)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .level
-        .assert_eq(1);
-    s.hero(druid).destroy(bear2);
-    s.wait_death(bear2);
-    s.hero(druid).refresh_hero(true, true);
-    let bear3 = summon_bear_bound(&mut s, druid);
-    s.observe(bear3)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .level
-        .assert_eq(1);
-}
-
-#[test]
-fn spirit_bear_fetch_roots_damages_drags_enemy_toward_druid_and_orders_attack() {
-    let (mut s, [druid, foe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(7).passive(),
-        Seat::dire(HeroId::AXE).east(550).level(7).passive(),
-    ])
-    .build();
-
-    let bear = summon_bear_bound(&mut s, druid);
-    s.unit(bear).shard().at(arena_east(430)).hold();
-    s.advance(0.15.s());
-
-    let m_fetch = s.checkpoint();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .until_effect(foe, Ef::SPIRIT_BEAR_FETCH);
-
-    // On landing: foe is rooted, bear is silenced & disarmed with 0 self-slow, 30s cooldown.
-    s.observe(foe).rooted.assert_true();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_true();
-    s.observe(bear).silenced.assert_true();
-    s.observe(bear).disarmed.assert_true();
-    s.observe(bear).move_speed.assert_eq(Fixed::from_int(310));
-    s.observe(bear)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .cooldown
-        .assert_gt(28.s());
-
-    // Manual move order away from Lone Druid is ignored while Fetch drags toward Lone Druid.
-    s.unit(bear).try_move_to(arena_east(1200)).allow_rejected();
-    s.wait_effect_end(foe, Ef::SPIRIT_BEAR_FETCH);
-
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-    s.observe(foe).rooted.assert_false();
-    s.observe(foe).pos.assert_within(
-        ARENA_WEST,
-        Interval::data(
-            "Enemy dragged toward Lone Druid from 550u east",
-            Fixed::ZERO..=Fixed::from_int(400),
-        ),
-    );
-    // 5 ticks of 60 Magical damage (300 total) vs Axe lv7 MR (~27.07%) -> ~215-225 dmg.
-    s.observe_damage_since(m_fetch, foe)
-        .by_ability(Ab::SPIRIT_BEAR_FETCH)
-        .assert_in(Interval::data(
-            "5x60 Fetch Magical vs Axe lv7 MR",
-            214..=225,
-        ));
-
-    // When Fetch ends on an enemy, Spirit Bear automatically attacks that enemy.
-    let after_fetch = s.checkpoint();
-    s.advance(1.5.s());
-    s.observe_damage_since(after_fetch, foe)
-        .by_attack()
-        .assert_gt(0);
-}
-
-#[test]
-fn spirit_bear_fetch_drags_and_roots_ally_without_damage_and_refuses_druid() {
-    let (mut s, [druid, ally, _foe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(7).passive(),
-        Seat::rad(HeroId::AXE).east(550).passive(),
-        Seat::dire(HeroId::PUDGE).east(1500).passive(),
-    ])
-    .build();
-
-    let bear = summon_bear_bound(&mut s, druid);
-    s.unit(bear).shard().at(arena_east(100)).hold();
-    s.advance(0.15.s());
-
-    // Fetch refuses Lone Druid himself.
-    s.unit(bear)
-        .try_cast_on(Ab::SPIRIT_BEAR_FETCH, druid)
-        .allow_rejected();
-    s.advance(0.35.s());
-    s.observe(bear)
-        .ability(Ab::SPIRIT_BEAR_FETCH)
-        .cooldown
-        .assert_eq(0.s());
-
-    // Fetch on allied hero roots and drags them toward Lone Druid with 0 damage.
-    s.unit(bear).at(arena_east(430)).hold();
-    let m = s.checkpoint();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, ally)
-        .until_effect(ally, Ef::SPIRIT_BEAR_FETCH);
-    s.observe(ally).rooted.assert_true();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_true();
-
-    s.wait_effect_end(ally, Ef::SPIRIT_BEAR_FETCH);
-    s.observe(ally).rooted.assert_false();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-    s.observe(ally).pos.assert_within(
-        ARENA_WEST,
-        Interval::data(
-            "Ally dragged toward Lone Druid from 550u east",
-            Fixed::ZERO..=Fixed::from_int(400),
-        ),
-    );
-    s.observe_damage_since(m, ally).assert_eq(0);
-}
-
-#[test]
-fn spirit_bear_fetch_respects_basic_dispel_break_distance_linkens_bkb_and_bear_stun() {
-    let (mut s, [druid, foe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(7).passive(),
-        Seat::dire(HeroId::AXE).east(550).level(7).passive(),
-    ])
-    .build();
-
-    let bear = summon_bear_bound(&mut s, druid);
-    s.unit(bear).shard().at(arena_east(430)).hold();
-    s.advance(0.15.s());
-
-    // 1. Linken's Sphere blocks Fetch on cast.
-    s.hero(foe).item(ItemId::LINKENS_SPHERE);
-    let m_linkens = s.checkpoint();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .until_cast();
-    s.advance(0.25.s());
-    s.observe(foe)
-        .item(ItemId::LINKENS_SPHERE)
-        .cooldown
-        .assert_gt(0.s());
-    s.observe(foe)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_false();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-    s.observe_damage_since(m_linkens, foe)
-        .by_ability(Ab::SPIRIT_BEAR_FETCH)
-        .assert_eq(0);
-
-    // 2. Debuff Immunity (BKB): Fetch does not pierce immunity (no root/drag/damage on target,
-    //    while Bear still receives Fetch's self-modifier per live Dota 7.42a).
-    s.hero(foe)
-        .item("item_black_king_bar")
-        .use_item("item_black_king_bar");
-    s.wait_status(foe, Sf::DEBUFF_IMMUNE);
-    s.unit(bear).refresh_hero(true, true);
-    let m_bkb = s.checkpoint();
-    s.unit(bear)
-        .try_cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .allow_rejected();
-    s.advance(0.35.s());
-    s.observe(foe)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_false();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_true();
-    s.observe_damage_since(m_bkb, foe)
-        .by_ability(Ab::SPIRIT_BEAR_FETCH)
-        .assert_eq(0);
-    s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
-
-    // 3. Basic Dispel on target ends Fetch early (clearing Bear self-modifier & stopping ticks).
-    s.unit(bear)
-        .refresh_hero(true, true)
-        .at(arena_east(430))
-        .hold();
-    s.hero(foe).at(arena_east(550)).hold();
-    let m_dispel = s.checkpoint();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .until_effect(foe, Ef::SPIRIT_BEAR_FETCH);
-    s.advance(0.2.s());
-    s.hero(foe).dispel(false, false);
-    s.advance(0.15.s());
-    s.observe(foe)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_false();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-    s.advance(2.5.s());
-    s.observe_damage_since(m_dispel, foe)
-        .by_ability(Ab::SPIRIT_BEAR_FETCH)
-        .assert_in(Interval::data(
-            "Only 1 initial Fetch tick before dispel",
-            40..=50,
-        ));
-
-    // 4. Moving target beyond break_distance (425u) breaks Fetch immediately.
-    s.unit(bear)
-        .refresh_hero(true, true)
-        .at(arena_east(430))
-        .hold();
-    s.hero(foe).at(arena_east(550)).hold();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .until_effect(foe, Ef::SPIRIT_BEAR_FETCH);
-    s.hero(foe).at(arena_east(1200)).hold();
-    s.advance(0.2.s());
-    s.observe(foe)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_false();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-
-    // 5. Stunning Spirit Bear does NOT cancel Fetch.
-    s.unit(bear)
-        .refresh_hero(true, true)
-        .at(arena_east(430))
-        .hold();
-    s.hero(foe).at(arena_east(550)).hold();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
-        .until_effect(foe, Ef::SPIRIT_BEAR_FETCH);
-    s.hero(foe).stun(bear, 1.s());
-    s.advance(0.4.s());
-    s.observe(bear).stunned.assert_true();
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_true();
-    s.observe(foe)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_true();
-}
-
-#[test]
-fn spirit_bear_fetch_drags_enemy_creep_and_continues_holding_after_reaching_druid() {
-    let (mut s, [druid, _foe]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).level(7).passive(),
-        Seat::dire(HeroId::PUDGE).east(1500).passive(),
-    ])
-    .build();
-
-    let bear = summon_bear_bound(&mut s, druid);
-    s.unit(bear).shard().at(arena_east(120)).hold();
-    s.advance(0.15.s());
-    let creep = s.spawn_demo_melee_creep(druid, Team::Dire, arena_east(220));
-    s.advance(0.1.s());
-    s.unit(creep).hold();
-
-    let m = s.checkpoint();
-    s.unit(bear)
-        .cast_on(Ab::SPIRIT_BEAR_FETCH, creep)
-        .until_effect(creep, Ef::SPIRIT_BEAR_FETCH);
-
-    // Bear reaches Lone Druid well before 1.5s, yet continues holding Fetch for the full 2.5s.
-    s.advance(1.5.s());
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_true();
-    s.observe(creep)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH)
-        .assert_true();
-    s.observe(creep).rooted.assert_true();
-
-    s.wait_effect_end(creep, Ef::SPIRIT_BEAR_FETCH);
-    s.observe(bear)
-        .has_effect(Ef::SPIRIT_BEAR_FETCH_SELF)
-        .assert_false();
-    // Melee lane creep has 0% MR -> 5 * 60 = 300 Magical damage.
-    s.observe_damage_since(m, creep)
-        .by_ability(Ab::SPIRIT_BEAR_FETCH)
-        .assert_eq(300);
-}
-
 #[test]
 fn spirit_bear_fetch_drags_rune_toward_lone_druid_and_drops_it_on_ground() {
     let (mut s, [druid, _foe]) = TestServer::arena([
@@ -2056,180 +1374,4 @@ fn spirit_bear_fetch_drags_rune_toward_lone_druid_and_drops_it_on_ground() {
     // Lone Druid can now pick up the dragged rune normally.
     s.hero(druid).take(dragged_id);
     s.wait_effect(druid, Ef::RUNE_AMPLIFY_DAMAGE);
-}
-
-/// `StatusMana 300` in Dota's unit data.
-#[test]
-fn spirit_bear_has_a_300_mana_pool() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
-    let (mut s, [druid, _]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).held(),
-        Seat::dire(HeroId::PUDGE).east(1500).passive(),
-    ])
-    .build();
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.observe(bear).max_mana.assert_eq(300);
-}
-
-/// When the bear's Scepter saves Lone Druid, the stored spirit is out of the game without
-/// the stunned flag. The stored-body modifier must not project a conventional stun.
-#[test]
-fn skills_dotaoss_bug_spirit_bear_does_not_stun_the_stored_druid() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-    use dotaoss_testkit::arena_east;
-
-    let (mut s, [druid, bane]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).passive(),
-        Seat::dire(HeroId::BANE)
-            .level(7)
-            .learn(Ab::BRAIN_SAP, 4)
-            .east(300)
-            .passive(),
-    ])
-    .build();
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.unit(bear).at(arena_east(80)).hold();
-    s.hero(druid)
-        .item("item_ultimate_scepter")
-        .put_item("item_ultimate_scepter", bear);
-    s.advance(7.s());
-    s.set_hp(druid, 100);
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
-    s.advance(166.ms());
-    let stored = s.observe(druid);
-    stored.alive.assert_true();
-    stored.stunned.assert_false();
-    stored.silenced.assert_false();
-    stored.rooted.assert_true();
-    stored.disarmed.assert_true();
-    stored.muted.assert_true();
-    stored.ethereal.assert_true();
-    stored.invulnerable.assert_true();
-    stored.invisible.assert_true();
-    stored.phased.assert_true();
-}
-
-#[test]
-fn skills_spirit_bear_starts_with_1500_health_and_310_speed() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_proto::fixed;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
-    let (mut s, [druid, _]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).passive(),
-        Seat::dire(HeroId::SVEN).east(1500).passive(),
-    ])
-    .build();
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.observe(bear).max_hp.assert_eq(1500);
-    s.observe(bear).max_mana.assert_eq(300);
-    s.observe(bear).move_speed.assert_eq(fixed!(310));
-}
-
-#[test]
-fn skills_bear_receives_a_scepter_and_starts_its_six_second_cooldown() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-    use dotaoss_testkit::arena_east;
-
-    let (mut s, [druid, _]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).passive(),
-        Seat::dire(HeroId::SVEN).east(1500).passive(),
-    ])
-    .build();
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.unit(bear).at(arena_east(80)).hold();
-    s.hero(druid)
-        .item("item_ultimate_scepter")
-        .put_item("item_ultimate_scepter", bear);
-    s.advance(166.ms());
-    s.observe(bear)
-        .item("item_ultimate_scepter")
-        .has
-        .assert_true();
-    s.observe(bear)
-        .item("item_ultimate_scepter")
-        .cooldown
-        .assert_gt(0.ms());
-    s.advance(7.s());
-    s.observe(bear)
-        .item("item_ultimate_scepter")
-        .cooldown
-        .assert_eq(0.ms());
-}
-
-#[test]
-fn skills_bear_stored_spirit_is_invulnerable() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-    use dotaoss_testkit::arena_east;
-
-    let (mut s, [druid, bane]) = TestServer::arena([
-        Seat::rad(HeroId::LONE_DRUID).passive(),
-        Seat::dire(HeroId::BANE)
-            .level(7)
-            .learn(Ab::BRAIN_SAP, 4)
-            .east(300)
-            .passive(),
-    ])
-    .build();
-    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
-    s.unit(bear).at(arena_east(80)).hold();
-    s.hero(druid)
-        .item("item_ultimate_scepter")
-        .put_item("item_ultimate_scepter", bear);
-    s.advance(7.s());
-    s.set_hp(druid, 100);
-    s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
-    s.advance(166.ms());
-    s.observe(druid).alive.assert_true();
-    s.observe(druid).invulnerable.assert_true();
-}
-
-/// True Form adds the full health bonus to both current and maximum health.
-#[test]
-fn dotaoss_bug_true_form_adds_its_full_health_bonus_to_current_health() {
-    use dotaoss_proto::AbilityId as Ab;
-    use dotaoss_proto::HeroId;
-    use dotaoss_testkit::DurationExt;
-    use dotaoss_testkit::Seat;
-    use dotaoss_testkit::TestServer;
-
-    let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
-        .level(6)
-        .learn(Ab::LONE_DRUID_TRUE_FORM, 1)
-        .hp(200)
-        .passive()])
-    .build();
-    s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
-    s.advance(2.s());
-    // Rank one adds 500. Level-six Strength is 20 + 5 × 2.7, giving 0.25 + 3.35
-    // HP/s. Two seconds of regeneration add 7 whole HP after truncation.
-    s.observe(druid).hp.assert_eq(707);
-    // The 25 s form expires without taking back the current HP it granted.
-    // 200 + 500 + floor(27 × 3.6) = 797, below the restored maximum of 860.
-    s.advance(25.s());
-    s.observe(druid).max_hp.assert_eq(860);
-    s.observe(druid).hp.assert_eq(797);
 }

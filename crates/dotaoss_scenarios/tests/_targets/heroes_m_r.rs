@@ -32,7 +32,7 @@ mod nyx_assassin;
 mod obsidian_destroyer;
 #[path = "../heroes/ogre_magi.rs"]
 mod ogre_magi;
-#[path = "../heroes/omniknight.rs"]
+#[path = "../heroes/omniknight/mod.rs"]
 mod omniknight;
 #[path = "../heroes/oracle/mod.rs"]
 mod oracle;
@@ -60,7 +60,7 @@ mod rattletrap;
 mod razor;
 #[path = "../heroes/riki/mod.rs"]
 mod riki;
-#[path = "../heroes/ringmaster.rs"]
+#[path = "../heroes/ringmaster/mod.rs"]
 mod ringmaster;
 #[path = "../heroes/rubick/mod.rs"]
 mod rubick;
