@@ -1,5 +1,7 @@
 """Offline unit tests for `tools/tcb_audit.py`."""
 
+from contextlib import redirect_stderr
+import io
 from pathlib import Path
 import tempfile
 import tomllib
@@ -8,14 +10,21 @@ import unittest
 import tcb_audit
 
 
-def make_pkg(pkg_id: str, name: str, version: str, manifest_path: Path, external: bool) -> dict:
+def make_pkg(
+    pkg_id: str,
+    name: str,
+    version: str,
+    manifest_path: Path,
+    external: bool,
+    lib_src_rel: str = "src/lib.rs",
+) -> dict:
     return {
         "id": pkg_id,
         "name": name,
         "version": version,
         "source": "registry+https://github.com/rust-lang/crates.io-index" if external else None,
         "manifest_path": str(manifest_path),
-        "targets": [{"kind": ["lib"], "src_path": str(manifest_path.parent / "src/lib.rs")}],
+        "targets": [{"kind": ["lib"], "src_path": str(manifest_path.parent / lib_src_rel)}],
     }
 
 
@@ -38,26 +47,173 @@ def make_metadata(packages: list[dict], edges: dict[str, list[tuple[str, str | N
 
 
 class TcbAuditTests(unittest.TestCase):
-    def test_count_unsafe_ignores_comments_strings_and_forbid_attributes(self):
+    def test_count_unsafe_covers_all_unsafe_equivalent_classes_and_ignores_comments_and_literals(
+        self,
+    ):
         source = '''
         #![forbid(unsafe_code)]
-        // unsafe in line comment
-        /* unsafe /* nested unsafe */ still unsafe */
-        const A: &str = "unsafe";
-        const B: &str = r#"unsafe raw string"#;
+        // unsafe #[no_mangle] global_asm!("nop") extern "C" { fn x(); }
+        /* unsafe /* nested #[export_name = "x"] */ still extern "C" { } */
+        const A: &str = "unsafe #[no_mangle] global_asm! extern \\"C\\" {";
+        const B: &str = r#"unsafe raw #[link_section = ".text"]"#;
         const C: &[u8] = br##"unsafe byte raw"##;
         const D: char = 'u';
-        pub fn safe_fn() {
+        pub extern "C" fn safe_abi_fn() {
             let unsafe_ident = 1;
             let _ = unsafe_ident;
         }
         pub unsafe fn real_one() {
             unsafe { core::hint::unreachable_unchecked() }
         }
+        #[no_mangle]
+        pub extern "C" fn interposed() {}
+        #[export_name = "sym"]
+        pub fn exported() {}
+        #[link_section = ".init_array"]
+        pub static HOOK: usize = 0;
+        #[cfg_attr(unix, no_mangle)]
+        pub fn cfg_no_mangle() {}
+        #[unsafe(no_mangle)]
+        pub fn rust2024_attr() {}
+        core::arch::global_asm!("nop");
+        extern "C" {
+            fn raw_c();
+        }
+        extern {
+            fn bare_extern();
+        }
+        unsafe extern "C" {
+            fn rust2024_extern();
+        }
         '''
-        self.assertEqual(tcb_audit.count_unsafe_tokens(source), 2)
+        # Expected 10 tokens:
+        # 1. `unsafe fn real_one`, 2. `unsafe { ... }`,
+        # 3. `#[no_mangle]`, 4. `#[export_name = "sym"]`, 5. `#[link_section = ...]`,
+        # 6. `#[cfg_attr(unix, no_mangle)]`, 7. `#[unsafe(no_mangle)]`,
+        # 8. `global_asm!`, 9. `extern "C" {`, 10. `extern {`, 11. `unsafe extern "C" {` -> 11.
+        self.assertEqual(tcb_audit.count_unsafe_tokens(source), 11)
 
-    def test_rejects_new_unsafe_crate_and_growth_past_baseline(self):
+    def test_scans_lib_target_outside_src_even_when_src_dir_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            server_dir = root / "ws/dotaoss_server"
+            dep_dir = root / "reg/split_lib-1.0.0"
+            (server_dir / "src").mkdir(parents=True)
+            (server_dir / "src/lib.rs").write_text("#![forbid(unsafe_code)]\n")
+            # External crate has a benign `src/main.rs` AND a `[lib] path = "lib.rs"` with unsafe.
+            (dep_dir / "src").mkdir(parents=True)
+            (dep_dir / "src/main.rs").write_text("fn main() {}\n")
+            (dep_dir / "lib.rs").write_text('#[no_mangle]\npub extern "C" fn sneaky() {}\n')
+
+            pkgs = [
+                make_pkg("ws#server", "dotaoss_server", "0.1.0", server_dir / "Cargo.toml", False),
+                make_pkg(
+                    "ext#split",
+                    "split_lib",
+                    "1.0.0",
+                    dep_dir / "Cargo.toml",
+                    True,
+                    lib_src_rel="lib.rs",
+                ),
+            ]
+            meta = make_metadata(pkgs, {"ws#server": [("ext#split", None)]})
+            code, msg = tcb_audit.audit_closure(
+                meta, {"root": "dotaoss_server", "crates": {}}, registry_roots=[]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("unreviewed unsafe-bearing crate split_lib@1.0.0: 1", msg)
+
+    def test_detects_out_dir_and_external_includes_and_path_attrs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            server_dir = root / "ws/dotaoss_server"
+            dep_out = root / "reg/dep_out-1.0.0"
+            dep_ext = root / "reg/dep_ext-1.0.0"
+            dep_path = root / "reg/dep_path-1.0.0"
+            dep_ok = root / "reg/dep_ok-1.0.0"
+
+            (server_dir / "src").mkdir(parents=True)
+            (server_dir / "src/lib.rs").write_text("#![forbid(unsafe_code)]\n")
+
+            (dep_out / "src").mkdir(parents=True)
+            (dep_out / "src/lib.rs").write_text(
+                'include!(concat!(env!("OUT_DIR"), "/generated.rs"));\n'
+            )
+
+            (dep_ext / "src").mkdir(parents=True)
+            (dep_ext / "gen").mkdir(parents=True)
+            (dep_ext / "gen/raw.rs").write_text("pub unsafe fn hidden() {}\n")
+            (dep_ext / "src/lib.rs").write_text('include!("../gen/raw.rs");\n')
+
+            (dep_path / "src").mkdir(parents=True)
+            (dep_path / "imp").mkdir(parents=True)
+            (dep_path / "imp/raw.rs").write_text("pub unsafe fn hidden() {}\n")
+            (dep_path / "src/lib.rs").write_text('#[path = "../imp/raw.rs"]\nmod raw;\n')
+
+            # In-tree `#[path = "inner.rs"]` and commented-out OUT_DIR include must NOT trigger.
+            (dep_ok / "src").mkdir(parents=True)
+            (dep_ok / "src/inner.rs").write_text("pub fn fine() {}\n")
+            (dep_ok / "src/lib.rs").write_text(
+                '// include!(concat!(env!("OUT_DIR"), "/commented.rs"));\n'
+                '#[cfg_attr(unix, path = "inner.rs")]\n'
+                "mod inner;\n"
+            )
+
+            pkgs = [
+                make_pkg("ws#server", "dotaoss_server", "0.1.0", server_dir / "Cargo.toml", False),
+                make_pkg("ext#out", "dep_out", "1.0.0", dep_out / "Cargo.toml", True),
+                make_pkg("ext#ext", "dep_ext", "1.0.0", dep_ext / "Cargo.toml", True),
+                make_pkg("ext#path", "dep_path", "1.0.0", dep_path / "Cargo.toml", True),
+                make_pkg("ext#ok", "dep_ok", "1.0.0", dep_ok / "Cargo.toml", True),
+            ]
+            meta = make_metadata(
+                pkgs,
+                {
+                    "ws#server": [
+                        ("ext#out", None),
+                        ("ext#ext", None),
+                        ("ext#path", None),
+                        ("ext#ok", None),
+                    ]
+                },
+            )
+
+            # Unlisted includes fail loudly.
+            code, msg = tcb_audit.audit_closure(
+                meta, {"root": "dotaoss_server", "crates": {}}, registry_roots=[]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("dep_out@1.0.0: ['include!(OUT_DIR)']", msg)
+            self.assertIn("dep_ext@1.0.0: ['include!(external)']", msg)
+            self.assertIn("dep_path@1.0.0: ['path-attr(external)']", msg)
+            self.assertNotIn("dep_ok@1.0.0", msg)
+
+            # Listing all three in `reviewed_includes` passes cleanly.
+            reviewed = {
+                "root": "dotaoss_server",
+                "crates": {},
+                "reviewed_includes": {
+                    "dep_out@1.0.0": ["include!(OUT_DIR)"],
+                    "dep_ext@1.0.0": ["include!(external)"],
+                    "dep_path@1.0.0": ["path-attr(external)"],
+                },
+            }
+            code, msg = tcb_audit.audit_closure(meta, reviewed, registry_roots=[])
+            self.assertEqual(code, 0, msg)
+
+            # A stale entry in `reviewed_includes` fails loudly.
+            stale = {
+                **reviewed,
+                "reviewed_includes": {
+                    **reviewed["reviewed_includes"],
+                    "dep_ok@1.0.0": ["include!(OUT_DIR)"],
+                },
+            }
+            code, msg = tcb_audit.audit_closure(meta, stale, registry_roots=[])
+            self.assertEqual(code, 1)
+            self.assertIn("stale tools/tcb.toml [reviewed_includes] entry dep_ok@1.0.0", msg)
+
+    def test_rejects_new_unsafe_crate_growth_and_stale_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             server_dir = root / "ws/dotaoss_server"
@@ -100,7 +256,7 @@ class TcbAuditTests(unittest.TestCase):
             tight_baseline = {"root": "dotaoss_server", "crates": {"dep_a@1.0.0": 1, "dep_b@2.0.0": 1}}
             code, msg = tcb_audit.audit_closure(meta, tight_baseline, registry_roots=[])
             self.assertEqual(code, 1)
-            self.assertIn("unsafe token growth in dep_b@2.0.0: 2 > baseline 1", msg)
+            self.assertIn("unsafe-equivalent token growth in dep_b@2.0.0: 2 > baseline 1", msg)
 
             # New unlisted unsafe-bearing crate fails loudly.
             missing_baseline = {"root": "dotaoss_server", "crates": {"dep_a@1.0.0": 1}}
@@ -108,18 +264,30 @@ class TcbAuditTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("unreviewed unsafe-bearing crate dep_b@2.0.0: 2", msg)
 
-            # Any unsafe token in a workspace crate fails loudly.
+            # Stale `[crates]` entry fails loudly.
+            stale_baseline = {
+                "root": "dotaoss_server",
+                "crates": {"dep_a@1.0.0": 1, "dep_b@2.0.0": 2, "gone@0.1.0": 3},
+            }
+            code, msg = tcb_audit.audit_closure(meta, stale_baseline, registry_roots=[])
+            self.assertEqual(code, 1)
+            self.assertIn("stale tools/tcb.toml [crates] entry gone@0.1.0", msg)
+
+            # Any unsafe-equivalent token in a workspace crate fails loudly.
             (server_dir / "src/lib.rs").write_text("pub unsafe fn nope() {}\n")
             code, msg = tcb_audit.audit_closure(meta, ok_baseline, registry_roots=[])
             self.assertEqual(code, 1)
-            self.assertIn("workspace crate dotaoss_server has 1 unsafe tokens", msg)
+            self.assertIn("workspace crate dotaoss_server has 1 unsafe-equivalent tokens", msg)
 
-    def test_skips_cleanly_when_no_registry_sources_unpacked_and_uses_fallback_roots(self):
+    def test_fails_closed_on_missing_or_partial_registry_sources_and_uses_fallback_roots(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             server_dir = root / "ws/dotaoss_server"
+            present_dir = root / "reg/present-1.0.0"
             (server_dir / "src").mkdir(parents=True)
             (server_dir / "src/lib.rs").write_text("#![forbid(unsafe_code)]\n")
+            (present_dir / "src").mkdir(parents=True)
+            (present_dir / "src/lib.rs").write_text("pub fn safe() {}\n")
 
             missing_manifest = root / "nonexistent-cargo-home/registry/src/idx/foo-1.2.3/Cargo.toml"
             pkgs = [
@@ -129,10 +297,22 @@ class TcbAuditTests(unittest.TestCase):
             meta = make_metadata(pkgs, {"ws#server": [("ext#foo", None)]})
             baseline = {"root": "dotaoss_server", "crates": {}}
 
-            # With zero unpacked external sources, audit skips cleanly with a clear message.
+            # Zero unpacked external sources MUST fail closed (never silently skip).
             code, msg = tcb_audit.audit_closure(meta, baseline, registry_roots=[])
-            self.assertEqual(code, 0, msg)
-            self.assertIn("skipped (0/1 external registry crate sources unpacked", msg)
+            self.assertEqual(code, 1)
+            self.assertIn("missing unpacked external registry sources (1/1): foo@1.2.3", msg)
+
+            # Partial unpacked external sources (1 present, 1 missing) MUST also fail closed.
+            pkgs_partial = [
+                *pkgs,
+                make_pkg("ext#present", "present", "1.0.0", present_dir / "Cargo.toml", True),
+            ]
+            meta_partial = make_metadata(
+                pkgs_partial, {"ws#server": [("ext#foo", None), ("ext#present", None)]}
+            )
+            code, msg = tcb_audit.audit_closure(meta_partial, baseline, registry_roots=[])
+            self.assertEqual(code, 1)
+            self.assertIn("missing unpacked external registry sources (1/2): foo@1.2.3", msg)
 
             # When a fallback registry root contains foo-1.2.3 with unsafe, audit catches it.
             fallback_root = root / "fallback/registry/src/idx"
@@ -141,6 +321,17 @@ class TcbAuditTests(unittest.TestCase):
             code, msg = tcb_audit.audit_closure(meta, baseline, registry_roots=[fallback_root])
             self.assertEqual(code, 1)
             self.assertIn("unreviewed unsafe-bearing crate foo@1.2.3: 1", msg)
+
+    def test_main_reports_cargo_metadata_failure_cleanly_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_manifest = Path(tmp) / "does-not-exist/Cargo.toml"
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                rc = tcb_audit.main(["--manifest-path", str(missing_manifest)])
+            self.assertEqual(rc, 1)
+            self.assertIn("tcb_audit: FAILED:", stderr.getvalue())
+            self.assertIn("cargo metadata", stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
 
     def test_repository_baseline_matches_live_closure(self):
         baseline = tomllib.loads(tcb_audit.DEFAULT_BASELINE.read_text(encoding="utf-8"))

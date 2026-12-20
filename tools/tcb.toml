@@ -1,11 +1,21 @@
-# Trusted Computing Base (TCB) unsafe-token baseline for `dotaoss_server`.
+# Trusted Computing Base (TCB) unsafe-equivalent token baseline for `dotaoss_server`.
 # Checked by `tools/tcb_audit.py` (wired into `tools/gate.sh`).
 #
-# Each entry records the reviewed upper bound on `unsafe` keyword tokens
-# (outside comments and string/char literals) in `src/**/*.rs` for a crate
-# in `dotaoss_server`'s normal dependency closure. Any new unsafe-bearing
-# crate, unreviewed version bump with `unsafe`, or count growth fails the
-# audit. Workspace crates in the closure must stay at 0 `unsafe` tokens.
+# `[crates]` records the reviewed upper bound on unsafe-equivalent Rust tokens
+# (`unsafe`, `extern "..." {` / `extern {`, `#[no_mangle]`, `#[export_name]`,
+# `#[link_section]`, `global_asm!`) outside comments and string/char literals
+# across `src/**/*.rs` and every lib/proc-macro target root in `dotaoss_server`'s
+# normal dependency closure. Workspace crates in the closure must stay at 0.
+#
+# `[reviewed_includes]` lists every crate in the closure whose scanned sources
+# use `include!` of `OUT_DIR` / dynamic paths or `#[path]` / `include!` pointing
+# outside scanned `.rs` files. Any new crate, growth, missing source, or stale
+# entry fails the audit loudly.
+#
+# Inherent limits: Rust source scanning cannot see `unsafe` tokens synthesized
+# dynamically by proc-macros (e.g. `Ident::new("unsafe", ...)`), nor non-Rust
+# C/assembly code in `ring` and `zstd-sys` (confined by `deny.toml` and exercised
+# by the nightly ASan/UBSan lane).
 
 root = "dotaoss_server"
 
@@ -25,20 +35,20 @@ root = "dotaoss_server"
 "const-oid@0.10.2" = 1
 "cpufeatures@0.3.1" = 11
 "data-encoding@2.11.1" = 6
-"errno@0.3.14" = 12
+"errno@0.3.14" = 14
 "futures-core@0.3.34" = 5
 "futures-macro@0.3.34" = 2
 "futures-sink@0.3.34" = 2
 "futures-task@0.3.34" = 64
 "futures-util@0.3.34" = 136
-"getrandom@0.2.17" = 56
+"getrandom@0.2.17" = 67
 "getrandom@0.4.3" = 109
 "http@1.5.0" = 64
 "httparse@1.10.1" = 78
 "hybrid-array@0.4.15" = 37
 "itoa@1.0.18" = 13
 "lazy_static@1.5.1" = 2
-"libc@0.2.189" = 666
+"libc@0.2.189" = 849
 "linux-raw-sys@0.12.1" = 6930
 "log@0.4.34" = 6
 "matchers@0.2.0" = 1
@@ -52,8 +62,8 @@ root = "dotaoss_server"
 "r-efi@6.0.0" = 325
 "rand@0.10.3" = 16
 "regex-automata@0.4.18" = 55
-"ring@0.17.14" = 228
-"rustix@1.1.6" = 1605
+"ring@0.17.14" = 233
+"rustix@1.1.6" = 1619
 "rustls-pki-types@1.15.1" = 1
 "ruzstd@0.9.1" = 39
 "serde@1.0.230" = 2
@@ -61,7 +71,7 @@ root = "dotaoss_server"
 "sha1@0.11.0" = 7
 "sharded-slab@0.1.7" = 61
 "signal-hook-registry@1.4.8" = 35
-"signal-hook@0.3.18" = 38
+"signal-hook@0.3.18" = 39
 "simd-adler32@0.3.10" = 36
 "slab@0.4.12" = 6
 "socket2@0.6.5" = 230
@@ -76,12 +86,24 @@ root = "dotaoss_server"
 "tungstenite@0.30.0" = 5
 "unicode-ident@1.0.24" = 2
 "utf8parse@0.2.2" = 1
-"wasi@0.11.1+wasi-snapshot-preview1" = 62
+"wasi@0.11.1+wasi-snapshot-preview1" = 63
 "windows-sys@0.52.0" = 3411
 "windows-sys@0.61.2" = 12530
+"windows-targets@0.52.6" = 1
 "zerocopy-derive@0.8.56" = 294
-"zerocopy@0.8.56" = 486
+"zerocopy@0.8.56" = 487
 "zeroize@1.9.1" = 17
 "zstd-safe@8.2.0" = 183
-"zstd-sys@2.1.2+zstd.1.5.7" = 18
+"zstd-sys@2.1.2+zstd.1.5.7" = 502
 "zstd@0.14.3" = 3
+
+[reviewed_includes]
+"dotaoss_core@0.1.0" = ["include!(OUT_DIR)", "path-attr(external)"]
+"dotaoss_proto@0.1.0" = ["include!(OUT_DIR)"]
+"dotaoss_world@0.1.0" = ["path-attr(external)"]
+"libc@0.2.189" = ["path-attr(external)"]
+"serde@1.0.230" = ["include!(OUT_DIR)", "path-attr(external)"]
+"serde_core@1.0.230" = ["include!(OUT_DIR)", "path-attr(external)"]
+"thiserror@2.0.20" = ["include!(OUT_DIR)"]
+"tokio-rustls@0.26.6" = ["include!(external)"]
+"zstd-sys@2.1.2+zstd.1.5.7" = ["include!(OUT_DIR)"]
