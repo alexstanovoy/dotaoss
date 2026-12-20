@@ -1160,9 +1160,10 @@ impl World {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::BEX_HOWLING_MASS | Ef::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER
-                ) && let Some(left) = h.ticks_left.get().as_mut()
+                ) && let Some(left) = h.ticks_left.get()
                 {
-                    *left = left.saturating_add(u32::from(extra));
+                    h.ticks_left =
+                        crate::game::OptTicks::some(left.saturating_add(u32::from(extra)));
                     h.ticks_total = crate::game::OptTicks::from_option(
                         h.ticks_total.map(|t| t.saturating_add(u32::from(extra))),
                     );
@@ -2293,9 +2294,9 @@ impl World {
                     if let Some(mods) = self.modifiers.get_mut(v) {
                         for h in &mut mods.0 {
                             if h.kind.effect_id() == Ef::BEX_MADNESS_DEBUFF
-                                && let Some(left) = h.ticks_left.get().as_mut()
+                                && let Some(left) = h.ticks_left.get()
                             {
-                                *left = left.saturating_add(1);
+                                h.ticks_left = crate::game::OptTicks::some(left.saturating_add(1));
                             }
                         }
                     }
