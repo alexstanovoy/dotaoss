@@ -1438,7 +1438,7 @@ impl World {
                 Team::Dire if track_dire => 1,
                 _ => continue,
             };
-            if self.wears_effect(entity, dotaoss_proto::EffectId::PIERCE_THE_VEIL) {
+            if self.blocked_from_attacking_structures(entity) {
                 scan.structure_restricted[side].push(entity);
             }
             if self.snapshot_revealed(entity)

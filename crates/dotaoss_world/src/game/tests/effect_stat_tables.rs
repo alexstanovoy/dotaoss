@@ -163,8 +163,24 @@ impl VisitMut for Scan {
                     Some("effect_stat" | "laid_stat" | "item_stat" | "neutral_stat") => {
                         self.tabled.extend(args.next().and_then(effect_name));
                     }
-                    Some("stat_mod") => {
+                    Some("stat_mod" | "stat_mod_stackable") => {
                         if let (Some(effect), Some(change)) = (args.next(), args.next())
+                            && let Some(name) = effect_name(effect)
+                            && let Some(change) = change_type(change)
+                        {
+                            self.lay_inline(name, &change);
+                        }
+                    }
+                    Some("stacks_mod") => {
+                        if let (Some(effect), Some(change)) = (args.next(), args.nth(3))
+                            && let Some(name) = effect_name(effect)
+                            && let Some(change) = change_type(change)
+                        {
+                            self.lay_inline(name, &change);
+                        }
+                    }
+                    Some("periodic") => {
+                        if let (Some(effect), Some(change)) = (args.next(), args.nth(6))
                             && let Some(name) = effect_name(effect)
                             && let Some(change) = change_type(change)
                         {

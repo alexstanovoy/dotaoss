@@ -1981,13 +1981,12 @@ mod size_tests {
     #[test]
     fn recycled_stat_delta_slots_hash_only_their_current_payloads() {
         let input = |damage| {
+            let mut delta = StatDelta::ZERO;
+            delta.damage = damage;
             Modifier::from_delta(
                 ModifierKind::stat_mod(
                     dotaoss_proto::EffectId::CRYSTAL_NOVA,
-                    StatDelta {
-                        damage,
-                        ..StatDelta::ZERO
-                    },
+                    delta,
                     dotaoss_core::ModFlags::NONE,
                 ),
                 None,

@@ -144,9 +144,13 @@ impl StateHash for MuertaState {
 }
 
 impl World {
+    pub(crate) fn blocked_from_attacking_structures(&self, attacker: Entity) -> bool {
+        self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
+    }
+
     pub(crate) fn attack_form_allows_target(&self, attacker: Entity, on: Entity) -> bool {
         (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
-            && !(self.structure(on) && self.wears_effect(attacker, Ef::PIERCE_THE_VEIL))
+            && !(self.structure(on) && self.blocked_from_attacking_structures(attacker))
     }
 
     /// Whether `attacker` can target and hit Ethereal units (active or learned Pierce the Veil).
