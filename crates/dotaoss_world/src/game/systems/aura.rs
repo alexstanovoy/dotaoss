@@ -151,11 +151,24 @@ impl World {
     /// Each Hivemind wearer contributes a stack of Assimilated to every wearer.
     fn assimilate_hivemind(&mut self) {
         let helm = dotaoss_core::HELM_OF_THE_HIVEMIND;
-        let assimilated = self
-            .inventory
-            .iter()
-            .filter(|&(unit, _)| self.wears_hivemind(unit))
-            .count() as i32;
+        let mut assimilated = 0i32;
+        let mut has_buff = false;
+        for (unit, _) in self.inventory.iter() {
+            if self.wears_hivemind(unit) {
+                assimilated += 1;
+            } else if !has_buff
+                && self.modifiers.get(unit).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        matches!(held.kind, ModifierKind::ItemBuff { item, .. } if item == helm)
+                    })
+                })
+            {
+                has_buff = true;
+            }
+        }
+        if assimilated == 0 && !has_buff {
+            return;
+        }
         let mut updates: Vec<(Entity, Option<i32>)> = Vec::new();
         for (hero, _) in self.inventory.iter() {
             let wanted = self.wears_hivemind(hero).then_some(assimilated);

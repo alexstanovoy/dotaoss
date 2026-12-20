@@ -2748,19 +2748,25 @@ impl World {
             .filter(|blow| blow.fatal)
             .map(|blow| (blow.target, blow.source))
             .collect();
-        let slugger_ineligible: Vec<Entity> = felt
-            .iter()
-            .filter(|blow| {
-                blow.fatal
-                    && ((blow.attack && !blow.has_flag(dotaoss_core::DamageFlags::ENCHANT_TOTEM))
-                        || matches!(blow.inflictor, Some(Inflictor::Item(_))))
-            })
-            .map(|blow| blow.target)
-            .collect();
+        let slugger_ineligible: Vec<Entity> = if fallen.is_empty() {
+            Vec::new()
+        } else {
+            felt.iter()
+                .filter(|blow| {
+                    blow.fatal
+                        && ((blow.attack
+                            && !blow.has_flag(dotaoss_core::DamageFlags::ENCHANT_TOTEM))
+                            || matches!(blow.inflictor, Some(Inflictor::Item(_))))
+                })
+                .map(|blow| blow.target)
+                .collect()
+        };
         felt.clear();
         self.felt_scratch = felt;
-        self.avenge(&fallen);
-        self.bury_with_slugger_filter(fallen, &slugger_ineligible, events);
+        if !fallen.is_empty() {
+            self.avenge(&fallen);
+            self.bury_with_slugger_filter(fallen, &slugger_ineligible, events);
+        }
         self.landing_hold.clear();
         self.forced_steps.clear();
         events.append(&mut self.events);
@@ -3066,11 +3072,13 @@ impl World {
             let mut secondary = std::mem::take(&mut self.hits);
             let (orphans, triggers) = self.settle_hit_queue(Some(&mut secondary));
             debug_assert!(secondary.is_empty(), "the hitting system drains its queue");
-            let landed: Vec<Landed> = self.landed.drain(..).collect();
-            for blow in landed.iter().filter(|blow| blow.amount > 0) {
-                self.refresh_shallow_grave_amp(blow.target);
+            let start = felt.len();
+            felt.extend(self.landed.drain(..));
+            for i in start..felt.len() {
+                if felt[i].amount > 0 {
+                    self.refresh_shallow_grave_amp(felt[i].target);
+                }
             }
-            felt.extend(landed);
             self.apply_hit_triggers(triggers);
             self.let_loose_orphans(orphans);
         }

@@ -161,7 +161,7 @@ impl World {
         *viewed_as = viewer;
         talents.clear();
         talents.extend(self.project_talents(viewer));
-        self.project_players(viewer, players);
+        self.project_players(viewer, players, &mut scratch.ability_slots);
         self.project_scans(viewer, scans);
         self.project_forest(viewer, felled_trees, planted_trees);
         planted_tree_states.clear();
@@ -223,6 +223,7 @@ impl World {
         view.aggro.clear();
         view.tethers.clear();
         debug_assert!(scratch.sheets.is_empty(), "sheets of an earlier projection");
+        self.prepare_deny_scan(viewer, &mut scratch.deny_scan);
         let mut written = 0;
         for entity in self.entities.iter() {
             if !self.snapshot_revealed(entity) {
@@ -273,13 +274,18 @@ impl World {
             scratch.save(&mut unused);
         }
         scratch.forget_sheets();
-        bound_entities(viewer, view);
+        bound_entities(viewer, view, &mut scratch.bound_ids);
         if let Some(workshop) = workshop {
             workshop.units.retain(|(id, _)| view.unit(*id).is_some());
         }
     }
 
-    fn project_players(&self, viewer: Option<Team>, players: &mut Vec<PlayerView>) {
+    fn project_players(
+        &self,
+        viewer: Option<Team>,
+        players: &mut Vec<PlayerView>,
+        ability_slots: &mut Vec<usize>,
+    ) {
         let neutral_seconds = self
             .neutral_crafting
             .enabled
@@ -296,9 +302,18 @@ impl World {
                     neutral_seconds,
                     prev_stash,
                     prev_offer,
+                    ability_slots,
                 );
             } else {
-                players.push(self.project_player(viewer, index, seat, neutral_seconds, None, None));
+                players.push(self.project_player(
+                    viewer,
+                    index,
+                    seat,
+                    neutral_seconds,
+                    None,
+                    None,
+                    ability_slots,
+                ));
             }
         }
         players.truncate(self.seats.len());
@@ -311,6 +326,7 @@ impl World {
     /// other side is told the hero's level as it last saw it, and neither its
     /// experience, its gold nor its last hits and denies; its kills, deaths,
     /// assists and respawn wait are public.
+    #[allow(clippy::too_many_arguments)]
     fn project_player(
         &self,
         viewer: Option<Team>,
@@ -319,6 +335,7 @@ impl World {
         neutral_seconds: Option<u32>,
         stash: Option<Vec<Option<dotaoss_proto::ItemView>>>,
         neutral_offer: Option<NeutralOfferView>,
+        ability_slots: &mut Vec<usize>,
     ) -> PlayerView {
         let mana_rate = self.mana_cost_rate_of(seat.unit);
         let own = viewer.is_none_or(|team| team == seat.team || self.seat_driven_from(team, seat));
@@ -364,7 +381,7 @@ impl World {
             kit: seat
                 .unit
                 .filter(|_| own && seat.dead())
-                .map(|hero| self.kit_of(hero, seat, mana_rate, &seat.item_clocks)),
+                .map(|hero| self.kit_of(hero, seat, mana_rate, &seat.item_clocks, ability_slots)),
             kills: seat.kills,
             deaths: seat.deaths,
             assists: seat.assists,
@@ -471,6 +488,7 @@ impl World {
         seat: &Seat,
         mana_rate: i32,
         clocks: &[(dotaoss_proto::ItemId, u32)],
+        ability_slots: &mut Vec<usize>,
     ) -> dotaoss_proto::Kit {
         let bag = self.inventory.get(hero);
         dotaoss_proto::Kit {
@@ -484,7 +502,7 @@ impl World {
                         upgrades: self.effective_upgrades_of(hero),
                     },
                     &mut abilities,
-                    &mut Vec::new(),
+                    ability_slots,
                     false,
                 );
                 abilities
@@ -1234,10 +1252,11 @@ impl World {
                 WorkshopCastability::default(),
             ));
         }
-        let buffers = previous.map_or_else(
+        let mut buffers = previous.map_or_else(
             || scratch.units.pop().unwrap_or_default(),
             UnitBuffers::take,
         );
+        let deny_buf = core::mem::take(&mut buffers.deny_issuers);
         let mut view = self.project_body(entity, stats, &transform, kind);
         buffers.put_into(&mut view);
         if viewer.is_none_or(|side| side == view.team) {
@@ -1338,7 +1357,7 @@ impl World {
         }
         self.project_activity(entity, own_side, &mut view);
         view.objective_ready = self.project_objective_ready(entity);
-        view.deny = self.project_deny_eligibility(entity, own_side);
+        view.deny = self.project_deny_eligibility(entity, own_side, deny_buf, scratch);
         Some((view, castability))
     }
 
@@ -1399,18 +1418,79 @@ impl World {
         }
     }
 
+    /// Precomputes per-team deny-issuer candidate lists and fast-path flags once per
+    /// `project_entities` pass so [`Self::project_deny_eligibility`] avoids scanning all
+    /// entities on every lane creep and structure.
+    fn prepare_deny_scan(&self, viewer: Option<Team>, scan: &mut DenyScan) {
+        scan.clear();
+        let track_radiant = viewer.is_none_or(|v| v == Team::Radiant);
+        let track_dire = viewer.is_none_or(|v| v == Team::Dire);
+        if !track_radiant && !track_dire {
+            return;
+        }
+        let check_little_friends = !self.enchantress.little_friends.is_empty();
+        for entity in self.entities.iter() {
+            if !self.alive(entity) {
+                continue;
+            }
+            let Some(&team) = self.team.get(entity) else {
+                continue;
+            };
+            let side = match team {
+                Team::Radiant if track_radiant => 0,
+                Team::Dire if track_dire => 1,
+                _ => continue,
+            };
+            if self.wears_effect(entity, dotaoss_proto::EffectId::PIERCE_THE_VEIL) {
+                scan.structure_restricted[side].push(entity);
+            }
+            if self.snapshot_revealed(entity)
+                && self.kind.get(entity) != Some(&UnitKind::Courier)
+                && (self.owner.get(entity).is_some()
+                    || (self.cheats && self.demo_shared.contains(entity)))
+            {
+                scan.issuers[side].push(entity);
+                if !scan.has_special_creep_denier[side]
+                    && (self.feast_creep_deny_percent(entity).is_some()
+                        || (check_little_friends && self.little_friend(entity).is_some()))
+                {
+                    scan.has_special_creep_denier[side] = true;
+                }
+            }
+        }
+    }
+
     fn project_deny_eligibility(
         &self,
         entity: Entity,
         own_side: bool,
+        mut issuers: Vec<dotaoss_proto::EntityId>,
+        scratch: &mut ProjectScratch,
     ) -> Option<dotaoss_proto::DenyEligibility> {
+        let recycle = |buf: Vec<dotaoss_proto::EntityId>, scratch: &mut ProjectScratch| {
+            if buf.capacity() > 0
+                && scratch.spare_deny_issuers.len() < dotaoss_proto::limits::MAX_VIEW_UNITS
+                && recyclable_buffer(&buf, dotaoss_proto::limits::MAX_DENY_ISSUERS)
+            {
+                scratch.spare_deny_issuers.push(buf);
+            }
+        };
         if !own_side || !self.alive(entity) {
+            recycle(issuers, scratch);
             return None;
         }
-        let team = *self.team.get(entity)?;
-        if !matches!(team, Team::Radiant | Team::Dire) {
+        let Some(&team) = self.team.get(entity) else {
+            recycle(issuers, scratch);
             return None;
-        }
+        };
+        let side = match team {
+            Team::Radiant => 0,
+            Team::Dire => 1,
+            _ => {
+                recycle(issuers, scratch);
+                return None;
+            }
+        };
         if self.is_escape_boxed(entity)
             || self.is_untargetable(entity)
             || self
@@ -1418,46 +1498,47 @@ impl World {
                 .get(entity)
                 .is_some_and(|s| s.out_of_world || s.invulnerable)
         {
+            recycle(issuers, scratch);
             return None;
         }
-        let kind = *self.kind.get(entity)?;
+        let Some(&kind) = self.kind.get(entity) else {
+            recycle(issuers, scratch);
+            return None;
+        };
         let base_deniable = self.deniable(entity);
         let attack_immune = self.attack_immune(entity);
         let structure = self.structure(entity);
         if base_deniable
             && !attack_immune
             && !(structure
-                && self.entities.iter().any(|ally| {
-                    ally != entity
-                        && self.alive(ally)
-                        && self.team.get(ally) == Some(&team)
-                        && !self.attack_form_allows_target(ally, entity)
-                }))
+                && scratch.deny_scan.structure_restricted[side]
+                    .iter()
+                    .any(|&ally| ally != entity))
         {
+            recycle(issuers, scratch);
             return Some(dotaoss_proto::DenyEligibility::AnyAlly);
         }
-        let maybe_specific = (base_deniable && (attack_immune || structure))
-            || kind_def(kind).lane_creep
-            || self.is_power_cog(entity);
+        let special_base = base_deniable && (attack_immune || structure);
+        let lane_creep_special =
+            kind_def(kind).lane_creep && scratch.deny_scan.has_special_creep_denier[side];
+        let maybe_specific = special_base || lane_creep_special || self.is_power_cog(entity);
         if !maybe_specific {
+            recycle(issuers, scratch);
             return None;
         }
-        let mut issuers: Vec<dotaoss_proto::EntityId> = self
-            .entities
-            .iter()
-            .filter(|&issuer| {
-                issuer != entity
-                    && self.alive(issuer)
-                    && self.snapshot_revealed(issuer)
-                    && self.team.get(issuer) == Some(&team)
-                    && self.kind.get(issuer) != Some(&UnitKind::Courier)
-                    && (self.owner.get(issuer).is_some()
-                        || (self.cheats && self.demo_shared.contains(issuer)))
-                    && self.may_attack_on_order(issuer, entity)
-            })
-            .map(wire_id)
-            .collect();
+        if issuers.capacity() == 0
+            && let Some(spare) = scratch.spare_deny_issuers.pop()
+        {
+            issuers = spare;
+        }
+        issuers.clear();
+        for &issuer in &scratch.deny_scan.issuers[side] {
+            if issuer != entity && self.may_attack_on_order(issuer, entity) {
+                issuers.push(wire_id(issuer));
+            }
+        }
         if issuers.is_empty() {
+            recycle(issuers, scratch);
             return None;
         }
         issuers.sort_unstable();
@@ -1845,11 +1926,32 @@ type ProjectileFacts = (
     bool,
 );
 
+/// Per-projection precomputed deny-issuer candidates and fast-path flags.
+#[derive(Clone, Default)]
+struct DenyScan {
+    issuers: [Vec<Entity>; 2],
+    structure_restricted: [Vec<Entity>; 2],
+    has_special_creep_denier: [bool; 2],
+}
+
+impl DenyScan {
+    fn clear(&mut self) {
+        self.issuers[0].clear();
+        self.issuers[1].clear();
+        self.structure_restricted[0].clear();
+        self.structure_restricted[1].clear();
+        self.has_special_creep_denier = [false; 2];
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct ProjectScratch {
     units: Vec<UnitBuffers>,
     ability_slots: Vec<usize>,
     spare_bars: Vec<Vec<AbilityId>>,
+    spare_deny_issuers: Vec<Vec<dotaoss_proto::EntityId>>,
+    bound_ids: Vec<dotaoss_proto::EntityId>,
+    deny_scan: DenyScan,
     /// The sheet each hero lends its illusions in the view being projected, by hero, in
     /// the order first asked for; empty between projections.
     sheets: Vec<(Entity, Option<Sheet>)>,
@@ -1899,6 +2001,7 @@ impl ProjectScratch {
             || buffers.effects.capacity() > 0
             || buffers.barriers.capacity() > 0
             || buffers.queue.capacity() > 0
+            || buffers.deny_issuers.capacity() > 0
         {
             self.units.push(buffers);
         }
@@ -1913,16 +2016,23 @@ struct UnitBuffers {
     effects: Vec<EffectView>,
     barriers: Vec<dotaoss_proto::BarrierView>,
     queue: Vec<Order>,
+    deny_issuers: Vec<dotaoss_proto::EntityId>,
 }
 
 impl UnitBuffers {
     fn take(unit: &mut UnitView) -> Self {
+        let mut deny_issuers = match unit.deny.take() {
+            Some(dotaoss_proto::DenyEligibility::Only(issuers)) => issuers,
+            _ => Vec::new(),
+        };
+        deny_issuers.clear();
         Self {
             abilities: core::mem::take(&mut unit.abilities),
             items: core::mem::take(&mut unit.items),
             effects: core::mem::take(&mut unit.effects),
             barriers: core::mem::take(&mut unit.barriers),
             queue: core::mem::take(&mut unit.queue),
+            deny_issuers,
         }
     }
 
@@ -1935,7 +2045,11 @@ impl UnitBuffers {
     }
 }
 
-fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
+fn bound_entities(
+    viewer: Option<Team>,
+    view: &mut WorldView,
+    ids: &mut Vec<dotaoss_proto::EntityId>,
+) {
     let WorldView {
         units,
         projectiles,
@@ -1950,7 +2064,8 @@ fn bound_entities(viewer: Option<Team>, view: &mut WorldView) {
     loot.truncate(dotaoss_proto::limits::MAX_SNAPSHOT_LOOT);
     runes.truncate(dotaoss_proto::limits::MAX_SNAPSHOT_RUNES);
     if units_trimmed || loot_trimmed {
-        let ids: Vec<dotaoss_proto::EntityId> = units.iter().map(|unit| unit.id).collect();
+        ids.clear();
+        ids.extend(units.iter().map(|unit| unit.id));
         let carried = |id| ids.binary_search(&id).is_ok();
         let target_kept =
             |id| carried(id) || loot.binary_search_by_key(&id, |item| item.id).is_ok();
@@ -2042,6 +2157,12 @@ fn unit_buffers_fit(unit: &UnitView) -> bool {
         && recyclable_buffer(&unit.effects, MAX_EFFECTS_PER_UNIT)
         && recyclable_buffer(&unit.barriers, MAX_BARRIERS_PER_UNIT)
         && recyclable_buffer(&unit.queue, MAX_QUEUED_ORDERS)
+        && match &unit.deny {
+            Some(dotaoss_proto::DenyEligibility::Only(issuers)) => {
+                recyclable_buffer(issuers, dotaoss_proto::limits::MAX_DENY_ISSUERS)
+            }
+            _ => true,
+        }
 }
 
 fn player_buffers_fit(player: &PlayerView) -> bool {
@@ -4033,7 +4154,7 @@ mod ground_sight_tests {
             chasing: false,
         }];
 
-        bound_entities(Some(Team::Radiant), &mut view);
+        bound_entities(Some(Team::Radiant), &mut view, &mut Vec::new());
 
         assert!(view.unit(dropped_target).is_none());
         assert!(view.unit(dropped_issuer).is_none());
@@ -4055,5 +4176,109 @@ mod ground_sight_tests {
             Some(dotaoss_proto::DenyEligibility::Only(vec![kept_ally]))
         );
         assert_eq!(view.unit(kept_ally).unwrap().deny, None);
+    }
+
+    #[test]
+    fn deny_eligibility_scan_covers_creeps_feast_and_pierce_the_veil() {
+        let mut world = World::new();
+        let spot = dotaoss_proto::Vec2::from_ints(5000, 5000);
+        let ls = world.spawn_hero(
+            Team::Radiant,
+            spot,
+            dotaoss_proto::SlotId(0),
+            dotaoss_proto::HeroId::LIFE_STEALER,
+        );
+        let muerta = world.spawn_hero(
+            Team::Radiant,
+            spot + dotaoss_proto::Vec2::from_ints(120, 0),
+            dotaoss_proto::SlotId(1),
+            dotaoss_proto::HeroId::MUERTA,
+        );
+        let creep = world.spawn_unit(
+            &dotaoss_core::MELEE_CREEP,
+            Team::Radiant,
+            spot + dotaoss_proto::Vec2::from_ints(200, 0),
+        );
+        let tower = world.spawn_building(
+            dotaoss_core::tower_def(1),
+            Team::Radiant,
+            spot + dotaoss_proto::Vec2::from_ints(300, 0),
+            crate::game::Place::Tower { lane: 1, tier: 1 },
+        );
+        world.settle();
+
+        // Full-HP creep: not deniable.
+        let mut view = WorldView::default();
+        let mut scratch = ProjectScratch::default();
+        world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
+        assert_eq!(view.unit(wire_id(creep)).unwrap().deny, None);
+        assert_eq!(view.unit(wire_id(tower)).unwrap().deny, None);
+
+        // Full-HP creep targeted by Enchantress Little Friends: only the ordered ally may attack.
+        world
+            .enchantress
+            .little_friends
+            .push(crate::game::LittleFriendOrder {
+                owner: muerta,
+                creep: ls,
+                target: creep,
+                until_tick: 30,
+                last_seen: None,
+            });
+        world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
+        assert_eq!(
+            view.unit(wire_id(creep)).unwrap().deny,
+            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
+        );
+        world.enchantress.little_friends.clear();
+
+        // Creep below 50% HP: any ally may deny.
+        let max_hp = world.stats.get(creep).unwrap().max_hp;
+        world.health.get_mut(creep).unwrap().hp = max_hp * Fixed::from_ratio(40, 100);
+        world.settle();
+        world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
+        assert_eq!(
+            view.unit(wire_id(creep)).unwrap().deny,
+            Some(dotaoss_proto::DenyEligibility::AnyAlly)
+        );
+
+        // Tower below 10% HP while Muerta wears Pierce the Veil: only non-restricted allies may deny.
+        let tower_max = world.stats.get(tower).unwrap().max_hp;
+        world.health.get_mut(tower).unwrap().hp = tower_max * Fixed::from_ratio(5, 100);
+        world.put_modifier(
+            muerta,
+            crate::game::Modifier::new(
+                ModifierKind::state(
+                    dotaoss_proto::EffectId::PIERCE_THE_VEIL,
+                    dotaoss_core::ModFlags::NONE,
+                ),
+                Some(muerta),
+                None,
+                Some(60),
+            ),
+        );
+        world.settle();
+        world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
+        assert_eq!(
+            view.unit(wire_id(tower)).unwrap().deny,
+            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(ls)]))
+        );
+
+        // Ethereal deniable creep: only Muerta (Pierce the Veil) can attack it.
+        world.put_modifier(
+            creep,
+            crate::game::Modifier::new(
+                ModifierKind::Ethereal { pct: 40 },
+                Some(muerta),
+                None,
+                Some(60),
+            ),
+        );
+        world.settle();
+        world.project_into(Some(Team::Radiant), &mut view, &mut scratch, None);
+        assert_eq!(
+            view.unit(wire_id(creep)).unwrap().deny,
+            Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(muerta)]))
+        );
     }
 }

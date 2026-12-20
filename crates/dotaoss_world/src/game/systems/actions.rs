@@ -2889,21 +2889,23 @@ impl World {
         };
         let illusion = self.wears_illusion(attacker);
         let mut laid = Laid::new(potency);
-        let carried: Vec<(usize, ItemId, u32)> = bag
-            .slots
-            .iter()
-            .take(rules::INVENTORY_SLOTS)
-            .enumerate()
-            .filter_map(|(at, held)| held.map(|stack| (at, stack)))
-            .filter(|(_, stack)| {
-                stack.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, stack)
-            })
-            .map(|(at, stack)| (at, stack.id, stack.cooldown))
-            .collect();
-        let mut waits = Vec::new();
+        let mut carried_buf = [(0usize, ItemId(0), 0u32); rules::INVENTORY_SLOTS];
+        let mut carried_len = 0usize;
+        for (at, held) in bag.slots.iter().take(rules::INVENTORY_SLOTS).enumerate() {
+            if let Some(stack) = held
+                && stack.mute == 0
+                && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            {
+                carried_buf[carried_len] = (at, stack.id, stack.cooldown);
+                carried_len += 1;
+            }
+        }
+        let carried = &carried_buf[..carried_len];
+        let mut waits_buf = [(0usize, 0u32); rules::INVENTORY_SLOTS];
+        let mut waits_len = 0usize;
         let foe = self.team.get(attacker) != self.team.get(target);
         let target_kind = self.kind.get(target).copied();
-        for &(at, id, _) in &carried {
+        for &(at, id, _) in carried {
             let Some(def) = item_def(id) else {
                 continue;
             };
@@ -2930,11 +2932,14 @@ impl World {
             }
             laid.add(id);
             if has_cd {
-                waits.push((at, self.item_cooldown(attacker, id)));
+                waits_buf[waits_len] = (at, self.item_cooldown(attacker, id));
+                waits_len += 1;
             }
         }
-        if let Some(bag) = self.inventory.get_mut(attacker) {
-            for (at, wait) in waits {
+        if waits_len > 0
+            && let Some(bag) = self.inventory.get_mut(attacker)
+        {
+            for &(at, wait) in &waits_buf[..waits_len] {
                 if let Some(Some(stack)) = bag.slots.get_mut(at) {
                     stack.cooldown = wait;
                 }

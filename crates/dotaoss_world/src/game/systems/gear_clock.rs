@@ -469,13 +469,14 @@ impl World {
     }
 
     fn tick_toggle_upkeep(&mut self, entity: Entity) {
-        let toggles: Vec<_> = self
-            .modifiers
-            .get(entity)
-            .into_iter()
-            .flat_map(|mods| mods.active())
-            .filter_map(|held| ToggleUpkeep::of(self, entity, held))
-            .collect();
+        let mut toggles = Vec::new();
+        if let Some(mods) = self.modifiers.get(entity) {
+            for held in mods.active() {
+                if let Some(toggle) = ToggleUpkeep::of(self, entity, held) {
+                    toggles.push(toggle);
+                }
+            }
+        }
         for toggle in toggles {
             let mut ends = !toggle.can_remain;
             if !ends && toggle.mana_per_second > dotaoss_proto::Fixed::ZERO {

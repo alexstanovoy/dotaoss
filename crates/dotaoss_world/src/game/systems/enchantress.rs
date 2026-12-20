@@ -692,7 +692,7 @@ impl World {
         }
     }
 
-    pub(super) fn little_friend(&self, unit: Entity) -> Option<LittleFriendOrder> {
+    pub(crate) fn little_friend(&self, unit: Entity) -> Option<LittleFriendOrder> {
         self.enchantress
             .little_friends
             .iter()
@@ -790,6 +790,13 @@ impl World {
     }
 
     pub(crate) fn rabblerousers(&self) -> Vec<RabbleRouser> {
+        if !self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::enchantress::HERO.kit_mask())
+            && !self.drafted_kits.enabled
+        {
+            return Vec::new();
+        }
         self.seats
             .iter()
             .filter_map(|seat| {
