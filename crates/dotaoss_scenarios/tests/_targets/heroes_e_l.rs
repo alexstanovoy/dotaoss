@@ -20,7 +20,7 @@ mod faceless_void;
 mod furion;
 #[path = "../heroes/grimstroke.rs"]
 mod grimstroke;
-#[path = "../heroes/gyrocopter.rs"]
+#[path = "../heroes/gyrocopter/mod.rs"]
 mod gyrocopter;
 #[path = "../heroes/hoodwink/mod.rs"]
 mod hoodwink;
@@ -54,7 +54,7 @@ mod lina;
 mod lion;
 #[path = "../heroes/lone_druid/mod.rs"]
 mod lone_druid;
-#[path = "../heroes/luna.rs"]
+#[path = "../heroes/luna/mod.rs"]
 mod luna;
 #[path = "../heroes/lycan/mod.rs"]
 mod lycan;

@@ -1,0 +1,190 @@
+//! Ball Lightning (R) tests for Storm Spirit:
+//! - Invulnerability during zip (dodges in-flight Storm Bolt when impacting during zip; short zip
+//!   does NOT disjoint Storm Bolt on cast), casting items mid-zip (Dagon), L25L auto-remnant every 450u,
+//!   BKB reduces Magical zip damage, Root disables Ball Lightning,
+//! - Distance-scaled zip damage (`6/10/14` per 100u at 600u & 800u; pre-step distance `pv3 RED`).
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+#[test]
+fn ball_lightning_invuln_mid_zip_cast_l25l_remnant_bkb_and_root() {
+    let (mut s, [storm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(25)
+            .skills(&[(Ab::STATIC_REMNANT, 4), (Ab::BALL_LIGHTNING, 3)])
+            .item(ItemId::DAGON)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(600)
+            .level(18)
+            .items([ItemId::HEART; 2])
+            .item("item_black_king_bar")
+            .passive(),
+    ])
+    .build();
+
+    // 1. Zip through Sven at 600u -> invulnerable during zip, can cast Dagon 1 mid-zip!
+    let m_zip = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(800))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.observe(storm).invulnerable.assert_true();
+    s.hero(storm).use_item_on(ItemId::DAGON, foe).until_cast();
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.observe(storm).invulnerable.assert_false();
+    // Zip damage gap (live 30 vs dotaoss 38) is pinned by `ball_lightning_zip_distance_damage_uses_pre_step_distance`.
+    s.observe_damage_since(m_zip, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Zip + mid-zip Dagon 1 (~280 Dagon + 30..38 zip)",
+            305..=325,
+        ));
+
+    // 2. L25L (auto Static Remnant every 450u): zip 1000u past Sven at 450u -> spawns Remnant (~196)!
+    s.hero(foe).at(arena_east(450)).hold();
+    s.hero(storm)
+        .talent(TalentSlot(6))
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true);
+    let m_rem = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1000))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.advance(1.0.s());
+    s.observe_damage_since(m_rem, foe)
+        .by_ability(Ab::STATIC_REMNANT)
+        .assert_in(Interval::data(
+            "L25L Ball Lightning auto-remnant (~196)",
+            188..=205,
+        ));
+
+    // 3. BKB reduces Ball Lightning Magical zip damage by 60% (~12..16 on 600u zip).
+    s.hero(foe)
+        .at(arena_east(600))
+        .hold()
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.hero(storm).at(ARENA_WEST).hold().refresh_hero(true, true);
+    let m_bkb = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(800))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::BALL_LIGHTNING)
+        .assert_in(Interval::data(
+            "R3 Ball Lightning 600u vs BKB (live 12; dotaoss 15 from the post-step distance pinned by ball_lightning_zip_distance_damage_uses_pre_step_distance)",
+            12..=15,
+        ));
+
+    // 4. Root disables Ball Lightning (`ROOT_DISABLES`; put hard check last).
+    s.hero(storm)
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true)
+        .root_self(3.s());
+    s.hero(storm)
+        .try_cast_on(Ab::BALL_LIGHTNING, arena_east(400))
+        .expect_any_rejected();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ball Lightning zip damage uses post-step distance_traveled (dotaoss 38 at 600u, 60 at 800u vs live 30 at 600u, 53 at 800u)"]
+fn ball_lightning_zip_distance_damage_uses_pre_step_distance() {
+    let (mut s, [storm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::BALL_LIGHTNING, 3)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(600)
+            .level(18)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    // Control: R3 Ball Lightning enters invulnerable zip state in both engines.
+    let m600 = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(800))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.observe(storm).invulnerable.assert_true();
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.observe(storm).invulnerable.assert_false();
+    // Zip from 0 to 800 passing Sven at 600u: live deals 30 (pre-step 306.7u) vs dotaoss 38 (post-step 380u).
+    s.observe_damage_since(m600, foe)
+        .by_ability(Ab::BALL_LIGHTNING)
+        .assert_in(Interval::data(
+            "R3 Ball Lightning 600u zip damage (~30)",
+            28..=32,
+        ));
+
+    // Zip from 0 to 1050 passing Sven at 800u: live deals 53 (pre-step 536.7u) vs dotaoss 60 (post-step 608u).
+    s.hero(storm).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(foe).at(arena_east(800)).hold();
+    let m800 = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1050))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.observe_damage_since(m800, foe)
+        .by_ability(Ab::BALL_LIGHTNING)
+        .assert_in(Interval::data(
+            "R3 Ball Lightning 800u zip damage (~53)",
+            51..=55,
+        ));
+}
+
+#[test]
+fn ball_lightning_invulnerability_dodges_storm_bolt_on_impact_without_disjoint_on_cast() {
+    let (mut s, [storm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::BALL_LIGHTNING, 3)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(600)
+            .level(18)
+            .learn(Ab::STORM_BOLT, 4)
+            .passive(),
+    ])
+    .build();
+
+    // 1. Short zip west finishes before Storm Bolt arrives -> Ball Lightning does NOT disjoint on cast!
+    let m_short = s.checkpoint();
+    s.hero(foe).cast_on(Ab::STORM_BOLT, storm).until_cast();
+    s.advance(150.ms());
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(-300))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.advance(1.0.s());
+    s.observe_damage_since(m_short, storm)
+        .by_ability(Ab::STORM_BOLT)
+        .assert_in(Interval::data(
+            "Short zip does not disjoint Storm Bolt (~206)",
+            190..=215,
+        ));
+    s.dispel(storm, true, false);
+
+    // 2. Zipping east (1200u, ~520ms zip) starting after 100ms delay: invulnerable from ~400ms..920ms,
+    //    so oncoming Storm Bolt (600u / 1000 = 600ms) collides mid-zip during invulnerability -> 0 dmg, not stunned!
+    s.hero(storm).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    let m_dodge = s.checkpoint();
+    s.hero(foe).cast_on(Ab::STORM_BOLT, storm).until_cast();
+    s.advance(100.ms());
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1200))
+        .until_effect(storm, Ef::BALL_LIGHTNING);
+    s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
+    s.advance(1.0.s());
+    s.observe_damage_since(m_dodge, storm)
+        .by_ability(Ab::STORM_BOLT)
+        .assert_eq(0);
+    s.observe(storm).stunned.assert_false();
+}

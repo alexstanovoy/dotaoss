@@ -30,7 +30,7 @@ mod night_stalker;
 mod nyx_assassin;
 #[path = "../heroes/obsidian_destroyer/mod.rs"]
 mod obsidian_destroyer;
-#[path = "../heroes/ogre_magi.rs"]
+#[path = "../heroes/ogre_magi/mod.rs"]
 mod ogre_magi;
 #[path = "../heroes/omniknight/mod.rs"]
 mod omniknight;
@@ -42,7 +42,7 @@ mod pangolier;
 mod phantom_assassin;
 #[path = "../heroes/phantom_lancer/mod.rs"]
 mod phantom_lancer;
-#[path = "../heroes/phoenix.rs"]
+#[path = "../heroes/phoenix/mod.rs"]
 mod phoenix;
 #[path = "../heroes/primal_beast/mod.rs"]
 mod primal_beast;

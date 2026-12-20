@@ -1,0 +1,163 @@
+//! Moon Glaives (E) tests for Luna: ranks 1..=4 bounces & falloff, L10R -5% reduction,
+//! `by_ability(Ab::MOON_GLAIVE)` inflictor, Gleipnir widening 500u -> 575u, Diffusal 60% potency,
+//! Manta illusion bouncing, Break, and cancelled attack windup.
+
+use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+
+#[test]
+fn moon_glaives_ranks_1_to_4_bounces_falloff_l10r_gleipnir_and_break() {
+    let (mut s, [luna, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(10)
+            .items(["item_eagle"; 2]) // +50 AGI dwarfs the oracle Lunar Blessing +20 gap cleanly
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(250)
+            .level(15)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .level(15)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // L10 Luna + 2x Eaglesong: 131 avg dmg live (~83 phys on L15 Lina) vs 151 dotaoss (~96 phys).
+    // Wait 2.0s for all 3..6 bounces across 200u to complete cleanly.
+    for (lo, hi) in [(44, 72), (52, 86), (68, 114), (80, 134)] {
+        s.hero(luna).learn(Ab::MOON_GLAIVE, 1);
+        let m = s.checkpoint();
+        s.hero(luna).attack(foe1).until_hit_on(foe1);
+        s.hero(luna).stop();
+        s.advance(2.0.s());
+        s.observe_damage_since(m, foe2)
+            .by_ability(Ab::MOON_GLAIVE)
+            .assert_in(Interval::data(
+                "Moon Glaives multi-bounce damage on foe2",
+                lo..=hi,
+            ));
+    }
+
+    // L10R (-5% reduction -> 70% retained at R4): 3 bounces on foe2 (0.70 + 0.70^3 + 0.70^5 = 1.211x).
+    s.hero(luna).talent(TalentSlot(1));
+    let m_tal = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(2.0.s());
+    s.observe_damage_since(m_tal, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data(
+            "R4 + L10R Moon Glaives damage on foe2",
+            94..=156,
+        ));
+
+    // Bare bounce range 500u: foe2 at east(790) = 540u from foe1 -> missed bare, hit with Gleipnir (+75 -> 575u)!
+    s.hero(foe2).at(arena_east(790)).hold();
+    let m_far = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(1.5.s());
+    s.observe_damage_since(m_far, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_eq(0);
+
+    s.hero(luna).item("item_gungir");
+    let m_gl = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    // 6 bounces across 540u at 900 speed takes 3.6s — wait 4.2s so all bounces finish before Break!
+    s.advance(4.2.s());
+    s.observe_damage_since(m_gl, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data(
+            "Gleipnir 575u Moon Glaive reaches foe2 at 540u",
+            85..=160,
+        ));
+
+    // Break disables Moon Glaives completely.
+    s.hero(foe2).at(arena_east(450)).hold();
+    s.apply_silver_edge_break(luna);
+    s.observe(luna).broken.assert_true();
+    let m_brk = s.checkpoint();
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(1.6.s());
+    s.observe_damage_since(m_brk, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_eq(0);
+}
+
+#[test]
+fn moon_glaives_diffusal_potency_manta_illusion_and_cancelled_attack() {
+    let (mut s, [luna, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::LUNA)
+            .level(10)
+            .learn(Ab::MOON_GLAIVE, 1)
+            .item(ItemId::DIFFUSAL_BLADE)
+            .item(ItemId::MANTA)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(250)
+            .level(15)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .level(15)
+            .item(ItemId::HEART)
+            .passive(),
+    ])
+    .build();
+
+    // L15 Lina max_mana = 1083. Single R1 attack bounces 3 times:
+    // foe1 loses 40 + 14 = 54 mana -> ~1029..1042; foe2 loses 24 + 8..9 = 32..33 mana -> ~1050..1062.
+    s.observe(foe1).mana.assert_eq(1083);
+    s.observe(foe2).mana.assert_eq(1083);
+    s.hero(luna).attack(foe1).until_hit_on(foe1);
+    s.hero(luna).stop();
+    s.advance(1.4.s());
+    s.observe(foe1).mana.assert_in(Interval::data(
+        "L15 Lina primary + 2nd bounce Diffusal burn (54 mana + ~1.4s regen)",
+        1029..=1042,
+    ));
+    s.observe(foe2).mana.assert_in(Interval::data(
+        "L15 Lina 1st + 3rd bounce Diffusal burn (32..33 mana + ~1.4s regen)",
+        1050..=1062,
+    ));
+
+    // Manta illusion triggers Moon Glaives on attack.
+    s.hero(luna).at(arena_east(-150)).hold();
+    s.hero(luna).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    let ill0 = s.illusion(luna, 0);
+    let ill1 = s.illusion(luna, 1);
+    s.hero(luna).destroy(ill1);
+    s.unit(ill0).at(arena_east(50)).hold();
+    let m_ill = s.checkpoint();
+    s.unit(ill0).attack(foe1).until_hit_on(foe1);
+    s.unit(ill0).stop();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_ill, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data(
+            "Luna Manta illusion triggers Moon Glaives bounce",
+            8..=60,
+        ));
+    s.hero(luna).destroy(ill0);
+
+    // Cancelled attack windup produces 0 bounce damage.
+    s.hero(luna).at(arena_east(0)).hold();
+    let m_cancel = s.checkpoint();
+    s.hero(luna).attack(foe1);
+    s.advance(100.ms());
+    s.hero(luna).stop();
+    s.advance(1.0.s());
+    s.observe_damage_since(m_cancel, foe2)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_eq(0);
+}

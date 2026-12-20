@@ -6,7 +6,7 @@
 mod sand_king;
 #[path = "../heroes/shadow_demon/mod.rs"]
 mod shadow_demon;
-#[path = "../heroes/shadow_fiend.rs"]
+#[path = "../heroes/shadow_fiend/mod.rs"]
 mod shadow_fiend;
 #[path = "../heroes/shadow_shaman.rs"]
 mod shadow_shaman;
@@ -28,9 +28,9 @@ mod sniper;
 mod spectre;
 #[path = "../heroes/spirit_breaker.rs"]
 mod spirit_breaker;
-#[path = "../heroes/storm_spirit.rs"]
+#[path = "../heroes/storm_spirit/mod.rs"]
 mod storm_spirit;
-#[path = "../heroes/sven.rs"]
+#[path = "../heroes/sven/mod.rs"]
 mod sven;
 #[path = "../heroes/techies/mod.rs"]
 mod techies;
@@ -54,7 +54,7 @@ mod tusk;
 mod undying;
 #[path = "../heroes/ursa/mod.rs"]
 mod ursa;
-#[path = "../heroes/vengefulspirit.rs"]
+#[path = "../heroes/vengefulspirit/mod.rs"]
 mod vengefulspirit;
 #[path = "../heroes/venomancer/mod.rs"]
 mod venomancer;

@@ -1,0 +1,475 @@
+//! Normal Punch (Scepter) and Wall of Replica (R) tests for Dark Seer: stationary & charged
+//! punch, True Strike, Break, BKB, creeps, Scepter drop, Wall ranks/CD/L10R/L20R/vector cast,
+//! Scepter length multiplier check, Diffusal replica potency, BKB piercing slow, and death persistence.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
+
+use dotaoss_scenarios::helpers::fx;
+
+#[test]
+fn normal_punch_stationary_vs_charged_true_strike_break_and_illusion_delay() {
+    let (mut s, [d, wr]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .skills(&[(Ab::SURGE, 4), (Ab::WALL_OF_REPLICA, 3)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(120)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .passive(),
+    ])
+    .build();
+
+    // 1. Stationary punch (0 travel): 10 raw magical (~7..8 vs L10 WR), 0.2s stun, 10s CD, 0.25s delayed illusion!
+    s.observe(d).ability(Ab::NORMAL_PUNCH).level.assert_eq(1);
+    let m0 = s.checkpoint();
+    s.hero(d).attack(wr).until_hit_on(wr);
+    s.hero(d).stop();
+    s.advance(100.ms());
+    s.observe(wr).stunned.assert_true();
+    s.observe_damage_since(m0, wr)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "Stationary Normal Punch 10 raw vs L10 WR (~28% MR)",
+            7..=8,
+        ));
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_in(Interval::data("Normal Punch 10s CD", 9.6.s()..=10.s()));
+    // Illusion spawns after 0.25s delay: verify using a Dire Dark Seer replica below (because
+    // `s.illusion(owner, 0)` matches `u:GetUnitName() == owner:GetUnitName()` in VScript).
+    s.advance(400.ms());
+
+    // 2. Charged punch (travel >= 1100u via Surge inside clear arena) + True Strike through Windrun 100% evasion!
+    s.hero(d)
+        .at(arena_east(-250))
+        .refresh_hero(true, true)
+        .hold();
+    s.hero(wr).at(arena_east(350)).set_pools(100, 100).hold();
+    s.hero(d)
+        .cast_on(Ab::SURGE, d)
+        .until_effect(d, Ef::DARK_SEER_SURGE);
+    // Run >1250u inside clear arena: (-250,0) -> (-250,420) -> (350,420) -> attack WR at (350,0) (~1250u in 2.3s < 3.0s).
+    s.hero(d).move_to(arena_offset(-250, 420));
+    s.advance(850.ms());
+    s.hero(d).move_to(arena_offset(350, 420));
+    s.advance(1150.ms());
+    s.hero(wr).cast(Ab::WINDRUN).until_cast();
+    let m1 = s.checkpoint();
+    s.hero(d).attack(wr).until_hit_on(wr);
+    s.hero(d).stop();
+    s.advance(100.ms());
+    s.observe(wr).stunned.assert_true();
+    // Max damage 400 raw vs L10 WR (~28.5% MR -> ~286).
+    s.observe_damage_since(m1, wr)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "Full-distance 400 Normal Punch vs L10 WR",
+            275..=295,
+        ));
+    // Knocked back ~350u from (350, 0) -> outside 250u radius.
+    s.advance(1.1.s());
+    s.observe(wr).pos.assert_outside(arena_east(350), fx(250));
+}
+
+#[test]
+#[ignore = "pv3 RED: Normal Punch is NOT breakable in 7.42a (KV omits IsBreakable); systems/dark_seer.rs checks self.broken(by) -> live 7029 deals 7 dmg & 10s CD while Broken vs dotaoss 0 dmg & 0s CD"]
+fn normal_punch_not_breakable_by_silver_edge() {
+    let (mut s, [d, wr]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::WINDRUNNER).east(120).level(10).passive(),
+    ])
+    .build();
+
+    // In-test control: unbroken stationary punch procs Normal Punch (7..8 dmg, 10s CD).
+    let m0 = s.checkpoint();
+    s.hero(d).attack(wr).until_hit_on(wr);
+    s.hero(d).stop();
+    s.observe_damage_since(m0, wr)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "Control unbroken stationary Normal Punch vs L10 WR",
+            7..=8,
+        ));
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Control unbroken Normal Punch 10s CD",
+            9.6.s()..=10.s(),
+        ));
+
+    // Under Silver Edge Break, Normal Punch is NOT breakable in 7.42a and STILL procs!
+    s.advance(10.2.s());
+    s.hero(wr).at(arena_east(120)).hold();
+    s.apply_silver_edge_break(d);
+    s.observe(d).broken.assert_true();
+    let m1 = s.checkpoint();
+    s.hero(d).attack(wr).until_hit_on(wr);
+    s.hero(d).stop();
+    s.observe_damage_since(m1, wr)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data(
+            "Broken Dark Seer still procs Normal Punch (live 7029 = 7)",
+            7..=8,
+        ));
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Broken Dark Seer Normal Punch goes on 10s CD",
+            9.6.s()..=10.s(),
+        ));
+}
+
+#[test]
+fn normal_punch_bkb_and_creep_and_scepter_drop() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .item("item_ultimate_scepter")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(10)
+            .item("item_black_king_bar")
+            .passive(),
+    ])
+    .build();
+
+    // 1. Creep: check whether Normal Punch procs on a lane creep (KV: HERO|BASIC, dotaoss: hero only).
+    let creep = s.spawn_demo_melee_creep(d, Team::Dire, arena_east(-120));
+    s.unit(creep).hold();
+    let mc = s.checkpoint();
+    s.hero(d).attack(creep).until_hit_on(creep);
+    s.hero(d).stop();
+    s.observe_damage_since(mc, creep)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(0);
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_eq(0.s());
+    s.hero(d).destroy(creep);
+
+    // 2. BKB'd enemy hero: in Dota 7.42a, Normal Punch still triggers its 10s CD and deals
+    // reduced Magical damage (10 * 0.4 BKB * ~0.72 MR = 3) without stunning!
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.observe(foe).debuff_immune.assert_true();
+    let mb = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_false();
+    s.observe(d)
+        .ability(Ab::NORMAL_PUNCH)
+        .cooldown
+        .assert_in(Interval::data(
+            "Normal Punch goes on 10s CD vs BKB hero",
+            9.6.s()..=10.s(),
+        ));
+    s.observe_damage_since(mb, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(3);
+
+    // 3. Dropping Scepter removes Normal Punch trigger on non-BKB hero.
+    s.advance(10.2.s());
+    s.observe(foe).debuff_immune.assert_false();
+    s.hero(d).drop_item("item_ultimate_scepter", ARENA_WEST);
+    s.advance(100.ms());
+    let md = s.checkpoint();
+    s.hero(d).attack(foe).until_hit_on(foe);
+    s.hero(d).stop();
+    s.observe_damage_since(md, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(0);
+}
+
+#[test]
+fn wall_of_replica_ranks_1_to_3_bkb_slow_l10r_l20r_vector_and_diffusal_replica() {
+    // Use a Dire Dark Seer target for replica binding (`s.illusion(d, 0)` requires matching unit
+    // name in VScript) and a Dire Lina target for clean non-melee-block damage & Diffusal checks.
+    let (mut s, [d, foe_ds, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER).level(20).passive(),
+        Seat::dire(HeroId::DARK_SEER)
+            .east(250)
+            .level(10)
+            .item(ItemId::DIFFUSAL_BLADE)
+            .item("item_black_king_bar")
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .offset(250, 320)
+            .level(10)
+            .passive(),
+    ])
+    .build();
+
+    // 1. Vector cast dragging north (0, +250) -> wall runs PERPENDICULAR (east-west along y=0),
+    // hitting foe_ds at (250, 0) and MISSING Lina at (250, 320)!
+    // BKB'd foe_ds still gets 40% slow (295 * 0.6 = 177), takes mitigated wall damage (R1 25 raw),
+    // and spawns a Diffusal-carrying replica!
+    s.hero(d).learn(Ab::WALL_OF_REPLICA, 1);
+    s.hero(foe_ds).use_item("item_black_king_bar").until_cast();
+    s.observe(foe_ds).debuff_immune.assert_true();
+
+    let start = arena_east(250);
+    let m1 = s.checkpoint();
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, start, offset(start, 0, 250))
+        .until_cast();
+    s.observe(d)
+        .ability(Ab::WALL_OF_REPLICA)
+        .cooldown
+        .assert_in(Interval::data("Wall of Replica 80s CD", 79.7.s()..=80.s()));
+    s.advance(200.ms());
+    s.observe(foe_ds)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_true();
+    s.observe(foe_ds).move_speed.assert_eq(fx(177));
+    // R1 Wall damage 25 raw vs BKB L10 Dark Seer (INT 47 -> ~29.7% MR + 60% BKB -> ~7).
+    s.observe_damage_since(m1, foe_ds)
+        .by_ability(Ab::WALL_OF_REPLICA)
+        .assert_in(Interval::data(
+            "R1 Wall 25 Magical vs BKB L10 Dark Seer",
+            6..=9,
+        ));
+    // Lina at (250, 320) is off the east-west wall -> NOT slowed!
+    s.observe(lina)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_false();
+
+    // Replica copies Diffusal Blade at 60% replica_effectiveness -> burns 40 * 0.6 = 24 mana on Lina!
+    // L10 Lina INT = 30 + 9*3.8 = 64.2 -> 64 INT -> max_mana = 75 + 64*12 = 843.
+    let rep = s.illusion(d, 0);
+    s.unit(rep).at(arena_offset(250, 200)).hold();
+    s.observe(lina).mana.assert_eq(843);
+    s.unit(rep).attack(lina).until_hit_on(lina);
+    s.unit(rep).stop();
+    s.observe(lina).mana.assert_in(Interval::data(
+        "843 max_mana - 24 Diffusal burn (+ 0..3 regen)",
+        819..=822,
+    ));
+
+    // 2. R3 Wall + L20R (TalentSlot(5), -40s CD -> 40s) + R3 wall damage (55 raw vs non-BKB Lina ~31.4% MR -> 37..39).
+    s.hero(d).destroy(rep);
+    s.hero(d)
+        .learn(Ab::WALL_OF_REPLICA, 2)
+        .talent(TalentSlot(5))
+        .refresh_hero(true, true);
+    let lpos = arena_offset(250, 320);
+    let m3 = s.checkpoint();
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, lpos, offset(lpos, 250, 0))
+        .until_cast();
+    s.observe(d)
+        .ability(Ab::WALL_OF_REPLICA)
+        .cooldown
+        .assert_in(Interval::data(
+            "L20R Wall of Replica CD 40s",
+            39.7.s()..=40.s(),
+        ));
+    s.advance(200.ms());
+    s.observe_damage_since(m3, lina)
+        .by_ability(Ab::WALL_OF_REPLICA)
+        .assert_in(Interval::data(
+            "R3 Wall 55 Magical vs L10 Lina (~31.4% MR)",
+            36..=40,
+        ));
+}
+
+#[test]
+fn wall_of_replica_l10r_outgoing_and_200pct_incoming_damage() {
+    // Clean single-wall test with L10R (`special_bonus_unique_dark_seer_7`, +15% Wall replica
+    // outgoing damage: R3 90% -> 105%) learned at spawn, plus 200% incoming damage check.
+    let (mut s, [d, _foe_ds, lina]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(20)
+            .learn(Ab::WALL_OF_REPLICA, 3)
+            .talent(TalentSlot(1))
+            .passive(),
+        Seat::dire(HeroId::DARK_SEER).east(-200).level(10).passive(),
+        Seat::dire(HeroId::LINA)
+            .offset(250, 320)
+            .level(10)
+            .passive(),
+    ])
+    .build();
+
+    let fpos = arena_east(-200);
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, fpos, offset(fpos, 250, 0))
+        .until_cast();
+    s.advance(200.ms());
+    let rep = s.illusion(d, 0);
+    s.unit(rep).at(arena_offset(250, 200)).hold();
+    // L10 Dark Seer base dmg = 78..84 vs L10 Lina armor 7.4 (0.6925 phys factor):
+    // At 90% (no L10R): 48.6..52.3 -> 48..53.
+    // At 105% (with L10R): 56.7..61.1 -> 56..62.
+    let md = s.checkpoint();
+    s.unit(rep).attack(lina).until_hit_on(lina);
+    s.unit(rep).stop();
+    s.observe_damage_since(md, lina)
+        .by_attack()
+        .assert_in(Interval::data(
+            "R3 + L10R Wall replica (105% outgoing) 1 hit on L10 Lina",
+            55..=63,
+        ));
+    // Wall replica takes 200% incoming damage (100 Pure hit -> 200 HP lost).
+    let m_inc = s.checkpoint();
+    s.hero(lina)
+        .damage_on(rep, 100, dotaoss_proto::DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(m_inc, rep).total().assert_eq(200);
+}
+
+#[test]
+fn wall_of_replica_persists_through_dark_seer_death_and_aegis() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3)
+            .learn(Ab::ION_SHELL, 4)
+            .item("item_aegis")
+            .passive(),
+        Seat::dire(HeroId::DARK_SEER).east(400).level(10).passive(),
+    ])
+    .build();
+
+    let center = arena_east(200);
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, center, offset(center, 0, 250))
+        .until_cast();
+    // Kill Dark Seer (triggers Aegis): while Dark Seer is reincarnating, walking foe through
+    // the wall STILL slows foe and spawns his replica!
+    s.set_hp(d, 50);
+    s.hero(foe)
+        .damage_on(d, 200, dotaoss_proto::DamageKind::Pure);
+    s.advance(500.ms());
+    s.hero(foe).at(center).hold();
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_true();
+    let rep = s.illusion(d, 0);
+    s.observe(rep).alive.assert_true();
+
+    // Dark Seer reincarnates from Aegis.
+    s.advance(5.2.s());
+    s.observe(d).alive.assert_true();
+    s.observe(d).item("item_aegis").has.assert_false();
+}
+
+#[test]
+fn wall_of_replica_width_gleipnir_scepter_and_non_heroes() {
+    let center = arena_offset(-250, 200);
+    let (mut s, [d, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .at(arena_offset(-250, 50))
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3)
+            .passive(),
+        // Wall centered at (-250, 200) running SE (1, -1) (perpendicular to NE drag (+200, +200)):
+        // bare half-width = 650u.
+        // Axe at (150, -200) is 400*sqrt(2) = 566u along wall (INSIDE bare 650u).
+        // Sven at (280, -330) is 530*sqrt(2) = 750u along wall (OUTSIDE bare 650u + 50 + 24 = 724u).
+        Seat::dire(HeroId::AXE)
+            .offset(150, -200)
+            .level(10)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .offset(280, -330)
+            .level(10)
+            .passive(),
+    ])
+    .build();
+
+    // 1. Bare Wall (width 1300 -> half 650): hits Axe at 566u, misses Sven at 750u.
+    // Creep at (0, -50) (354u along wall) is NOT replicated or slowed by Wall!
+    let creep = s.spawn_demo_melee_creep(d, Team::Dire, arena_offset(0, -50));
+    s.unit(creep).hold();
+    let m1 = s.checkpoint();
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, center, offset(center, 200, 200))
+        .until_cast();
+    s.advance(250.ms());
+    s.observe(axe)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_true();
+    s.observe(sven)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_false();
+    s.observe_damage_since(m1, creep)
+        .by_ability(Ab::WALL_OF_REPLICA)
+        .assert_eq(0);
+    s.hero(d).destroy(creep);
+
+    // 2. Gleipnir (+75 width -> half 687.5u, or +75+50+24 in dotaoss): probe Sven at (280, -330) = 750u
+    // AND drop Gleipnir before checking Scepter at 750u!
+    s.hero(d).item("item_gungir").refresh_hero(true, true);
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, center, offset(center, 200, 200))
+        .until_cast();
+    s.advance(250.ms());
+    // Wait: at 672u (225, -275), bare 650u misses if no +50 half-thickness; let's probe 750u first!
+    s.observe(sven)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_true();
+
+    // 3. Move Sven out of Wall #2 to (330, -380) = 820u, drop Gleipnir, wait >1.0s for Wall #2 slow
+    // to expire completely, THEN cast Scepter Wall #3 to probe scepter_length_multiplier=2 cleanly!
+    s.hero(sven).at(arena_offset(330, -380)).hold();
+    s.hero(d).drop_item("item_gungir", arena_offset(-250, 50));
+    s.advance(1.3.s());
+    s.observe(sven)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_false();
+    s.hero(d).scepter().refresh_hero(true, true);
+    s.hero(d)
+        .cast_vector(Ab::WALL_OF_REPLICA, center, offset(center, 200, 200))
+        .until_cast();
+    s.advance(250.ms());
+    s.observe(sven)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_false();
+}
+
+#[test]
+fn normal_punch_manta_illusion_does_not_proc_normal_punch() {
+    let (mut s, [d, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .item(ItemId::MANTA)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE).east(120).level(10).passive(),
+    ])
+    .build();
+
+    s.hero(d).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    let ill0 = s.illusion(d, 0);
+    let ill1 = s.illusion(d, 1);
+    s.hero(d).destroy(ill1);
+    // 110u north of Pudge: clear of both heroes' hulls and inside melee range.
+    s.unit(ill0).at(arena_offset(120, 110)).hold();
+    let m = s.checkpoint();
+    s.unit(ill0).attack(foe).until_hit_on(foe);
+    s.unit(ill0).stop();
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(0);
+    s.observe(foe).stunned.assert_false();
+}

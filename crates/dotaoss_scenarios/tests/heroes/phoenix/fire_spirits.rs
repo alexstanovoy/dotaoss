@@ -1,0 +1,375 @@
+//! Fire Spirits (W) + Launch Fire Spirit tests for Phoenix:
+//! - Ranks 1..=4 CD (50/40/30/20s), 100 mana, 20% current HP cost & 2 HP non-lethal floor,
+//!   5 spirit charges, Launch sub-ability (0 mana, 0 CD), burn timeline (20/40/60/80 DPS + L15R +20),
+//!   refresh without stacking DPS, attack speed slow (-140 via cadence), basic dispel, BKB,
+//!   Gleipnir radius check, Kaya drop mid-flight, IMMEDIATE mid-TP Scroll, and silenced RED.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
+
+use dotaoss_scenarios::helpers::fx;
+
+#[test]
+fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_dispel_bkb_and_kaya()
+ {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX).level(15).passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .item("item_black_king_bar")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    // L15 Phoenix: max_hp=1580 (20% cost = 316 -> ~1264 HP), max_mana=567 (cost 100 -> 467).
+    // L15 Sven: ~28.3% MR (0.717 mult).
+    // Ranks 1..=4: CD 50/40/30/20s, DPS 20/40/60/80 -> 3/6/9/12 per 0.2s tick vs Sven; live 7029
+    // lands 19 or 20 of the 4.0s burn's ticks (float timer accumulation), dotaoss 20.
+    for (cd_secs, dmg_lo, dmg_hi) in [
+        (50u64, 57, 60),
+        (40, 114, 120),
+        (30, 171, 180),
+        (20, 228, 240),
+    ] {
+        s.hero(phoenix)
+            .learn(Ab::FIRE_SPIRITS, 1)
+            .refresh_hero(true, true);
+        s.hero(phoenix)
+            .cast(Ab::FIRE_SPIRITS)
+            .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+        s.advance(100.ms());
+        s.observe(phoenix).hp.assert_in(Interval::data(
+            "Fire Spirits pays 20% current HP (1580 -> ~1264)",
+            1256..=1274,
+        ));
+        s.observe(phoenix).mana.assert_in(Interval::data(
+            "Fire Spirits pays 100 mana (567 -> 467)",
+            466..=470,
+        ));
+        let m = s.checkpoint();
+        s.hero(phoenix)
+            .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
+            .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
+        // Launch remaining 4 spirits away (0-CD sub-ability -> short advance between casts) so FIRE_SPIRITS returns.
+        for _ in 0..4 {
+            s.hero(phoenix)
+                .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
+            s.advance(100.ms());
+        }
+        s.observe(phoenix)
+            .has_effect(Ef::FIRE_SPIRIT_COUNT)
+            .assert_false();
+        s.observe(phoenix)
+            .ability(Ab::FIRE_SPIRITS)
+            .cooldown
+            .assert_in(Interval::data(
+                "Fire Spirits CD started on initial cast",
+                (cd_secs * 1000 - 1800).ms()..=(cd_secs * 1000 - 400).ms(),
+            ));
+        s.advance(4.2.s());
+        s.observe(foe)
+            .has_effect(Ef::FIRE_SPIRIT_BURN)
+            .assert_false();
+        s.observe_damage_since(m, foe)
+            .total()
+            .assert_in(Interval::data(
+                "Fire Spirits 4s total burn (inflictor pinned by fire_spirits_burn_attributed_to_launch_fire_spirit)",
+                dmg_lo..=dmg_hi,
+            ));
+    }
+
+    // L15R (+20 DPS -> 100 DPS = 400 raw -> ~287 on L15 Sven): timeline + refresh without stacking.
+    s.hero(phoenix)
+        .talent(TalentSlot(3))
+        .refresh_hero(true, true);
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    let m_tl = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
+        .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
+    s.advance(1.05.s());
+    s.observe_damage_since(m_tl, foe)
+        .total()
+        .assert_in(Interval::data("L15R Fire Spirit at 1.05s (~72)", 62..=84));
+    // Launch 2nd spirit at ~1.05s: refreshes duration without doubling DPS!
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500));
+    s.advance(1.5.s());
+    s.observe_damage_since(m_tl, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Refreshed Fire Spirit at ~2.55s single-stack DPS (~183)",
+            165..=205,
+        ));
+    s.advance(4.2.s());
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_false();
+    // Spend remaining 3 charges from the L15R timeline block so FIRE_SPIRITS returns to its slot.
+    for _ in 0..3 {
+        s.hero(phoenix)
+            .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
+        s.advance(100.ms());
+    }
+
+    // Attack speed slow (-140 AS at R4) proven via Sven attack cadence vs Phoenix over 1.5s
+    // (kept strictly inside the 4.0s Fire Spirit burn after Sven's slowed ~2.0s windup):
+    // Unburned L15 Sven (1.19s/hit) lands 2 hits (~430); burned Sven (-140 AS -> 9.5s/hit) lands only 1 hit (~215)!
+    s.hero(foe).at(arena_east(120)).hold();
+    let m_fast = s.checkpoint();
+    s.hero(foe).attack(phoenix).until_hit_on(phoenix);
+    s.advance(1.5.s());
+    s.hero(foe).stop();
+    s.observe_damage_since(m_fast, phoenix)
+        .total()
+        .assert_in(Interval::data(
+            "Unburned L15 Sven lands 2 hits in 1.5s (~430)",
+            370..=490,
+        ));
+
+    s.hero(phoenix).refresh_hero(true, true);
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(120))
+        .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
+    let m_slow = s.checkpoint();
+    s.hero(foe).attack(phoenix).until_hit_on(phoenix);
+    s.advance(1.5.s());
+    s.hero(foe).stop();
+    s.observe_damage_since(m_slow, phoenix)
+        .total()
+        .assert_in(Interval::data(
+            "Burned Sven (-140 AS) lands only 1 hit in 1.5s (~215)",
+            175..=255,
+        ));
+
+    // Basic dispel removes Fire Spirit burn. Move Sven back to 500u (>400u Dying Light radius).
+    s.dispel(foe, false, false);
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_false();
+    s.hero(foe).at(arena_east(500)).hold();
+
+    // BKB reduces Magical burn by 60% (L15R 400 raw * 0.717 * 0.40 = ~115 over 4s).
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500));
+    s.advance(4.8.s());
+    s.observe_damage_since(m_bkb, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Fire Spirit burn vs BKB: 19-20 ticks (live 116, dotaoss 120)",
+            114..=120,
+        ));
+    s.wait_status_end(foe, dotaoss_proto::StatusFlags::DEBUFF_IMMUNE);
+    // Spend remaining 3 Fire Spirit charges so FIRE_SPIRITS returns to its slot.
+    for _ in 0..3 {
+        s.hero(phoenix)
+            .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
+        s.advance(100.ms());
+    }
+
+    // Self-HP cost at 2 HP floor is non-lethal (5 charges ready for Kaya drop test next).
+    s.hero(phoenix)
+        .refresh_hero(true, true)
+        .set_vitals(Some(2), None);
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    s.observe(phoenix).alive.assert_true();
+
+    // Kaya drop mid-flight: launch spirit at 1000u (1.0s flight), drop Kaya immediately, check burn!
+    s.hero(foe).at(arena_east(1000)).hold();
+    s.hero(phoenix).item(ItemId::KAYA).refresh_hero(true, true);
+    let m_kaya = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(1000));
+    s.advance(100.ms());
+    s.hero(phoenix).drop_item(ItemId::KAYA, arena_offset(0, 60));
+    s.advance(5.4.s());
+    // Unamped L15R ~287 vs 8% Kaya amped ~310.
+    s.observe_damage_since(m_kaya, foe)
+        .total()
+        .assert_in(Interval::data(
+            "Fire Spirit landing after the Kaya drop is unamped: 19-20 ticks of 15 (live 285, dotaoss 300)",
+            285..=300,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Fire Spirit burn damage attributed to phoenix_fire_spirits in dotaoss (phoenix_launch_fire_spirit=0) vs live 7029 phoenix_launch_fire_spirit (act=228 or 240 = 19-20 ticks of 12)"]
+fn fire_spirits_burn_attributed_to_launch_fire_spirit() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(15)
+            .learn(Ab::FIRE_SPIRITS, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive(),
+    ])
+    .build();
+
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
+        .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
+    s.advance(4.2.s());
+    // Control: 19-20 burn ticks of 12 in total in both engines (live lands 19 or 20 by float timing).
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "R4 Fire Spirit 4s total: 19-20 ticks of 12",
+            228..=240,
+        ));
+    // Live attributes Fire Spirit burn to `phoenix_launch_fire_spirit`, dotaoss to `phoenix_fire_spirits` (0).
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
+        .assert_in(Interval::data(
+            "R4 Fire Spirit burn attributed to phoenix_launch_fire_spirit: 19-20 ticks of 12",
+            228..=240,
+        ));
+}
+
+#[test]
+fn fire_spirits_gleipnir_radius_check() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(7)
+            .learn(Ab::FIRE_SPIRITS, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(500).level(10).passive(),
+    ])
+    .build();
+
+    // Control without Gleipnir: launch at (500, 245) — 245u > 200 radius + 24 hull -> misses!
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_offset(500, 245));
+    s.advance(900.ms());
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_false();
+
+    // With Gleipnir (+75 AoE -> 275 radius): launch at (500, 245) -> hits!
+    s.hero(phoenix).item("item_gungir");
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_offset(500, 245));
+    s.advance(900.ms());
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Fire Spirits (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no spirits; lands d=0 at (2200,2600); CD=19.3s + spirits at t=3.7s) vs dotaoss casting at once and cancelling the TP (spirits at t=1.0s; stays at ARENA_WEST)"]
+fn fire_spirits_immediate_during_tp_scroll() {
+    let (mut s, [phoenix, _]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(7)
+            .learn(Ab::FIRE_SPIRITS, 4)
+            .item("item_tpscroll")
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(1500).passive(),
+    ])
+    .build();
+    let landing = Vec2::from_ints(2200, 2600);
+    s.hero(phoenix).refresh_hero(true, true);
+    s.hero(phoenix)
+        .use_item_on("item_tpscroll", landing)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(phoenix).try_cast(Ab::FIRE_SPIRITS).allow_rejected();
+    s.advance(700.ms());
+    // Control: 1.0s into the 3.0s channel the hero has not moved in either engine.
+    s.observe(phoenix).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Mid-TP Phoenix still at ARENA_WEST", fx(0)..=fx(1)),
+    );
+    // Live defers Fire Spirits behind the channel: no cooldown and no spirits yet.
+    s.observe(phoenix)
+        .ability(Ab::FIRE_SPIRITS)
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(phoenix)
+        .has_effect(Ef::FIRE_SPIRIT_COUNT)
+        .assert_false();
+    s.advance(2.7.s());
+    s.observe(phoenix).pos.assert_within(
+        landing,
+        Interval::data("TP Scroll lands exactly at (2200,2600)", fx(0)..=fx(1)),
+    );
+    s.observe(phoenix)
+        .has_effect(Ef::FIRE_SPIRIT_COUNT)
+        .assert_true();
+    s.observe(phoenix)
+        .ability(Ab::FIRE_SPIRITS)
+        .cooldown
+        .assert_in(Interval::data(
+            "Fire Spirits cast on landing at t=3.0s (20s CD -> 19.3s at t=3.7s)",
+            19.2.s()..=19.4.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: silenced Fire Spirits cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
+fn fire_spirits_silenced_cast_rejected() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(7)
+            .learn(Ab::FIRE_SPIRITS, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .item("item_orchid")
+            .passive(),
+    ])
+    .build();
+
+    // Control: unsilenced, the same order is taken in both engines.
+    s.hero(phoenix)
+        .cast(Ab::FIRE_SPIRITS)
+        .until_effect(phoenix, Ef::FIRE_SPIRIT_COUNT);
+    s.advance(100.ms());
+    // Launch all five spirits away so Fire Spirits itself is back on the bar.
+    for _ in 0..5 {
+        s.hero(phoenix)
+            .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(-400));
+        s.advance(100.ms());
+    }
+    s.observe(phoenix)
+        .has_effect(Ef::FIRE_SPIRIT_COUNT)
+        .assert_false();
+    s.hero(phoenix).refresh_hero(true, true);
+    s.observe(phoenix)
+        .ability(Ab::FIRE_SPIRITS)
+        .cooldown
+        .assert_eq(0.s());
+    s.hero(foe).use_item_on("item_orchid", phoenix).until_cast();
+    s.observe(phoenix).silenced.assert_true();
+    s.hero(phoenix)
+        .try_cast(Ab::FIRE_SPIRITS)
+        .expect_any_rejected();
+}
