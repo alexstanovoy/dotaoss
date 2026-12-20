@@ -33,6 +33,63 @@ unused-allowed-license = "allow"
 multiple-versions = "allow"
 # The workspace's own crates depend on each other by path.
 wildcards = "allow"
+deny = [
+    { crate = "openssl-sys", reason = "TLS is rustls + ring" },
+    { crate = "native-tls", reason = "TLS is rustls + ring" },
+    { crate = "libz-sys", reason = "deflate is miniz_oxide / zlib-rs" },
+    { crate = "zstd", wrappers = ["dotaoss_replay", "dotaoss_dem_convert"], reason = "C: replay writer and offline .dem.zst converter only" },
+    { crate = "zstd-sys", wrappers = ["zstd-safe"], reason = "C: replay writer only" },
+]
+
+[bans.build]
+executables = "warn"
+allow-build-scripts = [
+    "alloca",
+    "crc32fast",
+    "crossbeam-deque",
+    "crossbeam-epoch",
+    "crossbeam-utils",
+    "crunchy",
+    "getrandom",
+    "httparse",
+    "libc",
+    "libm",
+    "libsqlite3-sys",
+    "num-traits",
+    "paste",
+    "prettyplease",
+    "proc-macro2",
+    "quote",
+    "rayon-core",
+    "ring",
+    "rustix",
+    "rustls",
+    "rustversion",
+    "serde",
+    "serde_core",
+    "serde_json",
+    "signal-hook",
+    "sqlite-wasm-rs",
+    "thiserror",
+    "typeid",
+    "wasm-bindgen",
+    "wasm-bindgen-shared",
+    "winapi",
+    "winapi-i686-pc-windows-gnu",
+    "winapi-x86_64-pc-windows-gnu",
+    "windows_aarch64_gnullvm",
+    "windows_aarch64_msvc",
+    "windows_i686_gnu",
+    "windows_i686_gnullvm",
+    "windows_i686_msvc",
+    "windows_x86_64_gnu",
+    "windows_x86_64_gnullvm",
+    "windows_x86_64_msvc",
+    "zerocopy",
+    "zmij",
+    "zstd-safe",
+    "zstd-sys",
+]
 
 [sources]
 unknown-registry = "deny"

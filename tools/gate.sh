@@ -9,7 +9,7 @@
 # is named with the reason; none is left out quietly.
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), scenarios-layout (crates/dotaoss_scenarios/tests/
 # domain layout, 128 hero bijection, shard partition, grab-bag ban), feature-forks (every test build resolves each
-# dependency with the same features), test-groups (every test in exactly one group, every
+# dependency with the same features), tcb-audit (dotaoss_server normal dependency unsafe-token baseline in tools/tcb.toml), test-groups (every test in exactly one group, every
 # file routed, at most 36 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
 # clippy-radovid, clippy-lua, doc-proto (rustdoc broken-link check on dotaoss_proto), wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
@@ -113,6 +113,7 @@ step no-hand-unitdefs python3 tools/no_hand_unitdefs.py
 step no-systems-gameplay-consts python3 tools/no_systems_gameplay_consts.py
 step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
+step tcb-audit python3 tools/tcb_audit.py
 # shellcheck disable=SC2086
 step test-groups python3 tools/test_groups.py check "${selection[@]}"
 run_steps < <(fuzz_matrix "$fuzz")

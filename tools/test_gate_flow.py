@@ -71,6 +71,7 @@ class GateFlow(unittest.TestCase):
         self.write("tools/no_systems_gameplay_consts.py", 'import os, sys\nsys.exit(int("FLOW_SYSTEMS_CONSTS_FAILS" in os.environ))\n')
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
+        self.write("tools/tcb_audit.py", 'import os, sys\nsys.exit(int("FLOW_TCB_FAILS" in os.environ))\n')
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("tools/fuzz_smoke.py", """import os, sys
 with open(os.environ['FLOW_TRACE'], 'a') as trace:
@@ -145,6 +146,10 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.refused("precheck", 1, "PRECHECK-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
         self.passes("precheck")
         self.refused("gate", 1, "GATE-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
+
+    def test_a_tcb_audit_violation_stops_the_gate(self):
+        self.refused("gate", 1, "GATE-FAIL tcb-audit", FLOW_TCB_FAILS="1")
+        self.passes("gate")
 
     def test_default_client_is_linted_and_tested_when_client_changes(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_client")
