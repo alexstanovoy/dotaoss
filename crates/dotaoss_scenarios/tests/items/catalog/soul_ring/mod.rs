@@ -1,0 +1,295 @@
+//! Comprehensive parity tests for Soul Ring (`item_soul_ring`) and its recipe
+//! (`item_recipe_soul_ring`).
+//!
+//! Verified against live Dota 7.42a (`build 7029`): recipe standalone & auto-combine (`+6` STR,
+//! `+2` armor), `30s` CD (`24s` Octarine), `170` HP Removal cost (non-lethal floor at 1 HP, does
+//! NOT mute Blink Dagger or cancel Healing Salve), `+170` temporary mana for `10s` (undispellable
+//! by basic or strong dispel, deducts unspent temp mana on expiry, backpack `0.5x` CD, controls),
+//! PLUS 3 confirmed `pv3 RED`s: Refresher recast stacks `+170` temp mana (`act=390` vs `dotaoss`
+//! `220`), overflow temporarily raises `max_mana` (`act=887` vs `dotaoss` `717`), and `IMMEDIATE`
+//! mid-TP Scroll deferral.
+
+mod legacy_non_vscript;
+
+use dotaoss_scenarios::helpers::prelude::*;
+use dotaoss_testkit::{Interval, fixed};
+
+/// `item_recipe_soul_ring` grants zero stats alone and auto-combines with `item_ring_of_protection`
+/// and two `item_gauntlets` into `item_soul_ring` (`+6` STR = `+120 HP` & `+6` dmg on Pudge, `+2`
+/// armor), stripped on backpack and drop.
+#[test]
+fn soul_ring_recipe_standalone_auto_combine_and_stats() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).item("item_recipe_soul_ring"),
+        sven_at(500),
+    );
+    s.observe(pudge)
+        .item("item_recipe_soul_ring")
+        .has
+        .assert_true();
+    s.observe(pudge).item("item_soul_ring").has.assert_false();
+    s.observe(pudge).max_hp.assert_eq(700);
+    s.observe(pudge).armor.assert_eq(Fixed::from_ratio(13, 6));
+    s.observe(pudge).attack_damage.assert_eq(73);
+
+    s.hero(pudge)
+        .item("item_ring_of_protection")
+        .item("item_gauntlets")
+        .item("item_gauntlets");
+    s.advance(0.1.s());
+    s.observe(pudge).item("item_soul_ring").has.assert_true();
+    s.observe(pudge)
+        .item("item_recipe_soul_ring")
+        .has
+        .assert_false();
+    s.observe(pudge).max_hp.assert_eq(820);
+    s.observe(pudge).armor.assert_eq(Fixed::from_ratio(25, 6));
+    s.observe(pudge).attack_damage.assert_eq(79);
+
+    s.hero(pudge).backpack("item_soul_ring", 0);
+    s.advance(0.1.s());
+    s.observe(pudge).max_hp.assert_eq(700);
+    s.observe(pudge).armor.assert_eq(Fixed::from_ratio(13, 6));
+
+    s.hero(pudge).unbackpack("item_soul_ring", 0);
+    s.advance(6.2.s());
+    s.observe(pudge).max_hp.assert_eq(820);
+    s.hero(pudge).drop_item("item_soul_ring", ARENA_WEST);
+    s.advance(0.4.s());
+    s.observe(pudge).item("item_soul_ring").has.assert_false();
+    s.observe(pudge).max_hp.assert_eq(700);
+}
+
+/// Sacrifice spends `170` HP Removal (non-lethal floor at 1 HP, does NOT trigger Blink Dagger 3s
+/// damage lockout or break Healing Salve), grants `+170` temporary mana (overflowing `max_mana`)
+/// for `10s`, is undispellable (basic & strong), and deducts unspent temporary mana upon expiry.
+#[test]
+fn soul_ring_hp_removal_non_lethal_blink_salve_temp_mana_and_expiry() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_blink", "item_flask"]),
+        sven_at(500),
+    );
+
+    // 1. Cast at 100 HP / full 267 mana with Healing Salve active:
+    // non-lethal floor at 1 HP, Blink stays ready (0s CD), Salve keeps healing, mana overflows to 437!
+    s.hero(pudge).set_vitals(Some(100), Some(267));
+    s.hero(pudge).use_item_on("item_flask", pudge).until_cast();
+    s.advance(0.2.s());
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+
+    s.observe(pudge).alive.assert_true();
+    let at_cast = s.observe(pudge).hp;
+    at_cast.clone().assert_in(Interval::data(
+        "100 HP - 170 HP removal -> 1 HP floor + its < 1 HP regen fraction + up to 2 ticks of \
+         35.6/s Salve and regen (live sees the cast a tick late)",
+        1..=4,
+    ));
+    s.observe(pudge)
+        .item("item_blink")
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(pudge)
+        .item("item_soul_ring")
+        .cooldown
+        .assert_in(Interval::data("Soul Ring 30s CD", 29.7.s()..=30.0.s()));
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "267 + 170 temp mana overflow = 437",
+        436..=438,
+    ));
+
+    // Salve kept ticking, not cancelled by Soul Ring HP removal.
+    s.advance(1.s());
+    (s.observe(pudge).hp - at_cast).assert_in(Interval::data(
+        "1s of 30 Salve + 5.6 Pudge regen (2.5 + 31 STR * 0.1) = 35.6",
+        35..=36,
+    ));
+
+    // Basic & strong dispel do NOT remove Soul Ring buff.
+    s.hero(pudge).dispel(false, false);
+    s.hero(pudge).dispel(true, false);
+    s.advance(0.1.s());
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+
+    // Still active at 9.5s; expired past 10.2s -> unspent temporary mana deducted back to max_mana (267).
+    s.advance(8.2.s());
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+    s.advance(0.9.s());
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_false();
+    s.observe(pudge).mana.assert_eq(267);
+}
+
+/// Octarine Core reduces CD (`30s -> 24s`), backpack ticks CD at `0.5x`, and controls (Mute
+/// blocks; Silence + Root allow).
+#[test]
+fn soul_ring_octarine_backpack_half_cd_and_controls() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(500),
+    );
+
+    // 1. Octarine 20% CDR -> 24s CD.
+    s.hero(pudge).set_vitals(Some(900), Some(50));
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("50 + 170 temp mana = 220", 219..=222));
+    s.observe(pudge)
+        .item("item_soul_ring")
+        .cooldown
+        .assert_in(Interval::data(
+            "30s * 0.8 Octarine CDR = 24s",
+            23.7.s()..=24.0.s(),
+        ));
+
+    // 2. Backpack ticks remaining CD at 0.5x (wait 6s -> only ~3s elapses off 24s CD -> ~21s).
+    s.hero(pudge).backpack("item_soul_ring", 0);
+    s.advance(6.s());
+    s.observe(pudge)
+        .item("item_soul_ring")
+        .cooldown
+        .assert_in(Interval::data(
+            "24s CD after 6s backpack (0.5x)",
+            20.5.s()..=21.4.s(),
+        ));
+
+    // 3. Controls: Mute blocks; Silence + Root allow.
+    s.hero(pudge).unbackpack("item_soul_ring", 0);
+    s.advance(6.2.s());
+    s.hero(pudge).refresh_hero(true, false).mute(2.s());
+    s.advance(0.1.s());
+    s.hero(pudge)
+        .try_use_item("item_soul_ring")
+        .allow_rejected();
+    s.advance(0.1.s());
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_false();
+    s.advance(2.0.s());
+    s.hero(pudge)
+        .control(pudge, dotaoss_proto::ControlKind::Silence, 2.s())
+        .root_self(2.s());
+    s.advance(0.1.s());
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+}
+
+/// Refreshing and recasting Soul Ring while `SOUL_RING_BUFF` is active adds another `+170`
+/// temporary mana in live Dota 7.42a (`50 -> 220 -> act=390`), whereas `dotaoss` deducts the
+/// prior `+170` and stays at `220`.
+#[test]
+#[ignore = "pv3 RED: recasting Soul Ring while buffed deducts prior 170 temp mana in dotaoss (stays 220) vs stacking to act=390 in Dota 7029"]
+fn soul_ring_recast_stacks_temporary_mana() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(500),
+    );
+    s.hero(pudge).set_vitals(Some(900), Some(50));
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("1st cast: 50 + 170 = 220", 219..=222));
+
+    s.hero(pudge).refresh_hero(true, false);
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "2nd cast stacks +170 temp mana: 220 + 170 = 390",
+        388..=393,
+    ));
+}
+
+/// Soul Ring's `+170` temporary mana raises `max_mana` by exactly the overflow in live Dota 7.42a
+/// (`build 7029`): Octarine Pudge (`267 + 450 = 717` max mana) casting at `650` mana ends at
+/// `max_mana == 820` (`+103`), and at full mana at `887` (`+170`), whereas `dotaoss` keeps `717`.
+/// Controls: a cast at `50` mana (no overflow) leaves `max_mana` at `717`, and every raise ends
+/// with the `10s` buff, in both engines.
+#[test]
+#[ignore = "pv3 RED: Soul Ring's overflow leaves max_mana at 717 in dotaoss (cast at 650 mana: 717; at full mana: 717) vs raised by the overflow for the buff in Dota 7029 (act 820 and 887); no-overflow and expiry controls read 717 in both"]
+fn soul_ring_overflow_temporarily_raises_max_mana() {
+    let (mut s, [low, mid, full, _foe]) = arena_passive([
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),
+        Seat::rad(Hero::PUDGE)
+            .east(200)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        Seat::rad(Hero::PUDGE)
+            .east(400)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(1400),
+    ]);
+    s.hero(low).set_vitals(Some(900), Some(50));
+    s.hero(mid).set_vitals(Some(900), Some(650));
+    s.hero(full).refresh_hero(true, true);
+    s.advance(0.1.s());
+    s.hero(low).use_item("item_soul_ring").until_cast();
+    s.hero(mid).use_item("item_soul_ring").until_cast();
+    s.hero(full).use_item("item_soul_ring").until_cast();
+    s.advance(0.2.s());
+
+    // Control: 50 + 170 = 220 < 717 does not overflow.
+    s.observe(low)
+        .max_mana
+        .assert_in(Interval::data("no overflow: 267 + 450", 717..=717));
+    s.observe(mid).max_mana.assert_in(Interval::data(
+        "650 + 170 = 820 overflows 717 by 103",
+        820..=820,
+    ));
+    s.observe(full).max_mana.assert_in(Interval::data(
+        "717 + 170 = 887 overflows 717 by 170",
+        887..=887,
+    ));
+
+    // Control: the raise ends with the 10s buff.
+    s.advance(10.s());
+    s.observe(mid)
+        .max_mana
+        .assert_in(Interval::data("buff over: 267 + 450", 717..=717));
+    s.observe(full)
+        .max_mana
+        .assert_in(Interval::data("buff over: 267 + 450", 717..=717));
+}
+
+/// Soul Ring (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a
+/// (`build 7029`), Soul Ring is deferred during TP (`SOUL_RING_BUFF == false` mid-TP) and fires
+/// after TP completes to Radiant fountain, whereas `dotaoss` activates Soul Ring immediately and
+/// cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
+/// engines.
+#[test]
+#[ignore = "pv3 RED: ordering Soul Ring mid-TP Scroll activates it at once and cancels the TP in dotaoss (mid-TP SOUL_RING_BUFF=true, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act buff=false, landed act=true, post-TP buff act=true); Phase Boots control keeps the TP in both"]
+fn soul_ring_mid_tp_scroll_channel() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_tpscroll"]),
+        sven_at(500),
+    );
+    super::phase_boots_keep_tp_channel(&mut s, pudge);
+
+    let home = s.fountain_pos(Team::Radiant);
+    s.hero(pudge).use_item_on("item_tpscroll", home);
+    s.advance(0.6.s());
+    s.hero(pudge)
+        .try_use_item("item_soul_ring")
+        .allow_rejected();
+    s.advance(0.2.s());
+    // Mid-TP: Soul Ring stays deferred while TP channels.
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_false();
+    s.advance(3.2.s());
+
+    // Post-TP: TP completed to Radiant fountain and deferred Soul Ring fired.
+    s.observe(pudge)
+        .pos
+        .assert_outside(ARENA_WEST, fixed!(1000));
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_true();
+}
