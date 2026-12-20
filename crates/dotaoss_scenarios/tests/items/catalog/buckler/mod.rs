@@ -1,0 +1,270 @@
+//! Comprehensive Dota 7.42a (`build 7029`) oracle-verified black-box E2E tests for
+//! Buckler (`item_buckler`) and Recipe: Buckler (`item_recipe_buckler`).
+//!
+//! Build 7029 KV:
+//! - `item_buckler`: cost `425`, `DOTA_ABILITY_BEHAVIOR_PASSIVE`, `armor = 2`,
+//!   `bonus_aoe_armor = 1`, `bonus_aoe_radius = 1200` (`affected_by_aoe_increase = 1`).
+//! - `item_recipe_buckler`: cost `250`, requires `item_ring_of_protection` (`175`; total `425`).
+
+mod legacy_non_vscript;
+
+use dotaoss_proto::{EffectId as Ef, Fixed, HeroId, ItemId, Team};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, fixed};
+
+/// Ring of Protection + Recipe: Buckler auto-combines into Buckler; holder gains `+2` passive
+/// armor plus `+1` aura armor (`+3` total), nearby allied heroes gain `+1` aura armor, and
+/// enemies gain `0`.
+#[test]
+fn buckler_recipe_auto_combines_and_grants_passive_plus_aura_armor() {
+    let (mut s, [holder, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN),
+        Seat::rad(HeroId::LINA).east(300),
+        Seat::dire(HeroId::LINA).east(450),
+    ])
+    .passive()
+    .build();
+
+    // Standalone recipe grants 0 armor and no aura.
+    s.hero(holder).item("item_recipe_buckler");
+    s.advance(100.ms());
+    s.observe(holder)
+        .item("item_recipe_buckler")
+        .has
+        .assert_true();
+    s.observe(holder).armor.assert_eq(fixed!(3));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+
+    // Adding Ring of Protection auto-combines with Recipe: Buckler into Buckler.
+    s.hero(holder).item("item_ring_of_protection");
+    s.advance(100.ms());
+    s.observe(holder).item("item_buckler").has.assert_true();
+    s.observe(holder)
+        .item("item_recipe_buckler")
+        .has
+        .assert_false();
+    s.observe(holder)
+        .item("item_ring_of_protection")
+        .has
+        .assert_false();
+
+    // Holder gets +2 passive + 1 aura = +3 armor (6.0), ally gets +1 (4.5), enemy gets 0 (3.5).
+    s.observe(holder)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_true();
+    s.observe(holder).armor.assert_eq(fixed!(6));
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+    s.observe(foe).has_effect(Ef::BUCKLER_EFFECT).assert_false();
+    s.observe(foe).armor.assert_eq(Fixed::from_ratio(7, 2));
+}
+
+/// Buckler aura enforces the `1200u` radius boundary, lingers for `0.5s` on leaving, and
+/// deduplicates across duplicate copies and multiple allied holders while stacking the
+/// holder's `+2` passive armor.
+#[test]
+fn buckler_aura_radius_linger_and_dedup() {
+    let (mut s, [h1, h2, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_buckler"),
+        Seat::rad(HeroId::SVEN).east(2500),
+        Seat::rad(HeroId::LINA).east(1150),
+        Seat::dire(HeroId::PUDGE).east(3000),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Inside 1200u (1150u): ally has Buckler aura (+1 armor -> 4.5).
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // Move outside 1200u (1250u): aura lingers at 0.2s, gone by 0.7s (> 0.5s linger).
+    s.hero(ally).at(arena_east(1250));
+    s.advance(200.ms());
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+    s.advance(500.ms());
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+
+    // Dedup: second Buckler on holder stacks +2 passive armor (not aura); second allied holder
+    // does not double-stack the +1 aura on ally.
+    s.hero(h1).item("item_buckler");
+    s.hero(h2).at(arena_east(200)).item("item_buckler");
+    s.hero(ally).at(arena_east(300));
+    s.advance(200.ms());
+
+    // h1 has 3.0 base + 2 + 2 passive + 1 single aura = 8.0 armor.
+    s.observe(h1).armor.assert_eq(fixed!(8));
+    // ally still gets only +1 aura armor = 4.5 (not +2).
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+}
+
+/// Gleipnir (`item_gungir`, `bonus_aoe = 60` -> `1260u`) widens Buckler's `bonus_aoe_radius`
+/// (`1200u`, `affected_by_aoe_increase = 1`): ally at `1240u` receives the aura, while ally at
+/// `1290u` does not.
+#[test]
+fn buckler_aura_radius_widens_with_gleipnir_aoe_bonus() {
+    let (mut s, [_h1, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_gungir")
+            .item("item_buckler"),
+        Seat::rad(HeroId::LINA).east(1150),
+        Seat::dire(HeroId::PUDGE).east(3000),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control: inside base 1200u (1150u) -> receives Buckler aura (+1 armor -> 4.5).
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // At 1240u (beyond base 1200u, inside widened 1260u): still receives Buckler aura (+1 -> 4.5).
+    s.hero(ally).at(arena_east(1240));
+    s.advance(700.ms());
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // At 1290u (beyond widened 1260u): loses Buckler aura after 0.5s linger (armor -> 3.5).
+    s.hero(ally).at(arena_east(1290));
+    s.advance(700.ms());
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+}
+
+/// Buckler aura affects allied illusions (and illusions carrying Buckler emit the aura),
+/// does NOT affect allied lane creeps, and is superseded by Assault Cuirass (`+5` aura).
+#[test]
+fn buckler_aura_illusions_creeps_and_assault_cuirass_supersession() {
+    let (mut s, [holder, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item(ItemId::MANTA)
+            .item("item_buckler"),
+        Seat::rad(HeroId::LINA).east(300),
+        Seat::dire(HeroId::PUDGE).east(2000),
+    ])
+    .passive()
+    .build();
+
+    let creep = s.spawn_demo_melee_creep(holder, Team::Radiant, arena_east(150));
+    s.advance(100.ms());
+    s.unit(creep).root_self(10.s()).disarm_self(10.s());
+    s.hero(holder).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill = s.illusion(holder, 0);
+    s.advance(300.ms());
+
+    // Allied lane creep does NOT receive Buckler aura; Manta illusion DOES.
+    s.observe(creep)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+    s.observe(ill).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+
+    // Move hero far away while illusion stays near ally: illusion still emits Buckler aura.
+    s.hero(holder).at(arena_east(-2500));
+    s.advance(800.ms());
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // Assault Cuirass (+5 aura) supersedes Buckler (+1 aura): ally gets 3.5 + 5 = 8.5 (17/2).
+    // Sven returns north of the illusion left standing on his old spot, which blocks it on live.
+    s.hero(holder).at(arena_offset(0, 400)).item("item_assault");
+    s.advance(800.ms());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(17, 2));
+}
+
+/// Live Dota 7029: Buckler aura (`+1` armor) STACKS with Vladmir's Offering aura (`+1` armor),
+/// giving an allied L1 Lina (`3.5` base armor) `5.5` armor (`11/2`).
+/// `dotaoss` marks `BUCKLER_EFFECT` as `superseded_by: &[..., VLADMIR_AURA, ...]`, yielding
+/// only `4.5` armor (`9/2`).
+#[test]
+#[ignore = "pv3 RED: Buckler (+1) and Vladmir's Offering (+1) armor auras stack in live Dota 7029 (ally armor 5.5), but dotaoss suppresses Buckler under Vladmir's (ally armor 4.5)"]
+fn buckler_aura_stacks_with_vladmirs_offering_aura() {
+    let (mut s, [holder, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_buckler"),
+        Seat::rad(HeroId::LINA).east(300),
+        Seat::dire(HeroId::PUDGE).east(2000),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Control (passes in both engines): Buckler alone gives ally 3.5 + 1 = 4.5 armor.
+    s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // Adding Vladmir's Offering (+1 armor aura): live Dota 7029 stacks both -> 5.5 armor.
+    s.hero(holder).item("item_vladmir");
+    s.advance(200.ms());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(11, 2));
+}
+
+/// Buckler passive armor and aura ignore Mute and Break, drop on backpack/ground-drop/death
+/// (aura after 0.5s linger), and obey the 6s backpack mute on unbackpack outside fountain.
+#[test]
+fn buckler_mute_break_backpack_drop_and_holder_death() {
+    let (mut s, [holder, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item("item_buckler"),
+        Seat::rad(HeroId::LINA).east(300),
+        Seat::dire(HeroId::PUDGE).east(2000),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+
+    // Mute and Break do not disable Buckler passive armor or aura.
+    s.hero(holder).mute(2.s()).break_passives(2.s());
+    s.advance(200.ms());
+    s.observe(holder).muted.assert_true();
+    s.observe(holder).broken.assert_true();
+    s.observe(holder).armor.assert_eq(fixed!(6));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // Backpack -> holder immediately loses +2 passive armor, aura expires after 0.5s linger.
+    s.advance(2.s());
+    s.hero(holder).backpack("item_buckler", 0);
+    s.advance(100.ms());
+    s.observe(holder).armor.assert_eq(fixed!(4));
+    s.advance(600.ms());
+    s.observe(holder).armor.assert_eq(fixed!(3));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+
+    // Wait >5s in backpack, then unbackpack -> muted 6s (still off at 2s), restored after 6.5s.
+    s.advance(5.s());
+    s.hero(holder).unbackpack("item_buckler", 0);
+    s.advance(2.s());
+    s.observe(holder).armor.assert_eq(fixed!(3));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.advance(4.5.s());
+    s.observe(holder).armor.assert_eq(fixed!(6));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+
+    // Drop adjacent -> holder loses passive immediately, aura gone after linger.
+    s.hero(holder).drop_item("item_buckler", ARENA_WEST);
+    s.advance(800.ms());
+    s.observe(holder).item("item_buckler").has.assert_false();
+    s.observe(holder).armor.assert_eq(fixed!(3));
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+
+    // Re-equip and kill holder -> aura expires from ally after 0.5s linger.
+    s.hero(holder).item("item_buckler");
+    s.advance(200.ms());
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+    s.hero(holder).suicide();
+    s.advance(800.ms());
+    s.observe(holder).alive.assert_false();
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(7, 2));
+}
