@@ -197,11 +197,9 @@ fn demon_zeal_shard_hp_cost_one_hp_floor_cd_and_illusion_aura_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Demon Zeal aura does not apply +60 move_speed to owned illusions in dotaoss (315 vs live Dota 7029 375)"]
 fn demon_zeal_grants_plus_60_move_speed_to_owned_illusions() {
-    // Control: TB casts Demon Zeal -> owned Conjure Image illusion receives `modifier_terrorblade_demon_zeal`
-    // in BOTH engines (base MS 315 before cast).
-    // Live Dota 7029 grants the illusion +60 MS (315 -> 375), whereas dotaoss leaves the illusion at 315 MS!
+    // TB casts Demon Zeal -> owned Conjure Image illusion receives `modifier_terrorblade_demon_zeal`
+    // and gains +60 move_speed (315 -> 375), matching live Dota 7029.
     let (mut s, [tb, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)
             .level(10)
