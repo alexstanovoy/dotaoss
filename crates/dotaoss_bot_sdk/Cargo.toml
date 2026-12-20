@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Deterministic bot turns, projected observations and stock policies for DotaOSS."
+description = "Deterministic bot SDK, projected observations, and joined-seat runner for DotaOSS."
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
@@ -13,6 +13,8 @@ categories.workspace = true
 [features]
 default = []
 play = ["dotaoss_client/transport", "dep:dotaoss_replay", "dotaoss_replay/writer"]
+cli = ["play", "dep:tracing", "dep:tracing-subscriber"]
+test-support = []
 
 [dependencies]
 dotaoss_client.workspace = true
@@ -20,6 +22,10 @@ dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, optional = true }
 rand_chacha = { version = "=0.10.0", default-features = false }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tracing = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 dotaoss_client = { workspace = true, features = ["test-support"] }
@@ -32,6 +38,10 @@ rand_chacha = { version = "=0.10.0", default-features = false, features = ["defa
 [[example]]
 name = "attack_move"
 required-features = ["play"]
+
+[[test]]
+name = "contract"
+required-features = ["test-support"]
 
 [lints]
 workspace = true

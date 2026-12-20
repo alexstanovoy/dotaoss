@@ -73,6 +73,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_bot"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_bot_sdk",
+ "dotaoss_client",
+ "dotaoss_core",
+ "dotaoss_proto",
+]
+
+[[package]]
 name = "dotaoss_bot_sdk"
 version = "0.1.0"
 dependencies = [
@@ -118,6 +128,7 @@ dependencies = [
 name = "dotaoss_lua"
 version = "0.1.0"
 dependencies = [
+ "dotaoss_bot",
  "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",

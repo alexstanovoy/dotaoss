@@ -19,8 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Replays and `.dem` conversion (`dotaoss_replay`, `dotaoss_dem_convert`):**
   - Compact Zstandard `.drp` replay recording and pure-Rust streaming playback, embedded `.meta` match metadata trailers and optional `.meta` sidecars, and `TeamProjector` team-sight projection.
   - Deterministic Valve Source 2 `.dem` to `.drp` converter (`dotaoss_dem_convert`).
-- **Bot hosting, evaluation, and matchmaking (`dotaoss_lua`, `dotaoss_gym`, `dotaoss_radovid`):**
-  - Sandboxed Lua bot host (`dotaoss_lua`, `dotaoss_botscript`) built on `luagee` with deterministic math, fuel/memory bounds, and native fallback policies.
+- **Bot SDK, default bot, hosting, evaluation, and matchmaking (`dotaoss_bot_sdk`, `dotaoss_bot`, `dotaoss_lua`, `dotaoss_gym`, `dotaoss_radovid`):**
+  - Generic deterministic bot SDK (`dotaoss_bot_sdk`) providing `Bot`, `Turn`, `Commands`, `BotRng`, `BotSession`, `Memory`, shop/lane/lasthit/tactical helpers, and optional `play`/`cli` runners.
+  - Standalone built-in default bot (`dotaoss_bot`, `StockBot`) and feature-gated `dotaoss_bot` CLI (`--features cli`) supporting single- and multi-seat matches over live TCP (`DOTAOSS_SEATS` / `DOTAOSS_KEY`), `.drp` replay recording, and JSON match summaries.
+  - Sandboxed Lua bot host (`dotaoss_lua`, `dotaoss_botscript`) built on `luagee` with deterministic math, fuel/memory bounds, and native fallback policies shared with `dotaoss_bot`.
   - In-process parallel match runner, vectorized environments, tournaments, and statistics (`dotaoss_gym`).
   - Matchmaking client integration (`dotaoss_radovid`).
 - **Testing and verification (`dotaoss_testkit`, `dotaoss_scenarios`, `fuzz/`):**
@@ -30,6 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Bot crate split (`dotaoss_bot` → `dotaoss_bot_sdk` + standalone `dotaoss_bot`):** Renamed the generic bot SDK crate from `dotaoss_bot` to `dotaoss_bot_sdk` (downstream imports must switch from `dotaoss_bot::*` to `dotaoss_bot_sdk::*`) and extracted the built-in `StockBot` policy into the standalone `dotaoss_bot` crate and CLI binary.
 - **Build identity (`BUILD_ID` / `BUILD_FINGERPRINT`):** Updated content-derived `BUILD_FINGERPRINT` from `15e5a5cf113d057a` to `57de1ad4ec3a8821` due to rule-source changes in `dotaoss_world` (recording HUD/view ability slots in `ReplayRecord::Orders`, including across order delays on moving ability bars, and removing production `.unwrap()` / `eprintln!` calls). Postcard wire layouts and registries (`crates/dotaoss_proto/registry/`) are unchanged; existing `.drp` replays from prior builds are refused by the `BUILD_ID` preamble check and downstream clients/matchmakers must resync to `57de1ad4ec3a8821`.
 - **Spectator delivery:** Removed in-server delayed-spectator buffering (`Spectators::Delayed`); spectator delay buffering belongs in the service layer above `dotaoss_server`. `Spectators::Off` and live `Spectators::Open` (including `ViewAs` and keyed seat spectators) remain supported.
 - **Diagnostics and lint policy:** Replaced production library `eprintln!` calls with `tracing::warn!`, installed stderr `tracing-subscriber` initialization in `dotaoss_botscript` and `dotaoss_dem_convert`, eliminated non-test `.unwrap()` calls, and enabled `unwrap_used = "deny"` workspace-wide.
+
+### Fixed
+
+- **Peer-closed end-of-match drain (`dotaoss_wire`, `dotaoss_bot_sdk`):** Drain buffered `MatchOver` and `MatchAborted` frames before redialing or returning peer-closed send errors (`BrokenPipe`, `ConnectionReset`, `ConnectionAborted`), preventing zero-linger match endings from triggering unnecessary reconnect loops.

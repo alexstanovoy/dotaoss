@@ -48,8 +48,9 @@ pub mod pseudo_queue;
 mod reservations;
 mod session;
 pub mod shop;
-pub mod stock;
 pub mod tactics;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod unit_queries;
 
 pub use ability_read::*;
@@ -57,7 +58,12 @@ pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
 pub use lair::{LairState, LairStatus, lair_status};
 pub use lasthit::{HitRange, carried_of, hit_count_share, magic_taken, next_hit_raised};
 #[cfg(feature = "play")]
-pub use play::{Outcome, PauseResponse, PlayError, TurnStream, play, play_seat};
+pub use play::{
+    AtomicOutput, Outcome, PauseResponse, PlayError, ReplayOutput, TurnStream, escape_diagnostic,
+    play, play_recorded, play_seat,
+};
+#[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
+pub use play::{init_tracing, write_stdout_line};
 #[cfg(all(feature = "play", not(target_arch = "wasm32")))]
 pub use play::{play_at, play_link};
 pub use reservations::{

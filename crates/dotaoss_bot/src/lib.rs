@@ -1,5 +1,14 @@
-//! SF Solo Mid defaults. native_laning.md describes pregame movement and its coverage;
-//! the other policy thresholds remain explicit reconstruction assumptions.
+//! Built-in deterministic default bot (`StockBot`) and mode/auxiliary fallback policies.
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
 
 mod auxiliary;
 pub mod courier;
@@ -8,23 +17,25 @@ mod items;
 pub mod laning;
 mod workshop;
 const COMMAND_RETRY_TICKS: u32 = dotaoss_core::rules::TICKS_PER_SECOND;
-pub(super) const BLOCKED_STATUS: u32 =
+pub(crate) const BLOCKED_STATUS: u32 =
     StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
 
-use crate::{
-    memory::{KnownUnit, PendingOnce, Player, Snapshot},
-    orders::Controllers,
-};
 pub use auxiliary::{AuxiliaryHook, auxiliary};
+use dotaoss_bot_sdk::{
+    Bot, BotError, Commands, Turn,
+    geometry::distance_squared as distance,
+    memory::{KnownUnit, Memory, MemoryError, PendingOnce, Player, Snapshot},
+    orders::Controllers,
+    shop::{Buyer, Plan, Purchase},
+};
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{
-    AbilityView, EntityId, Fixed, ItemSlot, ItemView, Order, SlotId, StatusFlags, Target, Team,
-    UnitKind, UnitView, Vec2,
+    AbilityView, EntityId, Fixed, ItemId, ItemSlot, ItemView, Order, SlotId, StatusFlags, Target,
+    Team, UnitKind, UnitView, Vec2,
 };
 pub use workshop::baseline_lane_desires;
 
 const MAX_ORDERS: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
-pub const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
 pub const MODE_INTERVAL: u32 = 9;
 
 pub const BOT_MODES: &[&str] = &[
@@ -190,71 +201,6 @@ pub struct Seat<'a> {
     pub assigned_lanes: [u8; 5],
 }
 
-impl Snapshot {
-    pub fn player(&self, id: EntityId) -> Option<&Player> {
-        self.players.iter().find(|player| player.unit == Some(id))
-    }
-    pub fn unit(&self, id: EntityId) -> Option<&UnitView> {
-        Some(&self.known_unit(id)?.unit)
-    }
-    pub fn ability_book(&self, id: EntityId) -> Option<&[AbilityView]> {
-        self.player(id)
-            .and_then(|player| player.kit.as_ref())
-            .map(|kit| kit.abilities.as_slice())
-            .or_else(|| self.unit(id).map(|unit| unit.abilities.as_slice()))
-    }
-
-    pub fn item(&self, id: EntityId, slot: ItemSlot, workshop: bool) -> Option<ItemView> {
-        Self::item_on(self.player(id), self.unit(id), slot, workshop)
-    }
-
-    pub fn item_on(
-        player: Option<&Player>,
-        unit: Option<&UnitView>,
-        slot: ItemSlot,
-        workshop: bool,
-    ) -> Option<ItemView> {
-        let kit = player.and_then(|player| player.kit.as_ref());
-        match usize::from(slot.0) {
-            index @ 0..=8 => kit
-                .map(|kit| kit.items.as_slice())
-                .or_else(|| unit.map(|unit| unit.items.as_slice()))?
-                .get(index)
-                .copied()
-                .flatten(),
-            index @ 9..=14 => player?.stash.as_ref()?.get(index - 9).copied().flatten(),
-            index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
-                .map(|kit| &kit.town_portal)
-                .or_else(|| unit.map(|unit| &unit.town_portal))?
-                .to_owned(),
-            _ if slot == ItemSlot::NEUTRAL || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT => {
-                let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
-                let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
-                if !workshop {
-                    equipment.mana_cost?;
-                }
-                if slot == ItemSlot::NEUTRAL {
-                    return dotaoss_client::neutral_as_item(equipment, owner);
-                }
-                let enchantment = equipment.enchantment?;
-                let passive = dotaoss_proto::NeutralEquipmentView {
-                    artifact: enchantment.item,
-                    enchantment: None,
-                    cooldown_left: dotaoss_proto::Ticks::ZERO,
-                    mana_cost: Some(0),
-                    active: false,
-                };
-                let item = dotaoss_client::neutral_as_item(passive, owner)?;
-                Some(ItemView {
-                    level: enchantment.level,
-                    ..item
-                })
-            }
-            _ => None,
-        }
-    }
-}
-
 impl BotState {
     pub fn reset_body_continuations(&mut self, body: usize, clear_hero: bool) {
         match body {
@@ -355,7 +301,7 @@ impl Seat<'_> {
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
-                    crate::bot_actions::BotAction::ordinary(order.order.clone(), unit)
+                    dotaoss_bot_sdk::bot_actions::BotAction::ordinary(order.order.clone(), unit)
                 });
             let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
             let controller = &mut self.bot.actions[body];
@@ -368,6 +314,24 @@ impl Seat<'_> {
         }
         self.orders.push(order);
         Ok(())
+    }
+
+    /// Reserve gold, stock and inventory space only after the command has been staged.
+    pub fn buy(
+        &mut self,
+        purchases: &mut Option<Plan>,
+        unit: EntityId,
+        item: ItemId,
+        buyer: Buyer,
+    ) -> Result<Purchase, &'static str> {
+        let slot = self.current_slot.ok_or("action requires the active bot")?;
+        let snapshot = self.snapshot.ok_or("a current view is required")?;
+        let bag = purchases.get_or_insert_with(|| Plan::observed(snapshot));
+        let order = match buyer {
+            Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
+            Buyer::Hero | Buyer::DeadCourier => IssuedOrder::hero(Order::Buy { item }),
+        };
+        bag.buy(snapshot, slot, item, buyer, || self.issue(order))
     }
 
     fn flush_body_action(&mut self, body: usize, source: Option<EntityId>) {
@@ -412,14 +376,14 @@ impl Seat<'_> {
     }
 }
 
-pub(super) fn workshop_full_map(state: &Seat<'_>) -> bool {
+pub(crate) fn workshop_full_map(state: &Seat<'_>) -> bool {
     state.workshop_layout
         && state.snapshot.is_some_and(|view| {
             view.map.id == dotaoss_core::DOTA_ID && view.rules().preset.is_standard_dota()
         })
 }
 
-pub(super) fn hero_context<'a>(
+pub(crate) fn hero_context<'a>(
     state: &'a Seat<'_>,
     allow_workshop: bool,
 ) -> Option<(&'a Snapshot, &'a UnitView)> {
@@ -439,21 +403,21 @@ pub(super) fn hero_context<'a>(
         .then_some((snapshot, own))
 }
 
-pub(super) fn is_blocked(unit: &UnitView) -> bool {
+pub(crate) fn is_blocked(unit: &UnitView) -> bool {
     unit.statuses.bits & BLOCKED_STATUS != 0
 }
 
-pub(super) fn pending_cast_or_use(state: &Seat<'_>) -> bool {
+pub(crate) fn pending_cast_or_use(state: &Seat<'_>) -> bool {
     state.orders.iter().any(|order| {
         order.unit.is_none() && matches!(order.order, Order::Cast { .. } | Order::Use { .. })
     })
 }
 
-pub(super) fn busy(state: &Seat<'_>, own: &UnitView) -> bool {
+pub(crate) fn busy(state: &Seat<'_>, own: &UnitView) -> bool {
     !state.orders.is_empty() || !own.queue.is_empty() || is_blocked(own)
 }
 
-pub(super) fn is_allied_lane_creep(known: &KnownUnit, team: Team) -> bool {
+pub(crate) fn is_allied_lane_creep(known: &KnownUnit, team: Team) -> bool {
     known.visible
         && known.unit.team == team
         && known.unit.hp > 0
@@ -573,8 +537,6 @@ fn native_once_deadline(tick: u32, windup: u32) -> u32 {
     tick.saturating_add(lease)
 }
 
-use crate::geometry::distance_squared as distance;
-
 fn enemy<'a>(snapshot: &'a Snapshot, own: &UnitView, kind: UnitKind) -> Option<&'a UnitView> {
     snapshot
         .units
@@ -635,7 +597,7 @@ fn decision(
     let target = match mode {
         "attack" => enemy(snapshot, own, UnitKind::Hero).map(|target| (target, false)),
         "farm" => enemy(snapshot, own, UnitKind::CreepNeutral).map(|target| (target, false)),
-        _ => crate::lasthit::target(snapshot, own)?.map(|target| (target, true)),
+        _ => dotaoss_bot_sdk::lasthit::target(snapshot, own)?.map(|target| (target, true)),
     };
     if let Some((target, once)) = target {
         return Ok((
@@ -703,46 +665,73 @@ pub struct StockBot {
     slots: Vec<SlotId>,
     bots: Vec<BotState>,
     next_arbitration: Vec<Option<u32>>,
-    memory: crate::memory::Memory,
+    memory: Memory,
 }
 
 struct Native;
 impl Budget for Native {
-    type Error = crate::BotError;
+    type Error = BotError;
     fn charge(&mut self, _: u64) -> Result<(), Self::Error> {
         Ok(())
     }
     fn error(&mut self, message: &'static str) -> Self::Error {
-        crate::BotError::new(crate::memory::MemoryError(message))
+        BotError::new(MemoryError(message))
     }
 }
 
+/// Orders and tactical chat lines staged by one single-seat [`StockBot::think_seat`] turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeatTurn {
+    pub orders: Vec<IssuedOrder>,
+    pub lines: Vec<dotaoss_proto::Line>,
+}
+
 impl StockBot {
-    pub fn new(slots: Vec<SlotId>) -> Result<Self, crate::BotError> {
-        crate::Commands::for_seats(&slots).map_err(crate::BotError::new)?;
+    pub fn new(slots: Vec<SlotId>) -> Result<Self, BotError> {
+        Commands::for_seats(&slots).map_err(BotError::new)?;
         laning::prepare();
         Ok(Self {
             bots: slots.iter().map(|_| BotState::default()).collect(),
             next_arbitration: vec![None; slots.len()],
-            memory: crate::memory::Memory::new(),
+            memory: Memory::new(),
             slots,
+        })
+    }
+
+    /// Run one single-seat turn and return all staged orders and tactical chat lines.
+    pub fn think_seat(
+        &mut self,
+        session: &dotaoss_bot_sdk::BotSession,
+        rng: &mut dotaoss_bot_sdk::BotRng,
+    ) -> Result<SeatTurn, BotError> {
+        let tick = session
+            .current()
+            .ok_or_else(|| BotError::new(MemoryError("a current view is required")))?
+            .tick;
+        let mut out = Commands::for_seats(&self.slots).map_err(BotError::new)?;
+        self.think(
+            Turn {
+                tick,
+                sessions: &[session],
+                rng,
+            },
+            &mut out,
+        )?;
+        Ok(SeatTurn {
+            orders: out.iter().map(|(_, order)| order.clone()).collect(),
+            lines: out.lines().map(|(_, line)| line.clone()).collect(),
         })
     }
 }
 
-impl crate::Bot for StockBot {
+impl Bot for StockBot {
     fn seats(&self) -> &[SlotId] {
         &self.slots
     }
 
-    fn think(
-        &mut self,
-        turn: crate::Turn<'_>,
-        out: &mut crate::Commands,
-    ) -> Result<(), crate::BotError> {
-        use crate::shop::Buyer;
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
         let session = turn.validate(&self.slots, out)?;
-        let snapshot = self.memory.observe(session).map_err(crate::BotError::new)?;
+        let snapshot = self.memory.observe(session).map_err(BotError::new)?;
         let mut purchases = None;
         let mut orders = Vec::new();
         for (index, &slot) in self.slots.iter().enumerate() {
@@ -795,8 +784,7 @@ impl crate::Bot for StockBot {
                 seat.bot.pending_once = None;
             }
             for order in orders.iter() {
-                out.push(slot, order.clone())
-                    .map_err(crate::BotError::new)?;
+                out.push(slot, order.clone()).map_err(BotError::new)?;
             }
         }
         Ok(())

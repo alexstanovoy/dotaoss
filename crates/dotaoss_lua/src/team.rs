@@ -20,8 +20,8 @@ const MAX_DIAGNOSTICS: usize = 64;
 const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
 #[cfg(test)]
-use dotaoss_bot_sdk::stock::MODE_INTERVAL;
-use dotaoss_bot_sdk::stock::{BOT_MODES, arbitration_wait};
+use dotaoss_bot::MODE_INTERVAL;
+use dotaoss_bot::{BOT_MODES, arbitration_wait};
 const WARNING_INTERVAL: u32 = 30;
 /// The longest wait before a source whose load failed is loaded again: 30 seconds.
 const MAX_LOAD_RETRY_TICKS: u32 = 900;

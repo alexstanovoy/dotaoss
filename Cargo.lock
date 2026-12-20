@@ -482,6 +482,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_bot"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_bot_sdk",
+ "dotaoss_client",
+ "dotaoss_core",
+ "dotaoss_dev_features",
+ "dotaoss_proto",
+ "dotaoss_replay",
+ "dotaoss_server",
+ "dotaoss_world",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "dotaoss_bot_sdk"
 version = "0.1.0"
 dependencies = [
@@ -492,6 +509,8 @@ dependencies = [
  "dotaoss_replay",
  "dotaoss_world",
  "rand_chacha",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -596,6 +615,7 @@ dependencies = [
 name = "dotaoss_gym"
 version = "0.1.0"
 dependencies = [
+ "dotaoss_bot",
  "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
@@ -614,6 +634,7 @@ dependencies = [
 name = "dotaoss_lua"
 version = "0.1.0"
 dependencies = [
+ "dotaoss_bot",
  "dotaoss_bot_sdk",
  "dotaoss_client",
  "dotaoss_core",
@@ -631,7 +652,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

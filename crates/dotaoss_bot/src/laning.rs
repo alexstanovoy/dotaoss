@@ -2,7 +2,7 @@
 
 use super::COMMAND_RETRY_TICKS;
 use super::{Budget, Seat};
-use crate::memory::Snapshot;
+use dotaoss_bot_sdk::memory::Snapshot;
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{EntityId, Fixed, Order, Target, Team, UnitKind, UnitView, Vec2};
 use std::sync::OnceLock;

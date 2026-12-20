@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_dem_convert",
     "crates/dotaoss_client",
@@ -21,6 +22,7 @@ members = [
 # dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
+    "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
@@ -55,6 +57,7 @@ rustix = { version = "=1.1.6", default-features = false }
 getrandom = { version = "=0.4.3", default-features = false }
 # Deterministic sandboxed Lua interpreter (crates.io).
 luagee = { version = "1.0.0", default-features = false }
+dotaoss_bot = { path = "crates/dotaoss_bot", version = "=0.1.0", default-features = false }
 dotaoss_bot_sdk = { path = "crates/dotaoss_bot_sdk", version = "=0.1.0", default-features = false }
 dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-features = false }
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }

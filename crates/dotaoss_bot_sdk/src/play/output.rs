@@ -1,16 +1,25 @@
-//! A requested output replaces its destination only after every write succeeds.
+//! Atomic file and replay outputs that replace their destination only after every write succeeds.
 use std::{
     fs::{File, OpenOptions},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+use dotaoss_replay::writer::ReplayWriter;
+
 static NEXT_OUTPUT: AtomicU64 = AtomicU64::new(0);
+
+/// A temporary output file renamed onto its destination only on [`Self::commit`].
+///
+/// Dropping without committing removes the temporary file and leaves any existing destination
+/// untouched.
 pub struct AtomicOutput {
     temporary: PathBuf,
     destination: PathBuf,
     file: Option<BufWriter<File>>,
 }
+
 impl AtomicOutput {
     pub fn create(destination: &Path) -> io::Result<Self> {
         let parent = destination
@@ -18,7 +27,7 @@ impl AtomicOutput {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let temporary = parent.join(format!(
-            ".script-output-{}-{}",
+            ".dotaoss-output-{}-{}",
             std::process::id(),
             NEXT_OUTPUT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -32,6 +41,7 @@ impl AtomicOutput {
             file: Some(BufWriter::new(file)),
         })
     }
+
     fn take_file(&mut self) -> io::Result<File> {
         let writer = self
             .file
@@ -39,13 +49,19 @@ impl AtomicOutput {
             .ok_or_else(|| io::Error::other("atomic output file already taken"))?;
         writer.into_inner().map_err(io::IntoInnerError::into_error)
     }
+
     pub fn commit(mut self) -> io::Result<()> {
         if let Some(file) = self.file.as_mut() {
             file.flush()?;
         }
         drop(self.file.take());
-        std::fs::rename(&self.temporary, &self.destination)
+        let result = std::fs::rename(&self.temporary, &self.destination);
+        if result.is_ok() {
+            self.temporary.clear();
+        }
+        result
     }
+
     pub fn write_atomic(
         path: &Path,
         write: impl FnOnce(&mut Self) -> io::Result<()>,
@@ -56,7 +72,7 @@ impl AtomicOutput {
     }
 }
 
-/// An atomic replay destination paired with its [`dotaoss_bot_sdk::play::ReplayWriter`].
+/// An atomic replay destination paired with its [`ReplayWriter`].
 ///
 /// The destination can only be published through [`Self::commit`], which consumes and finishes the
 /// writer first so an unfinished or truncated stream can never replace the target file.
@@ -68,22 +84,17 @@ impl ReplayOutput {
         max_bytes: Option<u64>,
         trailer: bool,
         keyframes: bool,
-    ) -> io::Result<(Self, dotaoss_bot_sdk::play::ReplayWriter)> {
+    ) -> io::Result<(Self, ReplayWriter)> {
         let mut output = AtomicOutput::create(destination)?;
         let file = output.take_file()?;
-        let writer =
-            dotaoss_bot_sdk::play::ReplayWriter::from_file(file, max_bytes, trailer, keyframes)?;
+        let writer = ReplayWriter::from_file(file, max_bytes, trailer, keyframes)?;
         Ok((Self(output), writer))
     }
 
     /// Finishes `writer` and atomically publishes the file when `publish` is true and no records
     /// were truncated. On failure or when `publish` is false, the temporary file is removed and
     /// any existing destination file is left untouched.
-    pub fn commit(
-        self,
-        writer: dotaoss_bot_sdk::play::ReplayWriter,
-        publish: bool,
-    ) -> io::Result<()> {
+    pub fn commit(self, writer: ReplayWriter, publish: bool) -> io::Result<()> {
         let finished = writer.finish_checked();
         if !publish {
             return Ok(());
@@ -96,31 +107,48 @@ impl ReplayOutput {
         self.0.commit()
     }
 }
+
 impl Write for AtomicOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.file.as_mut().expect("open output").write(bytes)
+        self.file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("atomic output file is closed"))?
+            .write(bytes)
     }
+
     fn flush(&mut self) -> io::Result<()> {
-        self.file.as_mut().expect("open output").flush()
+        self.file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("atomic output file is closed"))?
+            .flush()
     }
 }
+
 impl Drop for AtomicOutput {
     fn drop(&mut self) {
         drop(self.file.take());
+        if self.temporary.as_os_str().is_empty() {
+            return;
+        }
         if let Err(err) = std::fs::remove_file(&self.temporary)
-            && err.kind() != std::io::ErrorKind::NotFound
+            && err.kind() != io::ErrorKind::NotFound
         {
+            #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
             tracing::warn!(
                 path = %self.temporary.display(),
                 error = %err,
                 "failed to remove temporary output file"
             );
+            #[cfg(not(all(feature = "cli", not(target_arch = "wasm32"))))]
+            let _ = err;
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn failed_write_preserves_destination_and_leaves_no_partial_output() {
         let root = std::env::temp_dir().join(format!("atomic-output-{}", std::process::id()));
@@ -137,6 +165,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
+
     #[cfg(unix)]
     #[test]
     fn recording_replaces_the_symlink_without_following_it() {
@@ -196,7 +225,6 @@ mod tests {
             dotaoss_core::BUILD_ID,
         )));
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
     }

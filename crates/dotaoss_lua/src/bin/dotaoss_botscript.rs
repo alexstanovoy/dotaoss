@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+use dotaoss_bot_sdk::play::seats::{BotCredential, SEATS_ENV_VAR, select_bot_credentials};
+use dotaoss_bot_sdk::play::{init_tracing, write_stdout_line};
 use dotaoss_client::{Net, Seated, join_seat};
 use dotaoss_lua::{
     BotSeat, SCRIPT_LIMITS,
@@ -9,13 +11,9 @@ use dotaoss_lua::{
         load_modules, play_team_recorded, prepare_team_lobby, random_keys,
     },
 };
-use dotaoss_proto::{HeroId, MapId, Role, RulePreset, SeatKey, Team};
-use std::{path::PathBuf, process::ExitCode, time::Duration};
+use dotaoss_proto::{HeroId, MapId, Role, RulePreset, Team};
+use std::{io::Write, path::PathBuf, process::ExitCode, time::Duration};
 
-struct Credential {
-    name: String,
-    key: Option<SeatKey>,
-}
 struct Options {
     scripts: PathBuf,
     runtime: Option<PathBuf>,
@@ -60,32 +58,13 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{}", diagnostic(error.as_ref()));
+            drop(writeln!(
+                std::io::stderr().lock(),
+                "{}",
+                diagnostic(error.as_ref())
+            ));
             ExitCode::FAILURE
         }
-    }
-}
-
-fn init_tracing() {
-    use tracing_subscriber::EnvFilter;
-
-    let mut invalid_env = None;
-    let filter = match std::env::var_os(EnvFilter::DEFAULT_ENV) {
-        Some(_) => match EnvFilter::try_from_default_env() {
-            Ok(filter) => filter,
-            Err(err) => {
-                invalid_env = Some(err.to_string());
-                EnvFilter::new("warn")
-            }
-        },
-        None => EnvFilter::new("warn"),
-    };
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
-    if let Some(error) = invalid_env {
-        tracing::warn!(error = %error, "invalid RUST_LOG filter; falling back to warn");
     }
 }
 
@@ -93,9 +72,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).take(33).collect();
     match args.as_slice() {
         [flag] if flag == "--help" => {
-            println!(
-                "dotaoss_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo|captains_mode] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
-            );
+            write_stdout_line(
+                "dotaoss_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo|captains_mode] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable.",
+            )?;
             return Ok(());
         }
         [flag] if flag == "--api-catalogue" => {
@@ -215,9 +194,15 @@ fn report_live(
     result: TeamOutcome,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let (Some(path), Some(stats)) = (&options.summary, worker.statistics()) {
-        let selected: Vec<_> = worker.seats().iter().map(|seat| {
-            serde_json::json!({"slot": seat.slot.0, "hero": dotaoss_core::hero_def(seat.hero).expect("registered hero").key})
-        }).collect();
+        let selected: Vec<_> = worker
+            .seats()
+            .iter()
+            .map(|seat| {
+                let hero = dotaoss_core::hero_def(seat.hero)
+                    .ok_or_else(|| format!("unregistered hero {:?}", seat.hero))?;
+                Ok::<_, String>(serde_json::json!({"slot": seat.slot.0, "hero": hero.key}))
+            })
+            .collect::<Result<_, _>>()?;
         stats.write_atomic(path,keys,serde_json::json!({
             "retired":result.retired,
             "orders":result.orders_sent,
@@ -227,7 +212,7 @@ fn report_live(
             "seats":result.outcomes.iter().map(|outcome| serde_json::json!({"slot":outcome.slot.0,"winner":format!("{:?}",outcome.winner),"ticks":outcome.ticks})).collect::<Vec<_>>()
         }))?;
     }
-    println!(
+    write_stdout_line(&format!(
         "match_result seats={} last_tick={:?} aborted={:?} orders={} script_failures={} retired={} script_initializations={} script_hooks={} native_hooks={} suppressed_team_errors={} deadline_ticks={}",
         worker.seats().len(),
         result.last_tick,
@@ -240,7 +225,7 @@ fn report_live(
         result.hook_activity.native,
         result.hook_activity.suppressed_team_errors,
         worker.deadline_ticks(),
-    );
+    ))?;
     Ok(())
 }
 
@@ -327,63 +312,21 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
     }
     Ok(options)
 }
-fn credentials(team: Team) -> Result<Vec<Credential>, Box<dyn std::error::Error>> {
-    let text = match std::env::var("DOTAOSS_SEATS") {
+fn credentials(team: Team) -> Result<Vec<BotCredential>, Box<dyn std::error::Error>> {
+    let text = match std::env::var(SEATS_ENV_VAR) {
         Ok(text) => text,
         Err(std::env::VarError::NotPresent) => {
-            return Ok(vec![Credential {
+            return Ok(vec![BotCredential {
+                slot: None,
+                team,
                 name: "lua".to_owned(),
                 key: None,
             }]);
         }
-        Err(_) => return Err("invalid DOTAOSS_SEATS".into()),
+        Err(_) => return Err(format!("invalid {SEATS_ENV_VAR}").into()),
     };
-    if text.len() > 4096 {
-        return Err("too many seat credentials".into());
-    }
-    let mut seats = Vec::new();
-    for (index, entry) in text.split(',').enumerate() {
-        if index >= 10 {
-            return Err("too many seat credentials".into());
-        }
-        let fields: Vec<_> = entry.split(':').collect();
-        let (side, name, kind) = match fields.as_slice() {
-            [_, name] => (
-                if index % 2 == 0 {
-                    Team::Radiant
-                } else {
-                    Team::Dire
-                },
-                *name,
-                "bot",
-            ),
-            [_, side, name] => (parse_team(side)?, *name, "bot"),
-            [_, side, name, kind] => (parse_team(side)?, *name, *kind),
-            _ => return Err("invalid seat credential format".into()),
-        };
-        if side != team || kind == "human" {
-            continue;
-        }
-        if kind != "bot" {
-            return Err("invalid seat kind".into());
-        }
-        let key = SeatKey::from_hex(fields[0]).ok_or("invalid seat credential")?;
-        seats.push(Credential {
-            name: name.to_owned(),
-            key: Some(key),
-        });
-    }
-    if seats.is_empty() {
-        return Err("no bot credentials for the selected team".into());
-    }
+    let (_, seats) = select_bot_credentials(&text, Some(team), None)?;
     Ok(seats)
-}
-fn parse_team(text: &str) -> Result<Team, &'static str> {
-    match text {
-        "0" => Ok(Team::Radiant),
-        "1" => Ok(Team::Dire),
-        _ => Err("invalid credential team"),
-    }
 }
 
 #[cfg(test)]

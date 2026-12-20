@@ -27,7 +27,7 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.declarations(pinned), [])
 
     def test_library_crates_must_keep_empty_default_features(self):
-        for root in ("proto", "core", "world", "wire", "replay", "client", "bot_sdk", "lua", "testkit"):
+        for root in ("proto", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"):
             package = dict(name=graph.PREFIX + root, features={"default": ["extra"]}, dependencies=[])
             self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
 
@@ -89,6 +89,7 @@ class CrateGraph(unittest.TestCase):
                     "dotaoss_wire",
                     "dotaoss_server",
                     "dotaoss_client",
+                    "dotaoss_bot",
                     "dotaoss_bot_sdk",
                     "dotaoss_replay",
                     "dotaoss_testkit",
@@ -101,6 +102,7 @@ class CrateGraph(unittest.TestCase):
                 "dotaoss_wire",
                 "dotaoss_server",
                 "dotaoss_client",
+                "dotaoss_bot",
                 "dotaoss_bot_sdk",
                 "dotaoss_replay",
                 "dotaoss_testkit",
@@ -251,11 +253,22 @@ class CrateGraph(unittest.TestCase):
             self.assertIn(f"dotaoss_testkit normal -> {dep} must be optional", graph.declarations(self.package("testkit", dep, optional=False)))
             self.assertEqual(graph.declarations(self.package("testkit", dep, optional=True)), [])
         self.assertEqual(
-            graph.violations("bot_sdk", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"}),
-            {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd"},
+            graph.violations("bot_sdk", set(), {"dotaoss_bot", "dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd", "tracing-subscriber"}),
+            {"dotaoss_bot", "dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd", "tracing-subscriber"},
         )
+        self.assertEqual(graph.violations("bot_sdk", {"play"}, {"dotaoss_replay", "tracing-subscriber"}), {"tracing-subscriber"})
+        self.assertEqual(graph.violations("bot_sdk", {"cli"}, {"dotaoss_replay", "tracing-subscriber"}), set())
         self.assertIn("dotaoss_bot_sdk normal -> dotaoss_replay must be optional", graph.declarations(self.package("bot_sdk", "dotaoss_replay", optional=False)))
         self.assertEqual(graph.declarations(self.package("bot_sdk", "dotaoss_replay", optional=True)), [])
+        self.assertIn("dotaoss_bot_sdk normal -> dotaoss_bot", graph.declarations(self.package("bot_sdk", "dotaoss_bot")))
+        self.assertEqual(
+            graph.violations("bot", set(), {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd", "serde_json", "tracing-subscriber"}),
+            {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay", "zstd", "ruzstd", "serde_json", "tracing-subscriber"},
+        )
+        self.assertEqual(graph.violations("bot", {"cli"}, {"dotaoss_replay", "serde_json", "tracing", "tracing-subscriber"}), set())
+        self.assertEqual(graph.violations("bot", {"cli"}, {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"}), {"dotaoss_lua", "dotaoss_world", "dotaoss_server", "dotaoss_gym"})
+        self.assertIn("dotaoss_bot normal -> dotaoss_replay", graph.declarations(self.package("bot", "dotaoss_replay", optional=True)))
+        self.assertIn("dotaoss_gym normal -> dotaoss_bot", graph.declarations(self.package("gym", "dotaoss_bot")))
         self.assertIn("dotaoss_radovid normal -> dotaoss_client must be optional", graph.declarations(self.package("radovid", "dotaoss_client", optional=False)))
         self.assertEqual(graph.declarations(self.package("radovid", "dotaoss_client", optional=True)), [])
         self.assertEqual(graph.violations("radovid", set(), {"dotaoss_client", "dotaoss_wire"}), {"dotaoss_client", "dotaoss_wire"})
@@ -318,3 +331,23 @@ class CrateGraph(unittest.TestCase):
 
     def test_archived_or_unknown_workspace_members_must_be_reviewed(self):
         self.assertTrue(graph.declarations(dict(name="dotaoss_future", dependencies=[], features={})))
+
+    def test_bot_and_bot_sdk_clippy_configs_must_match(self):
+        import pathlib
+        import tempfile
+
+        self.assertEqual(graph.check_shared_clippy_configs(), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            sdk = root / "crates" / "dotaoss_bot_sdk" / "clippy.toml"
+            bot = root / "crates" / "dotaoss_bot" / "clippy.toml"
+            sdk.parent.mkdir(parents=True)
+            bot.parent.mkdir(parents=True)
+            sdk.write_text("allow-unwrap-in-tests = true\n", encoding="utf-8")
+            bot.write_text("allow-unwrap-in-tests = true\n", encoding="utf-8")
+            self.assertEqual(graph.check_shared_clippy_configs(root), [])
+            bot.write_text("allow-unwrap-in-tests = false\n", encoding="utf-8")
+            self.assertEqual(
+                graph.check_shared_clippy_configs(root),
+                ["crates/dotaoss_bot/clippy.toml must stay identical to crates/dotaoss_bot_sdk/clippy.toml"],
+            )

@@ -4,7 +4,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
 use dotaoss_proto::{EntityId, Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
 
-use crate::memory::{KnownUnit, Snapshot};
+use dotaoss_bot_sdk::memory::{KnownUnit, Snapshot};
 
 const TOWER_DANGER_RANGE: i32 = 850;
 const TOWER_CREEP_SUPPORT_RANGE: i32 = 850;

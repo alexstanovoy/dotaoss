@@ -42,6 +42,12 @@ lint_steps() { # crates
         "cargo clippy -p dotaoss_client --features tokio --all-targets -- -D warnings" \
         clippy-bot-sdk-default "$(needed "$crates" dotaoss_bot_sdk)" "dotaoss_bot_sdk $unchanged" \
         "cargo clippy -p dotaoss_bot_sdk --no-default-features --all-targets -- -D warnings" \
+        clippy-bot-sdk-cli "$(needed "$crates" dotaoss_bot_sdk)" "dotaoss_bot_sdk $unchanged" \
+        "cargo clippy -p dotaoss_bot_sdk --all-targets --all-features -- -D warnings" \
+        clippy-bot-default "$(needed "$crates" dotaoss_bot)" "dotaoss_bot $unchanged" \
+        "cargo clippy -p dotaoss_bot --no-default-features --all-targets -- -D warnings" \
+        clippy-bot-cli "$(needed "$crates" dotaoss_bot)" "dotaoss_bot $unchanged" \
+        "cargo clippy -p dotaoss_bot --all-targets --all-features -- -D warnings" \
         clippy-dem-convert-minimal "$(needed "$crates" dotaoss_dem_convert)" "dotaoss_dem_convert $unchanged" \
         "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings" \
         clippy-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \
@@ -72,6 +78,8 @@ wasm_steps() { # crates
         "cargo check --target wasm32-unknown-unknown -p dotaoss_world --no-default-features" \
         wasm-bot-sdk "$(needed "$crates" dotaoss_bot_sdk)" "dotaoss_bot_sdk $unchanged" \
         "cargo check --target wasm32-unknown-unknown -p dotaoss_bot_sdk --no-default-features" \
+        wasm-bot "$(needed "$crates" dotaoss_bot)" "dotaoss_bot $unchanged" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_bot --no-default-features" \
         wasm-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
         "cargo check --release --target wasm32-unknown-unknown -p dotaoss_lua --no-default-features" \
         wasm-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \

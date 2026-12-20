@@ -12,8 +12,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot_sdk", "lua", "radovid"}
-EMPTY_DEFAULT = {"proto", "core", "world", "wire", "replay", "client", "bot_sdk", "lua", "testkit"}
+BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot_sdk", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "core", "world", "wire", "replay", "client", "bot_sdk", "bot", "lua", "testkit"}
 NORMAL = {
     "proto": set(),
     "wire": {"proto"},
@@ -24,7 +24,8 @@ NORMAL = {
     "server": {"proto", "core", "wire", "world", "replay"},
     "client": {"core", "proto", "wire", "replay"},
     "bot_sdk": {"client", "core", "proto", "replay"},
-    "lua": {"bot_sdk", "client", "core", "proto"},
+    "bot": {"bot_sdk", "client", "core", "proto"},
+    "lua": {"bot", "bot_sdk", "client", "core", "proto"},
     # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
     # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
     "gym": {"bot_sdk", "client", "core", "world", "proto", "replay"},
@@ -44,8 +45,9 @@ OPTIONAL_NORMAL = {
 }
 DEV = {
     "bot_sdk": {"client", "replay", "world"},
+    "bot": {"bot_sdk", "client", "replay", "server", "world"},
     "dem_convert": {"client", "replay"},
-    "gym": {"client", "lua"},
+    "gym": {"bot", "client", "lua"},
     "lua": {"client", "server", "testkit", "world"},
     "radovid": {"bot_sdk", "replay"},
     "scenarios": {"bot_sdk", "client", "replay"},
@@ -56,11 +58,13 @@ CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpk
 FORBIDDEN = {
     "wire": {"core", "world", "client", "replay", "server"},
     "replay": {"world", "wire", "client", "server"},
-    "core": {"world", "wire", "server", "client", "bot_sdk", "gym", "lua", "replay", "testkit"},
-    "world": {"wire", "server", "client", "bot_sdk", "replay", "testkit"},
+    "core": {"world", "wire", "server", "client", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "world": {"wire", "server", "client", "bot", "bot_sdk", "replay", "testkit"},
     "client": {"world", "server"},
-    "gym": {"wire", "server", "lua"},
-    "testkit": {"bot_sdk", "gym"},
+    "bot_sdk": {"bot", "lua", "gym", "world", "server"},
+    "bot": {"lua", "gym", "world", "server"},
+    "gym": {"wire", "server", "lua", "bot"},
+    "testkit": {"bot", "bot_sdk", "gym"},
 }
 
 
@@ -138,7 +142,7 @@ def declarations(package: dict) -> list[str]:
 def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
     banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
-    if root not in {"server", "testkit", "lua", "dem_convert"}:
+    if root not in {"server", "testkit", "lua", "dem_convert", "bot_sdk", "bot"}:
         banned.add("tracing-subscriber")
     if root != "testkit":
         banned.add(PREFIX + "testkit")
@@ -168,8 +172,14 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
                 banned.add("getrandom")
         if "replay" not in features:
             banned.update({PREFIX + "replay", "ruzstd"})
-    if root == "bot_sdk" and "play" not in features:
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
+    if root == "bot_sdk":
+        if not features.intersection({"play", "cli"}):
+            banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd"})
+        if "cli" not in features:
+            banned.add("tracing-subscriber")
+    if root == "bot":
+        if "cli" not in features:
+            banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd", "zstd", "serde_json", "tracing-subscriber"})
     if root == "lua" and "native" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio", "zstd", "tracing-subscriber"})
     if root == "gym":
@@ -203,7 +213,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "native", "play", "e2e"}
+    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "native", "play", "cli", "e2e"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")
@@ -265,6 +275,17 @@ def check_fuzz_manifests(root: Path = ROOT) -> list[str]:
     return problems
 
 
+def check_shared_clippy_configs(root: Path = ROOT) -> list[str]:
+    """Ensure `dotaoss_bot/clippy.toml` stays verbatim identical to `dotaoss_bot_sdk/clippy.toml`."""
+    sdk = root / "crates" / "dotaoss_bot_sdk" / "clippy.toml"
+    bot = root / "crates" / "dotaoss_bot" / "clippy.toml"
+    if not sdk.is_file() or not bot.is_file():
+        return ["missing clippy.toml for dotaoss_bot_sdk or dotaoss_bot"]
+    if sdk.read_bytes() != bot.read_bytes():
+        return ["crates/dotaoss_bot/clippy.toml must stay identical to crates/dotaoss_bot_sdk/clippy.toml"]
+    return []
+
+
 def check() -> list[str]:
     packages = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))["packages"]
     problems = []
@@ -286,6 +307,7 @@ def check() -> list[str]:
                 for bad in sorted(violations(root, features, dependencies)):
                     problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
     problems.extend(check_fuzz_manifests())
+    problems.extend(check_shared_clippy_configs())
     return problems
 
 

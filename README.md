@@ -9,12 +9,12 @@ Ecosystem projects: `gemdota` is the native/browser game client, `radovid` is th
 - **All 128 heroes (`7.42a`):** abilities, innates, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
 - **Shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, Town Portal Scrolls, neutral tiers, and neutral crafting.
 - **Maps, rules & objectives:** two maps, `dota` (the full 5v5 map) and `demo` (the compact Hero Demo map), each played under a rule preset (`--rules default`, `solo_mid`, `hero_demo`, `captains_mode`, plus `--ability-draft` for Ability Draft), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
-- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`dotaoss_server`), in-process `LocalMatch` and parallel multi-match stepping (`dotaoss_gym`), compact Zstandard `.drp` replays with embedded metadata trailers and optional `.meta` sidecars (`dotaoss_replay`), live spectators, matchmaking integration (`dotaoss_radovid`), and sandboxed Lua bot hosting (`dotaoss_lua`).
+- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`dotaoss_server`), in-process `LocalMatch` and parallel multi-match stepping (`dotaoss_gym`), compact Zstandard `.drp` replays with embedded metadata trailers and optional `.meta` sidecars (`dotaoss_replay`), live spectators, matchmaking integration (`dotaoss_radovid`), bot SDK (`dotaoss_bot_sdk`), built-in default bot & CLI (`dotaoss_bot`), and sandboxed Lua bot hosting (`dotaoss_lua`).
 
 ## What is missing
 
 - No built-in graphics or GUI (use `gemdota`) and no accounts/matchmaking service (use `radovid`).
-- `dotaoss_lua`'s built-in native fallback policy covers Shadow Fiend Solo Mid and delegated Workshop full-map modes (`laning`, `retreat`, `attack`, `push`/`defend`), not a standalone full 5v5 default bot.
+- `dotaoss_bot` (shared by `dotaoss_lua`'s built-in native fallback) covers Shadow Fiend Solo Mid and delegated Workshop full-map modes (`laning`, `retreat`, `attack`, `push`/`defend`), not a full-featured competitive 5v5 AI.
 - Replay provenance tags supplied by external matchmakers (`DOTAOSS_MATCHMAKER`, `DOTAOSS_PROFILE_ACCOUNTS`) are stored as untrusted display metadata only.
 
 ## Quick start
@@ -27,13 +27,16 @@ Requires Rust (edition 2024, MSRV 1.100) and sibling checkouts `../heatel`, `../
    cargo run --release -p dotaoss_server --example local_match
    ```
 
-2. Or start a Solo Mid server with an idle opponent and connect the minimal example bot:
+2. Or start a Solo Mid server with an idle opponent and connect the standalone default bot (`dotaoss_bot`) or the minimal SDK example:
 
    ```sh
    # Terminal 1
    cargo run --release -p dotaoss_server -- --map dota --rules solo_mid --mode lockstep --dummy-seat
 
-   # Terminal 2
+   # Terminal 2 (built-in StockBot CLI)
+   cargo run --release -p dotaoss_bot --features cli -- --address 127.0.0.1:4455
+
+   # Or the minimal SDK example
    cargo run --release -p dotaoss_bot_sdk --features play --example attack_move
    ```
 

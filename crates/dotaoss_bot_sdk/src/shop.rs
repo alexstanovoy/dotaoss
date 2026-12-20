@@ -288,33 +288,6 @@ pub struct Plan {
     team: Team,
 }
 
-impl crate::stock::Seat<'_> {
-    /// Reserve gold, stock and inventory space only after the command has been staged.
-    pub fn buy(
-        &mut self,
-        purchases: &mut Option<Plan>,
-        unit: dotaoss_proto::EntityId,
-        item: ItemId,
-        buyer: Buyer,
-    ) -> Result<Purchase, &'static str> {
-        use dotaoss_client::IssuedOrder;
-        use dotaoss_proto::Order;
-        let slot = self.current_slot.ok_or("action requires the active bot")?;
-        let snapshot = self.snapshot.ok_or("a current view is required")?;
-        let bag = purchases.get_or_insert_with(|| Plan::observed(snapshot));
-        let plan = match bag.plan_buy(snapshot, slot, item, buyer) {
-            Ok(plan) => plan,
-            Err(code) => return Ok(code),
-        };
-        let order = match buyer {
-            Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
-            Buyer::Hero | Buyer::DeadCourier => IssuedOrder::hero(Order::Buy { item }),
-        };
-        self.issue(order)?;
-        Ok(bag.commit_buy(slot, plan))
-    }
-}
-
 impl Plan {
     pub fn observed(snapshot: &Snapshot) -> Self {
         Self {
@@ -334,6 +307,24 @@ impl Plan {
             .iter()
             .find(|inventory| inventory.slot == slot)
             .map(|inventory| inventory.gold)
+    }
+
+    /// Validates a purchase by `buyer`, invokes `stage` to emit the order, and reserves gold,
+    /// stock, and inventory space only after `stage` succeeds.
+    pub fn buy<E>(
+        &mut self,
+        snapshot: &Snapshot,
+        slot: SlotId,
+        item: ItemId,
+        buyer: Buyer,
+        stage: impl FnOnce() -> Result<(), E>,
+    ) -> Result<Purchase, E> {
+        let plan = match self.plan_buy(snapshot, slot, item, buyer) {
+            Ok(plan) => plan,
+            Err(code) => return Ok(code),
+        };
+        stage()?;
+        Ok(self.commit_buy(slot, plan))
     }
 
     /// Validates a purchase by `buyer` without cloning the team projection or mutating any state.

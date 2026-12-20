@@ -105,9 +105,28 @@ where
                 "tick arrived before MatchStart",
             )));
         };
-        let (unsent, refused) = take_turn(transport, session, &mut decide)?;
-        stream.withheld(unsent);
-        stream.refused(refused);
+        let mut counts = IssueCounts::default();
+        let turn_result = take_turn(transport, session, &mut decide, &mut counts);
+        stream.withheld(counts.unsent);
+        stream.refused(counts.refused);
+        match turn_result {
+            Ok(()) => {}
+            Err(PlayError::Io(err)) if super::is_peer_closed(&err) => {
+                for _ in 0..super::MAX_DRAIN_TICKS {
+                    match stream.receive(transport, observer, PauseResponse::Wait, |_| Ok(())) {
+                        Ok(Some(outcome)) => return Ok(outcome),
+                        Ok(None) => continue,
+                        Err(PlayError::Aborted(reason)) => return Err(PlayError::Aborted(reason)),
+                        Err(PlayError::Observer(obs_err)) => {
+                            return Err(PlayError::Observer(obs_err));
+                        }
+                        Err(_) => return Err(PlayError::Io(err)),
+                    }
+                }
+                return Err(PlayError::Io(err));
+            }
+            Err(err) => return Err(err),
+        }
     }
 }
 
@@ -239,6 +258,7 @@ impl TurnStream {
     }
 }
 
+#[derive(Default)]
 pub(super) struct IssueCounts {
     pub sent: u64,
     pub unsent: u32,
@@ -246,19 +266,16 @@ pub(super) struct IssueCounts {
 }
 
 /// Filters `orders` through [`crate::orders::delivery`], issues admitted ones over `transport`,
-/// counts held-back dead-hero orders and local refusals, and stops the batch on `TooManyPending`.
+/// counts held-back dead-hero orders and local refusals into `counts`, and stops the batch on
+/// `TooManyPending`.
 pub(super) fn issue_orders<E>(
     transport: &mut impl Transport,
     session: &mut BotSession,
     orders: impl IntoIterator<Item = IssuedOrder>,
+    counts: &mut IssueCounts,
     map_issue: impl Fn(IssueError) -> E,
     map_io: impl Fn(std::io::Error) -> E,
-) -> Result<IssueCounts, E> {
-    let mut counts = IssueCounts {
-        sent: 0,
-        unsent: 0,
-        refused: 0,
-    };
+) -> Result<(), E> {
     for order in orders {
         match crate::orders::delivery(session, order.clone()) {
             crate::orders::Delivery::Send => {}
@@ -282,7 +299,7 @@ pub(super) fn issue_orders<E>(
             Err(SubmitError::Issue(err)) => return Err(map_issue(err)),
         }
     }
-    Ok(counts)
+    Ok(())
 }
 
 fn should_unpause(pause: PauseResponse, state: dotaoss_proto::PauseView) -> bool {
@@ -292,26 +309,27 @@ fn should_unpause(pause: PauseResponse, state: dotaoss_proto::PauseView) -> bool
         && state.resume_countdown.is_zero()
 }
 
-/// Sends what the bot decided on the tick, then the acknowledgement, and
-/// says how many hero orders it held back for a dead hero and how many were
-/// refused locally before hitting the wire.
+/// Sends what the bot decided on the tick, then the acknowledgement, recording
+/// counts into `counts` even if sending fails partway through.
 fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     transport: &mut impl Transport,
     session: &mut BotSession,
     decide: &mut impl FnMut(&BotSession) -> I,
-) -> Result<(u32, u32), PlayError<E>> {
+    counts: &mut IssueCounts,
+) -> Result<(), PlayError<E>> {
     let orders = decide(session);
-    let counts = issue_orders(
+    issue_orders(
         transport,
         session,
         orders,
+        counts,
         issue_to_play_error,
         PlayError::Io,
     )?;
     if let Some(tick) = session.end_turn() {
         transport.send(&ClientMsg::Ack { tick })?;
     }
-    Ok((counts.unsent, counts.refused))
+    Ok(())
 }
 
 fn issue_to_play_error<E>(error: IssueError) -> PlayError<E> {
@@ -650,6 +668,136 @@ mod tests {
                 .contains(&ClientMsg::Match(MatchAction::Unpause)),
             "bot joining an already-settled pause must send Unpause, sent: {:?}",
             transport.outbound
+        );
+    }
+
+    #[test]
+    fn play_seat_drains_buffered_ticks_and_handles_abort_eof_and_read_error() {
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{AbortReason, UnitKind};
+
+        struct FaultSendTransport {
+            inbound: VecDeque<std::io::Result<Option<ServerMsg>>>,
+            send_error: std::io::ErrorKind,
+        }
+        impl Transport for FaultSendTransport {
+            fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+                self.inbound.pop_front().unwrap_or(Ok(None))
+            }
+            fn send(&mut self, _: &ClientMsg) -> std::io::Result<()> {
+                Err(std::io::Error::new(
+                    self.send_error,
+                    "server closed after sending end frame",
+                ))
+            }
+        }
+
+        let make_view = |tick: u32| {
+            let mut hero = unit_row(1, UnitKind::Hero, 600);
+            hero.owner = Some(SlotId(0));
+            let mut view = view_at(tick, vec![hero]);
+            view.viewer = Some(Team::Radiant);
+            view.players[0].unit = Some(view.units[0].id);
+            ServerMsg::Tick(Box::new(side_record(view)))
+        };
+        let make_seated = || {
+            let info = test_match_info();
+            let hero_id = info.picks[0].hero;
+            (
+                info,
+                Seated {
+                    player: PlayerId(1),
+                    slot: SlotId(0),
+                    tick_rate: 30,
+                    mode: TickMode::Lockstep,
+                    hero: Some(hero_id),
+                    rejoin: None,
+                },
+            )
+        };
+
+        // Case 1: [Tick 10, Tick 11, MatchOver] (realtime 1-tick lag) -> loops past Tick 11 to MatchOver.
+        let (info, seated) = make_seated();
+        let mut transport = FaultSendTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(10))),
+                Ok(Some(make_view(11))),
+                Ok(Some(ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: Ticks::new(11),
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                })),
+            ]),
+            send_error: std::io::ErrorKind::BrokenPipe,
+        };
+        let outcome = play_seat(&mut transport, seated, &mut (), |_| [])
+            .expect("buffered [Tick, MatchOver] must drain cleanly");
+        assert_eq!(outcome.winner, Team::Radiant);
+        assert_eq!(outcome.ticks, 11);
+
+        // Case 2: ConnectionAborted + buffered MatchAborted -> returns PlayError::Aborted.
+        let (info, seated) = make_seated();
+        let mut transport = FaultSendTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(10))),
+                Ok(Some(ServerMsg::MatchAborted {
+                    reason: AbortReason::TimeLimit,
+                    stats: None,
+                })),
+            ]),
+            send_error: std::io::ErrorKind::ConnectionAborted,
+        };
+        let err = play_seat(&mut transport, seated, &mut (), |_| [])
+            .expect_err("buffered MatchAborted must return PlayError::Aborted");
+        assert!(matches!(err, PlayError::Aborted(AbortReason::TimeLimit)));
+
+        // Case 3: Drain reads buffered Tick 11 then hits EOF -> returns original BrokenPipe.
+        let (info, seated) = make_seated();
+        let mut transport = FaultSendTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(10))),
+                Ok(Some(make_view(11))),
+                Ok(None),
+            ]),
+            send_error: std::io::ErrorKind::BrokenPipe,
+        };
+        let err = play_seat(&mut transport, seated, &mut (), |_| [])
+            .expect_err("EOF without MatchOver must return original BrokenPipe");
+        assert!(
+            matches!(err, PlayError::Io(ref io) if io.kind() == std::io::ErrorKind::BrokenPipe)
+        );
+
+        // Case 4: Drain hits transport read error -> returns original ConnectionReset.
+        let (info, seated) = make_seated();
+        let mut transport = FaultSendTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(10))),
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "read timed out",
+                )),
+            ]),
+            send_error: std::io::ErrorKind::ConnectionReset,
+        };
+        let err = play_seat(&mut transport, seated, &mut (), |_| [])
+            .expect_err("read error during drain must return original ConnectionReset");
+        assert!(
+            matches!(err, PlayError::Io(ref io) if io.kind() == std::io::ErrorKind::ConnectionReset)
         );
     }
 }

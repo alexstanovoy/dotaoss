@@ -5,12 +5,13 @@ use crate::{
     bot_actions::{BotActionImpact, BotActionView},
 };
 use dotaoss_proto::{
-    AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemView, Kit, PingAt,
-    PingKind, SlotId, Speaker, StockView, TalentView, Team, UnitView, Vec2,
+    AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemSlot, ItemView, Kit,
+    PingAt, PingKind, SlotId, Speaker, StockView, TalentView, Team, UnitView, Vec2,
 };
 
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
 pub const MAX_HANDLES: usize = 8192;
+pub const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryError(pub &'static str);
@@ -223,6 +224,71 @@ impl Snapshot {
             .binary_search_by_key(&id, |known| known.unit.id)
             .ok()?;
         Some(&self.units[at])
+    }
+
+    pub fn player(&self, id: EntityId) -> Option<&Player> {
+        self.players.iter().find(|player| player.unit == Some(id))
+    }
+
+    pub fn unit(&self, id: EntityId) -> Option<&UnitView> {
+        Some(&self.known_unit(id)?.unit)
+    }
+
+    pub fn ability_book(&self, id: EntityId) -> Option<&[AbilityView]> {
+        self.player(id)
+            .and_then(|player| player.kit.as_ref())
+            .map(|kit| kit.abilities.as_slice())
+            .or_else(|| self.unit(id).map(|unit| unit.abilities.as_slice()))
+    }
+
+    pub fn item(&self, id: EntityId, slot: ItemSlot, workshop: bool) -> Option<ItemView> {
+        Self::item_on(self.player(id), self.unit(id), slot, workshop)
+    }
+
+    pub fn item_on(
+        player: Option<&Player>,
+        unit: Option<&UnitView>,
+        slot: ItemSlot,
+        workshop: bool,
+    ) -> Option<ItemView> {
+        let kit = player.and_then(|player| player.kit.as_ref());
+        match usize::from(slot.0) {
+            index @ 0..=8 => kit
+                .map(|kit| kit.items.as_slice())
+                .or_else(|| unit.map(|unit| unit.items.as_slice()))?
+                .get(index)
+                .copied()
+                .flatten(),
+            index @ 9..=14 => player?.stash.as_ref()?.get(index - 9).copied().flatten(),
+            index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
+                .map(|kit| &kit.town_portal)
+                .or_else(|| unit.map(|unit| &unit.town_portal))?
+                .to_owned(),
+            _ if slot == ItemSlot::NEUTRAL || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT => {
+                let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
+                let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
+                if !workshop {
+                    equipment.mana_cost?;
+                }
+                if slot == ItemSlot::NEUTRAL {
+                    return dotaoss_client::neutral_as_item(equipment, owner);
+                }
+                let enchantment = equipment.enchantment?;
+                let passive = dotaoss_proto::NeutralEquipmentView {
+                    artifact: enchantment.item,
+                    enchantment: None,
+                    cooldown_left: dotaoss_proto::Ticks::ZERO,
+                    mana_cost: Some(0),
+                    active: false,
+                };
+                let item = dotaoss_client::neutral_as_item(passive, owner)?;
+                Some(ItemView {
+                    level: enchantment.level,
+                    ..item
+                })
+            }
+            _ => None,
+        }
     }
 
     #[expect(

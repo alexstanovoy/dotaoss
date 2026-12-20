@@ -2,7 +2,7 @@
 
 use super::hero_context;
 use super::{Budget, Seat};
-use crate::memory::Snapshot;
+use dotaoss_bot_sdk::memory::Snapshot;
 use dotaoss_proto::{EntityId, ItemId, ItemSlot, ItemView, Order, UnitKind};
 
 const GOALS: &[(&str, u16)] = &[

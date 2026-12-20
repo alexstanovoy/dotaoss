@@ -35,7 +35,10 @@ wasm_only_features = ["web"]
 
 [crate.dotaoss_gym]
 [crate.dotaoss_bot_sdk]
-features = ["play"]
+features = ["cli", "test-support"]
+
+[crate.dotaoss_bot]
+features = ["cli"]
 
 [crate.dotaoss_dem_convert]
 
@@ -119,8 +122,13 @@ tests = [{ crate = "dotaoss_client" }]
 
 [[group]]
 name = "bot_sdk"
-about = "bot SDK contracts: BotSession tracking, deterministic StockBot turns, admission legality, and replay corpus"
+about = "bot SDK contracts: BotSession tracking, deterministic Bot turns, memory, estimate, and replay parity"
 tests = [{ crate = "dotaoss_bot_sdk" }]
+
+[[group]]
+name = "bot"
+about = "built-in StockBot contracts, admission legality, pinned digests, and standalone CLI E2E"
+tests = [{ crate = "dotaoss_bot", features = ["cli"] }]
 
 [[group]]
 name = "gym"

@@ -175,7 +175,7 @@ For a local match run the [gym arena example](../dotaoss_gym/README.md).
 
 ## Built-in fallback contracts
 
-The fallback shares `dotaoss_bot_sdk::stock` with native bots and uses catalogue data and received observations. Its fixed policy and work bounds are:
+The fallback shares `dotaoss_bot` with native bots and uses catalogue data and received observations. Its fixed policy and work bounds are:
 
 | Choice | Classification | Evidence or reason |
 |---|---|---|

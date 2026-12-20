@@ -8,7 +8,7 @@ pub(crate) const MAX_ORDERS: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
 #[cfg(test)]
 pub(crate) use dotaoss_bot_sdk::memory::AttackFact;
 pub(crate) use dotaoss_bot_sdk::memory::{
-    KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics,
+    KnownUnit, MAX_HANDLES, NEUTRAL_ENCHANTMENT_SLOT, PendingOnce, Player, Snapshot, UnitStatistics,
 };
 
 impl From<dotaoss_bot_sdk::memory::MemoryError> for BindingError {
@@ -28,10 +28,8 @@ const BASE_THINKER_FIRST: u32 = 1 << 31;
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-pub(crate) use dotaoss_bot_sdk::stock::HostCheckpoint;
-pub(crate) use dotaoss_bot_sdk::stock::{
-    BotState, Lane, LaneDesires, NEUTRAL_ENCHANTMENT_SLOT, TeamDesires,
-};
+pub(crate) use dotaoss_bot::HostCheckpoint;
+pub(crate) use dotaoss_bot::{BotState, Lane, LaneDesires, TeamDesires};
 
 pub use dotaoss_bot_sdk::draft::CmAction;
 
@@ -510,8 +508,8 @@ impl State {
         Ok(())
     }
 
-    pub fn policy(&mut self, index: usize) -> dotaoss_bot_sdk::stock::Seat<'_> {
-        dotaoss_bot_sdk::stock::Seat {
+    pub fn policy(&mut self, index: usize) -> dotaoss_bot::Seat<'_> {
+        dotaoss_bot::Seat {
             snapshot: self.snapshot.as_ref(),
             bot: &mut self.bots[index],
             current_slot: self.current_slot,

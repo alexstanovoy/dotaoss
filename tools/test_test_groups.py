@@ -73,6 +73,7 @@ class Routing(unittest.TestCase):
             "radovid",
             "import_items",
             "lua",
+            "bot",
             "bot_sdk",
             "gym",
             "scenario_contracts",
@@ -114,7 +115,7 @@ class Routing(unittest.TestCase):
     def test_a_server_change_lints_the_server_and_the_crates_that_run_real_matches(self):
         self.assertEqual(
             test_groups.plan(ROUTER, [f"{SERVER}/net/conn.rs"])[1],
-            {"dotaoss_server", "dotaoss_lua", "dotaoss_gym", "dotaoss_testkit", "dotaoss_scenarios"},
+            {"dotaoss_server", "dotaoss_bot", "dotaoss_lua", "dotaoss_gym", "dotaoss_testkit", "dotaoss_scenarios"},
         )
 
     def test_the_test_certificate_runs_every_group_that_reads_it(self):

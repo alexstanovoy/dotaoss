@@ -1,14 +1,34 @@
 //! Joined-seat driver for one team. Only this feature performs wire I/O.
+#[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
+pub mod cli;
 pub mod lobby;
+pub mod output;
 mod seat;
+pub mod seats;
 use crate::{Bot, BotRng, BotSession, Commands, Turn};
+#[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
+pub use cli::{init_tracing, write_stdout_line};
 use dotaoss_client::{IssuedOrder, Seated, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target, Tick};
 pub use dotaoss_replay::writer::ReplayWriter;
+pub use output::{AtomicOutput, ReplayOutput};
 pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
 #[cfg(not(target_arch = "wasm32"))]
 pub use seat::{play_at, play_link};
+pub use seats::escape_diagnostic;
 use std::io;
+
+/// Maximum buffered ticks drained when a final-turn send hits a peer-closed socket.
+pub(super) const MAX_DRAIN_TICKS: usize = 1024;
+
+pub(super) fn is_peer_closed(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+    )
+}
 
 #[derive(Debug, Default)]
 pub struct Played {
@@ -29,9 +49,20 @@ pub fn play<T: Transport>(
     bot: &mut dyn Bot,
     seed: u64,
 ) -> io::Result<Played> {
+    play_recorded(connections, bot, seed, None)
+}
+
+/// Play a lossless stream with one connection per controlled seat, optionally recording the first
+/// seat's filtered stream to `recording`.
+pub fn play_recorded<T: Transport>(
+    connections: Vec<(T, Seated)>,
+    bot: &mut dyn Bot,
+    seed: u64,
+    recording: Option<&mut ReplayWriter>,
+) -> io::Result<Played> {
     let mut rng = BotRng::new(seed);
     let mut expected: Option<Tick> = None;
-    drive(connections, &[], None, |sessions, commands| {
+    drive(connections, &[], recording, |sessions, commands| {
         let tick = sessions
             .first()
             .and_then(|session| session.current())
@@ -89,9 +120,10 @@ pub fn drive<T: Transport>(
         for (index, connection) in connections.iter_mut().enumerate() {
             if connection.outcome.is_none() {
                 let aborted = if index == 0 {
-                    collect_tick(connection, recording.as_deref_mut())?
+                    collect_tick(connection, recording.as_deref_mut())
+                        .map_err(CollectError::into_io)?
                 } else {
-                    collect_tick(connection, None)?
+                    collect_tick(connection, None).map_err(CollectError::into_io)?
                 };
                 if let Some(reason) = aborted {
                     result.aborted = Some(reason);
@@ -164,11 +196,42 @@ pub fn drive<T: Transport>(
                 return Err(io::Error::other("bot changed its seats"));
             }
         }
-        for connection in &mut connections {
-            send_turn(connection, &commands, &mut result, retired)?;
+        for (index, connection) in connections.iter_mut().enumerate() {
+            match send_turn(connection, &commands, &mut result, retired) {
+                Ok(()) => {}
+                Err(err) if is_peer_closed(&err) => {
+                    let record = if index == 0 {
+                        recording.as_deref_mut()
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = drain_peer_closed(connection, record, err)? {
+                        result.aborted = Some(reason);
+                        return Ok(result);
+                    }
+                }
+                Err(err) => return Err(err),
+            }
         }
     }
     Err(io::Error::other("match exceeded the protocol tick range"))
+}
+
+fn drain_peer_closed<T: Transport>(
+    connection: &mut Connection<T>,
+    mut recording: Option<&mut ReplayWriter>,
+    send_err: io::Error,
+) -> io::Result<Option<AbortReason>> {
+    for _ in 0..MAX_DRAIN_TICKS {
+        match collect_tick(connection, recording.as_deref_mut()) {
+            Ok(Some(reason)) => return Ok(Some(reason)),
+            Ok(None) if connection.outcome.is_some() => return Ok(None),
+            Ok(None) => continue,
+            Err(CollectError::Record(record_err)) => return Err(record_err),
+            Err(CollectError::Transport(_)) => return Err(send_err),
+        }
+    }
+    Err(send_err)
 }
 
 fn send_turn<T: Transport>(
@@ -177,66 +240,92 @@ fn send_turn<T: Transport>(
     result: &mut Played,
     retired: bool,
 ) -> io::Result<()> {
-    let session = connection
-        .stream
-        .session_mut()
-        .ok_or_else(|| io::Error::other("tick without a session"))?;
-    let mut refused = if retired {
-        stand(&mut connection.transport, session, result)?
-    } else {
-        0
-    };
-    let slot = session
-        .slot()
-        .ok_or_else(|| io::Error::other("unseated bot session"))?;
-    for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
-        connection.transport.send(&ClientMsg::Say(line.clone()))?;
-    }
-    let orders = commands
-        .iter()
-        .filter(|(seat, _)| *seat == slot)
-        .map(|(_, order)| order.clone());
-    let counts = seat::issue_orders(
-        &mut connection.transport,
-        session,
-        orders,
-        |error| io::Error::other(error.to_string()),
-        |error| error,
-    )?;
+    let mut counts = seat::IssueCounts::default();
+    let send_result = (|| -> io::Result<()> {
+        let session = connection
+            .stream
+            .session_mut()
+            .ok_or_else(|| io::Error::other("tick without a session"))?;
+        if retired {
+            stand(&mut connection.transport, session, &mut counts)?;
+        }
+        let slot = session
+            .slot()
+            .ok_or_else(|| io::Error::other("unseated bot session"))?;
+        for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
+            connection.transport.send(&ClientMsg::Say(line.clone()))?;
+        }
+        let orders = commands
+            .iter()
+            .filter(|(seat, _)| *seat == slot)
+            .map(|(_, order)| order.clone());
+        seat::issue_orders(
+            &mut connection.transport,
+            session,
+            orders,
+            &mut counts,
+            |error| io::Error::other(error.to_string()),
+            |error| error,
+        )?;
+        if let Some(tick) = session.end_turn() {
+            connection.transport.send(&ClientMsg::Ack { tick })?;
+        }
+        Ok(())
+    })();
     result.orders_sent += counts.sent;
-    refused = refused.saturating_add(counts.refused);
-    if let Some(tick) = session.end_turn() {
-        connection.transport.send(&ClientMsg::Ack { tick })?;
-    }
     connection.stream.withheld(counts.unsent);
-    connection.stream.refused(refused);
-    Ok(())
+    connection.stream.refused(counts.refused);
+    send_result
+}
+
+enum CollectError {
+    Transport(io::Error),
+    Record(io::Error),
+}
+
+impl CollectError {
+    fn into_io(self) -> io::Error {
+        match self {
+            Self::Transport(err) | Self::Record(err) => err,
+        }
+    }
 }
 
 fn collect_tick<T: Transport>(
     connection: &mut Connection<T>,
     mut recording: Option<&mut ReplayWriter>,
-) -> io::Result<Option<AbortReason>> {
+) -> Result<Option<AbortReason>, CollectError> {
+    let mut record_err = None;
     let next = connection.stream.receive(
         &mut connection.transport,
         &mut (),
         PauseResponse::Wait,
         |message| {
-            if let Some(writer) = recording.as_deref_mut() {
-                record_msg(writer, message)?;
+            if let Some(writer) = recording.as_deref_mut()
+                && let Err(err) = record_msg(writer, message)
+            {
+                record_err = Some(err);
+                return Err(io::Error::other("recording failed"));
             }
             Ok(())
         },
     );
+    if let Some(err) = record_err {
+        return Err(CollectError::Record(err));
+    }
     match next {
         Ok(outcome) => {
             connection.outcome = outcome;
             Ok(None)
         }
         Err(PlayError::Aborted(reason)) => Ok(Some(reason)),
-        Err(PlayError::Closed) => Err(io::Error::other("server closed before match end")),
-        Err(PlayError::Io(error)) => Err(error),
-        Err(PlayError::Session(error)) => Err(io::Error::other(error.to_string())),
+        Err(PlayError::Closed) => Err(CollectError::Transport(io::Error::other(
+            "server closed before match end",
+        ))),
+        Err(PlayError::Io(error)) => Err(CollectError::Transport(error)),
+        Err(PlayError::Session(error)) => {
+            Err(CollectError::Transport(io::Error::other(error.to_string())))
+        }
         Err(PlayError::Observer(never)) => match never {},
     }
 }
@@ -245,8 +334,8 @@ fn collect_tick<T: Transport>(
 fn stand(
     transport: &mut impl Transport,
     session: &mut BotSession,
-    result: &mut Played,
-) -> io::Result<u32> {
+    counts: &mut seat::IssueCounts,
+) -> io::Result<()> {
     let stop = Order::Move {
         target: Target::None,
     };
@@ -254,15 +343,14 @@ fn stand(
     let courier = session
         .own_courier()
         .map(|unit| IssuedOrder::courier(unit.id, stop));
-    let counts = seat::issue_orders(
+    seat::issue_orders(
         transport,
         session,
         [hero, courier].into_iter().flatten(),
+        counts,
         |error| io::Error::other(error.to_string()),
         |error| error,
-    )?;
-    result.orders_sent += counts.sent;
-    Ok(counts.refused)
+    )
 }
 
 fn record_msg(writer: &mut ReplayWriter, msg: &ServerMsg) -> io::Result<()> {
@@ -389,5 +477,240 @@ mod recording_tests {
         assert_eq!(played.outcomes[0].winner, Team::Radiant);
         assert_eq!(played.outcomes[0].rejections, 1);
         assert_eq!(played.orders_sent, 1);
+    }
+
+    #[test]
+    fn drive_drains_buffered_ticks_to_match_over_preserves_counts_and_handles_negative_cases() {
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{
+            ItemSlot, MatchStats, PlayerId, SlotId, Team, TickMode, Ticks, UnitKind,
+        };
+        use std::collections::VecDeque;
+
+        struct FaultTransport {
+            inbound: VecDeque<io::Result<Option<ServerMsg>>>,
+            fail_send_after: usize,
+            send_error: io::ErrorKind,
+            sends: usize,
+        }
+
+        impl Transport for FaultTransport {
+            fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+                self.inbound.pop_front().unwrap_or(Ok(None))
+            }
+            fn send(&mut self, _: &ClientMsg) -> io::Result<()> {
+                if self.sends >= self.fail_send_after {
+                    return Err(io::Error::new(self.send_error, "peer closed on send"));
+                }
+                self.sends += 1;
+                Ok(())
+            }
+        }
+
+        let make_view = |tick: u32| {
+            let mut hero = unit_row(1, UnitKind::Hero, 600);
+            hero.owner = Some(SlotId(0));
+            let mut view = view_at(tick, vec![hero]);
+            view.viewer = Some(Team::Radiant);
+            view.players[0].unit = Some(view.units[0].id);
+            ServerMsg::Tick(Box::new(side_record(view)))
+        };
+        let make_seated = || {
+            let info = test_match_info();
+            let hero_id = info.picks[0].hero;
+            (
+                info,
+                Seated {
+                    player: PlayerId(1),
+                    slot: SlotId(0),
+                    tick_rate: 30,
+                    mode: TickMode::Lockstep,
+                    hero: Some(hero_id),
+                    rejoin: None,
+                },
+            )
+        };
+
+        // Case 1: [Tick 1, Tick 2, MatchOver] (realtime 1-tick lag); first order succeeds,
+        // refused order counted, Ack fails with BrokenPipe -> drain loops past Tick 2,
+        // returns MatchOver, records MatchOver to replay, and preserves counts.
+        let (info, seated) = make_seated();
+        let transport = FaultTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(1))),
+                Ok(Some(make_view(2))),
+                Ok(Some(ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: Ticks::new(2),
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                })),
+            ]),
+            fail_send_after: 1, // allow 1st Move order, fail Ack with BrokenPipe
+            send_error: io::ErrorKind::BrokenPipe,
+            sends: 0,
+        };
+        let mut writer = ReplayWriter::buffered_with_keyframes(None, false, false).unwrap();
+        let played = drive(
+            vec![(transport, seated)],
+            &[],
+            Some(&mut writer),
+            |_sessions, commands| {
+                commands
+                    .push(
+                        SlotId(0),
+                        IssuedOrder::hero(Order::Use {
+                            slot: ItemSlot(0),
+                            target: Target::None,
+                        }),
+                    )
+                    .map_err(io::Error::other)?;
+                commands
+                    .push(
+                        SlotId(0),
+                        IssuedOrder::hero(Order::Move {
+                            target: Target::None,
+                        }),
+                    )
+                    .map_err(io::Error::other)?;
+                Ok(false)
+            },
+        )
+        .expect("drain past buffered Tick 2 to MatchOver");
+        assert_eq!(played.outcomes.len(), 1);
+        assert_eq!(played.outcomes[0].winner, Team::Radiant);
+        assert_eq!(played.outcomes[0].ticks, 2);
+        assert_eq!(
+            played.outcomes[0].rejections, 1,
+            "refusal count on final turn must be preserved"
+        );
+        assert_eq!(
+            played.orders_sent, 1,
+            "sent order count on final turn must be preserved"
+        );
+        let (stats, bufs) = writer.finish_buffered();
+        assert!(!stats.truncated);
+        assert!(bufs.is_some());
+
+        // Case 2: ConnectionAborted + buffered [Tick 2, MatchAborted] -> returns aborted cleanly.
+        let (info, seated) = make_seated();
+        let transport = FaultTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(1))),
+                Ok(Some(make_view(2))),
+                Ok(Some(ServerMsg::MatchAborted {
+                    reason: AbortReason::TimeLimit,
+                    stats: None,
+                })),
+            ]),
+            fail_send_after: 0,
+            send_error: io::ErrorKind::ConnectionAborted,
+            sends: 0,
+        };
+        let played = drive(vec![(transport, seated)], &[], None, |_, _| Ok(false))
+            .expect("ConnectionAborted drains to MatchAborted");
+        assert_eq!(played.aborted, Some(AbortReason::TimeLimit));
+
+        // Case 3: Drain hits only [Tick 2] + EOF -> returns original BrokenPipe error.
+        let (info, seated) = make_seated();
+        let transport = FaultTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(1))),
+                Ok(Some(make_view(2))),
+                Ok(None),
+            ]),
+            fail_send_after: 0,
+            send_error: io::ErrorKind::BrokenPipe,
+            sends: 0,
+        };
+        let err = drive(vec![(transport, seated)], &[], None, |_, _| Ok(false))
+            .expect_err("EOF without MatchOver must return original BrokenPipe");
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+
+        // Case 4: Drain hits transport read error -> returns original ConnectionReset error.
+        let (info, seated) = make_seated();
+        let transport = FaultTransport {
+            inbound: VecDeque::from([
+                Ok(Some(ServerMsg::MatchStart {
+                    info: Box::new(info),
+                })),
+                Ok(Some(make_view(1))),
+                Err(io::Error::new(io::ErrorKind::TimedOut, "read timed out")),
+            ]),
+            fail_send_after: 0,
+            send_error: io::ErrorKind::ConnectionReset,
+            sends: 0,
+        };
+        let err = drive(vec![(transport, seated)], &[], None, |_, _| Ok(false))
+            .expect_err("read failure during drain must return original send error");
+        assert_eq!(err.kind(), io::ErrorKind::ConnectionReset);
+
+        // Case 5: Recording truncation error during drain must NOT be masked by BrokenPipe.
+        // Give the writer enough headroom for MatchStart + Tick 1 (even uncompressed staged blocks)
+        // so decide() runs and triggers BrokenPipe on Ack, then overflow the cap during the drain.
+        let (info, seated) = make_seated();
+        let mut probe = ReplayWriter::buffered_with_keyframes(None, false, false).unwrap();
+        record_msg(
+            &mut probe,
+            &ServerMsg::MatchStart {
+                info: Box::new(test_match_info()),
+            },
+        )
+        .unwrap();
+        record_msg(&mut probe, &make_view(1)).unwrap();
+        let (probe_stats, _) = probe.finish_buffered();
+        let cap_past_tick_1 = (dotaoss_proto::PREAMBLE_LEN as u64)
+            .saturating_add(probe_stats.unpacked_bytes)
+            .saturating_add(64);
+        let mut inbound = VecDeque::new();
+        inbound.push_back(Ok(Some(ServerMsg::MatchStart {
+            info: Box::new(info),
+        })));
+        inbound.push_back(Ok(Some(make_view(1))));
+        // Enqueue enough distinct ticks in the drain to overflow the cap past Tick 1.
+        for t in 2..=512 {
+            inbound.push_back(Ok(Some(make_view(t))));
+        }
+        inbound.push_back(Ok(Some(ServerMsg::MatchOver {
+            winner: Team::Radiant,
+            stats: MatchStats {
+                duration: Ticks::new(512),
+                leaves: Vec::new(),
+                slots: Vec::new(),
+            },
+        })));
+        let transport = FaultTransport {
+            inbound,
+            fail_send_after: 0,
+            send_error: io::ErrorKind::BrokenPipe,
+            sends: 0,
+        };
+        let mut capped =
+            ReplayWriter::buffered_with_keyframes(Some(cap_past_tick_1), false, false).unwrap();
+        let mut decided = 0u32;
+        let err = drive(vec![(transport, seated)], &[], Some(&mut capped), |_, _| {
+            decided += 1;
+            Ok(false)
+        })
+        .expect_err("recording error during drain must surface instead of BrokenPipe");
+        assert_eq!(
+            decided, 1,
+            "decide must run on Tick 1 so the cap trips during the drain, not before it"
+        );
+        assert!(
+            err.to_string().contains("recording failed"),
+            "expected recording failure, got: {err}"
+        );
     }
 }

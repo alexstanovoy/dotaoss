@@ -10,11 +10,12 @@ dotaoss_world        deterministic 30 Hz ECS simulation           deps: dotaoss_
 dotaoss_wire         framing, sockets, WebSocket/TLS, redial      deps: dotaoss_proto
 dotaoss_server       server loop, network, lobby, CLI             deps: dotaoss_proto, dotaoss_core, dotaoss_world, dotaoss_wire, dotaoss_replay
 dotaoss_client       logic every client shares                    deps: dotaoss_proto, dotaoss_core (+ optional dotaoss_wire, dotaoss_replay)
-dotaoss_bot_sdk      bot SDK, tracking session, stock policy      deps: dotaoss_client, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
+dotaoss_bot_sdk      bot SDK and tracking session                 deps: dotaoss_client, dotaoss_core, dotaoss_proto (+ optional dotaoss_replay)
+dotaoss_bot          built-in default bot (`StockBot`) and CLI    deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto
 dotaoss_replay       replay I/O, metadata and team sight          deps: dotaoss_proto, dotaoss_core
 dotaoss_radovid      optional matchmaking helper                  deps: optional dotaoss_client, dotaoss_core, dotaoss_proto, radovid_client
 dotaoss_gym          in-process training and evaluation           deps: dotaoss_proto (+ optional dotaoss_world, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_replay)
-dotaoss_lua          bot-script host                              deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
+dotaoss_lua          bot-script host                              deps: dotaoss_bot, dotaoss_bot_sdk, dotaoss_client, dotaoss_core, dotaoss_proto, luagee
 dotaoss_dem_convert  Source 2 .dem to .drp replay converter       deps: dotaoss_core, dotaoss_proto, dotaoss_replay, dotadem
 dotaoss_testkit      black-box causal E2E test framework          deps: dotaoss_world, dotaoss_core, dotaoss_proto (+ optional client, replay, server, wire)
 dotaoss_scenarios    black-box E2E gameplay/view/replay suites    deps: dotaoss_testkit, dotaoss_core, dotaoss_proto (+ dev-deps: dotaoss_bot_sdk, dotaoss_client, dotaoss_replay)
@@ -39,9 +40,12 @@ also use the client library.
   optional TCP/WebSocket connections (`Link`, `Net`, `join`). Default build is pure and I/O-free (`dotaoss_core`,
   `dotaoss_proto` only); `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS, `web` adds
   the browser's `WebSocketLink`, and `replay` adds file and in-memory playback.
-- `dotaoss_bot_sdk`: the unified bot SDK (`Bot`, `Turn`, `Commands`, `BotRng`, `BotSession`, `StockBot`), entity/missile
-  tracking, tactical/lane/lasthit queries, and under feature `play` the joined-seat driver (`play`, `play_seat`,
-  `play_link`, `play_at`, `TurnStream`) and `.drp` recording via `dotaoss_replay::writer::ReplayWriter`.
+- `dotaoss_bot_sdk`: the generic deterministic bot SDK (`Bot`, `Turn`, `Commands`, `BotRng`, `BotSession`), entity/missile
+  tracking, tactical/lane/lasthit/shop/draft queries, and under feature `play` the joined-seat driver (`play`,
+  `play_recorded`, `play_seat`, `play_link`, `play_at`, `TurnStream`) and `.drp` recording via
+  `dotaoss_replay::writer::ReplayWriter`.
+- `dotaoss_bot`: the built-in default deterministic bot (`StockBot`, mode/auxiliary/courier/economy/laning fallback
+  policies shared with `dotaoss_lua`) and under feature `cli` the standalone `dotaoss_bot` binary.
 - `dotaoss_replay`: reads and writes replay streams and metadata and provides timed playback and team sight.
 - `dotaoss_radovid`: finds games through a radovid service (matchmaking, lobbies, tickets). Nothing else depends on it;
   it is outside the default members and behind its `radovid` feature. Its end-to-end tests

@@ -4,9 +4,7 @@ use dotaoss_proto::{HeroId, MapId, RulePreset};
 
 use super::HeroSelection;
 
-pub fn escape_diagnostic(error: &dyn std::error::Error) -> String {
-    error.to_string().escape_debug().to_string()
-}
+pub use dotaoss_bot_sdk::play::escape_diagnostic;
 
 pub fn parse_selection(value: &str) -> Result<HeroSelection, &'static str> {
     match value {
