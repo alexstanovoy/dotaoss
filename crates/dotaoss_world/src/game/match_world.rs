@@ -954,12 +954,12 @@ impl World {
         Ok(())
     }
 
-    pub(crate) fn resolve_order_slots(
+    fn ability_order_unit(
         &self,
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,
-        order: Order,
-    ) -> Result<Order, RejectReason> {
+        order: &Order,
+    ) -> Option<Entity> {
         if !matches!(
             order,
             Order::Cast { .. }
@@ -970,19 +970,37 @@ impl World {
                     cheat: dotaoss_proto::Cheat::LearnAbility { .. }
                 }
         ) {
-            return Ok(order);
+            return None;
         }
-        let seat = self.acting_seat(slot, named, &order);
-        let unit = if self.for_dead_hero(seat, named) && Act::of(&order) == Act::Learn {
+        let seat = self.acting_seat(slot, named, order);
+        if self.for_dead_hero(seat, named) && Act::of(order) == Act::Learn {
             self.seat(seat).and_then(|seat| seat.unit)
         } else {
             self.driven_by(seat, named)
-        };
-        let Some(unit) = unit else {
+        }
+    }
+
+    pub(crate) fn resolve_order_slots(
+        &self,
+        slot: SlotId,
+        named: Option<dotaoss_proto::EntityId>,
+        order: Order,
+    ) -> Result<Order, RejectReason> {
+        let Some(unit) = self.ability_order_unit(slot, named, &order) else {
             return Ok(order);
         };
         self.map_ability_order(unit, order, true)
             .ok_or(RejectReason::EmptySlot)
+    }
+
+    pub(crate) fn view_order_slots(
+        &self,
+        slot: SlotId,
+        named: Option<dotaoss_proto::EntityId>,
+        order: Order,
+    ) -> Option<Order> {
+        let unit = self.ability_order_unit(slot, named, &order)?;
+        self.map_ability_order(unit, order, false)
     }
 
     /// Admission cannot read an inventory that preceding transactions have

@@ -94,7 +94,7 @@ impl Server {
     }
 
     /// Sends a line to everyone who hears it.
-    fn tell(&mut self, heard: &Heard) {
+    fn tell(&self, heard: &Heard) {
         let msg = ServerMsg::Heard(heard.clone());
         for conn in &self.conns {
             if self.hears(conn.id, heard) {

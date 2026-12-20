@@ -2111,3 +2111,153 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
         assert_eq!(audited_cast, 1, "{hero:?}: must audit recorded Cast");
     }
 }
+
+#[test]
+fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
+    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_core::admission::Verdict;
+
+    let (mut s, [centaur, _]) = TestServer::builder()
+        .arena_defaults()
+        .with_replay_parity()
+        .order_delay(0, 200.ms())
+        .seats([
+            Seat::rad(HeroId::CENTAUR)
+                .level(6)
+                .item(item("item_ultimate_scepter"))
+                .learn(Ab::STAMPEDE, 1),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .build();
+
+    let hud_slot_of = |s: &TestServer, ab: Ab| -> AbilitySlot {
+        let idx = s
+            .view(centaur)
+            .abilities
+            .iter()
+            .position(|a| a.id == ab)
+            .unwrap_or_else(|| panic!("expected {ab:?} on Centaur HUD bar"));
+        AbilitySlot(u8::try_from(idx).expect("HUD slot index fits u8"))
+    };
+
+    let work_horse_slot = hud_slot_of(&s, Ab::WORK_HORSE);
+    let stampede_before = hud_slot_of(&s, Ab::STAMPEDE);
+    assert!(
+        !s.view(centaur)
+            .abilities
+            .iter()
+            .any(|a| a.id == Ab::CENTAUR_MOUNT),
+        "Mount must be hidden before Work Horse activates"
+    );
+
+    // Issue Work Horse, then advance inside the 200 ms delay window so Stampede is admitted
+    // against the pre-shift HUD bar while Work Horse is still in flight.
+    s.hero(centaur).order(Order::Cast {
+        slot: work_horse_slot,
+        target: Target::None,
+    });
+    s.advance(100.ms());
+    assert!(
+        !s.view(centaur).has_effect(Ef::CENTAUR_WORK_HORSE),
+        "Work Horse must still be in flight during the order delay window"
+    );
+    assert_eq!(
+        hud_slot_of(&s, Ab::STAMPEDE),
+        stampede_before,
+        "Stampede must still sit at its pre-shift HUD slot at admission time"
+    );
+    s.hero(centaur).order(Order::Cast {
+        slot: stampede_before,
+        target: Target::None,
+    });
+
+    s.wait_until(1.s(), "Work Horse and Stampede both execute", |s| {
+        s.view(centaur).has_effect(Ef::CENTAUR_WORK_HORSE)
+            && !s
+                .view(centaur)
+                .ability(Ab::STAMPEDE)
+                .cooldown_left
+                .is_zero()
+    });
+    let stampede_after = hud_slot_of(&s, Ab::STAMPEDE);
+    assert_eq!(
+        stampede_after,
+        AbilitySlot(stampede_before.0 + 1),
+        "Mount appearing before Stampede must shift Stampede by +1 on the HUD bar"
+    );
+    s.advance(100.ms());
+
+    let records = s.replay_records();
+    let start_info = records
+        .iter()
+        .find_map(|r| match r {
+            ReplayRecord::Msg(ServerMsg::MatchStart { info }) => Some(info.clone()),
+            _ => None,
+        })
+        .expect("MatchStart");
+
+    let mut projector = SideProjector::for_replay(Team::Radiant);
+    let mut session = ClientSession::seat(
+        MatchStatic::new(&start_info).expect("match static"),
+        SlotId(0),
+        Some(HeroId::CENTAUR),
+        SessionOptions::default(),
+    )
+    .expect("replay session");
+    let mut prev_session: Option<ClientSession> = None;
+    let mut projected = Vec::new();
+    let mut cast_slots_and_ids = Vec::new();
+
+    for rec in &records {
+        projected.clear();
+        projector.project_record_into(rec, &mut projected);
+        for msg in projected.drain(..) {
+            match msg {
+                ServerMsg::Tick(_) => {
+                    prev_session = session.current().is_some().then(|| session.clone());
+                    session.ingest(msg, &mut ()).expect("ingest projected tick");
+                }
+                ServerMsg::Orders { orders, .. } => {
+                    for ord in orders {
+                        if let Order::Cast { slot, .. } = ord.order {
+                            let audit = prev_session
+                                .as_ref()
+                                .expect("Cast tick has preceding projected view");
+                            let hero_id = audit
+                                .current()
+                                .expect("current view")
+                                .player(SlotId(0))
+                                .and_then(|p| p.unit)
+                                .expect("hero entity");
+                            let ab_id = audit
+                                .current()
+                                .expect("current view")
+                                .unit(hero_id)
+                                .expect("hero unit")
+                                .abilities
+                                .get(usize::from(slot.0))
+                                .map(|a| a.id);
+                            let facts = audit.admission_facts().expect("admission facts");
+                            assert_eq!(
+                                facts.admit(ord.unit, ord.order, ord.queue),
+                                Verdict::Legal,
+                                "recorded Cast at slot {slot:?} ({ab_id:?}) must audit Legal against T-1 bar"
+                            );
+                            cast_slots_and_ids.push((slot, ab_id));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    assert_eq!(
+        cast_slots_and_ids,
+        vec![
+            (work_horse_slot, Some(Ab::WORK_HORSE)),
+            (stampede_after, Some(Ab::STAMPEDE)),
+        ],
+        "delayed Stampede order must be recorded at its T-1 shifted HUD slot, not the stale Mount slot"
+    );
+}

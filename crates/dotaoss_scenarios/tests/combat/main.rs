@@ -1,6 +1,6 @@
 //! Core combat: attacks, procs/orbs, casting lifecycle, illusions/aggro, and modifiers/stats.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 #![allow(clippy::float_arithmetic)]
 
 mod attack_procs;

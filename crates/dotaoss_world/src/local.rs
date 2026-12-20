@@ -99,6 +99,8 @@ pub struct LocalStep {
     pub streams: Vec<Vec<ServerMsg>>,
     pub events: Vec<Event>,
     /// Orders released for application, including those refused on application.
+    /// Ability-slot orders use HUD/view slot numbering matching the projected
+    /// bar on the preceding tick (`tick - 1`), not internal ability-book indices.
     pub orders: Vec<Command>,
 }
 
@@ -142,6 +144,8 @@ pub struct LocalSharedStep {
     /// All authoritative world events for the tick.
     pub events: Vec<Event>,
     /// Orders released for application, including those refused on application.
+    /// Ability-slot orders use HUD/view slot numbering matching the projected
+    /// bar on the preceding tick (`tick - 1`), not internal ability-book indices.
     pub orders: Vec<Command>,
 }
 

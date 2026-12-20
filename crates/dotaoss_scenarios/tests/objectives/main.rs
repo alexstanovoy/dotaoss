@@ -1,6 +1,6 @@
 //! Map objectives: Roshan, Tormentor, Runes, Lotus Pools, Twin Gates, Outposts, Watchers, Shrines.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod lotus_pools;
 mod outposts_watchers_shrines;

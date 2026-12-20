@@ -1,6 +1,6 @@
 //! Hero scenario shard M–R (`m`..=`r`).
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 #[path = "../heroes/magnataur.rs"]
 mod magnataur;

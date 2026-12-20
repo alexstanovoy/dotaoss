@@ -1,6 +1,6 @@
 //! Hero scenario shard S–Z (`s`..=`z`).
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 #[path = "../heroes/sand_king.rs"]
 mod sand_king;

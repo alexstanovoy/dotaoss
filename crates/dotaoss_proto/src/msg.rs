@@ -400,6 +400,11 @@ pub struct MatchReport {
 }
 
 /// One accepted order, as it is told to whoever may know of it.
+///
+/// Ability-slot orders (`Cast`, `Learn`, `ToggleAuto`, `ConsumeEdda`, and
+/// `Cheat::LearnAbility`) use HUD/view slot numbering matching the projected
+/// ability bar on the tick immediately preceding application (`tick - 1`), not
+/// internal ability-book indices.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SlotOrder {
     /// Which seat gave it.
@@ -763,6 +768,7 @@ pub enum ServerMsg {
     ///
     /// Sent live only to a spectator whose seat key fixed its eyes, carrying
     /// that seat's orders alone (see the [`contract`](crate::contract)).
+    /// Ability-slot orders use HUD/view slot numbering matching tick `tick - 1`.
     Orders {
         /// Which tick they were applied on.
         tick: Tick,
@@ -1027,7 +1033,8 @@ pub enum ReplayRecord {
     /// A message from the recorded match, usually of the fogless spectator stream.
     /// A Workshop castability message is scoped to the side named in its payload.
     Msg(ServerMsg),
-    /// The orders the server accepted on one tick.
+    /// The orders the server accepted on one tick. Ability-slot orders use
+    /// HUD/view slot numbering matching the projected ability bar on `tick - 1`.
     Orders {
         /// Which tick they were applied on.
         tick: Tick,

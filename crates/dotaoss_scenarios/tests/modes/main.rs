@@ -1,6 +1,6 @@
 //! Game modes: Solo Mid, Ability Draft, Hero Demo, Cheats, Draft/Pick clocks, Pause & Leave.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod ability_draft;
 mod ability_draft_clock;

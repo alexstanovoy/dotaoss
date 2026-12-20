@@ -1,6 +1,6 @@
 //! Items, shop economy, courier, combining, backpack, and consumables E2E suite.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod attack_and_spell_procs;
 mod auras_and_support;

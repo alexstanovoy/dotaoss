@@ -998,13 +998,15 @@ impl Match {
         self.draft.as_ref().and_then(|draft| draft.seat_hero(seat))
     }
 
-    /// Orders released on the most recent [`Self::step`].
+    /// Orders released on the most recent [`Self::step`]. Ability-slot orders
+    /// use HUD/view slot numbering matching the projected bar on tick `T - 1`.
     #[inline]
     pub fn last_taken_orders(&self) -> &[SlotOrder] {
         &self.recorded_slot_orders
     }
 
-    /// Raw authoritative commands released on the most recent [`Self::step`].
+    /// Commands released on the most recent [`Self::step`], with ability-slot
+    /// orders in HUD/view slot numbering matching the projected bar on tick `T - 1`.
     #[inline]
     pub(crate) fn last_commands(&self) -> &[Command] {
         &self.recorded_cmds

@@ -49,17 +49,15 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
     struct TempDir(PathBuf);
     impl Drop for TempDir {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            drop(std::fs::remove_dir_all(&self.0));
         }
     }
 
+    static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = TempDir(std::env::temp_dir().join(format!(
         "dotaoss-botscript-stderr-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
+        NEXT_DIR.fetch_add(1, Ordering::Relaxed),
     )));
     std::fs::create_dir_all(&dir.0).expect("create script dir");
     std::fs::write(
@@ -158,7 +156,10 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
     stop.store(true, Ordering::Relaxed);
     server.join().expect("server thread").expect("server exit");
 
-    assert!(status.success(), "dotaoss_botscript failed: stdout={out:?} stderr={lines:?}");
+    assert!(
+        status.success(),
+        "dotaoss_botscript failed: stdout={out:?} stderr={lines:?}"
+    );
     let failure_line = lines
         .iter()
         .find(|line| line.contains("lua bot turn failure"))
@@ -170,7 +171,9 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
         "expected escaped newline in stderr warning, got: {failure_line}"
     );
     assert!(
-        !lines.iter().any(|line| line.trim_start().starts_with("forged-line")),
+        !lines
+            .iter()
+            .any(|line| line.trim_start().starts_with("forged-line")),
         "untrusted newline forged a separate stderr line: {lines:?}"
     );
 }

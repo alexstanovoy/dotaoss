@@ -1,6 +1,6 @@
 //! Exercise the stock fallback through the same public turn interface as a native policy.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod support;
 

@@ -1,6 +1,6 @@
 //! Order admission against the observation preceding the recorded input.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod parity_support;
 

@@ -1472,13 +1472,11 @@ mod tests {
 
     #[test]
     fn finish_checked_reports_failed_meta_sidecar_write() {
+        static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "dotaoss-replay-meta-err-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
+            NEXT_DIR.fetch_add(1, Ordering::Relaxed),
         ));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         let meta_path = dir.join("match.meta");
@@ -1493,7 +1491,7 @@ mod tests {
         let err = writer
             .finish_checked()
             .expect_err("failed .meta write must be reported by finish_checked");
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir).expect("clean up temp dir");
         assert!(
             err.contains("failed to write meta:"),
             "unexpected finish_checked error: {err}"

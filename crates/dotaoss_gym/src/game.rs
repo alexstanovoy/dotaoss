@@ -561,6 +561,8 @@ impl Game<Privileged> {
     }
 
     /// Like [`Self::advance_batches`], with the world events and orders released each tick.
+    /// Ability-slot orders in the released [`Command`] slice use HUD/view slot numbering matching
+    /// the projected bar on the preceding tick (`tick - 1`), not internal ability-book indices.
     pub fn advance_with_facts<E: From<GymError>>(
         &mut self,
         orders: &[&[OutgoingOrder]],
@@ -574,7 +576,8 @@ impl Game<Privileged> {
     }
 
     /// Like [`Self::advance_with_facts`], with each tick's streams as [`Self::step_shared`] tells
-    /// them, and each seat's lines on the first tick. The streams are lent: what `each_tick`
+    /// them, and each seat's lines on the first tick. Released [`Command`] ability-slot orders
+    /// carry HUD/view slot numbering matching tick `tick - 1`. The streams are lent: what `each_tick`
     /// leaves in them goes back to the match to be reused, so clone a message (a snapshot's is
     /// one reference count) or take it out to keep it.
     pub fn advance_shared_with_facts<E: From<GymError>>(

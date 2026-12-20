@@ -3300,14 +3300,16 @@ fn lay(
         && laid.magic_resist_cut_effect.is_some()
         && struck.takes(laid)
     {
-        let worn = modifiers.get(blow.target).and_then(|held_mods| {
-            held_mods.active().find_map(|held| match held.kind {
+        let worn = modifiers
+            .get(blow.target)
+            .expect("target modifier entry guarded above")
+            .active()
+            .find_map(|held| match held.kind {
                 ModifierKind::LaidMagicResist { item: had, potency } if had == mr_item => {
                     Some((potency, held.source))
                 }
                 _ => None,
-            })
-        });
+            });
         let effectiveness =
             laid.building_effectiveness(struck.kind.is_some_and(|kind| kind_def(kind).structure));
         let incoming = ItemPotency::from_bp(
@@ -3336,16 +3338,18 @@ fn lay(
         if laid.ticks == 0 || !struck.takes(laid) {
             continue;
         }
-        let worn = modifiers.get(blow.target).and_then(|held_mods| {
-            held_mods.active().find_map(|held| match held.kind {
+        let worn = modifiers
+            .get(blow.target)
+            .expect("target modifier entry guarded above")
+            .active()
+            .find_map(|held| match held.kind {
                 ModifierKind::Laid {
                     item: had,
                     since,
                     potency,
                 } if had == item => Some((since, potency, held.source)),
                 _ => None,
-            })
-        });
+            });
         let (potency, source) = merge_item_potency(
             worn.map(|(_, potency, src)| (potency, src)),
             blow.laid.potency,
@@ -4206,7 +4210,8 @@ fn frighten(
     for kind in World::requiem_holds(level, fear.tear_pct) {
         let held = modifiers
             .get(blow.target)
-            .map_or(0, |held_mods| held_mods.held_ticks(kind, blow.source));
+            .expect("target modifier entry guarded above")
+            .held_ticks(kind, blow.source);
         let share = if held == 0 { fear.first } else { fear.line };
         let ticks = resisted_with_amp(stats.get(blow.target), kind, share, attacker_amp);
         modifiers.put_raw(

@@ -1,6 +1,6 @@
 //! Vision, Fog of War, wards, True Sight, and fog/disguise privacy.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod fog_and_sight;
 mod privacy_and_redaction;

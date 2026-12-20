@@ -3081,6 +3081,13 @@ impl World {
             if let Some(own) = shown.iter().position(|&at| at == index) {
                 return Some(own);
             }
+            if casting
+                && let Some(active) = shown
+                    .iter()
+                    .position(|&at| self.contextual_ability(entity, book, at).0 == index)
+            {
+                return Some(active);
+            }
             shown.iter().enumerate().position(|(shown_pos, &at)| {
                 let held = &book.slots[at];
                 casting

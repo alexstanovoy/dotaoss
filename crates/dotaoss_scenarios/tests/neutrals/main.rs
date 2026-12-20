@@ -1,6 +1,6 @@
 //! Jungle camps, neutral creep abilities/passives, Madstone crafting, and neutral artifacts.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod artifacts_t1_t2;
 mod artifacts_t3_t4;

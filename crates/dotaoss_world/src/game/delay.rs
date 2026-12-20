@@ -89,9 +89,10 @@ pub(crate) struct AbilityOrderStamp {
 pub(crate) struct ReleasedOrder {
     /// Validated, book-resolved command executed by the world.
     pub cmd: Command,
-    /// Clamped pre-book HUD/view order recorded into `ReplayRecord::Orders`
-    /// and live order mirrors so recorded slots match projected HUD bars.
+    /// Clamped HUD/view order recorded into `ReplayRecord::Orders` and live
+    /// order mirrors so recorded slots match the projected HUD bar on tick `T - 1`.
     pub recorded: Order,
+    /// Ability-book layout stamp verified at release and application.
     pub ability: Option<AbilityOrderStamp>,
 }
 
@@ -330,9 +331,16 @@ impl DelayLine {
                     });
                 match valid {
                     Ok(()) => {
+                        let recorded = if held.admitted_at < world.tick {
+                            world
+                                .view_order_slots(cmd.slot, cmd.unit, cmd.order)
+                                .unwrap_or(held.recorded)
+                        } else {
+                            held.recorded
+                        };
                         commands.push(ReleasedOrder {
                             cmd,
-                            recorded: held.recorded,
+                            recorded,
                             ability: held.ability,
                         });
                         if let Some(seen) = held.seen.filter(|&seen| seen < next) {

@@ -220,7 +220,14 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     let joiner = connect_and_hello(&mut oh, Role::Spectator, "joiner", None);
     let _ = drain_replies(&mut oh, joiner);
     step_lockstep(&mut oh, &[r, d], 8);
-    step_lockstep(&mut oh, &[r, d], 9);
+    let seat_replies = step_lockstep(&mut oh, &[r, d], 9);
+    let dire_snap = last_snapshot(&seat_replies[1]).expect("dire tick-9 snap");
+    assert!(
+        dire_snap
+            .player(SlotId(1))
+            .is_some_and(|p| p.neutral_offer.is_some()),
+        "Dire seat must hold a private neutral offer on tick 9"
+    );
     let joiner_msgs = drain_replies(&mut oh, joiner);
     let snap = last_snapshot(&joiner_msgs).expect("open mid-match snap");
     assert_eq!(snap.viewer, None);
@@ -514,7 +521,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
 
 #[test]
 fn versions_structured_fixed_invalid_human_and_replay_recorded() {
-    // 1. Structured bot version in SeatIdentity + late spectator + in-memory replay.
+    // 1. Structured bot version in SeatIdentity + mid-match spectator + in-memory replay.
     let mut o = make_lockstep(opts(309));
     o.players = 1;
     o.map = DOTA_ID;

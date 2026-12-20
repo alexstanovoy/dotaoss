@@ -1,6 +1,6 @@
 //! Wire WorldView contracts, ClientSession/replay parity, and client-vs-server order legality.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 #![allow(clippy::too_many_lines, clippy::float_arithmetic)]
 
 mod client_and_replay_parity;

@@ -27,3 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Shared black-box causal test framework (`dotaoss_testkit`) and end-to-end test suites (`dotaoss_scenarios`).
   - Coverage-guided fuzz targets for protocol, client, server, replay, and Lua bindings (`fuzz/`, `crates/dotaoss_lua/fuzz/`).
   - Offline Source 2 table importers (`tools/import_items`, `tools/import_map`).
+
+### Changed
+
+- **Build identity (`BUILD_ID` / `BUILD_FINGERPRINT`):** Updated content-derived `BUILD_FINGERPRINT` from `15e5a5cf113d057a` to `57de1ad4ec3a8821` due to rule-source changes in `dotaoss_world` (recording HUD/view ability slots in `ReplayRecord::Orders`, including across order delays on moving ability bars, and removing production `.unwrap()` / `eprintln!` calls). Postcard wire layouts and registries (`crates/dotaoss_proto/registry/`) are unchanged; existing `.drp` replays from prior builds are refused by the `BUILD_ID` preamble check and downstream clients/matchmakers must resync to `57de1ad4ec3a8821`.
+- **Spectator delivery:** Removed in-server delayed-spectator buffering (`Spectators::Delayed`); spectator delay buffering belongs in the service layer above `dotaoss_server`. `Spectators::Off` and live `Spectators::Open` (including `ViewAs` and keyed seat spectators) remain supported.
+- **Diagnostics and lint policy:** Replaced production library `eprintln!` calls with `tracing::warn!`, installed stderr `tracing-subscriber` initialization in `dotaoss_botscript` and `dotaoss_dem_convert`, eliminated non-test `.unwrap()` calls, and enabled `unwrap_used = "deny"` workspace-wide.

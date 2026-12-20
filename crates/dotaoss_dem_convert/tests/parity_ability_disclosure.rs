@@ -1,6 +1,6 @@
 //! Contextual HUD replacements retain the appropriate ability bar for each side.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 #![forbid(unsafe_code)]
 
 mod parity_support;

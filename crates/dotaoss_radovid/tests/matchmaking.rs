@@ -1,6 +1,6 @@
 //! dotaoss_radovid against the real radovid service and the real dotaoss_server.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod common;
 

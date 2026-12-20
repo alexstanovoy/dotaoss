@@ -1,6 +1,6 @@
 //! A locally seated team and an independently serialized stream must agree.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 use dotaoss_bot::BotSession;
 use dotaoss_client::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
