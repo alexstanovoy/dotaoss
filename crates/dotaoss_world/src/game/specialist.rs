@@ -1832,20 +1832,25 @@ impl World {
                 };
                 let prd = match roll {
                     AttackPrd::Accuracy => bank
-                        .accuracy
-                        .get_or_insert_with(|| seed(Purpose::Accuracy, 0)),
+                        .get_or_insert_prd(crate::game::PrdSlotKey::Accuracy, || {
+                            seed(Purpose::Accuracy, 0)
+                        }),
                     AttackPrd::LuckyShot => bank
-                        .lucky_shot
-                        .get_or_insert_with(|| seed(Purpose::LuckyShot, 0)),
-                    AttackPrd::Pierce(slot) => {
-                        bank.pierce.at(slot, || seed(Purpose::Pierce, slot as u8))
-                    }
-                    AttackPrd::Crit(slot, stream) => {
-                        bank.crit.at(slot, || seed(Purpose::Crit, stream))
-                    }
-                    AttackPrd::Item(slot) => {
-                        bank.crit.at(slot, || seed(Purpose::ItemProc, slot as u8))
-                    }
+                        .get_or_insert_prd(crate::game::PrdSlotKey::LuckyShot, || {
+                            seed(Purpose::LuckyShot, 0)
+                        }),
+                    AttackPrd::Pierce(slot) => bank
+                        .get_or_insert_prd(crate::game::PrdSlotKey::Pierce(slot as u16), || {
+                            seed(Purpose::Pierce, slot as u8)
+                        }),
+                    AttackPrd::Crit(slot, stream) => bank
+                        .get_or_insert_prd(crate::game::PrdSlotKey::Crit(slot as u16), || {
+                            seed(Purpose::Crit, stream)
+                        }),
+                    AttackPrd::Item(slot) => bank
+                        .get_or_insert_prd(crate::game::PrdSlotKey::Crit(slot as u16), || {
+                            seed(Purpose::ItemProc, slot as u8)
+                        }),
                 };
                 Some(prd.roll(odds))
             }

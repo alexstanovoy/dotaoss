@@ -322,7 +322,7 @@ impl World {
             .min(u64::from(Odds::WHOLE)) as u32;
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(atk, Default::default);
-        let prd = bank.crit.at(4, || {
+        let prd = bank.get_or_insert_prd(crate::game::PrdSlotKey::Crit(4), || {
             PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 4))
         });
         if prd.roll(Odds::parts(chance_parts)) {

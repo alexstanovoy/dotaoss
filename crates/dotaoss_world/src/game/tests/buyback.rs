@@ -116,17 +116,16 @@ fn detach_body_clears_waiting_orders_and_prd_is_generational() {
         "detach_body must clear waiting orders on death"
     );
     let a = world.spawn();
-    world.prd.insert(
-        a,
-        crate::game::PrdBank {
-            evasion: Some(crate::game::PseudoRandom::new(world.rng.for_unit(
-                crate::game::Purpose::Evasion,
-                crate::game::wire_id(a),
-                1,
-            ))),
-            ..Default::default()
-        },
+    let mut bank = crate::game::PrdBank::default();
+    bank.insert_prd(
+        crate::game::PrdSlotKey::Evasion,
+        crate::game::PseudoRandom::new(world.rng.for_unit(
+            crate::game::Purpose::Evasion,
+            crate::game::wire_id(a),
+            1,
+        )),
     );
+    world.prd.insert(a, bank);
     world.despawn(a);
     let b = world.spawn();
     assert_eq!(a.index(), b.index(), "slot reused");

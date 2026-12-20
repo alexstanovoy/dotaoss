@@ -11,8 +11,8 @@ use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, V
 use crate::game::area_scratch::AreaTargets;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind,
-    Riders, Stats, World,
+    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PrdSlotKey, Radius, Rider,
+    RiderKind, Riders, Stats, World,
 };
 
 use super::actions::Swing;
@@ -950,38 +950,48 @@ impl World {
             }
             cur[rules::INVENTORY_SLOTS] = bag.neutral.as_ref().map_or(0, |n| n.artifact.uid);
         }
-        let Some(bank) = self.prd.get_mut(entity).filter(|b| b.slot_uids != cur) else {
+        let Some(bank) = self
+            .prd
+            .get_mut(entity)
+            .filter(|b| b.items().is_some_and(|m| m.slot_uids != cur))
+        else {
             return;
         };
-        for (slot, &old_uid) in bank.slot_uids.iter().enumerate() {
+        let old_slot_uids = bank.items().map_or([0; CARRIED_STRIKE_SLOTS], |m| m.slot_uids);
+        for (slot, old_uid) in old_slot_uids.into_iter().enumerate() {
             if old_uid == 0 {
                 continue;
             }
             let base = ITEM_PLACE + slot * MAX_ITEM_STRIKES;
-            let crits = std::array::from_fn(|i| bank.crit.replace(base + i, None));
-            let pierce = bank.pierce.replace(slot, None);
+            let crits =
+                std::array::from_fn(|i| bank.replace_prd(PrdSlotKey::Crit((base + i) as u16), None));
+            let pierce = bank.replace_prd(PrdSlotKey::Pierce(slot as u16), None);
             if crits.iter().any(Option::is_some) || pierce.is_some() {
-                bank.detached_items.retain(|(u, _, _)| *u != old_uid);
-                if bank.detached_items.len() >= 16 {
-                    bank.detached_items.remove(0);
+                let detached = &mut bank.items_mut().detached_items;
+                detached.retain(|(u, _, _)| *u != old_uid);
+                if detached.len() >= 16 {
+                    detached.remove(0);
                 }
-                bank.detached_items.push((old_uid, crits, pierce));
+                detached.push((old_uid, crits, pierce));
             }
         }
         for (slot, &uid) in cur.iter().enumerate() {
-            if let Some(pos) = (uid != 0)
-                .then(|| bank.detached_items.iter().position(|(u, _, _)| *u == uid))
-                .flatten()
-            {
-                let (_, crits, pierce) = bank.detached_items.swap_remove(pos);
+            let entry = (uid != 0).then(|| {
+                let detached = &mut bank.items_mut().detached_items;
+                detached
+                    .iter()
+                    .position(|(u, _, _)| *u == uid)
+                    .map(|pos| detached.swap_remove(pos))
+            });
+            if let Some(Some((_, crits, pierce))) = entry {
                 let base = ITEM_PLACE + slot * MAX_ITEM_STRIKES;
-                for (i, entry) in crits.into_iter().enumerate() {
-                    bank.crit.replace(base + i, entry);
+                for (i, item_prd) in crits.into_iter().enumerate() {
+                    bank.replace_prd(PrdSlotKey::Crit((base + i) as u16), item_prd);
                 }
-                bank.pierce.replace(slot, pierce);
+                bank.replace_prd(PrdSlotKey::Pierce(slot as u16), pierce);
             }
         }
-        bank.slot_uids = cur;
+        bank.items_mut().slot_uids = cur;
     }
 
     /// Assigns a monotonic instance UID to the carried item in `slot` if needed and binds its slot.
@@ -993,11 +1003,12 @@ impl World {
             .and_then(|bag| bag.carried_stack(slot))
             .map_or(0, |s| s.uid);
         let bank = self.prd.get_or_insert_with(entity, Default::default);
+        let items = bank.items_mut();
         let uid = if existing != 0 {
             existing
         } else {
-            bank.next_item_uid = bank.next_item_uid.wrapping_add(1).max(1);
-            let next = bank.next_item_uid;
+            items.next_item_uid = items.next_item_uid.wrapping_add(1).max(1);
+            let next = items.next_item_uid;
             if let Some(s) = self
                 .inventory
                 .get_mut(entity)
@@ -1007,7 +1018,10 @@ impl World {
             }
             next
         };
-        bank.slot_uids[carried_prd_slot(slot)] = uid;
+        self.prd
+            .get_or_insert_with(entity, Default::default)
+            .items_mut()
+            .slot_uids[carried_prd_slot(slot)] = uid;
     }
 
     fn rolls_with_odds(&mut self, by: Entity, on: Entity, origin: Origin, odds: Odds) -> bool {
@@ -1048,15 +1062,13 @@ impl World {
             {
                 self.prd
                     .get(by)
-                    .and_then(|bank| bank.crit.sources().get(origin.place()))
-                    .and_then(Option::as_ref)
+                    .and_then(|bank| bank.get_prd(PrdSlotKey::Crit(origin.place() as u16)))
                     .is_none_or(|roll| roll.ready(self.tick))
             }
             (origin @ Origin::Item { .. }, Strike::Chain { .. }) => self
                 .prd
                 .get(by)
-                .and_then(|bank| bank.crit.sources().get(origin.place()))
-                .and_then(Option::as_ref)
+                .and_then(|bank| bank.get_prd(PrdSlotKey::Crit(origin.place() as u16)))
                 .is_none_or(|roll| roll.ready(self.tick)),
             (Origin::Item { slot, .. }, _) => self
                 .inventory
@@ -1096,7 +1108,7 @@ impl World {
                 if let Some(roll) = self
                     .prd
                     .get_mut(by)
-                    .and_then(|bank| bank.crit.at_opened(origin.place()))
+                    .and_then(|bank| bank.get_prd_mut(PrdSlotKey::Crit(origin.place() as u16)))
                 {
                     roll.wait_until(until);
                 }
@@ -1106,7 +1118,7 @@ impl World {
                 if let Some(roll) = self
                     .prd
                     .get_mut(by)
-                    .and_then(|bank| bank.crit.at_opened(origin.place()))
+                    .and_then(|bank| bank.get_prd_mut(PrdSlotKey::Crit(origin.place() as u16)))
                 {
                     roll.wait_until(until);
                 }

@@ -29,18 +29,14 @@ fn world_hash_changes_when_an_evasion_sequence_advances() {
     let stream = world
         .rng
         .for_unit(Purpose::Evasion, crate::game::wire_id(entity), 1);
-    world.prd.insert(
-        entity,
-        crate::game::PrdBank {
-            evasion: Some(PseudoRandom::new(stream)),
-            ..Default::default()
-        },
-    );
+    let mut bank = crate::game::PrdBank::default();
+    bank.insert_prd(crate::game::PrdSlotKey::Evasion, PseudoRandom::new(stream));
+    world.prd.insert(entity, bank);
     let before = world.hash();
     world
         .prd
         .get_mut(entity)
-        .and_then(|bank| bank.evasion.as_mut())
+        .and_then(|bank| bank.get_prd_mut(crate::game::PrdSlotKey::Evasion))
         .expect("sequence")
         .roll(dotaoss_core::rules::UPHILL_MISS);
     assert_ne!(world.hash(), before);

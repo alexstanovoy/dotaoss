@@ -5,7 +5,7 @@ use dotaoss_proto::{EntityId, SlotId};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng as _, SeedableRng};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Fnv, StateHash};
 
 /// What a stream feeds. Each purpose draws from a stream of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -378,40 +378,6 @@ impl PseudoRandom {
     }
 }
 
-/// One entity's sources of one kind of chance, by the place each is given
-/// at: an item's slot, an ability's.
-#[derive(Clone, Debug, Default, StateHash, Specimen)]
-pub struct Rolls(Vec<Option<PseudoRandom>>);
-
-impl Rolls {
-    /// The source at a place, opened with `open` the first time it rolls.
-    pub fn at(&mut self, place: usize, open: impl FnOnce() -> PseudoRandom) -> &mut PseudoRandom {
-        if self.0.len() <= place {
-            self.0.resize_with(place + 1, || None);
-        }
-        self.0[place].get_or_insert_with(open)
-    }
-
-    /// The source at a place, if it has rolled.
-    pub fn at_opened(&mut self, place: usize) -> Option<&mut PseudoRandom> {
-        self.0.get_mut(place).and_then(Option::as_mut)
-    }
-
-    /// Replaces the entry at `place` with `entry`, returning the previous entry if any.
-    pub fn replace(&mut self, place: usize, entry: Option<PseudoRandom>) -> Option<PseudoRandom> {
-        if self.0.len() <= place {
-            entry.as_ref()?;
-            self.0.resize_with(place + 1, || None);
-        }
-        std::mem::replace(&mut self.0[place], entry)
-    }
-
-    /// Every source opened, by place.
-    pub fn sources(&self) -> &[Option<PseudoRandom>] {
-        &self.0
-    }
-}
-
 /// The key is where every stream comes from, and a stream's place is its draw count.
 impl StateHash for MatchRng {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -453,29 +419,39 @@ impl StateHash for PseudoRandom {
     }
 }
 
-/// All combat chance sequences owned by one entity, stored in a generational
-/// [`Table`](crate::engine::Table) so despawned entities never leak PRD state across slot reuse.
-#[derive(Clone, Debug, Default)]
-pub struct PrdBank {
+/// Identifies one combat chance sequence inside an entity's [`PrdBank`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PrdSlotKey {
     /// Target evasion PRD sequence (excludes uphill miss and attacker blind).
-    pub evasion: Option<PseudoRandom>,
+    Evasion,
     /// Accuracy sequence.
-    pub accuracy: Option<PseudoRandom>,
-    /// Pierce sequences, by item slot.
-    pub pierce: Rolls,
-    /// Critical strike and item/ability attack-proc sequences, by place.
-    pub crit: Rolls,
+    Accuracy,
     /// Primary incoming physical damage block PRD sequence (source index 0).
-    pub block: Option<PseudoRandom>,
-    pub lucky_shot: Option<PseudoRandom>,
+    Block,
+    LuckyShot,
     /// Uniform damage block rolls for a melee hero, apart from its items' and buffs'.
-    pub innate_block: Option<Stream>,
+    InnateBlock,
     /// True-RNG stream for uphill miss rolls (25%, non-PRD).
-    pub uphill: Option<Stream>,
+    Uphill,
     /// Attacker-side blind sequence, independent of target evasion PRD.
-    pub blind: Option<PseudoRandom>,
+    Blind,
+    /// Pierce sequences, by item slot.
+    Pierce(u16),
+    /// Critical strike and item/ability attack-proc sequences, by place.
+    Crit(u16),
     /// Additional per-source damage block PRD sequences (source index 1+).
-    pub extra_blocks: Rolls,
+    ExtraBlock(u16),
+}
+
+#[derive(Clone, Debug)]
+enum PrdValue {
+    Prd(Box<PseudoRandom>),
+    Stream(Box<Stream>),
+}
+
+/// Lazy item-instance PRD tracking, allocated only once an entity rolls an item PRD.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ItemPrdMeta {
     /// Next per-entity item instance UID assigned lazily on first item PRD roll.
     pub next_item_uid: u32,
     /// Item instance UIDs currently bound to each carried slot (`0..INVENTORY_SLOTS` + neutral).
@@ -483,50 +459,223 @@ pub struct PrdBank {
     /// Detached item PRD states (e.g. backpacked items) keyed by instance UID.
     pub detached_items: Vec<(
         u32,
-        [Option<PseudoRandom>; dotaoss_core::MAX_ITEM_STRIKES],
-        Option<PseudoRandom>,
+        [Option<Box<PseudoRandom>>; dotaoss_core::MAX_ITEM_STRIKES],
+        Option<Box<PseudoRandom>>,
     )>,
 }
 
+/// All combat chance sequences owned by one entity, stored sparsely in a generational
+/// [`Table`](crate::engine::Table) so entities without active combat rolls hold zero RNG state
+/// on the heap and despawned entities never leak PRD state across slot reuse.
+#[derive(Clone, Debug, Default)]
+pub struct PrdBank {
+    /// Active PRD and combat RNG streams, kept sorted by [`PrdSlotKey`] for deterministic O(log k) lookup.
+    entries: Vec<(PrdSlotKey, PrdValue)>,
+    /// Lazy item-instance tracking (allocated only once an entity rolls an item PRD).
+    items: Option<Box<ItemPrdMeta>>,
+    /// High-water slot lengths for indexed roll banks (preserves bit-identical `StateHash`).
+    pierce_len: u16,
+    crit_len: u16,
+    extra_blocks_len: u16,
+}
+
+const _: () = assert!(std::mem::size_of::<PrdBank>() <= 48);
+
 impl PrdBank {
+    fn bump_len(&mut self, key: PrdSlotKey) {
+        match key {
+            PrdSlotKey::Pierce(place) => {
+                self.pierce_len = self.pierce_len.max(place.saturating_add(1));
+            }
+            PrdSlotKey::Crit(place) => {
+                self.crit_len = self.crit_len.max(place.saturating_add(1));
+            }
+            PrdSlotKey::ExtraBlock(place) => {
+                self.extra_blocks_len = self.extra_blocks_len.max(place.saturating_add(1));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn get_prd(&self, key: PrdSlotKey) -> Option<&PseudoRandom> {
+        let idx = self.entries.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+        match &self.entries[idx].1 {
+            PrdValue::Prd(prd) => Some(prd),
+            PrdValue::Stream(_) => None,
+        }
+    }
+
+    pub fn get_prd_mut(&mut self, key: PrdSlotKey) -> Option<&mut PseudoRandom> {
+        let idx = self.entries.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+        match &mut self.entries[idx].1 {
+            PrdValue::Prd(prd) => Some(prd),
+            PrdValue::Stream(_) => None,
+        }
+    }
+
+    pub fn get_or_insert_prd(
+        &mut self,
+        key: PrdSlotKey,
+        open: impl FnOnce() -> PseudoRandom,
+    ) -> &mut PseudoRandom {
+        self.bump_len(key);
+        let idx = match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(idx) => idx,
+            Err(idx) => {
+                self.entries.insert(idx, (key, PrdValue::Prd(Box::new(open()))));
+                idx
+            }
+        };
+        match &mut self.entries[idx].1 {
+            PrdValue::Prd(prd) => prd,
+            PrdValue::Stream(_) => panic!("PrdSlotKey {key:?} stored as Stream instead of Prd"),
+        }
+    }
+
+    pub fn insert_prd(&mut self, key: PrdSlotKey, prd: PseudoRandom) {
+        self.bump_len(key);
+        match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(idx) => self.entries[idx].1 = PrdValue::Prd(Box::new(prd)),
+            Err(idx) => self
+                .entries
+                .insert(idx, (key, PrdValue::Prd(Box::new(prd)))),
+        }
+    }
+
+    /// Replaces the PRD entry at `key` with `entry`, preserving high-water slot length on removal.
+    pub(crate) fn replace_prd(
+        &mut self,
+        key: PrdSlotKey,
+        entry: Option<Box<PseudoRandom>>,
+    ) -> Option<Box<PseudoRandom>> {
+        match entry {
+            Some(prd) => {
+                self.bump_len(key);
+                match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
+                    Ok(idx) => match std::mem::replace(&mut self.entries[idx].1, PrdValue::Prd(prd))
+                    {
+                        PrdValue::Prd(prev) => Some(prev),
+                        PrdValue::Stream(_) => {
+                            panic!("PrdSlotKey {key:?} stored as Stream instead of Prd")
+                        }
+                    },
+                    Err(idx) => {
+                        self.entries.insert(idx, (key, PrdValue::Prd(prd)));
+                        None
+                    }
+                }
+            }
+            None => match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
+                Ok(idx) => match self.entries.remove(idx).1 {
+                    PrdValue::Prd(prev) => Some(prev),
+                    PrdValue::Stream(_) => panic!("PrdSlotKey {key:?} stored as Stream instead of Prd"),
+                },
+                Err(_) => None,
+            },
+        }
+    }
+
+    pub fn get_stream(&self, key: PrdSlotKey) -> Option<&Stream> {
+        let idx = self.entries.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+        match &self.entries[idx].1 {
+            PrdValue::Stream(stream) => Some(stream),
+            PrdValue::Prd(_) => None,
+        }
+    }
+
+    pub fn get_or_insert_stream(
+        &mut self,
+        key: PrdSlotKey,
+        open: impl FnOnce() -> Stream,
+    ) -> &mut Stream {
+        let idx = match self.entries.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(idx) => idx,
+            Err(idx) => {
+                self.entries
+                    .insert(idx, (key, PrdValue::Stream(Box::new(open()))));
+                idx
+            }
+        };
+        match &mut self.entries[idx].1 {
+            PrdValue::Stream(stream) => stream,
+            PrdValue::Prd(_) => panic!("PrdSlotKey {key:?} stored as Prd instead of Stream"),
+        }
+    }
+
     pub fn has_item_prd(&self) -> bool {
-        self.next_item_uid != 0
+        self.items
+            .as_deref()
+            .is_some_and(|meta| meta.next_item_uid != 0)
+    }
+
+    pub(crate) fn items_mut(&mut self) -> &mut ItemPrdMeta {
+        self.items.get_or_insert_with(Default::default)
+    }
+
+    pub(crate) fn items(&self) -> Option<&ItemPrdMeta> {
+        self.items.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn first_crit_place(&self) -> Option<usize> {
+        self.entries.iter().find_map(|(k, _)| match *k {
+            PrdSlotKey::Crit(place) => Some(usize::from(place)),
+            _ => None,
+        })
+    }
+
+    fn hash_rolls(&self, fnv: &mut Fnv, len: u16, make_key: fn(u16) -> PrdSlotKey) {
+        fnv.u64(u64::from(len));
+        for place in 0..len {
+            let held = self.get_prd(make_key(place));
+            fnv.some(held.is_some());
+            if let Some(prd) = held {
+                prd.state_hash(fnv);
+            }
+        }
+    }
+}
+
+fn hash_opt_prd(fnv: &mut Fnv, held: Option<&PseudoRandom>) {
+    fnv.some(held.is_some());
+    if let Some(prd) = held {
+        prd.state_hash(fnv);
     }
 }
 
 impl StateHash for PrdBank {
     fn state_hash(&self, fnv: &mut Fnv) {
-        self.evasion.state_hash(fnv);
-        self.accuracy.state_hash(fnv);
-        self.pierce.state_hash(fnv);
-        self.crit.state_hash(fnv);
-        self.block.state_hash(fnv);
-        if let Some(lucky_shot) = &self.lucky_shot {
+        hash_opt_prd(fnv, self.get_prd(PrdSlotKey::Evasion));
+        hash_opt_prd(fnv, self.get_prd(PrdSlotKey::Accuracy));
+        self.hash_rolls(fnv, self.pierce_len, PrdSlotKey::Pierce);
+        self.hash_rolls(fnv, self.crit_len, PrdSlotKey::Crit);
+        hash_opt_prd(fnv, self.get_prd(PrdSlotKey::Block));
+        if let Some(lucky_shot) = self.get_prd(PrdSlotKey::LuckyShot) {
             fnv.u8(0x33);
             lucky_shot.state_hash(fnv);
         }
-        if let Some(innate_block) = &self.innate_block {
+        if let Some(innate_block) = self.get_stream(PrdSlotKey::InnateBlock) {
             fnv.u8(0x34);
             innate_block.state_hash(fnv);
         }
-        if let Some(uphill) = &self.uphill {
+        if let Some(uphill) = self.get_stream(PrdSlotKey::Uphill) {
             fnv.u8(0x35);
             uphill.state_hash(fnv);
         }
-        if let Some(blind) = &self.blind {
+        if let Some(blind) = self.get_prd(PrdSlotKey::Blind) {
             fnv.u8(0x36);
             blind.state_hash(fnv);
         }
-        if !self.extra_blocks.sources().is_empty() {
+        if self.extra_blocks_len != 0 {
             fnv.u8(0x37);
-            self.extra_blocks.state_hash(fnv);
+            self.hash_rolls(fnv, self.extra_blocks_len, PrdSlotKey::ExtraBlock);
         }
-        if self.next_item_uid != 0 {
+        if let Some(items) = self.items.as_deref().filter(|m| m.next_item_uid != 0) {
             fnv.u8(0x38);
-            self.next_item_uid.state_hash(fnv);
-            self.slot_uids.state_hash(fnv);
-            self.detached_items.len().state_hash(fnv);
-            for (uid, crits, pierce) in &self.detached_items {
+            items.next_item_uid.state_hash(fnv);
+            items.slot_uids.state_hash(fnv);
+            items.detached_items.len().state_hash(fnv);
+            for (uid, crits, pierce) in &items.detached_items {
                 uid.state_hash(fnv);
                 crits.state_hash(fnv);
                 pierce.state_hash(fnv);
@@ -574,21 +723,21 @@ mod specimens {
         }
 
         fn high() -> Self {
-            Self {
-                evasion: Specimen::high(),
-                accuracy: Specimen::high(),
-                pierce: Specimen::high(),
-                crit: Specimen::high(),
-                block: Specimen::high(),
-                lucky_shot: Specimen::high(),
-                innate_block: Specimen::high(),
-                uphill: Specimen::high(),
-                blind: Specimen::high(),
-                extra_blocks: Specimen::high(),
-                next_item_uid: 1,
-                slot_uids: [1, 0, 0, 0, 0, 0, 0],
-                detached_items: Vec::new(),
-            }
+            let mut bank = Self::default();
+            bank.insert_prd(PrdSlotKey::Evasion, Specimen::high());
+            bank.insert_prd(PrdSlotKey::Accuracy, Specimen::high());
+            bank.insert_prd(PrdSlotKey::Pierce(0), Specimen::high());
+            bank.insert_prd(PrdSlotKey::Crit(0), Specimen::high());
+            bank.insert_prd(PrdSlotKey::Block, Specimen::high());
+            bank.insert_prd(PrdSlotKey::LuckyShot, Specimen::high());
+            bank.get_or_insert_stream(PrdSlotKey::InnateBlock, Specimen::high);
+            bank.get_or_insert_stream(PrdSlotKey::Uphill, Specimen::high);
+            bank.insert_prd(PrdSlotKey::Blind, Specimen::high());
+            bank.insert_prd(PrdSlotKey::ExtraBlock(0), Specimen::high());
+            let items = bank.items_mut();
+            items.next_item_uid = 1;
+            items.slot_uids = [1, 0, 0, 0, 0, 0, 0];
+            bank
         }
     }
 
@@ -635,5 +784,51 @@ mod tests {
         let spec_a = rng.for_specialist_prd(10, 0);
         let spec_b = rng.for_specialist_prd(10, 1);
         assert_ne!(hash_stream(&spec_a), hash_stream(&spec_b));
+    }
+
+    #[test]
+    fn sparse_prd_bank_fits_size_ceiling_and_hashes_identically_to_dense_layout() {
+        assert!(
+            std::mem::size_of::<PrdBank>() <= 48,
+            "PrdBank grew to {} bytes",
+            std::mem::size_of::<PrdBank>()
+        );
+        let rng = MatchRng::new(&[11; 32], 99);
+        let unit = EntityId::new(5, 1);
+
+        let mut sparse = PrdBank::default();
+        assert_eq!(sparse.entries.capacity(), 0);
+        // Populate out-of-order keys including sparse gaps in Crit & ExtraBlock.
+        let crit4 = PseudoRandom::new(rng.for_unit(Purpose::Crit, unit, 4));
+        let crit12 = PseudoRandom::new(rng.for_unit(Purpose::ItemProc, unit, 12));
+        let evasion = PseudoRandom::new(rng.for_unit(Purpose::Evasion, unit, 1));
+        let extra1 = PseudoRandom::new(rng.for_unit(Purpose::ItemProc, unit, 131));
+        let innate = rng.for_unit(Purpose::ItemProc, unit, 129);
+
+        sparse.insert_prd(PrdSlotKey::Crit(12), crit12.clone());
+        sparse.insert_prd(PrdSlotKey::Crit(4), crit4.clone());
+        sparse.insert_prd(PrdSlotKey::Evasion, evasion.clone());
+        sparse.insert_prd(PrdSlotKey::ExtraBlock(1), extra1.clone());
+        let _ = sparse.get_or_insert_stream(PrdSlotKey::InnateBlock, || innate.clone());
+
+        // Reference dense StateHash layout.
+        let mut dense_fnv = Fnv::new();
+        Some(&evasion).state_hash(&mut dense_fnv);
+        Option::<&PseudoRandom>::None.state_hash(&mut dense_fnv);
+        Vec::<Option<PseudoRandom>>::new().state_hash(&mut dense_fnv);
+        let mut dense_crit: Vec<Option<PseudoRandom>> = vec![None; 13];
+        dense_crit[4] = Some(crit4);
+        dense_crit[12] = Some(crit12);
+        dense_crit.state_hash(&mut dense_fnv);
+        Option::<&PseudoRandom>::None.state_hash(&mut dense_fnv);
+        dense_fnv.u8(0x34);
+        innate.state_hash(&mut dense_fnv);
+        dense_fnv.u8(0x37);
+        let dense_extra: Vec<Option<PseudoRandom>> = vec![None, Some(extra1)];
+        dense_extra.state_hash(&mut dense_fnv);
+
+        let mut sparse_fnv = Fnv::new();
+        sparse.state_hash(&mut sparse_fnv);
+        assert_eq!(sparse_fnv.done(), dense_fnv.done());
     }
 }

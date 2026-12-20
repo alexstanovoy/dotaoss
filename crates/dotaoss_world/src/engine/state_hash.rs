@@ -166,6 +166,12 @@ impl<T: StateHash> StateHash for Option<T> {
     }
 }
 
+impl<T: StateHash + ?Sized> StateHash for Box<T> {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        (**self).state_hash(fnv);
+    }
+}
+
 impl<T: StateHash> StateHash for [T] {
     fn state_hash(&self, fnv: &mut Fnv) {
         fnv.u64(self.len() as u64);
@@ -341,6 +347,16 @@ mod specimens {
 
         fn high() -> Self {
             (A::high(), B::high())
+        }
+    }
+
+    impl<T: Specimen> Specimen for Box<T> {
+        fn low() -> Self {
+            Box::new(T::low())
+        }
+
+        fn high() -> Self {
+            Box::new(T::high())
         }
     }
 

@@ -506,7 +506,7 @@ impl World {
         let chance = data.maim_chance.first().int() as u8;
         let rng = &self.rng;
         let bank = self.prd.get_or_insert_with(by, Default::default);
-        let prd = bank.crit.at(8, || {
+        let prd = bank.get_or_insert_prd(crate::game::PrdSlotKey::Crit(8), || {
             crate::game::PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(by), 8))
         });
         if !prd.roll(Odds::percent(chance)) {
