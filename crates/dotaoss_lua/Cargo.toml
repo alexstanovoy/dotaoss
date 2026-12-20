@@ -35,6 +35,7 @@ dotaoss_server = { workspace = true, features = ["websocket", "test-support"] } 
 dotaoss_world.workspace = true
 dotaoss_client = { workspace = true, features = ["websocket"] }
 dotaoss_testkit = { workspace = true, features = ["parity"] }
+sha2.workspace = true
 
 [features]
 default = []
