@@ -10,6 +10,47 @@ use crate::game::{CooldownAdjust, Radius, World};
 /// Quarter-turn in brads (`90°` out of `65536 = 360°`).
 const QUARTER_TURN_BRADS: u16 = 16_384;
 
+struct HeroPositions {
+    inline: [Option<(Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)>; 16],
+    inline_len: usize,
+    overflow: Vec<(Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)>,
+}
+
+impl HeroPositions {
+    fn new() -> Self {
+        Self {
+            inline: [None; 16],
+            inline_len: 0,
+            overflow: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, entry: (Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)) {
+        if self.inline_len < self.inline.len() {
+            self.inline[self.inline_len] = Some(entry);
+            self.inline_len += 1;
+        } else {
+            self.overflow.push(entry);
+        }
+    }
+
+    fn any_ally_within(
+        &self,
+        entity: Entity,
+        side: dotaoss_proto::Team,
+        at: dotaoss_proto::Vec2,
+        radius: Fixed,
+    ) -> bool {
+        self.inline[..self.inline_len]
+            .iter()
+            .flatten()
+            .chain(self.overflow.iter())
+            .any(|&(other, other_side, p)| {
+                other != entity && other_side == side && p.within(at, radius)
+            })
+    }
+}
+
 impl World {
     /// Casts Berserker's Call: grants Axe bonus armor and taunts nearby enemies.
     /// With Aghanim's Shard, applies current-level Battle Hunger to affected enemies if learned.
@@ -426,7 +467,7 @@ impl World {
     pub(crate) fn init_one_man_army(&mut self) {
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
         let mut carriers = Vec::new();
-        let mut non_illusion_heroes = Vec::new();
+        let mut non_illusion_heroes = HeroPositions::new();
         for entity in self.entities.iter() {
             if self.modifiers.get(entity).is_some_and(|m| {
                 m.active()
@@ -445,9 +486,7 @@ impl World {
                 .pos(entity)
                 .zip(self.team.get(entity).copied())
                 .is_some_and(|(at, side)| {
-                    non_illusion_heroes.iter().any(|&(other, other_side, p)| {
-                        other != entity && other_side == side && p.within(at, radius)
-                    })
+                    non_illusion_heroes.any_ally_within(entity, side, at, radius)
                 });
             if let Some(on_it) = self.modifiers.get_mut(entity) {
                 for held in on_it.0.iter_mut() {
@@ -468,8 +507,7 @@ impl World {
         let entities = self.take_entity_snapshot();
         let radius = rules::units(rules::ONE_MAN_ARMY_RADIUS);
         let mut bh_speed_axes: Vec<Entity> = Vec::new();
-        let mut alive_heroes: Option<Vec<(Entity, dotaoss_proto::Team, dotaoss_proto::Vec2)>> =
-            None;
+        let mut alive_heroes: Option<HeroPositions> = None;
         for &entity in entities.iter() {
             if !self.alive(entity) {
                 continue;
@@ -479,23 +517,22 @@ impl World {
                     .any(|h| matches!(h.kind, ModifierKind::OneManArmy { .. }))
             }) {
                 let heroes = alive_heroes.get_or_insert_with(|| {
-                    entities
-                        .iter()
-                        .copied()
-                        .filter(|&other| self.alive(other) && self.is_non_illusion_hero(other))
-                        .filter_map(|other| {
-                            Some((other, self.team.get(other).copied()?, self.pos(other)?))
-                        })
-                        .collect()
+                    let mut list = HeroPositions::new();
+                    for &other in entities.iter() {
+                        if self.alive(other)
+                            && self.is_non_illusion_hero(other)
+                            && let (Some(side), Some(pos)) =
+                                (self.team.get(other).copied(), self.pos(other))
+                        {
+                            list.push((other, side, pos));
+                        }
+                    }
+                    list
                 });
                 let ally_near = self
                     .pos(entity)
                     .zip(self.team.get(entity).copied())
-                    .is_some_and(|(at, side)| {
-                        heroes.iter().any(|&(other, other_side, p)| {
-                            other != entity && other_side == side && p.within(at, radius)
-                        })
-                    });
+                    .is_some_and(|(at, side)| heroes.any_ally_within(entity, side, at, radius));
                 if let Some(on_it) = self.modifiers.get_mut(entity) {
                     for held in on_it.0.iter_mut() {
                         if let ModifierKind::OneManArmy { linger_ticks } = &mut held.kind {
