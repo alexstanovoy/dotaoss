@@ -421,10 +421,7 @@ fn skills_morph_copies_learned_basics_without_the_ultimate() {
     s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
     s.advance(166.ms());
     s.observe(morph).ability(Ab::WARCRY).level.assert_eq(1);
-    s.observe(morph)
-        .ability(Ab::GODS_STRENGTH)
-        .level
-        .assert_eq(0);
+    s.observe(morph).assert_lacks_ability(Ab::GODS_STRENGTH);
 }
 
 #[test]

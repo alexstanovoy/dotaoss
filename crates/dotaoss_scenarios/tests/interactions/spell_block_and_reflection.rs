@@ -782,7 +782,7 @@ fn skills_extra_morph_ignores_lotus_reflection() {
     s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
     s.advance(500.ms());
     s.observe(morph).ability(Ab::WARCRY).level.assert_eq(1);
-    s.observe(sven).ability(Ab::WAVEFORM).level.assert_eq(0);
+    s.observe(sven).assert_lacks_ability(Ab::WAVEFORM);
 }
 
 #[test]
@@ -803,11 +803,8 @@ fn skills_extra_counterspell_blocks_spell_steal_without_reflecting_it() {
     s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, am).until_cast();
     s.advance(500.ms());
-    s.observe(rubick)
-        .ability(Ab::COUNTERSPELL)
-        .level
-        .assert_eq(0);
-    s.observe(am).ability(Ab::FADE_BOLT).level.assert_eq(0);
+    s.observe(rubick).assert_lacks_ability(Ab::COUNTERSPELL);
+    s.observe(am).assert_lacks_ability(Ab::FADE_BOLT);
     s.observe(rubick)
         .ability(Ab::SPELL_STEAL)
         .cooldown

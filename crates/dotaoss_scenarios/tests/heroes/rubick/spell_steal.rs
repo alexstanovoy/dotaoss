@@ -41,7 +41,7 @@ fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_
     s.advance(100.ms());
     s.hero(r).cast_on(Ab::SPELL_STEAL, sven).until_cast();
     s.advance(0.6.s());
-    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
+    s.observe(r).assert_lacks_ability(Ab::WARCRY);
 
     // 2. Ranks 1..3 CD (16/10/4s), pierces BKB & ignores Lotus Orb!
     s.hero(sven).backpack("item_sphere", 0);
@@ -87,7 +87,7 @@ fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_
     s.hero(r).cast_on(Ab::SPELL_STEAL, lina).until_cast();
     s.advance(0.6.s());
     s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(4);
-    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
+    s.observe(r).assert_lacks_ability(Ab::WARCRY);
 
     s.hero(r)
         .item("item_ultimate_scepter")
@@ -102,8 +102,8 @@ fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_
     s.hero(r).suicide();
     s.advance(200.ms());
     s.observe(r).alive.assert_false();
-    s.observe(r).ability(Ab::WARCRY).level.assert_eq(0);
-    s.observe(r).ability(Ab::DRAGON_SLAVE).level.assert_eq(0);
+    s.observe(r).assert_lacks_ability(Ab::WARCRY);
+    s.observe(r).assert_lacks_ability(Ab::DRAGON_SLAVE);
 }
 
 #[test]

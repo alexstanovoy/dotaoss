@@ -1259,7 +1259,7 @@ fn chen_dominated_creep_does_not_receive_anoint_ability() {
     s.advance(150.ms());
     s.observe(dk).max_hp.assert_eq(1000);
     s.observe(dk).armor.assert_eq(fx(4));
-    s.observe(dk).ability(Ab::ANOINT).level.assert_eq(0);
+    s.observe(dk).assert_lacks_ability(Ab::ANOINT);
 }
 
 /// Dominated creeps receive Divine Favor self-cast armor, Hand of God heal, and self-cast recall;
