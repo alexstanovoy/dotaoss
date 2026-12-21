@@ -8,6 +8,7 @@
 #   EXTENDED_ONLY=1 tools/extended_gate.sh    skip standard tools/gate.sh
 #   SKIP_COVERAGE=1 tools/extended_gate.sh    skip the full-coverage determinism check
 #   SKIP_WORKSHOP=1 tools/extended_gate.sh    skip the 5v5 Workshop determinism check
+#   SKIP_FUZZ_ASAN=1 tools/extended_gate.sh   skip the release-profile ASan fuzz smoke check
 #   RECORD=1 tools/extended_gate.sh           record/re-pin Workshop baseline (NEVER prints EXTENDED-GATE-OK)
 #   RECORD_COVERAGE=1 tools/extended_gate.sh  record/re-pin coverage baseline (NEVER prints EXTENDED-GATE-OK)
 #
@@ -15,6 +16,7 @@
 #   EXTENDED_ONLY=1                      skip tools/gate.sh (run extended checks only)
 #   SKIP_COVERAGE=1                      skip full-coverage determinism check
 #   SKIP_WORKSHOP=1                      skip Workshop 5v5 determinism check
+#   SKIP_FUZZ_ASAN=1                     skip release-profile ASan fuzz smoke check
 #   RECORD=1                             explicit Workshop pin recording mode (prints EXTENDED-GATE-RECORDED)
 #   RECORD_COVERAGE=1                    explicit coverage pin recording mode (prints EXTENDED-GATE-RECORDED)
 #   RECORD_MAX_TICKS=N                   explicit Workshop horizon override in RECORD=1 mode
@@ -84,6 +86,7 @@ fi
 cd "$here" || exit 2
 
 tmp_logs=()
+tmp_dirs=()
 record_token=""
 cleanup() {
     local f
@@ -92,11 +95,41 @@ cleanup() {
             rm -f "$f"
         fi
     done
+    for f in "${tmp_dirs[@]}"; do
+        if [ -n "$f" ] && [ -d "$f" ]; then
+            rm -rf "$f"
+        fi
+    done
     if [ -n "$record_token" ] && [ -f "$record_token" ]; then
         rm -f "$record_token"
     fi
 }
 trap cleanup EXIT
+
+resolve_asan_nightly() {
+    local explicit=${NIGHTLY_TOOLCHAIN:-} candidate
+    if [ -n "$explicit" ]; then
+        if rustc +"$explicit" -vV >/dev/null 2>&1; then
+            echo "$explicit"
+            return 0
+        fi
+        return 1
+    fi
+    if rustc +nightly -vV >/dev/null 2>&1; then
+        echo "nightly"
+        return 0
+    fi
+    if command -v rustup >/dev/null 2>&1; then
+        while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            if rustc +"$candidate" -vV >/dev/null 2>&1; then
+                echo "$candidate"
+                return 0
+            fi
+        done < <(rustup toolchain list | awk '/^nightly-/{print $1}' | sort -r)
+    fi
+    return 1
+}
 
 fail_step() {
     echo "EXTENDED-GATE-FAIL $1" >&2
@@ -226,7 +259,7 @@ if [ "${RECORD_COVERAGE:-0}" = 1 ]; then
     echo "== extended:coverage-record"
     echo "   pin:     $coverage_pin_file"
     began=$SECONDS
-    env "${rec_env[@]}" cargo test --profile test-release -p dotaoss_world \
+    env "${rec_env[@]}" cargo test --profile test-release -p dotaoss_world --features bench \
         --test coverage_determinism full_coverage_determinism_pins \
         -- --exact --nocapture | tee "$tmp_log"
     rc=${PIPESTATUS[0]}
@@ -248,8 +281,40 @@ else
     run_step gate tools/gate.sh
 fi
 
-# 2. Allocation regression checks
-run_step alloc-budgets cargo test --profile test-release -p dotaoss_world \
+# 2. Bench-profile digest check (`[profile.bench]` has overflow-checks=false, debug-assertions=false)
+run_step bench-dummy-digests cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test
+
+# 3. Release-profile ASan fuzz smoke (`fuzz/fuzz.sh asan` defaults to `--release`)
+if [ "${SKIP_FUZZ_ASAN:-0}" = 1 ]; then
+    echo "== extended:fuzz-asan-release: skipped (SKIP_FUZZ_ASAN=1)"
+else
+    asan_toolchain=$(resolve_asan_nightly) || {
+        echo "extended:fuzz-asan-release: no nightly toolchain installed (set NIGHTLY_TOOLCHAIN or SKIP_FUZZ_ASAN=1)" >&2
+        fail_step fuzz-asan-release
+    }
+    asan_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dotaoss-asan-release.XXXXXX")
+    tmp_dirs+=("$asan_tmp")
+    asan_log=$(mktemp "${TMPDIR:-/tmp}/dotaoss-asan-release-log.XXXXXX")
+    tmp_logs+=("$asan_log")
+    echo "== extended:fuzz-asan-release (toolchain=$asan_toolchain)"
+    began=$SECONDS
+    env \
+        "NIGHTLY_TOOLCHAIN=$asan_toolchain" \
+        "FUZZ_ASAN_PROFILE=release" \
+        "FUZZ_CORPUS_DIR=$asan_tmp/corpus" \
+        "FUZZ_ARTIFACTS_DIR=$asan_tmp/artifacts" \
+        "$here/fuzz/fuzz.sh" asan preamble_decode -runs=1 >"$asan_log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ] || ! grep -q 'Loaded [0-9]\+ modules.*([1-9][0-9]* inline 8-bit counters)' "$asan_log"; then
+        tail -n 40 "$asan_log" >&2
+        echo "extended:fuzz-asan-release failed or missing sancov instrumentation after $((SECONDS - began))s (rc=$rc)" >&2
+        fail_step fuzz-asan-release
+    fi
+    echo "   extended:fuzz-asan-release ok ($((SECONDS - began))s)"
+fi
+
+# 4. Allocation regression checks
+run_step alloc-budgets cargo test --profile test-release -p dotaoss_world --features bench \
     --test steady_state_alloc --test laning_alloc_budget
 
 # 3. Full-coverage determinism pins (unless SKIP_COVERAGE=1)
@@ -281,7 +346,7 @@ else
     echo "== extended:coverage-determinism"
     echo "   pin:     $coverage_pin_file (sha256:$cov_pin_sha)"
     began=$SECONDS
-    env "${cov_verify_env[@]}" cargo test --profile test-release -p dotaoss_world \
+    env "${cov_verify_env[@]}" cargo test --profile test-release -p dotaoss_world --features bench \
         --test coverage_determinism full_coverage_determinism_pins \
         -- --exact --nocapture | tee "$tmp_log"
     rc=${PIPESTATUS[0]}
@@ -352,6 +417,9 @@ else
 fi
 
 skipped_steps=()
+if [ "${SKIP_FUZZ_ASAN:-0}" = 1 ]; then
+    skipped_steps+=("fuzz-asan")
+fi
 if [ "${SKIP_COVERAGE:-0}" = 1 ]; then
     skipped_steps+=("coverage")
 fi

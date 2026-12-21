@@ -612,11 +612,34 @@ class TestExtendedGateCoverageFlow(unittest.TestCase):
             "import sys\nprint('/tmp/fake-rad')\nprint('/tmp/fake-dire')\n",
             encoding="utf-8",
         )
+        # Stub fuzz/fuzz.sh for testing release-profile ASan smoke without compiling nightly ASan
+        (self.repo / "fuzz").mkdir(parents=True)
+        (self.repo / "fuzz" / "fuzz.sh").write_text(
+            """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["EXT_TRACE"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({
+        "tool": "fuzz.sh",
+        "args": sys.argv[1:],
+        "env": {
+            "FUZZ_ASAN_PROFILE": os.environ.get("FUZZ_ASAN_PROFILE"),
+            "NIGHTLY_TOOLCHAIN": os.environ.get("NIGHTLY_TOOLCHAIN"),
+        },
+    }) + "\\n")
+print("INFO: Loaded 1 modules   (128 inline 8-bit counters): 128 [0x1, 0x2),")
+print("#1\\tDONE   cov: 12 ft: 20 corp: 1/4b")
+""",
+            encoding="utf-8",
+        )
+        (self.repo / "fuzz" / "fuzz.sh").chmod(0o755)
 
         self.trace = root / "trace.jsonl"
         self.trace.touch()
         fake_bin = root / "bin"
         fake_bin.mkdir()
+        fake_rustc = fake_bin / "rustc"
+        fake_rustc.write_text("#!/bin/sh\necho 'rustc 1.99.0-nightly'\n", encoding="utf-8")
+        fake_rustc.chmod(0o755)
         fake_cargo = fake_bin / "cargo"
         fake_cargo.write_text(
             """#!/usr/bin/env python3
@@ -671,6 +694,7 @@ sys.exit(0)
         self.env = clean | {
             "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
             "EXT_TRACE": str(self.trace),
+            "NIGHTLY_TOOLCHAIN": "nightly-fake",
         }
 
     def _run(self, **extra: str) -> subprocess.CompletedProcess[str]:
@@ -777,6 +801,28 @@ sys.exit(0)
         res_dual = self._run(RECORD="1", RECORD_COVERAGE="1")
         self.assertNotEqual(res_dual.returncode, 0)
         self.assertIn("EXTENDED-GATE-FAIL record-mode", res_dual.stderr)
+
+    def test_verify_runs_bench_profile_dummy_digests_and_release_asan_fuzz_smoke(self) -> None:
+        res = self._run(EXTENDED_ONLY="1", SKIP_COVERAGE="1", SKIP_WORKSHOP="1")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        entries = self._trace_entries()
+        bench_calls = [e for e in entries if e.get("args", [])[:2] == ["bench", "-q"]]
+        self.assertEqual(len(bench_calls), 1, entries)
+        self.assertIn("--bench", bench_calls[0]["args"])
+        self.assertIn("dummy", bench_calls[0]["args"])
+        self.assertIn("--test", bench_calls[0]["args"])
+
+        asan_calls = [e for e in entries if e.get("tool") == "fuzz.sh"]
+        self.assertEqual(len(asan_calls), 1, entries)
+        self.assertEqual(asan_calls[0]["args"], ["asan", "preamble_decode", "-runs=1"])
+        self.assertEqual(asan_calls[0]["env"]["FUZZ_ASAN_PROFILE"], "release")
+
+        res_skip = self._run(EXTENDED_ONLY="1", SKIP_FUZZ_ASAN="1", SKIP_COVERAGE="1", SKIP_WORKSHOP="1")
+        self.assertEqual(res_skip.returncode, 0, res_skip.stdout + res_skip.stderr)
+        self.assertEqual(
+            res_skip.stdout.strip().splitlines()[-1],
+            "EXTENDED-GATE-OK (skipped: fuzz-asan, coverage, workshop)",
+        )
 
 
 if __name__ == "__main__":
