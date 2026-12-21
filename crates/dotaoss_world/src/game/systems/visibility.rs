@@ -852,9 +852,15 @@ fn reset_row(row: &mut SightRow) {
     }
 }
 
+/// Whether sharing sight shows a unit to both sides: one of them sees it, and it does not hide.
+/// What hides is always seen by its own side, which must not give it away to the other.
+fn sight_is_shared(seen: Visibility, hides: bool) -> bool {
+    !hides && (seen.by(Team::Radiant) || seen.by(Team::Dire))
+}
+
 /// Shares sight between both sides: whatever one sees, the other sees, unless it hides.
 fn share_sight(seen: &mut Visibility, hides: bool) {
-    if !hides && (seen.by(Team::Radiant) || seen.by(Team::Dire)) {
+    if sight_is_shared(*seen, hides) {
         seen.add(Team::Radiant);
         seen.add(Team::Dire);
     }
@@ -1195,10 +1201,23 @@ impl World {
     }
 
     /// Whether a unit hides from the side that shared sight would show it to.
-    pub(crate) fn hides_from_shared_sight(&self, entity: Entity) -> bool {
+    fn hides_from_shared_sight(&self, entity: Entity) -> bool {
         self.stats
             .get(entity)
             .is_some_and(|stats| stats.hides || stats.true_sight_immune)
+    }
+
+    /// Whether `-allvision` shows `viewer` a unit that the sides in `seen` see, by the rule of
+    /// [`World::share_vision`]. It changes nothing for the neutrals, who see by [`serves`].
+    pub(super) fn shared_sight_shows(
+        &self,
+        viewer: Team,
+        target: Entity,
+        seen: Visibility,
+    ) -> bool {
+        self.all_vision
+            && viewer != Team::Neutral
+            && sight_is_shared(seen, self.hides_from_shared_sight(target))
     }
 
     /// Ground sight from the same witnesses that authorize positions in a snapshot.
@@ -1636,10 +1655,7 @@ impl World {
         if self.pike_reveals(viewer, target) {
             return true;
         }
-        if self.all_vision && viewer != Team::Neutral {
-            return live.by(Team::Radiant) || live.by(Team::Dire);
-        }
-        live.by(viewer)
+        live.by(viewer) || self.shared_sight_shows(viewer, target, live)
     }
 
     /// Who may learn of what befell a unit: its own side, the side `party`

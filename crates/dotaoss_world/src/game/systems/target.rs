@@ -472,13 +472,10 @@ impl World {
         }
         self.team.get(attacker).copied().is_some_and(|side| {
             self.can_see(side, on)
-                || (self.all_vision
-                    && side != Team::Neutral
-                    && !self.hides_from_shared_sight(on)
-                    && self
-                        .visibility
-                        .get(on)
-                        .is_some_and(|seen| seen.by(Team::Radiant) || seen.by(Team::Dire)))
+                || self
+                    .visibility
+                    .get(on)
+                    .is_some_and(|&seen| self.shared_sight_shows(side, on, seen))
         })
     }
 }
