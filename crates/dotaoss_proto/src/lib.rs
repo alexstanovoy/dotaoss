@@ -41,6 +41,7 @@
 pub mod ability_draft;
 mod attrs;
 mod bounded;
+mod bounded_types;
 mod chat;
 mod codec;
 pub mod contract;
@@ -80,6 +81,7 @@ pub use ability_draft::*;
 pub use attrs::*;
 pub use bounded::seat_name as deserialize_seat_name;
 pub use bounded::seq as deserialize_bounded_seq;
+pub use bounded_types::*;
 pub use chat::*;
 pub use codec::*;
 pub use event::*;

@@ -69,7 +69,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
         submit(
             &mut m,
             SlotId(0),
-            MatchCommand::Draft(DraftAction::SetCaptain(SlotId(1)))
+            MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>()))
         ),
         Err(SubmitError::Draft(DraftSubmitError::NotApplicable))
     );
@@ -85,13 +85,13 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     submit(
         &mut m,
         SlotId(0),
-        MatchCommand::Draft(DraftAction::SetCaptain(SlotId(0))),
+        MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<0>())),
     )
     .expect("rad captain");
     submit(
         &mut m,
         SlotId(1),
-        MatchCommand::Draft(DraftAction::SetCaptain(SlotId(1))),
+        MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>())),
     )
     .expect("dire captain");
 

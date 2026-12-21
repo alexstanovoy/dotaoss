@@ -177,11 +177,12 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
         victim_seat,
         Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: dotaoss_proto::ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(dotaoss_proto::ModifierSpec {
                 max_hp: 40000,
                 ..dotaoss_proto::ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(600),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<600>(),
         }),
     );
     issue(&mut world, caster_seat, Order::cheat(Cheat::Refresh));

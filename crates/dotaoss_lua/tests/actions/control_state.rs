@@ -53,7 +53,7 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
             IssuedOrder::hero(Order::cheat(Cheat::Control {
                 target: Target::None,
                 control,
-                ticks: dotaoss_proto::Ticks::new(3),
+                ticks: dotaoss_proto::ModifierTicks::of::<3>(),
             })),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
@@ -79,36 +79,45 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
 #[test]
 fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, ControlKind, Order, RejectReason, Target};
-    for (enabled, ticks, reason) in [
-        (true, 0, RejectReason::BadCheat),
-        (
-            true,
-            dotaoss_proto::MAX_MODIFIER_TICKS + 1,
-            RejectReason::BadCheat,
-        ),
-        (false, 3, RejectReason::NoCheats),
-    ] {
-        let (mut local, mut sessions) = if enabled {
-            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire])
-        } else {
-            support::local(&[Team::Radiant, Team::Dire])
-        };
-        let order = crate::support::issue(
-            &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Control {
-                target: Target::None,
-                control: ControlKind::Silence,
-                ticks: dotaoss_proto::Ticks::new(ticks),
-            })),
-        );
-        let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
-        assert!(streams[0].iter().any(|message|matches!(message,dotaoss_proto::ServerMsg::OrderRejected {reason:got,..} if *got==reason)),"{streams:?}");
+    use dotaoss_proto::{Cheat, ControlKind, ModifierTicks, Order, RejectReason, Target};
+    for bad_ticks in [0u32, dotaoss_proto::MAX_MODIFIER_TICKS + 1] {
+        assert_eq!(ModifierTicks::new(bad_ticks), None);
+        let raw = dotaoss_proto::encode_frame_to_vec(&(
+            31u8,
+            Target::None,
+            ControlKind::Silence,
+            dotaoss_proto::Ticks::new(bad_ticks),
+        ))
+        .expect("encode bad control ticks");
         assert_eq!(
-            sessions[0].own_hero().unwrap().statuses.bits & dotaoss_proto::StatusFlags::SILENCED,
-            0
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
         );
     }
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let order = crate::support::issue(
+        &mut sessions[0],
+        IssuedOrder::hero(Order::cheat(Cheat::Control {
+            target: Target::None,
+            control: ControlKind::Silence,
+            ticks: ModifierTicks::of::<3>(),
+        })),
+    );
+    let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
+    assert!(
+        streams[0].iter().any(|message| matches!(
+            message,
+            dotaoss_proto::ServerMsg::OrderRejected {
+                reason: RejectReason::NoCheats,
+                ..
+            }
+        )),
+        "{streams:?}"
+    );
+    assert_eq!(
+        sessions[0].own_hero().unwrap().statuses.bits & dotaoss_proto::StatusFlags::SILENCED,
+        0
+    );
 }
 #[test]
 fn a_real_basic_dispel_clears_the_projected_silence_state() {
@@ -122,7 +131,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Silence,
-            ticks: dotaoss_proto::Ticks::new(300),
+            ticks: dotaoss_proto::ModifierTicks::of::<300>(),
         },
     ]
     .into_iter()
@@ -209,7 +218,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
                 IssuedOrder::hero(Order::cheat(Cheat::Control {
                     target: Target::None,
                     control,
-                    ticks: dotaoss_proto::Ticks::new(300),
+                    ticks: dotaoss_proto::ModifierTicks::of::<300>(),
                 })),
             ));
         }

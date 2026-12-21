@@ -173,7 +173,7 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
             Cheat::Teleport { at: position },
             Cheat::SpawnUnit {
                 unit: DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: CreepTier::Normal,
                 },
                 team: Team::Radiant,
@@ -181,7 +181,7 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
             },
             Cheat::SpawnUnit {
                 unit: DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: CreepTier::Normal,
                 },
                 team: Team::Dire,

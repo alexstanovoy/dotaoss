@@ -388,8 +388,8 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                     Cheat::Teleport { at },
                     Cheat::ApplyModifier {
                         target: Target::None,
-                        spec: scale,
-                        ticks: dotaoss_proto::Ticks::new(4000),
+                        spec: dotaoss_proto::BoundedModifierSpec::new(scale).expect("bounded spec"),
+                        ticks: dotaoss_proto::ModifierTicks::of::<4000>(),
                     },
                 ],
             );

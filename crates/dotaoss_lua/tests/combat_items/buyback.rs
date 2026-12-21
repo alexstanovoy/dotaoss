@@ -47,7 +47,7 @@ impl Duel {
     }
 
     fn set_gold(&mut self, gold: i32) {
-        let amount = gold - self.gold();
+        let amount = dotaoss_proto::CheatGold::new(gold - self.gold()).expect("gold delta bounded");
         self.cheat(Cheat::Gold { amount });
     }
 

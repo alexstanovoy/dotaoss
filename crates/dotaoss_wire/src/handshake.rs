@@ -69,7 +69,7 @@ pub enum NonHello {
         tick: Tick,
     },
     ViewAs {
-        seat: Option<SlotId>,
+        seat: Option<dotaoss_proto::SeatSlot>,
     },
     Pong,
     Say(Line),

@@ -390,7 +390,7 @@ fn server_session_seeds() {
         (
             2,
             ClientMsg::ViewAs {
-                seat: Some(SlotId(1)),
+                seat: Some(dotaoss_proto::SeatSlot::of::<1>()),
             },
         ),
         (
@@ -414,14 +414,22 @@ fn server_session_seeds() {
         // The neutral slot: start past pregame so Tier 1 unlocks, grant Madstone, craft,
         // use the equipped neutral artifact, and send an invalid slot byte past the bag.
         (0, order(2, Order::cheat(Cheat::StartGame))),
-        (0, order(3, Order::cheat(Cheat::Madstone { amount: 6 }))),
+        (
+            0,
+            order(
+                3,
+                Order::cheat(Cheat::Madstone {
+                    amount: dotaoss_proto::CheatMadstone::of::<6>(),
+                }),
+            ),
+        ),
         (
             0,
             order(
                 4,
                 Order::CraftNeutral {
-                    artifact: 0,
-                    enchantment: 0,
+                    artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                    enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
                 },
             ),
         ),
@@ -540,14 +548,16 @@ fn neutral_order_seeds() {
             1,
             vec![
                 slot_order(Order::cheat(Cheat::StartGame)),
-                slot_order(Order::cheat(Cheat::Madstone { amount: 6 })),
+                slot_order(Order::cheat(Cheat::Madstone {
+                    amount: dotaoss_proto::CheatMadstone::of::<6>(),
+                })),
             ],
         ),
         frame(
             2,
             vec![slot_order(Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             })],
         ),
         frame(
@@ -619,7 +629,9 @@ fn neutral_order_seeds() {
                     cheat: Box::new(Cheat::StartGame),
                 }),
                 slot_order(Order::Cheat {
-                    cheat: Box::new(Cheat::Gold { amount: 2000 }),
+                    cheat: Box::new(Cheat::Gold {
+                        amount: dotaoss_proto::CheatGold::of::<2000>(),
+                    }),
                 }),
                 slot_order(Order::Cheat {
                     cheat: Box::new(Cheat::Levels { count: 5 }),

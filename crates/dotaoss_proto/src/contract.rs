@@ -752,6 +752,12 @@
 //! (including a server-minted [`SeatKey`](crate::SeatKey) in `rejoin` for
 //! reclaiming the seat on reconnect) or [`ServerMsg::Refused`].
 //!
+//! Every wire domain invariant is enforced at postcard decode: out-of-domain
+//! slots, indices, registered IDs, agent versions, and cheat parameters fail
+//! decode as a protocol breach (`Breach::Undecodable`) and close the
+//! connection rather than producing
+//! [`ServerMsg::OrderRejected`](crate::ServerMsg::OrderRejected).
+//!
 //! Replay files begin with the same raw 40-byte structure using
 //! [`REPLAY_PREAMBLE_MAGIC`](crate::REPLAY_PREAMBLE_MAGIC) (`b"DOTAOSSR"`)
 //! before the Zstandard stream (or plain frames), and are played only by the
@@ -816,8 +822,11 @@
 //!   [`MAX_CHAT_GRAPHEMES`](crate::limits::MAX_CHAT_GRAPHEMES) characters as a reader counts
 //!   them, and free of control, line-break, bidirectional, invisible, tag,
 //!   private-use and noncharacters and of stacks of more than two combining
-//!   marks (`dotaoss_core::chat_text_fault`). A line that breaks this is
-//!   refused as [`Unfit`](crate::SayRefusal::Unfit), never cleaned. Names
+//!   marks (`dotaoss_core::chat_text_fault`). A text payload longer than
+//!   [`MAX_CHAT_BYTES`](crate::limits::MAX_CHAT_BYTES) bytes fails wire decode
+//!   as a protocol breach (`Breach::Undecodable`) and closes the connection;
+//!   other character, emptiness, or grapheme-count faults are refused as
+//!   [`Unfit`](crate::SayRefusal::Unfit), never cleaned. Names
 //!   follow the same character rules but are cleaned rather than refused.
 //! - A seat may send three pings or calls in a burst, then one per 75
 //!   simulation ticks, up to 200 per match across reconnects. A burst overrun

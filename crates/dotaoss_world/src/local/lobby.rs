@@ -145,6 +145,9 @@ impl LocalLobby {
 
     /// Claims captain for `target` on behalf of `sender`.
     pub fn cm_set_captain(&mut self, sender: SlotId, target: SlotId) -> bool {
+        let Some(target) = target.seat() else {
+            return false;
+        };
         self.game
             .submit(
                 sender,

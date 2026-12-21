@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_reflection::{
-    ContainerFormat, Format, Named, Registry, Tracer, TracerConfig, VariantFormat,
+    ContainerFormat, Format, Named, Registry, Samples, Tracer, TracerConfig, VariantFormat,
 };
 
 use crate::*;
@@ -20,7 +20,7 @@ fn appended_cheats_keep_their_wire_positions() {
             30,
             Cheat::Stun {
                 target: Target::None,
-                ticks: Ticks::new(1),
+                ticks: ModifierTicks::of::<1>(),
             },
         ),
         (
@@ -28,16 +28,21 @@ fn appended_cheats_keep_their_wire_positions() {
             Cheat::Control {
                 target: Target::None,
                 control: ControlKind::Stun,
-                ticks: Ticks::new(1),
+                ticks: ModifierTicks::of::<1>(),
             },
         ),
-        (32, Cheat::Experience { amount: 1 }),
+        (
+            32,
+            Cheat::Experience {
+                amount: CheatExperience::of::<1>(),
+            },
+        ),
         (
             33,
             Cheat::Restore {
-                health_bp: 1,
-                mana_bp: 0,
-                ticks: Ticks::new(1),
+                health_bp: CheatRestoreBp::of::<1>(),
+                mana_bp: CheatRestoreBp::of::<0>(),
+                ticks: ModifierTicks::of::<1>(),
             },
         ),
         (
@@ -46,7 +51,12 @@ fn appended_cheats_keep_their_wire_positions() {
                 target: Target::None,
             },
         ),
-        (35, Cheat::LearnAbility { slot: 1 }),
+        (
+            35,
+            Cheat::LearnAbility {
+                slot: AbilityListIndex::of::<1>(),
+            },
+        ),
         (38, Cheat::ToggleUpgrade { scepter: true }),
         (
             39,
@@ -59,8 +69,8 @@ fn appended_cheats_keep_their_wire_positions() {
             47,
             Cheat::SetVitals {
                 target: Target::None,
-                hp: Some(500),
-                mana: Some(200),
+                hp: Some(CheatHp::of::<500>()),
+                mana: Some(CheatMana::of::<200>()),
             },
         ),
         (
@@ -81,7 +91,7 @@ fn appended_cheats_keep_their_wire_positions() {
         (
             50,
             Cheat::EquipNeutral {
-                tier: 1,
+                tier: CheatNeutralTier::of::<1>(),
                 artifact: ItemId(164),
                 enchantment: Some(ItemId(176)),
                 curio_boost: false,
@@ -91,7 +101,7 @@ fn appended_cheats_keep_their_wire_positions() {
             51,
             Cheat::Hit {
                 target: Target::None,
-                amount: 10_000,
+                amount: CheatHitDamage::of::<10_000>(),
                 kind: DamageKind::Pure,
                 attributed: true,
             },
@@ -100,7 +110,7 @@ fn appended_cheats_keep_their_wire_positions() {
             52,
             Cheat::SpawnUnit {
                 unit: DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: LaneCreepKind::MELEE,
                     tier: CreepTier::Normal,
                 },
                 team: Team::Radiant,
@@ -113,7 +123,12 @@ fn appended_cheats_keep_their_wire_positions() {
                 at: Vec2::from_ints(1000, 2000),
             },
         ),
-        (54, Cheat::ReliableGold { amount: 500 }),
+        (
+            54,
+            Cheat::ReliableGold {
+                amount: CheatGold::of::<500>(),
+            },
+        ),
     ];
     for (index, cheat) in orders {
         let encoded = postcard::to_allocvec(&cheat).expect("encode cheat");
@@ -208,72 +223,87 @@ fn the_wire_layout_matches_the_committed_snapshot() {
 /// launcher reads among them, each enum traced on its own so that no variant
 /// goes unseen.
 fn trace_wire() -> Registry {
-    // The validated version visitor needs a valid non-empty string sample.
+    // Validated deserializers reject zero/empty defaults; provide in-domain samples and defaults.
     let mut tracer = Tracer::new(
         TracerConfig::default()
             .default_borrowed_str_value("v1")
-            .default_string_value("v1".to_owned()),
+            .default_string_value("v1".to_owned())
+            .default_bool_value(true)
+            .default_u8_value(1)
+            .default_u16_value(1)
+            .default_u32_value(1)
+            .default_i32_value(1),
     );
+    let mut samples = Samples::new();
+    tracer
+        .trace_value(&mut samples, &LaneCreepKind::MELEE)
+        .expect("trace LaneCreepKind sample");
+    tracer
+        .trace_value(&mut samples, &StashSlot::FIRST)
+        .expect("trace StashSlot sample");
+    tracer
+        .trace_value(&mut samples, &BoundedModifierSpec::NOMINAL)
+        .expect("trace BoundedModifierSpec sample");
     let mut enums = HashSet::new();
-    trace::<ClientMsg>(&mut tracer, &mut enums);
-    trace::<DraftAction>(&mut tracer, &mut enums);
-    trace::<MatchAction>(&mut tracer, &mut enums);
-    trace::<DraftChoice>(&mut tracer, &mut enums);
-    trace::<ServerMsg>(&mut tracer, &mut enums);
-    trace::<ReplayRecord>(&mut tracer, &mut enums);
-    trace::<ReplayCamera>(&mut tracer, &mut enums);
-    trace::<MatchReport>(&mut tracer, &mut enums);
-    trace::<Order>(&mut tracer, &mut enums);
-    trace::<QueueMode>(&mut tracer, &mut enums);
-    trace::<Target>(&mut tracer, &mut enums);
-    trace::<Cheat>(&mut tracer, &mut enums);
-    trace::<DemoUnit>(&mut tracer, &mut enums);
-    trace::<ControlKind>(&mut tracer, &mut enums);
-    trace::<EventKind>(&mut tracer, &mut enums);
-    trace::<GoldAwardKind>(&mut tracer, &mut enums);
-    trace::<RejectReason>(&mut tracer, &mut enums);
-    trace::<DamageKind>(&mut tracer, &mut enums);
-    trace::<Inflictor>(&mut tracer, &mut enums);
-    trace::<ProjectileModel>(&mut tracer, &mut enums);
-    trace::<Role>(&mut tracer, &mut enums);
-    trace::<TickMode>(&mut tracer, &mut enums);
-    trace::<PickPhase>(&mut tracer, &mut enums);
-    trace::<CaptainsModePhase>(&mut tracer, &mut enums);
-    trace::<Team>(&mut tracer, &mut enums);
-    trace::<Aim>(&mut tracer, &mut enums);
-    trace::<TimeOfDayOverride>(&mut tracer, &mut enums);
-    trace::<UnitKind>(&mut tracer, &mut enums);
-    trace::<CreepTier>(&mut tracer, &mut enums);
-    trace::<Attribute>(&mut tracer, &mut enums);
-    trace::<Audience>(&mut tracer, &mut enums);
-    trace::<Body>(&mut tracer, &mut enums);
-    trace::<Speaker>(&mut tracer, &mut enums);
-    trace::<SayRefusal>(&mut tracer, &mut enums);
-    trace::<Codec>(&mut tracer, &mut enums);
-    trace::<PingKind>(&mut tracer, &mut enums);
-    trace::<PingAt>(&mut tracer, &mut enums);
-    trace::<TeamCall>(&mut tracer, &mut enums);
-    trace::<LaneId>(&mut tracer, &mut enums);
-    trace::<CallObjective>(&mut tracer, &mut enums);
-    trace::<ResourceCall>(&mut tracer, &mut enums);
-    trace::<CreepSide>(&mut tracer, &mut enums);
-    trace::<RuneKind>(&mut tracer, &mut enums);
-    trace::<TreeKind>(&mut tracer, &mut enums);
-    trace::<ObjectiveKind>(&mut tracer, &mut enums);
-    trace::<LaneKind>(&mut tracer, &mut enums);
-    trace::<RulePreset>(&mut tracer, &mut enums);
-    trace::<Disassembly>(&mut tracer, &mut enums);
-    trace::<LotusTier>(&mut tracer, &mut enums);
-    trace::<ForcedPhase>(&mut tracer, &mut enums);
-    trace::<UnitActionPhase>(&mut tracer, &mut enums);
-    trace::<AbortReason>(&mut tracer, &mut enums);
-    trace::<UpgradeKind>(&mut tracer, &mut enums);
-    trace::<BarrierKind>(&mut tracer, &mut enums);
-    trace::<RelocationCause>(&mut tracer, &mut enums);
-    trace::<FlightEnd>(&mut tracer, &mut enums);
-    trace::<DenyEligibility>(&mut tracer, &mut enums);
-    trace::<MapRuleSource>(&mut tracer, &mut enums);
-    trace::<RecapAttacker>(&mut tracer, &mut enums);
+    trace::<ClientMsg>(&mut tracer, &samples, &mut enums);
+    trace::<DraftAction>(&mut tracer, &samples, &mut enums);
+    trace::<MatchAction>(&mut tracer, &samples, &mut enums);
+    trace::<DraftChoice>(&mut tracer, &samples, &mut enums);
+    trace::<ServerMsg>(&mut tracer, &samples, &mut enums);
+    trace::<ReplayRecord>(&mut tracer, &samples, &mut enums);
+    trace::<ReplayCamera>(&mut tracer, &samples, &mut enums);
+    trace::<MatchReport>(&mut tracer, &samples, &mut enums);
+    trace::<Order>(&mut tracer, &samples, &mut enums);
+    trace::<QueueMode>(&mut tracer, &samples, &mut enums);
+    trace::<Target>(&mut tracer, &samples, &mut enums);
+    trace::<Cheat>(&mut tracer, &samples, &mut enums);
+    trace::<DemoUnit>(&mut tracer, &samples, &mut enums);
+    trace::<ControlKind>(&mut tracer, &samples, &mut enums);
+    trace::<EventKind>(&mut tracer, &samples, &mut enums);
+    trace::<GoldAwardKind>(&mut tracer, &samples, &mut enums);
+    trace::<RejectReason>(&mut tracer, &samples, &mut enums);
+    trace::<DamageKind>(&mut tracer, &samples, &mut enums);
+    trace::<Inflictor>(&mut tracer, &samples, &mut enums);
+    trace::<ProjectileModel>(&mut tracer, &samples, &mut enums);
+    trace::<Role>(&mut tracer, &samples, &mut enums);
+    trace::<TickMode>(&mut tracer, &samples, &mut enums);
+    trace::<PickPhase>(&mut tracer, &samples, &mut enums);
+    trace::<CaptainsModePhase>(&mut tracer, &samples, &mut enums);
+    trace::<Team>(&mut tracer, &samples, &mut enums);
+    trace::<Aim>(&mut tracer, &samples, &mut enums);
+    trace::<TimeOfDayOverride>(&mut tracer, &samples, &mut enums);
+    trace::<UnitKind>(&mut tracer, &samples, &mut enums);
+    trace::<CreepTier>(&mut tracer, &samples, &mut enums);
+    trace::<Attribute>(&mut tracer, &samples, &mut enums);
+    trace::<Audience>(&mut tracer, &samples, &mut enums);
+    trace::<Body>(&mut tracer, &samples, &mut enums);
+    trace::<Speaker>(&mut tracer, &samples, &mut enums);
+    trace::<SayRefusal>(&mut tracer, &samples, &mut enums);
+    trace::<Codec>(&mut tracer, &samples, &mut enums);
+    trace::<PingKind>(&mut tracer, &samples, &mut enums);
+    trace::<PingAt>(&mut tracer, &samples, &mut enums);
+    trace::<TeamCall>(&mut tracer, &samples, &mut enums);
+    trace::<LaneId>(&mut tracer, &samples, &mut enums);
+    trace::<CallObjective>(&mut tracer, &samples, &mut enums);
+    trace::<ResourceCall>(&mut tracer, &samples, &mut enums);
+    trace::<CreepSide>(&mut tracer, &samples, &mut enums);
+    trace::<RuneKind>(&mut tracer, &samples, &mut enums);
+    trace::<TreeKind>(&mut tracer, &samples, &mut enums);
+    trace::<ObjectiveKind>(&mut tracer, &samples, &mut enums);
+    trace::<LaneKind>(&mut tracer, &samples, &mut enums);
+    trace::<RulePreset>(&mut tracer, &samples, &mut enums);
+    trace::<Disassembly>(&mut tracer, &samples, &mut enums);
+    trace::<LotusTier>(&mut tracer, &samples, &mut enums);
+    trace::<ForcedPhase>(&mut tracer, &samples, &mut enums);
+    trace::<UnitActionPhase>(&mut tracer, &samples, &mut enums);
+    trace::<AbortReason>(&mut tracer, &samples, &mut enums);
+    trace::<UpgradeKind>(&mut tracer, &samples, &mut enums);
+    trace::<BarrierKind>(&mut tracer, &samples, &mut enums);
+    trace::<RelocationCause>(&mut tracer, &samples, &mut enums);
+    trace::<FlightEnd>(&mut tracer, &samples, &mut enums);
+    trace::<DenyEligibility>(&mut tracer, &samples, &mut enums);
+    trace::<MapRuleSource>(&mut tracer, &samples, &mut enums);
+    trace::<RecapAttacker>(&mut tracer, &samples, &mut enums);
     let registry = tracer.registry().expect("every wire type traces whole");
     for (name, container) in &registry {
         if matches!(container, ContainerFormat::Enum(_)) {
@@ -286,8 +316,14 @@ fn trace_wire() -> Registry {
     registry
 }
 
-fn trace<'de, T: Deserialize<'de>>(tracer: &mut Tracer, enums: &mut HashSet<String>) {
-    let (format, _) = tracer.trace_simple_type::<T>().expect("trace");
+fn trace<'de, T: Deserialize<'de>>(
+    tracer: &mut Tracer,
+    samples: &'de Samples,
+    enums: &mut HashSet<String>,
+) {
+    let (format, _) = tracer
+        .trace_type::<T>(samples)
+        .unwrap_or_else(|err| panic!("trace {}: {err:?}", core::any::type_name::<T>()));
     if let Format::TypeName(name) = format {
         enums.insert(name);
     }
@@ -907,7 +943,7 @@ fn tactical_chat_keeps_wire_indices_and_round_trips() {
             kind: ResourceCall::Glyph,
         },
         TeamCall::Reply {
-            to_seat: SlotId(9),
+            to_seat: SeatSlot::of::<9>(),
             affirm: true,
         },
     ];

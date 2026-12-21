@@ -1340,6 +1340,12 @@ impl ClientSession {
         let Some(facts) = self.admission_facts() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
+        let (Some(artifact), Some(enchantment)) = (
+            dotaoss_proto::ArtifactIndex::new(artifact),
+            dotaoss_proto::EnchantmentIndex::new(enchantment),
+        ) else {
+            return Verdict::Illegal(RejectReason::InvalidNeutralChoice);
+        };
         admit(
             &facts,
             None,

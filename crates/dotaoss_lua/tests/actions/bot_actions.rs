@@ -311,7 +311,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
             }),
             IssuedOrder::hero(Order::cheat(Cheat::Damage {
                 target: dotaoss_proto::Target::Unit(ally),
-                amount,
+                amount: dotaoss_proto::CheatDamage::new(amount).expect("damage within bounds"),
                 kind: dotaoss_proto::DamageKind::Pure,
             })),
         ],
@@ -550,8 +550,8 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
                     item: ItemId::MANGO,
                 },
                 Cheat::SetPools {
-                    health: 100,
-                    mana: 10,
+                    health: dotaoss_proto::CheatHealthPct::of::<100>(),
+                    mana: dotaoss_proto::CheatManaPct::of::<10>(),
                 },
             ];
             if index == 1 {
@@ -636,8 +636,8 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
     let mut setup = vec![
         IssuedOrder::hero(Order::cheat(Cheat::Item { item })),
         IssuedOrder::hero(Order::cheat(Cheat::SetPools {
-            health: 50,
-            mana: 0,
+            health: dotaoss_proto::CheatHealthPct::of::<50>(),
+            mana: dotaoss_proto::CheatManaPct::of::<0>(),
         })),
     ];
     if case == "swapped" {
@@ -694,8 +694,8 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
                     to: ItemSlot(0),
                 }),
                 IssuedOrder::hero(Order::cheat(Cheat::SetPools {
-                    health: 50,
-                    mana: 0,
+                    health: dotaoss_proto::CheatHealthPct::of::<50>(),
+                    mana: dotaoss_proto::CheatManaPct::of::<0>(),
                 })),
             ],
         );
@@ -735,7 +735,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
 
         "stunned" => before.push(Order::cheat(Cheat::Stun {
             target: Target::None,
-            ticks: dotaoss_proto::Ticks::new(60),
+            ticks: dotaoss_proto::ModifierTicks::of::<60>(),
         })),
         "target_dies" => before.push(Order::cheat(Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::All,
@@ -743,7 +743,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         "muted" => before.push(Order::cheat(Cheat::Control {
             target: Target::None,
             control: dotaoss_proto::ControlKind::Mute,
-            ticks: dotaoss_proto::Ticks::new(60),
+            ticks: dotaoss_proto::ModifierTicks::of::<60>(),
         })),
         _ => {}
     }
@@ -837,8 +837,8 @@ fn item_controller_success_survives_recent_event_eviction() {
                 item: ItemId::MANGO,
             })),
             IssuedOrder::hero(Order::cheat(Cheat::SetPools {
-                health: 50,
-                mana: 0,
+                health: dotaoss_proto::CheatHealthPct::of::<50>(),
+                mana: dotaoss_proto::CheatManaPct::of::<0>(),
             })),
         ],
     );
@@ -930,8 +930,8 @@ fn item_controller_two_queued_uses_require_two_applications() {
                 item: ItemId::MANGO,
             })),
             IssuedOrder::hero(Order::cheat(Cheat::SetPools {
-                health: 50,
-                mana: 0,
+                health: dotaoss_proto::CheatHealthPct::of::<50>(),
+                mana: dotaoss_proto::CheatManaPct::of::<0>(),
             })),
         ],
     );
@@ -1037,7 +1037,7 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
         let mutation = match case {
             "stun" => Order::cheat(Cheat::Stun {
                 target: Target::None,
-                ticks: dotaoss_proto::Ticks::new(60),
+                ticks: dotaoss_proto::ModifierTicks::of::<60>(),
             }),
             "sale" => Order::Sell { slot: ItemSlot(0) },
             _ => Order::Swap {
@@ -1657,7 +1657,12 @@ fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() 
         &mut local,
         &mut sessions,
         1,
-        &[Cheat::SetGameTime { seconds: 100 }, Cheat::Refresh],
+        &[
+            Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<100>(),
+            },
+            Cheat::Refresh,
+        ],
     );
     let teammate = sessions[1].own_hero().unwrap().id;
     let tower = sessions[1]

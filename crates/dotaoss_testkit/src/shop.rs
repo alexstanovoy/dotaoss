@@ -153,7 +153,9 @@ impl TestServer {
             .saturating_sub(self.player(seat).reliable_gold.unwrap_or(0));
         let delta = amount.saturating_sub(cur_unrel);
         if delta != 0 {
-            self.hero(seat).cheat(Cheat::Gold { amount: delta });
+            self.hero(seat).cheat(Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::new(delta).expect("gold delta within bounds"),
+            });
         }
     }
 
@@ -164,7 +166,10 @@ impl TestServer {
         let cur = self.player(seat).reliable_gold.unwrap_or(0);
         let delta = min_reliable.saturating_sub(cur);
         if delta > 0 {
-            self.hero(seat).cheat(Cheat::ReliableGold { amount: delta });
+            self.hero(seat).cheat(Cheat::ReliableGold {
+                amount: dotaoss_proto::CheatGold::new(delta)
+                    .expect("reliable gold delta within bounds"),
+            });
         }
     }
 }

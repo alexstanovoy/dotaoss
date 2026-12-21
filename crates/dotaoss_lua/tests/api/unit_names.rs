@@ -69,7 +69,7 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
 #[test]
 fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, CreepTier, DemoUnit, Order, UnitKind};
+    use dotaoss_proto::{Cheat, CreepTier, DemoUnit, Order};
     let (mut local, mut sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant]);
     for tier in [CreepTier::Normal, CreepTier::Super, CreepTier::Mega] {
         support::step_issued(
@@ -78,7 +78,7 @@ fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
             0,
             &[IssuedOrder::hero(Order::cheat(Cheat::DemoSpawnUnit {
                 unit: DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepRanged,
+                    kind: dotaoss_proto::LaneCreepKind::RANGED,
                     tier,
                 },
             }))],

@@ -7,8 +7,7 @@
 
 use dotaoss_core::{HERO, fountain_landing_aim, hero_def, rules};
 use dotaoss_proto::{
-    Cheat, CreepSide, EventKind, HeroId, ItemId, RejectReason, SlotId, Target, Team, UnitKind,
-    Vec2, modifier_ticks_bounded,
+    Cheat, CreepSide, EventKind, HeroId, ItemId, RejectReason, SlotId, Target, Team, UnitKind, Vec2,
 };
 
 use crate::game::{
@@ -89,12 +88,12 @@ impl World {
                 kind,
             } => {
                 if let Some(target) = unit.and_then(|unit| self.cheat_target(unit, target).ok()) {
-                    self.push_hit(None, target, i32::from(amount), kind, None);
+                    self.push_hit(None, target, i32::from(amount.get()), kind, None);
                 }
             }
             Cheat::SetPools { health, mana } => {
                 if let Some(unit) = unit {
-                    self.set_pools(unit, health, mana);
+                    self.set_pools(unit, health.get(), mana.get());
                 }
             }
             Cheat::Destroy { target } => {
@@ -106,7 +105,7 @@ impl World {
             }
             Cheat::Gold { amount } => {
                 if let Some(seat) = hero_seat {
-                    self.seats[seat].adjust_gold(amount);
+                    self.seats[seat].adjust_gold(amount.get());
                 }
             }
             Cheat::Levels { count } => {
@@ -130,7 +129,7 @@ impl World {
                     let mut applied = self.applied.remove(mark).unwrap_or_default();
                     applied.retain(|held| held.origin != AppliedOrigin::Cheat);
                     applied.push(AppliedModifier {
-                        spec,
+                        spec: spec.get(),
                         ticks_left: Some(ticks.count()),
                         origin: AppliedOrigin::Cheat,
                     });
@@ -298,8 +297,7 @@ impl World {
             }
             Cheat::Experience { amount } => {
                 if let Some(seat) = hero_seat {
-                    let amount = i32::try_from(amount).expect("a bounded experience cheat fits");
-                    self.grant_xp(seat, amount, events);
+                    self.grant_xp(seat, amount.as_i32(), events);
                 }
             }
             Cheat::Restore {
@@ -308,19 +306,19 @@ impl World {
                 ticks,
             } => {
                 if let Some(unit) = unit {
-                    self.restore_over(unit, (health_bp, mana_bp), ticks.count());
+                    self.restore_over(unit, (health_bp.get(), mana_bp.get()), ticks.count());
                 }
             }
             Cheat::Madstone { amount } => {
                 if let Some(seat) = hero_seat {
-                    self.cheat_grant_madstone(seat, amount);
+                    self.cheat_grant_madstone(seat, amount.get());
                 }
             }
             Cheat::SetGameTime { seconds } => {
                 let target = self
                     .schedule()
                     .horn
-                    .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
+                    .saturating_add(seconds.get().saturating_mul(rules::TICKS_PER_SECOND));
                 if target > self.clock() {
                     let ahead = target - self.clock();
                     self.clock_shift.game = self
@@ -335,7 +333,7 @@ impl World {
                 if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok())
                     && let Some(stats) = self.stats.get(mark).copied()
                 {
-                    if let Some(hp) = hp
+                    if let Some(hp) = hp.map(dotaoss_proto::CheatHp::get)
                         && let Some(pool) = self.health.get_mut(mark)
                     {
                         let ceil = stats.max_hp.max(dotaoss_proto::Fixed::ONE);
@@ -345,7 +343,7 @@ impl World {
                             dotaoss_proto::Fixed::from_int(hp.max(1)).min(ceil)
                         };
                     }
-                    if let Some(mana) = mana
+                    if let Some(mana) = mana.map(dotaoss_proto::CheatMana::get)
                         && let Some(pool) = self.mana.get_mut(mark)
                     {
                         let ceil = stats.max_mana.max(dotaoss_proto::Fixed::ZERO);
@@ -393,7 +391,7 @@ impl World {
                 curio_boost,
             } => {
                 if let Some(seat) = hero_seat {
-                    self.cheat_equip_neutral(seat, tier, artifact, enchantment, curio_boost);
+                    self.cheat_equip_neutral(seat, tier.get(), artifact, enchantment, curio_boost);
                 }
             }
             Cheat::Hit {
@@ -406,8 +404,7 @@ impl World {
                     && let Ok(target) = self.cheat_target(attacker, target)
                 {
                     let source = attributed.then_some(attacker);
-                    let amount = i32::try_from(amount).expect("bounded hit fits i32");
-                    self.push_hit(source, target, amount, kind, None);
+                    self.push_hit(source, target, amount.as_i32(), kind, None);
                 }
             }
             Cheat::SpawnUnit {
@@ -430,7 +427,7 @@ impl World {
             }
             Cheat::ReliableGold { amount } => {
                 if let Some(seat) = hero_seat {
-                    self.seats[seat].adjust_reliable_gold(amount);
+                    self.seats[seat].adjust_reliable_gold(amount.get());
                 }
             }
         }
@@ -574,16 +571,10 @@ impl World {
                 let mark = self.cheat_target(living(unit)?, *target)?;
                 living(Some(mark))?;
             }
-            Cheat::SpellImmunity { target, ticks } => {
-                if !modifier_ticks_bounded(*ticks) {
-                    return Err(RejectReason::BadCheat);
-                }
+            Cheat::SpellImmunity { target, .. } => {
                 self.cheat_target(living(unit)?, *target)?;
             }
-            Cheat::Damage { target, amount, .. } => {
-                if *amount == 0 || *amount > 1000 {
-                    return Err(RejectReason::BadCheat);
-                }
+            Cheat::Damage { target, .. } => {
                 let target = self.cheat_target(living(unit)?, *target)?;
                 if !self.alive(target) {
                     return Err(RejectReason::BadCheat);
@@ -595,10 +586,7 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
-            Cheat::SetPools { health, mana } => {
-                if !(1..=100).contains(health) || *mana > 100 {
-                    return Err(RejectReason::BadCheat);
-                }
+            Cheat::SetPools { .. } => {
                 let unit = living(unit)?;
                 if self.health.get(unit).is_none() || self.mana.get(unit).is_none() {
                     return Err(RejectReason::BadCheat);
@@ -691,7 +679,7 @@ impl World {
                 let target = self
                     .schedule()
                     .horn
-                    .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
+                    .saturating_add(seconds.get().saturating_mul(rules::TICKS_PER_SECOND));
                 if target < self.clock() {
                     return Err(RejectReason::BadCheat);
                 }
@@ -728,10 +716,7 @@ impl World {
                     return Err(RejectReason::HeroDead);
                 }
             }
-            Cheat::Hit { target, amount, .. } => {
-                if *amount == 0 || *amount > dotaoss_proto::MAX_CHEAT_HIT_DAMAGE {
-                    return Err(RejectReason::BadCheat);
-                }
+            Cheat::Hit { target, .. } => {
                 let mark = self.cheat_target(living(unit)?, *target)?;
                 if !self.alive(mark) {
                     return Err(RejectReason::BadCheat);

@@ -69,11 +69,12 @@ fn can_ability_be_upgraded_stays_true_while_the_hero_is_dead() {
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
                 ..ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(1000),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
         })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls, tp0, frail], &[]]);

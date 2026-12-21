@@ -537,8 +537,8 @@ fn scan_view_roundtrips_and_enforces_radar_bounds() {
 #[test]
 fn neutral_offer_view_roundtrips_and_enforces_offer_bounds() {
     let order = Order::CraftNeutral {
-        artifact: 2,
-        enchantment: 1,
+        artifact: ArtifactIndex::of::<2>(),
+        enchantment: EnchantmentIndex::of::<1>(),
     };
     assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 20);
     assert_eq!(roundtrip(&order), order);

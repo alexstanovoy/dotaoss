@@ -128,11 +128,11 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
 
     let choose_s1 = Order::ChooseUpgrade {
         upgrade: UpgradeKind::Scepter,
-        option: 1,
+        option: core::num::NonZeroU8::new(1).expect("nonzero"),
     };
     let choose_sh1 = Order::ChooseUpgrade {
         upgrade: UpgradeKind::Shard,
-        option: 1,
+        option: core::num::NonZeroU8::new(1).expect("nonzero"),
     };
     for ord in [choose_s1.clone(), choose_sh1.clone()] {
         assert_eq!(
@@ -165,14 +165,19 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
     s.hero(inv).item(SCEPTER_ITEM);
     assert_eq!(s.player(inv).scepter_active, Some(false));
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
-    for bad in [0u8, 4] {
-        s.hero(inv)
-            .try_order(Order::ChooseUpgrade {
-                upgrade: UpgradeKind::Scepter,
-                option: bad,
-            })
-            .expect_rejected(RejectReason::InvalidUpgradeOption);
-    }
+    // Option 0 fails wire decode; option 4 is out of range for Invoker's 3 options.
+    let bad_zero =
+        dotaoss_proto::encode_frame_to_vec(&(25u8, UpgradeKind::Scepter, 0u8)).expect("encode");
+    assert_eq!(
+        dotaoss_proto::decode_payload::<Order>(&bad_zero[dotaoss_proto::LEN_PREFIX..]),
+        Err(dotaoss_proto::CodecError::Malformed)
+    );
+    s.hero(inv)
+        .try_order(Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Scepter,
+            option: core::num::NonZeroU8::new(4).expect("nonzero"),
+        })
+        .expect_rejected(RejectReason::InvalidUpgradeOption);
 
     s.hero(inv)
         .choose_upgrade(UpgradeKind::Scepter, 3)
@@ -220,7 +225,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
         .choose_upgrade(UpgradeKind::Shard, 3);
     let choose_s1 = Order::ChooseUpgrade {
         upgrade: UpgradeKind::Scepter,
-        option: 1,
+        option: core::num::NonZeroU8::new(1).expect("nonzero"),
     };
 
     s.hero(inv).drop_item(SCEPTER_ITEM, ARENA_WEST);

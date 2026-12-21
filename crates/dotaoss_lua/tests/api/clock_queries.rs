@@ -45,7 +45,7 @@ fn game_time_and_real_time_keep_counting_ticks_after_the_match_clock_advances() 
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
-            seconds: 720,
+            seconds: dotaoss_proto::CheatGameTime::of::<720>(),
         }))],
     );
     let view = sessions[0].current().expect("view");

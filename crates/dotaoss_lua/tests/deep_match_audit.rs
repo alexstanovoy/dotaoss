@@ -449,7 +449,7 @@ fn stale_distance_returns_dota_zero() {
         0,
         &[Cheat::SpawnUnit {
             unit: DemoUnit::LaneCreep {
-                kind: UnitKind::CreepMelee,
+                kind: dotaoss_proto::LaneCreepKind::MELEE,
                 tier: CreepTier::Normal,
             },
             team: Team::Radiant,
@@ -748,7 +748,7 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
             },
             Cheat::SpawnUnit {
                 unit: DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: CreepTier::Normal,
                 },
                 team: Team::Dire,
@@ -887,7 +887,7 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
         0,
         &[Cheat::SpawnUnit {
             unit: DemoUnit::LaneCreep {
-                kind: UnitKind::CreepMelee,
+                kind: dotaoss_proto::LaneCreepKind::MELEE,
                 tier: CreepTier::Normal,
             },
             team: Team::Radiant,

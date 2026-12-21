@@ -351,9 +351,13 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         &[
             Cheat::StartGame,
             Cheat::AllVision { on: true },
-            Cheat::Gold { amount: 5000 },
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<5000>(),
+            },
             Cheat::Teleport { at: summon_pos },
-            Cheat::LearnAbility { slot: 2 },
+            Cheat::LearnAbility {
+                slot: dotaoss_proto::AbilityListIndex::of::<2>(),
+            },
             Cheat::PlantTree { at: tree_pos },
         ],
     );
@@ -809,14 +813,16 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
             Cheat::StartGame,
             Cheat::AllVision { on: true },
             Cheat::Teleport { at: base },
-            Cheat::LearnAbility { slot: 2 },
+            Cheat::LearnAbility {
+                slot: dotaoss_proto::AbilityListIndex::of::<2>(),
+            },
             Cheat::PlantTree { at: tree_pos },
             Cheat::Item {
                 item: ItemId::OBSERVER_WARD,
             },
             Cheat::SpawnUnit {
                 unit: dotaoss_proto::DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: dotaoss_proto::CreepTier::Normal,
                 },
                 team: Team::Dire,
@@ -1059,11 +1065,13 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
         0,
         &[
             Cheat::StartGame,
-            Cheat::SetGameTime { seconds: 100 },
+            Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<100>(),
+            },
             Cheat::Refresh,
             Cheat::SpawnUnit {
                 unit: dotaoss_proto::DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: dotaoss_proto::CreepTier::Normal,
                 },
                 team: Team::Dire,
@@ -1439,7 +1447,9 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         0,
         &[
             Cheat::StartGame,
-            Cheat::SetGameTime { seconds: 740 },
+            Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<740>(),
+            },
             Cheat::AllVision { on: true },
         ],
     );
@@ -1621,7 +1631,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
             },
             Cheat::SpawnUnit {
                 unit: dotaoss_proto::DemoUnit::LaneCreep {
-                    kind: UnitKind::CreepMelee,
+                    kind: dotaoss_proto::LaneCreepKind::MELEE,
                     tier: dotaoss_proto::CreepTier::Normal,
                 },
                 team: Team::Dire,

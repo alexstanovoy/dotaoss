@@ -12,7 +12,7 @@ use dotaoss_core::{NeutralKind, Talent, item_by_key};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, CreepTier, DamageKind, DemoUnit, EffectId,
     EntityId, EventKind, Fixed, GroundZoneView, HeroId, Inflictor, ItemId, ModifierSpec, Order,
-    RejectReason, RuneKind, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
+    RejectReason, RuneKind, SlotId, StatusFlags, TalentSlot, Target, Team, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, EconomyEvent, Seat, SeatSpec, SpawnCategory,
@@ -526,8 +526,8 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
         axe,
         None,
         Order::CraftNeutral {
-            artifact: 0,
-            enchantment: 0,
+            artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+            enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         },
         dotaoss_proto::QueueMode::Now,
     );
@@ -1000,7 +1000,7 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
         sven,
         Team::Dire,
         DemoUnit::LaneCreep {
-            kind: UnitKind::CreepMelee,
+            kind: dotaoss_proto::LaneCreepKind::MELEE,
             tier: CreepTier::Normal,
         },
         ARENA_WEST + Vec2::from_ints(0, 220),

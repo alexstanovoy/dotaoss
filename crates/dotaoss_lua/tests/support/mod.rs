@@ -561,16 +561,17 @@ pub fn stationary_creep_encounter(
         for cheat in [
             Cheat::ApplyModifier {
                 target: Target::Unit(id),
-                spec: ModifierSpec {
+                spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                     max_hp: 40000,
                     ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(3000),
+                })
+                .expect("bounded spec"),
+                ticks: dotaoss_proto::ModifierTicks::of::<3000>(),
             },
             Cheat::Control {
                 target: Target::Unit(id),
                 control: ControlKind::Stun,
-                ticks: dotaoss_proto::Ticks::new(3000),
+                ticks: dotaoss_proto::ModifierTicks::of::<3000>(),
             },
         ] {
             orders.push(issue(
@@ -745,7 +746,9 @@ pub fn set_gold(
             local,
             sessions,
             seat,
-            &[dotaoss_proto::Cheat::Gold { amount: delta }],
+            &[dotaoss_proto::Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::new(delta).expect("gold delta bounded"),
+            }],
         );
     }
 }

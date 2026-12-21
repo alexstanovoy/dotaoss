@@ -301,7 +301,7 @@ impl World {
             return;
         }
         if let Order::EjectFromStash { slot } = cmd.order {
-            self.eject_from_stash(cmd.slot, cmd.unit, usize::from(slot.0));
+            self.eject_from_stash(cmd.slot, cmd.unit, usize::from(slot.index()));
             return;
         }
         if self.for_dead_hero(cmd.slot, cmd.unit) {
@@ -489,7 +489,7 @@ impl World {
                 artifact,
                 enchantment,
             } => {
-                self.craft_neutral(seat, artifact, enchantment);
+                self.craft_neutral(seat, artifact.index(), enchantment.index());
             }
             Order::SwitchWard { slot } => self.switch_ward(unit, usize::from(slot.0)),
             Order::ToggleAuto { slot } => {
@@ -1068,7 +1068,7 @@ impl World {
             return self.check_order_inner(slot, named, order, queue, false);
         }
         if let Order::EjectFromStash { slot: item_slot } = order {
-            self.stash_ejection_seat(slot, named, usize::from(item_slot.0))?;
+            self.stash_ejection_seat(slot, named, usize::from(item_slot.index()))?;
             return Ok(());
         }
         self.resolve_order_body(slot, named)?;
@@ -1134,7 +1134,7 @@ impl World {
             return self.check_scan(slot);
         }
         if let Order::EjectFromStash { slot: item_slot } = order {
-            self.stashed_item_for_ejection(slot, named, usize::from(item_slot.0))?;
+            self.stashed_item_for_ejection(slot, named, usize::from(item_slot.index()))?;
             return Ok(());
         }
         let Some(seat) = self.seat(slot) else {
@@ -1205,7 +1205,7 @@ impl World {
             Order::CraftNeutral {
                 artifact,
                 enchantment,
-            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
+            } => self.check_craft_neutral(seat.slot, artifact.index(), enchantment.index()),
             Order::Sell { slot: named } => self.check_sale(unit, seat, usize::from(named.0)),
             Order::SwitchWard { slot: named } => self.check_switch(unit, usize::from(named.0)),
             Order::ToggleAuto { slot: named } => self.check_toggle_auto(unit, *named),
@@ -1944,7 +1944,7 @@ impl World {
             Order::CraftNeutral {
                 artifact,
                 enchantment,
-            } => self.check_craft_neutral(seat.slot, *artifact, *enchantment),
+            } => self.check_craft_neutral(seat.slot, artifact.index(), enchantment.index()),
             // The hero lies at no shop: its own slots alone.
             Order::Swap { from, to } => {
                 let hero = seat.unit.ok_or(RejectReason::HeroDead)?;

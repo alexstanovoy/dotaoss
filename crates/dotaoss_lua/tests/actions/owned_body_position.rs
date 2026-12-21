@@ -18,17 +18,20 @@ fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [BotSession], index: us
         index,
         &[
             Cheat::Levels { count: 9 },
-            Cheat::Gold { amount: 1000 },
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<1000>(),
+            },
             Cheat::Teleport {
                 at: Vec2::from_ints(9536, 9440),
             },
             Cheat::ApplyModifier {
                 target: Target::None,
-                spec: ModifierSpec {
+                spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                     max_hp: ModifierSpec::MIN_SCALE,
                     ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(4000),
+                })
+                .expect("bounded spec"),
+                ticks: dotaoss_proto::ModifierTicks::of::<4000>(),
             },
         ],
     );
@@ -40,11 +43,12 @@ fn prepare_heroes(local: &mut LocalMatch, sessions: &mut [BotSession], index: us
             Cheat::Levels { count: 24 },
             Cheat::ApplyModifier {
                 target: Target::None,
-                spec: ModifierSpec {
+                spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                     physical_damage: ModifierSpec::MAX_SCALE,
                     ..ModifierSpec::NOMINAL
-                },
-                ticks: dotaoss_proto::Ticks::new(4000),
+                })
+                .expect("bounded spec"),
+                ticks: dotaoss_proto::ModifierTicks::of::<4000>(),
             },
             Cheat::Teleport {
                 at: Vec2::from_ints(9936, 9440),

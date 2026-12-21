@@ -323,7 +323,7 @@ pub const fn dota_status_expr(flag: StatusFlagKind) -> &'static str {
 pub fn demo_unit_to_ir(unit: DemoUnit) -> Option<SpawnUnitKindIr> {
     match unit {
         DemoUnit::LaneCreep { kind, tier } => {
-            let creep = match kind {
+            let creep = match kind.kind() {
                 UnitKind::CreepMelee => LaneCreepKindIr::Melee,
                 UnitKind::CreepRanged => LaneCreepKindIr::Ranged,
                 UnitKind::CreepSiege => LaneCreepKindIr::Siege,
@@ -378,10 +378,10 @@ pub fn ir_to_demo_unit(unit: &SpawnUnitKindIr) -> Option<DemoUnit> {
     match unit {
         SpawnUnitKindIr::LaneCreep { creep, tier } => {
             let kind = match creep {
-                LaneCreepKindIr::Melee => UnitKind::CreepMelee,
-                LaneCreepKindIr::Ranged => UnitKind::CreepRanged,
-                LaneCreepKindIr::Siege => UnitKind::CreepSiege,
-                LaneCreepKindIr::Flagbearer => UnitKind::CreepFlagbearer,
+                LaneCreepKindIr::Melee => dotaoss_proto::LaneCreepKind::MELEE,
+                LaneCreepKindIr::Ranged => dotaoss_proto::LaneCreepKind::RANGED,
+                LaneCreepKindIr::Siege => dotaoss_proto::LaneCreepKind::SIEGE,
+                LaneCreepKindIr::Flagbearer => dotaoss_proto::LaneCreepKind::FLAGBEARER,
             };
             let tier = match tier {
                 CreepTierIr::Normal => CreepTier::Normal,

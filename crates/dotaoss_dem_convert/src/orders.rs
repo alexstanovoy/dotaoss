@@ -387,11 +387,21 @@ impl OrderDecoder {
                     .map(|(slot, _)| slot);
                 let name = opcode_name(opcode);
                 match item_slot {
-                    Some(item_slot) if dotaoss_core::in_stash(usize::from(item_slot.0)) => {
-                        self.push(slot, None, Order::EjectFromStash { slot: item_slot }, false);
-                        coverage.record_mapped(name);
+                    Some(item_slot) => {
+                        if let Some(stash_slot) =
+                            dotaoss_proto::StashSlot::from_item_slot(item_slot)
+                        {
+                            self.push(
+                                slot,
+                                None,
+                                Order::EjectFromStash { slot: stash_slot },
+                                false,
+                            );
+                            coverage.record_mapped(name);
+                        } else {
+                            coverage.record_ignored(name);
+                        }
                     }
-                    Some(_) => coverage.record_ignored(name),
                     None => coverage
                         .record_unmapped_detail(name, unmapped_detail(opcode, msg, true, ctx)),
                 }
@@ -1929,7 +1939,12 @@ mod tests {
         assert_eq!(out.len(), 4);
         assert_eq!(out[3].unit, None);
         assert_eq!(out[3].queue, dotaoss_proto::QueueMode::Now);
-        assert_eq!(out[3].order, Order::EjectFromStash { slot: ItemSlot(10) });
+        assert_eq!(
+            out[3].order,
+            Order::EjectFromStash {
+                slot: dotaoss_proto::StashSlot::of::<10>(),
+            }
+        );
         assert_eq!(
             out[1].unit, None,
             "combine locking belongs to the hero's bag"

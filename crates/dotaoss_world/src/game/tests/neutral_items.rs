@@ -50,7 +50,13 @@ pub(super) fn start_game(world: &mut World) {
 }
 
 pub(super) fn grant_madstone(world: &mut World, slot: SlotId, amount: u16) {
-    cheat(world, slot, Cheat::Madstone { amount });
+    cheat(
+        world,
+        slot,
+        Cheat::Madstone {
+            amount: dotaoss_proto::CheatMadstone::new(amount).expect("madstone within bounds"),
+        },
+    );
 }
 
 #[test]

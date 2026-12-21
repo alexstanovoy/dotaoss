@@ -161,11 +161,12 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         &mut sessions[0],
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
                 ..ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(1000),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
         })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp, frail], &[]]);
@@ -292,7 +293,9 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
     );
     let gold = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Gold { amount: 20_000 })),
+        IssuedOrder::hero(Order::cheat(Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<20_000>(),
+        })),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[gold], &[]]);
     for item_key in [

@@ -34,7 +34,12 @@ fn repeated_experience_grants_cannot_overflow_the_seat_total() {
     let (mut world, _) = world_with(true);
     world.seats[0].xp = i32::MAX - 5;
     world.seats[0].level = rules::HERO_MAX_LEVEL;
-    cheat(&mut world, Cheat::Experience { amount: 10 });
+    cheat(
+        &mut world,
+        Cheat::Experience {
+            amount: dotaoss_proto::CheatExperience::of::<10>(),
+        },
+    );
     assert_eq!(world.seats[0].xp, i32::MAX);
 }
 
@@ -42,19 +47,43 @@ fn repeated_experience_grants_cannot_overflow_the_seat_total() {
 fn an_unbounded_cheat_is_turned_away_even_when_it_skips_the_gate() {
     let (mut world, hero) = world_with(true);
     let unbounded = spec(|s| s.max_hp = ModifierSpec::MAX_SCALE + 1);
-    for (spec, ticks, case) in [
-        (unbounded, 10, "the spec was refused"),
-        (a_spec(), 0, "the duration was refused"),
+    assert!(dotaoss_proto::BoundedModifierSpec::new(unbounded).is_none());
+    assert!(dotaoss_proto::ModifierTicks::new(0).is_none());
+    // Both unbounded spec and zero ticks fail wire decode before reaching World.
+    for raw in [
+        dotaoss_proto::encode_frame_to_vec(&(
+            4u8,
+            Target::None,
+            unbounded,
+            dotaoss_proto::Ticks::new(10),
+        ))
+        .expect("encode unbounded spec"),
+        dotaoss_proto::encode_frame_to_vec(&(
+            4u8,
+            Target::None,
+            a_spec(),
+            dotaoss_proto::Ticks::ZERO,
+        ))
+        .expect("encode zero ticks"),
     ] {
-        let target = Target::None;
-        let apply = Cheat::ApplyModifier {
-            target,
-            spec,
-            ticks: dotaoss_proto::Ticks::new(ticks),
-        };
-        world.cheat(SlotId(0), Some(hero), apply, &mut Vec::new());
-        assert!(!world.applied.contains(hero), "{case}");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
     }
+    // Cross-field invalid SetVitals is still turned away even if constructed in memory.
+    let hp_before = world.health.get(hero).unwrap().hp;
+    world.cheat(
+        SlotId(0),
+        Some(hero),
+        Cheat::SetVitals {
+            target: Target::None,
+            hp: None,
+            mana: None,
+        },
+        &mut Vec::new(),
+    );
+    assert_eq!(world.health.get(hero).unwrap().hp, hp_before);
 }
 
 #[test]
@@ -138,7 +167,7 @@ fn control_kind_break_mute_hex_and_ethereal_apply_status_and_rules() {
             Cheat::Control {
                 target: Target::None,
                 control,
-                ticks: dotaoss_proto::Ticks::new(30),
+                ticks: dotaoss_proto::ModifierTicks::of::<30>(),
             },
         );
         let view = w.view(dotaoss_proto::Team::Radiant);
@@ -218,8 +247,8 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         &mut world,
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(123),
-            mana: Some(45),
+            hp: Some(dotaoss_proto::CheatHp::of::<123>()),
+            mana: Some(dotaoss_proto::CheatMana::of::<45>()),
         },
     );
     assert!(
@@ -234,8 +263,8 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         &mut world,
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(999_999),
-            mana: Some(999_999),
+            hp: Some(dotaoss_proto::CheatHp::of::<999_999>()),
+            mana: Some(dotaoss_proto::CheatMana::of::<999_999>()),
         },
     );
     let max_hp = world.stats.get(hero).unwrap().max_hp;
@@ -276,7 +305,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Silence,
-            ticks: dotaoss_proto::Ticks::new(90),
+            ticks: dotaoss_proto::ModifierTicks::of::<90>(),
         },
     );
     cheat(
@@ -284,7 +313,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Stun,
-            ticks: dotaoss_proto::Ticks::new(90),
+            ticks: dotaoss_proto::ModifierTicks::of::<90>(),
         },
     );
     cheat(
@@ -317,7 +346,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Ethereal,
-            ticks: dotaoss_proto::Ticks::new(90),
+            ticks: dotaoss_proto::ModifierTicks::of::<90>(),
         },
     );
     assert!(world.attack_immune(hero));
@@ -340,7 +369,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
             SlotId(0),
             Some(hero),
             &Cheat::EquipNeutral {
-                tier: 1,
+                tier: dotaoss_proto::CheatNeutralTier::of::<1>(),
                 artifact: ItemId::BLINK_DAGGER,
                 enchantment: None,
                 curio_boost: false,
@@ -351,7 +380,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     cheat(
         &mut world,
         Cheat::EquipNeutral {
-            tier: 2,
+            tier: dotaoss_proto::CheatNeutralTier::of::<2>(),
             artifact: bubble,
             enchantment: Some(quick),
             curio_boost: true,
@@ -378,7 +407,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     cheat(
         &mut world,
         Cheat::EquipNeutral {
-            tier: 2,
+            tier: dotaoss_proto::CheatNeutralTier::of::<2>(),
             artifact: mask,
             enchantment: None,
             curio_boost: false,
@@ -401,7 +430,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         &mut world,
         Cheat::Hit {
             target: Target::Unit(enemy_wire),
-            amount: 50_000,
+            amount: dotaoss_proto::CheatHitDamage::of::<50_000>(),
             kind: DamageKind::Pure,
             attributed: true,
         },
@@ -420,7 +449,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         &mut world,
         Cheat::SpawnUnit {
             unit: DemoUnit::LaneCreep {
-                kind: UnitKind::CreepMelee,
+                kind: dotaoss_proto::LaneCreepKind::MELEE,
                 tier: CreepTier::Normal,
             },
             team: Team::Dire,
@@ -452,10 +481,20 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     // 8. ReliableGold adjusts reliable gold directly and preserves unreliable gold.
     let unrel_before = world.seats[0].unreliable_gold();
     let rel_before = world.seats[0].reliable_gold();
-    cheat(&mut world, Cheat::ReliableGold { amount: 750 });
+    cheat(
+        &mut world,
+        Cheat::ReliableGold {
+            amount: dotaoss_proto::CheatGold::of::<750>(),
+        },
+    );
     assert_eq!(world.seats[0].reliable_gold(), rel_before + 750);
     assert_eq!(world.seats[0].unreliable_gold(), unrel_before);
-    cheat(&mut world, Cheat::ReliableGold { amount: -10_000 });
+    cheat(
+        &mut world,
+        Cheat::ReliableGold {
+            amount: dotaoss_proto::CheatGold::of::<-10_000>(),
+        },
+    );
     assert_eq!(world.seats[0].reliable_gold(), 0);
     assert_eq!(world.seats[0].unreliable_gold(), unrel_before);
 }

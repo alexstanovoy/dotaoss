@@ -687,8 +687,8 @@ pub fn all_orders() -> Vec<Order> {
             at: Vec2::from_ints(7000, 9000),
         },
         Order::CraftNeutral {
-            artifact: 1,
-            enchantment: 2,
+            artifact: ArtifactIndex::of::<1>(),
+            enchantment: EnchantmentIndex::of::<2>(),
         },
     ];
     orders.extend(item_orders());
@@ -704,14 +704,16 @@ fn item_orders() -> Vec<Order> {
         },
         Order::Buy { item: ItemId(4) },
         Order::Sell { slot: ItemSlot(5) },
-        Order::EjectFromStash { slot: ItemSlot(9) },
+        Order::EjectFromStash {
+            slot: StashSlot::of::<9>(),
+        },
         Order::ChooseUpgrade {
             upgrade: UpgradeKind::Scepter,
-            option: 1,
+            option: core::num::NonZeroU8::new(1).expect("nonzero"),
         },
         Order::ChooseUpgrade {
             upgrade: UpgradeKind::Shard,
-            option: 2,
+            option: core::num::NonZeroU8::new(2).expect("nonzero"),
         },
         Order::Disassemble { slot: ItemSlot(3) },
         Order::SetCombineLock {
@@ -742,7 +744,9 @@ fn item_orders() -> Vec<Order> {
 
 fn cheat_orders() -> Vec<Order> {
     [
-        Cheat::Gold { amount: 500 },
+        Cheat::Gold {
+            amount: CheatGold::of::<500>(),
+        },
         Cheat::Levels { count: 3 },
         Cheat::Refresh,
         Cheat::Item { item: ItemId(46) },
@@ -752,17 +756,23 @@ fn cheat_orders() -> Vec<Order> {
         },
         Cheat::Suicide,
         Cheat::ResetBuyback,
-        Cheat::Experience { amount: 500 },
+        Cheat::Experience {
+            amount: CheatExperience::of::<500>(),
+        },
         Cheat::Restore {
-            health_bp: 3500,
-            mana_bp: 3500,
-            ticks: Ticks::new(240),
+            health_bp: CheatRestoreBp::of::<3500>(),
+            mana_bp: CheatRestoreBp::of::<3500>(),
+            ticks: ModifierTicks::of::<240>(),
         },
         Cheat::Destroy {
             target: Target::Unit(entity(7)),
         },
-        Cheat::Madstone { amount: 6 },
-        Cheat::SetGameTime { seconds: 900 },
+        Cheat::Madstone {
+            amount: CheatMadstone::of::<6>(),
+        },
+        Cheat::SetGameTime {
+            seconds: CheatGameTime::of::<900>(),
+        },
         Cheat::DemoTowers { on: false },
         Cheat::DemoSwapTeam,
         Cheat::DemoDummy,
@@ -773,7 +783,7 @@ fn cheat_orders() -> Vec<Order> {
         },
         Cheat::DemoSpawnUnit {
             unit: DemoUnit::LaneCreep {
-                kind: UnitKind::CreepRanged,
+                kind: LaneCreepKind::RANGED,
                 tier: CreepTier::Mega,
             },
         },
@@ -782,8 +792,8 @@ fn cheat_orders() -> Vec<Order> {
         },
         Cheat::SetVitals {
             target: Target::Unit(entity(7)),
-            hp: Some(400),
-            mana: Some(150),
+            hp: Some(CheatHp::of::<400>()),
+            mana: Some(CheatMana::of::<150>()),
         },
         Cheat::SetFacing {
             target: Target::Unit(entity(7)),
@@ -795,20 +805,20 @@ fn cheat_orders() -> Vec<Order> {
             buffs: false,
         },
         Cheat::EquipNeutral {
-            tier: 2,
+            tier: CheatNeutralTier::of::<2>(),
             artifact: ItemId(182),
             enchantment: Some(ItemId(176)),
             curio_boost: true,
         },
         Cheat::Hit {
             target: Target::Unit(entity(7)),
-            amount: 25_000,
+            amount: CheatHitDamage::of::<25_000>(),
             kind: DamageKind::Pure,
             attributed: true,
         },
         Cheat::SpawnUnit {
             unit: DemoUnit::LaneCreep {
-                kind: UnitKind::CreepMelee,
+                kind: LaneCreepKind::MELEE,
                 tier: CreepTier::Normal,
             },
             team: Team::Dire,
@@ -817,7 +827,9 @@ fn cheat_orders() -> Vec<Order> {
         Cheat::PlantTree {
             at: Vec2::from_ints(4200, 4200),
         },
-        Cheat::ReliableGold { amount: 1200 },
+        Cheat::ReliableGold {
+            amount: CheatGold::of::<1200>(),
+        },
     ]
     .into_iter()
     .map(Order::cheat)
@@ -828,7 +840,7 @@ fn cheat_orders() -> Vec<Order> {
 pub fn modifier_cheat() -> Cheat {
     Cheat::ApplyModifier {
         target: Target::Unit(entity(7)),
-        spec: ModifierSpec {
+        spec: BoundedModifierSpec::new(ModifierSpec {
             magic_resist: 1_000,
             status_resist: 2_000,
             physical_damage: 11_000,
@@ -841,8 +853,9 @@ pub fn modifier_cheat() -> Cheat {
             max_mana: 12_000,
             gold_income: 7_500,
             attack_speed: 600,
-        },
-        ticks: Ticks::new(900),
+        })
+        .expect("bounded modifier spec"),
+        ticks: ModifierTicks::of::<900>(),
     }
 }
 
@@ -1026,7 +1039,7 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         },
         ClientMsg::Draft(DraftAction::PickHero(HeroId(0))),
         ClientMsg::Draft(DraftAction::SetReady(true)),
-        ClientMsg::Draft(DraftAction::SetCaptain(SlotId(0))),
+        ClientMsg::Draft(DraftAction::SetCaptain(SeatSlot::of::<0>())),
         ClientMsg::Draft(DraftAction::Ban(HeroId(1))),
         ClientMsg::Draft(DraftAction::Draft(HeroId(2))),
         ClientMsg::Draft(DraftAction::TakeAbility(DraftChoice::Hero(HeroId::AXE))),
@@ -1055,7 +1068,7 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             tick: Tick::new(5400),
         },
         ClientMsg::ViewAs {
-            seat: Some(SlotId(1)),
+            seat: Some(SeatSlot::of::<1>()),
         },
         ClientMsg::Pong,
         ClientMsg::Say(Line {

@@ -5226,13 +5226,18 @@ impl Converter {
                         })
                         .unwrap_or(0)
                         .min(u8::MAX as usize) as u8;
-                    self.orders.push_synthetic(
-                        seat.slot,
-                        Order::CraftNeutral {
-                            artifact: artifact_idx,
-                            enchantment: enchantment_idx,
-                        },
-                    );
+                    if let (Some(artifact), Some(enchantment)) = (
+                        dotaoss_proto::ArtifactIndex::new(artifact_idx),
+                        dotaoss_proto::EnchantmentIndex::new(enchantment_idx),
+                    ) {
+                        self.orders.push_synthetic(
+                            seat.slot,
+                            Order::CraftNeutral {
+                                artifact,
+                                enchantment,
+                            },
+                        );
+                    }
                 }
             }
 
@@ -5855,11 +5860,11 @@ fn build_visible_unit_sets(
     (visible_unit_set, visible_handle_set)
 }
 
-fn scepter_choice_order(option: u8) -> Order {
-    Order::ChooseUpgrade {
+fn scepter_choice_order(option: u8) -> Option<Order> {
+    Some(Order::ChooseUpgrade {
         upgrade: dotaoss_proto::UpgradeKind::Scepter,
-        option,
-    }
+        option: core::num::NonZeroU8::new(option)?,
+    })
 }
 
 fn should_read_controllable_unit_kit(

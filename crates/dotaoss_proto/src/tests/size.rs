@@ -87,7 +87,7 @@ fn the_widest_cheat_order_fits_its_budget() {
         unit: Some(widest),
         order: Order::cheat(Cheat::ApplyModifier {
             target: Target::Unit(widest),
-            spec: ModifierSpec {
+            spec: BoundedModifierSpec::new(ModifierSpec {
                 magic_resist: ModifierSpec::MAX_RESIST,
                 status_resist: ModifierSpec::MAX_STATUS_RESIST,
                 physical_damage: ModifierSpec::MAX_SCALE,
@@ -100,8 +100,9 @@ fn the_widest_cheat_order_fits_its_budget() {
                 max_mana: ModifierSpec::MAX_SCALE,
                 gold_income: ModifierSpec::MAX_SCALE,
                 attack_speed: -ModifierSpec::MAX_ATTACK_SPEED,
-            },
-            ticks: Ticks::new(MAX_MODIFIER_TICKS),
+            })
+            .expect("bounded modifier spec"),
+            ticks: ModifierTicks::of::<MAX_MODIFIER_TICKS>(),
         }),
         seen: Some(Tick::new(u32::MAX)),
         queue: QueueMode::Append,

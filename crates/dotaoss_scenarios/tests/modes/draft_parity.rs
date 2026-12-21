@@ -160,13 +160,13 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
     submit(
         &mut drafted,
         SlotId(0),
-        MatchCommand::Draft(DraftAction::SetCaptain(SlotId(0))),
+        MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<0>())),
     )
     .expect("radiant captain");
     submit(
         &mut drafted,
         SlotId(1),
-        MatchCommand::Draft(DraftAction::SetCaptain(SlotId(1))),
+        MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>())),
     )
     .expect("dire captain");
 

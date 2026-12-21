@@ -549,7 +549,9 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let jump = OutgoingOrder {
         seq: 1,
         unit: None,
-        order: Order::cheat(Cheat::SetGameTime { seconds: 20 * 60 }),
+        order: Order::cheat(Cheat::SetGameTime {
+            seconds: dotaoss_proto::CheatGameTime::of::<{ 20 * 60 }>(),
+        }),
         seen: dotaoss_proto::Tick::new(game.tick()),
         queue: dotaoss_proto::QueueMode::Now,
     };

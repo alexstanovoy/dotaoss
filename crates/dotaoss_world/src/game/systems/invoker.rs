@@ -344,7 +344,7 @@ impl World {
         &self,
         unit: Entity,
         upgrade: UpgradeKind,
-        option: u8,
+        option: NonZeroU8,
     ) -> Result<NonZeroU8, RejectReason> {
         let held = match upgrade {
             UpgradeKind::Scepter => self.holds_scepter(unit),
@@ -356,7 +356,7 @@ impl World {
             self.chosen_upgrade_option(unit, upgrade),
             option,
         )?;
-        Ok(NonZeroU8::new(option).expect("a refused option 0 never reaches here"))
+        Ok(option)
     }
 
     /// Chooses `unit`'s numbered Scepter or Shard option for good, as its upgrade panel does.
@@ -364,7 +364,7 @@ impl World {
         &mut self,
         unit: Entity,
         upgrade: UpgradeKind,
-        option: u8,
+        option: NonZeroU8,
     ) -> Result<(), RejectReason> {
         use crate::game::{MAX_UPGRADE_CHOICES, UpgradeChoice};
         let option = self.upgrade_choice_refusal(unit, upgrade, option)?;

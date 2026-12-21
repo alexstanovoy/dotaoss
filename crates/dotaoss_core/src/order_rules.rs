@@ -676,6 +676,14 @@ pub fn ability_target_kind(
         )
 }
 
+const _: () = assert!(dotaoss_proto::MAX_CHEAT_GOLD == crate::rules::MAX_HELD_GOLD);
+const _: () =
+    assert!(dotaoss_proto::MAX_NEUTRAL_TIER as usize == crate::NEUTRAL_CRAFTING.tiers.len());
+const _: () = assert!(dotaoss_proto::StashSlot::FIRST.index() as usize == BAG_SLOTS);
+const _: () = assert!(
+    dotaoss_proto::StashSlot::LAST.index() as usize + 1 == BAG_SLOTS + crate::rules::STASH_SLOTS
+);
+
 /// Resolves the unit definition for a [`dotaoss_proto::DemoUnit`] if valid and spawnable.
 pub fn demo_unit_def(unit: dotaoss_proto::DemoUnit) -> Option<&'static crate::UnitDef> {
     use dotaoss_proto::{CreepTier, DemoUnit, UnitKind};
@@ -684,6 +692,7 @@ pub fn demo_unit_def(unit: dotaoss_proto::DemoUnit) -> Option<&'static crate::Un
             .filter(|kind| kind.neutral().offered)
             .map(crate::NeutralKind::def),
         DemoUnit::LaneCreep { kind, tier } => {
+            let kind = kind.kind();
             let def = crate::lane_creep_def(kind)?;
             Some(match (kind, tier) {
                 (_, CreepTier::Normal) => def,
@@ -710,46 +719,42 @@ pub fn cheat_refusal(
 ) -> Result<(), RejectReason> {
     use dotaoss_proto::Cheat;
     cheat_access(enabled)?;
-    cheat.modifier_duration()?;
     let valid = match cheat {
-        Cheat::ApplyModifier { spec, .. } => spec.is_bounded(),
-        Cheat::Stun { .. } | Cheat::Control { .. } | Cheat::SpellImmunity { .. } => true,
         Cheat::Item { item } => catalogue.item(item).is_some(),
         Cheat::DemoChangeHero { hero, .. } | Cheat::CreateHero { hero, .. } => {
             crate::hero_def(hero).is_some()
         }
         Cheat::SpawnRune { .. } => has_rune_spots,
         Cheat::RefreshHero { spells, health } => spells || health,
-        Cheat::Experience { amount } => (1..=dotaoss_proto::MAX_CHEAT_EXPERIENCE).contains(&amount),
-        Cheat::Madstone { amount } => (1..=dotaoss_proto::MAX_CHEAT_MADSTONE).contains(&amount),
-        Cheat::SetGameTime { seconds } => seconds <= dotaoss_proto::MAX_CHEAT_GAME_TIME_SECS,
         Cheat::Restore {
             health_bp, mana_bp, ..
-        } => health_bp <= 10_000 && mana_bp <= 10_000 && health_bp.max(mana_bp) > 0,
-        Cheat::SetPools { health, mana } => (1..=100).contains(&health) && mana <= 100,
-        Cheat::Damage { amount, .. } => (1..=1000).contains(&amount),
-        // This indexes the server's full 32-entry ability book, including hidden entries.
-        Cheat::LearnAbility { slot } => slot < 32,
-        Cheat::SetVitals { hp, mana, .. } => {
-            (hp.is_some() || mana.is_some())
-                && hp.is_none_or(|v| (1..=dotaoss_proto::MAX_CHEAT_VITALS).contains(&v))
-                && mana.is_none_or(|v| (0..=dotaoss_proto::MAX_CHEAT_VITALS).contains(&v))
-        }
+        } => health_bp.get().max(mana_bp.get()) > 0,
+        Cheat::SetVitals { hp, mana, .. } => hp.is_some() || mana.is_some(),
         Cheat::EquipNeutral {
             tier,
             artifact,
             enchantment,
             ..
         } => {
-            let tier_ok = tier >= 1 && usize::from(tier) <= crate::NEUTRAL_CRAFTING.tiers.len();
+            let tier = tier.get();
             let art_ok = crate::neutral_artifact_tier(artifact).is_some_and(|t| t <= tier);
             let ench_ok =
                 enchantment.is_none_or(|e| crate::neutral_enchantment_level(tier, e).is_some());
-            tier_ok && art_ok && ench_ok
+            art_ok && ench_ok
         }
-        Cheat::Hit { amount, .. } => (1..=dotaoss_proto::MAX_CHEAT_HIT_DAMAGE).contains(&amount),
         Cheat::SpawnUnit { unit, .. } => demo_unit_def(unit).is_some(),
-        Cheat::Gold { .. }
+        Cheat::ApplyModifier { .. }
+        | Cheat::Stun { .. }
+        | Cheat::Control { .. }
+        | Cheat::SpellImmunity { .. }
+        | Cheat::Experience { .. }
+        | Cheat::Madstone { .. }
+        | Cheat::SetGameTime { .. }
+        | Cheat::SetPools { .. }
+        | Cheat::Damage { .. }
+        | Cheat::LearnAbility { .. }
+        | Cheat::Hit { .. }
+        | Cheat::Gold { .. }
         | Cheat::Levels { .. }
         | Cheat::Refresh
         | Cheat::ClearModifiers { .. }

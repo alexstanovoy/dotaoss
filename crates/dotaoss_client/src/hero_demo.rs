@@ -8,9 +8,7 @@
 //! them is. A button that does what a rule here does needs nothing new, whatever its event.
 
 use dotaoss_core::{NEUTRALS, demo_unit_def, template_key};
-use dotaoss_proto::{
-    Cheat, CheatSwitches, CreepTier, DemoUnit, HeroId, RuneKind, Team, UnitKind, Vec2,
-};
+use dotaoss_proto::{Cheat, CheatSwitches, CreepTier, DemoUnit, HeroId, RuneKind, Team, Vec2};
 
 /// What a button of the addon fires and what the addon's script does when it is fired.
 #[derive(Clone, Copy, Debug)]
@@ -227,11 +225,11 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
 
 /// The demo unit Dota's name of a unit is: a lane creep of a tier, or a neutral the demo offers.
 pub fn demo_unit(name: &str) -> Option<DemoUnit> {
-    const LANE: [UnitKind; 4] = [
-        UnitKind::CreepMelee,
-        UnitKind::CreepRanged,
-        UnitKind::CreepFlagbearer,
-        UnitKind::CreepSiege,
+    const LANE: [dotaoss_proto::LaneCreepKind; 4] = [
+        dotaoss_proto::LaneCreepKind::MELEE,
+        dotaoss_proto::LaneCreepKind::RANGED,
+        dotaoss_proto::LaneCreepKind::FLAGBEARER,
+        dotaoss_proto::LaneCreepKind::SIEGE,
     ];
     const TIERS: [CreepTier; 3] = [CreepTier::Normal, CreepTier::Super, CreepTier::Mega];
     let lane = LANE.into_iter().flat_map(|kind| {

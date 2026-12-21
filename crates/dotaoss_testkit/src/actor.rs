@@ -244,7 +244,8 @@ macro_rules! dur_target_cheats {
             pub fn $name(self, $target: impl IntoTarget $(, $arg : $ty )*, duration: Duration) -> Self {
                 let ($target, $ticks) = (
                     self.resolve($target),
-                    dotaoss_proto::Ticks::new(self.ticks_min1(duration)),
+                    dotaoss_proto::ModifierTicks::new(self.ticks_min1(duration))
+                        .expect("modifier duration within protocol bounds"),
                 );
                 self.cheat($expr)
             }
@@ -408,8 +409,14 @@ impl<'a> ActorCmd<'a> {
         let uid = self.unit_entity_id();
         for _ in 0..ranks {
             let slot = self.ability_slot(ability);
-            self.server
-                .cheat_raw(self.seat.index(), uid, Cheat::LearnAbility { slot: slot.0 });
+            self.server.cheat_raw(
+                self.seat.index(),
+                uid,
+                Cheat::LearnAbility {
+                    slot: dotaoss_proto::AbilityListIndex::new(slot.0)
+                        .expect("ability slot within ability list bounds"),
+                },
+            );
         }
         self
     }
@@ -432,15 +439,18 @@ impl<'a> ActorCmd<'a> {
     #[track_caller]
     pub fn set_gold(self, gold: i32) -> Self {
         let cur = self.server.player(self.seat).gold();
-        if gold != cur {
-            self.cheat(Cheat::Gold { amount: gold - cur })
+        let target = gold.clamp(0, dotaoss_proto::MAX_CHEAT_GOLD);
+        if target != cur {
+            self.cheat(Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::clamped(target.saturating_sub(cur)),
+            })
         } else {
             self
         }
     }
 
     cheat_cmds!(
-        pub experience(amount: u32) => Cheat::Experience { amount },
+        pub experience(amount: u32) => Cheat::Experience { amount: dotaoss_proto::CheatExperience::new(amount).expect("experience within bounds") },
         pub max_abilities() => Cheat::MaxAbilities,
         pub unlearn_abilities() => Cheat::UnlearnAbilities,
         pub shard() => Cheat::ToggleUpgrade { scepter: false },
@@ -449,13 +459,13 @@ impl<'a> ActorCmd<'a> {
         pub refresh_hero(spells: bool, health: bool) => Cheat::RefreshHero { spells, health },
         pub reset_hero() => Cheat::ResetHero,
         pub remove_hero() => Cheat::RemoveHero,
-        pub add_gold(amount: i32) => Cheat::Gold { amount },
-        pub reliable_gold(amount: i32) => Cheat::ReliableGold { amount },
-        pub damage(amount: u16, kind: DamageKind) => Cheat::Damage { target: Target::None, amount, kind },
-        pub set_pools(health: u8, mana: u8) => Cheat::SetPools { health, mana },
-        pub set_vitals(hp: Option<i32>, mana: Option<i32>) => Cheat::SetVitals { target: Target::None, hp, mana },
+        pub add_gold(amount: i32) => Cheat::Gold { amount: dotaoss_proto::CheatGold::new(amount).expect("gold delta within bounds") },
+        pub reliable_gold(amount: i32) => Cheat::ReliableGold { amount: dotaoss_proto::CheatGold::new(amount).expect("reliable gold delta within bounds") },
+        pub damage(amount: u16, kind: DamageKind) => Cheat::Damage { target: Target::None, amount: dotaoss_proto::CheatDamage::new(amount).expect("cheat damage within bounds"), kind },
+        pub set_pools(health: u8, mana: u8) => Cheat::SetPools { health: dotaoss_proto::CheatHealthPct::new(health).expect("health pct within bounds"), mana: dotaoss_proto::CheatManaPct::new(mana).expect("mana pct within bounds") },
+        pub set_vitals(hp: Option<i32>, mana: Option<i32>) => Cheat::SetVitals { target: Target::None, hp: hp.map(|v| dotaoss_proto::CheatHp::new(v).expect("hp within bounds")), mana: mana.map(|v| dotaoss_proto::CheatMana::new(v).expect("mana within bounds")) },
         pub dispel(strong: bool, buffs: bool) => Cheat::Dispel { target: Target::None, strong, buffs },
-        pub madstone(amount: u16) => Cheat::Madstone { amount },
+        pub madstone(amount: u16) => Cheat::Madstone { amount: dotaoss_proto::CheatMadstone::new(amount).expect("madstone within bounds") },
         pub respawn() => Cheat::Respawn,
         pub invulnerable(on: bool) => Cheat::Invulnerable { on },
         pub suicide() => Cheat::Suicide,
@@ -468,15 +478,15 @@ impl<'a> ActorCmd<'a> {
     );
 
     target_cheats!(
-        damage_on(target, amount: u16, kind: DamageKind) => Cheat::Damage { target, amount, kind },
-        hit(target, amount: u32, kind: DamageKind) => Cheat::Hit { target, amount, kind, attributed: true },
+        damage_on(target, amount: u16, kind: DamageKind) => Cheat::Damage { target, amount: dotaoss_proto::CheatDamage::new(amount).expect("cheat damage within bounds"), kind },
+        hit(target, amount: u32, kind: DamageKind) => Cheat::Hit { target, amount: dotaoss_proto::CheatHitDamage::new(amount).expect("cheat hit damage within bounds"), kind, attributed: true },
         destroy(target) => Cheat::Destroy { target },
         clear_modifiers(target) => Cheat::ClearModifiers { target },
     );
     dur_target_cheats!(
         control(target, control: ControlKind; ticks) => Cheat::Control { target, control, ticks },
         stun(target; ticks) => Cheat::Stun { target, ticks },
-        apply_modifier(target, spec: ModifierSpec; ticks) => Cheat::ApplyModifier { target, spec, ticks },
+        apply_modifier(target, spec: ModifierSpec; ticks) => Cheat::ApplyModifier { target, spec: dotaoss_proto::BoundedModifierSpec::new(spec).expect("bounded modifier spec"), ticks },
         spell_immune_on(target; ticks) => Cheat::SpellImmunity { target, ticks },
     );
     self_controls!(disarm_self => Disarm, root_self => Root, break_passives => Break, mute => Mute, hex => Hex, ethereal => Ethereal);
@@ -490,10 +500,12 @@ impl<'a> ActorCmd<'a> {
     }
     #[track_caller]
     pub fn restore(self, health_bp: u16, mana_bp: u16, dur: Duration) -> Self {
-        let ticks = dotaoss_proto::Ticks::new(self.ticks_min1(dur));
+        let ticks = dotaoss_proto::ModifierTicks::new(self.ticks_min1(dur))
+            .expect("modifier duration within bounds");
         self.cheat(Cheat::Restore {
-            health_bp,
-            mana_bp,
+            health_bp: dotaoss_proto::CheatRestoreBp::new(health_bp)
+                .expect("health_bp within bounds"),
+            mana_bp: dotaoss_proto::CheatRestoreBp::new(mana_bp).expect("mana_bp within bounds"),
             ticks,
         })
     }
@@ -534,9 +546,9 @@ impl<'a> ActorCmd<'a> {
         sell_slot(slot: ItemSlot) => Order::Sell { slot },
         move_item(from: ItemSlot, to: ItemSlot) => Order::Swap { from, to },
         disassemble_slot(slot: ItemSlot) => Order::Disassemble { slot },
-        eject_from_stash(slot: ItemSlot) => Order::EjectFromStash { slot },
-        choose_upgrade(upgrade: UpgradeKind, option: u8) => Order::ChooseUpgrade { upgrade, option },
-        craft_neutral(artifact: u8, enchantment: u8) => Order::CraftNeutral { artifact, enchantment },
+        eject_from_stash(slot: ItemSlot) => Order::EjectFromStash { slot: dotaoss_proto::StashSlot::from_item_slot(slot).expect("stash slot in 9..15") },
+        choose_upgrade(upgrade: UpgradeKind, option: u8) => Order::ChooseUpgrade { upgrade, option: core::num::NonZeroU8::new(option).expect("upgrade option must be non-zero") },
+        craft_neutral(artifact: u8, enchantment: u8) => Order::CraftNeutral { artifact: dotaoss_proto::ArtifactIndex::new(artifact).expect("artifact index < 8"), enchantment: dotaoss_proto::EnchantmentIndex::new(enchantment).expect("enchantment index < 8") },
         stop() => Order::Move { target: Target::None },
         hold() => Order::Attack { target: Target::None },
         move_direction(toward: Vec2) => Order::MoveDirection { toward },

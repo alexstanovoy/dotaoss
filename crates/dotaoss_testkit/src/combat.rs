@@ -214,7 +214,15 @@ impl TestServer {
         tier: CreepTier,
         at: Vec2,
     ) -> UnitHandle {
-        self.spawn_unit(controller, team, DemoUnit::LaneCreep { kind, tier }, at)
+        self.spawn_unit(
+            controller,
+            team,
+            DemoUnit::LaneCreep {
+                kind: dotaoss_proto::LaneCreepKind::new(kind).expect("lane creep kind"),
+                tier,
+            },
+            at,
+        )
     }
 
     #[track_caller]
@@ -450,7 +458,7 @@ impl TestServer {
             let tgt = target.resolve_target(self, attacker.index());
             self.hero(attacker).cheat(Cheat::Hit {
                 target: tgt,
-                amount: chunk,
+                amount: dotaoss_proto::CheatHitDamage::new(chunk).expect("chunk in 1..=1000"),
                 kind,
                 attributed: false,
             });
@@ -502,7 +510,7 @@ impl TestServer {
             let chunk = v.hp.clamp(1, 1000) as u32;
             self.unit(unit).cheat(Cheat::Hit {
                 target: Target::None,
-                amount: chunk,
+                amount: dotaoss_proto::CheatHitDamage::new(chunk).expect("chunk in 1..=1000"),
                 kind: DamageKind::Pure,
                 attributed: false,
             });

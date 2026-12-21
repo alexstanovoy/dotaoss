@@ -115,7 +115,7 @@ fn assert_simultaneous_draw(by_tower: [bool; 2]) {
     let dmg = |target| {
         cheat_ord(Cheat::Damage {
             target: Target::Unit(target),
-            amount: 1000,
+            amount: dotaoss_proto::CheatDamage::of::<1000>(),
             kind: DamageKind::Pure,
         })
     };

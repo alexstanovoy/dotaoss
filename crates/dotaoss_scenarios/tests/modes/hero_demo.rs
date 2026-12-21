@@ -403,7 +403,7 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     s.demo_creeps(false);
     assert!(s.lane_creeps(hero, Team::Radiant).is_empty());
     s.hero(hero).demo_spawn_unit(DemoUnit::LaneCreep {
-        kind: UnitKind::CreepMelee,
+        kind: dotaoss_proto::LaneCreepKind::MELEE,
         tier: CreepTier::Normal,
     });
     let shared_creep = s.require_unit(hero, |u| u.kind == UnitKind::CreepMelee);
@@ -555,7 +555,7 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
         (
             "npc_dota_creep_goodguys_melee_upgraded",
             DemoUnit::LaneCreep {
-                kind: UnitKind::CreepMelee,
+                kind: dotaoss_proto::LaneCreepKind::MELEE,
                 tier: CreepTier::Super,
             },
         ),

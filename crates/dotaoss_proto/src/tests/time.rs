@@ -124,19 +124,18 @@ fn welcome_and_match_start_share_the_checked_rate_contract() {
 
 #[test]
 fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
-    use crate::{Cheat, MAX_MODIFIER_TICKS, ModifierSpec, RejectReason, Target};
-    for ticks in [0, 1, MAX_MODIFIER_TICKS, MAX_MODIFIER_TICKS + 1] {
+    use crate::{
+        BoundedModifierSpec, Cheat, CheatRestoreBp, MAX_MODIFIER_TICKS, ModifierTicks, Target,
+    };
+    assert_eq!(ModifierTicks::new(0), None);
+    assert_eq!(ModifierTicks::new(MAX_MODIFIER_TICKS + 1), None);
+    for ticks in [1, MAX_MODIFIER_TICKS] {
         let target = Target::None;
-        let ticks_val = Ticks::new(ticks);
-        let expected = if matches!(ticks, 1 | MAX_MODIFIER_TICKS) {
-            Ok(Some(ticks_val))
-        } else {
-            Err(RejectReason::BadCheat)
-        };
+        let ticks_val = ModifierTicks::new(ticks).expect("in-range modifier ticks");
         for cheat in [
             Cheat::ApplyModifier {
                 target,
-                spec: ModifierSpec::NOMINAL,
+                spec: BoundedModifierSpec::NOMINAL,
                 ticks: ticks_val,
             },
             Cheat::Stun {
@@ -153,15 +152,15 @@ fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
                 ticks: ticks_val,
             },
             Cheat::Restore {
-                health_bp: 1,
-                mana_bp: 0,
+                health_bp: CheatRestoreBp::of::<1>(),
+                mana_bp: CheatRestoreBp::of::<0>(),
                 ticks: ticks_val,
             },
         ] {
-            assert_eq!(cheat.modifier_duration(), expected);
+            assert_eq!(cheat.modifier_duration(), Some(ticks_val));
         }
     }
-    assert_eq!(Cheat::Refresh.modifier_duration(), Ok(None));
+    assert_eq!(Cheat::Refresh.modifier_duration(), None);
 }
 
 #[test]

@@ -868,24 +868,18 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         Catalogue::FULL,
         true,
     );
+    assert_eq!(dotaoss_proto::CheatHitDamage::new(0), None);
+    let bad_hit =
+        dotaoss_proto::encode_frame_to_vec(&(51u8, Target::None, 0u32, DamageKind::Pure, true))
+            .expect("encode bad hit");
     assert_eq!(
-        admit(
-            &facts_on,
-            None,
-            Order::cheat(Cheat::Hit {
-                target: Target::None,
-                amount: 0,
-                kind: DamageKind::Pure,
-                attributed: true,
-            }),
-            QueueMode::Now,
-        ),
-        Verdict::Illegal(RejectReason::BadCheat)
+        dotaoss_proto::decode_payload::<Cheat>(&bad_hit[dotaoss_proto::LEN_PREFIX..]),
+        Err(dotaoss_proto::CodecError::Malformed)
     );
     for cheat in [
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(100),
+            hp: Some(dotaoss_proto::CheatHp::of::<100>()),
             mana: None,
         },
         Cheat::SetFacing {
@@ -899,7 +893,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         },
         Cheat::Hit {
             target: Target::None,
-            amount: 100,
+            amount: dotaoss_proto::CheatHitDamage::of::<100>(),
             kind: DamageKind::Pure,
             attributed: true,
         },
@@ -922,7 +916,9 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         admit(
             &facts_off,
             None,
-            Order::cheat(Cheat::ReliableGold { amount: 100 }),
+            Order::cheat(Cheat::ReliableGold {
+                amount: dotaoss_proto::CheatGold::of::<100>(),
+            }),
             QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::NoCheats)
@@ -2073,8 +2069,8 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
         }],
     });
     let order = Order::CraftNeutral {
-        artifact: 0,
-        enchantment: 0,
+        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
     };
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_neutral_items(true);

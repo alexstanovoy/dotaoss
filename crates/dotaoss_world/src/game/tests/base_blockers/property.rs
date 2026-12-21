@@ -99,11 +99,12 @@ fn random_orders(
         other,
         Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: dotaoss_proto::ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(dotaoss_proto::ModifierSpec {
                 max_hp: 40000,
                 ..dotaoss_proto::ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(600),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<600>(),
         }),
     );
     world.settle();

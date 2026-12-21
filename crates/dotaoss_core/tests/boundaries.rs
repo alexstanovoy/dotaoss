@@ -217,82 +217,106 @@ fn invalid_lanes_have_no_route_or_team_spawn() {
 
 #[test]
 fn cheat_bounds_match_the_simulation() {
+    use dotaoss_proto::{
+        AbilityListIndex, CheatDamage, CheatHealthPct, CheatHitDamage, CheatHp, CheatMana,
+        CheatManaPct, CheatNeutralTier, LaneCreepKind, ModifierTicks,
+    };
     let check = |cheat| cheat_refusal(true, cheat, Catalogue::FULL, true);
-    let pools = |health, mana| Cheat::SetPools { health, mana };
-    let damage = |amount| Cheat::Damage {
-        target: Target::None,
-        amount,
-        kind: DamageKind::Pure,
-    };
-    let immune = |ticks| Cheat::SpellImmunity {
-        target: Target::None,
-        ticks: dotaoss_proto::Ticks::new(ticks),
-    };
-    let learn = |slot| Cheat::LearnAbility { slot };
+    // Out-of-domain values are unrepresentable by constructor and rejected at decode.
+    assert!(CheatHealthPct::new(0).is_none());
+    assert!(CheatHealthPct::new(101).is_none());
+    assert!(CheatManaPct::new(101).is_none());
+    assert!(CheatDamage::new(0).is_none());
+    assert!(CheatDamage::new(1001).is_none());
+    assert!(ModifierTicks::new(0).is_none());
+    assert!(ModifierTicks::new(MAX_MODIFIER_TICKS + 1).is_none());
+    assert!(AbilityListIndex::new(32).is_none());
+    assert!(AbilityListIndex::new(u8::MAX).is_none());
+    assert!(CheatHp::new(0).is_none());
+    assert!(CheatHp::new(dotaoss_proto::MAX_CHEAT_VITALS + 1).is_none());
+    assert!(CheatMana::new(-1).is_none());
+    assert!(CheatMana::new(dotaoss_proto::MAX_CHEAT_VITALS + 1).is_none());
+    assert!(CheatHitDamage::new(0).is_none());
+    assert!(CheatHitDamage::new(dotaoss_proto::MAX_CHEAT_HIT_DAMAGE + 1).is_none());
+    assert!(CheatNeutralTier::new(0).is_none());
+    assert!(CheatNeutralTier::new(5).is_none());
+    assert!(LaneCreepKind::new(dotaoss_proto::UnitKind::Hero).is_none());
+
     for cheat in [
-        pools(0, 0),
-        pools(101, 0),
-        pools(100, 101),
-        damage(0),
-        damage(1001),
-        immune(0),
-        immune(MAX_MODIFIER_TICKS + 1),
-        learn(32),
-        learn(u8::MAX),
-    ] {
-        assert_eq!(check(cheat), Err(RejectReason::BadCheat), "{cheat:?}");
-    }
-    for cheat in [
-        pools(1, 0),
-        pools(100, 100),
-        damage(1),
-        damage(1000),
-        immune(1),
-        immune(MAX_MODIFIER_TICKS),
-        learn(0),
-        learn(31),
+        Cheat::SetPools {
+            health: CheatHealthPct::of::<1>(),
+            mana: CheatManaPct::of::<0>(),
+        },
+        Cheat::SetPools {
+            health: CheatHealthPct::of::<100>(),
+            mana: CheatManaPct::of::<100>(),
+        },
+        Cheat::Damage {
+            target: Target::None,
+            amount: CheatDamage::of::<1>(),
+            kind: DamageKind::Pure,
+        },
+        Cheat::Damage {
+            target: Target::None,
+            amount: CheatDamage::of::<1000>(),
+            kind: DamageKind::Pure,
+        },
+        Cheat::SpellImmunity {
+            target: Target::None,
+            ticks: ModifierTicks::of::<1>(),
+        },
+        Cheat::SpellImmunity {
+            target: Target::None,
+            ticks: ModifierTicks::of::<MAX_MODIFIER_TICKS>(),
+        },
+        Cheat::LearnAbility {
+            slot: AbilityListIndex::of::<0>(),
+        },
+        Cheat::LearnAbility {
+            slot: AbilityListIndex::of::<31>(),
+        },
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(1),
+            hp: Some(CheatHp::of::<1>()),
             mana: None,
         },
         Cheat::SetVitals {
             target: Target::None,
             hp: None,
-            mana: Some(0),
+            mana: Some(CheatMana::of::<0>()),
         },
         Cheat::SetVitals {
             target: Target::None,
-            hp: Some(dotaoss_proto::MAX_CHEAT_VITALS),
-            mana: Some(dotaoss_proto::MAX_CHEAT_VITALS),
+            hp: Some(CheatHp::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>()),
+            mana: Some(CheatMana::of::<{ dotaoss_proto::MAX_CHEAT_VITALS }>()),
         },
         Cheat::Hit {
             target: Target::None,
-            amount: 1,
+            amount: CheatHitDamage::of::<1>(),
             kind: DamageKind::Pure,
             attributed: true,
         },
         Cheat::Hit {
             target: Target::None,
-            amount: dotaoss_proto::MAX_CHEAT_HIT_DAMAGE,
+            amount: CheatHitDamage::of::<{ dotaoss_proto::MAX_CHEAT_HIT_DAMAGE }>(),
             kind: DamageKind::Magical,
             attributed: false,
         },
         Cheat::EquipNeutral {
-            tier: 1,
+            tier: CheatNeutralTier::of::<1>(),
             artifact: ItemId(164),
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: 2,
+            tier: CheatNeutralTier::of::<2>(),
             artifact: ItemId(164),
             enchantment: Some(ItemId(176)),
             curio_boost: true,
         },
         Cheat::SpawnUnit {
             unit: dotaoss_proto::DemoUnit::LaneCreep {
-                kind: dotaoss_proto::UnitKind::CreepMelee,
+                kind: LaneCreepKind::MELEE,
                 tier: dotaoss_proto::CreepTier::Normal,
             },
             team: Team::Radiant,
@@ -307,75 +331,23 @@ fn cheat_bounds_match_the_simulation() {
             hp: None,
             mana: None,
         },
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: Some(0),
-            mana: None,
-        },
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: Some(dotaoss_proto::MAX_CHEAT_VITALS + 1),
-            mana: None,
-        },
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: None,
-            mana: Some(-1),
-        },
-        Cheat::SetVitals {
-            target: Target::None,
-            hp: None,
-            mana: Some(dotaoss_proto::MAX_CHEAT_VITALS + 1),
-        },
-        Cheat::Hit {
-            target: Target::None,
-            amount: 0,
-            kind: DamageKind::Pure,
-            attributed: false,
-        },
-        Cheat::Hit {
-            target: Target::None,
-            amount: dotaoss_proto::MAX_CHEAT_HIT_DAMAGE + 1,
-            kind: DamageKind::Pure,
-            attributed: true,
-        },
         Cheat::EquipNeutral {
-            tier: 0,
-            artifact: ItemId(164),
-            enchantment: None,
-            curio_boost: false,
-        },
-        Cheat::EquipNeutral {
-            tier: 5,
-            artifact: ItemId(164),
-            enchantment: None,
-            curio_boost: false,
-        },
-        Cheat::EquipNeutral {
-            tier: 1,
+            tier: CheatNeutralTier::of::<1>(),
             artifact: ItemId::BLINK_DAGGER,
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: 1,
+            tier: CheatNeutralTier::of::<1>(),
             artifact: ItemId(182),
             enchantment: None,
             curio_boost: false,
         },
         Cheat::EquipNeutral {
-            tier: 1,
+            tier: CheatNeutralTier::of::<1>(),
             artifact: ItemId(164),
             enchantment: Some(ItemId::BLINK_DAGGER),
             curio_boost: false,
-        },
-        Cheat::SpawnUnit {
-            unit: dotaoss_proto::DemoUnit::LaneCreep {
-                kind: dotaoss_proto::UnitKind::Hero,
-                tier: dotaoss_proto::CreepTier::Normal,
-            },
-            team: Team::Radiant,
-            at: Vec2::from_ints(1000, 1000),
         },
     ] {
         assert_eq!(check(bad), Err(RejectReason::BadCheat), "{bad:?}");

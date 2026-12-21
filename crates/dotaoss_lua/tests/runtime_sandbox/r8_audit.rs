@@ -964,7 +964,12 @@ fn r8_dead_courier_purchase_item_returns_status_instead_of_raising() {
         &mut local,
         &mut sessions,
         0,
-        &[Cheat::Gold { amount: 2000 }, Cheat::StartGame],
+        &[
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<2000>(),
+            },
+            Cheat::StartGame,
+        ],
     );
     let at = sessions[1].own_hero().expect("dire hero").pos + Vec2::from_ints(100, 0);
     support::teleport_courier(&mut local, &mut sessions, 0, at);
@@ -1014,11 +1019,12 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
         IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
                 ..ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(1000),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
         })),
     ]
     .into_iter()

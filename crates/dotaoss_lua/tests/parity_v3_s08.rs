@@ -84,7 +84,7 @@ fn dota_time_follows_the_match_clock_after_a_clock_advance() {
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
-            seconds: 720,
+            seconds: dotaoss_proto::CheatGameTime::of::<720>(),
         }))],
     );
     let session = &sessions[0];

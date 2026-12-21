@@ -2120,7 +2120,7 @@ impl World {
                 },
                 _,
             ) => {
-                self.craft_neutral(slot, artifact, enchantment);
+                self.craft_neutral(slot, artifact.index(), enchantment.index());
             }
             (Order::Cheat { cheat }, _) => self.cheat(slot, None, *cheat, events),
             _ => {}

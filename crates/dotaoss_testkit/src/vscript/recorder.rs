@@ -513,12 +513,16 @@ impl ScenarioRecorder {
                     ));
                     return;
                 };
-                CheatOpIr::SetVitals { actor: t, hp, mana }
+                CheatOpIr::SetVitals {
+                    actor: t,
+                    hp: hp.map(dotaoss_proto::CheatHp::get),
+                    mana: mana.map(dotaoss_proto::CheatMana::get),
+                }
             }
             Cheat::SetPools { health, mana } => CheatOpIr::SetPools {
                 actor: actor_name.to_string(),
-                hp_pct: health,
-                mana_pct: mana,
+                hp_pct: health.get(),
+                mana_pct: mana.get(),
             },
             Cheat::SetFacing { target, toward } => {
                 let Some(t) = resolve_target_actor(target) else {
@@ -559,7 +563,7 @@ impl ScenarioRecorder {
                 CheatOpIr::Hit {
                     attacker: Some(actor_name.to_string()),
                     target: t,
-                    amount,
+                    amount: amount.get(),
                     kind: damage_kind_to_ir(kind),
                     attributed,
                 }
@@ -575,7 +579,7 @@ impl ScenarioRecorder {
                 CheatOpIr::Hit {
                     attacker: None,
                     target: t,
-                    amount: u32::from(amount),
+                    amount: u32::from(amount.get()),
                     kind: damage_kind_to_ir(kind),
                     attributed: false,
                 }

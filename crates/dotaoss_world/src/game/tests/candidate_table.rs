@@ -306,8 +306,10 @@ impl<'a> SeatCandidateTable<'a> {
                 (
                     None,
                     Order::CraftNeutral {
-                        artifact: choice.artifact_index,
-                        enchantment: choice.enchantment_index,
+                        artifact: dotaoss_proto::ArtifactIndex::new(choice.artifact_index)?,
+                        enchantment: dotaoss_proto::EnchantmentIndex::new(
+                            choice.enchantment_index,
+                        )?,
                     },
                 )
             }
@@ -757,8 +759,12 @@ fn seat_actions(session: &ClientSession, context: &Facts<'_>) -> SeatActions {
                         context,
                         None,
                         Order::CraftNeutral {
-                            artifact: artifact_index as u8,
-                            enchantment: enchantment_index as u8,
+                            artifact: dotaoss_proto::ArtifactIndex::new(artifact_index as u8)
+                                .expect("artifact index within protocol bound"),
+                            enchantment: dotaoss_proto::EnchantmentIndex::new(
+                                enchantment_index as u8,
+                            )
+                            .expect("enchantment index within protocol bound"),
                         },
                         dotaoss_proto::QueueMode::Now,
                     ),

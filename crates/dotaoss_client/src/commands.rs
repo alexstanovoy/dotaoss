@@ -163,7 +163,7 @@ pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, Comma
     };
     let cheat = match command.as_str() {
         "gold" | "player_givegold" => Cheat::Gold {
-            amount: number(arg, 1000)?,
+            amount: dotaoss_proto::CheatGold::clamped(number(arg, 1000)?),
         },
         "lvlup" | "levelup" | "level" | "hero_level" => Cheat::Levels {
             count: number(arg, 1)?,

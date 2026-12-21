@@ -318,20 +318,15 @@ impl crate::ReplayRecord {
 }
 
 impl crate::Cheat {
-    /// Validate the duration shared by timed cheats before order admission.
-    pub const fn modifier_duration(&self) -> Result<Option<Ticks>, crate::RejectReason> {
-        let ticks = match self {
+    /// Duration carried by timed cheats, validated at construction and decode.
+    pub const fn modifier_duration(&self) -> Option<crate::ModifierTicks> {
+        match self {
             Self::ApplyModifier { ticks, .. }
             | Self::SpellImmunity { ticks, .. }
             | Self::Stun { ticks, .. }
             | Self::Control { ticks, .. }
-            | Self::Restore { ticks, .. } => *ticks,
-            _ => return Ok(None),
-        };
-        if crate::modifier_ticks_bounded(ticks) {
-            Ok(Some(ticks))
-        } else {
-            Err(crate::RejectReason::BadCheat)
+            | Self::Restore { ticks, .. } => Some(*ticks),
+            _ => None,
         }
     }
 }

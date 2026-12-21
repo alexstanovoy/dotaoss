@@ -148,7 +148,9 @@ fn cheats_given_on_one_tick_all_take_effect() {
         Order::cheat(dotaoss_proto::Cheat::StartGame),
         walk(1),
         Order::cheat(dotaoss_proto::Cheat::CreepSpawning { on: false }),
-        Order::cheat(dotaoss_proto::Cheat::Gold { amount: 100 }),
+        Order::cheat(dotaoss_proto::Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<100>(),
+        }),
     ]
     .into_iter()
     .enumerate()

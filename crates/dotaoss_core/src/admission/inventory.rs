@@ -40,18 +40,21 @@ impl Facts<'_> {
         .copying(copied)
     }
 
-    pub(super) fn stash_ejection(&self, named: Option<EntityId>, slot: ItemSlot) -> Verdict {
+    pub(super) fn stash_ejection(
+        &self,
+        named: Option<EntityId>,
+        slot: dotaoss_proto::StashSlot,
+    ) -> Verdict {
         if named.is_some_and(|named| self.player.unit != Some(named)) {
             return Verdict::Illegal(RejectReason::NotYourUnit);
         }
-        let at = usize::from(slot.0);
-        if !in_stash(at) {
-            return Verdict::Illegal(RejectReason::NotInBag);
-        }
+        let at = usize::from(slot.index());
         let Some(stash) = self.player.stash.as_deref() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let held = stash.get(at - BAG_SLOTS).and_then(|slot| slot.as_ref());
+        let held = stash
+            .get(slot.stash_offset())
+            .and_then(|slot| slot.as_ref());
         crate::stash_ejection_refusal(at, held.map(item_facts)).into()
     }
 

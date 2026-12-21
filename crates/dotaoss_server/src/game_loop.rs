@@ -3432,7 +3432,8 @@ impl Server {
                     let _ = inbox.acks.record(seat.slot, tick.index());
                 }
             }
-            NonHello::Camera(camera) => {
+            NonHello::Camera(mut camera) => {
+                camera.position = dotaoss_core::clamp_to_map(camera.position);
                 if let Some(seat) = self.roster.seat_of(id)
                     && !self.has_left(seat.slot)
                     && camera.distance.raw > 0
@@ -3450,7 +3451,9 @@ impl Server {
             NonHello::ViewAs { seat } => {
                 // Public spectators may choose the team view of any match seat, including
                 // one that departed. Its key-locked access is revoked separately.
-                let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
+                let eyes = seat
+                    .map(dotaoss_proto::SeatSlot::slot)
+                    .filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
                 if let Some(spectator) = self.spectators.iter_mut().find(|w| w.id == id)
                     && let Watch::Live { eyes: chosen } = &mut spectator.watch
                     && *chosen != eyes

@@ -393,7 +393,12 @@ fn courier_trip_with_gold(
         &mut local,
         &mut sessions,
         0,
-        &[Cheat::StartGame, Cheat::Gold { amount: gold }],
+        &[
+            Cheat::StartGame,
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::new(gold).expect("gold delta bounded"),
+            },
+        ],
     );
     support::teleport_courier(&mut local, &mut sessions, 0, courier_at);
     support::advance_sessions(&mut local, &mut sessions, 3);

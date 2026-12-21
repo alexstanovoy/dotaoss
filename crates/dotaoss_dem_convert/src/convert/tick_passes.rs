@@ -696,9 +696,9 @@ impl Converter {
                         ab_pts,
                     ),
                     &mut kit_snap,
-                ) {
-                    self.orders
-                        .push_synthetic(seat.slot, scepter_choice_order(option));
+                ) && let Some(order) = scepter_choice_order(option)
+                {
+                    self.orders.push_synthetic(seat.slot, order);
                     self.stats.orders.total_messages += 1;
                     self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
                 }
@@ -1261,9 +1261,9 @@ impl Converter {
                     ab_pts,
                 ),
                 &mut kit_snap,
-            ) {
-                self.orders
-                    .push_synthetic(slot, scepter_choice_order(option));
+            ) && let Some(order) = scepter_choice_order(option)
+            {
+                self.orders.push_synthetic(slot, order);
                 self.stats.orders.total_messages += 1;
                 self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
             }

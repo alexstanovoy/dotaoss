@@ -411,8 +411,8 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             target: Target::Pos(map.fountains[0]),
         },
         Order::CraftNeutral {
-            artifact: 0,
-            enchantment: 0,
+            artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+            enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         },
     ] {
         if !admit(&facts, None, order, QueueMode::Now).is_illegal() {
@@ -453,8 +453,8 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             f,
             None,
             Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             QueueMode::Now,
         )

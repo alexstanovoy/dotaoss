@@ -305,7 +305,9 @@ fn down_shopper(
     // then fill 8 remaining slots with Quelling Blades so exactly 1 carried slot is open after death.
     let mut setup_cheats = vec![
         Cheat::CreepSpawning { on: false },
-        Cheat::Gold { amount: 25_000 },
+        Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<25_000>(),
+        },
         Cheat::Teleport {
             at: support::OPEN_MID,
         },

@@ -191,10 +191,14 @@ fn control_table_all_27_orders_across_11_control_states() {
         let put = |slot, target| Order::Put { slot, target };
         let swap = |from, to| Order::Swap { from, to };
         let lock = |slot, locked| Order::SetCombineLock { slot, locked };
-        let upg = |upgrade, option| Order::ChooseUpgrade { upgrade, option };
+        let upg = |upgrade, option: u8| Order::ChooseUpgrade {
+            upgrade,
+            option: core::num::NonZeroU8::new(option).expect("nonzero"),
+        };
         let craft = |artifact, enchantment| Order::CraftNeutral {
-            artifact,
-            enchantment,
+            artifact: dotaoss_proto::ArtifactIndex::new(artifact).expect("artifact < 8"),
+            enchantment: dotaoss_proto::EnchantmentIndex::new(enchantment)
+                .expect("enchantment < 8"),
         };
         let buy = |item| Order::Buy { item };
         let cheat = |cheat| Order::cheat(cheat);
@@ -234,7 +238,12 @@ fn control_table_all_27_orders_across_11_control_states() {
         check(Order::LearnAttributeBonus, false);
         check(buy(ItemId::TANGO), false);
         check(Order::Sell { slot: tango }, false);
-        check(Order::EjectFromStash { slot: stash0 }, true);
+        check(
+            Order::EjectFromStash {
+                slot: dotaoss_proto::StashSlot::from_item_slot(stash0).expect("stash slot"),
+            },
+            true,
+        );
         check(swap(mango, tango), false);
         check(Order::SwitchWard { slot: tango }, false);
         check(Order::ToggleAuto { slot: rot }, false);
@@ -246,7 +255,12 @@ fn control_table_all_27_orders_across_11_control_states() {
         check(Order::Scan { at: MID }, false);
         check(Order::Buyback, false);
         check(craft(0, 0), false);
-        check(cheat(Cheat::Gold { amount: 1 }), false);
+        check(
+            cheat(Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<1>(),
+            }),
+            false,
+        );
         check(Order::DebugPause, true);
     }
     assert!(covered.iter().all(|&c| c), "all 27 Order variants covered");

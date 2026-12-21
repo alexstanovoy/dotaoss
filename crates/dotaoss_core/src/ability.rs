@@ -809,13 +809,13 @@ pub fn upgrade_choice_refusal(
     held: bool,
     offered: u8,
     chosen: u8,
-    option: u8,
+    option: core::num::NonZeroU8,
 ) -> Result<(), dotaoss_proto::RejectReason> {
     use dotaoss_proto::RejectReason;
     if !held || offered == 0 || chosen != 0 {
         return Err(RejectReason::NoUpgradeToChoose);
     }
-    if option == 0 || option > offered {
+    if option.get() > offered {
         return Err(RejectReason::InvalidUpgradeOption);
     }
     Ok(())

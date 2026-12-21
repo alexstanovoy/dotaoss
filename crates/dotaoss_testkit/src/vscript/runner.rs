@@ -759,7 +759,8 @@ fn apply_ir_cheat(
             };
             server.actor(atk).cheat(Cheat::Hit {
                 target: target_resolved,
-                amount: *amount,
+                amount: dotaoss_proto::CheatHitDamage::new(*amount)
+                    .expect("vscript hit damage within bounds"),
                 kind: ir_to_damage_kind(*kind),
                 attributed: *attributed,
             });
@@ -828,7 +829,10 @@ fn apply_ir_cheat(
                 .try_actor_view(a)
                 .and_then(|u| u.try_ability_slot(ab))
             {
-                server.actor(a).cheat(Cheat::LearnAbility { slot });
+                server.actor(a).cheat(Cheat::LearnAbility {
+                    slot: dotaoss_proto::AbilityListIndex::new(slot)
+                        .expect("ability slot within ability list bounds"),
+                });
             }
         }
         CheatOpIr::MaxAbilities { actor } => {

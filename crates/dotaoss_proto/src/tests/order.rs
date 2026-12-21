@@ -66,3 +66,222 @@ fn a_scale_beyond_its_bounds_is_rejected_in_every_field() {
         }
     }
 }
+
+#[test]
+fn out_of_domain_slots_indices_and_registered_ids_fail_decode() {
+    for index in 0..=u8::MAX {
+        let raw = postcard::to_allocvec(&index).expect("encode u8");
+
+        assert_eq!(
+            postcard::from_bytes::<AbilitySlot>(&raw).is_ok(),
+            usize::from(index) < MAX_ABILITY_SLOTS
+        );
+        assert_eq!(
+            postcard::from_bytes::<ItemSlot>(&raw).is_ok(),
+            usize::from(index) <= NEUTRAL_SLOT
+        );
+        assert_eq!(
+            postcard::from_bytes::<TalentSlot>(&raw).is_ok(),
+            index < TalentSlot::COUNT
+        );
+        assert_eq!(
+            postcard::from_bytes::<SeatSlot>(&raw).is_ok(),
+            usize::from(index) < MAX_SEATS
+        );
+        assert_eq!(
+            postcard::from_bytes::<SlotId>(&raw).is_ok(),
+            usize::from(index) < MAX_SEATS || index == u8::MAX
+        );
+        assert_eq!(
+            postcard::from_bytes::<StashSlot>(&raw).is_ok(),
+            (HERO_ITEM_SLOTS..(HERO_ITEM_SLOTS + STASH_SLOTS)).contains(&usize::from(index))
+        );
+        assert_eq!(
+            postcard::from_bytes::<ArtifactIndex>(&raw).is_ok(),
+            usize::from(index) < MAX_NEUTRAL_ARTIFACTS
+        );
+        assert_eq!(
+            postcard::from_bytes::<EnchantmentIndex>(&raw).is_ok(),
+            usize::from(index) < MAX_NEUTRAL_ENCHANTMENTS
+        );
+        assert_eq!(
+            postcard::from_bytes::<AbilityListIndex>(&raw).is_ok(),
+            usize::from(index) < MAX_ABILITY_LIST_SLOTS
+        );
+    }
+
+    // ChooseUpgrade option 0 fails decode; 1..=255 succeeds.
+    let bad_upgrade = postcard::to_allocvec(&(25u8, UpgradeKind::Scepter, 0u8)).expect("encode");
+    assert_eq!(
+        decode_payload::<Order>(&bad_upgrade),
+        Err(CodecError::Malformed)
+    );
+    let ok_upgrade = postcard::to_allocvec(&(25u8, UpgradeKind::Scepter, 1u8)).expect("encode");
+    assert_eq!(
+        decode_payload::<Order>(&ok_upgrade),
+        Ok(Order::ChooseUpgrade {
+            upgrade: UpgradeKind::Scepter,
+            option: core::num::NonZeroU8::new(1).expect("nonzero"),
+        })
+    );
+
+    // Unregistered ItemId, HeroId, NeutralId fail decode.
+    let bad_item = postcard::to_allocvec(&u16::MAX).expect("encode");
+    assert_eq!(
+        decode_payload::<ItemId>(&bad_item),
+        Err(CodecError::Malformed)
+    );
+    assert_eq!(
+        decode_payload::<HeroId>(&bad_item),
+        Err(CodecError::Malformed)
+    );
+    assert_eq!(
+        decode_payload::<NeutralId>(&bad_item),
+        Err(CodecError::Malformed)
+    );
+    // Order::Buy with unregistered ItemId fails decode.
+    let bad_buy = postcard::to_allocvec(&(6u8, u16::MAX)).expect("encode");
+    assert_eq!(
+        decode_payload::<Order>(&bad_buy),
+        Err(CodecError::Malformed)
+    );
+    // DraftAction::{PickHero, Ban, Draft} with unregistered HeroId and SetCaptain with 255 fail decode.
+    for variant in [0u8, 3u8, 4u8] {
+        let bad_draft = postcard::to_allocvec(&(variant, u16::MAX)).expect("encode");
+        assert_eq!(
+            decode_payload::<DraftAction>(&bad_draft),
+            Err(CodecError::Malformed)
+        );
+    }
+    let bad_captain = postcard::to_allocvec(&(2u8, u8::MAX)).expect("encode");
+    assert_eq!(
+        decode_payload::<DraftAction>(&bad_captain),
+        Err(CodecError::Malformed)
+    );
+    // ClientMsg::ViewAs with Some(255) fails decode.
+    let bad_view_as = postcard::to_allocvec(&(5u8, Some(u8::MAX))).expect("encode");
+    assert_eq!(
+        decode_payload::<ClientMsg>(&bad_view_as),
+        Err(CodecError::Malformed)
+    );
+    // Body::Text past MAX_CHAT_BYTES fails decode.
+    let over_chat = Body::Text("a".repeat(MAX_CHAT_BYTES + 1));
+    let raw_over_chat = postcard::to_allocvec(&over_chat).expect("encode oversized chat");
+    assert_eq!(
+        decode_payload::<Body>(&raw_over_chat),
+        Err(CodecError::Malformed)
+    );
+    let exact_chat = Body::Text("a".repeat(MAX_CHAT_BYTES));
+    let raw_exact_chat = postcard::to_allocvec(&exact_chat).expect("encode exact chat");
+    assert_eq!(decode_payload::<Body>(&raw_exact_chat), Ok(exact_chat));
+}
+
+#[test]
+fn out_of_domain_cheats_and_demo_units_fail_decode() {
+    // Economy bounds
+    for bad_gold in [-MAX_CHEAT_GOLD - 1, MAX_CHEAT_GOLD + 1, i32::MIN, i32::MAX] {
+        for tag in [0u8, 54u8] {
+            let bytes = postcard::to_allocvec(&(tag, bad_gold)).expect("encode");
+            assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+        }
+    }
+    for bad_xp in [0u32, MAX_CHEAT_EXPERIENCE + 1, u32::MAX] {
+        let bytes = postcard::to_allocvec(&(32u8, bad_xp)).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    for bad_madstone in [0u16, MAX_CHEAT_MADSTONE + 1, u16::MAX] {
+        let bytes = postcard::to_allocvec(&(36u8, bad_madstone)).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+
+    // Modifier spec and duration bounds
+    let bad_spec = ModifierSpec {
+        magic_resist: ModifierSpec::MAX_RESIST + 1,
+        ..ModifierSpec::NOMINAL
+    };
+    let bad_spec_bytes =
+        postcard::to_allocvec(&(4u8, Target::None, bad_spec, Ticks::new(30))).expect("encode");
+    assert_eq!(
+        decode_payload::<Cheat>(&bad_spec_bytes),
+        Err(CodecError::Malformed)
+    );
+    for bad_ticks in [0u32, MAX_MODIFIER_TICKS + 1] {
+        let bytes =
+            postcard::to_allocvec(&(30u8, Target::None, Ticks::new(bad_ticks))).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+        let bytes =
+            postcard::to_allocvec(&(26u8, Target::None, Ticks::new(bad_ticks))).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+        let bytes =
+            postcard::to_allocvec(&(31u8, Target::None, ControlKind::Stun, Ticks::new(bad_ticks)))
+                .expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+
+    // Vitals, damage, restore, refresh, game time, neutral tier, ability list index
+    for (hp, mana) in [(0u8, 50u8), (101, 50), (50, 101)] {
+        let bytes = postcard::to_allocvec(&(24u8, hp, mana)).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    for bad_dmg in [0u16, MAX_CHEAT_DAMAGE + 1] {
+        let bytes = postcard::to_allocvec(&(25u8, Target::None, bad_dmg, DamageKind::Pure))
+            .expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    for bad_hit in [0u32, MAX_CHEAT_HIT_DAMAGE + 1] {
+        let bytes = postcard::to_allocvec(&(51u8, Target::None, bad_hit, DamageKind::Pure, false))
+            .expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    for (h, m, t) in [
+        (0u16, 0u16, 10u32),
+        (10_001, 0, 10),
+        (0, 10_001, 10),
+        (100, 0, 0),
+    ] {
+        let bytes = postcard::to_allocvec(&(33u8, h, m, Ticks::new(t))).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    let bad_refresh = postcard::to_allocvec(&(39u8, false, false)).expect("encode");
+    assert_eq!(
+        decode_payload::<Cheat>(&bad_refresh),
+        Err(CodecError::Malformed)
+    );
+    for (hp, mana) in [
+        (None, None),
+        (Some(0i32), None),
+        (Some(MAX_CHEAT_VITALS + 1), None),
+        (None, Some(-1i32)),
+        (None, Some(MAX_CHEAT_VITALS + 1)),
+    ] {
+        let bytes = postcard::to_allocvec(&(47u8, Target::None, hp, mana)).expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    let bad_time = postcard::to_allocvec(&(37u8, MAX_CHEAT_GAME_TIME_SECS + 1)).expect("encode");
+    assert_eq!(
+        decode_payload::<Cheat>(&bad_time),
+        Err(CodecError::Malformed)
+    );
+    let bad_ability_idx = postcard::to_allocvec(&(35u8, 32u8)).expect("encode");
+    assert_eq!(
+        decode_payload::<Cheat>(&bad_ability_idx),
+        Err(CodecError::Malformed)
+    );
+    for bad_tier in [0u8, MAX_NEUTRAL_TIER + 1] {
+        let bytes = postcard::to_allocvec(&(50u8, bad_tier, ItemId(164), None::<ItemId>, false))
+            .expect("encode");
+        assert_eq!(decode_payload::<Cheat>(&bytes), Err(CodecError::Malformed));
+    }
+    // DemoUnit: non-lane-creep UnitKind and unregistered NeutralId fail decode.
+    let bad_creep =
+        postcard::to_allocvec(&(0u8, UnitKind::Hero, CreepTier::Normal)).expect("encode");
+    assert_eq!(
+        decode_payload::<DemoUnit>(&bad_creep),
+        Err(CodecError::Malformed)
+    );
+    let bad_neutral = postcard::to_allocvec(&(1u8, u16::MAX)).expect("encode");
+    assert_eq!(
+        decode_payload::<DemoUnit>(&bad_neutral),
+        Err(CodecError::Malformed)
+    );
+}

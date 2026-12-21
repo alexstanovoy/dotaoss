@@ -222,6 +222,7 @@ fn check_call(call: TeamCall, slot: SlotId, team: Team, world: &World) -> Result
                 .iter()
                 .any(|seat| !seat.created && seat.team != team && seat.hero == hero),
             TeamCall::Reply { to_seat, .. } => {
+                let to_seat = to_seat.slot();
                 to_seat != slot
                     && world
                         .seats

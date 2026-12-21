@@ -1682,9 +1682,21 @@ fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
     d.submit_cheat(SlotId(0), None, Cheat::StartGame);
     for s in 0..10u8 {
         let seat = SlotId(s);
-        d.submit_cheat(seat, None, Cheat::Gold { amount: 99_999 });
+        d.submit_cheat(
+            seat,
+            None,
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<99_999>(),
+            },
+        );
         d.submit_cheat(seat, None, Cheat::Levels { count: 24 });
-        d.submit_cheat(seat, None, Cheat::Madstone { amount: 200 });
+        d.submit_cheat(
+            seat,
+            None,
+            Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<200>(),
+            },
+        );
     }
     d.step_n(2);
 
@@ -1788,15 +1800,15 @@ fn activate_slot_in_drill(
     }
     // Lower HP/MP slightly so heal/mana consumables always have room (Huskar has 0 max_mana).
     let pools = Cheat::SetPools {
-        health: 75,
-        mana: 75,
+        health: dotaoss_proto::CheatHealthPct::of::<75>(),
+        mana: dotaoss_proto::CheatManaPct::of::<75>(),
     };
     if d.is_legal(seat, None, Order::cheat(pools)) {
         d.submit_cheat(seat, None, pools);
     } else {
         let hp_only = Cheat::SetPools {
-            health: 75,
-            mana: 0,
+            health: dotaoss_proto::CheatHealthPct::of::<75>(),
+            mana: dotaoss_proto::CheatManaPct::of::<0>(),
         };
         if d.is_legal(seat, None, Order::cheat(hp_only)) {
             d.submit_cheat(seat, None, hp_only);
@@ -2046,7 +2058,14 @@ fn activate_freshly_bought_item(
             }
         }
     } else if matches!(def.effect, UseSpec::SoulRelease(_)) {
-        d.submit_cheat(opp, None, Cheat::SetPools { health: 1, mana: 0 });
+        d.submit_cheat(
+            opp,
+            None,
+            Cheat::SetPools {
+                health: dotaoss_proto::CheatHealthPct::of::<1>(),
+                mana: dotaoss_proto::CheatManaPct::of::<0>(),
+            },
+        );
         d.step_one();
         let side = d.side_record(MatchDriver::side_of(seat));
         if let Some(oid) = side
@@ -2106,7 +2125,14 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
             break;
         }
         if game_secs > 0 {
-            d.submit_cheat(SlotId(0), None, Cheat::SetGameTime { seconds: game_secs });
+            d.submit_cheat(
+                SlotId(0),
+                None,
+                Cheat::SetGameTime {
+                    seconds: dotaoss_proto::CheatGameTime::new(game_secs)
+                        .expect("game time within bounds"),
+                },
+            );
             d.step_one();
         }
         let rad = d.side_record(Side::Radiant);
@@ -2137,8 +2163,9 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
                 &offer.enchantments,
             );
             let ord = Order::CraftNeutral {
-                artifact: art_i,
-                enchantment: ench_i,
+                artifact: dotaoss_proto::ArtifactIndex::new(art_i).expect("artifact index < 8"),
+                enchantment: dotaoss_proto::EnchantmentIndex::new(ench_i)
+                    .expect("enchantment index < 8"),
             };
             if d.is_legal(seat, None, ord.clone()) {
                 d.submit_order(seat, None, ord);
@@ -2655,8 +2682,14 @@ impl<'a> ObjectivesCtx<'a> {
 
     fn kill_boss_at_time(&mut self, seconds: Option<u32>, kind: UnitKind) {
         if let Some(sec) = seconds {
-            self.d
-                .submit_cheat(self.r0, None, Cheat::SetGameTime { seconds: sec });
+            self.d.submit_cheat(
+                self.r0,
+                None,
+                Cheat::SetGameTime {
+                    seconds: dotaoss_proto::CheatGameTime::new(sec)
+                        .expect("boss game time within bounds"),
+                },
+            );
         }
         self.d.submit_cheat(self.r1, None, Cheat::Respawn);
         self.d.submit_cheat(self.r2, None, Cheat::Respawn);
@@ -2683,7 +2716,8 @@ impl<'a> ObjectivesCtx<'a> {
             self.r0,
             None,
             Cheat::SetGameTime {
-                seconds: grow_sec - 1,
+                seconds: dotaoss_proto::CheatGameTime::new(grow_sec - 1)
+                    .expect("lotus grow time within bounds"),
             },
         );
         self.d.teleport_near(carrier, pool_pos);
@@ -2864,8 +2898,13 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
         assert!(in_stash, "item moved to stash slot 9");
     }
     // P2-1: Assert EjectFromStash actually empties stash AND drops branch on ground loot!
-    ctx.d
-        .submit_order(ctx.r0, None, Order::EjectFromStash { slot: ItemSlot(9) });
+    ctx.d.submit_order(
+        ctx.r0,
+        None,
+        Order::EjectFromStash {
+            slot: dotaoss_proto::StashSlot::of::<9>(),
+        },
+    );
     ctx.d.step_n(2);
     let side = ctx.d.side_record(Side::Radiant);
     let stash_empty = player_of(&side.view, ctx.r0)
@@ -3321,8 +3360,8 @@ fn obj_fountain_heal(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Cheat::SetPools {
-            health: 30,
-            mana: 30,
+            health: dotaoss_proto::CheatHealthPct::of::<30>(),
+            mana: dotaoss_proto::CheatManaPct::of::<30>(),
         },
     );
     ctx.d.step_one();
@@ -3343,8 +3382,8 @@ fn obj_buyback(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r3,
         None,
         Cheat::SetPools {
-            health: 5,
-            mana: 50,
+            health: dotaoss_proto::CheatHealthPct::of::<5>(),
+            mana: dotaoss_proto::CheatManaPct::of::<50>(),
         },
     );
     ctx.d.step_one();
@@ -3493,8 +3532,8 @@ fn obj_roshan_aegis_reincarnation(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Cheat::SetPools {
-            health: 5,
-            mana: 50,
+            health: dotaoss_proto::CheatHealthPct::of::<5>(),
+            mana: dotaoss_proto::CheatManaPct::of::<50>(),
         },
     );
     ctx.d.step_one();
@@ -3536,7 +3575,9 @@ fn obj_roshan_aegis_reincarnation(ctx: &mut ObjectivesCtx<'_>) {
 
 fn obj_neutral_camp_stack(ctx: &mut ObjectivesCtx<'_>) {
     let map = map_of(DOTA_ID);
-    let jump_1m = Cheat::SetGameTime { seconds: 59 };
+    let jump_1m = Cheat::SetGameTime {
+        seconds: dotaoss_proto::CheatGameTime::of::<59>(),
+    };
     if ctx.d.is_legal(ctx.r0, None, Order::cheat(jump_1m)) {
         ctx.d.submit_cheat(ctx.r0, None, jump_1m);
         ctx.d.step_n(45);
@@ -3563,8 +3604,13 @@ fn obj_neutral_camp_stack(ctx: &mut ObjectivesCtx<'_>) {
     let before = ctx.count_neutrals_near(ctx.camp_a_pos, 700);
     assert!(before > 0, "camp A must spawn at 1:00");
 
-    ctx.d
-        .submit_cheat(ctx.r0, None, Cheat::SetGameTime { seconds: 114 });
+    ctx.d.submit_cheat(
+        ctx.r0,
+        None,
+        Cheat::SetGameTime {
+            seconds: dotaoss_proto::CheatGameTime::of::<114>(),
+        },
+    );
     ctx.d.teleport_near(
         ctx.r0,
         Vec2::from_ints(ctx.camp_a_pos.x.to_int() - 120, ctx.camp_a_pos.y.to_int()),
@@ -3739,8 +3785,8 @@ fn obj_lotus_pool_harvest_and_consume(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r3,
         None,
         Cheat::SetPools {
-            health: 60,
-            mana: 60,
+            health: dotaoss_proto::CheatHealthPct::of::<60>(),
+            mana: dotaoss_proto::CheatManaPct::of::<60>(),
         },
     );
     ctx.d.step_one();
@@ -3791,8 +3837,13 @@ fn obj_rune_power(ctx: &mut ObjectivesCtx<'_>) {
 
 fn obj_shrine_of_wisdom(ctx: &mut ObjectivesCtx<'_>) {
     let xp_before = player_of(ctx.d.spectator(), ctx.r0).expect("r0").xp;
-    ctx.d
-        .submit_cheat(ctx.r0, None, Cheat::SetGameTime { seconds: 419 });
+    ctx.d.submit_cheat(
+        ctx.r0,
+        None,
+        Cheat::SetGameTime {
+            seconds: dotaoss_proto::CheatGameTime::of::<419>(),
+        },
+    );
     ctx.d.teleport_near(ctx.r0, DOTA_SHRINES[0]);
     assert!(
         ctx.d.wait_for_event(
@@ -3817,8 +3868,8 @@ fn obj_shrine_of_wisdom(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r3,
         None,
         Cheat::SetPools {
-            health: 60,
-            mana: 60,
+            health: dotaoss_proto::CheatHealthPct::of::<60>(),
+            mana: dotaoss_proto::CheatManaPct::of::<60>(),
         },
     );
     ctx.d.step_one();
@@ -3866,8 +3917,8 @@ fn obj_tormentor_kill_and_shard(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Cheat::SetPools {
-            health: 40,
-            mana: 40,
+            health: dotaoss_proto::CheatHealthPct::of::<40>(),
+            mana: dotaoss_proto::CheatManaPct::of::<40>(),
         },
     );
     ctx.d.step_one();
@@ -3915,8 +3966,8 @@ fn obj_roshan_banner_cheese_refresher_block(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r3,
         None,
         Cheat::SetPools {
-            health: 50,
-            mana: 50,
+            health: dotaoss_proto::CheatHealthPct::of::<50>(),
+            mana: dotaoss_proto::CheatManaPct::of::<50>(),
         },
     );
     ctx.d.step_one();
@@ -4070,8 +4121,13 @@ fn run_objectives_pin(opts: RunOptions<'_>) -> PinRunOutcome {
 
     ctx.d.submit_cheat(ctx.r0, None, Cheat::StartGame);
     for s in 0..10u8 {
-        ctx.d
-            .submit_cheat(SlotId(s), None, Cheat::Gold { amount: 99_999 });
+        ctx.d.submit_cheat(
+            SlotId(s),
+            None,
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<99_999>(),
+            },
+        );
         ctx.d
             .submit_cheat(SlotId(s), None, Cheat::Levels { count: 24 });
         ctx.d.submit_cheat(SlotId(s), None, Cheat::MaxAbilities);
@@ -5031,7 +5087,13 @@ mod offline_tests {
             let mut d = MatchDriver::new("mini_det", 0x1234_5678, 200, specs[0].heroes, opts);
             d.submit_cheat(SlotId(0), None, Cheat::StartGame);
             for s in 0..10u8 {
-                d.submit_cheat(SlotId(s), None, Cheat::Gold { amount: 5000 });
+                d.submit_cheat(
+                    SlotId(s),
+                    None,
+                    Cheat::Gold {
+                        amount: dotaoss_proto::CheatGold::of::<5000>(),
+                    },
+                );
             }
             d.step_n(2);
             d.submit_order(

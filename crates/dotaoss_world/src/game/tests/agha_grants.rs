@@ -61,7 +61,14 @@ fn settle_upgrade(game: &mut LocalDriver<2>, hero: Entity, upgrade: UpgradeKind)
             !has_effect(game),
             "{upgrade:?} does nothing before its option is chosen"
         );
-        game.give(0, None, Order::ChooseUpgrade { upgrade, option: 1 });
+        game.give(
+            0,
+            None,
+            Order::ChooseUpgrade {
+                upgrade,
+                option: core::num::NonZeroU8::new(1).expect("nonzero"),
+            },
+        );
         assert!(
             game.rejected[0].is_empty(),
             "choose {upgrade:?}: {:?}",
@@ -517,7 +524,7 @@ fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
         0,
         None,
         Order::cheat(Cheat::LearnAbility {
-            slot: u8::try_from(button).unwrap(),
+            slot: dotaoss_proto::AbilityListIndex::new(u8::try_from(button).unwrap()).unwrap(),
         }),
     );
     assert!(game.rejected[0].is_empty(), "{:?}", game.rejected[0]);

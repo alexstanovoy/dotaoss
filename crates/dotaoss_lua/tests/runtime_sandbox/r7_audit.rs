@@ -768,11 +768,12 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
         IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
         IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
             target: Target::None,
-            spec: ModifierSpec {
+            spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
                 ..ModifierSpec::NOMINAL
-            },
-            ticks: dotaoss_proto::Ticks::new(1000),
+            })
+            .expect("bounded spec"),
+            ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
         })),
     ]
     .into_iter()

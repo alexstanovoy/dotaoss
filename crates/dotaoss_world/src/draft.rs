@@ -1397,7 +1397,7 @@ impl CmState {
         action: DraftAction,
     ) -> Result<Option<DraftComplete>, DraftSubmitError> {
         let accepted = match action {
-            DraftAction::SetCaptain(target) => self.draft.set_captain(slot, target),
+            DraftAction::SetCaptain(target) => self.draft.set_captain(slot, target.slot()),
             DraftAction::Ban(hero) => self.draft.ban(slot, hero),
             DraftAction::Draft(hero) => self.draft.pick(slot, hero),
             DraftAction::PickHero(hero) => self.draft.assign_hero(slot, hero),

@@ -110,7 +110,7 @@ fn reserved_spectator_sees_own_seat_orders_only_and_lone_seat_plays_on() {
         &mut host,
         w,
         &ClientMsg::ViewAs {
-            seat: Some(SlotId(1)),
+            seat: Some(dotaoss_proto::SeatSlot::of::<1>()),
         },
     );
     send_msg(&mut host, p0, &move_order(1, 1000, 1001));
@@ -543,12 +543,16 @@ fn captains_mode_over_wire_manual_and_timeout_auto_draft() {
     send_msg(
         &mut host,
         peers[0],
-        &ClientMsg::Draft(DraftAction::SetCaptain(slots[0])),
+        &ClientMsg::Draft(DraftAction::SetCaptain(
+            slots[0].seat().expect("valid seat"),
+        )),
     );
     send_msg(
         &mut host,
         peers[1],
-        &ClientMsg::Draft(DraftAction::SetCaptain(slots[1])),
+        &ClientMsg::Draft(DraftAction::SetCaptain(
+            slots[1].seat().expect("valid seat"),
+        )),
     );
     let mut rad_picks = Vec::new();
     let mut dire_picks = Vec::new();

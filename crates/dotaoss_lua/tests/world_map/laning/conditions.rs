@@ -26,8 +26,8 @@ fn equip(
     setup.extend(items.iter().map(|&item| Cheat::Item { item }));
     setup.push(Cheat::ApplyModifier {
         target: Target::None,
-        spec,
-        ticks: dotaoss_proto::Ticks::new(3000),
+        spec: dotaoss_proto::BoundedModifierSpec::new(spec).expect("bounded spec"),
+        ticks: dotaoss_proto::ModifierTicks::of::<3000>(),
     });
     cheats(local, sessions, seat, &setup);
     cheats(local, sessions, seat, &[Cheat::Refresh]);

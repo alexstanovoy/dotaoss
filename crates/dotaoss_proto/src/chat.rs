@@ -1,7 +1,9 @@
 //! What players and spectators say to each other: never part of the match
 //! (see the [`contract`](crate::contract)).
 
-use crate::{AbilitySlot, EntityId, GameSpan, HeroId, ItemId, ItemSlot, SlotId, Tick, Vec2};
+use crate::{
+    AbilitySlot, EntityId, GameSpan, HeroId, ItemId, ItemSlot, SeatSlot, SlotId, Tick, Vec2,
+};
 use serde::{Deserialize, Serialize};
 
 /// Who a line is for.
@@ -23,7 +25,12 @@ pub enum Body {
     /// [`MAX_CHAT_BYTES`](crate::limits::MAX_CHAT_BYTES) and
     /// [`MAX_CHAT_GRAPHEMES`](crate::limits::MAX_CHAT_GRAPHEMES), without control, bidi or
     /// invisible characters (`dotaoss_core::chat_text_fault`).
-    Text(String),
+    Text(
+        #[serde(
+            deserialize_with = "crate::bounded::string::<_, { crate::limits::MAX_CHAT_BYTES }>"
+        )]
+        String,
+    ),
     /// A mark on the map for the speaker's side: said to
     /// [`Audience::Team`] only, as Dota's pings are.
     Ping(Ping),
@@ -119,7 +126,7 @@ pub enum TeamCall {
         kind: ResourceCall,
     },
     Reply {
-        to_seat: SlotId,
+        to_seat: SeatSlot,
         affirm: bool,
     },
 }
@@ -130,7 +137,7 @@ impl TeamCall {
         match self {
             Self::AbilityStatus { slot, .. } => usize::from(slot.0) < crate::MAX_ABILITY_SLOTS,
             Self::ItemStatus { slot, .. } => slot.0 <= ItemSlot::NEUTRAL.0,
-            Self::Reply { to_seat, .. } => usize::from(to_seat.0) < crate::limits::MAX_SEATS,
+            Self::Reply { .. } => true,
             _ => true,
         }
     }

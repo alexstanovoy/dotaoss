@@ -27,7 +27,7 @@ impl<'a> ActorCmd<'a> {
         curio_boost: bool,
     ) -> Self {
         self.cheat(Cheat::EquipNeutral {
-            tier,
+            tier: dotaoss_proto::CheatNeutralTier::new(tier).expect("neutral tier in 1..=4"),
             artifact: artifact.resolve_item(),
             enchantment,
             curio_boost,

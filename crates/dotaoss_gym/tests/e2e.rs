@@ -277,7 +277,9 @@ fn setup_cheats_reach_the_seats_before_the_first_decision() {
     spec.setup = vec![
         SetupCheat {
             seat: 0,
-            cheat: Cheat::Gold { amount: 5000 },
+            cheat: Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<5000>(),
+            },
         },
         SetupCheat {
             seat: 1,
@@ -323,11 +325,7 @@ fn a_rejected_setup_cheat_names_its_seat_and_reason() {
     let mut spec = duel(5, 10);
     spec.setup = vec![SetupCheat {
         seat: 1,
-        cheat: Cheat::ApplyModifier {
-            target: dotaoss_proto::Target::None,
-            spec: dotaoss_proto::ModifierSpec::NOMINAL,
-            ticks: dotaoss_proto::Ticks::ZERO,
-        },
+        cheat: Cheat::RemoveHero,
     }];
     let error = Game::<dotaoss_gym::Player>::new(&spec)
         .err()
@@ -482,7 +480,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
                 unit: None,
                 order: Order::cheat(Cheat::SetVitals {
                     target: Target::Unit(tower_handle),
-                    hp: Some(1),
+                    hp: Some(dotaoss_proto::CheatHp::of::<1>()),
                     mana: None,
                 }),
                 seen,
@@ -794,14 +792,24 @@ fn a_tick_limit_with_no_tick_left_after_the_opening_and_setup_is_refused() {
     spec.tick_limit = Some(2);
     spec.setup = vec![SetupCheat {
         seat: 0,
-        cheat: Cheat::Gold { amount: 100 },
+        cheat: Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<100>(),
+        },
     }];
     assert_eq!(Game::<dotaoss_gym::Player>::new(&spec).err(), refused);
 }
 
 #[test]
 fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
-    for (limit, setup) in [(2, Vec::new()), (3, vec![Cheat::Gold { amount: 100 }])] {
+    for (limit, setup) in [
+        (2, Vec::new()),
+        (
+            3,
+            vec![Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<100>(),
+            }],
+        ),
+    ] {
         let mut spec = duel(1, 10);
         spec.tick_limit = Some(limit);
         spec.setup = setup
@@ -882,7 +890,9 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
     let mut spec = duel(3, 20);
     spec.setup = vec![SetupCheat {
         seat: 0,
-        cheat: Cheat::Gold { amount: 3721 },
+        cheat: Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<3721>(),
+        },
     }];
     let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
     let tick = game.tick();
@@ -922,7 +932,9 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
         let gift = dotaoss_proto::OutgoingOrder {
             seq: 1,
             unit: None,
-            order: dotaoss_proto::Order::cheat(Cheat::Gold { amount: 777 }),
+            order: dotaoss_proto::Order::cheat(Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<777>(),
+            }),
             seen: Tick::new(game.tick()),
             queue: dotaoss_proto::QueueMode::Now,
         };

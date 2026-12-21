@@ -761,11 +761,12 @@ fn blows_for(events: &[EventKind], source: EntityId, target: EntityId) -> Vec<Bl
 fn min_phys_damage(s: &mut TestServer, seat: SeatHandle) {
     s.hero(seat).invulnerable(true).cheat(Cheat::ApplyModifier {
         target: Target::None,
-        spec: ModifierSpec {
+        spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
             physical_damage: ModifierSpec::MIN_SCALE,
             ..ModifierSpec::NOMINAL
-        },
-        ticks: dotaoss_proto::Ticks::new(dotaoss_proto::MAX_MODIFIER_TICKS),
+        })
+        .expect("bounded spec"),
+        ticks: dotaoss_proto::ModifierTicks::of::<{ dotaoss_proto::MAX_MODIFIER_TICKS }>(),
     });
 }
 

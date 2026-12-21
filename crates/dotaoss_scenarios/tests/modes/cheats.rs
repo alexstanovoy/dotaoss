@@ -72,8 +72,8 @@ fn sample_spec() -> ModifierSpec {
 fn apply_mod(target: Target, spec: ModifierSpec, ticks: u32) -> Order {
     Order::cheat(Cheat::ApplyModifier {
         target,
-        spec,
-        ticks: dotaoss_proto::Ticks::new(ticks),
+        spec: dotaoss_proto::BoundedModifierSpec::new(spec).expect("bounded modifier spec"),
+        ticks: dotaoss_proto::ModifierTicks::new(ticks).expect("bounded modifier ticks"),
     })
 }
 
@@ -85,7 +85,9 @@ fn expect_cheat_rejected(s: &mut TestServer, seat: SeatHandle, ord: Order, want:
 fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
     let at = rules::DEMO_LANE_CORNERS[1];
     let cmds = [
-        Cheat::Gold { amount: 1 },
+        Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<1>(),
+        },
         Cheat::Levels { count: 1 },
         Cheat::Refresh,
         Cheat::Item {
@@ -93,8 +95,8 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
         },
         Cheat::ApplyModifier {
             target: Target::None,
-            spec: ModifierSpec::NOMINAL,
-            ticks: dotaoss_proto::Ticks::new(10),
+            spec: dotaoss_proto::BoundedModifierSpec::NOMINAL,
+            ticks: dotaoss_proto::ModifierTicks::of::<10>(),
         },
         Cheat::ClearModifiers {
             target: Target::None,
@@ -123,7 +125,9 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
         Cheat::Destroy {
             target: Target::None,
         },
-        Cheat::LearnAbility { slot: 0 },
+        Cheat::LearnAbility {
+            slot: dotaoss_proto::AbilityListIndex::of::<0>(),
+        },
         Cheat::ToggleUpgrade { scepter: false },
         Cheat::RefreshHero {
             spells: true,
@@ -188,7 +192,7 @@ fn cheat_gold_levels_item_wtf_refresh_and_reset_hero() {
     let g0 = s.player(hero).gold();
     s.hero(hero).add_gold(500);
     assert_eq!(s.player(hero).gold(), g0 + 500);
-    s.hero(hero).add_gold(-100_000);
+    s.hero(hero).add_gold(-dotaoss_proto::MAX_CHEAT_GOLD);
     assert_eq!(s.player(hero).gold(), 0);
 
     let mark = s.checkpoint();
@@ -433,25 +437,47 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     for edit in bad_edits {
         let mut spec = sample_spec();
         edit(&mut spec);
-        expect_cheat_rejected(&mut s, rad, apply_mod(Target::None, spec, 10), Rj::BadCheat);
+        assert!(dotaoss_proto::BoundedModifierSpec::new(spec).is_none());
+        let raw = dotaoss_proto::encode_frame_to_vec(&(
+            4u8,
+            Target::None,
+            spec,
+            dotaoss_proto::Ticks::new(10),
+        ))
+        .expect("encode bad spec");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
     }
     for ticks in [0, MAX_MODIFIER_TICKS + 1] {
-        expect_cheat_rejected(
-            &mut s,
-            rad,
-            apply_mod(Target::None, sample_spec(), ticks),
-            Rj::BadCheat,
+        assert!(dotaoss_proto::ModifierTicks::new(ticks).is_none());
+        let raw_mod = dotaoss_proto::encode_frame_to_vec(&(
+            4u8,
+            Target::None,
+            sample_spec(),
+            dotaoss_proto::Ticks::new(ticks),
+        ))
+        .expect("encode bad mod ticks");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw_mod[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
         );
-        let stun = Order::cheat(Cheat::Stun {
-            target: Target::None,
-            ticks: dotaoss_proto::Ticks::new(ticks),
-        });
-        expect_cheat_rejected(&mut s, rad, stun, Rj::BadCheat);
+        let raw_stun = dotaoss_proto::encode_frame_to_vec(&(
+            30u8,
+            Target::None,
+            dotaoss_proto::Ticks::new(ticks),
+        ))
+        .expect("encode bad stun ticks");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw_stun[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
     }
     let max_mod = apply_mod(Target::None, sample_spec(), MAX_MODIFIER_TICKS);
     let max_stun = Order::cheat(Cheat::Stun {
         target: Target::None,
-        ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
+        ticks: dotaoss_proto::ModifierTicks::of::<MAX_MODIFIER_TICKS>(),
     });
     assert!(
         s.server_admission(rad, None, max_mod, dotaoss_proto::QueueMode::Now)
@@ -671,9 +697,12 @@ fn all_cheat_steps() -> Vec<CheatStep> {
             p0(v).gold.is_some_and(|g| g >= 5000)
         }),
         (Typed("dota_dev hero_level 3"), |v, _| p0(v).level == 4),
-        (Button(Cheat::Experience { amount: 1_000 }), |v, _| {
-            p0(v).xp == rules::XP_THRESHOLDS[3] + 1_000
-        }),
+        (
+            Button(Cheat::Experience {
+                amount: dotaoss_proto::CheatExperience::of::<1_000>(),
+            }),
+            |v, _| p0(v).xp == rules::XP_THRESHOLDS[3] + 1_000,
+        ),
         (Typed("-item item_blink"), |v, _| {
             has_item(h0(v), ItemId::BLINK_DAGGER)
         }),
@@ -735,16 +764,16 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         }),
         (
             Button(Cheat::SetPools {
-                health: 40,
-                mana: 40,
+                health: dotaoss_proto::CheatHealthPct::of::<40>(),
+                mana: dotaoss_proto::CheatManaPct::of::<40>(),
             }),
             |v, _| h0(v).is_some_and(|h| h.hp * 100 <= h.max_hp * 41),
         ),
         (
             Button(Cheat::Restore {
-                health_bp: 3_500,
-                mana_bp: 3_500,
-                ticks: dotaoss_proto::Ticks::new(30),
+                health_bp: dotaoss_proto::CheatRestoreBp::of::<3_500>(),
+                mana_bp: dotaoss_proto::CheatRestoreBp::of::<3_500>(),
+                ticks: dotaoss_proto::ModifierTicks::of::<30>(),
             }),
             |v, _| {
                 h0(v)
@@ -767,7 +796,7 @@ fn all_cheat_steps() -> Vec<CheatStep> {
         (
             Button(Cheat::Stun {
                 target: Target::None,
-                ticks: dotaoss_proto::Ticks::new(60),
+                ticks: dotaoss_proto::ModifierTicks::of::<60>(),
             }),
             |v, _| h0(v).is_some_and(|h| h.statuses.bits & StatusFlags::STUNNED != 0),
         ),
@@ -939,44 +968,32 @@ fn a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
 
 #[test]
 fn setup_cheats_reject_out_of_range_values() {
-    let dmg = |amount| Cheat::Damage {
-        target: Target::None,
-        amount,
-        kind: DamageKind::Pure,
-    };
-    let bkb = |ticks| Cheat::SpellImmunity {
-        target: Target::None,
-        ticks,
-    };
-    let bad_cheats = [
-        Cheat::SetPools {
-            health: 0,
-            mana: 50,
-        },
-        Cheat::SetPools {
-            health: 101,
-            mana: 50,
-        },
-        Cheat::SetPools {
-            health: 50,
-            mana: 101,
-        },
-        Cheat::SetPools {
-            health: 255,
-            mana: 255,
-        },
-        dmg(0),
-        dmg(1001),
-        dmg(u16::MAX),
-        bkb(dotaoss_proto::Ticks::ZERO),
-        bkb(dotaoss_proto::Ticks::new(u32::MAX)),
-    ];
-    let (mut s, rad) = map1_solo(true);
-    for cheat in bad_cheats {
+    for (health, mana) in [(0u8, 50u8), (101, 50), (50, 101), (255, 255)] {
+        let raw = dotaoss_proto::encode_frame_to_vec(&(24u8, health, mana)).expect("encode");
         assert_eq!(
-            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::cheat(cheat)))])[0],
-            [RejectReason::BadCheat],
-            "{cheat:?}"
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
+    }
+    for amount in [0u16, 1001, u16::MAX] {
+        let raw =
+            dotaoss_proto::encode_frame_to_vec(&(25u8, Target::None, amount, DamageKind::Pure))
+                .expect("encode");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
+    }
+    for ticks in [0u32, u32::MAX] {
+        let raw = dotaoss_proto::encode_frame_to_vec(&(
+            26u8,
+            Target::None,
+            dotaoss_proto::Ticks::new(ticks),
+        ))
+        .expect("encode");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
         );
     }
 }
@@ -985,17 +1002,17 @@ fn setup_cheats_reject_out_of_range_values() {
 fn setup_cheats_rejected_when_cheats_disabled() {
     let valid_cheats = [
         Cheat::SetPools {
-            health: 25,
-            mana: 10,
+            health: dotaoss_proto::CheatHealthPct::of::<25>(),
+            mana: dotaoss_proto::CheatManaPct::of::<10>(),
         },
         Cheat::Damage {
             target: Target::None,
-            amount: 100,
+            amount: dotaoss_proto::CheatDamage::of::<100>(),
             kind: DamageKind::Pure,
         },
         Cheat::SpellImmunity {
             target: Target::None,
-            ticks: dotaoss_proto::Ticks::new(1),
+            ticks: dotaoss_proto::ModifierTicks::of::<1>(),
         },
     ];
     let (mut s, rad) = map1_solo(false);

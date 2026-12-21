@@ -306,8 +306,9 @@ impl<'a> LiveDraft<'a> {
                         .iter()
                         .position(|(_, seated)| seated.slot == slot)
                         .unwrap_or(0);
-                    if let Some((link, _)) = connections.get_mut(index) {
-                        link.send(&ClientMsg::Draft(DraftAction::SetCaptain(slot)))?;
+                    if let (Some((link, _)), Some(seat)) = (connections.get_mut(index), slot.seat())
+                    {
+                        link.send(&ClientMsg::Draft(DraftAction::SetCaptain(seat)))?;
                         self.cm_captain_sent = true;
                     }
                 }
@@ -889,7 +890,7 @@ mod tests {
         assert_eq!(
             connections[0].0.sent,
             vec![
-                ClientMsg::Draft(DraftAction::SetCaptain(SlotId(0))),
+                ClientMsg::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<0>(),)),
                 ClientMsg::Draft(DraftAction::Ban(HeroId::PUDGE)),
                 ClientMsg::Draft(DraftAction::Draft(HeroId::SHADOW_FIEND)),
                 ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),

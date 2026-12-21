@@ -3,7 +3,7 @@
 use crate::{
     AbilityDraftSnapshot, AbilityId, AbilitySlot, DraftChoice, EntityId, EventKind, Fixed,
     GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId, QueueMode,
-    SayRefusal, SeatKey, SlotId, Team, Tick, Ticks, Vec2, WorldView,
+    SayRefusal, SeatKey, SeatSlot, SlotId, Team, Tick, Ticks, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -274,7 +274,9 @@ pub enum RejectReason {
     NotInBag,
     /// The match was not started with cheats on.
     NoCheats,
-    /// The cheat payload is the wrong shape or outside its bounds.
+    /// The cheat is not valid for the current match context (for example, an
+    /// unsupported map spot, disallowed rune kind, or ineligible target).
+    /// Out-of-domain cheat values fail wire decode instead.
     BadCheat,
     /// The shop has none of the item left until it restocks.
     OutOfStock,
@@ -456,8 +458,8 @@ pub enum DraftAction {
     PickHero(HeroId),
     /// Toggle lock-in / ready during All Pick (requires a picked hero).
     SetReady(bool),
-    /// Claim `SlotId` as team captain during Captains Mode `CaptainPick`.
-    SetCaptain(SlotId),
+    /// Claim `SeatSlot` as team captain during Captains Mode `CaptainPick`.
+    SetCaptain(SeatSlot),
     /// Ban a hero during Captains Mode.
     Ban(HeroId),
     /// Draft a hero into the team's pool during Captains Mode.
@@ -677,7 +679,7 @@ pub enum ClientMsg {
     ViewAs {
         /// Which seat to watch as. Absent, or a seat not in the match, for the
         /// whole map.
-        seat: Option<SlotId>,
+        seat: Option<SeatSlot>,
     },
     /// Answers a [`ServerMsg::Ping`]. Any message shows the connection is
     /// alive; this one is for a participant with nothing else to say.

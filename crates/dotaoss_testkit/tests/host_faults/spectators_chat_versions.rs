@@ -91,7 +91,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         &mut host,
         open,
         &ClientMsg::ViewAs {
-            seat: Some(SlotId(1)),
+            seat: Some(dotaoss_proto::SeatSlot::of::<1>()),
         },
     );
     // Keyed spectator tries ViewAs to Dire: ignored, stays locked to Radiant + receives slot 0 orders.
@@ -99,7 +99,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         &mut host,
         keyed,
         &ClientMsg::ViewAs {
-            seat: Some(SlotId(1)),
+            seat: Some(dotaoss_proto::SeatSlot::of::<1>()),
         },
     );
     send_msg(&mut host, p0, &move_order_seen(1, 15000, 15000, Some(1)));
@@ -168,7 +168,12 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
 
     for (seq, cheat) in [
         (1, dotaoss_proto::Cheat::StartGame),
-        (2, dotaoss_proto::Cheat::Madstone { amount: 6 }),
+        (
+            2,
+            dotaoss_proto::Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<6>(),
+            },
+        ),
     ] {
         send_msg(
             &mut oh,
@@ -192,8 +197,8 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
             seq: 3,
             unit: None,
             order: Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,
@@ -206,7 +211,9 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         &ClientMsg::Order {
             seq: 1,
             unit: None,
-            order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 5 }),
+            order: Order::cheat(dotaoss_proto::Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<5>(),
+            }),
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,
         },
@@ -273,7 +280,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
         &mut host,
         open,
         &ClientMsg::ViewAs {
-            seat: Some(SlotId(1)),
+            seat: Some(dotaoss_proto::SeatSlot::of::<1>()),
         },
     );
 
@@ -506,7 +513,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
         &mut oh,
         open,
         &ClientMsg::ViewAs {
-            seat: Some(SlotId(0)),
+            seat: Some(dotaoss_proto::SeatSlot::of::<0>()),
         },
     );
     send_msg(&mut oh, r, &say(Audience::Team, TEAM_TEXT));
@@ -698,4 +705,167 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
     }
     hh.pump_all(hp);
     assert_refused(&mut hh, hp, RejectReason::VersionNotAllowed);
+}
+
+#[test]
+fn out_of_domain_client_messages_breach_undecodable_on_server() {
+    use dotaoss_proto::{
+        Audience, Body, CameraTarget, Fixed, Line, QueueMode, ReplayCamera, Target, UpgradeKind,
+        Vec2, encode_frame_to_vec,
+    };
+
+    // Each raw frame encodes a ClientMsg carrying an out-of-domain value on the wire.
+    let raw_frames: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "AbilitySlot(8) in Cast",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (2u8, 8u8, Target::None),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "ItemSlot(200) in Use",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (3u8, 200u8, Target::None),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "StashSlot(0) in EjectFromStash",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (24u8, 0u8),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "ChooseUpgrade option 0",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (25u8, UpgradeKind::Scepter, 0u8),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "unregistered ItemId in Buy",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (6u8, u16::MAX),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "ViewAs seat 255",
+            encode_frame_to_vec(&(5u8, Some(u8::MAX))).expect("encode"),
+        ),
+        (
+            "Body::Text past MAX_CHAT_BYTES",
+            encode_frame_to_vec(&ClientMsg::Say(Line {
+                to: Audience::All,
+                body: Body::Text("x".repeat(dotaoss_proto::MAX_CHAT_BYTES + 1)),
+            }))
+            .expect("encode"),
+        ),
+        (
+            "Cheat::Gold past MAX_CHEAT_GOLD",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (10u8, (0u8, 100_000i32)),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+    ];
+
+    for (label, frame) in raw_frames {
+        let mut h = MemoryHost::new(make_lockstep(opts(313))).expect("host");
+        let (r, _, _) = join_bot(&mut h, "r", None, HeroId::SHADOW_FIEND, true);
+        let (d, _, _) = join_bot(&mut h, "d", None, HeroId::SHADOW_FIEND, true);
+        let _ = start_lockstep_match(&mut h, &[r, d]);
+        h.pipe_mut(r).expect("pipe").queue_raw_up(&frame);
+        let ev = h.pump_event(r);
+        assert!(
+            matches!(ev, Some(NetEvent::Breached(id, Breach::Undecodable)) if id == r),
+            "{label}: expected Breach::Undecodable"
+        );
+    }
+
+    // Off-map CameraTarget positions are clamped with clamp_to_map before recording to replay.
+    let mut co = make_lockstep(opts(314));
+    co.empty_after = Some(Duration::ZERO);
+    let mut h = MemoryHost::new_recorded(co).expect("cam host");
+    let (r, _, _) = join_bot(&mut h, "r", None, HeroId::SHADOW_FIEND, true);
+    let (d, _, _) = join_bot(&mut h, "d", None, HeroId::SHADOW_FIEND, true);
+    let _ = start_lockstep_match(&mut h, &[r, d]);
+
+    let off_low = Vec2::from_ints(-5000, -9000);
+    let off_high = Vec2::from_ints(50_000, 60_000);
+    send_msg(
+        &mut h,
+        r,
+        &ClientMsg::Camera(CameraTarget {
+            position: off_low,
+            height: Fixed::from_int(128),
+            distance: Fixed::from_int(1200),
+        }),
+    );
+    step_lockstep(&mut h, &[r, d], 1);
+    send_msg(
+        &mut h,
+        r,
+        &ClientMsg::Camera(CameraTarget {
+            position: off_high,
+            height: Fixed::from_int(128),
+            distance: Fixed::from_int(1200),
+        }),
+    );
+    step_lockstep(&mut h, &[r, d], 2);
+
+    h.rst(r);
+    h.rst(d);
+    assert!(h.advance(Duration::ZERO).expect("end").is_some());
+    let buffers = h.take_replay().expect("replay buffers");
+    let cams: Vec<Vec2> = decode_replay_records(&buffers.replay)
+        .into_iter()
+        .filter_map(|rec| match rec {
+            ReplayRecord::Camera {
+                view: ReplayCamera::Target(cam),
+                ..
+            } => Some(cam.position),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        cams,
+        vec![
+            dotaoss_core::clamp_to_map(off_low),
+            dotaoss_core::clamp_to_map(off_high),
+        ],
+        "server must clamp off-map CameraTarget positions before recording"
+    );
 }

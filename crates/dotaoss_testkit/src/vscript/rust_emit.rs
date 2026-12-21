@@ -619,10 +619,10 @@ fn emit_rust_unit_spawn(
                 TeamIr::Neutral => "Team::Neutral",
             };
             let kind = match creep {
-                LaneCreepKindIr::Melee => "UnitKind::CreepMelee",
-                LaneCreepKindIr::Ranged => "UnitKind::CreepRanged",
-                LaneCreepKindIr::Siege => "UnitKind::CreepSiege",
-                LaneCreepKindIr::Flagbearer => "UnitKind::CreepFlagbearer",
+                LaneCreepKindIr::Melee => "dotaoss_proto::LaneCreepKind::MELEE",
+                LaneCreepKindIr::Ranged => "dotaoss_proto::LaneCreepKind::RANGED",
+                LaneCreepKindIr::Siege => "dotaoss_proto::LaneCreepKind::SIEGE",
+                LaneCreepKindIr::Flagbearer => "dotaoss_proto::LaneCreepKind::FLAGBEARER",
             };
             let tier = match tier {
                 CreepTierIr::Normal => "CreepTier::Normal",

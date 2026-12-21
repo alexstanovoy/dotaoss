@@ -615,7 +615,12 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     // Grant Madstone + craft neutral on Radiant before disconnecting.
     for (seq, cheat) in [
         (1, dotaoss_proto::Cheat::StartGame),
-        (2, dotaoss_proto::Cheat::Madstone { amount: 6 }),
+        (
+            2,
+            dotaoss_proto::Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<6>(),
+            },
+        ),
     ] {
         send_msg(
             &mut host,
@@ -635,7 +640,9 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         &ClientMsg::Order {
             seq: 1,
             unit: None,
-            order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 6 }),
+            order: Order::cheat(dotaoss_proto::Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<6>(),
+            }),
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,
         },
@@ -650,8 +657,8 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             seq: 3,
             unit: None,
             order: Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             seen: None,
             queue: dotaoss_proto::QueueMode::Now,

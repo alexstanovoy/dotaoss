@@ -5,7 +5,15 @@
 //! [`ClientMsg::Order::queue`](crate::ClientMsg::Order) and the
 //! [`contract`](crate::contract).
 
-use crate::{AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, RuneKind, TalentSlot, Ticks, Vec2};
+use core::num::NonZeroU8;
+
+use crate::{
+    AbilityListIndex, AbilitySlot, ArtifactIndex, BoundedModifierSpec, CheatDamage,
+    CheatExperience, CheatGameTime, CheatGold, CheatHealthPct, CheatHitDamage, CheatHp,
+    CheatMadstone, CheatMana, CheatManaPct, CheatNeutralTier, CheatRestoreBp, EnchantmentIndex,
+    EntityId, HeroId, ItemId, ItemSlot, LaneCreepKind, ModifierTicks, RuneKind, StashSlot,
+    TalentSlot, Ticks, Vec2,
+};
 use serde::{Deserialize, Serialize};
 
 /// How a unit order interacts with the unit's current action and pending queue.
@@ -161,12 +169,13 @@ const fn bounded_scale(value: i32) -> bool {
 /// cheats on. Anywhere else it is rejected with
 /// [`RejectReason::NoCheats`](crate::RejectReason::NoCheats).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(try_from = "RawCheat")]
 pub enum Cheat {
     /// Gold put into the seat's hand. Negative takes gold away, never
     /// below nothing.
     Gold {
         /// How much.
-        amount: i32,
+        amount: CheatGold,
     },
     /// Levels the hero goes up at once, to the cap at most.
     Levels {
@@ -183,11 +192,10 @@ pub enum Cheat {
     ApplyModifier {
         /// Which unit it lands on. Nothing means the unit the order is for.
         target: Target,
-        /// What it changes. Outside its bounds it is rejected with
-        /// [`RejectReason::BadCheat`](crate::RejectReason::BadCheat).
-        spec: ModifierSpec,
+        /// What it changes, bounded at decode and construction.
+        spec: BoundedModifierSpec,
         /// Ticks it runs, `1..=MAX_MODIFIER_TICKS`.
-        ticks: Ticks,
+        ticks: ModifierTicks,
     },
     /// Takes the stat change this cheat put on one unit away.
     ClearModifiers {
@@ -293,17 +301,23 @@ pub enum Cheat {
     ResetBuyback,
     /// A simulator extension: sets the addressed unit's pools to percentages of their current maxima.
     /// Health is 1..=100 and mana is 0..=100, so this never kills a unit.
-    SetPools { health: u8, mana: u8 },
+    SetPools {
+        health: CheatHealthPct,
+        mana: CheatManaPct,
+    },
     /// A simulator extension: unattributed damage before mitigation, through the normal
     /// damage pipeline. Amount is 1..=1000; nothing aimed means the addressed unit.
     Damage {
         target: Target,
-        amount: u16,
+        amount: CheatDamage,
         kind: crate::DamageKind,
     },
     /// A simulator extension: applies the existing spell-immunity predicate for a bounded
     /// duration, through a timed modifier. Nothing aimed means the addressed unit.
-    SpellImmunity { target: Target, ticks: Ticks },
+    SpellImmunity {
+        target: Target,
+        ticks: ModifierTicks,
+    },
     /// The hero the order is for, which a cheat created, leaves the match with its seat and
     /// everything its seat drives (Dota's Hero Demo's Remove). Shared demo units are removed
     /// directly, without a seat. Refused with
@@ -318,23 +332,26 @@ pub enum Cheat {
     /// A simulator extension: stuns a living unit for a bounded number of ticks,
     /// regardless of its immunities and status resistance.
     /// Nothing aimed means the addressed unit.
-    Stun { target: Target, ticks: Ticks },
+    Stun {
+        target: Target,
+        ticks: ModifierTicks,
+    },
     /// A simulator extension: bounded control through the ordinary modifier machinery.
     Control {
         target: Target,
         control: crate::ControlKind,
-        ticks: Ticks,
+        ticks: ModifierTicks,
     },
     /// A simulator extension: experience put into the hero the order is for, as a kill near it
     /// grants it, its levels rising with it. Amount is `1..=MAX_CHEAT_EXPERIENCE`.
-    Experience { amount: u32 },
+    Experience { amount: CheatExperience },
     /// A simulator extension: the hero the order is for mends shares of its maximum health and
     /// mana, in basis points of each, evenly over `ticks` (`1..=MAX_MODIFIER_TICKS`), as a
     /// drink mends it, but no blow puts it out. At most 10_000 each, at least one above zero.
     Restore {
-        health_bp: u16,
-        mana_bp: u16,
-        ticks: Ticks,
+        health_bp: CheatRestoreBp,
+        mana_bp: CheatRestoreBp,
+        ticks: ModifierTicks,
     },
     /// A simulator extension: the aimed unit falls at once, felled by the seat's hero through
     /// whatever shields it (a building's protection, invulnerability), as if its last health were
@@ -345,12 +362,12 @@ pub enum Cheat {
     /// as for [`Order::Learn`]) goes up one level, without a point or the hero level its next
     /// level waits for, to its last level at most. It lets a tester set up an enemy hero's
     /// abilities by hand.
-    LearnAbility { slot: u8 },
+    LearnAbility { slot: AbilityListIndex },
     /// A simulator extension: grants Madstone to the hero's seat (`1..=MAX_CHEAT_MADSTONE`).
-    Madstone { amount: u16 },
+    Madstone { amount: CheatMadstone },
     /// A simulator extension: advances the game clock to `seconds` past the horn
     /// (`0..=MAX_CHEAT_GAME_TIME_SECS`), never moving it backwards.
-    SetGameTime { seconds: u32 },
+    SetGameTime { seconds: CheatGameTime },
     /// Dota's Hero Demo's Scepter and Shard buttons: the hero the order is for takes the
     /// upgrade (the Scepter's Blessing when `scepter`, else the Shard) if it has not got it,
     /// and gives it up if it has.
@@ -376,8 +393,8 @@ pub enum Cheat {
     /// (`0..=max_mana`) directly without dealing damage or triggering damage-reactive effects.
     SetVitals {
         target: Target,
-        hp: Option<i32>,
-        mana: Option<i32>,
+        hp: Option<CheatHp>,
+        mana: Option<CheatMana>,
     },
     /// A simulator extension: turns a living unit to face `toward` immediately.
     SetFacing { target: Target, toward: Vec2 },
@@ -391,7 +408,7 @@ pub enum Cheat {
     /// A simulator extension: equips a validated neutral artifact (and optional enchantment)
     /// directly in the hero's neutral slot at `tier`, optionally activating Dormant Curio potency.
     EquipNeutral {
-        tier: u8,
+        tier: CheatNeutralTier,
         artifact: ItemId,
         enchantment: Option<ItemId>,
         curio_boost: bool,
@@ -400,7 +417,7 @@ pub enum Cheat {
     /// normal damage pipeline, optionally attributed to the issuing unit for kill credit/assists.
     Hit {
         target: Target,
-        amount: u32,
+        amount: CheatHitDamage,
         kind: crate::DamageKind,
         attributed: bool,
     },
@@ -415,14 +432,326 @@ pub enum Cheat {
     PlantTree { at: Vec2 },
     /// A simulator extension: adjusts the hero seat's reliable gold directly, clamped within the
     /// seat's purse bounds.
-    ReliableGold { amount: i32 },
+    ReliableGold { amount: CheatGold },
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Cheat")]
+enum RawCheat {
+    Gold {
+        amount: CheatGold,
+    },
+    Levels {
+        count: u8,
+    },
+    Refresh,
+    Item {
+        item: ItemId,
+    },
+    ApplyModifier {
+        target: Target,
+        spec: BoundedModifierSpec,
+        ticks: ModifierTicks,
+    },
+    ClearModifiers {
+        target: Target,
+    },
+    LevelBots {
+        count: u8,
+    },
+    Wtf {
+        on: bool,
+    },
+    Respawn,
+    CreateHero {
+        hero: HeroId,
+        enemy: bool,
+        at: Vec2,
+    },
+    SpawnCreeps,
+    CreepSpawning {
+        on: bool,
+    },
+    SpawnNeutrals,
+    KillCreeps {
+        which: CreepSide,
+    },
+    StartGame,
+    AllVision {
+        on: bool,
+    },
+    Invulnerable {
+        on: bool,
+    },
+    Teleport {
+        at: Vec2,
+    },
+    ResetHero,
+    TimeOfDay {
+        night: bool,
+    },
+    CreateCreeps {
+        enemy: bool,
+        at: Vec2,
+    },
+    SpawnRune {
+        kind: RuneKind,
+        at: Vec2,
+    },
+    Suicide,
+    ResetBuyback,
+    SetPools {
+        health: CheatHealthPct,
+        mana: CheatManaPct,
+    },
+    Damage {
+        target: Target,
+        amount: CheatDamage,
+        kind: crate::DamageKind,
+    },
+    SpellImmunity {
+        target: Target,
+        ticks: ModifierTicks,
+    },
+    RemoveHero,
+    MaxAbilities,
+    UnlearnAbilities,
+    Stun {
+        target: Target,
+        ticks: ModifierTicks,
+    },
+    Control {
+        target: Target,
+        control: crate::ControlKind,
+        ticks: ModifierTicks,
+    },
+    Experience {
+        amount: CheatExperience,
+    },
+    Restore {
+        health_bp: CheatRestoreBp,
+        mana_bp: CheatRestoreBp,
+        ticks: ModifierTicks,
+    },
+    Destroy {
+        target: Target,
+    },
+    LearnAbility {
+        slot: AbilityListIndex,
+    },
+    Madstone {
+        amount: CheatMadstone,
+    },
+    SetGameTime {
+        seconds: CheatGameTime,
+    },
+    ToggleUpgrade {
+        scepter: bool,
+    },
+    RefreshHero {
+        spells: bool,
+        health: bool,
+    },
+    DemoTowers {
+        on: bool,
+    },
+    DemoSwapTeam,
+    DemoDummy,
+    DemoChangeHero {
+        hero: HeroId,
+    },
+    DemoCreeps {
+        on: bool,
+    },
+    DemoRune {
+        kind: RuneKind,
+    },
+    DemoSpawnUnit {
+        unit: DemoUnit,
+    },
+    SetVitals {
+        target: Target,
+        hp: Option<CheatHp>,
+        mana: Option<CheatMana>,
+    },
+    SetFacing {
+        target: Target,
+        toward: Vec2,
+    },
+    Dispel {
+        target: Target,
+        strong: bool,
+        buffs: bool,
+    },
+    EquipNeutral {
+        tier: CheatNeutralTier,
+        artifact: ItemId,
+        enchantment: Option<ItemId>,
+        curio_boost: bool,
+    },
+    Hit {
+        target: Target,
+        amount: CheatHitDamage,
+        kind: crate::DamageKind,
+        attributed: bool,
+    },
+    SpawnUnit {
+        unit: DemoUnit,
+        team: crate::Team,
+        at: Vec2,
+    },
+    PlantTree {
+        at: Vec2,
+    },
+    ReliableGold {
+        amount: CheatGold,
+    },
+}
+
+impl TryFrom<RawCheat> for Cheat {
+    type Error = &'static str;
+
+    fn try_from(raw: RawCheat) -> Result<Self, Self::Error> {
+        Ok(match raw {
+            RawCheat::Gold { amount } => Self::Gold { amount },
+            RawCheat::Levels { count } => Self::Levels { count },
+            RawCheat::Refresh => Self::Refresh,
+            RawCheat::Item { item } => Self::Item { item },
+            RawCheat::ApplyModifier {
+                target,
+                spec,
+                ticks,
+            } => Self::ApplyModifier {
+                target,
+                spec,
+                ticks,
+            },
+            RawCheat::ClearModifiers { target } => Self::ClearModifiers { target },
+            RawCheat::LevelBots { count } => Self::LevelBots { count },
+            RawCheat::Wtf { on } => Self::Wtf { on },
+            RawCheat::Respawn => Self::Respawn,
+            RawCheat::CreateHero { hero, enemy, at } => Self::CreateHero { hero, enemy, at },
+            RawCheat::SpawnCreeps => Self::SpawnCreeps,
+            RawCheat::CreepSpawning { on } => Self::CreepSpawning { on },
+            RawCheat::SpawnNeutrals => Self::SpawnNeutrals,
+            RawCheat::KillCreeps { which } => Self::KillCreeps { which },
+            RawCheat::StartGame => Self::StartGame,
+            RawCheat::AllVision { on } => Self::AllVision { on },
+            RawCheat::Invulnerable { on } => Self::Invulnerable { on },
+            RawCheat::Teleport { at } => Self::Teleport { at },
+            RawCheat::ResetHero => Self::ResetHero,
+            RawCheat::TimeOfDay { night } => Self::TimeOfDay { night },
+            RawCheat::CreateCreeps { enemy, at } => Self::CreateCreeps { enemy, at },
+            RawCheat::SpawnRune { kind, at } => Self::SpawnRune { kind, at },
+            RawCheat::Suicide => Self::Suicide,
+            RawCheat::ResetBuyback => Self::ResetBuyback,
+            RawCheat::SetPools { health, mana } => Self::SetPools { health, mana },
+            RawCheat::Damage {
+                target,
+                amount,
+                kind,
+            } => Self::Damage {
+                target,
+                amount,
+                kind,
+            },
+            RawCheat::SpellImmunity { target, ticks } => Self::SpellImmunity { target, ticks },
+            RawCheat::RemoveHero => Self::RemoveHero,
+            RawCheat::MaxAbilities => Self::MaxAbilities,
+            RawCheat::UnlearnAbilities => Self::UnlearnAbilities,
+            RawCheat::Stun { target, ticks } => Self::Stun { target, ticks },
+            RawCheat::Control {
+                target,
+                control,
+                ticks,
+            } => Self::Control {
+                target,
+                control,
+                ticks,
+            },
+            RawCheat::Experience { amount } => Self::Experience { amount },
+            RawCheat::Restore {
+                health_bp,
+                mana_bp,
+                ticks,
+            } => {
+                if health_bp.get() == 0 && mana_bp.get() == 0 {
+                    return Err("Cheat::Restore requires non-zero health_bp or mana_bp");
+                }
+                Self::Restore {
+                    health_bp,
+                    mana_bp,
+                    ticks,
+                }
+            }
+            RawCheat::Destroy { target } => Self::Destroy { target },
+            RawCheat::LearnAbility { slot } => Self::LearnAbility { slot },
+            RawCheat::Madstone { amount } => Self::Madstone { amount },
+            RawCheat::SetGameTime { seconds } => Self::SetGameTime { seconds },
+            RawCheat::ToggleUpgrade { scepter } => Self::ToggleUpgrade { scepter },
+            RawCheat::RefreshHero { spells, health } => {
+                if !spells && !health {
+                    return Err("Cheat::RefreshHero requires spells or health");
+                }
+                Self::RefreshHero { spells, health }
+            }
+            RawCheat::DemoTowers { on } => Self::DemoTowers { on },
+            RawCheat::DemoSwapTeam => Self::DemoSwapTeam,
+            RawCheat::DemoDummy => Self::DemoDummy,
+            RawCheat::DemoChangeHero { hero } => Self::DemoChangeHero { hero },
+            RawCheat::DemoCreeps { on } => Self::DemoCreeps { on },
+            RawCheat::DemoRune { kind } => Self::DemoRune { kind },
+            RawCheat::DemoSpawnUnit { unit } => Self::DemoSpawnUnit { unit },
+            RawCheat::SetVitals { target, hp, mana } => {
+                if hp.is_none() && mana.is_none() {
+                    return Err("Cheat::SetVitals requires hp or mana");
+                }
+                Self::SetVitals { target, hp, mana }
+            }
+            RawCheat::SetFacing { target, toward } => Self::SetFacing { target, toward },
+            RawCheat::Dispel {
+                target,
+                strong,
+                buffs,
+            } => Self::Dispel {
+                target,
+                strong,
+                buffs,
+            },
+            RawCheat::EquipNeutral {
+                tier,
+                artifact,
+                enchantment,
+                curio_boost,
+            } => Self::EquipNeutral {
+                tier,
+                artifact,
+                enchantment,
+                curio_boost,
+            },
+            RawCheat::Hit {
+                target,
+                amount,
+                kind,
+                attributed,
+            } => Self::Hit {
+                target,
+                amount,
+                kind,
+                attributed,
+            },
+            RawCheat::SpawnUnit { unit, team, at } => Self::SpawnUnit { unit, team, at },
+            RawCheat::PlantTree { at } => Self::PlantTree { at },
+            RawCheat::ReliableGold { amount } => Self::ReliableGold { amount },
+        })
+    }
 }
 
 /// Single units offered by Hero Demo's spawning flyout.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DemoUnit {
     LaneCreep {
-        kind: crate::UnitKind,
+        kind: LaneCreepKind,
         tier: crate::CreepTier,
     },
     Neutral {
@@ -670,9 +999,9 @@ pub enum Order {
     /// increment) and replaces whatever sits in the hero's neutral slot.
     CraftNeutral {
         /// Zero-based index into the current offer's artifact options.
-        artifact: u8,
+        artifact: ArtifactIndex,
         /// Zero-based index into the current offer's enchantment options.
-        enchantment: u8,
+        enchantment: EnchantmentIndex,
     },
     /// Toggle autocast or alt-cast state on an ability slot (`DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO`).
     /// Interrupts nothing the body is doing.
@@ -695,7 +1024,7 @@ pub enum Order {
     /// This transaction runs beside the unit's standing order.
     EjectFromStash {
         /// The physical stash slot, numbered as for a swap.
-        slot: ItemSlot,
+        slot: StashSlot,
     },
     /// Chooses the numbered option of an Aghanim's upgrade the hero holds, as the hero's upgrade
     /// panel does. The hero plays that option and no other of the upgrade for good, and the
@@ -704,7 +1033,7 @@ pub enum Order {
         /// The upgrade the option belongs to.
         upgrade: UpgradeKind,
         /// The option, counted from 1.
-        option: u8,
+        option: NonZeroU8,
     },
     /// Pause from a Workshop bot. This seat order names no unit and never queues.
     DebugPause,

@@ -87,12 +87,14 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
         .build();
     s.start_game();
     s.hero(rad)
-        .try_order(Order::cheat(Cheat::Madstone { amount: 6 }))
+        .try_order(Order::cheat(Cheat::Madstone {
+            amount: dotaoss_proto::CheatMadstone::of::<6>(),
+        }))
         .expect_rejected(RejectReason::NeutralItemsDisabled);
     s.hero(rad)
         .try_order(Order::CraftNeutral {
-            artifact: 0,
-            enchantment: 0,
+            artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+            enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         })
         .expect_rejected(RejectReason::NeutralItemsDisabled);
     assert!(s.player(rad).neutral_offer.is_none());
@@ -167,8 +169,8 @@ fn tier_timing_unlocks_and_recraft_cost_escalation_match_742() {
     s.hero(rad).madstone(10);
     s.hero(rad)
         .try_order(Order::CraftNeutral {
-            artifact: 0,
-            enchantment: 0,
+            artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+            enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         })
         .expect_rejected(RejectReason::NeutralTierLocked);
     for (time, cost, tier) in [(900, 0, 2), (1800, 10, 3), (3000, 14, 4)] {
@@ -283,26 +285,35 @@ fn untrusted_craft_and_cheat_bounds_return_exact_reject_reasons() {
     s.start_game();
     s.hero(rad).madstone(6);
     let t1_arts = NEUTRAL_CRAFTING.tiers[0].artifact_pools.len() as u8;
-    for (artifact, enchantment) in [(t1_arts, 0), (0, 4), (u8::MAX, u8::MAX)] {
+    for (artifact, enchantment) in [(t1_arts, 0u8), (0, 4)] {
         s.hero(rad)
             .try_order(Order::CraftNeutral {
-                artifact,
-                enchantment,
+                artifact: dotaoss_proto::ArtifactIndex::new(artifact).unwrap(),
+                enchantment: dotaoss_proto::EnchantmentIndex::new(enchantment).unwrap(),
             })
             .expect_rejected(RejectReason::InvalidNeutralChoice);
     }
-    for cheat in [
-        Cheat::Madstone { amount: 0 },
-        Cheat::Madstone { amount: 1001 },
-        Cheat::SetGameTime { seconds: 7201 },
+    // Out-of-domain indices and cheat bounds fail wire decode before reaching simulation.
+    let bad_craft = dotaoss_proto::encode_frame_to_vec(&(20u8, u8::MAX, u8::MAX)).expect("encode");
+    assert_eq!(
+        dotaoss_proto::decode_payload::<Order>(&bad_craft[dotaoss_proto::LEN_PREFIX..]),
+        Err(dotaoss_proto::CodecError::Malformed)
+    );
+    for raw in [
+        dotaoss_proto::encode_frame_to_vec(&(36u8, 0u16)).expect("encode"),
+        dotaoss_proto::encode_frame_to_vec(&(36u8, 1001u16)).expect("encode"),
+        dotaoss_proto::encode_frame_to_vec(&(37u8, 7201u32)).expect("encode"),
     ] {
-        s.hero(rad)
-            .try_order(Order::cheat(cheat))
-            .expect_rejected(RejectReason::BadCheat);
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Cheat>(&raw[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
     }
     s.set_game_time(900);
     s.hero(rad)
-        .try_order(Order::cheat(Cheat::SetGameTime { seconds: 600 }))
+        .try_order(Order::cheat(Cheat::SetGameTime {
+            seconds: dotaoss_proto::CheatGameTime::of::<600>(),
+        }))
         .expect_rejected(RejectReason::BadCheat);
 }
 
@@ -517,8 +528,8 @@ fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_de
         IssuedOrder {
             unit: Some(dire_id),
             order: Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             queue: dotaoss_proto::QueueMode::Now,
         },
@@ -610,12 +621,12 @@ fn neutral_slot_use_refused_at_door_when_disabled_and_invalid_slot_bytes_rejecte
             try_use_neutral(&mut s, rad, Target::None)
                 .expect_rejected(RejectReason::NeutralItemsDisabled);
         }
-        s.hero(rad)
-            .try_order(Order::Use {
-                slot: ItemSlot(200),
-                target: Target::None,
-            })
-            .expect_rejected(RejectReason::WrongTargetKind);
+        let bad_use =
+            dotaoss_proto::encode_frame_to_vec(&(3u8, 200u8, Target::None)).expect("encode");
+        assert_eq!(
+            dotaoss_proto::decode_payload::<Order>(&bad_use[dotaoss_proto::LEN_PREFIX..]),
+            Err(dotaoss_proto::CodecError::Malformed)
+        );
     }
 }
 
@@ -1282,8 +1293,8 @@ fn two_crafts_one_seat_sends_on_one_tick_spend_one_offer() {
     s.set_game_time(900);
     s.hero(rad).madstone(16);
     let craft = IssuedOrder::hero(Order::CraftNeutral {
-        artifact: 0,
-        enchantment: 0,
+        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
     });
     let (o1, o2) = (s.issue(rad, craft.clone()), s.issue(rad, craft));
     let _ = s.step_orders_raw(&[&[o1, o2], &[]]);

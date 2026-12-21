@@ -741,7 +741,11 @@ impl<'a> Facts<'a> {
         scan_legality(self.scan_view())
     }
 
-    fn craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
+    fn craft_neutral(
+        &self,
+        artifact: dotaoss_proto::ArtifactIndex,
+        enchantment: dotaoss_proto::EnchantmentIndex,
+    ) -> Verdict {
         if self.neutral_items == Some(false) {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
@@ -764,8 +768,8 @@ impl<'a> Facts<'a> {
                 enabled,
                 game_seconds,
                 self.player.neutral_offer.as_ref(),
-                artifact,
-                enchantment,
+                artifact.index(),
+                enchantment.index(),
             ),
             None => Verdict::Unknown(UnknownReason::HiddenState),
         }
@@ -1613,7 +1617,12 @@ impl<'a> Facts<'a> {
             })
     }
 
-    fn upgrade_choice(&self, body: &UnitView, upgrade: UpgradeKind, option: u8) -> Verdict {
+    fn upgrade_choice(
+        &self,
+        body: &UnitView,
+        upgrade: UpgradeKind,
+        option: core::num::NonZeroU8,
+    ) -> Verdict {
         if readiness::copied_bag(self.view, body) {
             return Verdict::Illegal(RejectReason::NotAHero);
         }

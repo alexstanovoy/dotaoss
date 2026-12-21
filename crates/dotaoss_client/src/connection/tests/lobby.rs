@@ -182,9 +182,9 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
         |event, lobby, links| {
             events.push(event);
             if event == LobbyEvent::Frame && lobby.cm_state().is_some() {
-                links[1]
-                    .0
-                    .send(&ClientMsg::Draft(DraftAction::SetCaptain(SlotId(1))))?;
+                links[1].0.send(&ClientMsg::Draft(DraftAction::SetCaptain(
+                    dotaoss_proto::SeatSlot::of::<1>(),
+                )))?;
             }
             Ok(())
         },
@@ -193,7 +193,9 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
     assert_eq!(events, [LobbyEvent::Updated, LobbyEvent::Frame]);
     assert_eq!(
         connections[1].0.sent.last(),
-        Some(&ClientMsg::Draft(DraftAction::SetCaptain(SlotId(1))))
+        Some(&ClientMsg::Draft(DraftAction::SetCaptain(
+            dotaoss_proto::SeatSlot::of::<1>()
+        )))
     );
     assert_eq!(received, info);
     for (mut transport, seat) in LobbyLink::resume(connections, received) {

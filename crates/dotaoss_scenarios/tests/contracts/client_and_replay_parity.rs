@@ -220,8 +220,8 @@ fn craft_neutral_legality_uses_observable_match_state_when_disabled() {
         axe,
         None,
         Order::CraftNeutral {
-            artifact: 0,
-            enchantment: 0,
+            artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+            enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
         },
         dotaoss_proto::QueueMode::Now,
     );

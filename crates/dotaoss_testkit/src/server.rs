@@ -1636,7 +1636,7 @@ impl TestServer {
     }
     world_cheats!(
         start_game() => Cheat::StartGame,
-        set_game_time(seconds: u32) => Cheat::SetGameTime { seconds },
+        set_game_time(seconds: u32) => Cheat::SetGameTime { seconds: dotaoss_proto::CheatGameTime::new(seconds).expect("game time within bounds") },
         time_of_day(night: bool) => Cheat::TimeOfDay { night },
         all_vision(on: bool) => Cheat::AllVision { on },
         spawn_neutrals() => Cheat::SpawnNeutrals,

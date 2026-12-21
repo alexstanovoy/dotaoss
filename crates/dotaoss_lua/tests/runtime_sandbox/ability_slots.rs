@@ -608,7 +608,9 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         );
         let time = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::SetGameTime { seconds: 1000 })),
+            IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<1000>(),
+            })),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);

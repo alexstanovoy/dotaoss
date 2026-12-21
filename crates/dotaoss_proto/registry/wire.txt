@@ -10,6 +10,7 @@ field AbilityDraftSnapshot 3 turn: u8
 field AbilityDraftSnapshot 4 active_slot: Option<SlotId>
 field AbilityDraftSnapshot 5 left: GameSpan
 newtype AbilityId u16
+newtype AbilityListIndex u8
 newtype AbilitySlot u8
 field AbilityView 0 id: AbilityId
 field AbilityView 1 level: Option<u8>
@@ -49,6 +50,7 @@ variant Aim 3 Tree
 variant Aim 4 Building
 variant Aim 5 Vector
 field Angle 0 brads: u16
+newtype ArtifactIndex u8
 variant Attribute 0 Strength
 variant Attribute 1 Agility
 variant Attribute 2 Intelligence
@@ -71,6 +73,7 @@ field BarrierView 4 inflictor: Option<Inflictor>
 variant Body 0 Text(String)
 variant Body 1 Ping(Ping)
 variant Body 2 Call(TeamCall)
+newtype BoundedModifierSpec ModifierSpec
 field BuybackView 0 cost: i32
 field BuybackView 1 ready_at: Tick
 field BuybackView 2 respawn_penalty: Ticks
@@ -117,8 +120,8 @@ variant Cheat 3 Item {}
 field Cheat::Item 0 item: ItemId
 variant Cheat 4 ApplyModifier {}
 field Cheat::ApplyModifier 0 target: Target
-field Cheat::ApplyModifier 1 spec: ModifierSpec
-field Cheat::ApplyModifier 2 ticks: Ticks
+field Cheat::ApplyModifier 1 spec: BoundedModifierSpec
+field Cheat::ApplyModifier 2 ticks: ModifierTicks
 variant Cheat 5 ClearModifiers {}
 field Cheat::ClearModifiers 0 target: Target
 variant Cheat 6 LevelBots {}
@@ -163,27 +166,27 @@ field Cheat::Damage 1 amount: u16
 field Cheat::Damage 2 kind: DamageKind
 variant Cheat 26 SpellImmunity {}
 field Cheat::SpellImmunity 0 target: Target
-field Cheat::SpellImmunity 1 ticks: Ticks
+field Cheat::SpellImmunity 1 ticks: ModifierTicks
 variant Cheat 27 RemoveHero
 variant Cheat 28 MaxAbilities
 variant Cheat 29 UnlearnAbilities
 variant Cheat 30 Stun {}
 field Cheat::Stun 0 target: Target
-field Cheat::Stun 1 ticks: Ticks
+field Cheat::Stun 1 ticks: ModifierTicks
 variant Cheat 31 Control {}
 field Cheat::Control 0 target: Target
 field Cheat::Control 1 control: ControlKind
-field Cheat::Control 2 ticks: Ticks
+field Cheat::Control 2 ticks: ModifierTicks
 variant Cheat 32 Experience {}
 field Cheat::Experience 0 amount: u32
 variant Cheat 33 Restore {}
 field Cheat::Restore 0 health_bp: u16
 field Cheat::Restore 1 mana_bp: u16
-field Cheat::Restore 2 ticks: Ticks
+field Cheat::Restore 2 ticks: ModifierTicks
 variant Cheat 34 Destroy {}
 field Cheat::Destroy 0 target: Target
 variant Cheat 35 LearnAbility {}
-field Cheat::LearnAbility 0 slot: u8
+field Cheat::LearnAbility 0 slot: AbilityListIndex
 variant Cheat 36 Madstone {}
 field Cheat::Madstone 0 amount: u16
 variant Cheat 37 SetGameTime {}
@@ -254,7 +257,7 @@ field ClientMsg::Order 4 queue: QueueMode
 variant ClientMsg 4 Ack {}
 field ClientMsg::Ack 0 tick: Tick
 variant ClientMsg 5 ViewAs {}
-field ClientMsg::ViewAs 0 seat: Option<SlotId>
+field ClientMsg::ViewAs 0 seat: Option<SeatSlot>
 variant ClientMsg 6 Pong
 variant ClientMsg 7 Say(Line)
 variant ClientMsg 8 Compress(Codec)
@@ -292,7 +295,7 @@ field DeathRecap 4 magical: i32
 field DeathRecap 5 pure: i32
 field DeathRecap 6 total: i32
 variant DemoUnit 0 LaneCreep {}
-field DemoUnit::LaneCreep 0 kind: UnitKind
+field DemoUnit::LaneCreep 0 kind: LaneCreepKind
 field DemoUnit::LaneCreep 1 tier: CreepTier
 variant DemoUnit 1 Neutral {}
 field DemoUnit::Neutral 0 id: NeutralId
@@ -310,7 +313,7 @@ field DraftAbilitySlot 2 is_ultimate: bool
 field DraftAbilitySlot 3 taken_by: Option<SlotId>
 variant DraftAction 0 PickHero(HeroId)
 variant DraftAction 1 SetReady(bool)
-variant DraftAction 2 SetCaptain(SlotId)
+variant DraftAction 2 SetCaptain(SeatSlot)
 variant DraftAction 3 Ban(HeroId)
 variant DraftAction 4 Draft(HeroId)
 variant DraftAction 5 TakeAbility(DraftChoice)
@@ -326,6 +329,7 @@ field EffectView 3 caster: Option<EntityId>
 field EffectView 4 inflictor: Option<Inflictor>
 field EffectView 5 ticks_total: Option<Ticks>
 field EffectView 6 effective_controls: u32
+newtype EnchantmentIndex u8
 field EntityId 0 idx: u32
 field EntityId 1 generation: u32
 variant EventKind 0 Damaged {}
@@ -589,6 +593,7 @@ field LairView 1 fell_at: Option<Tick>
 field LairView 2 alive_known_by: SeenBy
 field LairView 3 falls: u32
 field LairView 4 predicted_respawn_at: Option<Tick>
+newtype LaneCreepKind UnitKind
 variant LaneId 0 Top
 variant LaneId 1 Mid
 variant LaneId 2 Bot
@@ -677,6 +682,7 @@ field ModifierSpec 8 max_hp: i32
 field ModifierSpec 9 max_mana: i32
 field ModifierSpec 10 gold_income: i32
 field ModifierSpec 11 attack_speed: i32
+newtype ModifierTicks Ticks
 field NeutralEnchantmentView 0 item: ItemId
 field NeutralEnchantmentView 1 level: u8
 field NeutralEquipmentView 0 artifact: ItemId
@@ -746,8 +752,8 @@ variant Order 18 Buyback
 variant Order 19 Scan {}
 field Order::Scan 0 at: Vec2
 variant Order 20 CraftNeutral {}
-field Order::CraftNeutral 0 artifact: u8
-field Order::CraftNeutral 1 enchantment: u8
+field Order::CraftNeutral 0 artifact: ArtifactIndex
+field Order::CraftNeutral 1 enchantment: EnchantmentIndex
 variant Order 21 ToggleAuto {}
 field Order::ToggleAuto 0 slot: AbilitySlot
 variant Order 22 ConsumeEdda {}
@@ -755,7 +761,7 @@ field Order::ConsumeEdda 0 slot: AbilitySlot
 variant Order 23 Patrol {}
 field Order::Patrol 0 to: Vec2
 variant Order 24 EjectFromStash {}
-field Order::EjectFromStash 0 slot: ItemSlot
+field Order::EjectFromStash 0 slot: StashSlot
 variant Order 25 ChooseUpgrade {}
 field Order::ChooseUpgrade 0 upgrade: UpgradeKind
 field Order::ChooseUpgrade 1 option: u8
@@ -992,6 +998,7 @@ field SeatIdentity 1 name: String
 field SeatIdentity 2 bot: bool
 field SeatIdentity 3 version: Option<String>
 newtype SeatKey [u8; 32]
+newtype SeatSlot u8
 field SeenBy 0 radiant: bool
 field SeenBy 1 dire: bool
 variant ServerMsg 0 Welcome {}
@@ -1078,6 +1085,7 @@ field SlotStats 8 structure_damage: i32
 field SlotStats 9 current_net_worth: i32
 variant Speaker 0 Seat(SlotId)
 variant Speaker 1 Spectator(String)
+newtype StashSlot u8
 field StatusFlags 0 bits: u32
 field StockView 0 team: Team
 field StockView 1 item: ItemId
@@ -1126,7 +1134,7 @@ field TeamCall::Objective 1 lane: Option<LaneId>
 variant TeamCall 5 TeamResource {}
 field TeamCall::TeamResource 0 kind: ResourceCall
 variant TeamCall 6 Reply {}
-field TeamCall::Reply 0 to_seat: SlotId
+field TeamCall::Reply 0 to_seat: SeatSlot
 field TeamCall::Reply 1 affirm: bool
 field TeleportView 0 slot: SlotId
 field TeleportView 1 team: Team

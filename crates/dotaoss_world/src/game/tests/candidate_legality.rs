@@ -549,11 +549,19 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
         },
         Cheat::Levels { count: 25 },
         Cheat::Gold {
-            amount: if state == State::Poor { 0 } else { 20_000 },
+            amount: if state == State::Poor {
+                dotaoss_proto::CheatGold::of::<0>()
+            } else {
+                dotaoss_proto::CheatGold::of::<20_000>()
+            },
         },
         Cheat::MaxAbilities,
         Cheat::Madstone {
-            amount: if state == State::LowMadstone { 1 } else { 12 },
+            amount: if state == State::LowMadstone {
+                dotaoss_proto::CheatMadstone::of::<1>()
+            } else {
+                dotaoss_proto::CheatMadstone::of::<12>()
+            },
         },
     ];
     let orders: Vec<_> = setup_cheats
@@ -579,8 +587,8 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
             seq: 7,
             unit: None,
             order: Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             queue: dotaoss_proto::QueueMode::Now,
             seen: dotaoss_proto::Tick::new(local.tick()),
@@ -1046,7 +1054,9 @@ fn parity_match_on(hero: HeroId, catalogue: dotaoss_core::Catalogue) -> Parity {
     let cheats = [
         Cheat::StartGame,
         Cheat::AllVision { on: true },
-        Cheat::Gold { amount: 20_000 },
+        Cheat::Gold {
+            amount: dotaoss_proto::CheatGold::of::<20_000>(),
+        },
     ];
     let orders: Vec<_> = cheats
         .into_iter()
@@ -1303,8 +1313,8 @@ fn seat_order(local: &LocalMatch, seq: u32, order: Order) -> OutgoingOrder {
 fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending() {
     use dotaoss_proto::RejectReason;
     const CRAFT: Order = Order::CraftNeutral {
-        artifact: 0,
-        enchantment: 0,
+        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
     };
     for dead in [false, true] {
         let mut local = parity_match(HeroId::LION);
@@ -1312,9 +1322,17 @@ fn a_second_craft_in_the_tick_that_consumed_the_offer_is_refused_before_spending
             seat_order(
                 &local,
                 10,
-                Order::cheat(Cheat::SetGameTime { seconds: 900 }),
+                Order::cheat(Cheat::SetGameTime {
+                    seconds: dotaoss_proto::CheatGameTime::of::<900>(),
+                }),
             ),
-            seat_order(&local, 11, Order::cheat(Cheat::Madstone { amount: 16 })),
+            seat_order(
+                &local,
+                11,
+                Order::cheat(Cheat::Madstone {
+                    amount: dotaoss_proto::CheatMadstone::of::<16>(),
+                }),
+            ),
         ];
         local.step(&[&setup, &[], &[]]).expect("setup");
         if dead {
@@ -1376,14 +1394,22 @@ fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
         seat_order(
             &local,
             10,
-            Order::cheat(Cheat::SetGameTime { seconds: 900 }),
+            Order::cheat(Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<900>(),
+            }),
         ),
-        seat_order(&local, 11, Order::cheat(Cheat::Madstone { amount: 16 })),
+        seat_order(
+            &local,
+            11,
+            Order::cheat(Cheat::Madstone {
+                amount: dotaoss_proto::CheatMadstone::of::<16>(),
+            }),
+        ),
     ];
     local.step(&[&setup, &[], &[]]).expect("setup");
     let craft = Order::CraftNeutral {
-        artifact: 0,
-        enchantment: 0,
+        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
     };
     let first = seat_order(&local, 12, craft.clone());
     let stale = seat_order(&local, 13, craft.clone());
@@ -1517,8 +1543,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 (
                     None,
                     Order::CraftNeutral {
-                        artifact: 0,
-                        enchantment: 0,
+                        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
                     },
                     false,
                 ),
@@ -1527,7 +1553,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     None,
                     Order::ChooseUpgrade {
                         upgrade: UpgradeKind::Shard,
-                        option: 0,
+                        option: core::num::NonZeroU8::new(1).expect("nonzero"),
                     },
                     false,
                 ),
@@ -1535,15 +1561,33 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     None,
                     Order::ChooseUpgrade {
                         upgrade: UpgradeKind::Scepter,
-                        option: 0,
+                        option: core::num::NonZeroU8::new(1).expect("nonzero"),
                     },
                     false,
                 ),
-                (None, Order::cheat(Cheat::Gold { amount: 100 }), false),
+                (
+                    None,
+                    Order::cheat(Cheat::Gold {
+                        amount: dotaoss_proto::CheatGold::of::<100>(),
+                    }),
+                    false,
+                ),
                 (None, Order::DebugPause, false),
                 (rad_courier, Order::DebugPause, false),
-                (None, Order::EjectFromStash { slot: ItemSlot(9) }, false),
-                (None, Order::EjectFromStash { slot: ItemSlot(0) }, false),
+                (
+                    None,
+                    Order::EjectFromStash {
+                        slot: dotaoss_proto::StashSlot::of::<9>(),
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::EjectFromStash {
+                        slot: dotaoss_proto::StashSlot::of::<10>(),
+                    },
+                    false,
+                ),
             ];
             // Named-unit selectors: own courier, enemy hero, and shared ally hero (P1-2).
             for named in [rad_courier, rad_ally_id, dire_hero_id]
@@ -1553,8 +1597,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 orders.push((
                     Some(named),
                     Order::CraftNeutral {
-                        artifact: 0,
-                        enchantment: 0,
+                        artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                        enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
                     },
                     false,
                 ));
@@ -1925,13 +1969,17 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
     world.cheat(
         SlotId(0),
         None,
-        Cheat::SetGameTime { seconds: 500 },
+        Cheat::SetGameTime {
+            seconds: dotaoss_proto::CheatGameTime::of::<500>(),
+        },
         &mut Vec::new(),
     );
     world.cheat(
         SlotId(0),
         None,
-        Cheat::Madstone { amount: 10 },
+        Cheat::Madstone {
+            amount: dotaoss_proto::CheatMadstone::of::<10>(),
+        },
         &mut Vec::new(),
     );
     world.transform.get_mut(rad_hero).unwrap().pos = Vec2::from_ints(7_000, 7_000);
@@ -1986,8 +2034,8 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             &lina_offer,
             None,
             Order::CraftNeutral {
-                artifact: 0,
-                enchantment: 0,
+                artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
+                enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
             dotaoss_proto::QueueMode::Now,
         ),

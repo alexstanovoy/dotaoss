@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{IdSpace, RegisteredId, registered};
+use crate::{
+    IdSpace, OutOfBoundsError, RegisteredId, SeatSlot, deserialize_validated_newtype, registered,
+};
 
 /// A handle to an entity in the world: a unit, a projectile or an item on the
 /// ground.
@@ -19,10 +21,11 @@ pub struct EntityId {
     generation: u32,
 }
 
-/// A seat in the match, `0..` the number of seats.
+/// A seat in the match, `0..` the number of seats, or [`SlotId::UNOWNED`] (`u8::MAX`) for
+/// unowned items (such as Aegis, Cheese, or a free Divine Rapier).
 ///
-/// Fixed for the whole match, so it is usable as an array index.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Fixed for the whole match, so valid seat indices are usable as array indices.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotId(pub u8);
 
 impl EntityId {
@@ -66,8 +69,28 @@ macro_rules! slot {
                 }
             }
 
+            /// Compile-time checked constructor; fails to compile if `INDEX` is out of bounds.
+            pub const fn of<const INDEX: u8>() -> Self {
+                const { assert!((INDEX as usize) < $count) }
+                Self(INDEX)
+            }
+
             pub const fn index(self) -> u8 {
                 self.0
+            }
+        }
+
+        impl TryFrom<u8> for $ty {
+            type Error = OutOfBoundsError;
+
+            fn try_from(value: u8) -> Result<Self, Self::Error> {
+                Self::new(value).ok_or(OutOfBoundsError::new(stringify!($ty)))
+            }
+        }
+
+        impl From<$ty> for u8 {
+            fn from(value: $ty) -> Self {
+                value.0
             }
         }
     };
@@ -79,6 +102,20 @@ slot!(ItemSlot, crate::NEUTRAL_SLOT + 1);
 slot!(TalentSlot, TalentSlot::COUNT as usize);
 
 impl SlotId {
+    /// Sentinel owner carried by [`crate::ItemView::owner`] for unowned items (Aegis, Cheese,
+    /// Madstone Bundle, free Divine Rapier).
+    pub const UNOWNED: Self = Self(u8::MAX);
+
+    /// Whether this value is the unowned sentinel rather than a match seat.
+    pub const fn is_unowned(self) -> bool {
+        self.0 == u8::MAX
+    }
+
+    /// Returns a validated [`SeatSlot`] when this refers to a real seat (`0..MAX_SEATS`).
+    pub const fn seat(self) -> Option<SeatSlot> {
+        SeatSlot::new(self.0)
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         reason = "T (const assert): MAX_SEATS = 10 <= u8::MAX"
@@ -86,6 +123,56 @@ impl SlotId {
     pub fn all() -> impl Iterator<Item = Self> {
         const _: () = assert!(crate::MAX_SEATS <= u8::MAX as usize);
         (0..crate::MAX_SEATS as u8).map(Self)
+    }
+}
+
+impl<'de> Deserialize<'de> for SlotId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "SlotId",
+            "a slot id in 0..10 or the unowned sentinel 255",
+            |index: u8| {
+                if usize::from(index) < crate::MAX_SEATS || index == u8::MAX {
+                    Some(Self(index))
+                } else {
+                    None
+                }
+            },
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for AbilitySlot {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "AbilitySlot",
+            "an ability slot index in 0..8",
+            Self::new,
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for ItemSlot {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "ItemSlot",
+            "an item slot index in 0..=16",
+            Self::new,
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for TalentSlot {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "TalentSlot",
+            "a talent slot index in 0..8",
+            Self::new,
+        )
     }
 }
 
@@ -115,16 +202,38 @@ impl Team {
 }
 
 /// Selects one of the playable heroes.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeroId(pub u16);
+
+impl<'de> Deserialize<'de> for HeroId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "HeroId",
+            "a registered HeroId",
+            Self::from_number,
+        )
+    }
+}
 
 include!(concat!(env!("OUT_DIR"), "/HeroId.rs"));
 
 /// Selects one kind of neutral creep: what it is called, how it looks and
 /// what it can do. Neutral creeps are [`UnitKind::CreepNeutral`]; this tells
 /// them apart.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NeutralId(pub u16);
+
+impl<'de> Deserialize<'de> for NeutralId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "NeutralId",
+            "a registered NeutralId",
+            Self::from_number,
+        )
+    }
+}
 
 /// Selects the unit of Dota's a body is: the template its model, animations and
 /// sounds belong to (`npc_dota_lone_druid_bear1`, `npc_dota_goodguys_tower2_mid`,
@@ -241,8 +350,19 @@ pub struct AbilityId(pub u16);
 include!(concat!(env!("OUT_DIR"), "/AbilityId.rs"));
 
 /// Selects one purchasable item.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ItemId(pub u16);
+
+impl<'de> Deserialize<'de> for ItemId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "ItemId",
+            "a registered ItemId",
+            Self::from_number,
+        )
+    }
+}
 
 include!(concat!(env!("OUT_DIR"), "/ItemId.rs"));
 
@@ -322,7 +442,7 @@ include!(concat!(env!("OUT_DIR"), "/EffectId.rs"));
 
 /// An index into a unit's ability slots, as listed in
 /// [`UnitView::abilities`](crate::UnitView::abilities).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AbilitySlot(pub u8);
 
 /// One of a hero's eight talents, as Dota's talent tree draws them.
@@ -330,7 +450,7 @@ pub struct AbilitySlot(pub u8);
 /// Tier `n / 2` opens at hero level 10, 15, 20 and 25; an even slot is the
 /// left of its tier, an odd one the right. What each slot of a hero is comes
 /// with the hero, not over the wire. A hero without talents has no slots.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TalentSlot(pub u8);
 
 impl TalentSlot {
@@ -353,7 +473,7 @@ impl TalentSlot {
 /// Slots 0-5 are the inventory, where items work; 6-8 the backpack, where
 /// they are carried inert; 9-14 the stash waiting at the home shop; 15 the
 /// town portal slot, which holds Town Portal Scrolls. Slot 16 holds a neutral item.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ItemSlot(pub u8);
 
 impl ItemSlot {

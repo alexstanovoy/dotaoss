@@ -28,8 +28,8 @@ fn world_with_tier1_artifact(artifact_key: &str) -> (World, ItemId) {
                 &mut world,
                 RADIANT,
                 Order::CraftNeutral {
-                    artifact: idx as u8,
-                    enchantment: 0,
+                    artifact: dotaoss_proto::ArtifactIndex::new(idx as u8).unwrap(),
+                    enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
                 },
             );
             return (world, want);
@@ -70,7 +70,7 @@ fn disarm_dire(world: &mut World, ticks: u32) {
         Cheat::Control {
             target: Target::None,
             control: ControlKind::Disarm,
-            ticks: dotaoss_proto::Ticks::new(ticks),
+            ticks: dotaoss_proto::ModifierTicks::new(ticks).unwrap(),
         },
     );
 }

@@ -3152,25 +3152,25 @@ impl World {
                 ..
             }
         );
-        let slot: &mut u8 = match &mut order {
-            Order::Cheat { cheat } => match cheat.as_mut() {
-                dotaoss_proto::Cheat::LearnAbility { slot } => slot,
+        let slot_index = match &mut order {
+            Order::Cheat { cheat } => match cheat.as_ref() {
+                dotaoss_proto::Cheat::LearnAbility { slot } => slot.index(),
                 _ => return Some(order),
             },
             other => match crate::game::order_ability_slot(other) {
-                Some(slot) => &mut slot.0,
+                Some(slot) => slot.index(),
                 None => return Some(order),
             },
         };
         let Some(book) = self.abilities.get(entity) else {
             return Some(order);
         };
-        let index = usize::from(*slot);
+        let index = usize::from(slot_index);
         let mapped = if let Some(hud) = book.explicit_hud() {
             if to_book {
                 usize::from((*hud.get(index)?)?)
             } else {
-                hud.iter().position(|&entry| entry == Some(*slot))?
+                hud.iter().position(|&entry| entry == Some(slot_index))?
             }
         } else if self.drafted_kits.enabled
             || has_contextual_hud(book)
@@ -3182,7 +3182,19 @@ impl World {
         };
         let mapped =
             Self::remap_courier_transfer_slot(book, index, mapped, to_book, unit_target_cast);
-        *slot = u8::try_from(mapped).ok()?;
+        let mapped_u8 = u8::try_from(mapped).ok()?;
+        match &mut order {
+            Order::Cheat { cheat } => {
+                if let dotaoss_proto::Cheat::LearnAbility { slot } = cheat.as_mut() {
+                    *slot = dotaoss_proto::AbilityListIndex::new(mapped_u8)?;
+                }
+            }
+            other => {
+                if let Some(slot) = crate::game::order_ability_slot(other) {
+                    slot.0 = mapped_u8;
+                }
+            }
+        }
         Some(order)
     }
 
