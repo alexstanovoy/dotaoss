@@ -1,6 +1,7 @@
 //! What a unit's modifiers hold it in: the controls (stun, silence, root, ...) and the states other rules
 //! read, all through [`World::unit_states`].
 
+use dotaoss_core::passive_policy::{IllusionPolicy, illusion_policy, is_breakable};
 use dotaoss_core::{Holding, ModifierKind, State};
 use dotaoss_proto::AbilityId;
 
@@ -244,10 +245,18 @@ impl World {
         self.controlled(entity, dotaoss_core::Control::Break)
     }
 
-    /// Whether `unit` is currently Broken and `ability` is breakable per its [`dotaoss_core::AbilityDef`].
+    /// Whether Break keeps `ability` of `unit` from working ([`is_breakable`]).
     #[must_use]
     pub fn is_passive_broken(&self, unit: Entity, ability: AbilityId) -> bool {
-        self.broken(unit) && dotaoss_core::ability_def(ability).is_some_and(|def| def.breakable)
+        self.broken(unit) && is_breakable(ability)
+    }
+
+    /// Whether `ability` works for `unit` as it stands: Break has not disabled it, and an illusion
+    /// has it at all ([`illusion_policy`]). Its rank is the caller's to read.
+    #[must_use]
+    pub fn passive_active(&self, unit: Entity, ability: AbilityId) -> bool {
+        !self.is_passive_broken(unit, ability)
+            && (!self.wears_illusion(unit) || illusion_policy(ability) == IllusionPolicy::Inherits)
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].
@@ -345,5 +354,36 @@ impl World {
             bearer_immune,
         );
         states.status_flags().bits & dotaoss_proto::StatusFlags::CONTROLS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dotaoss_proto::HeroId;
+
+    use super::*;
+    use crate::game::tests::support::HeroTestFixture;
+
+    #[test]
+    fn break_stops_a_passive_as_the_live_game_does_and_not_always_as_its_data_says() {
+        let mut fx = HeroTestFixture::new(HeroId::AXE, 600);
+        let passives = [
+            (AbilityId::STATIC_FIELD, false),
+            // The data calls it breakable and the live game does not break it.
+            (AbilityId::PACK_HUNTER, true),
+            // The data does not call it breakable and the live game breaks it.
+            (AbilityId::KAZURAI_KATANA, false),
+        ];
+        for (ability, _) in passives {
+            assert!(fx.world.passive_active(fx.hero, ability), "{ability:?}");
+        }
+        fx.world.put_modifier(
+            fx.hero,
+            Modifier::new(ModifierKind::Broken, None, None, Some(90)),
+        );
+        for (ability, works) in passives {
+            let active = fx.world.passive_active(fx.hero, ability);
+            assert_eq!(active, works, "{ability:?}");
+        }
     }
 }
