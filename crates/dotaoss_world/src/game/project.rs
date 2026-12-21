@@ -3922,8 +3922,10 @@ impl World {
         })
     }
 
-    /// Whether an entity has a toggle switched on right now: it wears a
-    /// modifier it put on itself with that ability.
+    /// Whether an entity has a toggle switched on right now: it wears a modifier it put on itself
+    /// with that ability, one that lasts until it is switched off or its wearer dies. One that runs
+    /// out by itself or stays through death is what the toggle has done: the heal Voodoo Restoration
+    /// leaves its caster for a moment, the points Attribute Shift has moved.
     fn ability_on(&self, entity: Entity, id: dotaoss_proto::AbilityId) -> bool {
         if id == AbilityId::JETPACK_TOGGLE {
             return self.jetpack_flying(entity);
@@ -3934,7 +3936,10 @@ impl World {
         self.ability_is_toggle(entity, id)
             && self.modifiers.get(entity).is_some_and(|on_it| {
                 on_it.active().any(|held| {
-                    held.source == Some(entity) && held.inflictor == Some(Inflictor::Ability(id))
+                    held.source == Some(entity)
+                        && held.inflictor == Some(Inflictor::Ability(id))
+                        && held.ticks_left.is_none()
+                        && !effect_def(held.effect_id()).is_some_and(|def| def.kept_through_death)
                 })
             })
     }
@@ -4497,6 +4502,12 @@ mod ability_roster_tests {
         order_for(&mut fixture.world, 0, Order::Cast { slot, target });
     }
 
+    #[track_caller]
+    fn reads_on(fixture: &HeroTestFixture, id: AbilityId) -> bool {
+        let slot = button_of(fixture, id);
+        own_view(fixture).abilities[usize::from(slot.index())].on
+    }
+
     #[test]
     fn a_side_is_told_every_ability_of_its_hero_once_on_the_bar_or_hidden() {
         every_hero_fresh_and_grown(|key, fixture| {
@@ -4730,5 +4741,67 @@ mod ability_roster_tests {
         );
         assert_eq!(button_of(&fixture, AbilityId::WHIRLING_AXES_RANGED), slot);
         assert_eq!(own_view(&fixture).queue, [axes], "back in ranged stance");
+    }
+
+    /// Voodoo Restoration heals its own caster for a moment after it is switched off, and Attribute
+    /// Shift leaves the points it moved.
+    #[test]
+    fn a_toggle_reads_on_from_the_press_that_starts_it_to_the_press_that_ends_it() {
+        // Longer than the cooldown of any toggle, so that every press counts.
+        const APART: u32 = 45;
+        // Io's Spirits In and Out steer the orbs and wear no modifier, so neither ever reads on.
+        const STEERING: [AbilityId; 2] = [AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT];
+        let (mut toggles, mut wrong) = (0, Vec::new());
+        for def in &dotaoss_core::HEROES {
+            let mut fixture = HeroTestFixture::new(def.id, 900);
+            grow(&mut fixture);
+            // Phantom Rush is switched on by the tick after it is learned.
+            fixture.step(1);
+            let buttons: Vec<AbilityId> = own_view(&fixture)
+                .abilities
+                .iter()
+                .map(|button| button.id)
+                .filter(|id| !STEERING.contains(id))
+                .filter(|&id| dotaoss_core::ability_def(id).is_some_and(|def| def.toggle()))
+                .collect();
+            for id in buttons {
+                let before = reads_on(&fixture, id);
+                for on in [!before, before] {
+                    press(&mut fixture, id);
+                    let at_once = reads_on(&fixture, id);
+                    fixture.step(APART);
+                    let later = reads_on(&fixture, id);
+                    if (at_once, later) != (on, on) {
+                        wrong.push((def.key, id, on, at_once, later));
+                    }
+                }
+                toggles += 1;
+            }
+        }
+        assert!(toggles >= 10, "only {toggles} toggles pressed");
+        assert_eq!(
+            wrong,
+            [],
+            "hero, toggle, pressed to, read at once, read later"
+        );
+    }
+
+    #[test]
+    fn a_modifier_a_toggle_hands_its_own_caster_does_not_read_as_the_toggle() {
+        let mut fixture = HeroTestFixture::new(HeroId::LARGO, 900);
+        grow(&mut fixture);
+        fixture.world.put_modifier(
+            fixture.hero,
+            crate::game::Modifier::from_delta(
+                ModifierKind::state(
+                    dotaoss_proto::EffectId::LARGO_GROOVIN_ALLY_ARMOR,
+                    dotaoss_core::ModFlags::NONE,
+                ),
+                Some(fixture.hero),
+                Some(Inflictor::Ability(AbilityId::AMPHIBIAN_RHAPSODY)),
+                Some(15),
+            ),
+        );
+        assert!(!reads_on(&fixture, AbilityId::AMPHIBIAN_RHAPSODY));
     }
 }
