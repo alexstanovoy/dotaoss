@@ -24,6 +24,8 @@ Counted unsafe-equivalent tokens (outside comments and string/char literals):
 
 Inherent limits (not visible to a Rust source-token scanner):
   - `unsafe` synthesized programmatically by proc-macros (e.g. `Ident::new("unsafe", ...)`)
+  - Macro-mediated attributes or aliased `global_asm` imports (e.g. `macro_rules!`
+    expanding `#[$a]` from a meta argument or `use core::arch::global_asm as ga`)
   - Non-Rust C and assembly code linked by native crates (currently `ring` and
     `zstd-sys`, confined via `deny.toml` and covered by the nightly ASan/UBSan lane)
 """
@@ -49,10 +51,15 @@ LEX_RE = re.compile(
     r"//[^\n]*"
     r"|/\*"
     r'|(?<![A-Za-z0-9_])(?:b|c)?r(#*)"[\s\S]*?"\1'
-    r'|(?<![A-Za-z0-9_])(?:b|c)?"(?:\\[\s\S]|[^"\\])*"'
-    r"|(?<![A-Za-z0-9_])b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'"
+    r'|(?:(?<![A-Za-z0-9_])[bc])?"(?:\\[\s\S]|[^"\\])*"'
+    r"|(?:(?<![A-Za-z0-9_])b)?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'"
 )
 BLOCK_COMMENT_RE = re.compile(r"/\*|\*/")
+LITERAL_RE = re.compile(
+    r'(?<![A-Za-z0-9_])(?:b|c)?r(#*)"[\s\S]*?"\1'
+    r'|(?:(?<![A-Za-z0-9_])[bc])?"(?:\\[\s\S]|[^"\\])*"'
+    r"|(?:(?<![A-Za-z0-9_])b)?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'"
+)
 
 # Operates on `code_no_strings` (comments -> single space, strings -> `""`, chars -> `''`).
 UNSAFE_EQUIV_RE = re.compile(
@@ -62,10 +69,15 @@ UNSAFE_EQUIV_RE = re.compile(
     r"|(?<!r#)\bglobal_asm\s*!"
 )
 
-INCLUDE_MACRO_RE = re.compile(r"(?<!r#)\binclude\s*!\s*([(\[{])")
-PATH_ATTR_RE = re.compile(
-    r"#\s*\[\s*(?:(cfg_attr)\s*\([^]]*,\s*)?path\s*=\s*([^\]]+)\]"
+SCAN_INCLUDE_ATTR_RE = re.compile(
+    r'(?<![A-Za-z0-9_])(?:b|c)?r(#*)"[\s\S]*?"\1'
+    r'|(?:(?<![A-Za-z0-9_])[bc])?"(?:\\[\s\S]|[^"\\])*"'
+    r"|(?:(?<![A-Za-z0-9_])b)?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\])'"
+    r"|(?P<include>(?<!r#)\binclude\s*!\s*[(\[{])"
+    r"|(?P<attr>#\s*!?\s*\[)"
 )
+PATH_ASSIGN_RE = re.compile(r"^\s*path\s*=")
+CFG_ATTR_HEAD_RE = re.compile(r"^\s*cfg_attr\s*\(")
 PLAIN_STRING_RE = re.compile(
     r'^\s*(?:"((?:\\[\s\S]|[^"\\])*)"|r(#*)"([\s\S]*?)"\2)\s*$'
 )
@@ -139,19 +151,11 @@ def _extract_balanced(text: str, open_pos: int) -> tuple[str, int] | None:
     pos = open_pos + 1
     length = len(text)
     while pos < length and depth > 0:
-        ch = text[pos]
-        # Skip string literals so delimiters inside strings don't affect nesting.
-        if ch == '"':
-            pos += 1
-            while pos < length:
-                if text[pos] == "\\":
-                    pos += 2
-                    continue
-                if text[pos] == '"':
-                    pos += 1
-                    break
-                pos += 1
+        lit = LITERAL_RE.match(text, pos)
+        if lit is not None:
+            pos = lit.end()
             continue
+        ch = text[pos]
         if ch == opener:
             depth += 1
         elif ch == closer:
@@ -160,6 +164,51 @@ def _extract_balanced(text: str, open_pos: int) -> tuple[str, int] | None:
                 return text[open_pos + 1 : pos], pos + 1
         pos += 1
     return None
+
+
+def _split_top_level_commas(text: str) -> list[str]:
+    """Split comment-stripped Rust argument list on top-level commas."""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    pos = 0
+    length = len(text)
+    while pos < length:
+        lit = LITERAL_RE.match(text, pos)
+        if lit is not None:
+            pos = lit.end()
+            continue
+        ch = text[pos]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(text[start:pos])
+            start = pos + 1
+        pos += 1
+    parts.append(text[start:])
+    return parts
+
+
+def _extract_path_exprs_from_attr(attr_body: str) -> list[str]:
+    """Extract all `path = <expr>` targets from a balanced attribute body (incl. `cfg_attr`)."""
+    body = attr_body.strip()
+    assign = PATH_ASSIGN_RE.match(body)
+    if assign is not None:
+        return [body[assign.end() :].strip()]
+    cfg_head = CFG_ATTR_HEAD_RE.match(body)
+    if cfg_head is not None:
+        extracted = _extract_balanced(body, cfg_head.end() - 1)
+        if extracted is None:
+            return []
+        inner, _ = extracted
+        parts = _split_top_level_commas(inner)
+        exprs: list[str] = []
+        for nested in parts[1:]:
+            exprs.extend(_extract_path_exprs_from_attr(nested))
+        return exprs
+    return []
 
 
 def _decode_string_literal(expr: str) -> str | None:
@@ -174,10 +223,10 @@ def _decode_string_literal(expr: str) -> str | None:
 def _resolves_inside_scanned(
     file_path: Path, rel_path: str, scanned: set[Path], scanned_dirs: set[Path]
 ) -> bool:
-    candidates = [(file_path.parent / rel_path).resolve()]
-    if file_path.stem not in ("lib", "mod", "main"):
-        candidates.append((file_path.with_suffix("") / rel_path).resolve())
-    return any(cand in scanned or cand in scanned_dirs for cand in candidates)
+    # Rust resolves `include!` and non-inline `#[path]` relative to the current file's directory;
+    # never accept a decoy under `file.with_suffix("")/rel`.
+    candidate = (file_path.parent / rel_path).resolve()
+    return candidate in scanned or candidate in scanned_dirs
 
 
 def find_external_includes(
@@ -188,35 +237,45 @@ def find_external_includes(
 ) -> set[str]:
     """Detect `include!` of OUT_DIR/external files and `#[path]` targets outside `scanned`."""
     findings: set[str] = set()
-
-    for match in INCLUDE_MACRO_RE.finditer(code_with_strings):
-        extracted = _extract_balanced(code_with_strings, match.end() - 1)
-        if extracted is None:
-            findings.add("include!(unbalanced)")
-            continue
-        arg, _ = extracted
-        literal = _decode_string_literal(arg)
-        if literal is not None:
-            if not _resolves_inside_scanned(file_path, literal, scanned, scanned_dirs):
-                findings.add("include!(external)")
-        elif "OUT_DIR" in arg:
-            findings.add("include!(OUT_DIR)")
+    pos = 0
+    length = len(code_with_strings)
+    while pos < length:
+        match = SCAN_INCLUDE_ATTR_RE.search(code_with_strings, pos)
+        if match is None:
+            break
+        if match.group("include") is not None:
+            extracted = _extract_balanced(code_with_strings, match.end() - 1)
+            pos = match.end()
+            if extracted is None:
+                findings.add("include!(unbalanced)")
+                continue
+            arg, _ = extracted
+            literal = _decode_string_literal(arg)
+            if literal is not None:
+                if not _resolves_inside_scanned(file_path, literal, scanned, scanned_dirs):
+                    findings.add("include!(external)")
+            elif "OUT_DIR" in arg:
+                findings.add("include!(OUT_DIR)")
+            else:
+                findings.add("include!(dynamic)")
+        elif match.group("attr") is not None:
+            extracted = _extract_balanced(code_with_strings, match.end() - 1)
+            if extracted is None:
+                pos = match.end()
+                continue
+            body, _ = extracted
+            pos = match.end()
+            for raw_expr in _extract_path_exprs_from_attr(body):
+                literal = _decode_string_literal(raw_expr)
+                if literal is not None:
+                    if not _resolves_inside_scanned(file_path, literal, scanned, scanned_dirs):
+                        findings.add("path-attr(external)")
+                elif "OUT_DIR" in raw_expr:
+                    findings.add("path-attr(OUT_DIR)")
+                else:
+                    findings.add("path-attr(dynamic)")
         else:
-            findings.add("include!(dynamic)")
-
-    for match in PATH_ATTR_RE.finditer(code_with_strings):
-        is_cfg_attr = match.group(1) is not None
-        raw_expr = match.group(2).strip()
-        if is_cfg_attr and raw_expr.endswith(")"):
-            raw_expr = raw_expr[:-1].strip()
-        literal = _decode_string_literal(raw_expr)
-        if literal is not None:
-            if not _resolves_inside_scanned(file_path, literal, scanned, scanned_dirs):
-                findings.add("path-attr(external)")
-        elif "OUT_DIR" in raw_expr:
-            findings.add("path-attr(OUT_DIR)")
-        else:
-            findings.add("path-attr(dynamic)")
+            pos = match.end()
 
     return findings
 

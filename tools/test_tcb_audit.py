@@ -86,12 +86,27 @@ class TcbAuditTests(unittest.TestCase):
             fn rust2024_extern();
         }
         '''
-        # Expected 10 tokens:
+        # Expected 11 tokens:
         # 1. `unsafe fn real_one`, 2. `unsafe { ... }`,
         # 3. `#[no_mangle]`, 4. `#[export_name = "sym"]`, 5. `#[link_section = ...]`,
         # 6. `#[cfg_attr(unix, no_mangle)]`, 7. `#[unsafe(no_mangle)]`,
-        # 8. `global_asm!`, 9. `extern "C" {`, 10. `extern {`, 11. `unsafe extern "C" {` -> 11.
+        # 8. `global_asm!`, 9. `extern "C" {`, 10. `extern {`, 11. `unsafe extern "C" {`.
         self.assertEqual(tcb_audit.count_unsafe_tokens(source), 11)
+
+    def test_lexer_handles_quotes_directly_following_digits_or_identifiers(self):
+        # Regression test (R2 N1): valid Rust macro calls where a plain string or char literal
+        # immediately follows a digit/ident must not desync the lexer and hide `unsafe`.
+        for probe in (
+            'macro_rules! ignore { ($($t:tt)*) => {}; }\n'
+            'ignore!(1"-");\n'
+            'pub unsafe fn hidden() -> u8 { 7 }\n'
+            'pub const END: &str = "";\n',
+            "macro_rules! ignore { ($($t:tt)*) => {}; }\n"
+            "ignore!(1'\"');\n"
+            "pub unsafe fn hidden() -> u8 { 7 }\n"
+            'pub const END: &str = "";\n',
+        ):
+            self.assertEqual(tcb_audit.count_unsafe_tokens(probe), 1, probe)
 
     def test_scans_lib_target_outside_src_even_when_src_dir_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,6 +227,70 @@ class TcbAuditTests(unittest.TestCase):
             code, msg = tcb_audit.audit_closure(meta, stale, registry_roots=[])
             self.assertEqual(code, 1)
             self.assertIn("stale tools/tcb.toml [reviewed_includes] entry dep_ok@1.0.0", msg)
+
+    def test_include_and_path_scanner_blocks_decoy_candidates_and_bracket_in_cfg_attr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Decoy file at `src/evil/x.rs` must NOT mask `#[path = "../evil/x.rs"]` in `src/a.rs`.
+            decoy_path = root / "decoy_path"
+            (decoy_path / "src/evil").mkdir(parents=True)
+            (decoy_path / "evil").mkdir(parents=True)
+            (decoy_path / "src/evil/x.rs").write_text("pub fn decoy() {}\n")
+            (decoy_path / "evil/x.rs").write_text("pub unsafe fn real() {}\n")
+            (decoy_path / "src/lib.rs").write_text("pub mod a;\n")
+            (decoy_path / "src/a.rs").write_text('#[path = "../evil/x.rs"]\npub mod m;\n')
+            _, kinds = tcb_audit.scan_crate(decoy_path)
+            self.assertIn("path-attr(external)", kinds)
+
+            # 2. Decoy file at `src/evil.rs` must NOT mask `include!("../evil.rs")` in `src/a.rs`.
+            decoy_inc = root / "decoy_inc"
+            (decoy_inc / "src").mkdir(parents=True)
+            (decoy_inc / "src/evil.rs").write_text("pub fn decoy() {}\n")
+            (decoy_inc / "evil.rs").write_text("pub unsafe fn real() {}\n")
+            (decoy_inc / "src/lib.rs").write_text("pub mod a;\n")
+            (decoy_inc / "src/a.rs").write_text('include!("../evil.rs");\n')
+            _, kinds = tcb_audit.scan_crate(decoy_inc)
+            self.assertIn("include!(external)", kinds)
+
+            # 3. A `]` inside a `cfg_attr` string literal must NOT hide `path = "../evil.rs"`.
+            bracket_attr = root / "bracket_attr"
+            (bracket_attr / "src").mkdir(parents=True)
+            (bracket_attr / "evil.rs").write_text("pub unsafe fn real() {}\n")
+            (bracket_attr / "src/lib.rs").write_text(
+                '#[cfg_attr(not(feature = "]"), path = "../evil.rs")]\npub mod m;\n'
+            )
+            _, kinds = tcb_audit.scan_crate(bracket_attr)
+            self.assertIn("path-attr(external)", kinds)
+
+            # 4. A string literal containing `#[path = "../evil.rs"]` must NOT false-positive.
+            string_only = root / "string_only"
+            (string_only / "src").mkdir(parents=True)
+            (string_only / "src/lib.rs").write_text(
+                'pub const DOC: &str = "#[path = \\"../evil.rs\\"] include!(\\"../evil.rs\\")";\n'
+            )
+            _, kinds = tcb_audit.scan_crate(string_only)
+            self.assertEqual(kinds, set())
+
+            # 5. Raw-string `path` containing `]` and nested `cfg_attr(..., path = ...)` are detected.
+            nested_raw = root / "nested_raw"
+            (nested_raw / "src").mkdir(parents=True)
+            (nested_raw / "e]vil.rs").write_text("pub unsafe fn real() {}\n")
+            (nested_raw / "src/lib.rs").write_text(
+                '#[cfg_attr(all(), cfg_attr(all(), path = r#"../e]vil.rs"#))]\npub mod m;\n'
+            )
+            _, kinds = tcb_audit.scan_crate(nested_raw)
+            self.assertIn("path-attr(external)", kinds)
+
+            # 6. `include!` inside a proc-macro attribute argument (e.g. `#[error("{}", include!(...))]`)
+            # must still be scanned after parsing the enclosing `#[...]` attribute.
+            attr_include = root / "attr_include"
+            (attr_include / "src").mkdir(parents=True)
+            (attr_include / "evil.rs").write_text("pub unsafe fn real() {}\n")
+            (attr_include / "src/lib.rs").write_text(
+                '#[error("{}", include!("../evil.rs"))]\npub struct E;\n'
+            )
+            _, kinds = tcb_audit.scan_crate(attr_include)
+            self.assertIn("include!(external)", kinds)
 
     def test_rejects_new_unsafe_crate_growth_and_stale_entries(self):
         with tempfile.TemporaryDirectory() as tmp:

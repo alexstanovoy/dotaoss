@@ -9,6 +9,8 @@
 #   fuzz/fuzz.sh asan <target> [args...]  fuzz one target under AddressSanitizer + sancov
 #                                         using NIGHTLY_TOOLCHAIN (default: nightly) and
 #                                         ASan/UBSan-instrumented C dependencies
+#   fuzz/fuzz.sh asan-build <targets...>  build one or more targets under AddressSanitizer +
+#                                         sancov without executing them
 #   fuzz/fuzz.sh campaign <seconds> [jobs] every target at once for that long, each in fork mode
 #                                         with `jobs` processes (default 1), past crashes, hangs
 #                                         and memory blowups, all of which land in artifacts/;
@@ -18,7 +20,7 @@
 # a fuzz workspace of its own.
 #
 # Each target keeps its corpus in fuzz/corpus/<target> and writes what it
-# finds to fuzz/artifacts/<target> (override via FUZZ_CORPUS_DIR / FUZZ_ARTIFACTS_DIR).
+# finds to fuzz/artifacts/<target> (override for `run`/`asan` via FUZZ_CORPUS_DIR / FUZZ_ARTIFACTS_DIR).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sancov_flags="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 \
@@ -34,6 +36,28 @@ build() {
     local triple
     triple=$(host_triple)
     cargo build --manifest-path "$here/Cargo.toml" --release --bins --target "$triple"
+}
+asan_build() {
+    local toolchain=${NIGHTLY_TOOLCHAIN:-nightly}
+    if ! rustc +"$toolchain" -vV >/dev/null 2>&1; then
+        echo "fuzz.sh asan: toolchain '$toolchain' is not installed (set NIGHTLY_TOOLCHAIN=<nightly-YYYY-MM-DD>)" >&2
+        exit 2
+    fi
+    local asan_triple
+    asan_triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
+    local asan_target_dir="$target_root/asan"
+    local bin_args=()
+    local t
+    for t in "$@"; do
+        bin_args+=(--bin "$t")
+    done
+    # Instrument Rust via -Zsanitizer=address and C dependencies (zstd-sys, ring) via CFLAGS.
+    # Never export UBSan in CXXFLAGS: libfuzzer-sys compiles libFuzzer's own C++ and C++ vptr
+    # UBSan checks require libubsan's C++ runtime which rustc's ASan runtime does not ship.
+    RUSTFLAGS="$sancov_flags -Zsanitizer=address" \
+    CFLAGS="${CFLAGS:+$CFLAGS }-fsanitize=address,undefined" \
+        cargo +"$toolchain" build --manifest-path "$here/Cargo.toml" --release \
+            "${bin_args[@]}" --target "$asan_triple" --target-dir "$asan_target_dir"
 }
 case "${1:-}" in
 build) build ;;
@@ -53,23 +77,21 @@ run)
     exec "$target_root/$triple/release/$target" -artifact_prefix="$artifacts_dir/" \
         "$corpus_dir" "${seed_args[@]}" "$@"
     ;;
+asan-build)
+    shift 1
+    if [ "$#" -lt 1 ]; then
+        echo "fuzz.sh asan-build: specify at least one target" >&2
+        exit 2
+    fi
+    asan_build "$@"
+    ;;
 asan)
     target=${2:?which target}
     shift 2
+    asan_build "$target"
     toolchain=${NIGHTLY_TOOLCHAIN:-nightly}
-    if ! rustc +"$toolchain" -vV >/dev/null 2>&1; then
-        echo "fuzz.sh asan: toolchain '$toolchain' is not installed (set NIGHTLY_TOOLCHAIN=<nightly-YYYY-MM-DD>)" >&2
-        exit 2
-    fi
     asan_triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
     asan_target_dir="$target_root/asan"
-    # Instrument Rust via -Zsanitizer=address and C dependencies (zstd-sys, ring) via CFLAGS.
-    # Never export UBSan in CXXFLAGS: libfuzzer-sys compiles libFuzzer's own C++ and C++ vptr
-    # UBSan checks require libubsan's C++ runtime which rustc's ASan runtime does not ship.
-    RUSTFLAGS="$sancov_flags -Zsanitizer=address" \
-    CFLAGS="${CFLAGS:+$CFLAGS }-fsanitize=address,undefined" \
-        cargo +"$toolchain" build --manifest-path "$here/Cargo.toml" --release \
-            --bin "$target" --target "$asan_triple" --target-dir "$asan_target_dir"
     corpus_dir=${FUZZ_CORPUS_DIR:-$here/corpus/$target}
     artifacts_dir=${FUZZ_ARTIFACTS_DIR:-$here/artifacts/$target}
     mkdir -p "$corpus_dir" "$artifacts_dir"
@@ -102,7 +124,7 @@ campaign)
     find "$here/artifacts" -mindepth 2 -type f | sort
     ;;
 *)
-    sed -n '2,18p' "$0"
+    sed -n '2,20p' "$0"
     exit 2
     ;;
 esac

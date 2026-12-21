@@ -178,41 +178,67 @@ class FuzzSmoke(unittest.TestCase):
         self.assertIn("not installed", result.stderr)
         self.assertIn("NIGHTLY_TOOLCHAIN", result.stderr)
 
-    def test_fuzz_sh_asan_runs_preamble_decode_when_nightly_toolchain_resolves(self):
+    def test_fuzz_sh_asan_runs_preamble_decode_and_server_session_when_nightly_resolves(self):
         toolchain = resolve_asan_nightly_toolchain()
         if toolchain is None:
             requested = os.environ.get("NIGHTLY_TOOLCHAIN", "nightly")
             self.skipTest(
                 f"nightly toolchain {requested!r} is not installed (set NIGHTLY_TOOLCHAIN)"
             )
+        targets = ("preamble_decode", "server_session")
         with tempfile.TemporaryDirectory(prefix="asan-smoke-") as tmp:
             tmp_dir = Path(tmp)
             env = os.environ.copy()
             env["NIGHTLY_TOOLCHAIN"] = toolchain
-            env["FUZZ_CORPUS_DIR"] = str(tmp_dir / "corpus")
-            env["FUZZ_ARTIFACTS_DIR"] = str(tmp_dir / "artifacts")
-            result = subprocess.run(
+            # Build both targets first under a generous compile timeout (guards both pure-Rust
+            # and C-linking `zstd-sys`/`ring` sanitizer linking), then exercise each under a
+            # tight runtime timeout.
+            build = subprocess.run(
                 [
                     "bash",
                     str(REPO_ROOT / "fuzz/fuzz.sh"),
-                    "asan",
-                    "preamble_decode",
-                    "-runs=1",
+                    "asan-build",
+                    *targets,
                 ],
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=300,
+                timeout=600,
             )
-            combined = f"{result.stdout}\n{result.stderr}"
             self.assertEqual(
-                result.returncode,
+                build.returncode,
                 0,
-                f"fuzz.sh asan preamble_decode failed (toolchain={toolchain}):\n{combined[-4000:]}",
+                f"fuzz.sh asan-build failed (toolchain={toolchain}):\n"
+                f"{(build.stdout + build.stderr)[-4000:]}",
             )
-            counters, cov = fuzz_smoke.parse_coverage(combined, "preamble_decode")
-            self.assertGreater(counters, 0)
-            self.assertGreater(cov, 0)
+            for target in targets:
+                with self.subTest(target=target):
+                    run_env = env.copy()
+                    run_env["FUZZ_CORPUS_DIR"] = str(tmp_dir / f"corpus-{target}")
+                    run_env["FUZZ_ARTIFACTS_DIR"] = str(tmp_dir / f"artifacts-{target}")
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            str(REPO_ROOT / "fuzz/fuzz.sh"),
+                            "asan",
+                            target,
+                            "-runs=1",
+                        ],
+                        env=run_env,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    combined = f"{result.stdout}\n{result.stderr}"
+                    self.assertEqual(
+                        result.returncode,
+                        0,
+                        f"fuzz.sh asan {target} failed (toolchain={toolchain}):\n"
+                        f"{combined[-4000:]}",
+                    )
+                    counters, cov = fuzz_smoke.parse_coverage(combined, target)
+                    self.assertGreater(counters, 0)
+                    self.assertGreater(cov, 0)
 
 
 if __name__ == "__main__":
