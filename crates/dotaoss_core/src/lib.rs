@@ -137,6 +137,9 @@ mod unit_template;
 mod upgrades;
 mod wave;
 pub use upgrades::*;
+pub mod bounded_pool;
+pub mod passive_policy;
+pub mod rank;
 
 #[cfg(test)]
 mod tests;
