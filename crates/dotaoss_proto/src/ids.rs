@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     IdSpace, OutOfBoundsError, RegisteredId, SeatSlot, deserialize_validated_newtype, registered,
+    registered_count,
 };
 
 /// A handle to an entity in the world: a unit, a projectile or an item on the
@@ -307,7 +308,8 @@ macro_rules! registered_id {
 
             /// Look up a live or retired number. Availability in a match is a separate check.
             pub fn from_number(number: u16) -> Option<Self> {
-                Self::registry().get(number).map(|entry| Self(entry.id))
+                const COUNT: usize = registered_count(IdSpace::$space);
+                (usize::from(number) < COUNT).then_some(Self(number))
             }
 
             pub const fn number(self) -> u16 {
@@ -628,6 +630,27 @@ mod checked_ids {
                 }
                 assert_eq!($id::from_number(u16::MAX), None);
                 assert_eq!($id::from_key(""), None);
+            }};
+        }
+        check!(HeroId, Hero);
+        check!(NeutralId, Neutral);
+        check!(AbilityId, Ability);
+        check!(ItemId, Item);
+        check!(EffectId, Effect);
+        check!(UnitTemplateId, Unit);
+    }
+
+    #[test]
+    fn a_number_is_accepted_exactly_when_the_registry_has_a_row_for_it() {
+        macro_rules! check {
+            ($id:ident, $space:ident) => {{
+                let rows: Vec<u16> = registered(IdSpace::$space).map(|entry| entry.id).collect();
+                assert!(!rows.is_empty());
+                for number in 0..=u16::MAX {
+                    let registered = rows.contains(&number);
+                    let id = $id::from_number(number);
+                    assert_eq!(id, registered.then_some($id(number)), "{number}");
+                }
             }};
         }
         check!(HeroId, Hero);

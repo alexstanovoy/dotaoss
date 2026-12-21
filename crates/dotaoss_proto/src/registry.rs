@@ -57,6 +57,37 @@ pub fn registered(space: IdSpace) -> impl Iterator<Item = RegisteredId> {
         .filter(move |entry| entry.space == space)
 }
 
+/// How many ids `space` has. They are numbered densely from zero, or the crate does not build, so a
+/// number is registered when it is below this: a decoder needs no table, and nothing that could
+/// fail, to tell.
+pub(crate) const fn registered_count(space: IdSpace) -> usize {
+    let name: &[u8] = match space {
+        IdSpace::Hero => b"hero ",
+        IdSpace::Ability => b"ability ",
+        IdSpace::Item => b"item ",
+        IdSpace::Effect => b"effect ",
+        IdSpace::Neutral => b"neutral ",
+        IdSpace::Unit => b"unit ",
+    };
+    let mut count: usize = 0;
+    // What the line has yet to begin with to be a row of the space; none once it is or is not.
+    let mut awaited = Some(name);
+    let mut text = IDS.as_bytes();
+    while let [byte, rest @ ..] = text {
+        awaited = match awaited {
+            _ if *byte == b'\n' => Some(name),
+            Some([last]) if *last == *byte => {
+                count = count.saturating_add(1);
+                None
+            }
+            Some([next, later @ ..]) if *next == *byte => Some(later),
+            _ => None,
+        };
+        text = rest;
+    }
+    count
+}
+
 fn parse(line: &'static str) -> Option<RegisteredId> {
     let mut words = line.splitn(4, ' ');
     let space = match words.next()? {

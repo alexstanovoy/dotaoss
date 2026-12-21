@@ -87,6 +87,15 @@ pub fn parse(registry: &str, naming: &str) -> Result<Ids, String> {
             return Err(format!("{REGISTRY}: duplicate number in {row:?}"));
         }
     }
+    // A decoder takes every number below the count of a space for a registered one.
+    for (space, entries) in SPACES.iter().zip(&entries) {
+        let gap = (0_u16..)
+            .zip(entries.keys())
+            .find(|(next, number)| next != *number);
+        if let Some((missing, _)) = gap {
+            return Err(format!("{REGISTRY}: {space} {missing} is missing"));
+        }
+    }
     let mut owners: Vec<_> = entries[0]
         .values()
         .filter_map(|(key, _)| key.strip_prefix("npc_dota_hero_"))
