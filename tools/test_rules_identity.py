@@ -194,8 +194,10 @@ class RulesIdentityBuildTests(unittest.TestCase):
         shutil.copytree(ROOT / "crates/dotaoss_world/src", tree / "crates/dotaoss_world/src")
         for codec_rel in (
             "crates/dotaoss_wire/src/unpack.rs",
+            "crates/dotaoss_wire/src/unpack/inflate.rs",
             "crates/dotaoss_wire/src/frame.rs",
             "crates/dotaoss_wire/src/server/deflate.rs",
+            "crates/dotaoss_wire/src/server/deflate/pack.rs",
         ):
             dst = tree / codec_rel
             dst.parent.mkdir(parents=True, exist_ok=True)

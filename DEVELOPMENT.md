@@ -3,7 +3,7 @@
 ## Crates
 
 ```
-dotaoss_proto        wire vocabulary and codec                    deps: serde, postcard, miniz_oxide
+dotaoss_proto        wire vocabulary and codec                    deps: serde, postcard
 dotaoss_core         rules a player may know                      deps: dotaoss_proto
 dotaoss_derive       world fingerprint derives (proc-macro)       deps: proc-macro2, quote, syn
 dotaoss_world        deterministic 30 Hz ECS simulation           deps: dotaoss_proto, dotaoss_core, dotaoss_derive

@@ -5,33 +5,21 @@
 //!
 //! [`Codec::Deflate`]: dotaoss_proto::Codec::Deflate
 
+mod pack;
+
 use dotaoss_proto::{LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg, encode_frame};
-use miniz_oxide::deflate::core::{
-    CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
-};
 
-/// zlib's default level: on a match's snapshots a third smaller than level
-/// one at twice its time, some twenty microseconds a tick.
-const LEVEL: i32 = 6;
-
-/// Raw DEFLATE, without a zlib header: the window is the format's 32 KiB.
-const WINDOW_BITS: i32 = -15;
-
-/// Compressed bytes one [`ServerMsg::Compressed`] carries at most.
-pub const MAX_PART_LEN: usize = 64 * 1024;
+use pack::Packer;
 
 /// One connection's compressor.
 pub struct Deflater {
-    compressor: Box<CompressorOxide>,
-    part: Box<[u8]>,
+    packer: Packer,
 }
 
 impl Deflater {
     pub fn new() -> Deflater {
-        let flags = create_comp_flags_from_zip_params(LEVEL, WINDOW_BITS, 0);
         Deflater {
-            compressor: Box::new(CompressorOxide::new(flags)),
-            part: vec![0; MAX_PART_LEN].into_boxed_slice(),
+            packer: Packer::new(),
         }
     }
 
@@ -39,8 +27,8 @@ impl Deflater {
     /// sync-flushed [`ServerMsg::Compressed`] part per frame so parts remain
     /// frame-aligned and a multi-frame tick (snapshot + Workshop observation +
     /// events) never exceeds [`dotaoss_proto::MAX_UNPACKED_PART_LEN`]. Returns
-    /// `None` if `plain` is unframed, the compressor fails, or a compressed
-    /// part exceeds [`MAX_PAYLOAD_LEN`], which leaves the stream unusable.
+    /// `None` if `plain` is unframed or a compressed part exceeds
+    /// [`MAX_PAYLOAD_LEN`], which leaves the stream unusable.
     pub fn pack(&mut self, plain: &[u8]) -> Option<Vec<u8>> {
         if plain.is_empty() {
             return Some(Vec::new());
@@ -56,30 +44,10 @@ impl Deflater {
             let frame_len = LEN_PREFIX.checked_add(payload_len)?;
             let (frame, tail) = cursor.split_at_checked(frame_len)?;
             cursor = tail;
-            let compressed = self.compress_one(frame)?;
+            let compressed = self.packer.pack(frame);
             encode_frame(&ServerMsg::Compressed(compressed), &mut frames).ok()?;
         }
         Some(frames)
-    }
-
-    fn compress_one(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
-        let mut compressed = Vec::new();
-        let mut rest = frame;
-        loop {
-            let (status, used, written) =
-                compress(&mut self.compressor, rest, &mut self.part, TDEFLFlush::Sync);
-            if status != TDEFLStatus::Okay {
-                return None;
-            }
-            rest = rest.get(used..)?;
-            compressed.extend_from_slice(self.part.get(..written)?);
-            if compressed.len() > MAX_PAYLOAD_LEN {
-                return None;
-            }
-            if rest.is_empty() && written < self.part.len() {
-                return Some(compressed);
-            }
-        }
     }
 }
 

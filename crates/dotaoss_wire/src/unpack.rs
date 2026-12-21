@@ -1,10 +1,11 @@
 //! Unpacking a connection's compressed stream: what
 //! [`ServerMsg::Compressed`] parts carry.
 
-use miniz_oxide::inflate::stream::{InflateState, inflate};
-use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
+pub(crate) mod inflate;
 
 use dotaoss_proto::{CodecError, FrameReader, LEN_PREFIX, MAX_UNPACKED_PART_LEN, ServerMsg};
+
+use inflate::{Inflater, Status};
 
 /// Bytes unpacked at a time: what is unpacked waits only while no whole
 /// frame is, so a part never takes more memory than a frame and this.
@@ -19,7 +20,7 @@ const STEP: usize = 16 * 1024;
 /// as they are asked for.
 #[derive(Default)]
 pub struct Unpacker {
-    state: Option<Box<InflateState>>,
+    state: Option<Box<Inflater>>,
     /// Where the inflater writes, allocated with the state and reused.
     step: Vec<u8>,
     /// The part being unpacked, and how much of it has been.
@@ -59,7 +60,7 @@ impl Unpacker {
             return Err(CodecError::Malformed);
         }
         if self.state.is_none() {
-            self.state = Some(InflateState::new_boxed(DataFormat::Raw));
+            self.state = Some(Box::new(Inflater::new()));
             self.step = vec![0; STEP];
             #[cfg(test)]
             {
@@ -93,31 +94,22 @@ impl Unpacker {
             let state = self.state.as_mut().ok_or(CodecError::Malformed)?;
             let src = self.part.get(self.used..).ok_or(CodecError::Malformed)?;
             let dst = self.step.get_mut(..out_len).ok_or(CodecError::Malformed)?;
-            let result = inflate(state, src, dst, MZFlush::None);
-            self.used = self.used.saturating_add(result.bytes_consumed);
-            self.unpacked = self.unpacked.saturating_add(result.bytes_written);
+            let result = state.inflate(src, dst);
+            self.used = self.used.saturating_add(result.consumed);
+            self.unpacked = self.unpacked.saturating_add(result.written);
             if self.unpacked > MAX_UNPACKED_PART_LEN {
                 return Err(CodecError::Unpacked { len: self.unpacked });
             }
             let written = self
                 .step
-                .get(..result.bytes_written)
+                .get(..result.written)
                 .ok_or(CodecError::Malformed)?;
             self.frames.push(written)?;
-            let stuck = result.bytes_written == 0 && result.bytes_consumed == 0;
-            self.pending = self.used < self.part.len() || result.bytes_written == out_len;
-            // The server's stream never ends, and it flushes at the end of
-            // every part: a part that stops making progress before its end
-            // is broken.
             match result.status {
-                Ok(MZStatus::Ok) | Err(MZError::Buf) => {}
-                Ok(_) | Err(_) => return Err(CodecError::Malformed),
-            }
-            if stuck {
-                if self.used < self.part.len() {
-                    return Err(CodecError::Malformed);
-                }
-                self.pending = false;
+                Status::Full => {}
+                // The server flushes at the end of every part.
+                Status::Flushed => self.pending = false,
+                Status::Broken => return Err(CodecError::Malformed),
             }
             if !self.pending && self.unpacked == 0 {
                 return Err(CodecError::Malformed);

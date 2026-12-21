@@ -194,7 +194,7 @@ paths = [
     "tools/valve_quirks.tsv",
     "tools/vscript_oracle.py",
 ]
-also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs"]
+also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/unpack/inflate.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs", "crates/dotaoss_wire/src/server/deflate/pack.rs"]
 tests = [{ unittest = "tools" }]
 
 # dotaoss_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and

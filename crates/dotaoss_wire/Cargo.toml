@@ -23,13 +23,14 @@ server = [
     "dep:tokio-tungstenite",
 ]
 tokio = ["dep:tokio"]
-test-support = []
+test-support = ["dep:miniz_oxide"]
 websocket = ["native", "dep:rustls", "rustls/tls12", "dep:tungstenite", "dep:webpki-roots"]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 
 [dependencies]
 dotaoss_proto.workspace = true
-miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
+# Packs the hostile streams tests send. The crate reads and writes DEFLATE itself.
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 socket2 = { version = "=0.6.5", default-features = false, optional = true }
@@ -44,6 +45,7 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1.53.3", default-features = false, features = ["test-util"] }
