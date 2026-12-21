@@ -97,7 +97,7 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         ability_layout_epoch: 0,
         active_item: None,
         armor: Fixed::from_int(2),
-        magic_resist: Fixed::from_ratio(25, 100),
+        magic_resist: Fixed::try_from_ratio(25, 100).expect("nonzero denominator"),
         collision: Fixed::from_int(27),
         bound: Fixed::from_int(24),
         vision_radius: Some(Fixed::from_int(1800)),

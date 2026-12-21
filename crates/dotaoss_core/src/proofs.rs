@@ -908,7 +908,8 @@ fn geometry_map_clamp() {
 #[kani::proof]
 fn geometry_isqrt64() {
     // Exact algebraic floor-sqrt specification r^2 <= n < (r + 1)^2 and panic-freedom
-    // across four 16-bit symbolic bands spanning the full 63-bit non-negative domain:
+    // across four 2^16-width symbolic bands (262,144 inputs total) covering key corners
+    // of 0..=i64::MAX (bit-blasting std's u64::isqrt over all 63 bits exceeds SAT budget):
     //   0) 0..=65_535 (small / 32-bit fast path),
     //   1) (2^32 - 256)..=(2^32 + 65_279) (32-bit -> 64-bit algorithm transition),
     //   2) (MAX_ROOT^2 - 256)..=(MAX_ROOT^2 + 65_279) (highest root increment 3_037_000_498 -> 3_037_000_499),

@@ -7,6 +7,10 @@
 //! state: a hidden quantity enters a function only as a parameter.
 
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "enforced via #![deny(clippy::disallowed_methods)] on the pure admission modules (order_rules, order_controls, movement, admission)"
+)]
 
 mod ability;
 pub mod ability_charges;

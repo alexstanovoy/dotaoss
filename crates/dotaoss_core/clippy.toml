@@ -1,6 +1,12 @@
 # Iteration order of std's hash collections is seeded per process, and rules must
 # never depend on wall-clock time.
 allow-unwrap-in-tests = true
+disallowed-methods = [
+    { path = "dotaoss_proto::math::Fixed::from_ratio", reason = "panics on zero denominator; use Fixed::try_from_ratio" },
+    { path = "dotaoss_proto::math::Fixed::mul_ratio", reason = "panics on zero denominator; use Fixed::checked_mul_ratio or Fixed::try_mul_ratio" },
+    { path = "dotaoss_proto::math::Fixed::scale_pct", reason = "calls panicking Fixed::mul_ratio; use Fixed::try_scale_pct" },
+    { path = "core::ops::Div::div", reason = "panics on zero or overflow; use Fixed::checked_div or checked_div" },
+]
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a sorted Vec or an array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a sorted Vec or a bit set" },

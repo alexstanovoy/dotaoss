@@ -506,6 +506,23 @@ const LANDING_FALL_PER_BRAD: i32 = 1200;
 /// is in proportion to the square of its rate.
 const BRAKING_MARGINS: [(i32, i32); 3] = [(3495, 1673), (3932, 1349), (4588, 53)];
 
+#[cfg(test)]
+const _: () = {
+    const fn assert_strictly_ascending(table: &[(i32, i32)]) {
+        let mut i = 1;
+        while i < table.len() {
+            assert!(
+                table[i].0 > table[i - 1].0,
+                "interpolation knot table must be strictly ascending"
+            );
+            i += 1;
+        }
+    }
+    assert_strictly_ascending(&CLOSING_STEPS);
+    assert_strictly_ascending(&AFTER_FIRST_STEPS);
+    assert_strictly_ascending(&BRAKING_MARGINS);
+};
+
 /// Where a turn stands between two ticks, kept with the signed step in a body's angular velocity:
 /// `step + (phase << PHASE_SHIFT)`, negative for a turn to the right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
