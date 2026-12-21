@@ -10,7 +10,9 @@ Run with --write to update the development unifier after a dependency or test-pl
 """
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -40,7 +42,7 @@ def invocations() -> tuple[dict[tuple[str, ...], str], dict[str, set[str]]]:
 
 
 def features_for(label: str, arguments: tuple[str, ...]) -> dict[str, set[frozenset[str]]]:
-    command = ["cargo", "tree", "--locked", "--offline", "--color", "never", "--prefix", "none", "--format", "{p}\t{f}", *arguments]
+    command = ["cargo", "tree", "-q", "--locked", "--offline", "--color", "never", "--prefix", "none", "--format", "{p}\t{f}", *arguments]
     try:
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
@@ -183,16 +185,23 @@ def unifier_manifest() -> str:
         manifest.write_text(base)
         forwards = list(forwarding_features(tree))
         choices = defaultdict(set)
-        for _ in range(8):
-            manifest.write_text(current)
-            graphs = (subprocess.check_output(
-                ["cargo", "tree", "--offline", "--charset", "ascii", "--no-dedupe", "--format", "{p}|{f}", *args],
+        arg_list = list(arguments)
+        workers = min(len(arg_list), max(1, min(8, os.cpu_count() or 4)))
+
+        def run_tree(args: tuple[str, ...]) -> str:
+            return subprocess.check_output(
+                ["cargo", "tree", "-q", "--offline", "--charset", "ascii", "--no-dedupe", "--format", "{p}|{f}", *args],
                 cwd=tree, text=True, timeout=60,
-            ) for args in arguments)
-            generated = base + unifier(graphs, choices, locked, forwards)
-            if generated == current:
-                return current
-            current = generated
+            )
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for _ in range(8):
+                manifest.write_text(current)
+                graphs = list(pool.map(run_tree, arg_list))
+                generated = base + unifier(graphs, choices, locked, forwards)
+                if generated == current:
+                    return current
+                current = generated
         raise ValueError("development feature union did not converge")
 
 
@@ -208,8 +217,12 @@ def main(write: bool = False) -> int:
                 raise ValueError("unifier is out of date, run python3 tools/feature_forks.py --write")
         found, own = invocations()
         by_package, own_features = {}, {}
-        for arguments, label in found.items():
-            for package, features in features_for(label, arguments).items():
+        items = list(found.items())
+        workers = min(len(items), max(1, min(8, os.cpu_count() or 4)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            resolved = list(pool.map(lambda kv: features_for(kv[1], kv[0]), items))
+        for (arguments, label), pkg_features in zip(items, resolved):
+            for package, features in pkg_features.items():
                 by_package.setdefault(package, {}).setdefault(frozenset(features), []).append(label)
                 name = package.split()[0]
                 if arguments in own.get(name, ()):   # what a crate's own groups turn on for it, implied features included

@@ -132,10 +132,12 @@ def strip_cfg_test(cleaned: str) -> str:
     return "".join(out)
 
 
-def find_unitdef_literals(text: str) -> list[int]:
+def find_unitdef_literals(text: str, *, _cleaned: str | None = None) -> list[int]:
     """Return 1-based line numbers of every non-test `UnitDef {` or `impl UnitDef` `Self {`
     struct literal in `text`."""
-    cleaned = strip_cfg_test(strip_non_code(text))
+    if _cleaned is None and "UnitDef" not in text:
+        return []
+    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
     lines: list[int] = []
     for match in UNIT_DEF_OPEN_RE.finditer(cleaned):
         before = cleaned[: match.start()].rstrip()
@@ -167,9 +169,11 @@ def find_unitdef_literals(text: str) -> list[int]:
     return sorted(lines)
 
 
-def find_bare_unit_uses(text: str) -> list[tuple[int, str | None]]:
+def find_bare_unit_uses(text: str, *, _cleaned: str | None = None) -> list[tuple[int, str | None]]:
     """Return `(line, decl_name_or_None)` for every non-test `BARE_UNIT` reference in `text`."""
-    cleaned = strip_cfg_test(strip_non_code(text))
+    if _cleaned is None and "BARE_UNIT" not in text:
+        return []
+    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
     decl_spans: list[tuple[int, int, str]] = [
         (m.start(), m.end(), m.group(1)) for m in UNIT_DEF_DECL_RE.finditer(cleaned)
     ]
@@ -182,10 +186,12 @@ def find_bare_unit_uses(text: str) -> list[tuple[int, str | None]]:
     return found
 
 
-def find_vpk_hull_overrides(text: str) -> list[tuple[int, str]]:
+def find_vpk_hull_overrides(text: str, *, _cleaned: str | None = None) -> list[tuple[int, str]]:
     """Return `(line, decl_name)` for every VPK-backed `UnitDef` (scalar, array, or `fn` builder)
     calling `.with_hull(...)` or `.with_bound(...)`."""
-    cleaned = strip_cfg_test(strip_non_code(text))
+    if _cleaned is None and ("_DEF" not in text or (".with_hull" not in text and ".with_bound" not in text)):
+        return []
+    cleaned = strip_cfg_test(strip_non_code(text)) if _cleaned is None else _cleaned
     found: list[tuple[int, str]] = []
     for m in UNIT_DEF_DECL_RE.finditer(cleaned):
         name, rhs = m.group(1), m.group(2)
@@ -268,7 +274,13 @@ def check(
                     f"{rel}: expected generated importer header `{GENERATED_HEADER}`"
                 )
             continue
-        hits = find_unitdef_literals(text)
+        has_unitdef = "UnitDef" in text
+        has_bare = "BARE_UNIT" in text
+        has_vpk_hull = "_DEF" in text and (".with_hull" in text or ".with_bound" in text)
+        if not (has_unitdef or has_bare or has_vpk_hull):
+            continue
+        cleaned = strip_cfg_test(strip_non_code(text))
+        hits = find_unitdef_literals(text, _cleaned=cleaned) if has_unitdef else []
         if hits:
             seen_counts[rel] = len(hits)
             cap = allowlist.get(rel, 0)
@@ -280,7 +292,7 @@ def check(
                     f"`{GENERATED_UNIT_DATA}` and customize with `UnitDef::with_*` builders."
                 )
 
-        for line, owner in find_bare_unit_uses(text):
+        for line, owner in (find_bare_unit_uses(text, _cleaned=cleaned) if has_bare else ()):
             if rel in bare_unit_allowlist:
                 seen_bare_files.add(rel)
             elif owner is not None and (rel, owner) in non_vpk_bare_units:
@@ -292,7 +304,7 @@ def check(
                     "non-VPK unit in ALLOWED_NON_VPK_BARE_UNITS"
                 )
 
-        for line, name in find_vpk_hull_overrides(text):
+        for line, name in (find_vpk_hull_overrides(text, _cleaned=cleaned) if has_vpk_hull else ()):
             key = (rel, name)
             seen_vpk_hull.add(key)
             if key not in vpk_hull_overrides:

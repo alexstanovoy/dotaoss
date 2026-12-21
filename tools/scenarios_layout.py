@@ -47,17 +47,30 @@ SHARD_FILE = re.compile(r"^heroes_([a-z])_([a-z])\.rs$")
 EXPECT_DOTA_BUG = re.compile(r"\bexpect_dota_bug\s*\(")
 
 
-def parse_file(path: Path) -> test_groups.SourceItems:
-    return test_groups.items_of(test_groups.tokens_of(path.read_text(encoding="utf-8")))
+def parse_file(path: Path, cache: dict[Path, tuple[str, list[str], test_groups.SourceItems]] | None = None) -> test_groups.SourceItems:
+    resolved = path.resolve()
+    if cache is not None and resolved in cache:
+        return cache[resolved][2]
+    text = path.read_text(encoding="utf-8")
+    tokens = test_groups.tokens_of(text)
+    items = test_groups.items_of(tokens)
+    if cache is not None:
+        cache[resolved] = (text, tokens, items)
+    return items
 
 
-def collect_reachable(root_file: Path, base: Path, problems: list[str]) -> set[Path]:
+def collect_reachable(
+    root_file: Path,
+    base: Path,
+    problems: list[str],
+    cache: dict[Path, tuple[str, list[str], test_groups.SourceItems]] | None = None,
+) -> set[Path]:
     """Walk `mod <name>;` declarations starting from `root_file` and return all reachable `.rs` files."""
     reachable: set[Path] = {root_file}
     todo: list[tuple[Path, bool]] = [(root_file, True)]
     while todo:
         current, as_mod_rs = todo.pop()
-        items = parse_file(current)
+        items = parse_file(current, cache)
         directory = current.parent
         mod_base = directory if as_mod_rs else directory / current.stem
         for inline, name, path_attr, _cfgs in items.modules:
@@ -88,14 +101,29 @@ def collect_reachable(root_file: Path, base: Path, problems: list[str]) -> set[P
     return reachable
 
 
-def count_tests_and_dota_bug_tests(path: Path) -> tuple[int, int]:
+def count_tests_and_dota_bug_tests(
+    path: Path,
+    cache: dict[Path, tuple[str, list[str], test_groups.SourceItems]] | None = None,
+    count_cache: dict[Path, tuple[int, int]] | None = None,
+) -> tuple[int, int]:
     """Return `(total_tests, tests_calling_expect_dota_bug)` for `path`."""
-    text = path.read_text(encoding="utf-8")
-    tokens = test_groups.tokens_of(text)
-    items = test_groups.items_of(tokens)
+    resolved = path.resolve()
+    if count_cache is not None and resolved in count_cache:
+        return count_cache[resolved]
+    if cache is not None and resolved in cache:
+        text, tokens, items = cache[resolved]
+    else:
+        text = path.read_text(encoding="utf-8")
+        tokens = test_groups.tokens_of(text)
+        items = test_groups.items_of(tokens)
+        if cache is not None:
+            cache[resolved] = (text, tokens, items)
     total = len(items.tests)
-    if total == 0:
-        return 0, 0
+    if total == 0 or "expect_dota_bug" not in text:
+        result = (total, 0)
+        if count_cache is not None:
+            count_cache[resolved] = result
+        return result
     # Split source per #[test] occurrence in non-comment code by walking tokens for `fn <name>` bodies.
     bug_tests = 0
     i = 0
@@ -136,7 +164,10 @@ def count_tests_and_dota_bug_tests(path: Path) -> tuple[int, int]:
         if tok in ("{", "}", ";"):
             attrs = []
         i += 1
-    return total, bug_tests
+    result = (total, bug_tests)
+    if count_cache is not None:
+        count_cache[resolved] = result
+    return result
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -253,11 +284,13 @@ def check(root: Path = ROOT) -> list[str]:
             elif len(owners) > 1:
                 problems.append(f"tests/heroes/{slug}: hero is wired into multiple shards: {owners}")
 
+    parse_cache: dict[Path, tuple[str, list[str], test_groups.SourceItems]] = {}
+    count_cache: dict[Path, tuple[int, int]] = {}
     # Check zero orphan .rs files inside multi-file hero directories
     for slug, entry_file in sorted(hero_entries.items()):
         if entry_file.name == "mod.rs":
             hero_dir = entry_file.parent
-            reachable = collect_reachable(entry_file, tests_dir, problems)
+            reachable = collect_reachable(entry_file, tests_dir, problems, parse_cache)
             all_rs = {p.resolve() for p in hero_dir.rglob("*.rs")}
             for orphan in sorted(all_rs - reachable):
                 problems.append(f"tests/{orphan.relative_to(tests_dir).as_posix()}: orphan file not declared by heroes/{slug}/mod.rs")
@@ -271,22 +304,29 @@ def check(root: Path = ROOT) -> list[str]:
         if not main_rs.is_file():
             problems.append(f"tests/{domain}/: missing main.rs")
             continue
-        reachable = collect_reachable(main_rs.resolve(), tests_dir, problems)
+        reachable = collect_reachable(main_rs.resolve(), tests_dir, problems, parse_cache)
         all_rs = {p.resolve() for p in dom_dir.rglob("*.rs")}
         for orphan in sorted(all_rs - reachable):
             problems.append(f"tests/{orphan.relative_to(tests_dir).as_posix()}: orphan file not declared by {domain}/main.rs")
 
     # 5. No empty test modules and no `expect_dota_bug`-only quarantine files.
-    for path in sorted(tests_dir.rglob("*.rs")):
+    all_test_files = sorted(tests_dir.rglob("*.rs"))
+    by_dir: dict[Path, list[Path]] = {}
+    for p in all_test_files:
+        for parent in p.parents:
+            by_dir.setdefault(parent, []).append(p)
+            if parent == tests_dir:
+                break
+    for path in all_test_files:
         rel = path.relative_to(tests_dir)
         if rel.parts[0] == "_targets" or path.name == "main.rs":
             continue
-        total, bug_tests = count_tests_and_dota_bug_tests(path)
+        total, bug_tests = count_tests_and_dota_bug_tests(path, parse_cache, count_cache)
         if path.name == "mod.rs":
             # A directory module must have tests in mod.rs or in at least one child .rs file.
             child_total = total + sum(
-                count_tests_and_dota_bug_tests(child)[0]
-                for child in path.parent.rglob("*.rs")
+                count_tests_and_dota_bug_tests(child, parse_cache, count_cache)[0]
+                for child in by_dir.get(path.parent, ())
                 if child != path
             )
             if child_total == 0:

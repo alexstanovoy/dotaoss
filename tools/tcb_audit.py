@@ -33,6 +33,7 @@ Inherent limits (not visible to a Rust source-token scanner):
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -319,6 +320,10 @@ def collect_crate_rust_files(
     return sorted(files)
 
 
+_UNSAFE_KEYWORDS = ("unsafe", "extern", "no_mangle", "export_name", "link_section", "global_asm")
+_INCLUDE_KEYWORDS = ("include", "path")
+
+
 def scan_crate(
     crate_dir: Path,
     target_src_paths: list[Path] | None = None,
@@ -331,12 +336,22 @@ def scan_crate(
     include_kinds: set[str] = set()
     for path in files:
         text = path.read_text(encoding="utf-8", errors="replace")
+        has_unsafe = any(kw in text for kw in _UNSAFE_KEYWORDS)
+        has_include = any(kw in text for kw in _INCLUDE_KEYWORDS)
+        if not (has_unsafe or has_include):
+            continue
         code_no_strings, code_with_strings = lex_rust(text)
-        total += sum(1 for _ in UNSAFE_EQUIV_RE.finditer(code_no_strings))
-        include_kinds.update(
-            find_external_includes(path, code_with_strings, scanned, scanned_dirs)
-        )
+        if has_unsafe:
+            total += sum(1 for _ in UNSAFE_EQUIV_RE.finditer(code_no_strings))
+        if has_include:
+            include_kinds.update(
+                find_external_includes(path, code_with_strings, scanned, scanned_dirs)
+            )
     return total, include_kinds
+
+
+def _scan_crate_job(job: tuple[str, bool, Path, list[Path]]) -> tuple[int, set[str]]:
+    return scan_crate(job[2], job[3])
 
 
 def count_unsafe_in_crate(crate_dir: Path, target_src_paths: list[Path] | None = None) -> int:
@@ -469,7 +484,8 @@ def audit_closure(
     seen_unsafe_external: set[str] = set()
     seen_includes: dict[str, set[str]] = {}
 
-    # 1. Workspace crates in the server closure must stay 100% safe Rust.
+    scan_jobs: list[tuple[str, bool, Path, list[Path]]] = []
+    missing_external: list[str] = []
     for pkg in workspace_pkgs:
         key = f"{pkg['name']}@{pkg['version']}"
         crate_dir = resolve_crate_dir(pkg, roots)
@@ -478,40 +494,47 @@ def audit_closure(
                 f"workspace crate {pkg['name']} source directory missing: {pkg['manifest_path']}"
             )
             continue
-        count, include_kinds = scan_crate(crate_dir, resolve_target_paths(pkg, crate_dir))
-        if count > 0:
-            failures.append(
-                f"workspace crate {pkg['name']} has {count} unsafe-equivalent tokens (expected 0)"
-            )
-        if include_kinds:
-            seen_includes[key] = include_kinds
-
-    # 2. External registry crates in the server closure (fail closed if any source is missing).
-    unpacked = 0
-    missing_external: list[str] = []
-    unsafe_crates = 0
+        scan_jobs.append((key, True, crate_dir, resolve_target_paths(pkg, crate_dir)))
     for pkg in external_pkgs:
         key = f"{pkg['name']}@{pkg['version']}"
         crate_dir = resolve_crate_dir(pkg, roots)
         if crate_dir is None:
             missing_external.append(key)
             continue
-        unpacked += 1
-        count, include_kinds = scan_crate(crate_dir, resolve_target_paths(pkg, crate_dir))
+        scan_jobs.append((key, False, crate_dir, resolve_target_paths(pkg, crate_dir)))
+
+    if len(scan_jobs) >= 8:
+        workers = min(len(scan_jobs), max(1, min(8, os.cpu_count() or 4)))
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            scanned_results = list(pool.map(_scan_crate_job, scan_jobs))
+    else:
+        scanned_results = [_scan_crate_job(job) for job in scan_jobs]
+
+    unpacked = 0
+    unsafe_crates = 0
+    for (key, is_workspace, _, _), (count, include_kinds) in zip(scan_jobs, scanned_results):
         if include_kinds:
             seen_includes[key] = include_kinds
-        if count > 0:
-            unsafe_crates += 1
-            seen_unsafe_external.add(key)
-            if key not in allowed_crates:
+        if is_workspace:
+            if count > 0:
+                name = key.split("@", 1)[0]
                 failures.append(
-                    f"unreviewed unsafe-bearing crate {key}: {count} unsafe-equivalent tokens "
-                    f"(not listed in tools/tcb.toml [crates])"
+                    f"workspace crate {name} has {count} unsafe-equivalent tokens (expected 0)"
                 )
-            elif count > allowed_crates[key]:
-                failures.append(
-                    f"unsafe-equivalent token growth in {key}: {count} > baseline {allowed_crates[key]}"
-                )
+        else:
+            unpacked += 1
+            if count > 0:
+                unsafe_crates += 1
+                seen_unsafe_external.add(key)
+                if key not in allowed_crates:
+                    failures.append(
+                        f"unreviewed unsafe-bearing crate {key}: {count} unsafe-equivalent tokens "
+                        f"(not listed in tools/tcb.toml [crates])"
+                    )
+                elif count > allowed_crates[key]:
+                    failures.append(
+                        f"unsafe-equivalent token growth in {key}: {count} > baseline {allowed_crates[key]}"
+                    )
 
     if missing_external:
         preview = ", ".join(missing_external[:8])

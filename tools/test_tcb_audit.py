@@ -412,6 +412,27 @@ class TcbAuditTests(unittest.TestCase):
             self.assertIn("cargo metadata", stderr.getvalue())
             self.assertNotIn("Traceback", stderr.getvalue())
 
+    def test_scan_crate_detects_comment_split_includes_without_unsafe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inc_crate = root / "inc_crate"
+            (inc_crate / "src").mkdir(parents=True)
+            (inc_crate / "src/lib.rs").write_text(
+                'include // generated\n!(concat!(env!("OUT_DIR"), "/x.rs"));\n',
+                encoding="utf-8",
+            )
+            count, kinds = tcb_audit.scan_crate(inc_crate)
+            self.assertEqual((count, kinds), (0, {"include!(OUT_DIR)"}))
+
+            path_crate = root / "path_crate"
+            (path_crate / "src").mkdir(parents=True)
+            (path_crate / "src/lib.rs").write_text(
+                '#[path // elsewhere\n= "../../../../etc/evil.rs"]\nmod evil;\n',
+                encoding="utf-8",
+            )
+            count, kinds = tcb_audit.scan_crate(path_crate)
+            self.assertEqual((count, kinds), (0, {"path-attr(external)"}))
+
     def test_repository_baseline_matches_live_closure(self):
         baseline = tomllib.loads(tcb_audit.DEFAULT_BASELINE.read_text(encoding="utf-8"))
         self.assertEqual(baseline.get("root"), "dotaoss_server")

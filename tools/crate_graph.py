@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check declared workspace edges, then Cargo's normal graph for every shipped feature set."""
 
+from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -289,6 +291,7 @@ def check_shared_clippy_configs(root: Path = ROOT) -> list[str]:
 def check() -> list[str]:
     packages = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))["packages"]
     problems = []
+    tree_jobs: list[tuple[str, str, str | None, list[str]]] = []
     for package in packages:
         problems.extend(declarations(package))
         name = package["name"]
@@ -296,16 +299,28 @@ def check() -> list[str]:
         if root in {"dev_features", "scenarios"}:
             continue
         for target in ([None, WEB] if root in BROWSER else [None]):
-            platform = ["--target", target] if target else []
             for args in configurations(package, target):
-                tree = cargo("tree", "--edges", "normal", "--prefix", "none", "--format", "{p}\t{f}",
-                             "-p", name, *platform, *args).splitlines()
-                if not tree or tree[0].split()[0] != name:
-                    raise ValueError(f"{name}: no root in Cargo tree")
-                features = set(filter(None, tree[0].split("\t")[1].split(",")))
-                dependencies = {line.split()[0] for line in tree[1:] if line}
-                for bad in sorted(violations(root, features, dependencies)):
-                    problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
+                tree_jobs.append((name, root, target, args))
+
+    def eval_tree_job(job: tuple[str, str, str | None, list[str]]) -> list[str]:
+        name, root, target, args = job
+        platform = ["--target", target] if target else []
+        tree = cargo("tree", "-q", "--edges", "normal", "--prefix", "none", "--format", "{p}\t{f}",
+                     "-p", name, *platform, *args).splitlines()
+        if not tree or tree[0].split()[0] != name:
+            raise ValueError(f"{name}: no root in Cargo tree")
+        features = set(filter(None, tree[0].split("\t")[1].split(",")))
+        dependencies = {line.split()[0] for line in tree[1:] if line}
+        return [
+            f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}"
+            for bad in sorted(violations(root, features, dependencies))
+        ]
+
+    if tree_jobs:
+        workers = min(len(tree_jobs), max(1, min(8, os.cpu_count() or 4)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for job_problems in pool.map(eval_tree_job, tree_jobs):
+                problems.extend(job_problems)
     problems.extend(check_fuzz_manifests())
     problems.extend(check_shared_clippy_configs())
     return problems
