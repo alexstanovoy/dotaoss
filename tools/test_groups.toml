@@ -433,6 +433,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::components::tests::protocol::",
     "game::components::modifiers::payload_tests::",
     "game::hash::modifier_hash_layout_tests::",
+    "game::systems::ability_charges::tests::",
     "session::tests::",
 ] }, { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = [
     "game::tests::ability_draft::",
@@ -534,6 +535,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::aggro_view::",
     "game::tests::target_retention::",
     "game::tests::illusions::",
+    "game::systems::illusion::tests::",
     "game::systems::tests::actions::",
 ] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [
     "attacks::",
@@ -567,6 +569,8 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::modifier_funnel::",
     "game::systems::tests::applied::",
     "game::systems::tests::spawn_modifier::",
+    "game::systems::modifiers::flags::tests::",
+    "game::components::abilities::tests::",
 ] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [
     "casting::",
     "modifiers_and_stats::",
