@@ -23,7 +23,10 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, REFLECTION_SLOW).with_stat(stats::reflection_slow)
     },
     effect!(buff, REFLECTION_ILLUSION),
-    effect!(buff, METAMORPHOSIS).with_stat(stats::metamorphosis),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(buff, METAMORPHOSIS).with_stat(stats::metamorphosis)
+    },
     effect!(buff, DEMON_ZEAL).with_stat(stats::demon_zeal),
     effect!(dispellable_debuff, TERROR_WAVE_FEAR),
     effect!(buff, DARK_UNITY).with_stat(stats::dark_unity),

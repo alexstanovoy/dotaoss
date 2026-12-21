@@ -96,7 +96,10 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BOAR_POISON).with_stat(stats::boar_poison),
     effect!(dispellable_debuff, RAPTOR_ROOT),
     effect!(buff, INNER_BEAST).with_stat(stats::inner_beast),
-    effect!(gathered, THUNDERHIDE_DRUM).with_stat(stats::thunderhide_drum),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(gathered, THUNDERHIDE_DRUM).with_stat(stats::thunderhide_drum)
+    },
     effect!(dispellable_debuff, THUNDERHIDE_SLAM).with_stat(stats::thunderhide_slam),
     effect!(dispellable_debuff, PRIMAL_ROAR_SLOW).with_stat(stats::primal_roar_slow),
     EffectDef {

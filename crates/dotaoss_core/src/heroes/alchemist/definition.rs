@@ -28,7 +28,10 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, CORROSIVE_WEAPONRY),
     effect!(buff, BERSERK_POTION).with_stat(stats::berserk_potion),
     effect!(buff, GOBLINS_GREED).with_stat(stats::goblins_greed),
-    effect!(buff, CHEMICAL_RAGE).with_stat(stats::chemical_rage),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(buff, CHEMICAL_RAGE).with_stat(stats::chemical_rage)
+    },
     effect!(gathered, ALCHEMIST_SCEPTER_SYNTH),
 ];
 

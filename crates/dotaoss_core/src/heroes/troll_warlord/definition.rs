@@ -23,7 +23,10 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, TROLL_MELEE_STANCE),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(buff, TROLL_MELEE_STANCE)
+    },
     effect!(dispellable_debuff, BERSERKERS_RAGE_ENSNARE)
         .with_states(crate::StateRow::always(crate::State::ROOTED)),
     effect!(dispellable_debuff, BERSERKERS_RAGE_MAIM).with_stat(stats::berserkers_rage_maim),

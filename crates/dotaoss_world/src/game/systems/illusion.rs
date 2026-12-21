@@ -48,18 +48,13 @@ pub(crate) struct IllusionSpec {
     pub copy_hp_mana: bool,
 }
 
-fn inherits_illusion_modifier(effect: dotaoss_proto::EffectId) -> bool {
-    use dotaoss_proto::EffectId;
-    effect_def(effect).is_some_and(|def| def.kept_through_death || def.inherited_by_illusions)
-        || matches!(
-            effect,
-            EffectId::ELDER_DRAGON_FORM
-                | EffectId::TROLL_MELEE_STANCE
-                | EffectId::METAMORPHOSIS
-                | EffectId::CHEMICAL_RAGE
-                | EffectId::SHAPESHIFT
-                | EffectId::WOLF_BITE
-        )
+/// Whether an illusion shows what the hero it copies wears: what the hero keeps for good (its
+/// souls, its heap), and what its row says illusions copy. An effect that merely runs on through
+/// death has a clock, and stays the hero's alone.
+fn shows_on_illusions(held: &Modifier) -> bool {
+    effect_def(held.kind.effect_id()).is_some_and(|def| {
+        def.inherited_by_illusions || (def.kept_through_death && held.ticks_left.is_none())
+    })
 }
 
 impl World {
@@ -140,17 +135,15 @@ impl World {
         if let Some(bag) = bag {
             self.inventory.insert(illusion, bag);
         }
-        // What a hero keeps through its deaths (its souls, its heap)
-        // shows on its illusions; nothing else of what it wears does.
-        let kept: Vec<_> = self
+        let shown: Vec<_> = self
             .modifiers
             .get(template)
             .into_iter()
             .flat_map(|on_it| on_it.active().copied())
-            .filter(|held| inherits_illusion_modifier(held.kind.effect_id()))
+            .filter(shows_on_illusions)
             .map(|held| self.modifiers.input_from(held))
             .collect();
-        for held in kept {
+        for held in shown {
             self.put_modifier(illusion, held);
         }
         level
@@ -465,5 +458,55 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dotaoss_proto::{EffectId, HeroId};
+
+    use super::*;
+    use crate::game::tests::support::HeroTestFixture;
+
+    /// Dota 7.42a (build 7029): a Manta image shows the attributes Slark took for good, and neither
+    /// those he took for a while, nor Insatiable Hunger, nor the mana Astral Imprisonment took.
+    #[test]
+    fn an_illusion_copies_what_lasts_for_good_and_no_effect_with_a_clock() {
+        let mut fx = HeroTestFixture::new(HeroId::AXE, 600);
+        for (effect, ticks) in [
+            (EffectId::DUEL_DAMAGE_BOOST, None),
+            (EffectId::METAMORPHOSIS, Some(300)),
+            (EffectId::INSATIABLE_HUNGER, Some(300)),
+            (EffectId::ASTRAL_MANA_STEAL_BUFF, Some(300)),
+        ] {
+            let kind = ModifierKind::Marker { effect };
+            fx.world
+                .put_modifier(fx.hero, Modifier::new(kind, Some(fx.hero), None, ticks));
+        }
+        let illusion = fx
+            .world
+            .spawn_illusion(IllusionSpec {
+                owner: fx.hero,
+                template_unit: fx.hero,
+                pos: fx.mid,
+                facing: Angle::default(),
+                dealt_bp: ILLUSION_DEALT_BP,
+                taken_bp: ILLUSION_MELEE_TAKEN_BP,
+                item_potency: ItemPotency::ILLUSION,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(600),
+                bounty_override: None,
+                copy_hp_mana: false,
+            })
+            .expect("a seated hero has illusions");
+        for (effect, shown) in [
+            (EffectId::DUEL_DAMAGE_BOOST, true),
+            (EffectId::METAMORPHOSIS, true),
+            (EffectId::INSATIABLE_HUNGER, false),
+            (EffectId::ASTRAL_MANA_STEAL_BUFF, false),
+        ] {
+            assert!(fx.has_effect(fx.hero, effect), "{effect:?}");
+            assert_eq!(fx.has_effect(illusion, effect), shown, "{effect:?}");
+        }
     }
 }

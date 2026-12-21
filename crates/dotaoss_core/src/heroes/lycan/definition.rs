@@ -55,9 +55,15 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, LYCAN_WOLF_INVIS).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
     effect!(dispellable_debuff, HOWL).with_stat(stats::howl),
     effect!(buff, FERAL_IMPULSE).with_stat(stats::feral_impulse),
-    effect!(buff, SHAPESHIFT),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(buff, SHAPESHIFT)
+    },
     effect!(buff, SHAPESHIFT_SPEED),
-    effect!(buff, WOLF_BITE),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..effect!(buff, WOLF_BITE)
+    },
     effect!(buff, LYCAN_WOLF_HIGHTAIL)
         .with_stat(stats::wolf_hightail)
         .with_states(crate::StateRow::always(crate::State::PHASED)),

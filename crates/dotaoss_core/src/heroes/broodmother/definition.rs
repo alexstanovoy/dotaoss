@@ -70,7 +70,10 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, INSATIABLE_HUNGER).with_stat(stats::insatiable_hunger),
+    EffectDef {
+        kept_through_death: true,
+        ..effect!(buff, INSATIABLE_HUNGER).with_stat(stats::insatiable_hunger)
+    },
     effect!(buff, SPIN_WEB)
         .with_stat(stats::spin_web)
         .with_states(crate::StateRow::always(crate::State::PHASED)),
