@@ -1,0 +1,43 @@
+# The entrypoints of src/main.rs, which tools/panic_audit.py must all find in the program.
+entrypoints = [
+    "audit_allowance_take",
+    "audit_check_preamble",
+    "audit_client_decode",
+    "audit_client_on_message",
+    "audit_client_rejoin_heard",
+    "audit_client_stream_next",
+    "audit_conn_receive",
+    "audit_decode_client_message",
+    "audit_decode_match_report",
+    "audit_decode_preamble",
+    "audit_decode_replay_record",
+    "audit_decode_server_message",
+    "audit_deflater_pack",
+    "audit_drop_client_message",
+    "audit_drop_server_message",
+    "audit_encode_server_message",
+    "audit_frame_decoder_next",
+    "audit_frame_length",
+    "audit_frame_payload",
+    "audit_frame_reader_next_message",
+    "audit_frame_reader_push",
+    "audit_inbox_push",
+    "audit_outbox_enqueue",
+    "audit_places_release",
+    "audit_places_try_take",
+    "audit_preamble_accumulator_feed",
+    "audit_seat_key_from_hex",
+    "audit_source_groups",
+    "audit_unpacker_next_message",
+    "audit_unpacker_take",
+    "audit_valid_version",
+]
+
+# The crates whose code an entrypoint runs on trust, and std's code where it runs for them. What this repository gives them to
+# call or to drop is audited all the same, and so is any other crate they use.
+[assumes.audit_conn_receive]
+crates = ["once_cell", "tokio", "tracing-core"]
+reason = """
+A connection keeps its outbox, its share of the inbound queue and its deadline in tokio's channels, semaphore and tasks. They
+check their own state with panics and aborts, and never see what a peer sent but as a message already decoded. tracing-core
+does so when it registers a log line, in lists that once_cell makes on first use, with checks of its own."""

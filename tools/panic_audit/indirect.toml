@@ -1,0 +1,78 @@
+# The functions that entrypoints reach and that call through a pointer tools/panic_audit.py cannot resolve, each with how many
+# such calls it makes, and what is behind the pointer and why it does not panic on a peer's account. Another call in one of
+# them, or one less, fails the audit until its reason has been read again.
+#
+# `audited` has the functions that run for the entrypoint itself; `assumed` those that run for a crate the entrypoint assumes
+# (entrypoints.toml). The crate answers for its own code there, and the reason for what else may be called.
+
+[audited."<dotaoss_wire::server::outbox::OutboxReader>::apply"]
+calls = 1
+reason = """
+A second WebSocket idle request is dropped, which wakes the reader waiting for its answer: tokio's waker of tokio's task."""
+
+[audited."core::ptr::drop_glue::<dotaoss_wire::server::outbox::OutboxCmd>"]
+calls = 1
+reason = """
+A command that the writer is no longer there to take is dropped; an idle request in it wakes its reader, as above."""
+
+[audited."<alloc::sync::Arc<tokio::sync::oneshot::Inner<()>>>::drop_slow"]
+calls = 2
+reason = """
+The last end of an idle request drops the two wakers that wait on it: tokio's, of tokio's tasks."""
+
+[audited."<dotaoss_wire::server::outbox::OutboxReader>::drain"]
+calls = 4
+reason = """
+Taking a command while another is being sent parks the thread for a moment, with a waker tokio makes for that thread."""
+
+[audited."<dotaoss_wire::server::conn::Receiver>::urgent"]
+calls = 1
+reason = """
+Sending the answer to a probe wakes the writer: tokio's waker of tokio's task."""
+
+[audited."<tokio::sync::semaphore::OwnedSemaphorePermit as core::ops::drop::Drop>::drop"]
+calls = 1
+reason = """
+Giving back a place in the inbound queue wakes the readers that wait for one: tokio's wakers of tokio's tasks."""
+
+[audited."<alloc::sync::Arc<dotaoss_wire::server::conn::HelloWindow>>::drop_slow"]
+calls = 2
+reason = """
+The admission deadline of a connection that ends is cancelled, through the functions tokio made for its task: they schedule
+its end, and free it. The task only sleeps, and would then have ended the connection."""
+
+[audited."<dotaoss_wire::server::inbound::PeerBudget>::standing"]
+calls = 3
+reason = """
+The log's subscriber, which the server installs, is told of a standing that no code stores. Nothing of a peer's is in it."""
+
+[audited."core::ptr::drop_glue::<dotaoss_wire::server::conn::NetEvent>"]
+calls = 1
+reason = """
+The stream in `NetEvent::Connected` is dropped. Only a listener makes that event: `Conn::receive` never does."""
+
+[assumed."<tokio::sync::notify::NotifyGuard>::notify_waiters"]
+calls = 4
+reason = """
+The writer is told that the reader has ended, which wakes it: tokio's waker of tokio's task."""
+
+[assumed."<tracing_core::callsite::DefaultCallsite>::register"]
+calls = 2
+reason = """
+The log's subscriber is asked whether it takes the line of `PeerBudget::standing`. It sees the line's name and level only."""
+
+[assumed."<alloc::sync::Arc<dyn tracing_core::subscriber::Subscriber + core::marker::Send + core::marker::Sync>>::drop_slow"]
+calls = 1
+reason = """
+A subscriber that ends while it is asked is dropped. The server installs one, for as long as it runs."""
+
+[assumed."once_cell::imp::initialize_or_wait"]
+calls = 1
+reason = """
+tracing-core's own functions make its lists of log lines and subscribers, which are empty at first."""
+
+[assumed."<std::sys::sync::once::futex::Once>::call"]
+calls = 6
+reason = """
+std prepares the data of a thread that has none yet with a function of its own. The other calls are libc's, to wait for
+another thread that does so, and jumps through a table."""

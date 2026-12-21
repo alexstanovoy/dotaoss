@@ -67,10 +67,15 @@ stamp_put() { # key what
     echo "$2 ok $(date +%FT%T)" >> "$(stamp_file "$1")"
 }
 
-only_docs_changed() { # base: success when something changed since the merge-base with base and it is documents only
-    local mb files
+changed_files() { # base: the files that changed since the merge-base with base, committed or not; fails without one
+    local mb
     mb=$(git merge-base HEAD "$1" 2> /dev/null) || return 1
-    files=$({ git diff --name-only "$mb"; git ls-files --others --exclude-standard; } | sort -u)
+    { git diff --name-only "$mb"; git ls-files --others --exclude-standard; } | sort -u
+}
+
+only_docs_changed() { # base: success when something changed since the merge-base with base and it is documents only
+    local files
+    files=$(changed_files "$1") || return 1
     [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^temp/|^LICENSE' <<< "$files"
 }
 

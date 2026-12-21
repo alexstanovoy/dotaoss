@@ -1,0 +1,36 @@
+# The program that tools/panic_audit.py builds and audits: its header says how and why. A workspace of its own, so that its
+# profile and the feature it turns on stay out of the product's builds. Its lock is the product's, less what it does not use:
+#   cp Cargo.lock tools/panic_audit/ && cargo update --workspace --manifest-path tools/panic_audit/Cargo.toml
+[package]
+name = "panic_audit"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+publish = false
+
+[workspace]
+
+[dependencies]
+dotaoss_proto = { path = "../../crates/dotaoss_proto", default-features = false }
+dotaoss_wire = { path = "../../crates/dotaoss_wire", default-features = false, features = ["native", "panic-audit"] }
+tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
+
+# A release's options, with all the code in one unit and the lines it comes from.
+[profile.audit]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+overflow-checks = true
+debug = "line-tables-only"
+
+[profile.audit.package."*"]
+overflow-checks = false
+
+# Members of the product's workspace, whose overflows a release checks; here they are dependencies, which "*" is for too.
+[profile.audit.package.dotaoss_proto]
+overflow-checks = true
+
+[profile.audit.package.dotaoss_wire]
+overflow-checks = true

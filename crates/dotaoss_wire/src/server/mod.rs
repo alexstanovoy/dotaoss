@@ -2,6 +2,9 @@
 
 mod admission_deadlines;
 mod allowance;
+#[cfg(any(test, feature = "panic-audit"))]
+#[doc(hidden)]
+pub mod audit;
 mod conn;
 mod deflate;
 mod inbound;

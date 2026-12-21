@@ -28,7 +28,7 @@ Use the smallest feedback loop that covers your change:
    Runs clippy, feature-fork checks, source-level test-group checks, fuzz-target compilation checks, affected test groups, pending parity contracts, and wasm32 checks.
 
 4. **Merge gate (`tools/gate.sh`):**
-   Runs the full verification matrix (`test-release`, `release` server checks, `cargo deny check`, importers, and formatting). Use `GATE_FULL=1 tools/gate.sh` to force every group regardless of diff.
+   Runs the full verification matrix (`test-release`, `release` server checks, the panic audit of what peers send, `cargo deny check`, importers, and formatting). Use `GATE_FULL=1 tools/gate.sh` to force every group regardless of diff.
 
 ## Key Invariants
 
@@ -56,6 +56,7 @@ cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warning
 python3 tools/test_groups.py check --all
 python3 tools/feature_forks.py
 tools/ignored_audit.sh
+python3 tools/panic_audit.py
 fuzz/fuzz.sh check
 crates/dotaoss_lua/fuzz/fuzz.sh check
 cargo deny check

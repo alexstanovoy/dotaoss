@@ -24,6 +24,7 @@ server = [
 ]
 tokio = ["dep:tokio"]
 test-support = ["dep:miniz_oxide"]
+panic-audit = ["server"]
 websocket = ["native", "dep:rustls", "rustls/tls12", "dep:tungstenite", "dep:webpki-roots"]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 

@@ -11,11 +11,12 @@
 # domain layout, 128 hero bijection, shard partition, grab-bag ban), feature-forks (every test build resolves each
 # dependency with the same features), tcb-audit (dotaoss_server normal dependency unsafe-token baseline in tools/tcb.toml), test-groups (every test in exactly one group, every
 # file routed, at most 36 groups), fuzz-smoke (builds each fuzz package's bins in the unified fuzz workspace with sancov, type-checks fuzz examples, and runs bounded seed + mutated smoke budgets: fuzz/ and crates/*/fuzz/), clippy (workspace + isolated minimal and full-feature checks),
-# doc-proto (rustdoc broken-link check on dotaoss_proto), test (the groups: their tests in profile test-release, with server_profile in dev and dotaoss_wire in release, dotaoss_proto as the product builds it,
+# doc-proto (rustdoc broken-link check on dotaoss_proto), panic-audit (nothing a peer sends reaches a panic in dotaoss_proto
+# or dotaoss_wire, proved on the linked x86_64 code: tools/panic_audit.py), panic-audit-clippy, test (the groups: their tests in profile test-release, with server_profile in dev and dotaoss_wire in release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks in test-release, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
-# has to be un-ignored by its fix wave), deny, import-clippy, then fmt and import-fmt (last: they change no code).
+# has to be un-ignored by its fix wave), deny, import-clippy, then fmt, import-fmt and panic-audit-fmt (last: they change no code).
 # Environment:
 #   GATE_FULL=1              everything (a full pass also stands for the affected one)
 #   GATE_BASE=REV            what the change is measured against (default origin/main, main without an origin)
@@ -125,6 +126,7 @@ step_if 'has "$crates" dotaoss_proto' "dotaoss_proto is unchanged" doc-proto env
 if [ "${GATE_WASM:-0}" = 1 ]; then
     run_steps < <(wasm_steps "$crates")
 fi
+run_steps < <(panic_audit_steps "$crates" "$(changed_files "$base")")
 for importer in import_items import_map; do
     if has "$groups" "$importer" && [ -z "$(installs)" ]; then
         echo "GATE-FAIL test (group $importer runs, and there is no Dota 2 install: its committed tables cannot be checked against it)"
@@ -152,6 +154,7 @@ step_if 'has "$groups" import_map' "group import_map does not run" import-map-cl
 step fmt cargo fmt --all --check
 step import-fmt cargo fmt "${importer[@]}" --check
 step import-map-fmt cargo fmt "${map_importer[@]}" --check
+step panic-audit-fmt cargo fmt --manifest-path tools/panic_audit/Cargo.toml --check
 
 if [ "$skipped" = 1 ]; then
     echo "GATE-FAIL steps were skipped (GATE_SKIP): that is not a pass"

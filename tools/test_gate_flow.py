@@ -91,6 +91,11 @@ class GateFlow(unittest.TestCase):
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/tcb_audit.py", 'import os, sys\nsys.exit(int("FLOW_TCB_FAILS" in os.environ))\n')
+        self.write("tools/panic_audit.py", """import os, sys
+with open(os.environ['FLOW_TRACE'], 'a') as trace:
+    print('panic_audit', *sys.argv[1:], file=trace)
+sys.exit(int('FLOW_PANIC_AUDIT_FAILS' in os.environ))
+""")
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("tools/fuzz_smoke.py", """import os, sys
 with open(os.environ['FLOW_TRACE'], 'a') as trace:
@@ -169,6 +174,28 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
     def test_a_tcb_audit_violation_stops_the_gate(self):
         self.refused("gate", 1, "GATE-FAIL tcb-audit", FLOW_TCB_FAILS="1")
         self.passes("gate")
+
+    def test_the_gate_audits_for_panics_when_a_crate_that_peers_reach_or_the_audit_changes_and_not_otherwise(self):
+        lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
+        output = self.passes("gate", FLOW_CRATES="dotaoss_core dotaoss_client").stdout
+        self.assertIn("== panic-audit: not affected (dotaoss_wire, what it builds on and the audit are unchanged)", output)
+        self.assertEqual(self.traced("panic_audit"), [])
+        self.assertNotIn(lint, self.traced("cargo clippy"))
+
+        self.passes("gate", FLOW_CRATES="dotaoss_client dotaoss_wire", GATE_AGAIN="1")
+        self.assertEqual(self.traced("panic_audit"), ["panic_audit"])
+        self.assertIn(lint, self.traced("cargo clippy"))
+
+        for name in ("tools/panic_audit.py", "tools/panic_audit/indirect.toml"):
+            self.trace.write_text("")
+            text = (self.repo / name).read_text() if (self.repo / name).exists() else ""
+            self.write(name, text + "# changed\n")
+            self.passes("gate")
+            self.assertEqual(self.traced("panic_audit"), ["panic_audit"], name)
+
+    def test_a_panic_within_reach_of_a_peer_stops_the_gate(self):
+        self.refused("gate", 1, "GATE-FAIL panic-audit", FLOW_CRATES="dotaoss_wire", FLOW_PANIC_AUDIT_FAILS="1")
+        self.passes("gate", FLOW_CRATES="dotaoss_wire")
 
     def test_default_client_is_linted_and_tested_when_client_changes(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_client")

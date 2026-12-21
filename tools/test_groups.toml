@@ -185,6 +185,8 @@ paths = [
     "tools/live_f32_growth.tsv",
     "tools/no_amp_snapshot.py",
     "tools/oracle_diff.py",
+    "tools/panic_audit.py",
+    "tools/panic_audit/**",
     "tools/probes/*.lua",
     "tools/red_ledger.py",
     "tools/red_ledger.tsv",
@@ -1201,5 +1203,6 @@ paths = ["crates/dotaoss_world/src/game/systems/restoration.rs"]
 groups = ["game_items", "game_abilities", "game_heroes_*", "game_neutrals", "game_combat"]
 
 [crate.dotaoss_wire]
-features = ["server", "websocket", "test-support"]
+# `panic-audit` opens what tools/panic_audit looks at and has no tests: named here, it needs no build of its own to show that.
+features = ["server", "websocket", "test-support", "panic-audit"]
 wasm_only_features = ["web"]

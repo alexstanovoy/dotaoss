@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The build checks a change needs, by the crates it touches (sourced by gate.sh and precheck.sh; not run on its own).
-# `lint_steps` and opt-in `wasm_steps` (GATE_WASM=1) take the plan's crates (the changed ones and every crate building on them)
-# and `fuzz_matrix` the plan's fuzz flag; each prints one line per step, tab separated: its name, 1 when the change needs it and
-# 0 otherwise, why it is not needed, its command (words without quoting). The gate names every step and runs the needed ones;
-# the precheck runs the needed ones. Standard gate/precheck omit wasm32 unless GATE_WASM=1.
+# `lint_steps` and opt-in `wasm_steps` (GATE_WASM=1) take the plan's crates (the changed ones and every crate building on them),
+# `fuzz_matrix` the plan's fuzz flag and `panic_audit_steps` the crates and the changed files; each prints one line per step, tab
+# separated: its name, 1 when the change needs it and 0 otherwise, why it is not needed, its command (words without quoting).
+# The gate names every step and runs the needed ones; the precheck runs the needed ones, without the panic audit. Standard
+# gate/precheck omit wasm32 unless GATE_WASM=1.
 
 # Read the four ordered rows from plan_report. An incomplete plan cannot authorize a stamp.
 read_plan() {
@@ -54,6 +55,16 @@ lint_steps() { # crates
         "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings" \
         clippy-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
         "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings"
+}
+
+panic_audit_steps() { # crates files (those that changed, one a line)
+    local need reason="dotaoss_wire, what it builds on and the audit are unchanged"
+    need=$(needed "$1" dotaoss_wire)
+    if grep -q '^tools/panic_audit' <<< "$2"; then need=1; fi
+    printf '%s\t%s\t%s\t%s\n' \
+        panic-audit "$need" "$reason" "python3 tools/panic_audit.py" \
+        panic-audit-clippy "$need" "$reason" \
+        "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
 }
 
 fuzz_matrix() { # the plan's fuzz flag (0 or 1)

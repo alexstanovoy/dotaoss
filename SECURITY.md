@@ -15,8 +15,9 @@
 - **Sandboxed Lua bot hosting (`dotaoss_lua`):**
   - Bot scripts run inside the deterministic `luagee` VM with bounded per-call and per-tick fuel, bounded heap memory (256 MiB default), bounded snapshot/handle caches, and pinned-descriptor directory loading (`openat2` on Linux) that rejects symlinks, submounts, and non-regular files.
   - Scripts observe only fog-filtered `ClientSession` state and emit ordinary `IssuedOrder`s.
-- **Memory safety & fuzzing:**
+- **Memory safety, panics & fuzzing:**
   - Workspace crates are pure safe Rust (zero `unsafe` code; `#![forbid(unsafe_code)]` enforced on crate roots).
+  - `tools/panic_audit.py` proves on the linked x86_64 code that nothing a peer sends reaches a panic in `dotaoss_proto` or `dotaoss_wire`, their dependencies and std included; its header says what the proof takes as given.
   - Coverage-guided fuzz targets in `fuzz/` and `crates/dotaoss_lua/fuzz/` continuously test protocol decoding, client streams, replay/metadata parsing, server sessions/orders, and Lua bindings.
 
 ## Reporting a Vulnerability
