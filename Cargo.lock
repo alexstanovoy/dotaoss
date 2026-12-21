@@ -789,6 +789,8 @@ dependencies = [
  "dotaoss_proto",
  "proc-macro2",
  "rand_chacha",
+ "serde",
+ "serde_json",
  "syn 2.0.119",
  "tracing",
 ]

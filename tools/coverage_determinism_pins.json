@@ -1,0 +1,1847 @@
+{
+  "schema_version": 1,
+  "checkpoint_interval": 100,
+  "coverage": {
+    "heroes_count": 128,
+    "heroes_cast_count": 128,
+    "items_bought_count": 275,
+    "items_used_count": 125,
+    "neutral_artifacts_count": 48,
+    "neutral_enchantments_count": 19,
+    "objective_and_gameplay_items_count": 17,
+    "legacy_unbuyable_items_count": 6,
+    "retired_items_count": 2,
+    "total_registry_items": 367,
+    "objectives_count": 28,
+    "heroes": [
+      "npc_dota_hero_abaddon",
+      "npc_dota_hero_abyssal_underlord",
+      "npc_dota_hero_alchemist",
+      "npc_dota_hero_ancient_apparition",
+      "npc_dota_hero_antimage",
+      "npc_dota_hero_arc_warden",
+      "npc_dota_hero_axe",
+      "npc_dota_hero_bane",
+      "npc_dota_hero_batrider",
+      "npc_dota_hero_beastmaster",
+      "npc_dota_hero_bex",
+      "npc_dota_hero_bloodseeker",
+      "npc_dota_hero_bounty_hunter",
+      "npc_dota_hero_brewmaster",
+      "npc_dota_hero_bristleback",
+      "npc_dota_hero_broodmother",
+      "npc_dota_hero_centaur",
+      "npc_dota_hero_chaos_knight",
+      "npc_dota_hero_chen",
+      "npc_dota_hero_clinkz",
+      "npc_dota_hero_crystal_maiden",
+      "npc_dota_hero_dark_seer",
+      "npc_dota_hero_dark_willow",
+      "npc_dota_hero_dawnbreaker",
+      "npc_dota_hero_dazzle",
+      "npc_dota_hero_death_prophet",
+      "npc_dota_hero_disruptor",
+      "npc_dota_hero_doom_bringer",
+      "npc_dota_hero_dragon_knight",
+      "npc_dota_hero_drow_ranger",
+      "npc_dota_hero_earth_spirit",
+      "npc_dota_hero_earthshaker",
+      "npc_dota_hero_elder_titan",
+      "npc_dota_hero_ember_spirit",
+      "npc_dota_hero_enchantress",
+      "npc_dota_hero_enigma",
+      "npc_dota_hero_faceless_void",
+      "npc_dota_hero_furion",
+      "npc_dota_hero_grimstroke",
+      "npc_dota_hero_gyrocopter",
+      "npc_dota_hero_hoodwink",
+      "npc_dota_hero_huskar",
+      "npc_dota_hero_invoker",
+      "npc_dota_hero_jakiro",
+      "npc_dota_hero_juggernaut",
+      "npc_dota_hero_keeper_of_the_light",
+      "npc_dota_hero_kez",
+      "npc_dota_hero_kunkka",
+      "npc_dota_hero_largo",
+      "npc_dota_hero_legion_commander",
+      "npc_dota_hero_leshrac",
+      "npc_dota_hero_lich",
+      "npc_dota_hero_life_stealer",
+      "npc_dota_hero_lina",
+      "npc_dota_hero_lion",
+      "npc_dota_hero_lone_druid",
+      "npc_dota_hero_luna",
+      "npc_dota_hero_lycan",
+      "npc_dota_hero_magnataur",
+      "npc_dota_hero_marci",
+      "npc_dota_hero_mars",
+      "npc_dota_hero_medusa",
+      "npc_dota_hero_meepo",
+      "npc_dota_hero_mirana",
+      "npc_dota_hero_monkey_king",
+      "npc_dota_hero_morphling",
+      "npc_dota_hero_muerta",
+      "npc_dota_hero_naga_siren",
+      "npc_dota_hero_necrolyte",
+      "npc_dota_hero_nevermore",
+      "npc_dota_hero_night_stalker",
+      "npc_dota_hero_nyx_assassin",
+      "npc_dota_hero_obsidian_destroyer",
+      "npc_dota_hero_ogre_magi",
+      "npc_dota_hero_omniknight",
+      "npc_dota_hero_oracle",
+      "npc_dota_hero_pangolier",
+      "npc_dota_hero_phantom_assassin",
+      "npc_dota_hero_phantom_lancer",
+      "npc_dota_hero_phoenix",
+      "npc_dota_hero_primal_beast",
+      "npc_dota_hero_puck",
+      "npc_dota_hero_pudge",
+      "npc_dota_hero_pugna",
+      "npc_dota_hero_queenofpain",
+      "npc_dota_hero_rattletrap",
+      "npc_dota_hero_razor",
+      "npc_dota_hero_riki",
+      "npc_dota_hero_ringmaster",
+      "npc_dota_hero_rubick",
+      "npc_dota_hero_sand_king",
+      "npc_dota_hero_shadow_demon",
+      "npc_dota_hero_shadow_shaman",
+      "npc_dota_hero_shredder",
+      "npc_dota_hero_silencer",
+      "npc_dota_hero_skeleton_king",
+      "npc_dota_hero_skywrath_mage",
+      "npc_dota_hero_slardar",
+      "npc_dota_hero_slark",
+      "npc_dota_hero_snapfire",
+      "npc_dota_hero_sniper",
+      "npc_dota_hero_spectre",
+      "npc_dota_hero_spirit_breaker",
+      "npc_dota_hero_storm_spirit",
+      "npc_dota_hero_sven",
+      "npc_dota_hero_techies",
+      "npc_dota_hero_templar_assassin",
+      "npc_dota_hero_terrorblade",
+      "npc_dota_hero_tidehunter",
+      "npc_dota_hero_tinker",
+      "npc_dota_hero_tiny",
+      "npc_dota_hero_treant",
+      "npc_dota_hero_troll_warlord",
+      "npc_dota_hero_tusk",
+      "npc_dota_hero_undying",
+      "npc_dota_hero_ursa",
+      "npc_dota_hero_vengefulspirit",
+      "npc_dota_hero_venomancer",
+      "npc_dota_hero_viper",
+      "npc_dota_hero_visage",
+      "npc_dota_hero_void_spirit",
+      "npc_dota_hero_warlock",
+      "npc_dota_hero_weaver",
+      "npc_dota_hero_windrunner",
+      "npc_dota_hero_winter_wyvern",
+      "npc_dota_hero_wisp",
+      "npc_dota_hero_witch_doctor",
+      "npc_dota_hero_zuus"
+    ],
+    "items_bought": [
+      "item_abyssal_blade",
+      "item_aeon_disk",
+      "item_aether_lens",
+      "item_aghanims_shard",
+      "item_ancient_janggo",
+      "item_arcane_blink",
+      "item_arcane_boots",
+      "item_armlet",
+      "item_assault",
+      "item_basher",
+      "item_belt_of_strength",
+      "item_berserkers_sabatons",
+      "item_bfury",
+      "item_black_king_bar",
+      "item_blade_mail",
+      "item_blade_of_alacrity",
+      "item_blades_of_attack",
+      "item_blight_stone",
+      "item_blink",
+      "item_blitz_knuckles",
+      "item_blood_grenade",
+      "item_bloodslinger",
+      "item_bloodstone",
+      "item_bloodthorn",
+      "item_boots",
+      "item_boots_of_bearing",
+      "item_boots_of_elves",
+      "item_bottle",
+      "item_bracer",
+      "item_branches",
+      "item_broadsword",
+      "item_buckler",
+      "item_butterfly",
+      "item_caduceus",
+      "item_chainmail",
+      "item_chasm_stone",
+      "item_circlet",
+      "item_clarity",
+      "item_claymore",
+      "item_cloak",
+      "item_consecrated_wraps",
+      "item_crellas_crozier",
+      "item_crimson_guard",
+      "item_crown",
+      "item_cyclone",
+      "item_dagon",
+      "item_dagon_2",
+      "item_dagon_3",
+      "item_dagon_4",
+      "item_dagon_5",
+      "item_demon_edge",
+      "item_desolator",
+      "item_devastator",
+      "item_diadem",
+      "item_diffusal_blade",
+      "item_disperser",
+      "item_dragon_lance",
+      "item_dust",
+      "item_eagle",
+      "item_echo_sabre",
+      "item_enchanted_mango",
+      "item_energy_booster",
+      "item_essence_distiller",
+      "item_ethereal_blade",
+      "item_faerie_fire",
+      "item_falcon_blade",
+      "item_flask",
+      "item_fluffy_hat",
+      "item_force_staff",
+      "item_gauntlets",
+      "item_gem",
+      "item_ghost",
+      "item_glimmer_cape",
+      "item_gloves",
+      "item_greater_crit",
+      "item_guardian_greaves",
+      "item_gungir",
+      "item_hand_of_midas",
+      "item_harpoon",
+      "item_headdress",
+      "item_heart",
+      "item_heavens_halberd",
+      "item_helm_of_iron_will",
+      "item_helm_of_the_dominator",
+      "item_holy_locket",
+      "item_hurricane_pike",
+      "item_hydras_breath",
+      "item_hyperstone",
+      "item_infused_raindrop",
+      "item_invis_sword",
+      "item_kaya",
+      "item_kaya_and_sange",
+      "item_lesser_crit",
+      "item_lifesteal",
+      "item_lotus_orb",
+      "item_maelstrom",
+      "item_mage_slayer",
+      "item_magic_stick",
+      "item_magic_wand",
+      "item_manta",
+      "item_mantle",
+      "item_mask_of_madness",
+      "item_mekansm",
+      "item_meteor_hammer",
+      "item_mithril_hammer",
+      "item_mjollnir",
+      "item_monkey_king_bar",
+      "item_moon_shard",
+      "item_mystic_staff",
+      "item_null_talisman",
+      "item_nullifier",
+      "item_oblivion_staff",
+      "item_octarine_core",
+      "item_ogre_axe",
+      "item_orb_of_corrosion",
+      "item_orb_of_frost",
+      "item_orb_of_venom",
+      "item_orchid",
+      "item_overwhelming_blink",
+      "item_pavise",
+      "item_pers",
+      "item_phase_boots",
+      "item_phylactery",
+      "item_pipe",
+      "item_platemail",
+      "item_point_booster",
+      "item_power_treads",
+      "item_quarterstaff",
+      "item_quelling_blade",
+      "item_radiance",
+      "item_rapier",
+      "item_reaver",
+      "item_recipe_abyssal_blade",
+      "item_recipe_aeon_disk",
+      "item_recipe_aether_lens",
+      "item_recipe_ancient_janggo",
+      "item_recipe_arcane_blink",
+      "item_recipe_arcane_boots",
+      "item_recipe_armlet",
+      "item_recipe_assault",
+      "item_recipe_basher",
+      "item_recipe_berserkers_sabatons",
+      "item_recipe_bfury",
+      "item_recipe_black_king_bar",
+      "item_recipe_blade_mail",
+      "item_recipe_bloodslinger",
+      "item_recipe_bloodthorn",
+      "item_recipe_bracer",
+      "item_recipe_buckler",
+      "item_recipe_caduceus",
+      "item_recipe_consecrated_wraps",
+      "item_recipe_crellas_crozier",
+      "item_recipe_crimson_guard",
+      "item_recipe_cyclone",
+      "item_recipe_dagon",
+      "item_recipe_devastator",
+      "item_recipe_diffusal_blade",
+      "item_recipe_disperser",
+      "item_recipe_dragon_lance",
+      "item_recipe_essence_distiller",
+      "item_recipe_ethereal_blade",
+      "item_recipe_falcon_blade",
+      "item_recipe_force_staff",
+      "item_recipe_glimmer_cape",
+      "item_recipe_greater_crit",
+      "item_recipe_guardian_greaves",
+      "item_recipe_gungir",
+      "item_recipe_hand_of_midas",
+      "item_recipe_headdress",
+      "item_recipe_heart",
+      "item_recipe_heavens_halberd",
+      "item_recipe_helm_of_the_dominator",
+      "item_recipe_holy_locket",
+      "item_recipe_hurricane_pike",
+      "item_recipe_hydras_breath",
+      "item_recipe_kaya",
+      "item_recipe_lesser_crit",
+      "item_recipe_lotus_orb",
+      "item_recipe_maelstrom",
+      "item_recipe_magic_wand",
+      "item_recipe_manta",
+      "item_recipe_mekansm",
+      "item_recipe_meteor_hammer",
+      "item_recipe_mjollnir",
+      "item_recipe_monkey_king_bar",
+      "item_recipe_null_talisman",
+      "item_recipe_octarine_core",
+      "item_recipe_orchid",
+      "item_recipe_overwhelming_blink",
+      "item_recipe_pavise",
+      "item_recipe_phylactery",
+      "item_recipe_pipe",
+      "item_recipe_refresher",
+      "item_recipe_ring_of_basilius",
+      "item_recipe_rod_of_atos",
+      "item_recipe_sange",
+      "item_recipe_sheepstick",
+      "item_recipe_shivas_guard",
+      "item_recipe_silver_edge",
+      "item_recipe_skypiercer",
+      "item_recipe_solar_crest",
+      "item_recipe_soul_ring",
+      "item_recipe_specialists_array",
+      "item_recipe_sphere",
+      "item_recipe_spirit_vessel",
+      "item_recipe_starforge",
+      "item_recipe_swift_blink",
+      "item_recipe_travel_boots",
+      "item_recipe_ultimate_scepter",
+      "item_recipe_ultimate_scepter_2",
+      "item_recipe_urn_of_shadows",
+      "item_recipe_veil_of_discord",
+      "item_recipe_wind_waker",
+      "item_recipe_witch_blade",
+      "item_recipe_wraith_band",
+      "item_recipe_yasha",
+      "item_refresher",
+      "item_relic",
+      "item_ring_of_basilius",
+      "item_ring_of_health",
+      "item_ring_of_protection",
+      "item_ring_of_regen",
+      "item_ring_of_tarrasque",
+      "item_ristuls_devotion",
+      "item_robe",
+      "item_rod_of_atos",
+      "item_sange",
+      "item_sange_and_yasha",
+      "item_satanic",
+      "item_shadow_amulet",
+      "item_shawl",
+      "item_sheepstick",
+      "item_shivas_guard",
+      "item_silver_edge",
+      "item_skadi",
+      "item_skypiercer",
+      "item_slippers",
+      "item_smoke_of_deceit",
+      "item_sobi_mask",
+      "item_solar_crest",
+      "item_soul_booster",
+      "item_soul_ring",
+      "item_specialists_array",
+      "item_sphere",
+      "item_spirit_vessel",
+      "item_splintmail",
+      "item_staff_of_wizardry",
+      "item_starforge",
+      "item_swift_blink",
+      "item_talisman_of_evasion",
+      "item_tango",
+      "item_tiara_of_selemene",
+      "item_tpscroll",
+      "item_tranquil_boots",
+      "item_travel_boots",
+      "item_travel_boots_2",
+      "item_ultimate_orb",
+      "item_ultimate_scepter",
+      "item_ultimate_scepter_2",
+      "item_urn_of_shadows",
+      "item_vanguard",
+      "item_veil_of_discord",
+      "item_vitality_booster",
+      "item_vladmir",
+      "item_void_stone",
+      "item_voodoo_mask",
+      "item_ward_observer",
+      "item_ward_sentry",
+      "item_wind_lace",
+      "item_wind_waker",
+      "item_witch_blade",
+      "item_wizard_hat",
+      "item_wraith_band",
+      "item_yasha",
+      "item_yasha_and_kaya"
+    ],
+    "items_used": [
+      "item_abyssal_blade",
+      "item_aegis",
+      "item_ancient_janggo",
+      "item_arcane_blink",
+      "item_arcane_boots",
+      "item_armlet",
+      "item_ash_legion_shield",
+      "item_berserkers_sabatons",
+      "item_bfury",
+      "item_black_king_bar",
+      "item_blade_mail",
+      "item_blink",
+      "item_blood_grenade",
+      "item_bloodslinger",
+      "item_bloodstone",
+      "item_bloodthorn",
+      "item_boots_of_bearing",
+      "item_bottle",
+      "item_branches",
+      "item_brick",
+      "item_caduceus",
+      "item_cheese",
+      "item_clarity",
+      "item_crellas_crozier",
+      "item_crimson_guard",
+      "item_crippling_crossbow",
+      "item_cyclone",
+      "item_dagon",
+      "item_dagon_2",
+      "item_dagon_3",
+      "item_dagon_4",
+      "item_dagon_5",
+      "item_demonicon",
+      "item_diffusal_blade",
+      "item_disperser",
+      "item_dust",
+      "item_eldwurms_edda",
+      "item_enchanted_mango",
+      "item_essence_distiller",
+      "item_ethereal_blade",
+      "item_faerie_fire",
+      "item_fallen_sky",
+      "item_famango",
+      "item_flask",
+      "item_flicker",
+      "item_foragers_health",
+      "item_foragers_mana",
+      "item_foragers_stats",
+      "item_force_staff",
+      "item_gem",
+      "item_ghost",
+      "item_glimmer_cape",
+      "item_great_famango",
+      "item_greater_famango",
+      "item_grisgris",
+      "item_guardian_greaves",
+      "item_gungir",
+      "item_hand_of_midas",
+      "item_harpoon",
+      "item_heavens_halberd",
+      "item_heavy_blade",
+      "item_helm_of_the_dominator",
+      "item_holy_locket",
+      "item_horn_of_battle_greater",
+      "item_hurricane_pike",
+      "item_idol_of_screeauk",
+      "item_invis_sword",
+      "item_jidi_pollen_bag",
+      "item_kobold_cup",
+      "item_lotus_orb",
+      "item_magic_stick",
+      "item_magic_wand",
+      "item_mana_draught",
+      "item_manta",
+      "item_mask_of_madness",
+      "item_mekansm",
+      "item_metamorphic_mandible",
+      "item_meteor_hammer",
+      "item_minotaur_horn",
+      "item_mjollnir",
+      "item_moon_shard",
+      "item_nullifier",
+      "item_orchid",
+      "item_overwhelming_blink",
+      "item_pavise",
+      "item_phase_boots",
+      "item_pipe",
+      "item_pogo_stick",
+      "item_polliwog_charm",
+      "item_power_treads",
+      "item_psychic_headband",
+      "item_quelling_blade",
+      "item_radiance",
+      "item_rapier",
+      "item_red_ledger",
+      "item_refresher",
+      "item_refresher_shard",
+      "item_riftshadow_prism",
+      "item_rod_of_atos",
+      "item_roshans_banner",
+      "item_royale_with_cheese",
+      "item_satanic",
+      "item_seeds_of_serenity",
+      "item_shadow_amulet",
+      "item_sheepstick",
+      "item_shivas_guard",
+      "item_silver_edge",
+      "item_skypiercer",
+      "item_smoke_of_deceit",
+      "item_solar_crest",
+      "item_soul_ring",
+      "item_sphere",
+      "item_spirit_vessel",
+      "item_starforge",
+      "item_stonefeather_satchel",
+      "item_swift_blink",
+      "item_tango",
+      "item_tango_single",
+      "item_tpscroll",
+      "item_urn_of_shadows",
+      "item_veil_of_discord",
+      "item_ward_dispenser",
+      "item_ward_observer",
+      "item_ward_sentry",
+      "item_wind_waker"
+    ],
+    "neutral_artifacts": [
+      "item_ash_legion_shield",
+      "item_balmhook",
+      "item_brick",
+      "item_ceremonial_robe",
+      "item_chipped_vest",
+      "item_conjurers_catalyst",
+      "item_crippling_crossbow",
+      "item_dandelion_amulet",
+      "item_defiant_shell",
+      "item_demonicon",
+      "item_dezun_bloodrite",
+      "item_divine_regalia",
+      "item_dormant_curio",
+      "item_enchanters_bauble",
+      "item_fallen_sky",
+      "item_flicker",
+      "item_foragers_kit",
+      "item_giants_ring",
+      "item_gunpowder_gauntlets",
+      "item_harmonizer",
+      "item_heavy_blade",
+      "item_helm_of_the_hivemind",
+      "item_idol_of_screeauk",
+      "item_imp_claw",
+      "item_jidi_pollen_bag",
+      "item_kobold_cup",
+      "item_mana_draught",
+      "item_metamorphic_mandible",
+      "item_mind_breaker",
+      "item_minotaur_horn",
+      "item_partisans_brand",
+      "item_pogo_stick",
+      "item_polliwog_charm",
+      "item_possessed_mask",
+      "item_prophets_pendulum",
+      "item_psychic_headband",
+      "item_rattlecage",
+      "item_red_ledger",
+      "item_revenants_brooch",
+      "item_riftshadow_prism",
+      "item_safety_bubble",
+      "item_seeds_of_serenity",
+      "item_serrated_shiv",
+      "item_spellslinger",
+      "item_stonefeather_satchel",
+      "item_stormcrafter",
+      "item_vile_phial",
+      "item_weighted_dice"
+    ],
+    "neutral_enchantments": [
+      "item_enhancement_alert",
+      "item_enhancement_audacious",
+      "item_enhancement_brawny",
+      "item_enhancement_crude",
+      "item_enhancement_evolved",
+      "item_enhancement_feverish",
+      "item_enhancement_fleetfooted",
+      "item_enhancement_greedy",
+      "item_enhancement_hulking",
+      "item_enhancement_keen_eyed",
+      "item_enhancement_manic",
+      "item_enhancement_mystical",
+      "item_enhancement_nimble",
+      "item_enhancement_quickened",
+      "item_enhancement_timeless",
+      "item_enhancement_titanic",
+      "item_enhancement_tough",
+      "item_enhancement_vampiric",
+      "item_enhancement_vital"
+    ],
+    "objective_and_gameplay_items": [
+      "item_aegis",
+      "item_cheese",
+      "item_eldwurms_edda",
+      "item_famango",
+      "item_foragers_health",
+      "item_foragers_mana",
+      "item_foragers_stats",
+      "item_great_famango",
+      "item_greater_famango",
+      "item_grisgris",
+      "item_horn_of_battle_greater",
+      "item_madstone_bundle",
+      "item_refresher_shard",
+      "item_roshans_banner",
+      "item_royale_with_cheese",
+      "item_tango_single",
+      "item_ward_dispenser"
+    ],
+    "legacy_unbuyable_items": [
+      "item_aghanims_shard_roshan",
+      "item_helm_of_the_overlord",
+      "item_javelin",
+      "item_recipe_helm_of_the_overlord",
+      "item_stout_shield",
+      "item_ultimate_scepter_roshan"
+    ],
+    "retired_items": [
+      "item_recipe_phase_boots",
+      "item_recipe_revenants_brooch"
+    ],
+    "objectives": [
+      "buyback",
+      "courier_delivery",
+      "courier_secret_shop",
+      "disassemble_and_lock",
+      "fountain_heal",
+      "glyph_of_fortification",
+      "lane_creep_wave",
+      "lotus_pool_harvest_and_consume",
+      "neutral_camp_clear_madstone",
+      "neutral_camp_contested_madstone_bundle",
+      "neutral_camp_stack",
+      "outpost_capture",
+      "roshan_aegis_reincarnation",
+      "roshan_banner_cheese_refresher_block",
+      "rune_bounty",
+      "rune_power",
+      "rune_water",
+      "scan_detect_enemy",
+      "shared_tango",
+      "shrine_of_wisdom",
+      "smoke_activate_and_break",
+      "stash_and_backpack",
+      "teleport_scroll",
+      "tormentor_kill_and_shard",
+      "tower_damage_and_destruction",
+      "twin_gate_teleport",
+      "wards_observer_sentry_reveal_deward",
+      "watcher_capture_and_flip"
+    ]
+  },
+  "pins": [
+    {
+      "name": "heroes_00",
+      "seed": 212059715338240,
+      "heroes": [
+        "npc_dota_hero_enigma",
+        "npc_dota_hero_furion",
+        "npc_dota_hero_medusa",
+        "npc_dota_hero_nevermore",
+        "npc_dota_hero_phoenix",
+        "npc_dota_hero_primal_beast",
+        "npc_dota_hero_puck",
+        "npc_dota_hero_riki",
+        "npc_dota_hero_techies",
+        "npc_dota_hero_zuus"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 596,
+      "final_world_hash": "0x62178e4800493c41",
+      "final_orders_hash": "0x57b088630e7231ff",
+      "total_orders": 634,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x753bf9de049853eb",
+          "orders_hash": "0xea6a2ed3c00de48f"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xda3dba55499c1e76",
+          "orders_hash": "0xe059635977afefc0"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x512de4ffcd6f0828",
+          "orders_hash": "0xc5dc0b73a4d45df8"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0xa109436b2fd80094",
+          "orders_hash": "0xd18a2c73e419b3a5"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xd638c19f6db116fe",
+          "orders_hash": "0xd3592cb1925f4bbb"
+        }
+      ]
+    },
+    {
+      "name": "heroes_01",
+      "seed": 212059715338241,
+      "heroes": [
+        "npc_dota_hero_arc_warden",
+        "npc_dota_hero_chen",
+        "npc_dota_hero_dawnbreaker",
+        "npc_dota_hero_dazzle",
+        "npc_dota_hero_lich",
+        "npc_dota_hero_morphling",
+        "npc_dota_hero_weaver",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 1341,
+      "final_world_hash": "0x99396ad405a9fd41",
+      "final_orders_hash": "0x5198fb975529da99",
+      "total_orders": 693,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0xc5da3c5f04451604",
+          "orders_hash": "0x4a41a56eb83a178c"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xcfea84f7359dab62",
+          "orders_hash": "0xf6bb919b460fe082"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xedf2630716a74195",
+          "orders_hash": "0xd872ef3231d0dce4"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x0db45c7a7e296fe9",
+          "orders_hash": "0x333b36679b277800"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xcec21fd1d2368376",
+          "orders_hash": "0x333b36679b277800"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0x3b070282de8740b3",
+          "orders_hash": "0x584957cfe4a421d8"
+        },
+        {
+          "tick": 700,
+          "world_hash": "0x040ac238cf74b808",
+          "orders_hash": "0x13e25b59d65fb217"
+        },
+        {
+          "tick": 800,
+          "world_hash": "0x72f3590a0bad5a8e",
+          "orders_hash": "0xcc29c38bf26699bc"
+        },
+        {
+          "tick": 900,
+          "world_hash": "0xcb4198cc359fc688",
+          "orders_hash": "0x788164fcd03fa2fc"
+        },
+        {
+          "tick": 1000,
+          "world_hash": "0x2cccc8fe36f24053",
+          "orders_hash": "0xff0dcf284d7f99f6"
+        },
+        {
+          "tick": 1100,
+          "world_hash": "0x8af15305c7eac255",
+          "orders_hash": "0x6497b3df348930eb"
+        },
+        {
+          "tick": 1200,
+          "world_hash": "0x96053debffc78b3c",
+          "orders_hash": "0xe9d3b67be2a3afdd"
+        },
+        {
+          "tick": 1300,
+          "world_hash": "0xd119c8d99fa4e139",
+          "orders_hash": "0x38eb3f22c2c69894"
+        }
+      ]
+    },
+    {
+      "name": "heroes_02",
+      "seed": 212059715338242,
+      "heroes": [
+        "npc_dota_hero_legion_commander",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist",
+        "npc_dota_hero_ancient_apparition",
+        "npc_dota_hero_antimage",
+        "npc_dota_hero_arc_warden",
+        "npc_dota_hero_axe",
+        "npc_dota_hero_bane",
+        "npc_dota_hero_batrider"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 555,
+      "final_world_hash": "0xfa56afd12352bf85",
+      "final_orders_hash": "0x7307d0d7aff7e5fb",
+      "total_orders": 699,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x7c4dc1d2115abae8",
+          "orders_hash": "0xf78c571322b92ef3"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x9011422b4b48b874",
+          "orders_hash": "0xff130616ed93b85b"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x532229b3ffb4e231",
+          "orders_hash": "0x5d38eee355948390"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x13daeda57734fef7",
+          "orders_hash": "0x8222c3bfe43c69bb"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x43e537039abfb958",
+          "orders_hash": "0xf24274cb634f59c3"
+        }
+      ]
+    },
+    {
+      "name": "heroes_03",
+      "seed": 212059715338243,
+      "heroes": [
+        "npc_dota_hero_disruptor",
+        "npc_dota_hero_luna",
+        "npc_dota_hero_meepo",
+        "npc_dota_hero_oracle",
+        "npc_dota_hero_razor",
+        "npc_dota_hero_spirit_breaker",
+        "npc_dota_hero_terrorblade",
+        "npc_dota_hero_viper",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 631,
+      "final_world_hash": "0xfeed34c832288b80",
+      "final_orders_hash": "0x6243f7a928020c7e",
+      "total_orders": 651,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x6cefdbf88ae60cdc",
+          "orders_hash": "0xb0907542ebc81a88"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x28a022c74bd6c600",
+          "orders_hash": "0xac564e48d3b527e1"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x1000b380df2c7123",
+          "orders_hash": "0x7a83719cdbc73f03"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x0869c9e7b5dc708f",
+          "orders_hash": "0xc69a8f8b703496bb"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x235596341211124c",
+          "orders_hash": "0x6473a1ad9a9f4a43"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xe43b31e5b04901d9",
+          "orders_hash": "0x88a9d5431f8f7274"
+        }
+      ]
+    },
+    {
+      "name": "heroes_04",
+      "seed": 212059715338244,
+      "heroes": [
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_bloodseeker",
+        "npc_dota_hero_clinkz",
+        "npc_dota_hero_hoodwink",
+        "npc_dota_hero_mars",
+        "npc_dota_hero_shredder",
+        "npc_dota_hero_skeleton_king",
+        "npc_dota_hero_visage",
+        "npc_dota_hero_winter_wyvern",
+        "npc_dota_hero_abaddon"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 667,
+      "final_world_hash": "0xafdd1eaa51c19462",
+      "final_orders_hash": "0x5e2ddf420133fb3d",
+      "total_orders": 708,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x5335f30d07d69a13",
+          "orders_hash": "0xd51062ae1ffa7a68"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x00fb992fe5b20497",
+          "orders_hash": "0x6748542a7a6a941f"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x4be6139ea26807a6",
+          "orders_hash": "0x8c6e958b1647378b"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x906a20093f6bb7cc",
+          "orders_hash": "0x7c06b3cbda1b271a"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x5c3cbe5485896a0b",
+          "orders_hash": "0xd04bc6c07d8f331f"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xde12506196596529",
+          "orders_hash": "0x7b57dea827e8ec5e"
+        }
+      ]
+    },
+    {
+      "name": "heroes_05",
+      "seed": 212059715338245,
+      "heroes": [
+        "npc_dota_hero_leshrac",
+        "npc_dota_hero_ringmaster",
+        "npc_dota_hero_shadow_demon",
+        "npc_dota_hero_skywrath_mage",
+        "npc_dota_hero_void_spirit",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist",
+        "npc_dota_hero_ancient_apparition",
+        "npc_dota_hero_antimage"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 689,
+      "final_world_hash": "0x340457777bade18d",
+      "final_orders_hash": "0x6e76763865c6201b",
+      "total_orders": 640,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x58957be524d9136c",
+          "orders_hash": "0xdaf335891ec8a64b"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x9f577aedee6bb201",
+          "orders_hash": "0x822031adb2986b92"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xb69d6c30ca2a33f0",
+          "orders_hash": "0x6c5ce80b6d180299"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0xe3d1261dc63f284d",
+          "orders_hash": "0xe89257d3bfcbd74a"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xe63497f1120377d5",
+          "orders_hash": "0x154bfa4d2496a5d0"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0x8b8d74439cacd37e",
+          "orders_hash": "0x74ba1e9480c1905a"
+        }
+      ]
+    },
+    {
+      "name": "heroes_06",
+      "seed": 212059715338246,
+      "heroes": [
+        "npc_dota_hero_grimstroke",
+        "npc_dota_hero_kunkka",
+        "npc_dota_hero_largo",
+        "npc_dota_hero_lone_druid",
+        "npc_dota_hero_naga_siren",
+        "npc_dota_hero_night_stalker",
+        "npc_dota_hero_pudge",
+        "npc_dota_hero_tinker",
+        "npc_dota_hero_ursa",
+        "npc_dota_hero_warlock"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 741,
+      "final_world_hash": "0x2d9308537b180c6a",
+      "final_orders_hash": "0x386eb58d5e41cbae",
+      "total_orders": 689,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x9e1e160418b9d6e0",
+          "orders_hash": "0x0c8a31b8b0b3b9cd"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x5353985f983581c5",
+          "orders_hash": "0x34bf64da353a82a1"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x51074b9d75893a2c",
+          "orders_hash": "0x3daf19ed551648b4"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0xea5cacd24f5930cf",
+          "orders_hash": "0x7b8438c51feab1b0"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x64009d687feda03e",
+          "orders_hash": "0x53c578ea288580bf"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xd271f88375b927b5",
+          "orders_hash": "0x798aa1f53c390ea7"
+        },
+        {
+          "tick": 700,
+          "world_hash": "0xb9283217007d9da1",
+          "orders_hash": "0xa4c19513d65bbe3a"
+        }
+      ]
+    },
+    {
+      "name": "heroes_07",
+      "seed": 212059715338247,
+      "heroes": [
+        "npc_dota_hero_alchemist",
+        "npc_dota_hero_antimage",
+        "npc_dota_hero_bristleback",
+        "npc_dota_hero_earthshaker",
+        "npc_dota_hero_gyrocopter",
+        "npc_dota_hero_marci",
+        "npc_dota_hero_sand_king",
+        "npc_dota_hero_spectre",
+        "npc_dota_hero_treant",
+        "npc_dota_hero_abaddon"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 618,
+      "final_world_hash": "0x6070f55593ddfb8a",
+      "final_orders_hash": "0x8f6d2552bfd8d8fe",
+      "total_orders": 691,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x797a6ee62c33781c",
+          "orders_hash": "0x228ebd83a587ed62"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xc7e943cac8b5fa51",
+          "orders_hash": "0x847a7b707343d2cb"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x23a8b59d828d871c",
+          "orders_hash": "0x33f8a21984dc429b"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x3d25171f714f0bd3",
+          "orders_hash": "0xe93d8d010d5c3e61"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xc81104d55114d05c",
+          "orders_hash": "0xf9dfae4a3b08e6ab"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0x8b2ab4a3b8798aca",
+          "orders_hash": "0x6881e35e17ab89a3"
+        }
+      ]
+    },
+    {
+      "name": "heroes_08",
+      "seed": 212059715338248,
+      "heroes": [
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_dark_willow",
+        "npc_dota_hero_death_prophet",
+        "npc_dota_hero_doom_bringer",
+        "npc_dota_hero_ember_spirit",
+        "npc_dota_hero_lycan",
+        "npc_dota_hero_nyx_assassin",
+        "npc_dota_hero_queenofpain",
+        "npc_dota_hero_shadow_shaman",
+        "npc_dota_hero_abyssal_underlord"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 563,
+      "final_world_hash": "0x625de93f65e3c712",
+      "final_orders_hash": "0x59b1ca97914bdc29",
+      "total_orders": 640,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x1f4f98d631aaa6d8",
+          "orders_hash": "0xcb4eb3f68b3e4bcf"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xe32ed70afa98c09e",
+          "orders_hash": "0xc41187732aade8a5"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xe3b2818cf0942321",
+          "orders_hash": "0x6d0e55c7b730981e"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x2f142ec49dae642e",
+          "orders_hash": "0xe525429f69d50489"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xa6c77b082bc911a5",
+          "orders_hash": "0x71e1765d1c3df276"
+        }
+      ]
+    },
+    {
+      "name": "heroes_09",
+      "seed": 212059715338249,
+      "heroes": [
+        "npc_dota_hero_centaur",
+        "npc_dota_hero_chaos_knight",
+        "npc_dota_hero_enchantress",
+        "npc_dota_hero_invoker",
+        "npc_dota_hero_juggernaut",
+        "npc_dota_hero_kez",
+        "npc_dota_hero_ogre_magi",
+        "npc_dota_hero_venomancer",
+        "npc_dota_hero_windrunner",
+        "npc_dota_hero_abaddon"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 696,
+      "final_world_hash": "0xdfb94e6b5faeb6b7",
+      "final_orders_hash": "0x53e82485be7fdbf1",
+      "total_orders": 705,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0xc4f8f0f0dc7cebfa",
+          "orders_hash": "0x02f2e67569bd11a2"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x6303680f8b8639c4",
+          "orders_hash": "0x72181207de91e0c4"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x7b5be9b751d0db2c",
+          "orders_hash": "0x988010098e58fce5"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x6d4298e32fc75708",
+          "orders_hash": "0x33eef7ec316a789f"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xb426dd90b1211a95",
+          "orders_hash": "0xda43d131d97cb837"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xb4be2aa6c4914d81",
+          "orders_hash": "0x98dbc3b993275d1d"
+        }
+      ]
+    },
+    {
+      "name": "heroes_10",
+      "seed": 212059715338250,
+      "heroes": [
+        "npc_dota_hero_crystal_maiden",
+        "npc_dota_hero_dragon_knight",
+        "npc_dota_hero_keeper_of_the_light",
+        "npc_dota_hero_monkey_king",
+        "npc_dota_hero_obsidian_destroyer",
+        "npc_dota_hero_slark",
+        "npc_dota_hero_sniper",
+        "npc_dota_hero_storm_spirit",
+        "npc_dota_hero_templar_assassin",
+        "npc_dota_hero_troll_warlord"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 597,
+      "final_world_hash": "0x447fbc32aeff07a5",
+      "final_orders_hash": "0x8ead785a87829e90",
+      "total_orders": 691,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0xa0b96fcd13408a06",
+          "orders_hash": "0x76a03f696b8ebd16"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xc3eb3e15d9f18880",
+          "orders_hash": "0xdcc56c84cdc45bde"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x7e5c26fb3a302c03",
+          "orders_hash": "0x44d440bad10bedb7"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0xf8b9b8c21d8c590b",
+          "orders_hash": "0x58d12f2a80026da3"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x3aad4bc366528a69",
+          "orders_hash": "0xbda3266cd00e62ca"
+        }
+      ]
+    },
+    {
+      "name": "heroes_11",
+      "seed": 212059715338251,
+      "heroes": [
+        "npc_dota_hero_drow_ranger",
+        "npc_dota_hero_huskar",
+        "npc_dota_hero_jakiro",
+        "npc_dota_hero_lion",
+        "npc_dota_hero_sven",
+        "npc_dota_hero_tidehunter",
+        "npc_dota_hero_undying",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 613,
+      "final_world_hash": "0x905dbbd11bdae5d0",
+      "final_orders_hash": "0xa1959d0d713f0235",
+      "total_orders": 610,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0xe4689e532598bbe6",
+          "orders_hash": "0x353b334666448fef"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xbc36c76e2234d16c",
+          "orders_hash": "0x11cb1d076b4f14c2"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xfe5ddcb3f8454d61",
+          "orders_hash": "0x2d4c6443b0afb2c7"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0xf691f21643964938",
+          "orders_hash": "0x2c831f138ee24621"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x35e02fd791189d59",
+          "orders_hash": "0xe6ae16299bb0c1dc"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xf1e6aad0d44b9ea8",
+          "orders_hash": "0xbcd482cd34d0e33b"
+        }
+      ]
+    },
+    {
+      "name": "heroes_12",
+      "seed": 212059715338252,
+      "heroes": [
+        "npc_dota_hero_batrider",
+        "npc_dota_hero_bex",
+        "npc_dota_hero_faceless_void",
+        "npc_dota_hero_life_stealer",
+        "npc_dota_hero_phantom_lancer",
+        "npc_dota_hero_rattletrap",
+        "npc_dota_hero_slardar",
+        "npc_dota_hero_tusk",
+        "npc_dota_hero_vengefulspirit",
+        "npc_dota_hero_abaddon"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 709,
+      "final_world_hash": "0xdbc8dc45dd6bd385",
+      "final_orders_hash": "0x2284be8b6cd77d7b",
+      "total_orders": 769,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x1e8a7d82fd9eb038",
+          "orders_hash": "0x6eda40e0eb7226a4"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x161c6289cae5d9c1",
+          "orders_hash": "0x484fc2bb67c9a17b"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x889ab5ba279111bc",
+          "orders_hash": "0x0d74514fc5c67547"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x7410b6680f676248",
+          "orders_hash": "0xc1233475b0b51996"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x2751518370c28a6f",
+          "orders_hash": "0xfbf653fcb00542c4"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xe17b0f6747bbf2c7",
+          "orders_hash": "0xeed63490146acc53"
+        },
+        {
+          "tick": 700,
+          "world_hash": "0x0120a294c1b935db",
+          "orders_hash": "0x2284be8b6cd77d7b"
+        }
+      ]
+    },
+    {
+      "name": "heroes_13",
+      "seed": 212059715338253,
+      "heroes": [
+        "npc_dota_hero_ancient_apparition",
+        "npc_dota_hero_bane",
+        "npc_dota_hero_bounty_hunter",
+        "npc_dota_hero_dark_seer",
+        "npc_dota_hero_earth_spirit",
+        "npc_dota_hero_magnataur",
+        "npc_dota_hero_omniknight",
+        "npc_dota_hero_snapfire",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 588,
+      "final_world_hash": "0x1dfa7c77e63ce1c0",
+      "final_orders_hash": "0x4b4594474acbc945",
+      "total_orders": 656,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x352f286ce78d54a5",
+          "orders_hash": "0x53fbad430ec53dcd"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xd17b9f97f6d4aadc",
+          "orders_hash": "0x405474ca14488a7d"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x050e7fcad54cbfb5",
+          "orders_hash": "0x83338ed5ac39d1fe"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x92f3208709146235",
+          "orders_hash": "0xd8dbb963e7d7d691"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x32755d52d0e98ff6",
+          "orders_hash": "0x340d4c3796766950"
+        }
+      ]
+    },
+    {
+      "name": "heroes_14",
+      "seed": 212059715338254,
+      "heroes": [
+        "npc_dota_hero_beastmaster",
+        "npc_dota_hero_broodmother",
+        "npc_dota_hero_elder_titan",
+        "npc_dota_hero_necrolyte",
+        "npc_dota_hero_pangolier",
+        "npc_dota_hero_phantom_assassin",
+        "npc_dota_hero_pugna",
+        "npc_dota_hero_silencer",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 683,
+      "final_world_hash": "0x6784c0bdaafd325d",
+      "final_orders_hash": "0x50a7050de7074e86",
+      "total_orders": 713,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x647e4836bb732c7e",
+          "orders_hash": "0x02444f084a3519bb"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x70c20198cf12bfc0",
+          "orders_hash": "0xc71d1ad3d72b837f"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xc2618225a6924f44",
+          "orders_hash": "0xca48cb6eac18ff85"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x806b854ededafbdb",
+          "orders_hash": "0xd3df79fe743c74ed"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x5ea365325bbe9c58",
+          "orders_hash": "0xbc730ba4d8b756fc"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xfc1074711043ef38",
+          "orders_hash": "0x44618421b1bb137d"
+        }
+      ]
+    },
+    {
+      "name": "heroes_15",
+      "seed": 212059715338255,
+      "heroes": [
+        "npc_dota_hero_axe",
+        "npc_dota_hero_brewmaster",
+        "npc_dota_hero_lina",
+        "npc_dota_hero_mirana",
+        "npc_dota_hero_muerta",
+        "npc_dota_hero_rubick",
+        "npc_dota_hero_tiny",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 759,
+      "final_world_hash": "0x563e0eb1354d1342",
+      "final_orders_hash": "0x1ab74006f3749009",
+      "total_orders": 699,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0xeb4df46763791a32",
+          "orders_hash": "0x037a3177e5571678"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xdfcb6246dabbfc9a",
+          "orders_hash": "0x633167b79a6e3e1c"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x8ff6f91c90327a01",
+          "orders_hash": "0x0af556266717d046"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x885b3ce7761dcedc",
+          "orders_hash": "0xe6920abecd709a6f"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x820ac9e3ba6ba166",
+          "orders_hash": "0x559c3424a75a708e"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xd5fbfadca7733883",
+          "orders_hash": "0x6c9bf5f08eefbcc6"
+        },
+        {
+          "tick": 700,
+          "world_hash": "0x3f42671d8a4b5ff9",
+          "orders_hash": "0xed2f04e523c8303a"
+        }
+      ]
+    },
+    {
+      "name": "heroes_overflow_00",
+      "seed": 212059715342336,
+      "heroes": [
+        "npc_dota_hero_witch_doctor",
+        "npc_dota_hero_wisp",
+        "npc_dota_hero_abaddon",
+        "npc_dota_hero_abyssal_underlord",
+        "npc_dota_hero_alchemist",
+        "npc_dota_hero_ancient_apparition",
+        "npc_dota_hero_antimage",
+        "npc_dota_hero_arc_warden",
+        "npc_dota_hero_axe",
+        "npc_dota_hero_bane"
+      ],
+      "max_ticks": 3000,
+      "final_tick": 539,
+      "final_world_hash": "0x868b52962e349713",
+      "final_orders_hash": "0x1ef66a289be43a3a",
+      "total_orders": 570,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x2221ac0f4e97373a",
+          "orders_hash": "0xf5bc813ad331a359"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0xd4462da85bc09b9d",
+          "orders_hash": "0x8bf8833060bde902"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0xb0fc67cbf79b49e7",
+          "orders_hash": "0xd495dee1f45ad371"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x5cef36588cea89aa",
+          "orders_hash": "0xfc68e8dae06ad0f3"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0xef892a3c4dcc5383",
+          "orders_hash": "0x3b0bf5b2f415cdba"
+        }
+      ]
+    },
+    {
+      "name": "objectives_all",
+      "seed": 212059715377561,
+      "heroes": [
+        "npc_dota_hero_sven",
+        "npc_dota_hero_ursa",
+        "npc_dota_hero_sniper",
+        "npc_dota_hero_lina",
+        "npc_dota_hero_crystal_maiden",
+        "npc_dota_hero_axe",
+        "npc_dota_hero_pudge",
+        "npc_dota_hero_lion",
+        "npc_dota_hero_earthshaker",
+        "npc_dota_hero_antimage"
+      ],
+      "max_ticks": 5500,
+      "final_tick": 4020,
+      "final_world_hash": "0xf4f3a0db76e105c1",
+      "final_orders_hash": "0x64183518c9950d26",
+      "total_orders": 501,
+      "checkpoint_interval": 100,
+      "checkpoints": [
+        {
+          "tick": 100,
+          "world_hash": "0x3f67d7f8c21a7a80",
+          "orders_hash": "0xc1b55ed2149379f9"
+        },
+        {
+          "tick": 200,
+          "world_hash": "0x4228467315ca0175",
+          "orders_hash": "0x224297440deaf7e0"
+        },
+        {
+          "tick": 300,
+          "world_hash": "0x440f6c43b0decec9",
+          "orders_hash": "0x224297440deaf7e0"
+        },
+        {
+          "tick": 400,
+          "world_hash": "0x1146d10ee09778ed",
+          "orders_hash": "0xa068444df52035cd"
+        },
+        {
+          "tick": 500,
+          "world_hash": "0x546a9af5c3db8c7e",
+          "orders_hash": "0xa068444df52035cd"
+        },
+        {
+          "tick": 600,
+          "world_hash": "0xae8139d644e05c94",
+          "orders_hash": "0xa068444df52035cd"
+        },
+        {
+          "tick": 700,
+          "world_hash": "0x97e6648a77174adc",
+          "orders_hash": "0x078a0bcca971c3de"
+        },
+        {
+          "tick": 800,
+          "world_hash": "0xb0100910ea528066",
+          "orders_hash": "0x078a0bcca971c3de"
+        },
+        {
+          "tick": 900,
+          "world_hash": "0x041066d2453e507b",
+          "orders_hash": "0x078a0bcca971c3de"
+        },
+        {
+          "tick": 1000,
+          "world_hash": "0x4f7c53a85b7bf71e",
+          "orders_hash": "0x9ea17c4df554d414"
+        },
+        {
+          "tick": 1100,
+          "world_hash": "0x1db102b50592283f",
+          "orders_hash": "0x8b17006714cababa"
+        },
+        {
+          "tick": 1200,
+          "world_hash": "0x45becad76f7bfb49",
+          "orders_hash": "0x3cdc5ec2e306c569"
+        },
+        {
+          "tick": 1300,
+          "world_hash": "0xbe00eac5eb5d2778",
+          "orders_hash": "0x7a220c6e2a58a5d2"
+        },
+        {
+          "tick": 1400,
+          "world_hash": "0xe00997eae8b97472",
+          "orders_hash": "0xb66325f09041a143"
+        },
+        {
+          "tick": 1500,
+          "world_hash": "0xd8ef947c6cd2716a",
+          "orders_hash": "0x87c60d9a7d3f380e"
+        },
+        {
+          "tick": 1600,
+          "world_hash": "0x212019f2227a99ed",
+          "orders_hash": "0x87c60d9a7d3f380e"
+        },
+        {
+          "tick": 1700,
+          "world_hash": "0xcb3cbba01030e467",
+          "orders_hash": "0x6afb0363c35f3ce1"
+        },
+        {
+          "tick": 1800,
+          "world_hash": "0x3d50a018ed14aa8c",
+          "orders_hash": "0x99df417d70766b24"
+        },
+        {
+          "tick": 1900,
+          "world_hash": "0x5cef3a8e3fe99772",
+          "orders_hash": "0x99df417d70766b24"
+        },
+        {
+          "tick": 2000,
+          "world_hash": "0xfcd5d2d790cd70a8",
+          "orders_hash": "0x1730f927361886ed"
+        },
+        {
+          "tick": 2100,
+          "world_hash": "0x45d7f2289d37ff1a",
+          "orders_hash": "0xe04646dd4daec53a"
+        },
+        {
+          "tick": 2200,
+          "world_hash": "0x491a9987b904c948",
+          "orders_hash": "0xfe964ae44c5f6715"
+        },
+        {
+          "tick": 2300,
+          "world_hash": "0xa6991f8f862645c6",
+          "orders_hash": "0xf03d1c561662830c"
+        },
+        {
+          "tick": 2400,
+          "world_hash": "0x9c3652f45855c00f",
+          "orders_hash": "0x7bdb7aa9393373e5"
+        },
+        {
+          "tick": 2500,
+          "world_hash": "0x3afe016cceb23fcc",
+          "orders_hash": "0x007f090772a6a033"
+        },
+        {
+          "tick": 2600,
+          "world_hash": "0xf6bd092312250bd2",
+          "orders_hash": "0x28fe8915d57521a6"
+        },
+        {
+          "tick": 2700,
+          "world_hash": "0x272661e8e88d5185",
+          "orders_hash": "0xcb6127a8a1327864"
+        },
+        {
+          "tick": 2800,
+          "world_hash": "0xe900cc16e9923bb4",
+          "orders_hash": "0x12f25f532f19f1be"
+        },
+        {
+          "tick": 2900,
+          "world_hash": "0xc57ba95e3bef2307",
+          "orders_hash": "0xc0c7605117c2150e"
+        },
+        {
+          "tick": 3000,
+          "world_hash": "0x3b77849d8f1a79df",
+          "orders_hash": "0x233e43824cd6674c"
+        },
+        {
+          "tick": 3100,
+          "world_hash": "0x6d2607be053ef43f",
+          "orders_hash": "0x4965a9e02dc41f58"
+        },
+        {
+          "tick": 3200,
+          "world_hash": "0x2953c7348c7a0035",
+          "orders_hash": "0xcfcdaf34545b58e1"
+        },
+        {
+          "tick": 3300,
+          "world_hash": "0x257e4416afc1ce24",
+          "orders_hash": "0xe74d5fd79f0159b7"
+        },
+        {
+          "tick": 3400,
+          "world_hash": "0xc33f03762cde0b23",
+          "orders_hash": "0xac0c34ea791cb97f"
+        },
+        {
+          "tick": 3500,
+          "world_hash": "0x9d46a840dbf36007",
+          "orders_hash": "0x5bb3584abd7818db"
+        },
+        {
+          "tick": 3600,
+          "world_hash": "0xef2b1896f51c787b",
+          "orders_hash": "0xf9cd5b09a4abcd8e"
+        },
+        {
+          "tick": 3700,
+          "world_hash": "0x31c0ccba2e684d51",
+          "orders_hash": "0xea6a3639880ff246"
+        },
+        {
+          "tick": 3800,
+          "world_hash": "0xe576f1d72d077ae6",
+          "orders_hash": "0xa4d1e105aa46aae0"
+        },
+        {
+          "tick": 3900,
+          "world_hash": "0x0daf3540fa2a8161",
+          "orders_hash": "0x7397d39bbbedceb5"
+        },
+        {
+          "tick": 4000,
+          "world_hash": "0x130b8b1c63084440",
+          "orders_hash": "0xba10af747683aa94"
+        }
+      ]
+    }
+  ]
+}

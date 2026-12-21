@@ -93,6 +93,10 @@ groups = ["core"]
 paths = ["tools/workshop_determinism_pin.json"]
 groups = ["lua", "tooling"]
 
+[[route]]
+paths = ["tools/coverage_determinism_pins.json"]
+groups = ["game_determinism", "tooling"]
+
 # dotaoss_proto, dotaoss_core, dotaoss_replay and dotaoss_client: each crate is one group, and a change to any of them runs
 # everything above it.
 [[group]]
@@ -165,7 +169,22 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 [[group]]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
-paths = ["tools/test_*.py", "tools/bisect_workshop_determinism.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/debug_assert_audit.py", "tools/no_hand_unitdefs.py", "tools/no_systems_gameplay_consts.py", "tools/feature_forks.py", "tools/crate_graph.py", "tools/fuzz_smoke.py", "tools/scenarios_layout.py", "tools/tcb_audit.py", "tools/tcb.toml", "tools/vscript_oracle.py"]
+paths = [
+    "tools/test_*.py",
+    "tools/bisect_workshop_determinism.py",
+    "tools/bot_api_census.py",
+    "tools/bot_api_reference.tsv",
+    "tools/debug_assert_audit.py",
+    "tools/no_hand_unitdefs.py",
+    "tools/no_systems_gameplay_consts.py",
+    "tools/feature_forks.py",
+    "tools/crate_graph.py",
+    "tools/fuzz_smoke.py",
+    "tools/scenarios_layout.py",
+    "tools/tcb_audit.py",
+    "tools/tcb.toml",
+    "tools/vscript_oracle.py",
+]
 also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs"]
 tests = [{ unittest = "tools" }]
 
@@ -420,6 +439,7 @@ name = "game_determinism"
 about = "the pins (whole matches replay their fingerprints) and the dummy bench's digests: any change of the simulation"
 paths = [
     "crates/dotaoss_world/src/game/tests/determinism.rs",
+    "crates/dotaoss_world/tests/coverage_determinism.rs",
     "crates/dotaoss_world/src/bench_support.rs",
     "crates/dotaoss_world/benches/**",
 ]
@@ -431,6 +451,7 @@ also_paths = [
 ]
 tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
+    { crate = "dotaoss_world", target = "test:coverage_determinism" },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
 commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]
