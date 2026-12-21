@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
@@ -4268,7 +4268,7 @@ fn run_selected_pins(
         ));
     }
 
-    let mut outcomes = Vec::new();
+    let mut selected = Vec::new();
     let mut tape_info: PinTapeMap = BTreeMap::new();
     for name in &all_names {
         if let Some(f) = filter
@@ -4299,24 +4299,95 @@ fn run_selected_pins(
             }
             None => (None, None),
         };
+        let checkpoint_interval = exp_pin.map_or(CHECKPOINT_INTERVAL, |p| p.checkpoint_interval);
+        let slice_idx = if name == "objectives_all" {
+            None
+        } else {
+            Some(
+                specs
+                    .iter()
+                    .position(|s| s.name == *name)
+                    .expect("slice spec"),
+            )
+        };
+        tape_info.insert(name.clone(), ExpectedPinTape { entries, warning });
+        selected.push((name.clone(), checkpoint_interval, slice_idx));
+    }
+
+    let run_one = |(name, checkpoint_interval, slice_idx): &(String, u32, Option<usize>)| {
+        let entries = tape_info.get(name).and_then(|info| info.entries.as_deref());
         let opts = RunOptions {
-            checkpoint_interval: exp_pin.map_or(CHECKPOINT_INTERVAL, |p| p.checkpoint_interval),
-            expected_tape: entries.as_deref(),
+            checkpoint_interval: *checkpoint_interval,
+            expected_tape: entries,
             dump_tick,
             stop_after_dump,
         };
-        let outcome = if name == "objectives_all" {
-            run_objectives_pin(opts)
-        } else {
-            let idx = specs
-                .iter()
-                .position(|s| s.name == *name)
-                .expect("slice spec");
-            run_hero_slice(idx, &specs[idx], opts)
+        match slice_idx {
+            Some(idx) => run_hero_slice(*idx, &specs[*idx], opts),
+            None => run_objectives_pin(opts),
+        }
+    };
+
+    let worker_cap = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(usize::from)
+                .unwrap_or(1)
+        });
+    let workers = selected.len().min(worker_cap);
+
+    let outcomes = if dump_tick.is_some() || workers <= 1 {
+        selected.iter().map(run_one).collect()
+    } else {
+        // Dispatch `objectives_all` (4020 ticks, longest pin) first on the calling thread while
+        // helper workers process the remaining slices in parallel, writing each outcome back to
+        // its canonical `selected` index so output, aggregate hashes, and failure reporting stay
+        // bit-identical and the calling thread is guaranteed dirty before the reruns below.
+        let mut order: Vec<usize> = (0..selected.len()).collect();
+        order.sort_by_key(|&idx| usize::from(selected[idx].2.is_some()));
+        let next = AtomicUsize::new(1);
+        let results: Vec<std::sync::Mutex<Option<std::thread::Result<PinRunOutcome>>>> = (0
+            ..selected.len())
+            .map(|_| std::sync::Mutex::new(None))
+            .collect();
+        let run_slot = |idx: usize| {
+            let outcome =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_one(&selected[idx])));
+            *results[idx].lock().expect("result slot lock") = Some(outcome);
         };
-        tape_info.insert(name.clone(), ExpectedPinTape { entries, warning });
-        outcomes.push(outcome);
-    }
+        let drain_rest = || loop {
+            let step = next.fetch_add(1, Ordering::Relaxed);
+            let Some(&idx) = order.get(step) else {
+                break;
+            };
+            run_slot(idx);
+        };
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain_rest)).collect();
+            run_slot(order[0]);
+            drain_rest();
+            for handle in handles {
+                if let Err(payload) = handle.join() {
+                    std::panic::resume_unwind(payload);
+                }
+            }
+        });
+        let mut outcomes = Vec::with_capacity(selected.len());
+        for slot in results {
+            match slot
+                .into_inner()
+                .expect("result slot lock")
+                .expect("every selected pin ran")
+            {
+                Ok(outcome) => outcomes.push(outcome),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
+        outcomes
+    };
     Ok((outcomes, tape_info))
 }
 
@@ -5003,6 +5074,8 @@ fn full_coverage_determinism_pins() {
     );
 
     // P2-9: Double-check bit-exact self-determinism on BOTH heroes_00 AND objectives_all!
+    // Run sequentially on the calling thread (already dirtied by the main sweep) so any
+    // thread-local or cross-match state carry-over surfaces deterministically.
     let rerun_opts = RunOptions {
         checkpoint_interval: doc.checkpoint_interval,
         expected_tape: None,
@@ -5011,11 +5084,11 @@ fn full_coverage_determinism_pins() {
     };
     let rerun_hero = run_hero_slice(0, &specs[0], rerun_opts);
     assert_runs_bit_exact(&outcomes[0], &rerun_hero).expect("heroes_00 bit-exact self-determinism");
+    let rerun_obj = run_objectives_pin(rerun_opts);
     let obj_outcome = outcomes
         .iter()
         .find(|o| o.name == "objectives_all")
         .expect("objectives_all outcome");
-    let rerun_obj = run_objectives_pin(rerun_opts);
     assert_runs_bit_exact(obj_outcome, &rerun_obj)
         .expect("objectives_all bit-exact self-determinism");
 

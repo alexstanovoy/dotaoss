@@ -343,13 +343,69 @@ fn match_ticks(preset: RulePreset) -> u32 {
     }
 }
 
+fn worker_cap() -> usize {
+    std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(usize::from)
+                .unwrap_or(1)
+        })
+}
+
+/// Runs `f` across `items` using at most `worker_cap()` threads (calling thread as worker 0),
+/// preserving canonical index order and propagating the lowest-index panic on failure.
+fn run_bounded<T: Sync, R: Send, F: Fn(&T) -> R + Sync>(items: &[T], f: F) -> Vec<R> {
+    let workers = items.len().min(worker_cap());
+    if workers <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: Vec<std::sync::Mutex<Option<std::thread::Result<R>>>> = (0..items.len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let drain = || loop {
+        let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let Some(item) = items.get(idx) else {
+            break;
+        };
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(item)));
+        *results[idx].lock().expect("result slot lock") = Some(outcome);
+    };
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain)).collect();
+        drain();
+        for handle in handles {
+            if let Err(payload) = handle.join() {
+                std::panic::resume_unwind(payload);
+            }
+        }
+    });
+    results
+        .into_iter()
+        .map(|slot| {
+            match slot
+                .into_inner()
+                .expect("result slot lock")
+                .expect("every item ran")
+            {
+                Ok(value) => value,
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        })
+        .collect()
+}
+
 /// Replays the pinned matches on a map and rule preset and checks them against their pins,
 /// the whole match.
 fn check(map: MapId, preset: RulePreset) {
-    for pinned in PINS
+    let matching: Vec<&Pinned> = PINS
         .iter()
         .filter(|pinned| pinned.map == map && pinned.preset == preset)
-    {
+        .collect();
+    run_bounded(&matching, |&pinned| {
         assert!(map_of(pinned.map).id == pinned.map, "the map is registered");
         let whole = match_ticks(pinned.preset);
         let (checkpoints, last) = replay(pinned, whole);
@@ -374,7 +430,7 @@ fn check(map: MapId, preset: RulePreset) {
                 pinned.seed
             );
         }
-    }
+    });
 }
 
 #[test]
@@ -477,8 +533,8 @@ fn a_cloned_world_plays_on_as_the_original() {
 /// Ticks the fog-blind replays run: four checkpoints.
 const BLIND_TICKS: u32 = 4 * CHECKPOINT_TICKS;
 
-/// The world hashes of every pinned match played by drivers that see
-/// everything, at each checkpoint within [`BLIND_TICKS`].
+/// The world hashes of every pinned match played sequentially on the calling thread by drivers
+/// that see everything, at each checkpoint within [`BLIND_TICKS`].
 fn blind_hashes(project_sides: bool) -> Vec<Vec<(u32, u64)>> {
     PINS.iter()
         .map(|pinned| {
@@ -505,7 +561,7 @@ fn print_blind_pins() {
 /// over the first checkpoints of every pinned match.
 #[test]
 fn whatever_a_view_shows_an_order_on_it_may_name() {
-    for pinned in &PINS {
+    run_bounded(&PINS, |pinned| {
         let cfg = config(pinned);
         let mut world = World::for_match(&cfg, cfg.rng());
         let mut drivers: Vec<Driver> = (0..cfg.picks.len() as u64)
@@ -523,7 +579,7 @@ fn whatever_a_view_shows_an_order_on_it_may_name() {
             };
             world.advance_trusted(&commands);
         }
-    }
+    });
 }
 
 /// Asserts that every seat with a hero standing may name in an order every
@@ -553,25 +609,19 @@ fn each_shown_is_nameable(world: &World) {
 #[test]
 #[ignore = "records pins"]
 fn print_pins() {
-    std::thread::scope(|scope| {
-        let records: Vec<_> = PINS
-            .iter()
-            .map(|pinned| scope.spawn(move || replay(pinned, match_ticks(pinned.preset))))
-            .collect();
-        for (pinned, record) in PINS.iter().zip(records) {
-            let (checkpoints, last) = record.join().expect("pinned replay");
-            println!(
-                "map {} preset {} seed {} last {:#018x}",
-                pinned.map.0,
-                pinned.preset,
-                pinned.seed,
-                last.unwrap_or(0)
-            );
-            for (tick, world, stream) in checkpoints {
-                println!("({tick}, {world:#018x}, {stream:#018x}),");
-            }
+    let records = run_bounded(&PINS, |pinned| replay(pinned, match_ticks(pinned.preset)));
+    for (pinned, (checkpoints, last)) in PINS.iter().zip(records) {
+        println!(
+            "map {} preset {} seed {} last {:#018x}",
+            pinned.map.0,
+            pinned.preset,
+            pinned.seed,
+            last.unwrap_or(0)
+        );
+        for (tick, world, stream) in checkpoints {
+            println!("({tick}, {world:#018x}, {stream:#018x}),");
         }
-    });
+    }
 }
 
 /// Side projection must not affect identically commanded simulations. 75b65963's
