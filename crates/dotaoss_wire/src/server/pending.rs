@@ -8,13 +8,19 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(any(test, feature = "test-support"))]
+use super::AdmissionDeadlines;
+use super::admission_deadlines::{TaskClock, TaskObserver, spawn_tracked};
 use super::{FrameStream, NetEvent, Places, ReadEnd, ReservedGroups, SpawnContext};
 use crate::MonoTime;
+#[cfg(test)]
 use crate::time::Clock;
 
 /// Completed TCP/WebSocket connections awaiting adoption; handshakes have a separate pool.
@@ -53,28 +59,109 @@ struct PendingEntry {
 }
 
 #[derive(Clone)]
-pub(super) struct PendingAdmissions {
+enum PendingClock {
+    Task(TaskClock),
+    #[cfg(test)]
+    Virtual(crate::VirtualClock),
+}
+
+impl PendingClock {
+    fn now(&self) -> MonoTime {
+        match self {
+            Self::Task(clock) => clock.now(),
+            #[cfg(test)]
+            Self::Virtual(clock) => clock.now(),
+        }
+    }
+
+    fn uses_tokio_timers(&self) -> bool {
+        matches!(self, Self::Task(_))
+    }
+}
+
+#[derive(Clone)]
+pub struct PendingAdmissions {
     tx: mpsc::UnboundedSender<PendingCmd>,
+    active_count: Arc<AtomicUsize>,
 }
 
 impl PendingAdmissions {
+    #[cfg(test)]
     pub(super) fn start_on(handle: &Handle) -> Self {
-        Self::start_on_clock(handle, Clock::Wall)
+        Self::start_with_task_clock(handle, TaskClock::Wall, None)
     }
 
-    pub(super) fn start_on_clock(handle: &Handle, clock: Clock) -> Self {
+    pub(super) fn start_with_task_clock(
+        handle: &Handle,
+        clock: TaskClock,
+        observer: Option<TaskObserver>,
+    ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
+        let active_count = Arc::new(AtomicUsize::new(0));
         let actor_tx = tx.clone();
         let timer_handle = handle.clone();
-        handle.spawn(run_actor(rx, actor_tx, timer_handle, clock));
-        Self { tx }
+        let actor_count = Arc::clone(&active_count);
+        let timer_observer = observer.clone();
+        let _abort = spawn_tracked(
+            handle,
+            observer.as_ref(),
+            run_actor(
+                rx,
+                actor_tx,
+                timer_handle,
+                PendingClock::Task(clock),
+                actor_count,
+                timer_observer,
+            ),
+        );
+        Self { tx, active_count }
+    }
+
+    /// Starts a pending-admission pool attached to `deadlines` (sharing its deterministic clock
+    /// and task-panic observer in tests and fuzz targets).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn start_with_deadlines(deadlines: &AdmissionDeadlines) -> io::Result<Self> {
+        let (handle, _guard) = deadlines.runtime_handle()?;
+        Ok(Self::start_with_task_clock(
+            &handle,
+            deadlines.task_clock(),
+            deadlines.task_observer(),
+        ))
+    }
+
+    #[cfg(test)]
+    pub(super) fn start_on_clock(handle: &Handle, clock: Clock) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let active_count = Arc::new(AtomicUsize::new(0));
+        let actor_tx = tx.clone();
+        let timer_handle = handle.clone();
+        let actor_count = Arc::clone(&active_count);
+        let pending_clock = match clock {
+            Clock::Wall => PendingClock::Task(TaskClock::Wall),
+            Clock::Virtual(virtual_clock) => PendingClock::Virtual(virtual_clock),
+        };
+        handle.spawn(run_actor(
+            rx,
+            actor_tx,
+            timer_handle,
+            pending_clock,
+            actor_count,
+            None,
+        ));
+        Self { tx, active_count }
+    }
+
+    /// Current number of pending admissions held in the bounded pool.
+    #[must_use]
+    pub fn active_count(&self) -> usize {
+        self.active_count.load(Ordering::Acquire)
     }
 
     /// Attempts to admit `stream` from `peer` into the bounded pending queue.
     ///
     /// Returns `None` (dropping `stream` immediately) when the global or per-source pending cap
     /// is full or the runtime is shutting down.
-    pub(super) async fn admit(
+    pub(crate) async fn admit(
         &self,
         peer: Option<IpAddr>,
         stream: Box<dyn FrameStream>,
@@ -119,7 +206,9 @@ async fn run_actor(
     mut rx: mpsc::UnboundedReceiver<PendingCmd>,
     actor_tx: mpsc::UnboundedSender<PendingCmd>,
     handle: Handle,
-    clock: Clock,
+    clock: PendingClock,
+    active_count: Arc<AtomicUsize>,
+    observer: Option<TaskObserver>,
 ) {
     let mut places = Places::default();
     let mut entries: HashMap<u64, PendingEntry> = HashMap::new();
@@ -137,6 +226,7 @@ async fn run_actor(
             match item {
                 PendingCmd::Release { id } => {
                     if let Some(entry) = entries.remove(&id) {
+                        active_count.store(entries.len(), Ordering::Release);
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
@@ -168,6 +258,7 @@ async fn run_actor(
                 PendingCmd::Adopt { id, ctx } => {
                     let now = clock.now();
                     let live_stream = entries.remove(&id).and_then(|entry| {
+                        active_count.store(entries.len(), Ordering::Release);
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
@@ -229,18 +320,16 @@ async fn run_actor(
             let id = next_id;
             next_id = next_id.wrapping_add(1);
             let due = clock.now().saturating_add(PENDING_TIMEOUT);
-            let expire_abort = clock.is_wall().then(|| {
+            let expire_abort = clock.uses_tokio_timers().then(|| {
                 let expire_tx = actor_tx.clone();
-                handle
-                    .spawn(async move {
-                        tokio::time::sleep(PENDING_TIMEOUT).await;
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "pending actor may already have shut down"
-                        )]
-                        let _ = expire_tx.send(PendingCmd::Expire { id });
-                    })
-                    .abort_handle()
+                spawn_tracked(&handle, observer.as_ref(), async move {
+                    tokio::time::sleep(PENDING_TIMEOUT).await;
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "pending actor may already have shut down"
+                    )]
+                    let _ = expire_tx.send(PendingCmd::Expire { id });
+                })
             });
             let stream_peer = stream.peer().or(peer);
             entries.insert(
@@ -252,6 +341,7 @@ async fn run_actor(
                     expire_abort,
                 },
             );
+            active_count.store(entries.len(), Ordering::Release);
             let pending = PendingStream {
                 id: Some(id),
                 peer: stream_peer,
@@ -260,6 +350,7 @@ async fn run_actor(
             if reply.send(Some(pending)).is_err()
                 && let Some(entry) = entries.remove(&id)
             {
+                active_count.store(entries.len(), Ordering::Release);
                 if let Some(abort) = entry.expire_abort {
                     abort.abort();
                 }
@@ -268,6 +359,7 @@ async fn run_actor(
             }
         }
     }
+    active_count.store(0, Ordering::Release);
 }
 
 struct PendingStream {

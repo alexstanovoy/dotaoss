@@ -28,8 +28,8 @@ use self::chat::Rates;
 use crate::chat::ChatOpts;
 use crate::lobby::{ReservedSeat, Roster, RosterSeat};
 use crate::net::{
-    AdmissionDeadlines, Connection, FrameStream, Linger, Listeners, LiveConnections, NetEvent,
-    Terms,
+    AdmissionDeadlines, Connection, FrameStream, Linger, ListenerFailure, Listeners,
+    LiveConnections, NetEvent, Terms,
 };
 use crate::outside::{Ask, Outside, wire_seconds};
 use crate::replay::ReplayWriter;
@@ -578,6 +578,7 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
         left: Vec::new(),
         world_tick: Arc::new(AtomicU32::new(0)),
         admission_deadlines,
+        listener_failed: None,
         #[cfg(not(test))]
         hello_deadline: HELLO_DEADLINE,
         #[cfg(test)]
@@ -1135,6 +1136,16 @@ impl Server {
                 self.close_all();
                 Ok(end)
             }
+            Lobby::ListenerFailed(failure) => {
+                self.broadcast(&ServerMsg::MatchAborted {
+                    reason: AbortReason::Internal,
+                    stats: None,
+                });
+                let replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+                let _ = replay.finish();
+                self.close_all();
+                Err(std::io::Error::other(failure))
+            }
         }
     }
 }
@@ -1148,6 +1159,8 @@ enum Lobby {
     Abandoned { absent: Vec<SlotId> },
     /// The service ended the match before it began.
     Aborted(AbortReason),
+    /// A supervised accept loop died; exit cleanly with an error so the launcher restarts.
+    ListenerFailed(ListenerFailure),
 }
 
 /// Seats a side holds at most: a Dota lobby's team has five slots.
@@ -1408,6 +1421,7 @@ struct Server {
     /// What the service that runs the server asks of it: a time limit, a request to stop.
     outside: Outside,
     admission_deadlines: AdmissionDeadlines,
+    listener_failed: Option<ListenerFailure>,
     hello_deadline: Duration,
     #[cfg(test)]
     panic_at_tick: Option<u32>,
@@ -1707,6 +1721,15 @@ impl Server {
                 );
                 tracing::warn!("player {} ({seat}) {breach}; closing its connection", id.0);
                 (id, false)
+            }
+            NetEvent::ListenerFailed(failure) => {
+                tracing::error!(
+                    listener = failure.listener,
+                    detail = %failure.detail,
+                    "listener supervisor reported fatal failure; ending server"
+                );
+                self.listener_failed = Some(failure);
+                return None;
             }
         };
         // A connection let go is read on no more: it is not parting any longer.
@@ -2246,6 +2269,9 @@ impl Server {
     }
 
     fn lobby_turn(&mut self) -> Option<Lobby> {
+        if let Some(failure) = self.listener_failed.take() {
+            return Some(Lobby::ListenerFailed(failure));
+        }
         if let Some(reason) = self.outside_ends() {
             return Some(Lobby::Aborted(reason));
         }
@@ -2288,6 +2314,9 @@ impl Server {
 
     fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
         self.hear_in_lobby(first);
+        if let Some(failure) = self.listener_failed.take() {
+            return Some(Lobby::ListenerFailed(failure));
+        }
         if self.left_during_picks() {
             return Some(Lobby::Abandoned { absent: Vec::new() });
         }
@@ -2299,6 +2328,9 @@ impl Server {
                 break;
             };
             self.hear_in_lobby(next);
+            if let Some(failure) = self.listener_failed.take() {
+                return Some(Lobby::ListenerFailed(failure));
+            }
             if self.left_during_picks() {
                 return Some(Lobby::Abandoned { absent: Vec::new() });
             }
@@ -2616,6 +2648,10 @@ impl Server {
             }
         };
         let replay_truncated = replay.finish();
+        if let Some(failure) = self.listener_failed.take() {
+            self.close_all();
+            return Err(std::io::Error::other(failure));
+        }
         let end = with_truncated(end, replay_truncated);
         // The service hears of the end now, its replay closed whole, whatever the players do next.
         let decided_at = self.outside.elapsed();
@@ -2634,6 +2670,9 @@ impl Server {
             self.linger(decided_at);
         }
         self.close_all();
+        if let Some(failure) = self.listener_failed.take() {
+            return Err(std::io::Error::other(failure));
+        }
         Ok(end)
     }
 
@@ -2870,6 +2909,15 @@ impl Server {
                     self.lose_conn(id);
                 }
                 Ok(NetEvent::Breached(id, _)) => self.drop_conn(id),
+                Ok(NetEvent::ListenerFailed(failure)) => {
+                    tracing::error!(
+                        listener = failure.listener,
+                        detail = %failure.detail,
+                        "listener supervisor reported fatal failure during match-end linger"
+                    );
+                    self.listener_failed = Some(failure);
+                    break;
+                }
                 Ok(NetEvent::Msg(..))
                 | Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
             }
@@ -3298,6 +3346,9 @@ impl Server {
                 deadline = self.gather_deadline(game, inbox, pace, now);
             }
             self.drop_strangers(now);
+            if self.listener_failed.is_some() {
+                return Some(AbortReason::Internal);
+            }
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
             }
@@ -3315,7 +3366,11 @@ impl Server {
                 .min(self.next_stranger_deadline().unwrap_or(deadline));
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
-                    if self.match_event(event, game, inbox, replay) {
+                    let wake_early = self.match_event(event, game, inbox, replay);
+                    if self.listener_failed.is_some() {
+                        return Some(AbortReason::Internal);
+                    }
+                    if wake_early {
                         return None;
                     }
                 }

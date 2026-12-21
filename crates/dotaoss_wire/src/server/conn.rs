@@ -15,21 +15,27 @@ use dotaoss_proto::{
     PreambleError, PreambleStep, ServerMsg, WIRE_PREAMBLE_MAGIC, check_preamble, decode_payload,
     encode_frame_to_vec, encode_preamble,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::net::tcp::OwnedReadHalf;
-use tokio::sync::watch;
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, watch};
 
-use super::admission_deadlines::DriverRuntime;
+use super::admission_deadlines::{DriverRuntime, TaskClock, TaskObserver, spawn_tracked};
 use super::inbound::{PeerBudget, Refused};
+use super::listeners::{AcceptExit, ListenerFailure, is_transient_accept_error};
 use super::outbox::{SentSignal, Write, Writer};
+use super::socket_control::{Accepted, Acceptor, SocketControl, TcpSocketControl, read_first_byte};
+use super::ws::{HandshakeRelease, HandshakeTable};
 use crate::MonoTime;
 use crate::frame::{Decoder, FrameError, payload};
 use crate::server::{
     AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameStream, Linger, Outbox,
-    OutboxReader, Parting, ReadEnd, SEND_BUFFER_BYTES, SpawnContext,
+    OutboxReader, Parting, ReadEnd, SEND_BUFFER_BYTES, SpawnContext, groups,
 };
-use crate::time::WallClock;
+
+/// How long a newly accepted TCP peer has to send its first byte before its pre-admission slot
+/// closes (matching WebSocket's [`super::HANDSHAKE_FIRST_BYTE`]).
+pub const TCP_FIRST_BYTE_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Everything that reaches the server thread from the network.
 pub enum NetEvent {
@@ -42,6 +48,9 @@ pub enum NetEvent {
     Disconnected(PlayerId),
     /// A peer broke the protocol, and will be heard from no more.
     Breached(PlayerId, Breach),
+    /// A supervised accept loop panicked or exited fatally; the server must exit so the launcher
+    /// can restart it instead of running silently without accepting connections.
+    ListenerFailed(ListenerFailure),
 }
 
 /// The server-side handle of one peer.
@@ -170,7 +179,9 @@ impl Connection {
         let hold = terms.live.hold()?;
         let peer = stream.peer();
         let (runtime, runtime_guard) = deadlines.runtime_handle()?;
-        let opened = WallClock::now();
+        let clock = deadlines.task_clock();
+        let task_observer = deadlines.task_observer();
+        let opened = clock.now();
         let hello_deadline = opened.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
@@ -207,6 +218,8 @@ impl Connection {
         let receiver = Receiver::new(id, terms, opened, &ticks_sent, &budget, outbox.clone());
         let ctx = SpawnContext {
             runtime,
+            clock,
+            task_observer,
             events: terms.events.clone(),
             receiver,
             outbox: outbox_reader,
@@ -584,63 +597,141 @@ fn is_benign_shutdown(err: &io::Error) -> bool {
     )
 }
 
-pub(crate) fn spawn_tcp_stream(
-    tcp: TcpStream,
+/// Generic TCP/duplex stream spawner parameterized over async read/write halves and
+/// [`SocketControl`]. Used by both live TCP sockets and deterministic `tokio::io::duplex` streams.
+pub(crate) fn spawn_stream<R, W, C>(
+    read: R,
+    write: W,
+    control: C,
+    ctx: SpawnContext,
+) -> io::Result<()>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
+{
+    spawn_stream_inner(
+        read,
+        write,
+        control,
+        ctx,
+        #[cfg(test)]
+        None,
+    );
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct TcpTaskParams {
+    build_id: [u8; 32],
+    idle_timeout: Option<Duration>,
+    clock: TaskClock,
+}
+
+fn spawn_stream_inner<R, W, C>(
+    read: R,
+    write: W,
+    control: C,
     ctx: SpawnContext,
     #[cfg(test)] on_read_exit: Option<Sender<()>>,
-) {
+) where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
+{
     // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
     // which the peer lags longer before it is skipped ahead.
-    if let Err(err) = tcp.set_nodelay(true) {
+    if let Err(err) = control.set_nodelay() {
         tracing::warn!(error = %err, "TCP set_nodelay(true) failed");
     }
-    if let Err(err) = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER_BYTES) {
+    if let Err(err) = control.set_send_buffer(SEND_BUFFER_BYTES) {
         tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "TCP set_send_buffer_size failed");
     }
-    let (read_half, write_half) = tcp.into_split();
     let (shut_read_tx, shut_read_rx) = watch::channel(false);
 
+    let writer_hello = Arc::clone(&ctx.hello);
+    let writer_abort = ctx.abort_rx.clone();
+    let params = TcpTaskParams {
+        build_id: ctx.build_id,
+        idle_timeout: ctx.idle_timeout,
+        clock: ctx.clock,
+    };
     let SpawnContext {
         runtime,
+        task_observer,
         events,
         receiver,
         outbox,
         hello,
         abort_rx,
-        idle_timeout,
-        build_id,
+        ..
     } = ctx;
 
-    let writer_hello = Arc::clone(&hello);
-    let writer_abort = abort_rx.clone();
-    runtime.spawn(async move {
+    let _write_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
         let _held = writer_hello;
-        tcp_write_task(
-            write_half,
-            outbox,
-            build_id,
-            idle_timeout,
-            writer_abort,
-            shut_read_tx,
-        )
-        .await;
+        tcp_write_task(write, control, outbox, params, writer_abort, shut_read_tx).await;
     });
 
-    runtime.spawn(async move {
+    let _read_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
         let _held = hello;
         #[cfg(test)]
         let _exit = on_read_exit.map(ExitNotifier);
-        tcp_read_task(
-            read_half,
-            events,
-            receiver,
-            build_id,
-            idle_timeout,
-            abort_rx,
-            shut_read_rx,
-        )
-        .await;
+        tcp_read_task(read, events, receiver, params, abort_rx, shut_read_rx).await;
     });
+}
+
+#[cfg(test)]
+pub(crate) fn spawn_tcp_stream(
+    tcp: TcpStream,
+    ctx: SpawnContext,
+    on_read_exit: Option<Sender<()>>,
+) {
+    match TcpSocketControl::split_tcp(tcp) {
+        Ok((read_half, write_half, control)) => {
+            spawn_stream_inner(read_half, write_half, control, ctx, on_read_exit);
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "TCP split_tcp failed");
+            drop(ctx.events.send(ctx.receiver.end(ReadEnd::Gone)));
+        }
+    }
+}
+
+/// Generic framed TCP stream over arbitrary async halves and [`SocketControl`].
+pub struct GenericTcpStream<R, W, C> {
+    read: R,
+    write: W,
+    control: C,
+}
+
+impl<R, W, C> GenericTcpStream<R, W, C> {
+    pub fn new(read: R, write: W, control: C) -> Self {
+        Self {
+            read,
+            write,
+            control,
+        }
+    }
+}
+
+impl<R, W, C> FrameStream for GenericTcpStream<R, W, C>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
+{
+    fn peer(&self) -> Option<IpAddr> {
+        self.control.peer()
+    }
+
+    fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
+        let Self {
+            read,
+            write,
+            control,
+        } = *self;
+        spawn_stream(read, write, control, ctx)
+    }
 }
 
 #[cfg(test)]
@@ -663,13 +754,8 @@ impl FrameStream for TcpStream {
     }
 
     fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
-        spawn_tcp_stream(
-            *self,
-            ctx,
-            #[cfg(test)]
-            None,
-        );
-        Ok(())
+        let (read_half, write_half, control) = TcpSocketControl::split_tcp(*self)?;
+        spawn_stream(read_half, write_half, control, ctx)
     }
 }
 
@@ -685,18 +771,13 @@ impl FrameStream for StdTcpStream {
             let _entered = ctx.runtime.enter();
             TcpStream::from_std(stream)?
         };
-        spawn_tcp_stream(
-            tcp,
-            ctx,
-            #[cfg(test)]
-            None,
-        );
-        Ok(())
+        let (read_half, write_half, control) = TcpSocketControl::split_tcp(tcp)?;
+        spawn_stream(read_half, write_half, control, ctx)
     }
 }
 
-async fn read_exact_guarded(
-    reader: &mut BufReader<OwnedReadHalf>,
+async fn read_exact_guarded<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
     buf: &mut [u8],
     idle_timeout: Option<Duration>,
     shut_read: &mut watch::Receiver<bool>,
@@ -717,8 +798,8 @@ async fn read_exact_guarded(
     }
 }
 
-async fn read_tcp_frame(
-    reader: &mut BufReader<OwnedReadHalf>,
+async fn read_tcp_frame<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
     idle_timeout: Option<Duration>,
     shut_read: &mut watch::Receiver<bool>,
     abort_rx: &mut watch::Receiver<bool>,
@@ -740,8 +821,8 @@ async fn read_tcp_frame(
 /// while preventing a refused peer from burning the shared I/O thread for the full linger.
 pub(super) const MAX_LET_GO_DRAIN_BYTES: usize = 64 * 1024;
 
-async fn drain_tcp_after_let_go(
-    reader: &mut BufReader<OwnedReadHalf>,
+async fn drain_tcp_after_let_go<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
     mut drained: usize,
     idle_timeout: Option<Duration>,
     shut_read: &mut watch::Receiver<bool>,
@@ -771,15 +852,17 @@ async fn drain_tcp_after_let_go(
     }
 }
 
-async fn tcp_read_task(
-    read_half: OwnedReadHalf,
+async fn tcp_read_task<R: AsyncRead + Unpin>(
+    read_half: R,
     events: Sender<NetEvent>,
     mut receiver: Receiver,
-    expected_build_id: [u8; 32],
-    idle_timeout: Option<Duration>,
+    params: TcpTaskParams,
     mut abort_rx: watch::Receiver<bool>,
     mut shut_read: watch::Receiver<bool>,
 ) {
+    let expected_build_id = params.build_id;
+    let idle_timeout = params.idle_timeout;
+    let clock = params.clock;
     let mut reader = BufReader::new(read_half);
     let mut preamble = [0u8; PREAMBLE_LEN];
     let end = match read_exact_guarded(
@@ -834,7 +917,7 @@ async fn tcp_read_task(
                         break ReadEnd::Gone;
                     }
                     match receiver
-                        .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
+                        .on_frame_async(&frame, || clock.now(), |event| events.send(event).is_ok())
                         .await
                     {
                         Ok(active) => listening = active,
@@ -851,8 +934,8 @@ async fn tcp_read_task(
     let _ = events.send(receiver.end(end));
 }
 
-async fn write_bytes_tcp(
-    write_half: &mut tokio::net::tcp::OwnedWriteHalf,
+async fn write_bytes_tcp<W: AsyncWrite + Unpin>(
+    write_half: &mut W,
     bytes: &[u8],
     idle_timeout: Option<Duration>,
     outbox: &mut OutboxReader,
@@ -913,14 +996,17 @@ async fn write_bytes_tcp(
     true
 }
 
-async fn tcp_write_task(
-    mut write_half: tokio::net::tcp::OwnedWriteHalf,
+async fn tcp_write_task<W: AsyncWrite + Unpin, C: SocketControl>(
+    mut write_half: W,
+    control: C,
     mut outbox: OutboxReader,
-    build_id: [u8; 32],
-    idle_timeout: Option<Duration>,
+    params: TcpTaskParams,
     mut abort_rx: watch::Receiver<bool>,
     shut_read_tx: watch::Sender<bool>,
 ) {
+    let build_id = params.build_id;
+    let idle_timeout = params.idle_timeout;
+    let clock = params.clock;
     let mut rx_open = true;
     let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
     if !write_bytes_tcp(
@@ -933,16 +1019,16 @@ async fn tcp_write_task(
     )
     .await
     {
-        finish_tcp_write_abort(write_half, &outbox, &abort_rx, &shut_read_tx);
+        finish_tcp_write_abort(write_half, &control, &outbox, &abort_rx, &shut_read_tx);
         return;
     }
-    let mut writer = Writer::new(WallClock::now());
+    let mut writer = Writer::new(clock.now());
     loop {
         if *abort_rx.borrow() {
             outbox.set_aborted();
             break;
         }
-        match writer.poll(&mut outbox, WallClock::now()) {
+        match writer.poll(&mut outbox, clock.now()) {
             Write::Bytes(bytes) => {
                 if !write_bytes_tcp(
                     &mut write_half,
@@ -958,7 +1044,7 @@ async fn tcp_write_task(
                 }
             }
             Write::Wait => {
-                let left = writer.ping_due.saturating_duration_since(WallClock::now());
+                let left = writer.ping_due.saturating_duration_since(clock.now());
                 tokio::select! {
                     biased;
                     _ = wait_true(&mut abort_rx) => {
@@ -990,29 +1076,26 @@ async fn tcp_write_task(
             Write::Abort => break,
         }
     }
-    finish_tcp_write_abort(write_half, &outbox, &abort_rx, &shut_read_tx);
+    finish_tcp_write_abort(write_half, &control, &outbox, &abort_rx, &shut_read_tx);
 }
 
-fn finish_tcp_write_abort(
-    write_half: tokio::net::tcp::OwnedWriteHalf,
+fn finish_tcp_write_abort<W, C: SocketControl>(
+    write_half: W,
+    control: &C,
     outbox: &OutboxReader,
     abort_rx: &watch::Receiver<bool>,
     shut_read_tx: &watch::Sender<bool>,
 ) {
-    if outbox.is_aborted() || *abort_rx.borrow() {
-        if let Err(err) =
-            socket2::SockRef::from(write_half.as_ref()).set_linger(Some(Duration::ZERO))
-            && !matches!(
-                err.kind(),
-                io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
-            )
-        {
-            tracing::warn!(error = %err, "set_linger(0) failed during abort");
-        }
-        // Dropping `OwnedWriteHalf` calls `shutdown(Write)`, emitting a FIN ahead of the RST.
-        // Forgetting it skips `shutdown(Write)` so closing the final half emits a clean RST.
-        write_half.forget();
+    if (outbox.is_aborted() || *abort_rx.borrow())
+        && let Err(err) = control.reset_on_close()
+        && !matches!(
+            err.kind(),
+            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
+        )
+    {
+        tracing::warn!(error = %err, "TCP reset_on_close failed during abort");
     }
+    drop(write_half);
     #[expect(
         clippy::let_underscore_must_use,
         reason = "reader task may already have exited"
@@ -1178,24 +1261,67 @@ impl Conn {
 /// failure (no file handles left) does not spin it.
 pub const ACCEPT_RETRY: Duration = Duration::from_millis(10);
 
-pub(super) async fn accept_tcp(
-    listener: tokio::net::TcpListener,
+/// Accepts incoming TCP streams via `acceptor`, enforcing [`TCP_FIRST_BYTE_DEADLINE`] in a
+/// bounded pre-admission pool before admitting peers into [`super::pending::PendingAdmissions`].
+/// Silent peers close promptly after 2 s without ever holding a pending admission slot.
+pub(super) async fn accept_tcp<A: Acceptor>(
+    mut acceptor: A,
     events: Sender<NetEvent>,
     pending: super::pending::PendingAdmissions,
-) {
-    loop {
-        match listener.accept().await {
-            Ok((stream, peer)) => {
-                let Some(admitted) = pending.admit(Some(peer.ip()), Box::new(stream)).await else {
+    observer: Option<TaskObserver>,
+) -> io::Result<AcceptExit> {
+    let mut pre_admit = HandshakeTable::default();
+    let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
+    let server_gone = Arc::new(AtomicBool::new(false));
+    let handle = Handle::current();
+
+    while !server_gone.load(Ordering::Relaxed) {
+        tokio::select! {
+            biased;
+            Some(id) = release_rx.recv() => {
+                pre_admit.release(id);
+            }
+            accepted = acceptor.accept() => {
+                while let Ok(id) = release_rx.try_recv() {
+                    pre_admit.release(id);
+                }
+                let (read, write, control, peer_ip) = match accepted {
+                    Ok(Accepted::Stream(read, write, control, ip)) => (read, write, control, ip),
+                    Ok(Accepted::Closed) => return Ok(AcceptExit::Shutdown),
+                    Err(err) if is_transient_accept_error(&err) => {
+                        tokio::time::sleep(ACCEPT_RETRY).await;
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                };
+                let Some(slot_id) = pre_admit.reserve_groups(groups(peer_ip)) else {
                     continue;
                 };
-                if events.send(NetEvent::Connected(admitted)).is_err() {
-                    return;
-                }
+                let guard = HandshakeRelease {
+                    tx: release_tx.clone(),
+                    id: slot_id,
+                };
+                let (events, server_gone) = (events.clone(), Arc::clone(&server_gone));
+                let pending = pending.clone();
+                let abort = spawn_tracked(&handle, observer.as_ref(), async move {
+                    let first = tokio::time::timeout(TCP_FIRST_BYTE_DEADLINE, read_first_byte(read)).await;
+                    drop(guard);
+                    let Ok(Ok(prefixed)) = first else {
+                        return;
+                    };
+                    let stream: Box<dyn FrameStream> =
+                        Box::new(GenericTcpStream::new(prefixed, write, control));
+                    if let Some(admitted) = pending.admit(Some(peer_ip), stream).await
+                        && events.send(NetEvent::Connected(admitted)).is_err()
+                    {
+                        server_gone.store(true, Ordering::Relaxed);
+                    }
+                });
+                pre_admit.attach_abort(slot_id, abort);
             }
-            Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
         }
     }
+    Ok(AcceptExit::Shutdown)
 }
 
 /// Test-only async channel stream with a caller-driven virtual idle clock (zero OS sockets,
@@ -1260,6 +1386,8 @@ impl FrameStream for ControlledStream {
         let Self { mut reads, writes } = *self;
         let SpawnContext {
             runtime,
+            clock,
+            task_observer,
             events,
             mut receiver,
             mut outbox,
@@ -1270,16 +1398,16 @@ impl FrameStream for ControlledStream {
         } = ctx;
         let writer_hello = Arc::clone(&hello);
         let mut writer_abort = abort_rx.clone();
-        runtime.spawn(async move {
+        let _write_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
             let _held = writer_hello;
             let mut rx_open = true;
-            let mut writer = Writer::new(WallClock::now());
+            let mut writer = Writer::new(clock.now());
             loop {
                 if *writer_abort.borrow() {
                     outbox.set_aborted();
                     break;
                 }
-                match writer.poll(&mut outbox, WallClock::now()) {
+                match writer.poll(&mut outbox, clock.now()) {
                     Write::Bytes(bytes) => {
                         if writes.send(bytes).is_err() {
                             outbox.set_aborted();
@@ -1287,7 +1415,7 @@ impl FrameStream for ControlledStream {
                         }
                     }
                     Write::Wait => {
-                        let left = writer.ping_due.saturating_duration_since(WallClock::now());
+                        let left = writer.ping_due.saturating_duration_since(clock.now());
                         tokio::select! {
                             biased;
                             _ = wait_true(&mut writer_abort) => {
@@ -1315,7 +1443,7 @@ impl FrameStream for ControlledStream {
                 }
             }
         });
-        runtime.spawn(async move {
+        let _read_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
             let _held = hello;
             let mut silent_for = Duration::ZERO;
             let mut listening = true;
@@ -1333,9 +1461,11 @@ impl FrameStream for ControlledStream {
                             continue;
                         }
                         match receiver
-                            .on_frame_async(&frame, WallClock::now, |event| {
-                                events.send(event).is_ok()
-                            })
+                            .on_frame_async(
+                                &frame,
+                                || clock.now(),
+                                |event| events.send(event).is_ok(),
+                            )
                             .await
                         {
                             Ok(active) => listening = active,
@@ -1462,5 +1592,214 @@ mod tests {
         assert!(live.hold().is_err());
         drop(replacement);
         assert!(live.hold().is_ok());
+    }
+
+    struct DuplexAcceptor {
+        rx: tokio::sync::mpsc::UnboundedReceiver<(
+            tokio::io::ReadHalf<tokio::io::DuplexStream>,
+            tokio::io::WriteHalf<tokio::io::DuplexStream>,
+            crate::server::MockSocketControl,
+            IpAddr,
+        )>,
+    }
+
+    impl Acceptor for DuplexAcceptor {
+        type Read = tokio::io::ReadHalf<tokio::io::DuplexStream>;
+        type Write = tokio::io::WriteHalf<tokio::io::DuplexStream>;
+        type Control = crate::server::MockSocketControl;
+
+        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+            match self.rx.recv().await {
+                Some((r, w, c, ip)) => Ok(Accepted::Stream(r, w, c, ip)),
+                None => Ok(Accepted::Closed),
+            }
+        }
+    }
+
+    #[test]
+    fn tcp_first_byte_deadline_closes_silent_peers_promptly_without_pending_slot() {
+        use crate::server::{MockSocketControl, PendingAdmissions, spawn_tcp_acceptor};
+        use dotaoss_proto::Role;
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime");
+        rt.block_on(async {
+            let deadlines = AdmissionDeadlines::from_handle(Handle::current());
+            let pending = PendingAdmissions::start_with_deadlines(&deadlines).expect("pending");
+            let (tx, rx) = mpsc::channel();
+            let (accept_tx, accept_rx) = tokio::sync::mpsc::unbounded_channel();
+            spawn_tcp_acceptor(
+                DuplexAcceptor { rx: accept_rx },
+                tx.clone(),
+                pending.clone(),
+                &deadlines,
+            )
+            .expect("spawn tcp acceptor");
+
+            // 1. Silent TCP peer sends zero bytes: must never take a PendingAdmissions slot
+            //    and must close promptly at TCP_FIRST_BYTE_DEADLINE (2 s), well before HELLO_DEADLINE.
+            let (mut silent_client, silent_server) = tokio::io::duplex(SEND_BUFFER_BYTES);
+            let (sr, sw) = tokio::io::split(silent_server);
+            let silent_ip: IpAddr = "198.51.100.10".parse().expect("ip");
+            accept_tx
+                .send((sr, sw, MockSocketControl::new(Some(silent_ip)), silent_ip))
+                .expect("send silent");
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(
+                pending.active_count(),
+                0,
+                "silent TCP peer must not occupy a pending admission slot before byte 0"
+            );
+            assert!(rx.try_recv().is_err());
+
+            // Just before 2 s: peer is still waiting for its first byte (no EOF yet).
+            tokio::time::advance(TCP_FIRST_BYTE_DEADLINE - Duration::from_millis(1)).await;
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 0);
+            assert!(rx.try_recv().is_err());
+
+            // Past 2 s: silent TCP peer is closed immediately without ever reaching PendingAdmissions.
+            tokio::time::advance(Duration::from_millis(2)).await;
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 0);
+            assert!(rx.try_recv().is_err());
+            let mut probe = [0u8; 1];
+            let read_res = silent_client.read(&mut probe).await;
+            assert!(
+                matches!(read_res, Ok(0)),
+                "silent TCP peer must observe EOF at 2 s first-byte deadline, got {read_res:?}"
+            );
+
+            // 2. Honest peer sending byte 0 before 2 s is admitted and preserves byte 0 through
+            //    full 40-byte preamble verification and Hello delivery.
+            let (mut honest_client, honest_server) = tokio::io::duplex(SEND_BUFFER_BYTES);
+            let (hr, hw) = tokio::io::split(honest_server);
+            let honest_ip: IpAddr = "198.51.100.11".parse().expect("ip");
+            let honest_ctl = MockSocketControl::new(Some(honest_ip));
+            accept_tx
+                .send((hr, hw, honest_ctl.clone(), honest_ip))
+                .expect("send honest");
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            let build_id = crate::test_config().build_id;
+            let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
+            let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "fast", None)).unwrap();
+            // Send byte 0 alone first, then the remaining 39 bytes + Hello after 500 ms.
+            honest_client.write_all(&preamble[..1]).await.unwrap();
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 1);
+            let NetEvent::Connected(stream) = rx.try_recv().expect("honest peer admitted") else {
+                panic!("expected Connected");
+            };
+            let inbound = crate::server::InboundBudget::default();
+            let world_tick = Arc::new(AtomicU32::new(0));
+            let live = LiveConnections::default();
+            let terms = Terms {
+                events: &tx,
+                inbound: &inbound,
+                idle_timeout: None,
+                messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+                world_tick: &world_tick,
+                live: &live,
+                linger: &Linger::SERVED,
+                build_id,
+            };
+            let conn = Connection::spawn(PlayerId(42), stream, &terms, &deadlines, HELLO_DEADLINE)
+                .expect("spawn");
+            tokio::time::advance(Duration::from_millis(500)).await;
+            honest_client.write_all(&preamble[1..]).await.unwrap();
+            honest_client.write_all(&hello).await.unwrap();
+            let mut got_hello = false;
+            for _ in 0..32 {
+                if let Ok(NetEvent::Msg(PlayerId(42), queued)) = rx.try_recv() {
+                    assert!(matches!(queued.into_message(), ClientMsg::Hello { .. }));
+                    got_hello = true;
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert!(got_hello, "byte 0 must be preserved across PrefixedRead");
+            assert!(honest_ctl.nodelay_called());
+            assert_eq!(honest_ctl.send_buffer_bytes(), SEND_BUFFER_BYTES);
+            conn.abort();
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+            assert!(honest_ctl.reset_called());
+            drop(conn);
+        });
+    }
+
+    #[test]
+    fn silent_tcp_slowloris_flood_cannot_block_honest_peer_or_pending_pool() {
+        use crate::server::{MockSocketControl, PendingAdmissions, spawn_tcp_acceptor};
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime");
+        rt.block_on(async {
+            let deadlines = AdmissionDeadlines::from_handle(Handle::current());
+            let pending = PendingAdmissions::start_with_deadlines(&deadlines).expect("pending");
+            let (tx, rx) = mpsc::channel();
+            let (accept_tx, accept_rx) = tokio::sync::mpsc::unbounded_channel();
+            spawn_tcp_acceptor(
+                DuplexAcceptor { rx: accept_rx },
+                tx,
+                pending.clone(),
+                &deadlines,
+            )
+            .expect("spawn tcp acceptor");
+
+            // 4 attacker IPv4s x 16 silent sockets = 64 sockets filling the entire pre-admit table.
+            let mut attackers = Vec::new();
+            for src in 1..=4u8 {
+                let ip: IpAddr = format!("203.0.113.{src}").parse().expect("ip");
+                for _ in 0..crate::server::MAX_PER_IPV4 {
+                    let (client, server) = tokio::io::duplex(256);
+                    let (r, w) = tokio::io::split(server);
+                    accept_tx
+                        .send((r, w, MockSocketControl::new(Some(ip)), ip))
+                        .expect("send attacker");
+                    attackers.push(client);
+                }
+            }
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(
+                pending.active_count(),
+                0,
+                "64 silent TCP attackers must hold zero PendingAdmissions slots"
+            );
+
+            // Honest 5th source evicts the oldest silent attacker and enters PendingAdmissions.
+            let honest_ip: IpAddr = "198.51.100.99".parse().expect("ip");
+            let (mut honest_client, honest_server) = tokio::io::duplex(256);
+            let (hr, hw) = tokio::io::split(honest_server);
+            accept_tx
+                .send((hr, hw, MockSocketControl::new(Some(honest_ip)), honest_ip))
+                .expect("send honest");
+            honest_client.write_all(b"D").await.unwrap();
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 1);
+            assert!(matches!(rx.try_recv(), Ok(NetEvent::Connected(_))));
+            drop(attackers);
+        });
     }
 }

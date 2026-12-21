@@ -34,6 +34,9 @@ const EXIT_ABORTED: u8 = 4;
 /// The exit code of a match ended by an internal simulation panic: never reported as abandoned
 /// (`EXIT_ABANDONED`) and never emitted as a `RESULT` line so the launcher records it as a crash.
 const EXIT_INTERNAL: u8 = 5;
+/// The exit code of a server whose supervised accept loop panicked or exited fatally: never
+/// emitted as a `RESULT` line so the launcher restarts the server instead of leaving it deaf.
+const EXIT_LISTENER: u8 = 6;
 
 /// Connections held at once unless the command line says otherwise.
 const DEFAULT_MAX_CONNECTIONS: usize = 64;
@@ -373,6 +376,13 @@ fn main() -> ExitCode {
         Ok(end) => ExitCode::from(departure(&end, result_version).1),
         Err(error) => {
             eprintln!("dotaoss_server: {error}");
+            if error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<dotaoss_server::net::ListenerFailure>())
+                .is_some()
+            {
+                return ExitCode::from(EXIT_LISTENER);
+            }
             ExitCode::FAILURE
         }
     }

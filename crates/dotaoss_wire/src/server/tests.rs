@@ -555,7 +555,7 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     let (handle, _) = deadlines.runtime_handle().expect("handle");
     let pending = super::pending::PendingAdmissions::start_on(&handle);
     ws_listener
-        .spawn_on(&handle, tx.clone(), pending)
+        .spawn_on(&handle, tx.clone(), pending, None)
         .expect("start ws");
 
     let client_thread = std::thread::spawn(move || {

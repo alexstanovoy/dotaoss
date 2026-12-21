@@ -10,10 +10,11 @@ calls = 1
 reason = """
 A second WebSocket idle request is dropped, which wakes the reader waiting for its answer: tokio's waker of tokio's task."""
 
-[audited."core::ptr::drop_glue::<dotaoss_wire::server::outbox::OutboxCmd>"]
+[audited."core::ptr::drop_glue::<dotaoss_wire::server::outbox::ChargedCmd>"]
 calls = 1
 reason = """
-A command that the writer is no longer there to take is dropped; an idle request in it wakes its reader, as above."""
+A command that the writer is no longer there to take, or has no room for, is dropped; an idle request in it wakes its reader,
+as above."""
 
 [audited."<alloc::sync::Arc<tokio::sync::oneshot::Inner<()>>>::drop_slow"]
 calls = 2
@@ -25,15 +26,10 @@ calls = 4
 reason = """
 Taking a command while another is being sent parks the thread for a moment, with a waker tokio makes for that thread."""
 
-[audited."<dotaoss_wire::server::conn::Receiver>::urgent"]
+[audited."<tokio::sync::mpsc::bounded::Sender<dotaoss_wire::server::outbox::ChargedCmd>>::try_send"]
 calls = 1
 reason = """
 Sending the answer to a probe wakes the writer: tokio's waker of tokio's task."""
-
-[audited."<tokio::sync::semaphore::OwnedSemaphorePermit as core::ops::drop::Drop>::drop"]
-calls = 1
-reason = """
-Giving back a place in the inbound queue wakes the readers that wait for one: tokio's wakers of tokio's tasks."""
 
 [audited."<alloc::sync::Arc<dotaoss_wire::server::conn::HelloWindow>>::drop_slow"]
 calls = 2
@@ -50,6 +46,12 @@ The log's subscriber, which the server installs, is told of a standing that no c
 calls = 1
 reason = """
 The stream in `NetEvent::Connected` is dropped. Only a listener makes that event: `Conn::receive` never does."""
+
+[assumed."<tokio::sync::batch_semaphore::Semaphore>::add_permits_locked"]
+calls = 2
+reason = """
+Giving back a place in the inbound queue wakes the readers that wait for one: tokio's wakers of tokio's tasks. So does taking
+a command from the outbox's channel, for those who wait to send: nobody does, as `Outbox` only tries to."""
 
 [assumed."<tokio::sync::notify::NotifyGuard>::notify_waiters"]
 calls = 4

@@ -1,18 +1,20 @@
-//! The outgoing side of one connection: lock-free command channel + task-owned coalescing queue.
+//! The outgoing side of one connection: bounded lock-free command channel + task-owned coalescing
+//! queue.
 //!
 //! Zero `std::sync::Mutex`, zero `Condvar`, zero per-connection OS threads.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc as std_mpsc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dotaoss_proto::{
     EventKind, LEN_PREFIX, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, Tick, decode_payload,
     encode_frame_to_vec,
 };
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::MonoTime;
@@ -26,6 +28,14 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// peer would lose what it has not read yet. A peer still talking then is cut off, so a peer let
 /// go cannot keep its connection by talking on.
 pub(crate) const LINGER: Duration = Duration::from_secs(10);
+
+/// Maximum unconsumed commands buffered in the simulation-to-I/O channel for one connection.
+/// Matches [`QUEUE_LIMIT`] so a stalled transport task cannot grow channel memory unboundedly.
+pub const OUTBOX_CHANNEL_CAPACITY: usize = QUEUE_LIMIT;
+
+/// Maximum unconsumed payload bytes buffered in the simulation-to-I/O channel for one connection
+/// (8 MiB) so a stalled transport task cannot accumulate unbounded frames.
+pub const MAX_OUTBOX_CHANNEL_BYTES: usize = 8 * 1024 * 1024;
 
 /// When a peer let go stops being read, after the writer's hang-up.
 #[derive(Clone)]
@@ -77,19 +87,75 @@ pub enum Parting {
     MatchOver,
 }
 
+/// RAII byte reservation held by each in-flight command inside the bounded sim-to-I/O channel.
+struct ChargedBytes {
+    counter: Arc<AtomicUsize>,
+    bytes: usize,
+}
+
+impl Drop for ChargedBytes {
+    fn drop(&mut self) {
+        if self.bytes > 0 {
+            let underflow = self
+                .counter
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+                    held.checked_sub(self.bytes)
+                })
+                .is_err();
+            debug_assert!(!underflow, "outbox channel byte reservation underflow");
+        }
+    }
+}
+
+fn reserve_channel_bytes(
+    counter: &Arc<AtomicUsize>,
+    bytes: usize,
+    limit: usize,
+) -> Option<ChargedBytes> {
+    if bytes == 0 {
+        return Some(ChargedBytes {
+            counter: Arc::clone(counter),
+            bytes: 0,
+        });
+    }
+    counter
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+            let next = held.checked_add(bytes)?;
+            (next <= limit).then_some(next)
+        })
+        .ok()
+        .map(|_| ChargedBytes {
+            counter: Arc::clone(counter),
+            bytes,
+        })
+}
+
+struct ChargedCmd {
+    cmd: OutboxCmd,
+    _charged: ChargedBytes,
+}
+
 /// Producer handle for frames waiting to leave on one connection.
 ///
-/// The simulation thread pushes via a lock-free `tokio::sync::mpsc::unbounded_channel` and never
-/// blocks; the connection's async writer task owns [`OutboxReader`] and drains onto the socket at
-/// whatever pace the peer accepts, coalescing ticks and pinging every [`PING_INTERVAL`].
+/// The simulation thread pushes via a bounded, lock-free `tokio::sync::mpsc::channel` (capped in
+/// both entry count and payload bytes) and never blocks: if the transport stalls past the channel
+/// ceiling, the connection is aborted immediately so channel memory stays strictly bounded. The
+/// connection's async writer task owns [`OutboxReader`] and drains onto the socket at whatever
+/// pace the peer accepts, coalescing ticks and pinging every [`PING_INTERVAL`].
 ///
 /// Once the peer asks for compression, everything queued after the request goes out compressed,
 /// pings among it, except chat: a line an enemy chose must never share a compression window with
 /// a side's own state.
 #[derive(Clone)]
 pub struct Outbox {
-    tx: mpsc::UnboundedSender<OutboxCmd>,
+    tx: mpsc::Sender<ChargedCmd>,
     aborted: Arc<AtomicBool>,
+    abort_signal: Arc<watch::Sender<bool>>,
+    /// How to part, when the channel had no room left to say so. Read without a lock, unlike the
+    /// signal beside it, which only wakes the writer.
+    closing: Arc<OnceLock<Parting>>,
+    close_signal: Arc<watch::Sender<bool>>,
+    channel_bytes: Arc<AtomicUsize>,
     reader_ended: Arc<watch::Sender<bool>>,
 }
 
@@ -109,10 +175,13 @@ impl SentSignal {
 
 /// Task-owned consumer half of an [`Outbox`].
 pub struct OutboxReader {
-    rx: mpsc::UnboundedReceiver<OutboxCmd>,
+    rx: mpsc::Receiver<ChargedCmd>,
     state: OutboxState,
     linger: LingerMode,
     reader_ended: watch::Receiver<bool>,
+    abort_signal: watch::Receiver<bool>,
+    closing: Arc<OnceLock<Parting>>,
+    close_signal: watch::Receiver<bool>,
     sent: Option<std_mpsc::Sender<Infallible>>,
     aborted_flag: Arc<AtomicBool>,
     ws_idle: Option<oneshot::Sender<()>>,
@@ -131,6 +200,16 @@ pub(super) enum OutboxCmd {
     Close(Parting),
     Abort,
     WsIdle(oneshot::Sender<()>),
+}
+
+impl OutboxCmd {
+    fn channel_bytes(&self) -> usize {
+        match self {
+            Self::Entry(entry) => entry.channel_bytes(),
+            Self::Urgent(bytes) => bytes.len(),
+            Self::Close(_) | Self::Abort | Self::WsIdle(_) => 0,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -169,6 +248,19 @@ pub(super) enum Queued {
     Compress,
 }
 
+impl Queued {
+    fn channel_bytes(&self) -> usize {
+        match self {
+            Self::Frame(bytes) | Self::Lobby(bytes) | Self::Chat(bytes) => bytes.len(),
+            Self::Tick(tick) => tick
+                .frame
+                .len()
+                .saturating_add(tick.workshop.as_ref().map_or(0, Vec::len)),
+            Self::Compress => 0,
+        }
+    }
+}
+
 pub(super) struct QueuedTick {
     /// The encoded atomic `ServerMsg::Tick` or `ServerMsg::Spectate` frame, without skipped ticks.
     frame: Vec<u8>,
@@ -196,10 +288,14 @@ const QUEUE_LIMIT: usize = 1024;
 impl Outbox {
     /// Creates a matched producer [`Outbox`], consumer [`OutboxReader`], and [`SentSignal`].
     pub fn pair(linger: &Linger) -> (Self, OutboxReader, SentSignal) {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(OUTBOX_CHANNEL_CAPACITY);
         let (reader_ended_tx, reader_ended_rx) = watch::channel(false);
+        let (abort_signal_tx, abort_signal_rx) = watch::channel(false);
+        let closing = Arc::new(OnceLock::new());
+        let (close_signal_tx, close_signal_rx) = watch::channel(false);
         let (sent_tx, sent_rx) = std_mpsc::channel::<Infallible>();
         let aborted = Arc::new(AtomicBool::new(false));
+        let channel_bytes = Arc::new(AtomicUsize::new(0));
         let mode = match linger {
             Linger::For(span) => LingerMode::For(*span),
             #[cfg(any(test, feature = "test-support"))]
@@ -208,6 +304,10 @@ impl Outbox {
         let producer = Self {
             tx,
             aborted: Arc::clone(&aborted),
+            abort_signal: Arc::new(abort_signal_tx),
+            closing: Arc::clone(&closing),
+            close_signal: Arc::new(close_signal_tx),
+            channel_bytes,
             reader_ended: Arc::new(reader_ended_tx),
         };
         let reader = OutboxReader {
@@ -215,6 +315,9 @@ impl Outbox {
             state: OutboxState::default(),
             linger: mode,
             reader_ended: reader_ended_rx,
+            abort_signal: abort_signal_rx,
+            closing,
+            close_signal: close_signal_rx,
             sent: Some(sent_tx),
             aborted_flag: aborted,
             ws_idle: None,
@@ -226,11 +329,74 @@ impl Outbox {
         if self.aborted.load(Ordering::Acquire) {
             return;
         }
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "writer task may already have exited and dropped its receiver"
-        )]
-        let _ = self.tx.send(cmd);
+        let size = cmd.channel_bytes();
+        match cmd {
+            OutboxCmd::Urgent(bytes) => {
+                let Some(charged) =
+                    reserve_channel_bytes(&self.channel_bytes, size, MAX_OUTBOX_CHANNEL_BYTES)
+                else {
+                    return;
+                };
+                drop(self.tx.try_send(ChargedCmd {
+                    cmd: OutboxCmd::Urgent(bytes),
+                    _charged: charged,
+                }));
+            }
+            OutboxCmd::Close(parting) => {
+                let charged = ChargedBytes {
+                    counter: Arc::clone(&self.channel_bytes),
+                    bytes: 0,
+                };
+                if let Err(TrySendError::Full(_)) = self.tx.try_send(ChargedCmd {
+                    cmd: OutboxCmd::Close(parting),
+                    _charged: charged,
+                }) {
+                    self.closing.get_or_init(|| parting);
+                    self.close_signal.send_replace(true);
+                }
+            }
+            OutboxCmd::Abort => self.abort(),
+            OutboxCmd::WsIdle(ack) => {
+                let charged = ChargedBytes {
+                    counter: Arc::clone(&self.channel_bytes),
+                    bytes: 0,
+                };
+                drop(self.tx.try_send(ChargedCmd {
+                    cmd: OutboxCmd::WsIdle(ack),
+                    _charged: charged,
+                }));
+            }
+            OutboxCmd::Entry(entry) => {
+                let Some(charged) =
+                    reserve_channel_bytes(&self.channel_bytes, size, MAX_OUTBOX_CHANNEL_BYTES)
+                else {
+                    self.abort();
+                    return;
+                };
+                match self.tx.try_send(ChargedCmd {
+                    cmd: OutboxCmd::Entry(entry),
+                    _charged: charged,
+                }) {
+                    Ok(()) => {}
+                    Err(TrySendError::Full(_)) => self.abort(),
+                    Err(TrySendError::Closed(_)) => {
+                        self.aborted.store(true, Ordering::Release);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether this outbox has been aborted (including due to sim-to-I/O channel overflow).
+    #[must_use]
+    pub fn is_aborted(&self) -> bool {
+        self.aborted.load(Ordering::Acquire)
+    }
+
+    /// Current unconsumed payload bytes buffered in the sim-to-I/O channel.
+    #[cfg(test)]
+    pub(crate) fn channel_bytes(&self) -> usize {
+        self.channel_bytes.load(Ordering::Acquire)
     }
 
     /// Queues a frame that must arrive.
@@ -289,11 +455,19 @@ impl Outbox {
     /// Drops what is queued and stops the writer without a word to the peer.
     pub fn abort(&self) {
         self.aborted.store(true, Ordering::Release);
+        self.abort_signal.send_replace(true);
+        let charged = ChargedBytes {
+            counter: Arc::clone(&self.channel_bytes),
+            bytes: 0,
+        };
         #[expect(
             clippy::let_underscore_must_use,
-            reason = "writer task may already have exited and dropped its receiver"
+            reason = "abort_signal wakes the writer even when the bounded command channel is full"
         )]
-        let _ = self.tx.send(OutboxCmd::Abort);
+        let _ = self.tx.try_send(ChargedCmd {
+            cmd: OutboxCmd::Abort,
+            _charged: charged,
+        });
     }
 
     /// Tells a writer that reads on after its hang-up that the reader has ended.
@@ -307,21 +481,50 @@ impl Outbox {
         if self.aborted.load(Ordering::Acquire) {
             return false;
         }
-        self.tx.send(OutboxCmd::WsIdle(ack)).is_ok()
+        let charged = ChargedBytes {
+            counter: Arc::clone(&self.channel_bytes),
+            bytes: 0,
+        };
+        self.tx
+            .try_send(ChargedCmd {
+                cmd: OutboxCmd::WsIdle(ack),
+                _charged: charged,
+            })
+            .is_ok()
     }
 }
 
 impl OutboxReader {
     /// Drains all immediately queued producer commands into local state.
     pub(super) fn drain(&mut self) {
-        while let Ok(cmd) = self.rx.try_recv() {
-            self.apply(cmd);
+        while let Ok(charged) = self.rx.try_recv() {
+            self.apply(charged.cmd);
+        }
+        if self.state.closed.is_none() {
+            self.state.closed = self.closing.get().copied();
+        }
+        if self.is_aborted() {
+            self.set_aborted();
         }
     }
 
     /// Awaits the next command from producers (`None` when all [`Outbox`] handles dropped).
     pub(super) async fn recv_cmd(&mut self) -> Option<OutboxCmd> {
-        self.rx.recv().await
+        if self.is_aborted() {
+            return Some(OutboxCmd::Abort);
+        }
+        let open = self.state.closed.is_none();
+        let next = tokio::select! {
+            biased;
+            _ = super::conn::wait_true(&mut self.abort_signal) => return Some(OutboxCmd::Abort),
+            next = self.rx.recv() => next,
+            _ = super::conn::wait_true(&mut self.close_signal), if open => None,
+        };
+        match next {
+            Some(charged) => Some(charged.cmd),
+            None if open => self.closing.get().copied().map(OutboxCmd::Close),
+            None => None,
+        }
     }
 
     /// Applies one producer command to the local outbox state.
@@ -393,10 +596,14 @@ impl OutboxReader {
                         _ = &mut sleep => return,
                         _ = super::conn::wait_true(&mut self.reader_ended) => return,
                         _ = super::conn::wait_true(abort_rx) => return,
+                        _ = super::conn::wait_true(&mut self.abort_signal) => {
+                            self.set_aborted();
+                            return;
+                        }
                         cmd = self.rx.recv(), if rx_open => {
                             match cmd {
-                                Some(cmd) => {
-                                    self.apply(cmd);
+                                Some(charged) => {
+                                    self.apply(charged.cmd);
                                     if self.is_aborted() {
                                         return;
                                     }
@@ -418,10 +625,14 @@ impl OutboxReader {
                         _ = super::conn::wait_true(&mut switch) => return,
                         _ = super::conn::wait_true(&mut self.reader_ended) => return,
                         _ = super::conn::wait_true(abort_rx) => return,
+                        _ = super::conn::wait_true(&mut self.abort_signal) => {
+                            self.set_aborted();
+                            return;
+                        }
                         cmd = self.rx.recv(), if rx_open => {
                             match cmd {
-                                Some(cmd) => {
-                                    self.apply(cmd);
+                                Some(charged) => {
+                                    self.apply(charged.cmd);
                                     if self.is_aborted() {
                                         return;
                                     }
@@ -491,7 +702,7 @@ impl OutboxReader {
                             .ping_due
                             .saturating_duration_since(crate::time::WallClock::now());
                         tokio::select! {
-                            cmd = self.rx.recv() => {
+                            cmd = self.recv_cmd() => {
                                 match cmd {
                                     Some(cmd) => self.apply(cmd),
                                     None => break,
@@ -696,5 +907,122 @@ fn tick_frames(queued: QueuedTick) -> Option<Vec<u8>> {
         Some(bytes)
     } else {
         Some(frame)
+    }
+}
+
+#[cfg(test)]
+mod channel_bound_tests {
+    use super::*;
+
+    #[test]
+    fn stalled_transport_bounds_sim_to_io_channel_by_entry_count_and_aborts() {
+        let (outbox, mut reader, _sent) = Outbox::pair(&Linger::SERVED);
+        for _ in 0..OUTBOX_CHANNEL_CAPACITY {
+            outbox.push(vec![0xAA; 16]);
+            assert!(!outbox.is_aborted());
+        }
+        assert_eq!(outbox.channel_bytes(), OUTBOX_CHANNEL_CAPACITY * 16);
+
+        // One more entry past channel capacity aborts immediately without growing channel memory.
+        outbox.push(vec![0xBB; 16]);
+        assert!(outbox.is_aborted());
+        assert_eq!(outbox.channel_bytes(), OUTBOX_CHANNEL_CAPACITY * 16);
+
+        // Further pushes are O(1) no-ops once aborted.
+        for _ in 0..100 {
+            outbox.push(vec![0xCC; 4096]);
+        }
+        assert_eq!(outbox.channel_bytes(), OUTBOX_CHANNEL_CAPACITY * 16);
+
+        let mut writer = Writer::new(MonoTime::ZERO);
+        assert!(matches!(
+            writer.poll(&mut reader, MonoTime::ZERO),
+            Write::Abort
+        ));
+        assert_eq!(outbox.channel_bytes(), 0);
+    }
+
+    #[test]
+    fn stalled_transport_bounds_sim_to_io_channel_by_bytes_and_releases_on_drop() {
+        let (outbox, reader, _sent) = Outbox::pair(&Linger::SERVED);
+        let chunk = 2 * 1024 * 1024;
+        for i in 1..=4 {
+            outbox.push(vec![0x11; chunk]);
+            assert!(!outbox.is_aborted());
+            assert_eq!(outbox.channel_bytes(), i * chunk);
+        }
+        // 5th 2 MiB push would exceed MAX_OUTBOX_CHANNEL_BYTES (8 MiB): aborts immediately.
+        outbox.push(vec![0x22; chunk]);
+        assert!(outbox.is_aborted());
+        assert_eq!(outbox.channel_bytes(), MAX_OUTBOX_CHANNEL_BYTES);
+
+        // Dropping the reader drains the channel and releases all charged bytes cleanly.
+        drop(reader);
+        assert_eq!(outbox.channel_bytes(), 0);
+    }
+
+    #[test]
+    fn a_close_past_a_full_channel_comes_after_everything_queued() {
+        let full = || {
+            let (outbox, reader, _) = Outbox::pair(&Linger::SERVED);
+            for _ in 0..OUTBOX_CHANNEL_CAPACITY {
+                outbox.push(vec![0xAA; 16]);
+            }
+            outbox.close(Parting::MatchOver);
+            assert!(!outbox.is_aborted());
+            (outbox, reader)
+        };
+
+        // A writer that polls takes in all there is at once.
+        let (_outbox, mut reader) = full();
+        let mut writer = Writer::new(MonoTime::ZERO);
+        let mut sent = 0;
+        let parting = loop {
+            match writer.poll(&mut reader, MonoTime::ZERO) {
+                Write::Bytes(_) => sent += 1,
+                Write::HangUp(parting) => break parting,
+                Write::Wait => panic!("the writer was not told to hang up"),
+                Write::Abort => panic!("the writer gave up"),
+            }
+        };
+        assert_eq!(
+            (sent, parting),
+            (OUTBOX_CHANNEL_CAPACITY, Parting::MatchOver)
+        );
+
+        // One that waits takes one command after another.
+        let (_outbox, mut reader) = full();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let mut entries = 0;
+        let parting = runtime.block_on(async {
+            loop {
+                match reader.recv_cmd().await {
+                    Some(OutboxCmd::Entry(_)) => entries += 1,
+                    Some(OutboxCmd::Close(parting)) => break parting,
+                    _ => panic!("the writer was told something else"),
+                }
+            }
+        });
+        assert_eq!(
+            (entries, parting),
+            (OUTBOX_CHANNEL_CAPACITY, Parting::MatchOver)
+        );
+    }
+
+    #[test]
+    fn urgent_probes_drop_silently_when_channel_is_full_without_aborting() {
+        let (outbox, mut reader, _sent) = Outbox::pair(&Linger::SERVED);
+        for _ in 0..OUTBOX_CHANNEL_CAPACITY {
+            outbox.push(vec![1; 8]);
+        }
+        outbox.push_urgent(vec![2; 8]);
+        assert!(
+            !outbox.is_aborted(),
+            "dropping an urgent probe when full must not abort the connection"
+        );
+        reader.drain();
+        assert_eq!(outbox.channel_bytes(), 0);
     }
 }

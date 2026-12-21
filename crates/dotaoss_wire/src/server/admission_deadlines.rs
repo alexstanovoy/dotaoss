@@ -9,8 +9,59 @@ use std::thread;
 use std::time::Duration;
 
 use tokio::runtime::Handle;
-use tokio::sync::oneshot;
-use tokio::task::AbortHandle;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::{AbortHandle, JoinHandle};
+
+use crate::MonoTime;
+use crate::time::WallClock;
+
+/// Monotonic clock read by async server transport tasks.
+///
+/// Production runtimes use [`Self::Wall`] so connection timestamps share the exact epoch of
+/// `dotaoss_server`'s `Clock::Wall`; paused deterministic runtimes (`start_paused(true)`) use
+/// [`Self::Tokio`] so every deadline, ping schedule, and rate-limiter window advances solely via
+/// `tokio::time::advance` with zero wall-clock reads.
+#[derive(Clone, Copy)]
+pub(crate) enum TaskClock {
+    Wall,
+    #[cfg(any(test, feature = "test-support"))]
+    Tokio {
+        origin: tokio::time::Instant,
+    },
+}
+
+impl TaskClock {
+    #[inline]
+    pub(crate) fn now(self) -> MonoTime {
+        match self {
+            Self::Wall => WallClock::now(),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Tokio { origin } => MonoTime::ZERO
+                .saturating_add(tokio::time::Instant::now().saturating_duration_since(origin)),
+        }
+    }
+}
+
+/// Optional sink recording every spawned transport task's `JoinHandle<()>` so deterministic
+/// tests and fuzz targets can assert zero task panics via `JoinSet` / `JoinError::is_panic`.
+pub(crate) type TaskObserver = mpsc::UnboundedSender<JoinHandle<()>>;
+
+/// Spawns `future` onto `handle`, forwarding its `JoinHandle<()>` to `observer` when attached.
+pub(crate) fn spawn_tracked<F>(
+    handle: &Handle,
+    observer: Option<&TaskObserver>,
+    future: F,
+) -> AbortHandle
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let join = handle.spawn(future);
+    let abort = join.abort_handle();
+    if let Some(observer) = observer {
+        drop(observer.send(join));
+    }
+    abort
+}
 
 /// Owned single-thread `tokio` runtime for one listening server instance.
 ///
@@ -72,8 +123,12 @@ impl Drop for DriverRuntime {
 #[derive(Clone, Default)]
 pub struct AdmissionDeadlines {
     runtime: Option<Arc<DriverRuntime>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     test_handle: Option<Handle>,
+    #[cfg(any(test, feature = "test-support"))]
+    tokio_origin: Option<tokio::time::Instant>,
+    #[cfg(any(test, feature = "test-support"))]
+    task_observer: Option<TaskObserver>,
 }
 
 impl AdmissionDeadlines {
@@ -81,17 +136,57 @@ impl AdmissionDeadlines {
     pub fn start() -> io::Result<Self> {
         Ok(Self {
             runtime: Some(DriverRuntime::start()?),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             test_handle: None,
+            #[cfg(any(test, feature = "test-support"))]
+            tokio_origin: None,
+            #[cfg(any(test, feature = "test-support"))]
+            task_observer: None,
         })
     }
 
-    /// Attaches to a caller-managed `tokio` runtime handle (for paused-time tests).
-    #[cfg(test)]
-    pub(crate) fn from_handle(handle: Handle) -> Self {
+    /// Attaches to a caller-managed `tokio` runtime handle (for paused-time tests and duplex
+    /// fuzz targets). Uses `tokio::time::Instant` so all deadlines and schedules advance strictly
+    /// with `tokio::time::advance`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_handle(handle: Handle) -> Self {
+        let origin = {
+            let _entered = handle.enter();
+            tokio::time::Instant::now()
+        };
         Self {
             runtime: None,
             test_handle: Some(handle),
+            tokio_origin: Some(origin),
+            task_observer: None,
+        }
+    }
+
+    /// Attaches a task-handle observer to collect every spawned transport task's `JoinHandle`
+    /// so tests and fuzz targets can verify zero task panics.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_task_observer(mut self, observer: TaskObserver) -> Self {
+        self.task_observer = Some(observer);
+        self
+    }
+
+    pub(crate) fn task_clock(&self) -> TaskClock {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(origin) = self.tokio_origin {
+            return TaskClock::Tokio { origin };
+        }
+        TaskClock::Wall
+    }
+
+    pub(crate) fn task_observer(&self) -> Option<TaskObserver> {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.task_observer.clone()
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            None
         }
     }
 
@@ -100,7 +195,7 @@ impl AdmissionDeadlines {
         if let Some(runtime) = &self.runtime {
             return Ok((runtime.handle(), Some(Arc::clone(runtime))));
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(handle) = &self.test_handle {
             return Ok((handle.clone(), None));
         }
@@ -117,13 +212,12 @@ impl AdmissionDeadlines {
         cleanup: impl FnOnce() + Send + 'static,
     ) -> io::Result<AdmissionDeadline> {
         let (handle, _guard) = self.runtime_handle()?;
-        let task = handle.spawn(async move {
+        let observer = self.task_observer();
+        let abort = spawn_tracked(&handle, observer.as_ref(), async move {
             tokio::time::sleep(after).await;
             cleanup();
         });
-        Ok(AdmissionDeadline {
-            abort: task.abort_handle(),
-        })
+        Ok(AdmissionDeadline { abort })
     }
 }
 

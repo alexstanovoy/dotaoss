@@ -9,7 +9,7 @@
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, TcpStream as StdTcpStream};
+use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,7 +26,7 @@ use futures_util::{SinkExt, StreamExt};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
@@ -38,27 +38,29 @@ use tokio_tungstenite::tungstenite::protocol::{
 };
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 
+use super::admission_deadlines::{TaskClock, TaskObserver, spawn_tracked};
 use super::conn::{Receiver, wait_true};
+use super::listeners::{AcceptExit, is_transient_accept_error, supervise_accept_loop};
 use super::outbox::{Write, Writer};
+use super::socket_control::{Accepted, Acceptor, JoinedStream, SocketControl, read_first_byte};
 use crate::server::{
     ACCEPT_RETRY, Allowance, Breach, FrameStream, Group, Groups, NetEvent, Outbox, OutboxReader,
     Parting, ReadEnd, ReservedGroups, SEND_BUFFER_BYTES, SpawnContext,
 };
-use crate::time::WallClock;
 
 /// How long a peer has to send its first byte (TLS ClientHello or HTTP upgrade request).
-const HANDSHAKE_FIRST_BYTE: Duration = Duration::from_secs(2);
+pub const HANDSHAKE_FIRST_BYTE: Duration = Duration::from_secs(2);
 /// How long a peer has for its TLS handshake and WebSocket upgrade together.
-const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
+pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// Give the writer time to send the reason before disconnect handling can
 /// discard its connection, even if a game frame is already queued.
 const CLOSE_GRACE: Duration = Duration::from_secs(1);
 /// Handshakes do not consume the adoption slots used by the TCP listener.
-pub(crate) const MAX_HANDSHAKES: usize = 64;
+pub const MAX_HANDSHAKES: usize = 64;
 /// Concurrent pre-auth handshakes one IPv4 address or IPv6 /64 may hold.
-pub(crate) const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
+pub const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
 /// Concurrent pre-auth handshakes one IPv6 /48 may hold.
-pub(crate) const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
+pub const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
 /// Distinct address groups [`HandshakeTable`] tracks at most (two per active handshake).
 const MAX_HANDSHAKE_GROUPS: usize = 2 * MAX_HANDSHAKES;
 const _: () = assert!(MAX_HANDSHAKE_GROUPS >= 2 * MAX_HANDSHAKES);
@@ -69,7 +71,7 @@ const _: () = assert!(MAX_HANDSHAKE_GROUPS <= u16::MAX as usize);
 const MAX_CONTROL_FRAMES_PER_SEC: NonZeroU32 = NonZeroU32::new(128).expect("nonzero");
 
 /// The largest message a client may send: one frame of the largest payload.
-const MAX_CLIENT_MESSAGE: usize = LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN;
+pub const MAX_CLIENT_MESSAGE: usize = LEN_PREFIX + MAX_CLIENT_PAYLOAD_LEN;
 /// Bytes read from the socket at once.
 const READ_BUFFER: usize = 8 * 1024;
 /// Bytes gathered before a write to the socket; every message is flushed
@@ -112,6 +114,11 @@ impl Tls {
             .map_err(|error| invalid(cert, error.to_string()))?;
         Ok(Tls(Arc::new(config)))
     }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn into_acceptor(self) -> TlsAcceptor {
+        TlsAcceptor::from(self.0)
+    }
 }
 
 /// A bound WebSocket listener, plain (`ws://`) or over TLS (`wss://`).
@@ -141,13 +148,14 @@ impl WsListener {
         self
     }
 
-    /// Converts the bound std listener into a tokio listener and spawns the WebSocket accept
-    /// loop on `handle`.
+    /// Converts the bound std listener into a tokio listener and spawns the supervised WebSocket
+    /// accept loop on `handle`.
     pub(super) fn spawn_on(
         self,
         handle: &Handle,
         events: std_mpsc::Sender<NetEvent>,
         pending: super::pending::PendingAdmissions,
+        observer: Option<TaskObserver>,
     ) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
         let listener = {
@@ -155,19 +163,27 @@ impl WsListener {
             TcpListener::from_std(self.listener)?
         };
         let tls = self.tls.map(|tls| TlsAcceptor::from(tls.0));
-        handle.spawn(accept_all(
-            listener,
-            tls,
-            events,
-            pending,
-            #[cfg(test)]
-            self.held_handshakes,
-        ));
+        supervise_accept_loop(
+            handle,
+            observer.as_ref(),
+            "ws",
+            events.clone(),
+            accept_all(
+                listener,
+                tls,
+                events,
+                pending,
+                observer.clone(),
+                #[cfg(test)]
+                self.held_handshakes,
+            ),
+        );
         Ok(())
     }
 }
 
-fn handshake_groups(ip: IpAddr) -> Groups {
+/// The groups `ip` counts in while its WebSocket handshake is under way, each with its bound.
+pub fn handshake_groups(ip: IpAddr) -> Groups {
     let base = super::groups(ip);
     Groups {
         narrow: (base.narrow.0, MAX_HANDSHAKES_PER_SOURCE),
@@ -184,14 +200,15 @@ struct ActiveHandshake {
     abort: Option<AbortHandle>,
 }
 
-/// Handshake admission table owned directly by [`accept_all`] (zero locks, bounded fixed arrays).
-pub(crate) struct HandshakePool<const CAP: usize, const GROUP_CAP: usize> {
+/// Peers accepted but not admitted yet, owned directly by [`accept_all`] and `accept_tcp`, one
+/// each (zero locks, bounded fixed arrays). The bounds per source come with the groups reserved.
+pub struct HandshakePool<const CAP: usize, const GROUP_CAP: usize> {
     next_id: u64,
     active: [Option<ActiveHandshake>; CAP],
     by_group: [Option<(Group, u16)>; GROUP_CAP],
 }
 
-type HandshakeTable = HandshakePool<MAX_HANDSHAKES, MAX_HANDSHAKE_GROUPS>;
+pub type HandshakeTable = HandshakePool<MAX_HANDSHAKES, MAX_HANDSHAKE_GROUPS>;
 
 impl<const CAP: usize, const GROUP_CAP: usize> Default for HandshakePool<CAP, GROUP_CAP> {
     fn default() -> Self {
@@ -204,7 +221,8 @@ impl<const CAP: usize, const GROUP_CAP: usize> Default for HandshakePool<CAP, GR
 }
 
 impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
-    fn group_count(&self, group: &Group) -> u16 {
+    /// How many peers the table holds of `group`.
+    pub fn group_count(&self, group: &Group) -> u16 {
         for slot in &self.by_group {
             if let Some((held, count)) = slot
                 && held == group
@@ -250,7 +268,9 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
         self.reserve_groups(handshake_groups(ip))
     }
 
-    pub(crate) fn reserve_groups(&mut self, groups: Groups) -> Option<u64> {
+    /// Reserves a place in every group of `groups`; `None` when one holds its bound already. A full
+    /// table lets the oldest peer of the busiest other source go to make room.
+    pub fn reserve_groups(&mut self, groups: Groups) -> Option<u64> {
         let source = groups.narrow.0;
         if groups
             .iter()
@@ -300,7 +320,7 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
         Some(id)
     }
 
-    fn attach_abort(&mut self, id: u64, abort: AbortHandle) {
+    pub(crate) fn attach_abort(&mut self, id: u64, abort: AbortHandle) {
         if let Some(entry) = self
             .active
             .iter_mut()
@@ -352,7 +372,8 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
         }
     }
 
-    fn release(&mut self, id: u64) {
+    /// Releases the reservation `id`; one released or let go already is no reservation any more.
+    pub fn release(&mut self, id: u64) {
         let mut released = None;
         for slot in &mut self.active {
             if matches!(slot, Some(entry) if entry.id == id) {
@@ -363,6 +384,18 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
         if let Some(entry) = released {
             self.decrement(entry.groups);
         }
+    }
+
+    /// How many peers the table holds.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn active_count(&self) -> usize {
+        self.active.iter().flatten().count()
+    }
+
+    /// Whether the table still holds the reservation `id`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn contains(&self, id: u64) -> bool {
+        self.active.iter().flatten().any(|entry| entry.id == id)
     }
 
     #[cfg(all(test, kani))]
@@ -420,9 +453,9 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
     }
 }
 
-struct HandshakeRelease {
-    tx: mpsc::UnboundedSender<u64>,
-    id: u64,
+pub(crate) struct HandshakeRelease {
+    pub(crate) tx: mpsc::UnboundedSender<u64>,
+    pub(crate) id: u64,
 }
 
 impl Drop for HandshakeRelease {
@@ -440,16 +473,18 @@ impl Drop for HandshakeRelease {
 /// once; when the global handshake pool is full, the oldest handshake from the busiest source is
 /// evicted to make room. A completed handshake takes a separate adoption reservation; stalled
 /// upgrades therefore cannot reserve the TCP listener's room.
-async fn accept_all(
-    listener: TcpListener,
+pub(super) async fn accept_all<A: Acceptor>(
+    mut acceptor: A,
     tls: Option<TlsAcceptor>,
     events: std_mpsc::Sender<NetEvent>,
     pending: super::pending::PendingAdmissions,
+    observer: Option<TaskObserver>,
     #[cfg(test)] held_handshakes: Option<std_mpsc::Sender<()>>,
-) {
+) -> io::Result<AcceptExit> {
     let mut handshakes = HandshakeTable::default();
     let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
     let server_gone = Arc::new(AtomicBool::new(false));
+    let handle = Handle::current();
 
     while !server_gone.load(Ordering::Relaxed) {
         tokio::select! {
@@ -457,18 +492,20 @@ async fn accept_all(
             Some(id) = release_rx.recv() => {
                 handshakes.release(id);
             }
-            accepted = listener.accept() => {
+            accepted = acceptor.accept() => {
                 while let Ok(id) = release_rx.try_recv() {
                     handshakes.release(id);
                 }
-                let (tcp, peer) = match accepted {
-                    Ok(accepted) => accepted,
-                    Err(_) => {
+                let (read, write, control, peer_ip) = match accepted {
+                    Ok(Accepted::Stream(read, write, control, ip)) => (read, write, control, ip),
+                    Ok(Accepted::Closed) => return Ok(AcceptExit::Shutdown),
+                    Err(err) if is_transient_accept_error(&err) => {
                         tokio::time::sleep(ACCEPT_RETRY).await;
                         continue;
                     }
+                    Err(err) => return Err(err),
                 };
-                let Some(handshake_id) = handshakes.reserve(peer.ip()) else {
+                let Some(handshake_id) = handshakes.reserve(peer_ip) else {
                     continue;
                 };
                 let guard = HandshakeRelease {
@@ -480,9 +517,11 @@ async fn accept_all(
                 let pending = pending.clone();
                 #[cfg(test)]
                 let held_handshakes = held_handshakes.clone();
-                let task = tokio::spawn(async move {
+                let abort = spawn_tracked(&handle, observer.as_ref(), async move {
                     let opened = open_timed(
-                        tcp,
+                        read,
+                        write,
+                        control,
                         tls,
                         #[cfg(test)]
                         held_handshakes,
@@ -490,31 +529,31 @@ async fn accept_all(
                     .await;
                     drop(guard);
                     if let Ok(stream) = opened
-                        && let Some(admitted) = pending.admit(Some(peer.ip()), stream).await
+                        && let Some(admitted) = pending.admit(Some(peer_ip), stream).await
                         && events.send(NetEvent::Connected(admitted)).is_err()
                     {
                         server_gone.store(true, Ordering::Relaxed);
                     }
                 });
-                handshakes.attach_abort(handshake_id, task.abort_handle());
+                handshakes.attach_abort(handshake_id, abort);
             }
         }
     }
+    Ok(AcceptExit::Shutdown)
 }
 
-async fn wait_first_byte(tcp: &TcpStream) -> io::Result<()> {
-    let mut byte = [0u8; 1];
-    if tcp.peek(&mut byte).await? == 0 {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-    }
-    Ok(())
-}
-
-async fn open_timed(
-    tcp: TcpStream,
+async fn open_timed<R, W, C>(
+    read: R,
+    write: W,
+    control: C,
     tls: Option<TlsAcceptor>,
     #[cfg(test)] held: Option<std_mpsc::Sender<()>>,
-) -> io::Result<Box<dyn FrameStream>> {
+) -> io::Result<Box<dyn FrameStream>>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
+{
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
         #[cfg(test)]
         if let Some(started) = held {
@@ -523,9 +562,9 @@ async fn open_timed(
                 reason = "test hook observer may have timed out and dropped its receiver"
             )]
             let _ = started.send(());
-            return open(tcp, tls).await;
+            return open_joined(JoinedStream::new(read, write), control, tls).await;
         }
-        tokio::time::timeout(HANDSHAKE_FIRST_BYTE, wait_first_byte(&tcp))
+        let prefixed = tokio::time::timeout(HANDSHAKE_FIRST_BYTE, read_first_byte(read))
             .await
             .map_err(|_| {
                 io::Error::new(
@@ -533,38 +572,43 @@ async fn open_timed(
                     "WebSocket handshake first-byte deadline",
                 )
             })??;
-        open(tcp, tls).await
+        open_joined(JoinedStream::new(prefixed, write), control, tls).await
     })
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket handshake deadline"))?
 }
 
-/// The TLS handshake when there is TLS, then the WebSocket upgrade.
-async fn open(tcp: TcpStream, tls: Option<TlsAcceptor>) -> io::Result<Box<dyn FrameStream>> {
+/// Configures socket options via [`SocketControl`], runs TLS when enabled, then upgrades to WS.
+async fn open_joined<S, C>(
+    stream: S,
+    control: C,
+    tls: Option<TlsAcceptor>,
+) -> io::Result<Box<dyn FrameStream>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
+{
     // Either failure only costs latency, as on the TCP port.
-    if let Err(err) = tcp.set_nodelay(true) {
+    if let Err(err) = control.set_nodelay() {
         tracing::warn!(error = %err, "WebSocket set_nodelay(true) failed");
     }
-    let socket = {
-        let socket = socket2::SockRef::from(&tcp);
-        if let Err(err) = socket.set_send_buffer_size(SEND_BUFFER_BYTES) {
-            tracing::warn!(
-                error = %err,
-                bytes = SEND_BUFFER_BYTES,
-                "WebSocket set_send_buffer_size failed"
-            );
-        }
-        StdTcpStream::from(socket.try_clone()?)
-    };
+    if let Err(err) = control.set_send_buffer(SEND_BUFFER_BYTES) {
+        tracing::warn!(
+            error = %err,
+            bytes = SEND_BUFFER_BYTES,
+            "WebSocket set_send_buffer_size failed"
+        );
+    }
     match tls {
-        None => upgrade(tcp, socket).await,
-        Some(tls) => upgrade(tls.accept(tcp).await?, socket).await,
+        None => upgrade(stream, control).await,
+        Some(tls) => upgrade(tls.accept(stream).await?, control).await,
     }
 }
 
-async fn upgrade<S>(stream: S, socket: StdTcpStream) -> io::Result<Box<dyn FrameStream>>
+async fn upgrade<S, C>(stream: S, control: C) -> io::Result<Box<dyn FrameStream>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
 {
     let config = WebSocketConfig::default()
         .read_buffer_size(READ_BUFFER)
@@ -575,51 +619,57 @@ where
     let ws = tokio_tungstenite::accept_async_with_config(stream, Some(config))
         .await
         .map_err(io::Error::other)?;
-    Ok(Box::new(WsStream { ws, socket }))
+    Ok(Box::new(WsStream { ws, control }))
 }
 
 /// An upgraded connection, not yet read from.
-struct WsStream<S> {
+struct WsStream<S, C> {
     ws: WebSocketStream<S>,
-    /// Underlying TCP socket handle kept solely for setting `SO_LINGER = 0` on hard abort.
-    socket: StdTcpStream,
+    /// Socket controller for peer identity and `SO_LINGER = 0` on hard abort.
+    control: C,
 }
 
-impl<S> FrameStream for WsStream<S>
+impl<S, C> FrameStream for WsStream<S, C>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    C: SocketControl,
 {
     fn peer(&self) -> Option<IpAddr> {
-        self.socket.peer_addr().ok().map(|addr| addr.ip())
+        self.control.peer()
     }
 
     fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
-        let Self { ws, socket } = *self;
+        let Self { ws, control } = *self;
+        let log = Arc::new(SocketLog::new(ctx.receiver.id));
+        let (sink, stream) = ws.split();
+        let (shut_read_tx, shut_read_rx) = watch::channel(false);
+
+        let writer_hello = Arc::clone(&ctx.hello);
+        let writer_abort = ctx.abort_rx.clone();
+        let writer_log = Arc::clone(&log);
+        let clock = ctx.clock;
+        let idle_timeout = ctx.idle_timeout;
+        let build_id = ctx.build_id;
         let SpawnContext {
             runtime,
+            task_observer,
             events,
             receiver,
             outbox,
             hello,
             abort_rx,
-            idle_timeout,
-            build_id,
+            ..
         } = ctx;
-        let log = Arc::new(SocketLog::new(receiver.id));
-        let (sink, stream) = ws.split();
-        let (shut_read_tx, shut_read_rx) = watch::channel(false);
 
-        let writer_hello = Arc::clone(&hello);
-        let writer_abort = abort_rx.clone();
-        let writer_log = Arc::clone(&log);
-        runtime.spawn(async move {
+        let _write_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
             let _held = writer_hello;
             ws_write_task(
                 sink,
                 outbox,
                 build_id,
                 idle_timeout,
-                socket,
+                control,
+                clock,
                 writer_abort,
                 shut_read_tx,
                 writer_log,
@@ -627,7 +677,7 @@ where
             .await;
         });
 
-        runtime.spawn(async move {
+        let _read_abort = spawn_tracked(&runtime, task_observer.as_ref(), async move {
             let _held = hello;
             ws_read_task(
                 stream,
@@ -635,6 +685,7 @@ where
                 receiver,
                 build_id,
                 idle_timeout,
+                clock,
                 abort_rx,
                 shut_read_rx,
                 log,
@@ -734,6 +785,7 @@ async fn ws_read_task<S>(
     mut receiver: Receiver,
     expected_build_id: [u8; 32],
     idle_timeout: Option<Duration>,
+    clock: TaskClock,
     mut abort_rx: watch::Receiver<bool>,
     mut shut_read: watch::Receiver<bool>,
     log: Arc<SocketLog>,
@@ -743,7 +795,7 @@ async fn ws_read_task<S>(
     let mut control_allowance = Allowance::new(
         MAX_CONTROL_FRAMES_PER_SEC,
         Arc::new(AtomicU32::new(0)),
-        WallClock::now(),
+        clock.now(),
     );
     let mut preamble = PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, expected_build_id);
     let mut listening = true;
@@ -791,7 +843,7 @@ async fn ws_read_task<S>(
         }
         let frame = match frame_of(next, &log, !preamble.is_complete()) {
             Ok(None) => {
-                if control_allowance.take(WallClock::now()) {
+                if control_allowance.take(clock.now()) {
                     continue;
                 }
                 break ReadEnd::Breach(Breach::Flood);
@@ -813,7 +865,7 @@ async fn ws_read_task<S>(
             }
         }
         match receiver
-            .on_frame_async(&frame, WallClock::now, |event| events.send(event).is_ok())
+            .on_frame_async(&frame, || clock.now(), |event| events.send(event).is_ok())
             .await
         {
             Ok(active) => listening = active,
@@ -893,17 +945,19 @@ fn whole_frame(bytes: Bytes) -> Option<Vec<u8>> {
     clippy::too_many_arguments,
     reason = "async task owns all per-connection halves directly without a wrapper mutex"
 )]
-async fn ws_write_task<S>(
+async fn ws_write_task<S, C>(
     mut sink: SplitSink<WebSocketStream<S>, Message>,
     mut outbox: OutboxReader,
     build_id: [u8; 32],
     idle_timeout: Option<Duration>,
-    socket: StdTcpStream,
+    control: C,
+    clock: TaskClock,
     mut abort_rx: watch::Receiver<bool>,
     shut_read_tx: watch::Sender<bool>,
     log: Arc<SocketLog>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
+    C: SocketControl,
 {
     let mut rx_open = true;
     let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
@@ -918,7 +972,7 @@ async fn ws_write_task<S>(
     )
     .await
     {
-        finish_ws_write_abort(&socket, &outbox, &abort_rx, &shut_read_tx);
+        finish_ws_write_abort(&control, &outbox, &abort_rx, &shut_read_tx);
         return;
     }
 
@@ -928,8 +982,8 @@ async fn ws_write_task<S>(
             .unwrap_or(Duration::ZERO)
             .max(Duration::from_millis(10))
     });
-    let mut heartbeat_due = heartbeat_period.map(|period| WallClock::now().saturating_add(period));
-    let mut writer = Writer::new(WallClock::now());
+    let mut heartbeat_due = heartbeat_period.map(|period| clock.now().saturating_add(period));
+    let mut writer = Writer::new(clock.now());
 
     loop {
         outbox.drain();
@@ -951,7 +1005,7 @@ async fn ws_write_task<S>(
             break;
         }
         if let (Some(period), Some(due)) = (heartbeat_period, heartbeat_due)
-            && WallClock::now() >= due
+            && clock.now() >= due
         {
             if !send_ws_guarded(
                 &mut sink,
@@ -966,9 +1020,9 @@ async fn ws_write_task<S>(
             {
                 break;
             }
-            heartbeat_due = Some(WallClock::now().saturating_add(period));
+            heartbeat_due = Some(clock.now().saturating_add(period));
         }
-        match writer.poll(&mut outbox, WallClock::now()) {
+        match writer.poll(&mut outbox, clock.now()) {
             Write::Bytes(bytes) => {
                 let mut rest = Bytes::from(bytes);
                 let mut ok = true;
@@ -999,7 +1053,7 @@ async fn ws_write_task<S>(
                 }
             }
             Write::Wait => {
-                let now = WallClock::now();
+                let now = clock.now();
                 let wake_at = match heartbeat_due {
                     Some(due) => writer.ping_due.min(due),
                     None => writer.ping_due,
@@ -1032,23 +1086,23 @@ async fn ws_write_task<S>(
             Write::Abort => break,
         }
     }
-    finish_ws_write_abort(&socket, &outbox, &abort_rx, &shut_read_tx);
+    finish_ws_write_abort(&control, &outbox, &abort_rx, &shut_read_tx);
 }
 
-fn finish_ws_write_abort(
-    socket: &StdTcpStream,
+fn finish_ws_write_abort<C: SocketControl>(
+    control: &C,
     outbox: &OutboxReader,
     abort_rx: &watch::Receiver<bool>,
     shut_read_tx: &watch::Sender<bool>,
 ) {
     if (outbox.is_aborted() || *abort_rx.borrow())
-        && let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
+        && let Err(err) = control.reset_on_close()
         && !matches!(
             err.kind(),
             io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
         )
     {
-        tracing::warn!(error = %err, "WebSocket set_linger(0) failed during abort");
+        tracing::warn!(error = %err, "WebSocket reset_on_close failed during abort");
     }
     #[expect(
         clippy::let_underscore_must_use,
@@ -1149,8 +1203,10 @@ mod tests {
     use super::*;
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Linger, LiveConnections, TcpSocketControl, Terms,
     };
+    use std::net::TcpStream as StdTcpStream;
+    use tokio::net::TcpStream;
 
     #[test]
     fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
@@ -1174,7 +1230,10 @@ mod tests {
                 TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
             let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
             stream_tx
-                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+                .send(Box::new(WsStream {
+                    ws,
+                    control: TcpSocketControl::from_std(socket),
+                }) as Box<dyn FrameStream>)
                 .expect("send ws stream");
         });
         let ws_stream = stream_rx
@@ -1238,7 +1297,10 @@ mod tests {
                 TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
             let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
             stream_tx
-                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+                .send(Box::new(WsStream {
+                    ws,
+                    control: TcpSocketControl::from_std(socket),
+                }) as Box<dyn FrameStream>)
                 .expect("send ws stream");
         });
         let ws_stream = stream_rx
@@ -1280,9 +1342,11 @@ mod tests {
 fn ws_hang_up_flushes_match_over_before_returning() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Linger, LiveConnections, TcpSocketControl, Terms,
     };
     use dotaoss_proto::{MatchStats, ServerMsg, Team, decode_payload};
+    use std::net::TcpStream as StdTcpStream;
+    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x42u8; 32];
@@ -1319,7 +1383,10 @@ fn ws_hang_up_flushes_match_over_before_returning() {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream {
+                ws,
+                control: TcpSocketControl::from_std(socket),
+            }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx
@@ -1377,9 +1444,11 @@ fn ws_hang_up_flushes_match_over_before_returning() {
 fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Linger, LiveConnections, TcpSocketControl, Terms,
     };
     use dotaoss_proto::ServerMsg;
+    use std::net::TcpStream as StdTcpStream;
+    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x43u8; 32];
@@ -1436,7 +1505,10 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream {
+                ws,
+                control: TcpSocketControl::from_std(socket),
+            }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx
@@ -1486,9 +1558,11 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
 fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LingerSwitch, LiveConnections, Terms,
+        Linger, LingerSwitch, LiveConnections, TcpSocketControl, Terms,
     };
     use dotaoss_proto::{ClientMsg, Role, ServerMsg, encode_frame_to_vec};
+    use std::net::TcpStream as StdTcpStream;
+    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x44u8; 32];
@@ -1534,7 +1608,10 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
         let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
         let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
         stream_tx
-            .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+            .send(Box::new(WsStream {
+                ws,
+                control: TcpSocketControl::from_std(socket),
+            }) as Box<dyn FrameStream>)
             .expect("send ws stream");
     });
     let ws_stream = stream_rx
@@ -1587,8 +1664,10 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
 fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Linger, LiveConnections, TcpSocketControl, Terms,
     };
+    use std::net::TcpStream as StdTcpStream;
+    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let ours = [0x11u8; 32];
@@ -1621,7 +1700,10 @@ fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
                 TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
             let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
             stream_tx
-                .send(Box::new(WsStream { ws, socket }) as Box<dyn FrameStream>)
+                .send(Box::new(WsStream {
+                    ws,
+                    control: TcpSocketControl::from_std(socket),
+                }) as Box<dyn FrameStream>)
                 .expect("send ws stream");
         });
         let ws_stream = stream_rx

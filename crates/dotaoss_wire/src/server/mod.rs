@@ -11,6 +11,7 @@ mod inbound;
 mod listeners;
 mod outbox;
 mod pending;
+mod socket_control;
 mod source;
 mod stream;
 mod ws;
@@ -26,7 +27,8 @@ pub use inbound::{
 pub use listeners::*;
 pub(crate) use outbox::LINGER as STRANGER_CLOSE_GRACE;
 pub use outbox::*;
-pub use pending::MAX_PENDING_CONNECTIONS;
+pub use pending::{MAX_PENDING_CONNECTIONS, PendingAdmissions};
+pub use socket_control::*;
 pub use source::*;
 pub use stream::*;
 pub use ws::*;

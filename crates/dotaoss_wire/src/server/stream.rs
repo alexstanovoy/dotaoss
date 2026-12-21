@@ -14,6 +14,7 @@ use dotaoss_proto::build_id_short_hex;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
+use crate::server::admission_deadlines::{TaskClock, TaskObserver};
 use crate::server::conn::{HelloWindow, Receiver};
 use crate::server::{NetEvent, OutboxReader};
 
@@ -72,6 +73,8 @@ pub enum ReadEnd {
 /// single `tokio` runtime.
 pub struct SpawnContext {
     pub(crate) runtime: Handle,
+    pub(crate) clock: TaskClock,
+    pub(crate) task_observer: Option<TaskObserver>,
     pub(crate) events: Sender<NetEvent>,
     pub(crate) receiver: Receiver,
     pub(crate) outbox: OutboxReader,
