@@ -2572,7 +2572,10 @@ impl World {
         held: &crate::game::AbilityState,
         own_side: bool,
     ) -> bool {
+        // An action that takes the button of another ability has none of its own, not even one an
+        // upgrade grants: Dota 7.42a (build 7029) puts Focused Detonate in M.A.D.'s place.
         if !self.drafted_kits.enabled
+            && !is_contextual_sub(held.id)
             && let Some(shown) = self.native_upgrade_slot_shown(entity, held, own_side)
         {
             return shown;
@@ -4343,6 +4346,23 @@ mod ability_roster_tests {
                 assert_eq!(holds(primary), holds(sub), "{key}: {primary:?}, {sub:?}");
             }
         });
+    }
+
+    #[test]
+    fn a_planted_barrel_has_its_detonation_on_the_button_that_planted_it_alone() {
+        let buttons = |fixture: &HeroTestFixture| -> Vec<AbilityId> {
+            let bar = own_view(fixture).abilities;
+            bar.iter().map(|button| button.id).collect()
+        };
+        let mut fixture = HeroTestFixture::new(HeroId::TECHIES, 900);
+        grow(&mut fixture);
+        let mut expected = buttons(&fixture);
+        let barrel = button_of(&fixture, AbilityId::MUTUALLY_ASSURED_DESTRUCTION);
+        press(&mut fixture, AbilityId::MUTUALLY_ASSURED_DESTRUCTION);
+        fixture.step(90);
+        assert!(fixture.world.has_planted_mad_barrel(fixture.hero));
+        expected[usize::from(barrel.index())] = AbilityId::FOCUSED_DETONATE;
+        assert_eq!(buttons(&fixture), expected);
     }
 
     #[test]
