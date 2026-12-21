@@ -3368,8 +3368,8 @@ mod tests {
         assert!(lua.contains("assert_cooldown_ready_10hz("));
         assert!(lua.contains("it:IsCooldownReady()"));
         assert!(lua.contains("assert_missing_ability("));
-        // Exact-entity tracking without by-name fallback when `ctx.ent` is set (P1-2), and
-        // lag-only 10 Hz windows (P0-1: zero early slack).
+        // Exact-entity tracking without by-name fallback when `ctx.ent` is set, and
+        // lag-only 10 Hz windows with zero early slack.
         assert!(lua.contains(
             "local it = nil; if ctx.ent ~= nil then it = EntIndexToHScript(ctx.ent) else it = find_item_by_name("
         ));

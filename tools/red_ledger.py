@@ -642,6 +642,7 @@ def find_passing_pending_tests(
         cmd = [
             "cargo",
             "test",
+            "--no-fail-fast",
             "--profile",
             profile,
             "-p",
@@ -650,7 +651,6 @@ def find_passing_pending_tests(
             tgt,
             "--",
             "--ignored",
-            "--no-fail-fast",
         ]
         flts = target_filters.get(tgt)
         if flts:

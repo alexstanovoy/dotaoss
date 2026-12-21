@@ -316,7 +316,7 @@ class RedLedgerTests(unittest.TestCase):
             {("hero", "128"), ("", "43"), ("field:AbilityView", "14"), ("", "45")},
         )
 
-        # P2-1: appending `hero 128` PASSES even when `ability 128` and `effect 128` already exist in base ids.txt!
+        # Appending `hero 128` PASSES even when `ability 128` and `effect 128` already exist in base ids.txt.
         hero_append_diff = (
             "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
             "--- a/crates/dotaoss_proto/registry/ids.txt\n"
@@ -488,10 +488,18 @@ class RedLedgerTests(unittest.TestCase):
                     run_pending=True,
                 )
             self.assertEqual(rc, 0)
-            # Confirm cargo test was invoked against `--test combat` with casting:: filter.
+            # Confirm cargo test was invoked against `--test combat` with casting:: filter
+            # and `--no-fail-fast` BEFORE `--` (cargo flag, never passed to libtest).
             combat_cmds = [c for c in calls if "--test" in c and c[c.index("--test") + 1] == "combat"]
             self.assertEqual(len(combat_cmds), 1)
-            self.assertIn("casting::", combat_cmds[0])
+            cmd = combat_cmds[0]
+            sep = cmd.index("--")
+            cargo_args = cmd[:sep]
+            libtest_args = cmd[sep + 1 :]
+            self.assertIn("--no-fail-fast", cargo_args)
+            self.assertNotIn("--no-fail-fast", libtest_args)
+            self.assertIn("--ignored", libtest_args)
+            self.assertIn("casting::", libtest_args)
 
             updated = {r["id"]: r for r in ledger.load_ledger(ledger_path)}
             self.assertEqual(updated["S1-001"]["status"], "CLOSED")

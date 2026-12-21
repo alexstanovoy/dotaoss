@@ -153,7 +153,7 @@ class OracleDiffTests(unittest.TestCase):
         )
 
     def test_positional_coord_vs_bool_or_distance_does_not_flag_value_drift(self) -> None:
-        # P2-4: Mars `outside` (dotaoss coord tuple vs live bool) and Snapfire `pos_dist`
+        # Mars `outside` (dotaoss coord tuple vs live bool) and Snapfire `pos_dist`
         # (dotaoss coord tuple vs live distance float) must classify as agree_pass when both pass,
         # while genuine coord-vs-coord or number-vs-number drift still flags value_drift.
         oracle_report = {
