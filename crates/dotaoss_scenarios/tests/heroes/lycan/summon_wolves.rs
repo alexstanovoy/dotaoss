@@ -506,11 +506,9 @@ fn lycan_summon_wolves_r4_cripple_dot_is_magical_not_physical() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss wolf UnitDef sets hp_regen = 0.5/tick (15 HP/s, 30x too high) instead of live 0.5 HP/s"]
 fn lycan_summon_wolves_have_0_5_base_hp_regen_not_15_per_second() {
-    // Live Dota 7029: Summon Wolves have 0.5 HP/s base health regen (wounded to 100 HP -> 101..=103 HP after 3.0s).
-    // dotaoss (lycan/definition.rs:19) sets UnitDef::hp_regen = Fixed::from_ratio(1, 2) per-tick = 15.0 HP/s
-    // (30x too high: wounded to 100 HP -> 145 HP after 3.0s!).
+    // Live Dota 7029: Summon Wolves have 0.5 HP/s base health regen (wounded to 100 HP -> 101..=103 HP after 3.0s),
+    // matching VPK `LYCAN_WOLF_1_DEF.hp_regen = per_tick_of(Dec(500))` (previously hardcoded as 0.5/tick = 15.0 HP/s).
     let (mut s, [lycan, _]) = lycan_passive_vs(HeroId::LION, 900, 8, &[(Ab::SUMMON_WOLVES, 1)]);
     s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
     let w0 = s.summoned(lycan, Ab::SUMMON_WOLVES, WOLF_KEYS[0], 0);
@@ -520,7 +518,7 @@ fn lycan_summon_wolves_have_0_5_base_hp_regen_not_15_per_second() {
     s.observe(w0).max_hp.assert_eq(325);
     s.observe(w0).move_speed.assert_eq(fx(400));
 
-    // Wound wolf to 100 HP and wait 3.0s: 0.5 HP/s * 3.0s = +1.5 HP -> 101..=103 HP (dotaoss gets 145!).
+    // Wound wolf to 100 HP and wait 3.0s: 0.5 HP/s * 3.0s = +1.5 HP -> 101..=103 HP.
     s.unit(w0).set_vitals(Some(100), None);
     s.advance(3.0.s());
     s.observe(w0).hp.assert_in(Interval::data(
