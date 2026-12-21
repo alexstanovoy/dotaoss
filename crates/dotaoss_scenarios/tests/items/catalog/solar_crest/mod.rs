@@ -160,17 +160,15 @@ fn solar_crest_shared_cd_backpack_mute_silence_and_enemy_refuse() {
         .assert_eq(0.s());
 
     // 2. Shared `pavise` CD: using Solar Crest puts Pavise on 16.0s CD too!
+    // Read at +200ms (6 ticks): past live's 4-tick shared-CD propagation and on its 0.1s grid.
     s.hero(lion)
         .use_item_on("item_solar_crest", lion)
         .until_cast();
-    s.advance(100.ms());
+    s.advance(200.ms());
     s.observe(lion)
         .item("item_pavise")
         .cooldown
-        .assert_in(Interval::data(
-            "Pavise shares 16.0s `pavise` CD with Solar Crest",
-            15.6.s()..=16.0.s(),
-        ));
+        .assert_eq_10hz(15_800.ms());
 
     // 3. Backpack 0.5x CD tick rate (~15.8s -> 4.0s in backpack -> ~13.8s left).
     s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));

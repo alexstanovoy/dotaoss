@@ -1079,7 +1079,36 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {SETUP_SETTLE_TICKS} }}"
     )
     .expect("write to String");
-    for step in &scenario.steps {
+    for (step_idx, step) in scenario.steps.iter().enumerate() {
+        // An accepted `UseItem*`/`ToggleItem` order followed immediately by a 1-tick sync and
+        // `WaitUntil(ItemUsed)` executes synchronously inside Dota's `ExecuteOrderFromTable`:
+        // advancing 1 tick before `ItemUsed` shifts instant items +1 tick late relative to
+        // `DotaOSS`. Polling `ItemUsed` starting on the order tick resolves instant items at
+        // `dt = 0` (matching `DotaOSS`) while non-instant items still wait tick-by-tick.
+        if let StepIr::AdvanceTicks { ticks: 1 } = step
+            && step_idx > 0
+            && let Some(StepIr::Order {
+                actor: order_actor,
+                order:
+                    OrderIr::UseItemNoTarget { item_key }
+                    | OrderIr::UseItemTarget { item_key, .. }
+                    | OrderIr::UseItemPoint { item_key, .. }
+                    | OrderIr::ToggleItem { item_key },
+                expect_rejected: None,
+            }) = scenario.steps.get(step_idx - 1)
+            && let Some(StepIr::WaitUntil {
+                event:
+                    WaitEventIr::ItemUsed {
+                        actor: wait_actor,
+                        item_key: wait_item,
+                    },
+                ..
+            }) = scenario.steps.get(step_idx + 1)
+            && wait_actor == order_actor
+            && wait_item == item_key
+        {
+            continue;
+        }
         match step {
             StepIr::AdvanceTicks { ticks } => {
                 if *ticks > 0 {
@@ -3362,6 +3391,17 @@ mod tests {
         assert!(lua.contains("local adj_hi = hi + (4.0 / 30.0) + 0.002"));
         assert!(!lua.contains("lo - 0.22"));
         assert!(!lua.contains("lo - 0.14"));
+        // Verify no synthetic 1-tick advance sits between UseItemNoTarget and ItemUsed wait.
+        let order_pos = lua
+            .find("DOTA_UNIT_ORDER_CAST_NO_TARGET")
+            .expect("UseItemNoTarget emitted");
+        let wait_pos = lua[order_pos..]
+            .find("kind = \"wait\"")
+            .expect("ItemUsed wait emitted after order");
+        assert!(
+            !lua[order_pos..order_pos + wait_pos].contains("kind = \"advance\", ticks = 1"),
+            "instant item wait must not insert a synthetic 1-tick advance before ItemUsed"
+        );
         let mut wrong_exact = ir.clone();
         for step in &mut wrong_exact.steps {
             if let StepIr::Checkpoint(cp) = step {

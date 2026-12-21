@@ -217,15 +217,14 @@ fn ancient_janggo_cast_locks_boots_of_bearing_on_shared_janggo_cooldown() {
     s.hero(lion)
         .try_use_item("item_boots_of_bearing")
         .allow_rejected();
-    s.advance(100.ms());
-    // Refused: Boots of Bearing carry the 45 s group cooldown, 4 ticks spent (not their own 30 s).
+    // 1 tick from try_use_item + 5 ticks (160ms) = 6 ticks (200ms) -> exact 44.8s on dotaoss and
+    // on live's 0.1s cooldown grid past the 4-tick shared-CD propagation window.
+    s.advance(160.ms());
+    // Refused: Boots of Bearing carry the 45 s group cooldown (not their own 30 s).
     s.observe(lion)
         .item("item_boots_of_bearing")
         .cooldown
-        .assert_in(Interval::data(
-            "45 s janggo group - 4 ticks (+-1 tick; live 44.877, dotaoss 44.867)",
-            44.83.s()..=44.9.s(),
-        ));
+        .assert_eq_10hz(44_800.ms());
     s.observe(lion)
         .has_effect(Ef::ANCIENT_JANGGO_ACTIVE)
         .assert_true();

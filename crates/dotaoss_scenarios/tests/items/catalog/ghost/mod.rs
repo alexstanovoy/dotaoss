@@ -84,19 +84,17 @@ fn ghost_scepter_shared_cd_bkb_suppresses_ethereal_dispel_drop_and_backpack_half
     .build();
 
     // 1. Popping Ghost Scepter puts BOTH Ghost Scepter AND Ethereal Blade on 22s shared CD!
+    // Read at +200ms (6 ticks): past live's 4-tick shared-CD propagation and on its 0.1s grid.
     s.hero(lina).use_item("item_ghost").until_cast();
-    s.advance(100.ms());
+    s.advance(200.ms());
     s.observe(lina)
         .item("item_ghost")
         .cooldown
-        .assert_in(Interval::data("Ghost 22s CD after 0.1s", 21.7.s()..=22.s()));
+        .assert_eq_10hz(21_800.ms());
     s.observe(lina)
         .item("item_ethereal_blade")
         .cooldown
-        .assert_in(Interval::data(
-            "shared ethereal 22s CD on EBlade",
-            21.7.s()..=22.s(),
-        ));
+        .assert_eq_10hz(21_800.ms());
 
     // 2. Activating BKB suppresses ethereal status while modifier_ghost_state remains dormant.
     s.hero(lina).use_item("item_black_king_bar").until_cast();

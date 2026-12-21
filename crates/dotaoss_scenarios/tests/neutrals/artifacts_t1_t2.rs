@@ -1180,20 +1180,16 @@ fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
     .passive()
     .build();
     s.hero(axe).use_neutral_on(axe).until_cast();
-    let dry_ms = s.view(axe).move_speed;
+    // Dry-land control: Axe base MS 315 before Slardar creates the puddle.
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
     s.hero(slardar)
         .cast(AbilityId::SLITHEREEN_CRUSH)
         .until_cast();
-    s.wait_until(
-        2.s(),
-        "Polliwog Charm water MS inside Slardar puddle",
-        |s| s.view(axe).move_speed > dry_ms,
-    );
-    assert_eq!(
-        s.view(axe).move_speed,
-        Fixed::from_ratio(3465, 10),
-        "Polliwog Charm +10% water MS in Slardar puddle"
-    );
+    // Wait 200ms past Polliwog Charm's periodic water-check think on live 7029.
+    s.advance(200.ms());
+    s.observe(axe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3465, 10));
 }
 
 #[test]

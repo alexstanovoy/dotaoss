@@ -168,7 +168,10 @@ fn pavise_duration_dispel_ally_cast_shared_cd_and_illusion_stats() {
     s.hero(lion).refresh();
     s.advance(100.ms());
     s.hero(lion).use_item_on("item_pavise", ally).until_cast();
-    s.advance(100.ms());
+    // Wait +200ms (6 ticks) past live's 4-tick shared-CD getter propagation so `order_taken()`
+    // observes Solar Crest's pre-order cooldown > 0 rather than mistaking the propagation step
+    // for order acceptance.
+    s.advance(200.ms());
     s.hero(lion)
         .try_use_item_on("item_solar_crest", ally)
         .expect_any_rejected();

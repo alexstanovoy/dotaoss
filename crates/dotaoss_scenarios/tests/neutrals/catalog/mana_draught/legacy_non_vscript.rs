@@ -60,11 +60,12 @@ fn mana_draught_unpurchasable_wrong_targets_and_stacks_with_clarity() {
 /// integer `self.neutral_value(user, def, "mana_restore_pct")`, truncating `3 * 130 / 100 = 3` and
 /// giving Dormant Curio zero effect on Mana Draught instead of `curio_value_bp` (`390 bp = 3.9%`).
 ///
-/// NOT live-verified (KV-only): `Seat::neutral_curio` is exported as a bare neutral, so this
-/// test's export runs WITHOUT Curio on live (act `130` = the bare `3%` value, dotaoss SOFT `129`).
-/// It stays a parked hypothesis until the testkit can export Dormant Curio.
+/// Live Dota 7029 verified (probe R-08, Curio lowered via `art:SetLevel(2)`):
+/// `mana_restore_pct` scales to `3.9%`, restoring `143` mana on live 7029 (computed expectation
+/// `141`, interval `138..=145`, PASSES on live 7029); `dotaoss` truncates to `3%` and restores
+/// `129` mana (real local bug, owning lane `W2-ITEM`).
 #[test]
-#[ignore = "pv3 RED: KV-only, not live-verifiable (Curio not exported): use_mana_draught in item_runtime/neutral.rs:1074 truncates Curio 3% * 1.30 = 3.9% to 3% via integer neutral_value (SOFT 129 mana vs ~141 for 3.9%; bare-export live act 130)"]
+#[ignore = "pv3 RED: live Dota 7029 verified (Curio SetLevel(2) -> 3.9% restores 143 mana): use_mana_draught in item_runtime/neutral.rs:1074 truncates Curio 3% * 1.30 = 3.9% to 3% via integer neutral_value (dotaoss 129 mana vs live 143)"]
 fn mana_draught_dormant_curio_scales_mana_restore_pct_to_three_point_nine() {
     // Rich AM caster (219 + 1000 = 1219 max_mana) with Curio Mana Draught (3.9% -> 47.54):
     // 90 + 47.54 + 6.3*0.6 (3.78) = 141.3 mana (vs truncated 3%: 90 + 36.57 + 3.78 = 130.3).

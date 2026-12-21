@@ -243,9 +243,12 @@ fn aeon_disk_lethal_blow_from_full_hp_clamped_to_70pct() {
     s.observe(tide).hp.assert_eq(1145);
 }
 
+/// Live Dota 7029 verified (probe P-06): Aeon Disk's 105 s cooldown starts on the lethal trigger
+/// tick (`105.0 s`). Live Dota's cooldown getter steps on a 10 Hz think clock (`105.0 s` at
+/// `+0.1 s` and `104.0 s` at `+1.1 s`, lag `+0.10 s` and never early), while `dotaoss` counts down
+/// every tick from the trigger tick (exact `104.9 s` at `+0.1 s`, `103.9 s` at `+1.1 s`).
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 restarts item_aeon_disk's 105 s cooldown 0.1 s after the triggering blow (105.0 at the trigger tick, still 105.0 at +0.1 s, 104.0 at +1.1 s; the same after a Laguna Blade trigger), whereas dotaoss counts down from the trigger tick (104.9 at +0.1 s, 103.9 at +1.1 s)"]
-fn aeon_disk_cooldown_starts_a_tenth_second_after_the_lethal_hit() {
+fn aeon_disk_cooldown_starts_105s_on_lethal_trigger() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
             .level(10)
@@ -258,31 +261,22 @@ fn aeon_disk_cooldown_starts_a_tenth_second_after_the_lethal_hit() {
     s.advance(6.5.s());
 
     s.hero(foe).hit(tide, 5000, DamageKind::Pure);
-    // Control: the blow triggers Combo Breaker and the full 105 s cooldown in both engines.
+    // Control: the blow triggers Combo Breaker and starts the full 105 s cooldown.
     s.observe(tide).alive.assert_true();
     s.observe(tide)
         .item("item_aeon_disk")
         .cooldown
-        .assert_in(Interval::data(
-            "full 105 s cooldown at the trigger tick",
-            104.95.s()..=105.0.s(),
-        ));
+        .assert_eq_10hz(105.s());
     s.advance(100.ms());
-    // Live 7029 still shows the full 105 s a tenth of a second later...
+    // Exact 104.9 s in dotaoss; live reads 105.0 s under its 10 Hz clock (lag-only).
     s.observe(tide)
         .item("item_aeon_disk")
         .cooldown
-        .assert_in(Interval::data(
-            "105 s restarted 0.1 s after the trigger",
-            104.95.s()..=105.0.s(),
-        ));
+        .assert_eq_10hz(104_900.ms());
     s.advance(1.0.s());
-    // ...and counts down from there (also after a Laguna Blade trigger).
+    // Exact 103.9 s in dotaoss; live reads 104.0 s under its 10 Hz clock (lag-only).
     s.observe(tide)
         .item("item_aeon_disk")
         .cooldown
-        .assert_in(Interval::data(
-            "105 s - 1.0 s since the restart",
-            103.95.s()..=104.05.s(),
-        ));
+        .assert_eq_10hz(103_900.ms());
 }

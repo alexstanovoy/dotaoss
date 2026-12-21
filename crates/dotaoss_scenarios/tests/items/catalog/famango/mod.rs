@@ -192,8 +192,8 @@ fn famango_backpacked_cooldown_ticks_at_half_rate() {
 
 /// Healing Lotus and Great Healing Lotus share the `"famango"` cooldown: eating a Healing Lotus
 /// puts the carried Great Healing Lotus on the same `5s`, so it cannot be used while that runs.
-/// Live 7029 shows the shared wait three ticks after the use and one `0.1s` read step low
-/// (`4.41s` at `+0.5s`).
+/// Healing Lotus and Great Healing Lotus share the `"famango"` 5 s cooldown: at `+0.5 s`, `dotaoss`
+/// reads exact `4.50 s` and live 7029 reads `4.51 s` on its 10 Hz cooldown clock.
 #[test]
 fn famango_puts_great_famango_on_its_5s_shared_cooldown() {
     let (mut s, [hero, _foe]) = TestServer::arena([
@@ -215,10 +215,7 @@ fn famango_puts_great_famango_on_its_5s_shared_cooldown() {
     s.observe(hero)
         .item("item_great_famango")
         .cooldown
-        .assert_in(Interval::data(
-            "Healing Lotus 5s - 0.5s, read one 0.1s step low on live",
-            4.4.s()..=4.5.s(),
-        ));
+        .assert_eq_10hz(4_500.ms());
     s.hero(hero)
         .try_use_item("item_great_famango")
         .allow_rejected();

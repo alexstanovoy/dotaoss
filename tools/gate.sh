@@ -112,6 +112,7 @@ step debug-assert-audit python3 tools/debug_assert_audit.py
 step no-hand-unitdefs python3 tools/no_hand_unitdefs.py
 step no-systems-gameplay-consts python3 tools/no_systems_gameplay_consts.py
 step no-amp-snapshot python3 tools/no_amp_snapshot.py
+step red-ledger python3 tools/red_ledger.py check
 step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
 step tcb-audit python3 tools/tcb_audit.py

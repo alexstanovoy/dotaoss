@@ -5,7 +5,7 @@
 //! `Order::LockCombine`, `Order::Disassemble`, and team fog-of-war day vision range queries.
 
 use dotaoss_proto::{HeroId, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_offset};
 
 #[test]
 fn radiance_shop_secret_components_lock_always_disassemble_and_sellback() {
@@ -51,24 +51,38 @@ fn radiance_shop_secret_components_lock_always_disassemble_and_sellback() {
     assert!((2350..=2351).contains(&(s.player(lion).gold() - g_pre)));
 }
 
+/// Live Dota 7029 verified (probe R-08): although `items.txt` contains a dead KV entry
+/// `upgrade_day_vision = 250` on `item_radiance`, equipping Radiance does NOT increase a hero's
+/// `1800 u` daytime vision range (`GetDayTimeVisionRange()` stays `1800`, and an unobstructed
+/// enemy at `1950 u` stays in fog of war while a control enemy at `1700 u` is visible).
 #[test]
-#[ignore = "pv3 RED: KV-only, not live-verified: items.txt 7029 gives item_radiance upgrade_day_vision=250 (1800 -> 2050 u) but dotaoss_core never wires it (enemy at 1950 u stays fogged); the VScript oracle exports no fog/vision checks, so live 7029 has not confirmed this gap"]
-fn radiance_grants_250_bonus_day_vision_range() {
-    // Daytime hero base vision is 1800 u; Radiance adds +250 day vision -> 2050 u.
-    let (mut s, [lion, foe]) =
-        TestServer::arena([Seat::rad(HeroId::LION), Seat::dire(HeroId::SVEN).east(1950)])
-            .all_vision(false)
-            .passive()
-            .build();
+fn radiance_does_not_increase_day_vision_range_beyond_1800() {
+    // Looking due North from `ARENA_WEST` (`z=128 -> z=0`, unobstructed downhill, zero towers):
+    // 1700 u is inside 1800 u base day vision; 1950 u is outside 1800 u (inside hypothetical 2050 u).
+    let (mut s, [lion, near_foe, far_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).at(ARENA_WEST),
+        Seat::dire(HeroId::SVEN).at(arena_offset(0, 1700)),
+        Seat::dire(HeroId::SVEN).at(arena_offset(0, 1950)),
+    ])
+    .all_vision(false)
+    .day()
+    .passive()
+    .build();
 
-    s.start_game();
     s.advance(200.ms());
-    // Control: at 1950 u (> 1800 u base day vision), Lion cannot see foe before Radiance.
-    assert!(s.entity_of(lion, foe).is_none());
+    // Baseline before Radiance: 1700 u visible, 1950 u fogged.
+    s.observe_visible(lion, near_foe).assert_true();
+    s.observe_visible(lion, far_foe).assert_false();
 
-    // Equipping Radiance (+250 day vision -> 2050 u) reveals foe at 1950 u!
-    s.hero(lion).at(ARENA_WEST).item("item_radiance");
-    s.hero(foe).at(arena_east(1950));
+    // Equipping Radiance does not grant +250 day vision: 1950 u remains fogged in both engines.
+    s.hero(lion).item("item_radiance");
     s.advance(300.ms());
-    assert!(s.entity_of(lion, foe).is_some());
+    s.observe_visible(lion, near_foe).assert_true();
+    s.observe_visible(lion, far_foe).assert_false();
+
+    // Positive control: walking 250 u north puts `far_foe` at 1700 u along the exact same
+    // sightline and reveals it in both engines, proving the test is not occluded by trees/terrain.
+    s.hero(lion).move_to(arena_offset(0, 250)).until_arrived();
+    s.advance(200.ms());
+    s.observe_visible(lion, far_foe).assert_true();
 }

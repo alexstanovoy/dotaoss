@@ -973,9 +973,15 @@ fn spear_of_mars_impales_on_a_planted_tree_but_not_in_the_open() {
     );
 }
 
+/// An unobstructed R4 Spear of Mars carries its skewered victim the full `1200u` KV range.
+/// Live Dota 7.42a (build 7029) is WRONG here: it drops the victim one `33.3u` tick step short at
+/// `1166.7u` from Mars.
+///
+/// Confirmed Valve quirk (`DEC-05` keep-clean, registered in `tools/valve_quirks.tsv`): `dotaoss`
+/// enforces the clean `1200u` KV range, with `expect_dota_bug` metadata so live Dota 7029
+/// classifies as `xfail`.
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 drops an unobstructed R4 Spear victim 1166.7u from Mars; dotaoss carries it the full 1200u"]
-fn spear_of_mars_drops_an_unobstructed_victim_short_of_full_range() {
+fn spear_of_mars_carries_unobstructed_victim_full_kv_range() {
     let (mut s, [mars, foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).level(9).learn(Ab::MARS_SPEAR, 4),
         Seat::dire(HeroId::AXE).east(200).item(ItemId::HEART),
@@ -994,10 +1000,16 @@ fn spear_of_mars_drops_an_unobstructed_victim_short_of_full_range() {
     s.observe(foe)
         .has_effect(Ef::MARS_SPEAR_STUN)
         .assert_false();
-    // Live drops it 1166.7u from Mars (same in two runs); dotaoss carries it to 1200u.
-    s.observe(foe).pos.assert_outside(ARENA_WEST, fx(1160));
+    // Clean KV range is 1200u from Mars; live Dota 7029 bug drops the victim 1 step short (1166.7u).
+    s.observe(foe)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-spear-of-mars-drops-one-step-short",
+            "live Dota 7029 drops an unobstructed R4 Spear victim 1 step short at 1166.7u instead of 1200u KV range",
+        )
+        .assert_outside(ARENA_WEST, fx(1199));
     s.observe(foe).pos.assert_within(
         ARENA_WEST,
-        Interval::data("dropped 1166.7u from Mars", fx(0)..=fx(1170)),
+        Interval::data("carried full 1200u KV range from Mars", fx(0)..=fx(1201)),
     );
 }

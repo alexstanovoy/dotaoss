@@ -203,13 +203,12 @@ fn greater_famango_shared_cooldown_mute_silence_and_break() {
     s.hero(tide).use_item("item_greater_famango").until_cast();
     s.advance(100.ms());
     (s.observe(tide).hp - hp0).assert_in(Interval::data("silenced+broken +900 HP", 898..=904));
+    // Read shared cooldown at +200ms (6 ticks): past live's 4-tick propagation and on its 0.1s grid.
+    s.advance(100.ms());
     s.observe(tide)
         .item("item_famango")
         .cooldown
-        .assert_in(Interval::data(
-            "shared famango 5 s CD on item_famango",
-            4.5.s()..=5.1.s(),
-        ));
+        .assert_eq_10hz(4_800.ms());
 
     // Mute blocks consumption (put rejected check last).
     s.advance(5.5.s());

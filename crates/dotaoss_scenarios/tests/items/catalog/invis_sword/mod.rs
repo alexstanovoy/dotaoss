@@ -154,22 +154,20 @@ fn invis_sword_ignore_channel_tp_shared_cd_dust_mute_silence_and_backpack() {
     );
     s.observe(am).invisible.assert_true();
 
-    // Shared `shadow_blade` CD probe outside TP: activating Shadow Blade puts Silver Edge on 25s CD?
+    // Shared `shadow_blade` CD probe outside TP: activating Shadow Blade puts Silver Edge on 25s CD.
+    // Read at +200ms (6 ticks): past live's 4-tick shared-CD propagation and on its 0.1s grid.
     s.hero(am).at(ARENA_WEST).stop().refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(am).use_item("item_invis_sword").until_cast();
-    s.advance(100.ms());
+    s.advance(200.ms());
     s.observe(am)
         .item("item_invis_sword")
         .cooldown
-        .assert_in(Interval::data("Shadow Blade 25s CD", 24.4.s()..=25.0.s()));
+        .assert_eq_10hz(24_800.ms());
     s.observe(am)
         .item("item_silver_edge")
         .cooldown
-        .assert_in(Interval::data(
-            "Shared shadow_blade 25s CD on Silver Edge",
-            24.4.s()..=25.0.s(),
-        ));
+        .assert_eq_10hz(24_800.ms());
 
     // 2. Backpack 0.5x CD tick rate (drop Silver Edge first, backpack Shadow Blade 6s -> drops ~3s).
     s.hero(am).drop_item("item_silver_edge", arena_east(50));

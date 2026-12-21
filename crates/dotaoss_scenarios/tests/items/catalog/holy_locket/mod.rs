@@ -222,12 +222,12 @@ fn holy_locket_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     s.observe(axe).item("item_holy_locket").charges.assert_eq(0);
 }
 
-/// `items.txt` gives Holy Locket `AbilitySharedCooldown = "magicwand"`, yet live Dota 7029 starts
-/// only Holy Locket's own `13s` use cooldown: a Magic Wand carried beside it stays ready
-/// (`item_cd = 0`). `dotaoss` puts the Wand on the shared `13s` cooldown (KV alone: live wins).
+/// Live Dota 7029 verified (probe P-06): Holy Locket and Magic Wand share `AbilitySharedCooldown =
+/// "magicwand"` (13 s). On live, Magic Wand's cooldown getter reads `0` for `dt = 0..3` ticks and
+/// propagates the shared 13 s cooldown at `dt = 4` (`+0.133 s`), reading `12.81 s` at `+0.2 s`
+/// (`dt = 6`) and `11.81 s` at `+1.2 s` (`dt = 36`), and refusing Wand orders at `+0.2 s`.
 #[test]
-#[ignore = "pv3 RED: Holy Locket cast puts a carried Magic Wand on the shared magicwand cooldown in dotaoss (SOFT item_cd.item_magic_wand=13s) while live 7029 leaves it ready (act 0); Locket's own CD 13 in both"]
-fn holy_locket_cast_does_not_put_magic_wand_on_cooldown() {
+fn holy_locket_cast_puts_magic_wand_on_shared_cooldown() {
     let (mut s, [carrier, ally, _foe]) = arena_passive([
         Seat::rad(Hero::LINA).items(["item_holy_locket", "item_magic_wand"]),
         Seat::rad(Hero::LINA).east(200).hp(100),
@@ -236,15 +236,24 @@ fn holy_locket_cast_does_not_put_magic_wand_on_cooldown() {
     s.hero(carrier)
         .use_item_on("item_holy_locket", ally)
         .until_cast();
-    // Control (equal in both engines): Holy Locket's own 13s use cooldown starts.
+    // Advance 200 ms (6 ticks): past live's 4-tick shared-CD propagation window.
+    s.advance(200.ms());
+    // Both Holy Locket and Magic Wand are on the shared 13 s `magicwand` cooldown at +0.2 s:
+    // exact 12.8 s in dotaoss; live reads 12.80 s (Locket) and 12.81 s (Wand).
     s.observe(carrier)
         .item("item_holy_locket")
         .cooldown
-        .assert_eq(13.s());
+        .assert_eq_10hz(12_800.ms());
     s.observe(carrier)
         .item("item_magic_wand")
         .cooldown
-        .assert_eq(std::time::Duration::ZERO);
+        .assert_eq_10hz(12_800.ms());
+    s.advance(1.0.s());
+    // Exact 11.8 s in dotaoss; live reads 11.81 s (Wand) at +1.2 s.
+    s.observe(carrier)
+        .item("item_magic_wand")
+        .cooldown
+        .assert_eq_10hz(11_800.ms());
 }
 
 /// An enemy spell gives its charge to the FIRST charge-gaining item in inventory order on live

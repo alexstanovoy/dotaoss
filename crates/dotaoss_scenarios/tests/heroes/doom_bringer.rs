@@ -159,7 +159,7 @@ fn lvl_pain_magical_mr_scaling_l6_66pct_boost_no_refresh_and_ally_damage_exclude
     s.observe_damage_since(m1, foe_l5)
         .by_ability(Ab::LVL_PAIN)
         .assert_in(Interval::data(
-            "Lvl? Pain bare L5 Doom-only 500 Pure, ally's 500 excluded (dotaoss 42 / live 48..50: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            "Lvl? Pain bare L5 Doom-only 500 Pure, ally's 500 excluded (dotaoss 42 / live 48..50: lvl_pain_counts_the_triggering_attack_once_at_dealt_damage)",
             42..=50,
         ));
 
@@ -177,7 +177,7 @@ fn lvl_pain_magical_mr_scaling_l6_66pct_boost_no_refresh_and_ally_damage_exclude
     s.observe_damage_since(m2, foe_l5)
         .by_ability(Ab::LVL_PAIN)
         .assert_in(Interval::data(
-            "Lvl? Pain Pipe+Pipe L5 10% Magical (dotaoss 46 / live 50..51: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            "Lvl? Pain Pipe+Pipe L5 10% Magical (dotaoss 46 / live 50..51: lvl_pain_counts_the_triggering_attack_once_at_dealt_damage)",
             46..=51,
         ));
 
@@ -193,8 +193,10 @@ fn lvl_pain_magical_mr_scaling_l6_66pct_boost_no_refresh_and_ally_damage_exclude
     s.observe(foe_l6)
         .has_effect(Ef::LVL_PAIN_DEBUFF)
         .assert_false();
-    // Live Dota 7029 counts the triggering attack again at its pre-mitigation damage (pinned by
-    // `lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage`).
+    // Live Dota 7029 double-counts the triggering attack at pre-mitigation damage (registered as
+    // Valve quirk `dota-742a-7029-lvl-pain-double-counts-trigger-attack`; `dotaoss`'s intended
+    // single-counted dealt damage is verified by
+    // `lvl_pain_counts_the_triggering_attack_once_at_dealt_damage`).
     s.observe_damage_since(m6, foe_l6)
         .by_ability(Ab::LVL_PAIN)
         .assert_in(Interval::data(
@@ -246,7 +248,7 @@ fn lvl_pain_l6_does_not_scale_spread_radius() {
     s.observe_damage_since(m, near_close)
         .by_ability(Ab::LVL_PAIN)
         .assert_in(Interval::data(
-            "Control: L6 Lvl? Pain splashes near_close at 72u (dotaoss 124 / live 132..136: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            "Control: L6 Lvl? Pain splashes near_close at 72u (dotaoss 124 / live 132..136: lvl_pain_counts_the_triggering_attack_once_at_dealt_damage)",
             124..=136,
         ));
     // Live Dota 7029: near_far at 105u takes 0 (spread_radius stays 66u); dotaoss deals ~125!
@@ -335,7 +337,7 @@ fn lvl_pain_break_bkb_gleipnir_and_death_persist() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::LVL_PAIN)
         .assert_in(Interval::data(
-            "L5 Lvl? Pain detonates after Doom death (dotaoss 34 / live 40..42: lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage)",
+            "L5 Lvl? Pain detonates after Doom death (dotaoss 34 / live 40..42: lvl_pain_counts_the_triggering_attack_once_at_dealt_damage)",
             34..=42,
         ));
     s.observe_damage_since(m, near_l5)
@@ -1104,13 +1106,17 @@ fn doom_scepter_break_aura_self_cast_gleipnir_linkens_and_lotus() {
     s.observe(aura_foe).has_effect(Ef::DOOM).assert_true();
 }
 
+/// Lvl? Pain records dealt damage once — live Dota 7.42a (build 7029) is WRONG here and counts
+/// the triggering attack a second time at pre-mitigation damage (~58 burst instead of ~25..26).
+///
+/// Confirmed Valve quirk (`DEC-05` keep-clean, registered in `tools/valve_quirks.tsv`): `dotaoss`
+/// enforces the clean intended rule (`10% * dealt_damage`), and the final burst check carries
+/// `expect_dota_bug` metadata so live Dota 7029 classifies as `xfail`.
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Lvl? Pain adds the triggering attack's pre-mitigation damage to the curse on top of the damage it dealt (Rapier Doom single attack on Sven: 58 burst vs dotaoss 26)"]
-fn lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage() {
+fn lvl_pain_counts_the_triggering_attack_once_at_dealt_damage() {
     // Doom L12 + Rapier rolls 445..455 and hits Sven (4.47 armor, x0.7886) for 351..359.
-    // Live: 10% * (dealt + pre-mitigation) * 0.7225 (27.75% MR) = 57.5..58.8; dotaoss counts the
-    // dealt damage only (25.4..25.9). The +10% burst of the extra pre-mitigation copy is what every
-    // Lvl? Pain green bounds as its live-over-dotaoss gap.
+    // Intended clean rule (dotaoss): 10% * (351..359 dealt) * 0.7225 (27.75% MR) = 25.4..25.9.
+    // Live Dota 7029 bug: adds pre-mitigation 445..455 on top of dealt damage -> 57.5..58.8.
     let (mut s, [doom, sven]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
             .level(12)
@@ -1128,8 +1134,8 @@ fn lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage() {
     s.hero(doom).attack(sven).until_hit_on(sven);
     s.hero(doom).hold();
     s.observe_damage_since(m, sven).assert_in(Interval::data(
-        "Rapier Doom attack 445..455 * 0.7886 (live 347..354)",
-        345..=359,
+        "Rapier Doom attack 445..455 (-16 on 50% melee block) * 0.7886 = 338..359",
+        338..=359,
     ));
     s.observe(sven)
         .has_effect(Ef::LVL_PAIN_DEBUFF)
@@ -1137,8 +1143,12 @@ fn lvl_pain_counts_the_triggering_attack_again_at_pre_mitigation_damage() {
     s.advance(2.7.s());
     s.observe_damage_since(m, sven)
         .by_ability(Ab::LVL_PAIN)
+        .expect_dota_bug(
+            "dota-742a-7029-lvl-pain-double-counts-trigger-attack",
+            "live Dota 7029 adds the triggering attack's pre-mitigation damage on top of dealt damage (~58 vs 25..26)",
+        )
         .assert_in(Interval::data(
-            "10% * (351..359 dealt + 445..455 pre-mitigation) * 0.7225 = 57.5..58.8",
-            57..=59,
+            "10% * (351..359 dealt) * 0.7225 = 25.4..25.9",
+            25..=26,
         ));
 }

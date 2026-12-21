@@ -350,10 +350,7 @@ fn black_king_bar_fresh_copy_inherits_hero_cooldown_and_duration_tier() {
     s.observe(pudge)
         .item("item_black_king_bar")
         .cooldown
-        .assert_in(Interval::data(
-            "95s CD read 0.5s after the 2nd use: 94.5s",
-            94.45.s()..=94.55.s(),
-        ));
+        .assert_eq_10hz(94_500.ms());
 
     s.hero(pudge).drop_item("item_black_king_bar", ARENA_WEST);
     s.advance(0.5.s());

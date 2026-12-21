@@ -155,17 +155,16 @@ fn magic_wand_charge_radius_1200_cap_20_exclusions_restore_and_shared_cd() {
         "20 + 300 mana = 320 + 0.1s regen",
         318..=323,
     ));
+    // Read shared cooldown at +200ms (6 ticks): past live's 4-tick propagation and on its 0.1s grid.
+    s.advance(100.ms());
     s.observe(es)
         .item("item_magic_wand")
         .cooldown
-        .assert_in(Interval::data("15s CD after 0.1s", 14.7.s()..=15.s()));
+        .assert_eq_10hz(14_800.ms());
     s.observe(es)
         .item("item_magic_stick")
         .cooldown
-        .assert_in(Interval::data(
-            "shared magicwand 15s CD on Stick",
-            14.7.s()..=15.s(),
-        ));
+        .assert_eq_10hz(14_800.ms());
 
     // 6. Casting Magic Wand at 0 charges is rejected (keep reject last).
     s.hero(es).refresh();

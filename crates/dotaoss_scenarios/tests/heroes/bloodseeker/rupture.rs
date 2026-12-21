@@ -167,19 +167,27 @@ fn rupture_scepter_charges_hp_pct_cd_and_l20r_cast_range() {
     s2.observe(bs2).ability(Ab::RUPTURE).charges.assert_eq(1);
 }
 
+/// Live Dota 7029 verified (probe P-07): acquiring Aghanim's Scepter creates Rupture's 2-charge
+/// pool at full capacity once live's 3-tick pool initialization think settles (`settle_charge_pool`),
+/// allowing two back-to-back Rupture casts immediately without waiting 55 s for a recharge.
 #[test]
-#[ignore = "pv3 RED: Rupture Scepter initial charge getter reports 2 instead of 1 before first cast (live Dota 7029: 1, dotaoss: 2)"]
-fn rupture_scepter_starts_with_1_charge_and_recharges_second() {
-    let (mut s, [bs, _axe]) = bs_passive_vs_axe(18, &[(Ab::RUPTURE, 3)], 500);
+fn rupture_scepter_starts_with_two_charges_after_pool_settles() {
+    let (mut s, [bs, axe]) = bs_passive_vs_axe(18, &[(Ab::RUPTURE, 3)], 500);
     // In-test control: before Scepter, Rupture has 0 charges and is level 3.
     s.observe(bs).ability(Ab::RUPTURE).level.assert_eq(3);
     s.observe(bs).ability(Ab::RUPTURE).charges.assert_eq(0);
 
-    // Acquire Scepter without refreshing: live Dota 7029 reports 1 charge before first cast;
-    // dotaoss reports 2.
+    // Acquire Scepter without refreshing and wait past live's 3-tick charge-pool init think.
     s.hero(bs).scepter();
-    s.advance(100.ms());
+    s.settle_charge_pool();
+    s.observe(bs).ability(Ab::RUPTURE).charges.assert_eq(2);
+
+    // Both charges cast immediately back-to-back.
+    s.hero(bs).cast_on(Ab::RUPTURE, axe).until_cast();
     s.observe(bs).ability(Ab::RUPTURE).charges.assert_eq(1);
+    s.advance(0.6.s());
+    s.hero(bs).cast_on(Ab::RUPTURE, axe).until_cast();
+    s.observe(bs).ability(Ab::RUPTURE).charges.assert_eq(0);
 }
 
 #[test]

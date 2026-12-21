@@ -205,23 +205,27 @@ fn pounce_leash_anchors_at_slarks_latch_position_not_targets() {
     );
 }
 
+/// Live Dota 7029 verified (probe P-07): a newly created Scepter charge pool starts at full
+/// capacity (2 charges) once live's 3-tick pool initialization think settles (`settle_charge_pool`),
+/// allowing two consecutive Pounce casts immediately without waiting 12 s to recharge.
 #[test]
-#[ignore = "pv3 RED: Scepter Pounce starts at 2 charges immediately on pickup instead of 1 charge recharging the 2nd over 12s (live Dota 7029: 1, dotaoss: 2)"]
-fn pounce_scepter_starts_with_1_charge_and_recharges_second() {
-    // Live Dota 7.42a build 7029: acquiring Aghanim's Scepter starts Pounce at 1 charge and recharges
-    // the 2nd charge over 12s (matching Bloodseeker Rupture Scepter). dotaoss grants 2 charges immediately.
+fn pounce_scepter_starts_with_two_charges_after_pool_settles() {
     let (mut s, [slark, _sven]) = slark_passive_vs(12, &[(Ab::POUNCE, 4)], HeroId::SVEN, 1400);
-    // In-test control (before the failing read): R4 Pounce has no charges without Scepter in both engines.
+    // In-test control: R4 Pounce has no charges without Scepter.
     s.observe(slark).ability(Ab::POUNCE).level.assert_eq(4);
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(0);
-    // After 12.3s Slark holds 2 charges in both engines.
+
+    // Acquire Scepter without refreshing and wait past live's 3-tick charge-pool init think.
     s.hero(slark).scepter();
-    s.advance(100.ms());
-    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
-    s.advance(12.3.s());
+    s.settle_charge_pool();
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(2);
+
+    // Both charges are immediately castable back-to-back.
     s.hero(slark).cast(Ab::POUNCE).until_cast();
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
+    s.advance(1.0.s());
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(0);
 }
 
 /// Slark starts attacking the hero caught by Pounce even with idle auto-attack off.

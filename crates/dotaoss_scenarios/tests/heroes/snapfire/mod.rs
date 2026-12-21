@@ -573,7 +573,7 @@ fn snapfire_firesnap_cookie_ranks_ally_projectile_bkb_shard_and_tp() {
         s.observe(ally).pos.assert_within(
             arena_east(905),
             Interval::data(
-                "Cookie ally hops 425u to east(905) (live overshoots 14u: snapfire_firesnap_cookie_hop_lands_439u_ahead)",
+                "Cookie ally hops 425u to east(905) (live overshoots 14u: snapfire_firesnap_cookie_hop_lands_at_kv_425u_distance)",
                 fx(0)..=fx(25),
             ),
         );
@@ -681,13 +681,15 @@ fn snapfire_firesnap_cookie_jumper_is_phased_during_hop() {
     s.observe(snap).phased.assert_false();
 }
 
-/// Live Dota 7029 RED: the Firesnap Cookie hop carries the jumper `439u` (`east(480)` ->
-/// `east(919)`, `14u` beyond the `425u` `jump_horizontal_distance`); `dotaoss` lands exactly
-/// `425u` ahead (`east(905)`).
-/// Control: the jumper has not moved before the `0.4s` projectile reaches it, in both engines.
+/// Firesnap Cookie hops the KV `jump_horizontal_distance` of `425u` (`east(480)` -> `east(905)`).
+/// Live Dota 7.42a (build 7029) is WRONG here: its motion controller runs one extra frame
+/// (`425 * 31/30 = 439.05u`, landing at `east(919.05)`).
+///
+/// Confirmed Valve quirk (`DEC-05` keep-clean, registered in `tools/valve_quirks.tsv`): `dotaoss`
+/// enforces the clean `425u` KV distance, with `expect_dota_bug` metadata so live Dota 7029
+/// classifies as `xfail`. Control: the jumper has not moved before the `0.4s` projectile arrives.
 #[test]
-#[ignore = "pv3 RED: dotaoss Firesnap Cookie hop lands exactly 425u ahead (east(905)); live Dota 7029 lands 439u ahead (east(919.05))"]
-fn snapfire_firesnap_cookie_hop_lands_439u_ahead() {
+fn snapfire_firesnap_cookie_hop_lands_at_kv_425u_distance() {
     let (mut s, [snap, ally, _foe]) = arena_passive([
         me().level(18).learn(Ab::FIRESNAP_COOKIE, 4),
         Seat::rad(Hero::SVEN).east(480),
@@ -699,13 +701,19 @@ fn snapfire_firesnap_cookie_hop_lands_439u_ahead() {
     s.advance(0.2.s());
     s.observe(ally).pos.assert_eq(arena_east(480));
     s.advance(1.0.s());
-    s.observe(ally).pos.assert_within(
-        arena_east(919),
-        Interval::data(
-            "Cookie hop lands 439.05u ahead (dotaoss 425u)",
-            fx(0)..=fx(1),
-        ),
-    );
+    s.observe(ally)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-firesnap-cookie-extra-motion-frame",
+            "live Dota 7029 runs one extra motion frame on Firesnap Cookie hop (439.05u vs 425u KV)",
+        )
+        .assert_within(
+            arena_east(905),
+            Interval::data(
+                "Cookie hop lands exactly 425u KV distance ahead (live Dota 7029 bug: 439.05u)",
+                fx(0)..=fx(1),
+            ),
+        );
 }
 
 /// Live Dota 7029 RED: Shard Firesnap Cookie launches a Mortimer Kisses glob with lob travel

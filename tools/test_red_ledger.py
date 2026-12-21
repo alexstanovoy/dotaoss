@@ -1,0 +1,506 @@
+"""Unit tests for tools/red_ledger.py."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import red_ledger as ledger
+
+
+class RedLedgerTests(unittest.TestCase):
+    def _write_fixture(self, root: Path) -> tuple[Path, Path, Path]:
+        test_file = root / "crates" / "dotaoss_scenarios" / "tests" / "heroes" / "demo.rs"
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text(
+            '#[test]\n'
+            '#[ignore = "pv3 RED: broken on engine"]\n'
+            'fn red_case_one() {}\n'
+            '\n'
+            '#[test]\n'
+            'fn closed_case_plain() {}\n'
+            '\n'
+            '/// Doc comment ending with semicolon;\n'
+            '#[test]\n'
+            'fn quirk_case_two() {\n'
+            '    s.observe(x).hp.expect_dota_bug("dota-742a-demo-bug", "reason").assert_eq(10);\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        ledger_path = root / "tools" / "red_ledger.tsv"
+        ledger_path.parent.mkdir(parents=True)
+        rows = [
+            {
+                "id": "S1-001",
+                "unit": "hero:demo",
+                "file:line": "crates/dotaoss_scenarios/tests/heroes/demo.rs:2",
+                "test_fn": "red_case_one",
+                "initial_verdict": "REAL_LOCAL",
+                "synthesis_verdict": "REAL_LOCAL",
+                "final_verdict": "REAL_LOCAL",
+                "arch_or_dec_id": "LOCAL",
+                "wave_id": "W1-ORD",
+                "engine_site": "crates/dotaoss_world/src/demo.rs:1",
+                "evidence_kind": "pv3",
+                "status": "OPEN",
+                "closed_by": "-",
+                "diagnosis": "demo open red",
+            },
+            {
+                "id": "S1-002",
+                "unit": "hero:demo",
+                "file:line": "crates/dotaoss_scenarios/tests/heroes/demo.rs:6",
+                "test_fn": "closed_case_plain",
+                "initial_verdict": "TEST_ARTIFACT_OR_FP",
+                "synthesis_verdict": "TEST_ARTIFACT_OR_FP",
+                "final_verdict": "TEST_ARTIFACT_OR_FP",
+                "arch_or_dec_id": "T0-KIT",
+                "wave_id": "T0-KIT",
+                "engine_site": "crates/dotaoss_scenarios/tests/heroes/demo.rs:6",
+                "evidence_kind": "probe",
+                "status": "CLOSED",
+                "closed_by": "T0-KIT",
+                "diagnosis": "demo closed plain",
+            },
+            {
+                "id": "S2-001",
+                "unit": "hero:demo",
+                "file:line": "crates/dotaoss_scenarios/tests/heroes/demo.rs:10",
+                "test_fn": "quirk_case_two",
+                "initial_verdict": "DOTA_BUG_OR_QUIRK",
+                "synthesis_verdict": "DOTA_BUG_OR_QUIRK",
+                "final_verdict": "DOTA_BUG_OR_QUIRK",
+                "arch_or_dec_id": "DEC-05",
+                "wave_id": "T0-KIT",
+                "engine_site": "crates/dotaoss_scenarios/tests/heroes/demo.rs:10",
+                "evidence_kind": "probe",
+                "status": "CLOSED",
+                "closed_by": "T0-KIT",
+                "diagnosis": "demo quirk closed",
+            },
+        ]
+        ledger.save_ledger(ledger_path, rows)
+        quirks_path = root / "tools" / "valve_quirks.tsv"
+        quirks_path.write_text(
+            "bug_id\tred_id\tdota_build\tscenario_file\ttest_fn\tdotaoss_rule\tlive_dota_bug\n"
+            "dota-742a-demo-bug\tS2-001\tbuild 7029\tcrates/dotaoss_scenarios/tests/heroes/demo.rs\tquirk_case_two\tclean\tbug\n",
+            encoding="utf-8",
+        )
+        return test_file, ledger_path, quirks_path
+
+    def test_live_repo_passes_red_ledger_check(self) -> None:
+        self.assertEqual(
+            ledger.cmd_check(ledger.ROOT, ledger.DEFAULT_LEDGER, ledger.DEFAULT_QUIRKS),
+            0,
+        )
+
+    def test_check_and_unignore_lifecycle_including_run_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            test_file, ledger_path, quirks_path = self._write_fixture(root)
+            # Add a second OPEN row owned by another wave that will pass under --run-pending.
+            test_file.write_text(
+                test_file.read_text(encoding="utf-8")
+                + '\n#[test]\n#[ignore = "pv3 RED: bonus passing"]\nfn bonus_red() {}\n'
+                + '\n#[test]\n#[ignore = "pv3 RED: still failing"]\nfn still_failing_red() {}\n',
+                encoding="utf-8",
+            )
+            rows = ledger.load_ledger(ledger_path)
+            for rid, fn_name in (("S3-001", "bonus_red"), ("S3-002", "still_failing_red")):
+                rows.append({
+                    "id": rid,
+                    "unit": "hero:demo",
+                    "file:line": "crates/dotaoss_scenarios/tests/heroes/demo.rs:15",
+                    "test_fn": fn_name,
+                    "initial_verdict": "REAL_LOCAL",
+                    "synthesis_verdict": "REAL_LOCAL",
+                    "final_verdict": "REAL_LOCAL",
+                    "arch_or_dec_id": "LOCAL",
+                    "wave_id": "W2-ITEM",
+                    "engine_site": "crates/dotaoss_world/src/demo.rs:2",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "bonus test",
+                })
+            ledger.save_ledger(ledger_path, rows)
+            self.assertEqual(ledger.cmd_check(root, ledger_path, quirks_path), 0)
+
+            # Dry run leaves file and ledger untouched.
+            self.assertEqual(
+                ledger.cmd_unignore(root, ledger_path, "W1-ORD", include_ids=[], dry_run=True), 0
+            )
+            self.assertIn('#[ignore = "pv3 RED: broken on engine"]', test_file.read_text(encoding="utf-8"))
+
+            # Real run with --run-pending closes W1-ORD's own row AND bonus_red, leaving still_failing_red OPEN.
+            def fake_pending(_root: Path, remaining: list[dict[str, str]]) -> set[tuple[str, str]]:
+                rem_fns = {r["test_fn"] for r in remaining}
+                self.assertIn("bonus_red", rem_fns)
+                self.assertIn("still_failing_red", rem_fns)
+                return {("crates/dotaoss_scenarios/tests/heroes/demo.rs", "bonus_red")}
+
+            self.assertEqual(
+                ledger.cmd_unignore(
+                    root,
+                    ledger_path,
+                    "W1-ORD",
+                    include_ids=[],
+                    dry_run=False,
+                    run_pending=True,
+                    pending_finder=fake_pending,
+                ),
+                0,
+            )
+            updated = {r["id"]: r for r in ledger.load_ledger(ledger_path)}
+            self.assertEqual(updated["S1-001"]["status"], "CLOSED")
+            self.assertEqual(updated["S1-001"]["closed_by"], "W1-ORD")
+            self.assertEqual(updated["S3-001"]["status"], "CLOSED")
+            self.assertEqual(updated["S3-001"]["closed_by"], "W1-ORD")
+            self.assertEqual(updated["S3-002"]["status"], "OPEN")
+            self.assertEqual(ledger.cmd_check(root, ledger_path, quirks_path), 0)
+
+    def test_check_catches_all_ten_mutants_m1_through_m10(self) -> None:
+        # M1: stray pv3 RED ignore in dotaoss_scenarios not in ledger
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8") + '\n#[test]\n#[ignore = "pv3 RED: stray"]\nfn stray() {}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M2: OPEN ledger row whose ignore was removed
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(tf.read_text(encoding="utf-8").replace('#[ignore = "pv3 RED: broken on engine"]\n', ""), encoding="utf-8")
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M3: quirk test still #[ignore]d
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(tf.read_text(encoding="utf-8").replace("#[test]\nfn quirk_case_two()", "#[test]\n#[ignore]\nfn quirk_case_two()"), encoding="utf-8")
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M4: #[should_panic] above a doc comment ending in ';'
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8").replace(
+                    "/// Doc comment ending with semicolon;\n#[test]\nfn quirk_case_two()",
+                    "#[should_panic]\n/// Doc comment ending with semicolon;\n#[test]\nfn quirk_case_two()",
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M5: #[should_panic] on a CLOSED non-quirk test
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8").replace("#[test]\nfn closed_case_plain()", "#[test]\n#[should_panic]\nfn closed_case_plain()"),
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M6: CLOSED row's test fn renamed or deleted
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(tf.read_text(encoding="utf-8").replace("fn closed_case_plain()", "fn renamed_case()"), encoding="utf-8")
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M7: quirk loses expect_dota_bug(...) call while bug_id survives only in a comment
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8").replace(
+                    '    s.observe(x).hp.expect_dota_bug("dota-742a-demo-bug", "reason").assert_eq(10);',
+                    '    // bug id dota-742a-demo-bug only in comment\n    s.observe(x).hp.assert_eq(10);',
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M8: #[should_panic] directly above quirk fn
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8").replace("#[test]\nfn quirk_case_two()", "#[test]\n#[should_panic]\nfn quirk_case_two()"),
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M9: #[cfg_attr(all(), should_panic)] on CLOSED/quirk test
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tf, lp, qp = self._write_fixture(root)
+            tf.write_text(
+                tf.read_text(encoding="utf-8").replace(
+                    "#[test]\nfn closed_case_plain()",
+                    "#[test]\n#[cfg_attr(all(), should_panic)]\nfn closed_case_plain()",
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+        # M10: stray pv3 RED ignore outside crates/dotaoss_scenarios/
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _tf, lp, qp = self._write_fixture(root)
+            other = root / "crates" / "dotaoss_world" / "src" / "extra.rs"
+            other.parent.mkdir(parents=True)
+            other.write_text('#[test]\n#[ignore = "pv3 RED: hidden outside scenarios"]\nfn sneaky() {}\n', encoding="utf-8")
+            self.assertEqual(ledger.cmd_check(root, lp, qp), 1)
+
+    def test_claim_prevents_collisions_normalizes_paths_and_supports_worktree_env(self) -> None:
+        self.assertEqual(ledger.normalize_rel_path("./crates/foo.rs"), "crates/foo.rs")
+        self.assertEqual(ledger.normalize_rel_path(".github/workflows/ci.yml"), ".github/workflows/ci.yml")
+        with self.assertRaises(ValueError):
+            ledger.normalize_rel_path("../escape.rs")
+
+        with tempfile.TemporaryDirectory() as td:
+            claims = Path(td) / "claims.tsv"
+            self.assertEqual(ledger.cmd_claim(claims, "W1-ORD", "./.github/ci.yml", release=False, list_only=False), 0)
+            self.assertEqual(ledger.cmd_claim(claims, "W1-ORD", ".github/ci.yml", release=False, list_only=False), 0)
+            self.assertEqual(ledger.cmd_claim(claims, "W1-DMG", ".github/ci.yml", release=False, list_only=False), 1)
+            # Releasing with unnormalized ./ prefix must still match and release cleanly.
+            self.assertEqual(ledger.cmd_claim(claims, "W1-ORD", "./.github/ci.yml", release=True, list_only=False), 0)
+            self.assertEqual(ledger.cmd_claim(claims, "W1-DMG", ".github/ci.yml", release=False, list_only=False), 0)
+
+            # Env override takes precedence for cross-clone coordination.
+            with patch.dict(os.environ, {"DOTAOSS_RED_CLAIMS_FILE": str(claims)}):
+                self.assertEqual(ledger.default_claims_path(Path(td)), claims.resolve())
+
+            # Git worktree where `.git` is a file resolves via `--git-common-dir` without crashing.
+            wt_root = Path(td) / "wt"
+            common_dir = Path(td) / "main_repo" / ".git"
+            wt_root.mkdir()
+            common_dir.mkdir(parents=True)
+            (wt_root / ".git").write_text(f"gitdir: {common_dir}\n", encoding="utf-8")
+            fake_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout=str(common_dir) + "\n", stderr="")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("DOTAOSS_RED_CLAIMS_FILE", None)
+                with patch.object(subprocess, "run", return_value=fake_proc):
+                    resolved = ledger.default_claims_path(wt_root)
+            self.assertEqual(resolved, common_dir / "red_ledger_claims.tsv")
+
+    def test_registries_diff_enforces_append_only_namespaced_ids_and_strict_claims(self) -> None:
+        # Strict claims parser ignores comments/prose, supports namespaced & wildcard claims, and respects lane filter.
+        claims_text = (
+            "# Updated 2026-12-21\n"
+            "W1-ORD\thero 128\n"
+            "W1-ORD\t43\n"
+            "W1-DMG\tability\t128\n"
+            "field AbilityView 14\n"
+            "45\n"
+            "prose with 999 ignored\n"
+        )
+        self.assertEqual(
+            ledger.parse_id_claims(claims_text),
+            {("hero", "128"), ("", "43"), ("ability", "128"), ("field:AbilityView", "14"), ("", "45")},
+        )
+        self.assertEqual(
+            ledger.parse_id_claims(claims_text, lane="W1-ORD"),
+            {("hero", "128"), ("", "43"), ("field:AbilityView", "14"), ("", "45")},
+        )
+
+        # P2-1: appending `hero 128` PASSES even when `ability 128` and `effect 128` already exist in base ids.txt!
+        hero_append_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -100,0 +101,1 @@\n"
+            "+hero 128 live npc_dota_hero_x\n"
+        )
+        base_ids = {
+            "crates/dotaoss_proto/registry/ids.txt": {
+                ("hero", "127"),
+                ("ability", "128"),
+                ("effect", "128"),
+            }
+        }
+        self.assertEqual(
+            ledger.check_append_only_diff(
+                hero_append_diff,
+                existing_ids_by_file=base_ids,
+                claimed_ids={("hero", "128")},
+            ),
+            [],
+        )
+        # Duplicating an existing `(kind, id)` in base ids.txt FAILS.
+        hero_dup_base = hero_append_diff.replace("hero 128", "hero 127")
+        self.assertEqual(
+            len(ledger.check_append_only_diff(hero_dup_base, existing_ids_by_file=base_ids)),
+            1,
+        )
+        # Claim for `ability 128` must NOT satisfy `hero 128`.
+        self.assertEqual(
+            len(ledger.check_append_only_diff(hero_append_diff, claimed_ids={("ability", "128")})),
+            1,
+        )
+        # Duplicate `(kind, id)` within the same diff FAILS even without claims.
+        dup_diff = hero_append_diff + "+hero 128 live npc_dota_hero_dup\n"
+        self.assertEqual(len(ledger.check_append_only_diff(dup_diff)), 1)
+
+        # `wire.txt` keys entries by `(field|variant:<Type>, n)` so field 0 of TypeB does not collide with TypeA.
+        wire_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/wire.txt b/crates/dotaoss_proto/registry/wire.txt\n"
+            "--- a/crates/dotaoss_proto/registry/wire.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/wire.txt\n"
+            "@@ -10,0 +11,2 @@\n"
+            "+field AbilityView 14 extra: bool\n"
+            "+variant Cheat 5 Extra\n"
+        )
+        base_wire = {
+            "crates/dotaoss_proto/registry/wire.txt": {
+                ("field:AbilityView", "13"),
+                ("field:OtherView", "14"),
+                ("variant:Cheat", "4"),
+                ("variant:OtherEnum", "5"),
+            }
+        }
+        self.assertEqual(
+            ledger.check_append_only_diff(
+                wire_diff,
+                existing_ids_by_file=base_wire,
+                claimed_ids={("field:AbilityView", "14"), ("variant:Cheat", "5")},
+            ),
+            [],
+        )
+        wire_dup = wire_diff + "+field AbilityView 13 clash: bool\n"
+        self.assertEqual(
+            len(ledger.check_append_only_diff(wire_dup, existing_ids_by_file=base_wire)),
+            1,
+        )
+
+        bad_diff = (
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-hero 10 live npc_dota_hero_old\n"
+            "+hero 10 live npc_dota_hero_renamed\n"
+        )
+        self.assertGreaterEqual(len(ledger.check_append_only_diff(bad_diff)), 1)
+
+    def test_run_pending_derives_all_targets_from_test_groups_toml_and_matches_full_path(self) -> None:
+        # Verify real repo test_groups.toml maps multi-target groups completely (combat, economy, oracle).
+        group_targets = ledger.load_scenario_targets_by_group(ledger.ROOT)
+        self.assertEqual(
+            [t for t, _ in group_targets["game_abilities"]],
+            ["combat", "interactions"],
+        )
+        self.assertEqual(
+            [t for t, _ in group_targets["game_match"]],
+            ["economy", "modes"],
+        )
+        self.assertEqual(
+            [t for t, _ in group_targets["scenario_contracts"]],
+            ["contracts", "oracle"],
+        )
+
+        # Simulate an OPEN row in `combat/casting.rs` (like S1-001) plus a same-named fn in `combat/attacks.rs`.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "tools").mkdir(parents=True)
+            (root / "tools" / "test_groups.toml").write_text(
+                (ledger.ROOT / "tools" / "test_groups.toml").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            casting_rs = root / "crates" / "dotaoss_scenarios" / "tests" / "combat" / "casting.rs"
+            attacks_rs = root / "crates" / "dotaoss_scenarios" / "tests" / "combat" / "attacks.rs"
+            casting_rs.parent.mkdir(parents=True)
+            casting_rs.write_text(
+                '#[test]\n#[ignore = "pv3 RED: S1-001"]\nfn shared_name_case() {}\n',
+                encoding="utf-8",
+            )
+            attacks_rs.write_text(
+                '#[test]\n#[ignore = "pv3 RED: other file"]\nfn shared_name_case() {}\n',
+                encoding="utf-8",
+            )
+            ledger_path = root / "tools" / "red_ledger.tsv"
+            rows = [
+                {
+                    "id": "S1-001",
+                    "unit": "combat:casting",
+                    "file:line": "crates/dotaoss_scenarios/tests/combat/casting.rs:2",
+                    "test_fn": "shared_name_case",
+                    "initial_verdict": "REAL_LOCAL",
+                    "synthesis_verdict": "REAL_LOCAL",
+                    "final_verdict": "REAL_LOCAL",
+                    "arch_or_dec_id": "LOCAL",
+                    "wave_id": "W1-ORD",
+                    "engine_site": "crates/dotaoss_world/src/cast.rs:1",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "casting case",
+                },
+                {
+                    "id": "S1-999",
+                    "unit": "combat:attacks",
+                    "file:line": "crates/dotaoss_scenarios/tests/combat/attacks.rs:2",
+                    "test_fn": "shared_name_case",
+                    "initial_verdict": "REAL_LOCAL",
+                    "synthesis_verdict": "REAL_LOCAL",
+                    "final_verdict": "REAL_LOCAL",
+                    "arch_or_dec_id": "LOCAL",
+                    "wave_id": "W1-ATK",
+                    "engine_site": "crates/dotaoss_world/src/hit.rs:1",
+                    "evidence_kind": "pv3",
+                    "status": "OPEN",
+                    "closed_by": "-",
+                    "diagnosis": "attacks case",
+                },
+            ]
+            ledger.save_ledger(ledger_path, rows)
+
+            calls: list[list[str]] = []
+
+            def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                calls.append(cmd)
+                if "test_groups.py" in " ".join(cmd):
+                    return subprocess.CompletedProcess(cmd, 0, "groups game_abilities\n", "")
+                if "--test" in cmd and cmd[cmd.index("--test") + 1] == "combat":
+                    return subprocess.CompletedProcess(
+                        cmd, 0, "test casting::shared_name_case ... ok\n", ""
+                    )
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with patch.object(subprocess, "run", side_effect=fake_run):
+                rc = ledger.cmd_unignore(
+                    root,
+                    ledger_path,
+                    "W1-CAST",
+                    include_ids=[],
+                    dry_run=False,
+                    run_pending=True,
+                )
+            self.assertEqual(rc, 0)
+            # Confirm cargo test was invoked against `--test combat` with casting:: filter.
+            combat_cmds = [c for c in calls if "--test" in c and c[c.index("--test") + 1] == "combat"]
+            self.assertEqual(len(combat_cmds), 1)
+            self.assertIn("casting::", combat_cmds[0])
+
+            updated = {r["id"]: r for r in ledger.load_ledger(ledger_path)}
+            self.assertEqual(updated["S1-001"]["status"], "CLOSED")
+            self.assertEqual(updated["S1-001"]["closed_by"], "W1-CAST")
+            # Same-named fn in `combat/attacks.rs` must NOT be falsely closed!
+            self.assertEqual(updated["S1-999"]["status"], "OPEN")
+            self.assertNotIn("pv3 RED", casting_rs.read_text(encoding="utf-8"))
+            self.assertIn("pv3 RED", attacks_rs.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

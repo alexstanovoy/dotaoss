@@ -148,12 +148,17 @@ fn void_spirit_aether_remnant_rank_sweep_l15l_bkb_and_silence() {
 
 /// Void Spirit Aether Remnant pull must NOT set `stunned`.
 ///
-/// - Dota `7.42a`: Aether Remnant deals impact damage (~167 dmg) and pulls the victim with
-///   `stunned=false`.
-/// - `DotaOSS`: `trigger_aether_remnant` applies `ModFlags::STUNNED` (`stunned=true`) for the pull.
-/// - Root cause: `crates/dotaoss_core/src/heroes/void_spirit/definition.rs:28`.
+/// - Live Dota 7029 verified (probe R-07): `modifier_void_spirit_aether_remnant_pull` sets
+///   `IsStunned() == false`, `IsSilenced() == true`, `IsCommandRestricted() == true`,
+///   `IsRooted() == false`, `IsTaunted() == false`.
+/// - `DotaOSS`: `crates/dotaoss_core/src/heroes/void_spirit/definition.rs:28` applies
+///   `StateRow::always(State::STUNNED)` (`stunned=true`), real local bug (owning lane `W3-H10`).
+/// - Note (R-07): on Dota 7029 dedicated server, VScript `ExecuteOrderFromTable` leaves
+///   `DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION` at `(0, 0)` and VScript-cast Aether Remnant deals
+///   impact damage without attaching `modifier_void_spirit_aether_remnant_pull`; status flags are
+///   reproducibly verified directly via `tools/probes/void_spirit_aether_remnant_pull.lua`.
 #[test]
-#[ignore = "pv3 RED: dotaoss flags the Aether Remnant pull as STUNNED on the wire (W24 G-ARCH-4 pull motion); weak live check: the oracle's playerless ExecuteOrderFromTable never attaches modifier_void_spirit_aether_remnant_pull, so the live pass is vacuous"]
+#[ignore = "pv3 RED: live Dota 7029 verified (modifier_void_spirit_aether_remnant_pull: IsStunned=false, IsSilenced=true, IsCommandRestricted=true): dotaoss_core/src/heroes/void_spirit/definition.rs:28 wrongly sets State::STUNNED (W3-H10)"]
 fn dotaoss_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
     let (mut s, [vs, axe]) = TestServer::arena([
         Seat::rad(HeroId::VOID_SPIRIT)

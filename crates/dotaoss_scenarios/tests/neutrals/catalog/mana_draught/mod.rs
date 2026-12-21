@@ -125,22 +125,23 @@ fn mana_draught_water_acceleration_thirty_percent_in_river() {
 
     s.hero(dry).use_neutral().until_cast();
     s.hero(wet).use_neutral().until_cast();
-    s.advance(10.s());
+    // 301 ticks (10.033s) lands just after live's 10.0s 10 Hz pulse (dry=50.00s, wet=47.12s).
+    s.advance(10_033.ms());
 
     s.observe(dry)
         .item("item_mana_draught")
         .cooldown
-        .assert_in(Interval::data(
-            "Dry-land Mana Draught CD after 10s (60 - 10 = 50s, +-1 tick)",
-            49.89.s()..=50.11.s(),
+        .assert_in_10hz(Interval::data(
+            "Dry-land Mana Draught CD after 10.033s (dotaoss 49.933s; live 50.00s on 10 Hz clock)",
+            49.93.s()..=50.0.s(),
         ));
     s.observe(wet)
         .item("item_mana_draught")
         .cooldown
-        .assert_in(Interval::data(
-            "River-water Mana Draught CD after 10s (60 - 13 = 47s; live 47.09 because acceleration \
-             starts 0.3s after the cast, pinned by mana_draught_river_acceleration_skips_the_first_300ms_after_cast)",
-            46.99.s()..=47.1.s(),
+        .assert_in_10hz(Interval::data(
+            "River-water Mana Draught CD after 10.033s (dotaoss 46.957s; live 47.12s because \
+             acceleration starts 0.3s after cast, pinned by mana_draught_river_acceleration_skips_the_first_300ms_after_cast)",
+            46.95.s()..=47.05.s(),
         ));
 }
 

@@ -86,8 +86,9 @@ fn crellas_crozier_active_ethereal_heal_redirect_90pct_and_ms_steal_timeline() {
     s.advance(100.ms());
 
     // Activate Crella's Crozier -> ethereal + active buff + shared 20s CD on Ghost Scepter!
+    // Read at +200ms (6 ticks): past live's 4-tick shared-CD propagation and on its 0.1s grid.
     s.hero(lina).use_item("item_crellas_crozier").until_cast();
-    s.advance(100.ms());
+    s.advance(200.ms());
     s.observe(lina).ethereal.assert_true();
     s.observe(lina).disarmed.assert_true();
     s.observe(lina)
@@ -96,14 +97,11 @@ fn crellas_crozier_active_ethereal_heal_redirect_90pct_and_ms_steal_timeline() {
     s.observe(lina)
         .item("item_crellas_crozier")
         .cooldown
-        .assert_in(Interval::data("20s CD after 0.1s", 19.7.s()..=20.s()));
+        .assert_eq_10hz(19_800.ms());
     s.observe(lina)
         .item("item_ghost")
         .cooldown
-        .assert_in(Interval::data(
-            "shared ethereal 20s CD on Ghost",
-            19.7.s()..=20.s(),
-        ));
+        .assert_eq_10hz(19_800.ms());
 
     // Verify 90% active heal redirect: foe uses Cheese (2500 HP -> foe keeps 10% = ~250 immediately;
     // redirected heal is banked and paid to bearer on the next 1.0s collection pulse!).
