@@ -44,6 +44,10 @@ if arguments[0] == "plan":
     print("scope", scope)
 elif arguments[0] == "check" and os.environ.get("FLOW_CHECK_FAILS"):
     sys.exit("test-groups: a test in no group")
+elif arguments[0] == "run" and os.environ.get("FLOW_FAIL_ON_COV_ENV"):
+    leaked = sorted(k for k in os.environ if k.startswith("DOTAOSS_COVERAGE_") and k != "DOTAOSS_COVERAGE_VERIFY")
+    if leaked:
+        sys.exit(f"leaked coverage env: {leaked}")
 elif arguments[0] == "run" and os.environ.get("FLOW_MUTATES"):
     Path("mutation.txt").write_text("written while the checks ran")
 elif arguments[0] == "run" and os.environ.get("FLOW_FAILS") in arguments:
@@ -389,6 +393,21 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.trace.write_text("")
         self.passes("precheck", PRECHECK_FAST="0")
         self.assertEqual(self.traced("test_groups pending"), ["test_groups pending core"])
+
+    def test_gate_and_precheck_scrub_coverage_determinism_overrides(self):
+        leaked = {
+            "DOTAOSS_COVERAGE_PIN": "heroes_00",
+            "DOTAOSS_COVERAGE_PIN_FILE": "/tmp/custom.json",
+            "DOTAOSS_COVERAGE_RECORD_PIN": "1",
+            "DOTAOSS_COVERAGE_RECORD_TOKEN": "/tmp/tok",
+            "DOTAOSS_COVERAGE_DUMP_TICK": "10",
+            "DOTAOSS_COVERAGE_STOP_AFTER_DUMP": "1",
+            "DOTAOSS_COVERAGE_DUMP_TAPE_DIR": "/tmp/dump",
+            "DOTAOSS_COVERAGE_TAPE_DIR": "/tmp/tapes",
+            "FLOW_FAIL_ON_COV_ENV": "1",
+        }
+        self.passes("precheck", **leaked)
+        self.passes("gate", **leaked)
 
 
 class IgnoredAudit(unittest.TestCase):

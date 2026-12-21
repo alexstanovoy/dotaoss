@@ -452,7 +452,7 @@ also_paths = [
 ]
 tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
-    { crate = "dotaoss_world", target = "test:coverage_determinism" },
+    { crate = "dotaoss_world", target = "test:coverage_determinism", env = { DOTAOSS_COVERAGE_VERIFY = "1" } },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
 commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]

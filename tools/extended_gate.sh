@@ -228,7 +228,7 @@ if [ "${RECORD_COVERAGE:-0}" = 1 ]; then
     began=$SECONDS
     env "${rec_env[@]}" cargo test --profile test-release -p dotaoss_world \
         --test coverage_determinism full_coverage_determinism_pins \
-        -- --ignored --exact --nocapture | tee "$tmp_log"
+        -- --exact --nocapture | tee "$tmp_log"
     rc=${PIPESTATUS[0]}
     if [ "$rc" -ne 0 ] || ! grep -q '^COVERAGE-PINS-RECORDED 0x[0-9a-f]\{16\}$' "$tmp_log"; then
         echo "extended:coverage-record failed or missing COVERAGE-PINS-RECORDED sentinel (rc=$rc)" >&2
@@ -283,7 +283,7 @@ else
     began=$SECONDS
     env "${cov_verify_env[@]}" cargo test --profile test-release -p dotaoss_world \
         --test coverage_determinism full_coverage_determinism_pins \
-        -- --ignored --exact --nocapture | tee "$tmp_log"
+        -- --exact --nocapture | tee "$tmp_log"
     rc=${PIPESTATUS[0]}
     if [ "$rc" -ne 0 ]; then
         echo "extended:coverage-determinism failed after $((SECONDS - began))s (rc=$rc)" >&2

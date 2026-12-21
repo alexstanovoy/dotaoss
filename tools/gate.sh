@@ -126,6 +126,10 @@ for importer in import_items import_map; do
         exit 1
     fi
 done
+# Scrub coverage-determinism debug/record/filter overrides so standard gate verification is fail-closed.
+unset DOTAOSS_COVERAGE_PIN DOTAOSS_COVERAGE_PIN_FILE DOTAOSS_COVERAGE_RECORD_PIN \
+    DOTAOSS_COVERAGE_RECORD_TOKEN DOTAOSS_COVERAGE_DUMP_TICK DOTAOSS_COVERAGE_STOP_AFTER_DUMP \
+    DOTAOSS_COVERAGE_DUMP_TAPE_DIR DOTAOSS_COVERAGE_TAPE_DIR
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" test python3 tools/test_groups.py run $groups
 step_if 'has "$crates" dotaoss_client' "dotaoss_client and what it builds on are unchanged" test-client-default cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet

@@ -91,8 +91,6 @@ LOCAL_CONFORMANCE = {
         ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
     ("dotaoss_lua", "test:workshop_determinism", "workshop_top2_5v5_determinism_pin"):
         ("DOTAOSS_WORKSHOP_PACK_RADIANT", "tools/extended_gate.sh"),
-    ("dotaoss_world", "test:coverage_determinism", "full_coverage_determinism_pins"):
-        ("DOTAOSS_COVERAGE_VERIFY", "tools/extended_gate.sh"),
     ("dotaoss_dem_convert", "test:parity_v3_s03", "dem_conversion_caps_buffered_pregame_snapshots_in_playback"):
         ("DOTAOSS_TEST_DEM_DIR", "tools/test_groups.py run dem_convert"),
 }

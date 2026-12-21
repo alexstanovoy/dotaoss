@@ -1068,9 +1068,15 @@ impl<'a> MatchDriver<'a> {
                             self.cov.items_used.insert(*item);
                         }
                     }
-                    EventKind::AbilityCast { caster, .. } => {
+                    EventKind::AbilityCast {
+                        caster, ability, ..
+                    } => {
                         if let Some(p) = view.players.iter().find(|p| p.unit == Some(*caster)) {
-                            self.cov.heroes_cast.insert(p.hero);
+                            if let Some(hd) = hero_def(p.hero)
+                                && (hd.abilities.contains(ability) || hd.innate == Some(*ability))
+                            {
+                                self.cov.heroes_cast.insert(p.hero);
+                            }
                             self.cov.heroes_acted.insert(p.hero);
                         }
                     }
@@ -1212,7 +1218,8 @@ fn pad_to_ten(mut list: Vec<HeroId>, fillers: &[HeroId]) -> [HeroId; 10] {
 ///   overflow beyond 10 in a bucket spills into `heroes_overflow_XX` slices only.
 /// - Each sold item maps to `(bucket = fnv_key(item.key) % HERO_HASH_BUCKETS, seat = (fnv_key(item.key) >> 16) % 10)`.
 ///
-/// Adding or removing a single hero or sold item perturbs only its single bucket!
+/// Adding or removing a single sold item perturbs only its single bucket; adding or removing a
+/// hero whose key sorts after the 20-key filler window likewise perturbs only its single bucket.
 fn build_hero_slice_specs() -> Vec<HeroSliceSpec> {
     let mut all_heroes: Vec<(HeroId, &'static str)> = HEROES
         .iter()
@@ -1958,7 +1965,7 @@ fn forage_three_foods_if_present(d: &mut MatchDriver<'_>, slice_idx: usize) {
 }
 
 /// Activates a freshly purchased active sold item while it sits cleanly in the hero's empty bag
-/// (zero auto-combine/backpack/shared-cooldown collisions across all 89 sold active items!).
+/// (covers 88/89 sold active items directly; `item_tpscroll` is activated in `objectives_all`).
 fn activate_freshly_bought_item(
     d: &mut MatchDriver<'_>,
     seat: SlotId,
@@ -4446,6 +4453,12 @@ fn verify_pin_outcome(
     let mut diffs = Vec::new();
     let exp_fw = parse_hex_u64(&exp.final_world_hash)?;
     let exp_fo = parse_hex_u64(&exp.final_orders_hash)?;
+    if act.seed != exp.seed {
+        diffs.push(format!("seed: {} -> {}", exp.seed, act.seed));
+    }
+    if act.max_ticks != exp.max_ticks {
+        diffs.push(format!("max_ticks: {} -> {}", exp.max_ticks, act.max_ticks));
+    }
     if act.final_tick > exp.max_ticks {
         diffs.push(format!(
             "final_tick {} exceeded max_ticks {}",
@@ -4673,11 +4686,10 @@ fn assert_runs_bit_exact(a: &PinRunOutcome, b: &PinRunOutcome) -> Result<(), Str
 }
 
 // ---------------------------------------------------------------------------
-// Extended-gate ignored entrypoint (`tools/extended_gate.sh`)
+// Standard-gate entrypoint (`tools/gate.sh` game_determinism + `tools/extended_gate.sh`)
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "extended gate: full-coverage determinism pins"]
 fn full_coverage_determinism_pins() {
     let env_path = |k: &str| {
         std::env::var_os(k)
@@ -4699,12 +4711,23 @@ fn full_coverage_determinism_pins() {
         .map(|v| v.parse::<u32>().expect("DOTAOSS_COVERAGE_DUMP_TICK u32"));
     let stop_after_dump = std::env::var("DOTAOSS_COVERAGE_STOP_AFTER_DUMP").as_deref() == Ok("1");
 
-    // P2-6: Refuse early-return STOP_AFTER_DUMP in verify mode or without explicit dump tick!
-    if stop_after_dump {
+    // P2-6 & P2-D: In strict verify mode (standard gate & extended gate), refuse every filter,
+    // record, or early-stop override so verification is unconditionally fail-closed.
+    if strict_verify {
         assert!(
-            !strict_verify,
+            !record,
+            "DOTAOSS_COVERAGE_RECORD_PIN=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            pin_filter.is_none(),
+            "DOTAOSS_COVERAGE_PIN is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
+        );
+        assert!(
+            !stop_after_dump,
             "DOTAOSS_COVERAGE_STOP_AFTER_DUMP=1 is forbidden when DOTAOSS_COVERAGE_VERIFY=1"
         );
+    }
+    if stop_after_dump {
         assert!(
             dump_tick.is_some(),
             "DOTAOSS_COVERAGE_STOP_AFTER_DUMP=1 requires explicit DOTAOSS_COVERAGE_DUMP_TICK=<T>"

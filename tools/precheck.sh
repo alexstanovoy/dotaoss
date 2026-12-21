@@ -82,6 +82,10 @@ run_groups() { # the groups that failed last time first, then the rest
     if [ ${#rest[@]} -gt 0 ]; then python3 tools/test_groups.py run "${run_profile[@]}" --record "$record" "${rest[@]}" || return 1; fi
     rm -f "$record"
 }
+# Scrub coverage-determinism debug/record/filter overrides so standard precheck verification is fail-closed.
+unset DOTAOSS_COVERAGE_PIN DOTAOSS_COVERAGE_PIN_FILE DOTAOSS_COVERAGE_RECORD_PIN \
+    DOTAOSS_COVERAGE_RECORD_TOKEN DOTAOSS_COVERAGE_DUMP_TICK DOTAOSS_COVERAGE_STOP_AFTER_DUMP \
+    DOTAOSS_COVERAGE_DUMP_TAPE_DIR DOTAOSS_COVERAGE_TAPE_DIR
 if [ -n "$groups" ]; then step test run_groups || exit 1; fi
 if has "$crates" dotaoss_client; then
     if [ "${PRECHECK_FAST:-1}" != 0 ]; then

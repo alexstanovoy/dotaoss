@@ -379,7 +379,6 @@ def run_coverage_in_worktree(
         "coverage_determinism",
         "full_coverage_determinism_pins",
         "--",
-        "--ignored",
         "--exact",
         "--nocapture",
     ]

@@ -573,11 +573,15 @@ raise SystemExit(0 if state == "good" else 101)
         import test_groups  # noqa: PLC0415
 
         key = ("dotaoss_world", "test:coverage_determinism", "full_coverage_determinism_pins")
-        self.assertIn(key, test_groups.LOCAL_CONFORMANCE)
-        self.assertEqual(
-            test_groups.LOCAL_CONFORMANCE[key],
-            ("DOTAOSS_COVERAGE_VERIFY", "tools/extended_gate.sh"),
+        self.assertNotIn(
+            key,
+            test_groups.LOCAL_CONFORMANCE,
+            "full_coverage_determinism_pins runs in standard gate (game_determinism), not LOCAL_CONFORMANCE",
         )
+        _, groups, _ = test_groups.load()
+        det_group = next(g for g in groups if g.name == "game_determinism")
+        cov_sel = next(s for s in det_group.selectors if s.target == "test:coverage_determinism")
+        self.assertEqual(dict(cov_sel.env).get("DOTAOSS_COVERAGE_VERIFY"), "1")
 
 
 class TestExtendedGateCoverageFlow(unittest.TestCase):
@@ -700,6 +704,7 @@ sys.exit(0)
 
         cov_calls = [e for e in self._trace_entries() if "coverage_determinism" in e["args"]]
         self.assertEqual(len(cov_calls), 1)
+        self.assertNotIn("--ignored", cov_calls[0]["args"])
         cov_env = cov_calls[0]["env"]
         for forbidden in (
             "DOTAOSS_COVERAGE_RECORD_PIN",
