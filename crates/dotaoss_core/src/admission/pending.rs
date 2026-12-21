@@ -122,6 +122,10 @@ impl PendingOrders {
 
     /// Records an issued order with the `seen` snapshot tick it declared, evicting the oldest entry
     /// in O(1) if the window is full.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "active_len <= orders.len() <= MAX_PENDING_ORDERS after evicting when full"
+    )]
     pub fn push_at(&mut self, order: PendingOrder, seen: Tick) {
         if self.orders.len() >= MAX_PENDING_ORDERS
             && let Some(evicted) = self.orders.pop_front()

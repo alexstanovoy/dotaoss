@@ -195,6 +195,10 @@ impl<'a> InventoryContext<'a> {
         }
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "stash(slot) guarantees slot.index() >= BAG_SLOTS"
+    )]
     fn held(&self, slot: ItemSlot) -> Option<&ItemView> {
         if stash(slot) {
             self.stash?

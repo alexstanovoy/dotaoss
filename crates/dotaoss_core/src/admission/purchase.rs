@@ -34,6 +34,10 @@ pub struct PreparedBuy<'a> {
 }
 
 impl<'a> PreparedBuy<'a> {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "held.get_mut(held_len) succeeded so held_len < OWN_ITEM_SLOTS"
+    )]
     pub fn build(
         view: &WorldView,
         player: &PlayerView,
@@ -77,6 +81,10 @@ impl<'a> PreparedBuy<'a> {
     }
 
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "held_len is incremented only after held.get_mut(held_len) succeeds so held_len <= OWN_ITEM_SLOTS"
+    )]
     pub fn held(&self) -> &[ItemId] {
         &self.held[..self.held_len]
     }
@@ -104,6 +112,10 @@ impl<'a> PreparedBuy<'a> {
     /// Remaining team stock for `id`, using the inline sorted cache or the bounded linear fallback
     /// when a synthetic snapshot carries more than 32 distinct team stock shelves.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "stock_len <= INLINE_STOCK_CAP and binary_search_by_key returns idx < stock_len"
+    )]
     pub fn stock_left(&self, view: &WorldView, team: Team, id: ItemId) -> Option<u8> {
         if !self.stock_overflow {
             return self.stock[..self.stock_len]
@@ -119,6 +131,11 @@ impl<'a> PreparedBuy<'a> {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "stock_len is incremented only after stock.get_mut(stock_len) succeeds so stock_len <= INLINE_STOCK_CAP"
+)]
 fn build_stock_cache(
     view: &WorldView,
     team: Team,

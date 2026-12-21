@@ -1,5 +1,40 @@
 //! Deterministic integer geometry: stepping, turning, distances.
 
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::get_unwrap,
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    clippy::unchecked_time_subtraction,
+    clippy::panic_in_result_fn,
+    clippy::allow_attributes_without_reason,
+    clippy::disallowed_methods
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        clippy::unchecked_time_subtraction,
+        clippy::panic_in_result_fn,
+        clippy::disallowed_methods,
+        reason = "tests assert by panicking",
+    )
+)]
+
 use dotaoss_proto::{Angle, Fixed, TickRate, Vec2};
 
 use crate::rules;
@@ -17,6 +52,11 @@ pub fn per_tick(speed: Fixed) -> Fixed {
     per_tick_at(speed, TickRate::DOTA)
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    reason = "TickRate::per_second() is strictly positive (>= 30) so division cannot divide by zero or overflow i32"
+)]
 pub const fn per_tick_at(speed: Fixed, rate: TickRate) -> Fixed {
     Fixed {
         raw: speed.raw / rate.per_second() as i32,
@@ -25,6 +65,10 @@ pub const fn per_tick_at(speed: Fixed, rate: TickRate) -> Fixed {
 
 /// One movement step from `pos` towards `target`, no further than `step`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i32 deltas promoted to i128: dx*dx + dy*dy <= 2^65, well below i128::MAX"
+)]
 pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
     let dx = i128::from(target.x.raw) - i128::from(pos.x.raw);
     let dy = i128::from(target.y.raw) - i128::from(pos.y.raw);
@@ -39,6 +83,10 @@ pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
 ///
 /// `from` itself when the two stand on the same spot.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i32 deltas promoted to i128: dx*dx + dy*dy <= 2^65, well below i128::MAX"
+)]
 pub fn point_along(from: Vec2, towards: Vec2, distance: Fixed) -> Vec2 {
     let dx = i128::from(towards.x.raw) - i128::from(from.x.raw);
     let dy = i128::from(towards.y.raw) - i128::from(from.y.raw);
@@ -52,6 +100,12 @@ pub fn point_along(from: Vec2, towards: Vec2, distance: Fixed) -> Vec2 {
 }
 
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "early return handles span == 0; i32 operands promoted to i128 cannot overflow, and result is clamped to i32::MIN..=i32::MAX before cast"
+)]
 pub(crate) fn offset_along(from: Vec2, dx: i128, dy: i128, span: i128, distance: i128) -> Vec2 {
     if span == 0 {
         return from;
@@ -110,6 +164,12 @@ const TAN_OCTANT: [u16; 257] = [
 
 /// Deterministic fixed-point `atan(num / den)` in brads (`0..=8192`) for `0 <= num <= den`, `den > 0`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::indexing_slicing,
+    reason = "caller enforces 0 <= num <= den and den > 0; idx < 256 guarantees idx and idx + 1 are inside ATAN_OCTANT[257]"
+)]
 const fn atan_octant(num: i64, den: i64) -> i64 {
     let u = (num << 16) / den;
     let idx = (u >> 8) as usize;
@@ -125,6 +185,12 @@ const fn atan_octant(num: i64, den: i64) -> i64 {
 /// Converts a non-negative angle in whole degrees (`0..=360`) to rounded brads (`65536 = 360°`).
 /// Saturates at `u16::MAX` for `deg >= 360` instead of wrapping to `0`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "guarded to 0 < deg < 360; numerator fits i64 and quotient is strictly below u16::MAX"
+)]
 pub const fn degrees_to_brads(deg: i32) -> u16 {
     if deg <= 0 {
         return 0;
@@ -138,6 +204,12 @@ pub const fn degrees_to_brads(deg: i32) -> u16 {
 /// Converts half of a full cone angle in whole degrees (`full_deg / 2`) directly to rounded
 /// brads without truncating odd angles before conversion.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "guarded to 0 < full_deg < 720; numerator fits i64 and quotient is strictly below u16::MAX"
+)]
 pub const fn half_degrees_to_brads(full_deg: i32) -> u16 {
     if full_deg <= 0 {
         return 0;
@@ -152,6 +224,11 @@ pub const fn half_degrees_to_brads(full_deg: i32) -> u16 {
 /// `"0.08715"`) directly into the corresponding half-angle `arccos(cos)` in brads (`0..=32768`),
 /// avoiding premature milli truncation.
 #[inline]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "const parser for compile-time decimal cosine literals; loop guards i < bytes.len() and places < 6"
+)]
 pub const fn cos_str_to_brads(raw: &str) -> u16 {
     let bytes = raw.as_bytes();
     assert!(!bytes.is_empty(), "empty cosine string");
@@ -191,6 +268,11 @@ pub const fn cos_str_to_brads(raw: &str) -> u16 {
 /// Converts a cosine threshold in millionths (`-1_000_000..=1_000_000`) into `arccos` brads
 /// (`0..=32768`).
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "guarded to 0 <= c < 1_000_000 so 1e12 - c*c > 0 and resulting brads <= 32768 fits u16"
+)]
 pub const fn cos_micro_to_brads(cos_micro: i64) -> u16 {
     if cos_micro >= 1_000_000 {
         return 0;
@@ -213,6 +295,11 @@ pub const fn cos_micro_to_brads(cos_micro: i64) -> u16 {
 
 /// Deterministic fixed-point `round(tan(brads * pi / 32768) * 8192)` for `brads in 0..=8192`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "brads in 0..=8192; idx < 256 guarantees idx and idx + 1 are inside TAN_OCTANT[257]"
+)]
 fn tan_octant(brads: i32) -> i32 {
     let idx = (brads >> 5) as usize;
     if idx >= 256 {
@@ -230,6 +317,10 @@ fn tan_octant(brads: i32) -> i32 {
 /// interpolation: exact on the axes and diagonals, `< 0.006°` max error across
 /// all 360°. [`heading_of`] is its inverse.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i32 deltas widened to i64 cannot overflow; octant & 0xFFFF fits u16"
+)]
 pub fn facing_towards(from: Vec2, to: Vec2) -> Angle {
     let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
     let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
@@ -263,6 +354,11 @@ pub fn facing_towards(from: Vec2, to: Vec2) -> Angle {
 /// point plus this offset matches the angle handed in within `<= 1` brad.
 /// Its larger component is 8192 world units.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    reason = "brads is u16 widened to i32 and divisor 8192 is non-zero; rem is in 0..8192"
+)]
 pub fn heading_of(facing: Angle) -> Vec2 {
     let brads = i32::from(facing.brads);
     let rem = brads % 8192;
@@ -281,6 +377,10 @@ pub fn heading_of(facing: Angle) -> Vec2 {
 
 /// The point `distance` from `from` along the heading `facing`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "heading components are <= 8192 in Fixed raw i128; dx*dx + dy*dy cannot overflow"
+)]
 pub fn point_ahead(from: Vec2, facing: Angle, distance: Fixed) -> Vec2 {
     let heading = heading_of(facing);
     let dx = i128::from(heading.x.raw);
@@ -315,6 +415,10 @@ pub fn clamp_to_map(pos: Vec2) -> Vec2 {
 /// An exactly opposite facing turns clockwise, as Dota's yaw difference lands in [-180, 180)
 /// (measured: units told to walk straight behind them turned the negative way every time).
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "u16 angles widened to i32; modular difference in -32768..32768 cannot overflow i32"
+)]
 pub fn angle_delta(from: Angle, to: Angle) -> i32 {
     let d = (i32::from(to.brads) - i32::from(from.brads)) & 0xFFFF;
     if d >= 32768 { d - 65536 } else { d }
@@ -322,6 +426,11 @@ pub fn angle_delta(from: Angle, to: Angle) -> i32 {
 
 /// One tick of turning from a facing towards another, clamped by the rate.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "modular brad addition wraps intentionally to u16 via low 16 bits"
+)]
 pub fn turn_towards(from: Angle, to: Angle, rate: u16) -> Angle {
     let clamped = angle_delta(from, to).clamp(-i32::from(rate), i32::from(rate));
     Angle {
@@ -426,6 +535,11 @@ impl TurnPhase {
 
 /// `table` read at `at`: the line between the two points about it, its first step before the
 /// first point and its last after the last.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    reason = "called only with strictly ascending small static knot tables where to > from and products fit i32"
+)]
 fn read_table(table: &[(i32, i32)], at: i32) -> i32 {
     let Some(&(first_at, first_step)) = table.first() else {
         return 0;
@@ -446,6 +560,12 @@ fn read_table(table: &[(i32, i32)], at: i32) -> i32 {
 
 /// The closing step of a body at full pace, with `remaining` brads to go, by [`CLOSING_STEPS`]
 /// scaled to its rate.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "called only when rate > 0 and remaining is bounded by u16 angle space; scaled values fit i32"
+)]
 fn closing_step(remaining: i32, rate: i32) -> i32 {
     let scaled = i64::from(remaining) * i64::from(TABLE_RATE_BRADS) / i64::from(rate);
     let step = i64::from(read_table(&CLOSING_STEPS, scaled as i32));
@@ -454,6 +574,12 @@ fn closing_step(remaining: i32, rate: i32) -> i32 {
 
 /// How much past its rate a body at full pace still takes whole steps: what remains must be above
 /// its rate by this to go on at pace.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "BRAKING_MARGINS has strictly ascending positive knots; intermediate products fit i64 and interpolated margins fit i32"
+)]
 fn braking_margin(rate: i32) -> i32 {
     let [(slow_rate, slow_margin), ..] = BRAKING_MARGINS;
     if rate < slow_rate {
@@ -475,6 +601,11 @@ fn braking_margin(rate: i32) -> i32 {
 /// The step after a first one, with `remaining` brads to go for a body of `rate`, and the phase it
 /// leaves the turn in: a whole step while more than a step remains; one landing step for a
 /// turn nearly done; otherwise the first of two closing steps, nothing at all for a short one.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    reason = "rate is u16 widened to i32 and divisor 1000 is non-zero; intermediate products fit i32"
+)]
 fn step_after_first(remaining: i32, rate: i32) -> (i32, TurnPhase) {
     if remaining > rate {
         return (rate, TurnPhase::Cruise);
@@ -499,6 +630,11 @@ fn step_after_first(remaining: i32, rate: i32) -> (i32, TurnPhase) {
 /// afresh. `vel` is the signed value the last tick returned: `step + (phase << 16)`, or 0 for
 /// a body at rest. Returns `(next_facing, next_vel)`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "rate and remaining are bounded by u16 angles; modular brad update wraps intentionally to u16"
+)]
 pub fn turn_step_curve(from: Angle, to: Angle, rate: u16, vel: i32) -> (Angle, i32) {
     if rate == 0 {
         return (from, 0);
@@ -556,6 +692,10 @@ pub fn turn_step_curve(from: Angle, to: Angle, rate: u16, vel: i32) -> (Angle, i
 
 /// How far a facing is from another, in brads, ignoring direction.
 #[inline]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "angle_delta lies in -32768..32768 so unsigned_abs() <= 32768 fits u16"
+)]
 pub fn facing_gap(a: Angle, b: Angle) -> u16 {
     angle_delta(a, b).unsigned_abs() as u16
 }
@@ -603,6 +743,13 @@ const CAST_TOLERANCE_ROWS: [(i32, [i32; 5]); 2] = [
 /// How far off its aim a caster may be, in brads, when it begins a cast, given how far off it
 /// stood, in brads, the first tick the cast was in reach, and how fast it turns, in brads a tick.
 #[must_use]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    reason = "from_fn index is in 0..5 matching static array lengths; far_rate > near_rate and divisors 360/3600 are non-zero; output clamped to u16"
+)]
 pub fn cast_tolerance(gap: u16, rate: u16) -> u16 {
     let rate = i64::from(rate);
     let [(near_rate, near), (far_rate, far)] = CAST_TOLERANCE_ROWS;
@@ -641,6 +788,12 @@ fn turn_ticks(facing: Angle, wanted: Angle, rate: u16, tolerance: u16) -> u32 {
 /// Squared distance from a point to a segment, in the raw units of
 /// [`Vec2::distance_squared`], saturated at `i64::MAX` for out-of-map inputs.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "i32 deltas promoted to i128/u128: cross <= (2^32 - 1)^2 so cross^2 fits u128, len2 > 0 in the interior branch, and result is capped at i64::MAX"
+)]
 pub fn segment_distance_squared(p: Vec2, a: Vec2, b: Vec2) -> i64 {
     let apx = i128::from(p.x.raw) - i128::from(a.x.raw);
     let apy = i128::from(p.y.raw) - i128::from(a.y.raw);
@@ -665,6 +818,10 @@ pub fn segment_distance_squared(p: Vec2, a: Vec2, b: Vec2) -> i64 {
 
 /// Whether the floored squared distance to a segment is strictly below `limit`.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i32 deltas promoted to i128/u128: cross <= (2^32 - 1)^2, len2 <= 2^65, limit <= 2^63 - 1 so both sides fit u128"
+)]
 pub fn segment_distance_below(p: Vec2, a: Vec2, b: Vec2, limit: i64) -> bool {
     if limit <= 0 {
         return false;
@@ -691,6 +848,11 @@ pub fn segment_distance_below(p: Vec2, a: Vec2, b: Vec2, limit: i64) -> bool {
 /// and high corners, in the raw units of [`Vec2::distance_squared`]. Zero
 /// inside the box, saturated at `i64::MAX` for out-of-map inputs.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "i32 deltas promoted to i128 cannot overflow and result is capped at i64::MAX before casting"
+)]
 pub fn point_box_distance_squared(p: Vec2, lo: Vec2, hi: Vec2) -> i64 {
     let axis = |p: Fixed, lo: Fixed, hi: Fixed| {
         let p = i128::from(p.raw);
@@ -703,6 +865,10 @@ pub fn point_box_distance_squared(p: Vec2, lo: Vec2, hi: Vec2) -> i64 {
 
 /// Whether a segment touches an axis-aligned box.
 #[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i32 deltas promoted to i64/i128: products of two 33-bit values fit easily in i128"
+)]
 pub fn segment_hits_box(a: Vec2, b: Vec2, lo: Vec2, hi: Vec2) -> bool {
     if a.x.max(b.x) < lo.x || a.x.min(b.x) > hi.x || a.y.max(b.y) < lo.y || a.y.min(b.y) > hi.y {
         return false;

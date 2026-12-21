@@ -1,5 +1,40 @@
 //! Order checks on exact facts, shared by world validation and view readers.
 
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::get_unwrap,
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    clippy::unchecked_time_subtraction,
+    clippy::panic_in_result_fn,
+    clippy::allow_attributes_without_reason,
+    clippy::disallowed_methods
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        clippy::unchecked_time_subtraction,
+        clippy::panic_in_result_fn,
+        clippy::disallowed_methods,
+        reason = "tests assert by panicking",
+    )
+)]
+
 use crate::{AbilityDef, Behavior, ItemDef, TargetTeam};
 use dotaoss_proto::{
     AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, AttackTarget, EffectId, EntityId,
@@ -542,6 +577,10 @@ pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> 
 /// Whether a use aimed at a unit by its shape may name one of `kind`. Shadow Amulet takes heroes
 /// alone (`DOTA_UNIT_TARGET_HERO`: "you or a target allied hero", Build 6997), where Glimmer
 /// Cape also takes allied creeps.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "match arm restricts item to three static ItemId constants all strictly below ITEMS.len()"
+)]
 pub const fn item_reaches_kind(item: dotaoss_proto::ItemId, kind: dotaoss_proto::UnitKind) -> bool {
     match item {
         dotaoss_proto::ItemId::SHADOW_AMULET
@@ -1271,6 +1310,12 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
     }
 
     let nominal = i64::from(ActivityView::NOMINAL_RATE_BP);
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        reason = "divisors are strictly positive (> 0 / BASE_ATTACK_SPEED / clamp(1, 100)); products are widened to i64 and clamped to u32 before casting"
+    )]
     let rate_bp = match facts.action_phase {
         None | Some(UnitActionPhase::IdleMove) => {
             if facts.base_move_speed > 0 {

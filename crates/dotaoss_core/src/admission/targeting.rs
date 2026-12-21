@@ -11,6 +11,10 @@ use crate::{AbilityDef, ItemDef, ability_def};
 use super::rules::{TargetFacts, TargetSpec, admit_target, recast_blocking_effect};
 use super::{OwnerUpgrades, UnknownReason, Verdict, readiness};
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "hero.abilities.get(index) succeeded on the preceding conjunct so ..=index is in bounds"
+)]
 pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: AbilityId) -> bool {
     // The normal and drafted books map projected slots differently. A hidden innate
     // before this index can shift the projected slot without a wire mapping.

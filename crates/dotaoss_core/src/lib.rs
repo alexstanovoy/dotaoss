@@ -284,3 +284,6 @@ pub fn redact_neutral_runtime(neutral: &mut dotaoss_proto::NeutralEquipmentView)
     neutral.mana_cost = None;
     neutral.active = false;
 }
+
+#[cfg(test)]
+mod proofs;

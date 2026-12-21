@@ -164,6 +164,11 @@ impl TargetingContext {
             match bonus {
                 Bonus::HeroLevels { add, every } => {
                     if self.hero_level > 0 && every > 0 {
+                        #[expect(
+                            clippy::arithmetic_side_effects,
+                            clippy::integer_division,
+                            reason = "guarded by every > 0 on unsigned u8 operands"
+                        )]
                         let steps = i32::from(self.hero_level / every);
                         out = Dec(out.0.saturating_add(add.0.saturating_mul(steps)));
                     }
@@ -428,6 +433,10 @@ fn casts_while_disabled(unit: &UnitView, ability: &AbilityView, owner: OwnerUpgr
         return false;
     };
     let context = TargetingContext::from_unit(unit).with_owner(owner);
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "max(1) guarantees the minuend is at least 1"
+    )]
     let rank = usize::from(ability.level.unwrap_or(0).max(1) - 1);
     context.eval_value(value, rank).0 > 0
 }

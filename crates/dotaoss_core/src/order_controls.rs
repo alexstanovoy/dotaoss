@@ -1,5 +1,40 @@
 //! Public evidence of order restrictions carried by projected effects.
 
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::get_unwrap,
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    clippy::unchecked_time_subtraction,
+    clippy::panic_in_result_fn,
+    clippy::allow_attributes_without_reason,
+    clippy::disallowed_methods
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        clippy::unchecked_time_subtraction,
+        clippy::panic_in_result_fn,
+        clippy::disallowed_methods,
+        reason = "tests assert by panicking",
+    )
+)]
+
 use dotaoss_proto::EffectId;
 
 use crate::{EFFECT_COUNT, EFFECTS, ITEMS, ModFlags, State, UseSpec};
@@ -58,6 +93,10 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
 }
 
 // An effect ID alone does not tell which phase its bearer is in.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "compile-time static initializer: all indices are checked at const-eval time against EFFECT_COUNT and ITEMS"
+)]
 static DECLARED_CONTROLS: [ModFlags; EFFECT_COUNT] = {
     let mut flags = [ModFlags::NONE; EFFECT_COUNT];
     let mut effect = 0;

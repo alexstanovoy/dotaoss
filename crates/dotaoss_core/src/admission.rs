@@ -15,13 +15,38 @@
 //! 4. mana (asked last for casts, and before item-control/scroll checks for items);
 //! 5. Shift-queue capacity and in-flight [`PendingOrders`].
 
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::get_unwrap,
+    clippy::arithmetic_side_effects,
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    clippy::unchecked_time_subtraction,
+    clippy::panic_in_result_fn,
+    clippy::allow_attributes_without_reason,
+    clippy::disallowed_methods
+)]
 #![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
+    test,
+    allow(
         clippy::expect_used,
         clippy::panic,
-        clippy::unreachable
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::cast_possible_truncation,
+        clippy::unchecked_time_subtraction,
+        clippy::panic_in_result_fn,
+        clippy::disallowed_methods,
+        reason = "tests assert by panicking",
     )
 )]
 
@@ -1101,7 +1126,10 @@ impl<'a> Facts<'a> {
         self.cast_id_target(body, id, &def, ally_nova, familiar_alt, blocked, mana)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared cast-target dispatch forwards precomputed readiness/upgrade verdicts without heap allocation"
+    )]
     pub(super) fn cast_id_target(
         &self,
         body: &UnitView,
@@ -1131,7 +1159,10 @@ impl<'a> Facts<'a> {
         Verdict::Illegal(RejectReason::UnknownTarget)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared cast-target dispatch forwards precomputed readiness/upgrade verdicts without heap allocation"
+    )]
     pub(super) fn cast_unit_target(
         &self,
         body: &UnitView,
@@ -1464,7 +1495,10 @@ impl<'a> Facts<'a> {
         self.use_target(body, item, def, aim, target, None, ally, pre, mana, ctrl)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared item-target dispatch forwards precomputed readiness/mana/control verdicts without heap allocation"
+    )]
     pub(super) fn use_target(
         &self,
         body: &UnitView,
@@ -1861,6 +1895,10 @@ fn check_player_bounded(player: &PlayerView) -> bool {
         })
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "slice::windows(2) always yields exact 2-element slices so pair[0] and pair[1] cannot panic"
+)]
 fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
     use dotaoss_proto::limits::*;
     check_player_bounded(player)
